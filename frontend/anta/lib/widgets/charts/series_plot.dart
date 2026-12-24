@@ -540,7 +540,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     // With several series a stroke names a kind alone, so it
                     // takes no series' ink.
                     ink: single
-                        ? inks.computedOf(widget.series.first.slot)
+                        ? inks.levelOf(
+                            widget.series.first.slot,
+                            filled: SeriesPlotGeometry.fillsAlone(widget.kind),
+                          )
                         : scheme.onSurfaceVariant,
                     trendInk: !single
                         ? scheme.onSurfaceVariant
@@ -559,7 +562,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     value: widget.words.value,
                     width: width,
                     markSize: glyphSize,
-                    ink: inks.referenceOn(geometry),
+                    ink: inks.referenceInk(
+                      overMarks: SeriesPlotGeometry.referencesOver(widget.kind),
+                    ),
                     nameStyle: caption,
                     numberStyle: goalStyle,
                   ),

@@ -193,15 +193,6 @@ abstract final class ChartMetrics {
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
 
-  /// The ground each side of an average or a median line over bars (L82): a
-  /// pattern's own gaps would leave bites in the bars that read as data.
-  static const double statStripCasing = 1;
-
-  /// The gap under which the strips of ground under two flat lines over bars
-  /// are one (L82): the sliver of bar left between them would read as a line.
-  /// Nearer than this to a strip, a goal or a reference line lies on it too.
-  static const double statStripMergeGap = 4;
-
   /// The flat lines' strokes, dash and gap in turn: broken, as the chart
   /// worked them out (L93), and long for the average, short for the median,
   /// since the colour already names the series.
@@ -241,7 +232,7 @@ abstract final class ChartMetrics {
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that
   /// keeps two buckets apart, where bars filling the slot fuse into an area.
-  static const double barGroupShare = 0.7;
+  static const double barGroupShare = 0.72;
 
   /// The widest bar: wider, one month of three reads as a block.
   static const double barMaxWidth = 24;
@@ -259,8 +250,9 @@ abstract final class ChartMetrics {
   /// narrows the plot never turns a month of bars into lines.
   static const double barGroupMinGap = 1;
 
-  /// A bar's far corners; the corners on the baseline stay square.
-  static const double barCornerRadius = 2;
+  /// A bar's far corners (L105), half its width at most: a rounded end reads
+  /// as a finished one. The corners on the baseline stay square.
+  static const double barCornerRadius = 4;
 
   /// A later bar's dashed outline (L63).
   static const double laterBarStroke = 1.5;
@@ -272,15 +264,15 @@ abstract final class ChartMetrics {
   /// The zero line bars stand on, in place of zero's gridline (L61).
   static const double baselineWidth = 1;
 
-  /// The card's ground each side of a goal or a reference line drawn over
-  /// filled bars (L66), so a line in a bar's own ink still reads over it.
-  static const double lineCasing = 1.5;
-
-  /// Between the read bucket's bars and the cursor's box (L65), the box's
-  /// least width — one narrow bar, the dense form — and its corner.
+  /// Between the read bucket's bars and the edge of the cursor's tint (L106),
+  /// the tint's least width — one narrow bar, the dense form — and its corner.
   static const double barCursorPad = 2;
   static const double barCursorMinWidth = 8;
   static const double barCursorRadius = 4;
+
+  /// How much of the strong ink the tint takes: a soft ground, since the bar
+  /// in full strong ink is what says which one is read.
+  static const double barCursorTint = 0.10;
 
   /// The text scale the readout's large number stops following (L15): at
   /// 2.0 it would take the card.

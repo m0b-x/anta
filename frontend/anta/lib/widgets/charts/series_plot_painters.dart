@@ -121,8 +121,8 @@ final class SeriesPlotInks {
   final List<Color> trends;
   final Color grid;
 
-  /// The card's ground: the ring around a mark, and the casing of a goal or a
-  /// reference line over filled bars (L66).
+  /// The card's ground: the ring around a mark. Nothing else is drawn in it,
+  /// or a bar under it would read as broken (L90).
   final Color ground;
   final Color cursor;
 
@@ -147,6 +147,11 @@ final class SeriesPlotInks {
   /// [slot]'s computed ink.
   Color computedOf(int slot) => computed[slot % computed.length];
 
+  /// [slot]'s flat lines' ink, and their marks' in the key: strong where the
+  /// marks are [filled] bars (L92), or the lines would be lost on them.
+  Color levelOf(int slot, {required bool filled}) =>
+      filled ? strongOf(slot) : computedOf(slot);
+
   /// [slot]'s strong ink.
   Color strongOf(int slot) => strong[slot % strong.length];
 
@@ -156,13 +161,10 @@ final class SeriesPlotInks {
   /// [slot]'s trend's ink on a line chart and on stroked bars.
   Color trendOf(int slot) => trends[slot % trends.length];
 
-  /// The reference lines' ink on [geometry], and their mark's in the key.
-  /// Over filled bars they stand on a casing of the ground, where the quiet
-  /// ink reads; null, a plot with no line to match, takes it too.
-  Color referenceOn(SeriesPlotGeometry? geometry) =>
-      geometry != null && geometry.referencesOverMarks && !geometry.filled
-      ? referenceOverBars
-      : reference;
+  /// The reference lines' ink, and their marks' in the key: [overMarks], where
+  /// they stand over bars, filled or stroked.
+  Color referenceInk({required bool overMarks}) =>
+      overMarks ? referenceOverBars : reference;
 
   @override
   bool operator ==(Object other) =>
@@ -224,8 +226,7 @@ sealed class _SeriesPaints {
       geometry,
     ),
     SeriesPlotBars() => _BarPaints(
-      inks.of(marks.series.slot),
-      inks.ground,
+      inks,
       _TrendPaint(inks, marks, geometry),
       marks,
       geometry,
@@ -236,10 +237,9 @@ sealed class _SeriesPaints {
   /// whole drawing, a filled one's bars.
   void paintMarks(Canvas canvas, Paint ground);
 
-  /// What stands over every series' filled bars (`bars.md` §2): nothing where
-  /// the marks are strokes. Where [goalOnStrip], the goal lies on a flat
-  /// line's strip and brings no casing, which would cut that line (L82).
-  void paintLines(Canvas canvas, {required bool goalOnStrip});
+  /// What stands over every series' filled bars (`polish.md` §9): nothing where
+  /// the marks are strokes.
+  void paintLines(Canvas canvas);
 }
 
 /// The trend's one solid stroke (L97), a line's and a bar chart's alike,
@@ -376,17 +376,17 @@ final class _LinePaints implements _SeriesPaints {
   }
 
   @override
-  void paintLines(Canvas canvas, {required bool goalOnStrip}) {}
+  void paintLines(Canvas canvas) {}
 }
 
-/// A bar chart's paints (`bars.md` §2): at most five draw calls a series —
-/// the bars, the later bars, the trend, and the goal, over filled bars on a
-/// casing of the card's ground. The dense form's strokes are stacked as a
-/// line chart's marks are.
+/// A bar chart's paints (`polish.md` §4): at most four draw calls a series —
+/// the bars, the later bars, the goal and the trend. Filled bars take their
+/// own softer ink, so that the goal and the trend read on them in the strong
+/// one with no ground between (L90, L92). The dense form's strokes are stacked
+/// and inked as a line chart's marks are.
 final class _BarPaints implements _SeriesPaints {
   _BarPaints(
-    Color ink,
-    Color ground,
+    SeriesPlotInks inks,
     this.trend,
     this.bars,
     SeriesPlotGeometry geometry,
@@ -396,8 +396,8 @@ final class _BarPaints implements _SeriesPaints {
               ..strokeCap = StrokeCap.round
               ..strokeJoin = StrokeJoin.round
               ..strokeWidth = ChartMetrics.measuredLineWidth
-              ..color = ink)
-          : (Paint()..color = ink),
+              ..color = inks.of(bars.series.slot))
+          : (Paint()..color = inks.barOf(bars.series.slot)),
       later = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.butt
@@ -405,26 +405,20 @@ final class _BarPaints implements _SeriesPaints {
         ..strokeWidth = bars.dense
             ? ChartMetrics.bridgeWidth
             : ChartMetrics.laterBarStroke
-        ..color = ink,
+        ..color = inks.of(bars.series.slot),
       goal = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.butt
         ..strokeWidth = geometry.snapWidth(ChartMetrics.goalLineWidth)
-        ..color = ink,
-      goalCasing = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.butt
-        ..strokeWidth =
-            geometry.snapWidth(ChartMetrics.goalLineWidth) +
-            2 * ChartMetrics.lineCasing
-        ..color = ground;
+        ..color = bars.filled
+            ? inks.strongOf(bars.series.slot)
+            : inks.of(bars.series.slot);
 
   final _TrendPaint trend;
   final SeriesPlotBars bars;
   final Paint body;
   final Paint later;
   final Paint goal;
-  final Paint goalCasing;
 
   @override
   void paintMarks(Canvas canvas, Paint ground) {
@@ -440,24 +434,20 @@ final class _BarPaints implements _SeriesPaints {
   }
 
   @override
-  void paintLines(Canvas canvas, {required bool goalOnStrip}) {
+  void paintLines(Canvas canvas) {
     if (bars.stroked) return;
-    if (bars.goalY != null) {
-      if (!goalOnStrip) canvas.drawPath(bars.goal, goalCasing);
-      canvas.drawPath(bars.goal, goal);
-    }
+    if (bars.goalY != null) canvas.drawPath(bars.goal, goal);
     trend.paint(canvas);
   }
 }
 
 /// The plot's layer: gridlines and the baseline, then each series' marks
 /// from the last series to the first, then the lines that stand over every
-/// series' filled bars, in the same order (`polish.md` §9). The reference
-/// lines stand between: under every mark on a line chart, over the bars on a
-/// bar chart, on their casing where those are filled (§17 EI). The flat lines
-/// stand under marks that are strokes, and over filled bars above the
-/// reference lines, the average's and the median's on their strips; a
-/// reference line that lies on a strip follows the strips.
+/// series' filled bars, in the same order (`polish.md` §9). The flat lines
+/// stand under marks that are strokes and over filled bars; the reference
+/// lines under every mark on a line chart, and on a bar chart over the bars
+/// and the flat lines. Lines lie straight on the bars, with nothing of the
+/// ground between (L90).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -470,28 +460,21 @@ class SeriesPlotPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.butt
         ..strokeWidth = geometry.snapWidth(ChartMetrics.referenceLineWidth)
-        ..color = inks.referenceOn(geometry),
-      _referenceCasing = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.butt
-        ..strokeWidth =
-            geometry.snapWidth(ChartMetrics.referenceLineWidth) +
-            2 * ChartMetrics.lineCasing
-        ..color = inks.ground,
+        ..color = inks.referenceInk(overMarks: geometry.referencesOverMarks),
       _levels = [
         for (final marks in geometry.marks)
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeCap = StrokeCap.butt
             ..strokeWidth = geometry.snapWidth(ChartMetrics.statLineWidth)
-            ..color = inks.computedOf(marks.series.slot),
+            ..color = inks.levelOf(marks.series.slot, filled: marks.filled),
       ],
       _levelDots = [
         for (final marks in geometry.marks)
           Paint()
             ..strokeCap = StrokeCap.round
             ..strokeWidth = geometry.snapWidth(ChartMetrics.extremesDotWidth)
-            ..color = inks.computedOf(marks.series.slot),
+            ..color = inks.levelOf(marks.series.slot, filled: marks.filled),
       ],
       _series = [
         for (final marks in geometry.marks)
@@ -504,7 +487,6 @@ class SeriesPlotPainter extends CustomPainter {
   final Paint _ground;
   final Paint _baseline;
   final Paint _reference;
-  final Paint _referenceCasing;
 
   /// Per series, the paint of its flat lines' dashes and of their dots.
   final List<Paint> _levels;
@@ -520,26 +502,16 @@ class SeriesPlotPainter extends CustomPainter {
     if (references != null && !geometry.referencesOverMarks) {
       canvas.drawPath(references, _reference);
     }
-    final strips = geometry.levelStrips;
-    if (strips == null) _paintLevels(canvas);
+    if (!geometry.filled) _paintLevels(canvas);
     for (var index = _series.length - 1; index >= 0; index--) {
       _series[index].paintMarks(canvas, _ground);
     }
+    if (geometry.filled) _paintLevels(canvas);
     if (references != null && geometry.referencesOverMarks) {
-      if (geometry.filled) canvas.drawPath(references, _referenceCasing);
       canvas.drawPath(references, _reference);
     }
-    if (strips != null) {
-      canvas.drawPath(strips, _ground);
-      final onStrips = geometry.stripReferencePath;
-      if (onStrips != null) canvas.drawPath(onStrips, _reference);
-      _paintLevels(canvas);
-    }
     for (var index = _series.length - 1; index >= 0; index--) {
-      _series[index].paintLines(
-        canvas,
-        goalOnStrip: geometry.stripGoals.contains(index),
-      );
+      _series[index].paintLines(canvas);
     }
   }
 
@@ -562,8 +534,9 @@ class SeriesPlotPainter extends CustomPainter {
 /// `repaint:`, so a drag never repaints the plot. It draws the hairline at
 /// the read day and a mark on each series' value of that day — one line and
 /// at most four marks, found by a binary search per series. On bars it
-/// draws one box round the read bucket's bars instead (L65), which never
-/// crosses the bar it reads.
+/// tints the read bucket and draws its measured bars again in the strong ink
+/// (L106); the hairline and the marks stand on the tint only where no measured
+/// bar does — a later one, the dense form — so nothing crosses the bar read.
 class SeriesCursorPainter extends CustomPainter {
   SeriesCursorPainter({
     required this.geometry,
@@ -572,11 +545,15 @@ class SeriesCursorPainter extends CustomPainter {
   }) : _hairline = Paint()
          ..color = inks.cursor
          ..strokeWidth = geometry.snapWidth(ChartMetrics.cursorLineWidth),
-       _box = Paint()
-         ..style = PaintingStyle.stroke
-         ..color = inks.cursor
-         ..strokeWidth = geometry.snapWidth(ChartMetrics.cursorLineWidth),
+       _tint = Paint()
+         ..color = inks
+             .strongOf(geometry.marks.firstOrNull?.series.slot ?? 0)
+             .withValues(alpha: ChartMetrics.barCursorTint),
        _ground = Paint()..color = inks.ground,
+       _bars = [
+         for (final marks in geometry.marks)
+           Paint()..color = inks.strongOf(marks.series.slot),
+       ],
        _fills = [
          for (final line in geometry.marks)
            Paint()..color = inks.of(line.series.slot),
@@ -596,8 +573,11 @@ class SeriesCursorPainter extends CustomPainter {
   /// The read day's number (L30), null at rest.
   final ValueListenable<int?> cursor;
   final Paint _hairline;
-  final Paint _box;
+  final Paint _tint;
   final Paint _ground;
+
+  /// Per series, the paint of its bar while it is read.
+  final List<Paint> _bars;
   final List<Paint> _fills;
 
   /// The ring of a later day's mark: hollow, as the plot draws that day.
@@ -611,9 +591,8 @@ class SeriesCursorPainter extends CustomPainter {
     }
     final box = geometry.cursorBoxOf(day);
     if (box != null) {
-      // Never filled: a later bar keeps its dashes inside it (CL).
-      canvas.drawRRect(box, _box);
-      return;
+      canvas.drawRRect(box, _tint);
+      if (_paintBars(canvas, day)) return;
     }
     final x = geometry.snap(geometry.xOf(day));
     canvas.drawLine(Offset(x, 0), Offset(x, size.height), _hairline);
@@ -674,6 +653,22 @@ class SeriesCursorPainter extends CustomPainter {
           ..drawCircle(at, ChartMetrics.cursorDotRadius, _fills[index]);
       }
     }
+  }
+
+  /// Draws every series' measured bar of [day] in its strong ink, and whether
+  /// there was one.
+  bool _paintBars(Canvas canvas, int day) {
+    var read = false;
+    for (var index = geometry.marks.length - 1; index >= 0; index--) {
+      final bar = switch (geometry.marks[index]) {
+        SeriesPlotLine() => null,
+        final SeriesPlotBars bars => bars.barOn(day),
+      };
+      if (bar == null) continue;
+      canvas.drawRRect(bar, _bars[index]);
+      read = true;
+    }
+    return read;
   }
 
   @override

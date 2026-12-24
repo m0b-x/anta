@@ -611,7 +611,7 @@ void main() {
         );
       });
 
-      testWidgets('monthly bars under a goal and a cased reference line, '
+      testWidgets('monthly bars under a goal and a reference line, '
           '${cell.label}', (tester) async {
         await shootBars(
           tester,

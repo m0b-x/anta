@@ -228,9 +228,6 @@ final class SeriesPlotGeometry {
     this.referencePath,
     List<double?> referenceYs = const [],
     this.referencesOverMarks = false,
-    this.levelStrips,
-    this.stripReferencePath,
-    this.stripGoals = const {},
   }) : gridYs = List.unmodifiable(gridYs),
        marks = List.unmodifiable(marks),
        referenceYs = List.unmodifiable(referenceYs),
@@ -263,8 +260,8 @@ final class SeriesPlotGeometry {
   /// line, which has none.
   final Path? baseline;
 
-  /// The width of one bucket's bars side by side, where the cursor's box
-  /// stands round them (L65): zero in the dense form, null on a line.
+  /// The width of one bucket's bars side by side, which the cursor's tint
+  /// stands behind (L106): zero in the dense form, null on a line.
   final double? barGroupWidth;
 
   /// The bucket index of [startDay], from which [slotOf] counts.
@@ -283,8 +280,8 @@ final class SeriesPlotGeometry {
   /// Per series, in the chart's order.
   final List<SeriesPlotMarks> marks;
 
-  /// Every reference line in reach, one path for all of them, but for those
-  /// of [stripReferencePath]; null where none is.
+  /// Every reference line in reach, one path for all of them; null where none
+  /// is.
   final Path? referencePath;
 
   /// Per reference line as given, the centre of its snapped line; null out
@@ -292,26 +289,13 @@ final class SeriesPlotGeometry {
   final List<double?> referenceYs;
 
   /// Whether the reference lines stand over the marks — over bars, which would
-  /// hide them, each on a casing where the bars are [filled] (L66) — rather
-  /// than under them. The builder's answer, so the painter never asks the
-  /// kind.
+  /// hide them — rather than under them. The builder's answer, so the painter
+  /// never asks the kind.
   final bool referencesOverMarks;
 
   /// Whether the marks are filled bars, standing or dense. Every series of a
   /// chart takes one form, so the first answers for all.
   bool get filled => marks.isNotEmpty && marks.first.filled;
-
-  /// The strips of ground the average and the median lines of every series
-  /// stand on over filled bars (L82), empty where none has one. Null where
-  /// the flat lines need none — there is no flat line, or the marks are
-  /// strokes, under which the flat lines are painted.
-  final Path? levelStrips;
-
-  /// The reference lines that lie on [levelStrips], and the indices in [marks]
-  /// of the goals that do: near a strip, a line's own casing would cut the
-  /// flat line on it. Null and empty where none does.
-  final Path? stripReferencePath;
-  final Set<int> stripGoals;
 
   /// [kind]'s geometry, over buckets of [bucket].
   factory SeriesPlotGeometry.build(
@@ -362,9 +346,17 @@ final class SeriesPlotGeometry {
   };
 
   /// Whether a lone series of [kind] is drawn as filled bars: the ink its
-  /// trend and the trend's mark in the key take, which the key asks before
-  /// there is a geometry.
+  /// trend, its flat lines and their marks in the key take, which the key asks
+  /// before there is a geometry.
   static bool fillsAlone(ChartKind kind) => switch (kind) {
+    ChartKind.line => false,
+    ChartKind.bar => true,
+  };
+
+  /// Whether [kind]'s reference lines stand over its marks
+  /// ([referencesOverMarks]): the ink of their marks in the key, which is
+  /// shown before there is a geometry.
+  static bool referencesOver(ChartKind kind) => switch (kind) {
     ChartKind.line => false,
     ChartKind.bar => true,
   };
@@ -560,11 +552,10 @@ final class SeriesPlotGeometry {
     devicePixelRatio: devicePixelRatio,
   );
 
-  /// The box the cursor draws round the bars of the bucket that holds [day]
-  /// (L65, `bars.md` §5): the group's width and [ChartMetrics.barCursorPad]
-  /// each side, [ChartMetrics.barCursorMinWidth] at least, the plot's full
-  /// height, its edges snapped and set in by half the stroke. Null on a
-  /// line, whose cursor is a hairline.
+  /// The box the cursor tints behind the bars of the bucket that holds [day]
+  /// (L106): the group's width and [ChartMetrics.barCursorPad] each side,
+  /// [ChartMetrics.barCursorMinWidth] at least, the plot's full height, its
+  /// edges snapped. Null on a line, whose cursor is a hairline.
   RRect? cursorBoxOf(int day) {
     final group = barGroupWidth;
     if (group == null) return null;
@@ -573,12 +564,11 @@ final class SeriesPlotGeometry {
       group / 2 + ChartMetrics.barCursorPad,
       ChartMetrics.barCursorMinWidth / 2,
     );
-    final inset = snapWidth(ChartMetrics.cursorLineWidth) / 2;
     return RRect.fromLTRBR(
-      snap(centre - half) + inset,
-      inset,
-      snap(centre + half) - inset,
-      size.height - inset,
+      snap(centre - half),
+      0,
+      snap(centre + half),
+      size.height,
       const Radius.circular(ChartMetrics.barCursorRadius),
     );
   }

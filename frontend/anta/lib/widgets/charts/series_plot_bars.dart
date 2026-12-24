@@ -1,11 +1,9 @@
 part of 'series_plot_geometry.dart';
 
 /// A bar chart's marks (`bars.md` §2): the measured bars, the later ones as
-/// dashed outlines; the goal on its casing (L66) and, on daily bars, the trend
-/// stand over every series' filled bars, and so do the flat lines, the
-/// average's and the median's on their strips
-/// ([SeriesPlotGeometry.levelStrips]). Where a bar would be
-/// narrower than [ChartMetrics.barMinWidth], [bars] holds the dense form
+/// dashed outlines; the flat lines, the goal and, on daily bars, the trend lie
+/// straight on every series' filled bars and cut none (L90). Where a bar would
+/// be narrower than [ChartMetrics.barMinWidth], [bars] holds the dense form
 /// instead (DD, L67).
 final class SeriesPlotBars extends SeriesPlotMarks {
   SeriesPlotBars._({
@@ -24,11 +22,15 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required this.stroked,
     required this.later,
     required this.barRects,
+    required List<RRect> shapes,
+    required Int32List shapeIndices,
     required this.laterRects,
     required this.vertices,
     required this.laterVertices,
     super.goalY,
-  }) : super._();
+  }) : _shapes = shapes,
+       _shapeIndices = shapeIndices,
+       super._();
 
   /// The measured bars, one rounded rectangle each from the baseline up, or
   /// down for a value below zero (L62); in the dense form, the columns'
@@ -57,6 +59,11 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   final Float32List barRects;
   final Float32List laterRects;
 
+  /// Each measured bar's shape in [bars], and beside it, ascending, the index
+  /// of its value in the series' data; none in the dense form.
+  final List<RRect> _shapes;
+  final Int32List _shapeIndices;
+
   /// The dense form's columns, x and y in turn — a column's centre and its
   /// value farthest from zero — and its later columns' (with the last
   /// measured column first where there is one).
@@ -68,6 +75,19 @@ final class SeriesPlotBars extends SeriesPlotMarks {
 
   /// Whether [later] holds anything to draw.
   bool get hasLater => laterRects.isNotEmpty || laterVertices.length >= 4;
+
+  /// The measured bar of [day], which the cursor draws again in the strong ink
+  /// (L106): two binary searches, since a drag asks for it at every bucket.
+  /// Null where none stands — no value, a zero, a later bar, the dense form.
+  RRect? barOn(int day) {
+    final days = series.data.days;
+    final index = chartDayLowerBound(days, day);
+    if (index >= days.length || days[index] != day) return null;
+    final at = chartDayLowerBound(_shapeIndices, index);
+    return at < _shapeIndices.length && _shapeIndices[at] == index
+        ? _shapes[at]
+        : null;
+  }
 }
 
 /// [SeriesPlotGeometry.bar]'s body.
@@ -158,10 +178,6 @@ SeriesPlotGeometry _barGeometry({
       ),
   ];
   final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
-  final strips = marks.first.stroked
-      ? null
-      : _stripsOf(frame, marks, referenceYs, baseline.getBounds());
-  final onStrips = strips?.references ?? const <int>{};
   return SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -177,138 +193,10 @@ SeriesPlotGeometry _barGeometry({
     slotted: true,
     baseline: baseline,
     barGroupWidth: group,
-    referencePath: SeriesPlotGeometry._referencePathOf(frame, [
-      for (final (at, y) in referenceYs.indexed)
-        if (!onStrips.contains(at)) y,
-    ]),
+    referencePath: SeriesPlotGeometry._referencePathOf(frame, referenceYs),
     referenceYs: referenceYs,
     referencesOverMarks: true,
-    levelStrips: strips?.path,
-    stripReferencePath: SeriesPlotGeometry._referencePathOf(frame, [
-      for (final at in onStrips) referenceYs[at],
-    ]),
-    stripGoals: strips?.goals ?? const {},
   );
-}
-
-/// The strips of ground over filled bars, one path for all of them, and the
-/// indices of the goals and of the reference lines that lie on one.
-typedef _Strips = ({Path path, Set<int> goals, Set<int> references});
-
-/// The ground under the average and the median lines of every one of [marks]
-/// (L82): solid strips across the plot, since a casing in their own dashes
-/// leaves bites in the bars that read as data. They are painted before any
-/// flat line, so no strip cuts a neighbour; null where there is no flat line.
-/// The low and the high have none: it would cut the lowest and the highest
-/// bar off their own lines.
-///
-/// Strips closer than [ChartMetrics.statStripMergeGap] are one, and none
-/// touches the [baseline]: an average of zero would erase the zero line and
-/// the foot of every bar. So two either side of it stay two, however close.
-///
-/// A goal, or a reference line at one of [referenceYs], whose cased band
-/// comes as near to a strip lies on it: the strip grows to hold the band, up
-/// to the zero line, and one within reach only of the grown strip joins as
-/// well, since that strip would cut into it. One on the zero line itself
-/// has no side to stand on and joins none, as a flat line there has no strip.
-_Strips? _stripsOf(
-  SeriesPlotGeometry geometry,
-  List<SeriesPlotBars> marks,
-  List<double?> referenceYs,
-  Rect baseline,
-) {
-  if (marks.every((one) => one.levelYs.isEmpty)) return null;
-  // In whole device pixels, where two edges meet or do not: as fractions,
-  // two on one pixel differ by a rounding.
-  final ratio = geometry.devicePixelRatio;
-  int pixel(double logical) => (logical * ratio).round();
-  final height =
-      geometry.snapWidth(ChartMetrics.statLineWidth) +
-      2 * ChartMetrics.statStripCasing;
-  final casing = (ChartMetrics.lineCasing * ratio).ceil();
-  final baselineTop = pixel(baseline.top);
-  final baselineBottom = pixel(baseline.bottom);
-
-  // Every span that may be part of a strip, top down: a flat line's own, and
-  // a goal's or a reference line's band, which needs one of those near it.
-  final spans = <({int from, int to, int? goal, int? reference})>[];
-  void addFlat(double y) {
-    final from = pixel(y - height / 2);
-    final to = from + pixel(height);
-    if (from <= baselineBottom && to >= baselineTop) return;
-    spans.add((from: from, to: to, goal: null, reference: null));
-  }
-
-  void addBand(double? y, double width, {int? goal, int? reference}) {
-    if (y == null) return;
-    final lineHeight = geometry.snapWidth(width);
-    final top = pixel(y - lineHeight / 2);
-    final bottom = top + pixel(lineHeight);
-    // On the zero line: a goal's stroke is wider, so it covers the baseline
-    // rather than matching it.
-    if (top <= baselineTop && bottom >= baselineBottom) return;
-    final from = top - casing;
-    final to = bottom + casing;
-    final above = top < baselineTop;
-    spans.add((
-      from: above ? from : math.max(from, baselineBottom),
-      to: above ? math.min(to, baselineTop) : to,
-      goal: goal,
-      reference: reference,
-    ));
-  }
-
-  for (final (at, one) in marks.indexed) {
-    final levels = one.series.levels.where((level) => level.value.isFinite);
-    for (final (index, level) in levels.indexed) {
-      switch (level.kind) {
-        case SeriesPlotLevelKind.mean || SeriesPlotLevelKind.median:
-          addFlat(one.levelYs[index]);
-        case SeriesPlotLevelKind.low || SeriesPlotLevelKind.high:
-          break;
-      }
-    }
-    addBand(one.goalY, ChartMetrics.goalLineWidth, goal: at);
-  }
-  for (final (at, y) in referenceYs.indexed) {
-    addBand(y, ChartMetrics.referenceLineWidth, reference: at);
-  }
-  spans.sort((a, b) => a.from.compareTo(b.from));
-
-  final path = Path();
-  final goals = <int>{};
-  final references = <int>{};
-  // Walks the spans in runs with less than the gap between two neighbours: a
-  // run that holds a flat line is one strip, one of bands alone is none.
-  for (var start = 0; start < spans.length;) {
-    var bottom = spans[start].to;
-    var end = start + 1;
-    while (end < spans.length) {
-      final next = spans[end];
-      final near =
-          (next.from - bottom) / ratio < ChartMetrics.statStripMergeGap;
-      if (!near || bottom <= baselineTop && next.from >= baselineBottom) break;
-      bottom = math.max(bottom, next.to);
-      end++;
-    }
-    final run = spans.sublist(start, end);
-    if (run.any((span) => span.goal == null && span.reference == null)) {
-      path.addRect(
-        Rect.fromLTRB(
-          0,
-          run.first.from / ratio,
-          geometry.size.width,
-          bottom / ratio,
-        ),
-      );
-      for (final span in run) {
-        if (span.goal case final at?) goals.add(at);
-        if (span.reference case final at?) references.add(at);
-      }
-    }
-    start = end;
-  }
-  return (path: path, goals: goals, references: references);
 }
 
 /// One series' bars, standing [place]-th in each bucket's group (L60): a
@@ -338,6 +226,8 @@ SeriesPlotBars _barsOf(
   final averagePath = Path();
   final days = <int>[];
   final barRects = <double>[];
+  final shapes = <RRect>[];
+  final shapeIndices = <int>[];
   final laterRects = <double>[];
   final vertices = <double>[];
   final laterVertices = <double>[];
@@ -372,18 +262,19 @@ SeriesPlotBars _barsOf(
         );
         final above = value > 0 ? corner : Radius.zero;
         final below = value > 0 ? Radius.zero : corner;
-        bars.addRRect(
-          RRect.fromLTRBAndCorners(
-            left,
-            top,
-            right,
-            bottom,
-            topLeft: above,
-            topRight: above,
-            bottomLeft: below,
-            bottomRight: below,
-          ),
+        final shape = RRect.fromLTRBAndCorners(
+          left,
+          top,
+          right,
+          bottom,
+          topLeft: above,
+          topRight: above,
+          bottomLeft: below,
+          bottomRight: below,
         );
+        bars.addRRect(shape);
+        shapes.add(shape);
+        shapeIndices.add(i);
         barRects.addAll([left, top, right, bottom]);
       } else {
         _laterBar(later, left, value > 0 ? top : bottom, right, zeroY);
@@ -427,6 +318,8 @@ SeriesPlotBars _barsOf(
     levelDots: levels.dots,
     levelYs: levels.ys,
     barRects: Float32List.fromList(barRects),
+    shapes: shapes,
+    shapeIndices: Int32List.fromList(shapeIndices),
     laterRects: Float32List.fromList(laterRects),
     vertices: Float32List.fromList(vertices),
     laterVertices: Float32List.fromList(laterVertices),

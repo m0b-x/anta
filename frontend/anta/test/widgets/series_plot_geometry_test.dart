@@ -1931,7 +1931,6 @@ void main() {
         expect(without.marks.single.levels, isNull);
         expect(without.marks.single.levelDots, isNull);
         expect(without.marks.single.levelYs, isEmpty);
-        expect(without.levelStrips, isNull);
       }
     });
 
@@ -1945,309 +1944,60 @@ void main() {
       expect(marks.levelYs, isEmpty);
     });
 
-    /// Each strip of [geometry], top down.
-    List<Rect> stripsOf(SeriesPlotGeometry geometry) => [
-      for (final strip in geometry.levelStrips!.computeMetrics())
-        strip.extractPath(0, strip.length).getBounds(),
-    ];
-
-    /// The lines of [kind] at [values], over the bars of a month of amounts
-    /// from [low] to 100.
-    SeriesPlotGeometry overBars(
-      List<double> values, {
-      SeriesPlotLevelKind kind = SeriesPlotLevelKind.mean,
-      double low = 10,
-      double? goal,
-      List<double> references = const [],
-      double devicePixelRatio = 1,
-    }) => build(
-      [
-        SeriesPlotSeries(
-          data: chartSeriesOf(
-            [for (var d = 30; d >= 0; d--) chartToday - d],
-            [for (var d = 30; d >= 0; d--) d.isEven ? 100 : low],
-          ),
-          goal: goal,
-          levels: [
-            for (final value in values)
-              SeriesPlotLevel(kind: kind, value: value),
-          ],
-        ),
-      ],
-      kind: ChartKind.bar,
-      references: [
-        for (final value in references) SeriesPlotReference(value: value),
-      ],
-      devicePixelRatio: devicePixelRatio,
-    );
-
-    /// The value that stands [dp] over [value] in [geometry].
-    double over(SeriesPlotGeometry geometry, double value, double dp) =>
-        value + dp * value / (geometry.yOf(0) - geometry.yOf(value));
-
-    test('over filled bars the average and the median of every series stand '
-        'on a strip of ground; strokes need none (L82)', () {
-      final two = [weight(every), weight(every.sublist(0, 1), slot: 1)];
-      expect(build(two).levelStrips, isNull);
-      expect(build(two, kind: ChartKind.bar, days: 365).levelStrips, isNull);
-      final dense = build([two.first], kind: ChartKind.bar, days: 365);
-      expect((dense.marks.single as SeriesPlotBars).dense, isTrue);
-      expect(dense.levelStrips, isNotNull);
-
-      const spread = [
-        SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 60),
-        SeriesPlotLevel(kind: SeriesPlotLevelKind.median, value: 40),
-      ];
-      final bars = build([
-        weight(spread),
-        weight(every.sublist(0, 1), slot: 1),
-      ], kind: ChartKind.bar);
-      final strips = stripsOf(bars);
-      expect(strips, hasLength(3));
-      const height =
-          ChartMetrics.statLineWidth + 2 * ChartMetrics.statStripCasing;
-      for (final strip in strips) {
-        expect(strip.left, 0);
-        expect(strip.right, closeTo(width, 1e-3));
-        expect(strip.height, closeTo(height, 1e-3));
-      }
-      for (final marks in bars.marks) {
-        for (final y in marks.levelYs) {
-          for (final x in [1.0, width / 2, width - 1]) {
-            expect(bars.levelStrips!.contains(Offset(x, y)), isTrue);
-          }
-        }
-      }
-    });
-
-    test('the low and the high have no strip and join none (L82)', () {
-      final plain = overBars(const [50]);
-      for (final kind in [SeriesPlotLevelKind.low, SeriesPlotLevelKind.high]) {
-        final alone = overBars([50], kind: kind);
-        // A path all the same: with none the painter would put the line under
-        // the bars, as it does over strokes.
-        expect(stripsOf(alone), isEmpty, reason: kind.name);
-        expect(alone.marks.single.levelDots, isNotNull);
-        final beside = build([
+    test('over filled bars every line lies whole across the plot, however near '
+        'another or the baseline (L90)', () {
+      SeriesPlotGeometry overBars(
+        List<double> means, {
+        double? goal,
+        List<double> references = const [],
+      }) => build(
+        [
           SeriesPlotSeries(
-            data: plain.marks.single.series.data,
+            data: chartSeriesOf(
+              [for (var d = 30; d >= 0; d--) chartToday - d],
+              [for (var d = 30; d >= 0; d--) d.isEven ? 100 : 10],
+            ),
+            goal: goal,
             levels: [
-              SeriesPlotLevel(kind: kind, value: over(plain, 50, 5)),
-              const SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 50),
+              for (final value in means)
+                SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: value),
             ],
           ),
-        ], kind: ChartKind.bar);
-        expect(beside.marks.single.levelYs, hasLength(2));
-        expect(stripsOf(beside), stripsOf(plain), reason: kind.name);
-      }
-    });
+        ],
+        kind: ChartKind.bar,
+        references: [
+          for (final value in references) SeriesPlotReference(value: value),
+        ],
+      );
 
-    test('two strips with less than 4 dp between them are one, in any order '
-        '(L82)', () {
       final plain = overBars(const [50]);
-      for (final (apart, count) in [(4.0, 1), (6.0, 1), (7.0, 2), (12.0, 2)]) {
-        for (final values in [
-          [50.0, over(plain, 50, apart)],
-          [over(plain, 50, apart), 50.0],
-        ]) {
-          final geometry = overBars(values);
-          final ys = [...geometry.marks.single.levelYs]..sort();
-          expect(ys.last - ys.first, closeTo(apart, 1e-6));
-          final strips = stripsOf(geometry);
-          expect(strips, hasLength(count), reason: '$apart apart');
-          final alone = stripsOf(plain).single;
-          expect(strips.last.bottom, alone.bottom);
-          expect(strips.first.top, closeTo(alone.top - apart, 1e-3));
-        }
-      }
-      // A chain of three near ones is one from the first to the last.
-      final three = overBars([50, over(plain, 50, 6), over(plain, 50, 12)]);
-      expect(stripsOf(three).single.height, closeTo(15, 1e-3));
-    });
-
-    test('a goal or a reference line whose casing comes within 4 dp of a '
-        'strip lies on it, and the strip holds that casing (L82)', () {
-      final plain = overBars(const [50]);
-      final strip = stripsOf(plain).single;
-      // A cased band is 4 high, a strip 3: at 7 between their lines 3.5 is
-      // left between them, at 8 4.5.
-      for (final (apart, joins) in [
-        (0.0, true),
-        (2.0, true),
-        (7.0, true),
-        (-7.0, true),
-        (8.0, false),
-        (-8.0, false),
-      ]) {
-        final value = over(plain, 50, apart);
-        final reason = '$apart apart';
-        final withGoal = overBars(const [50], goal: value);
-        final withReference = overBars(const [50], references: [value, 90]);
-        expect(withGoal.stripGoals, joins ? {0} : isEmpty, reason: reason);
-        expect(
-          withReference.stripReferencePath,
-          joins ? isNotNull : isNull,
-          reason: reason,
-        );
-        for (final (geometry, y, lineWidth) in [
-          (withGoal, withGoal.marks.single.goalY!, ChartMetrics.goalLineWidth),
-          (
-            withReference,
-            withReference.referenceYs.first!,
-            ChartMetrics.referenceLineWidth,
-          ),
-        ]) {
-          final grown = stripsOf(geometry).single;
-          if (!joins) {
-            expect(grown, strip, reason: reason);
-            continue;
-          }
-          final half =
-              geometry.snapWidth(lineWidth) / 2 + ChartMetrics.lineCasing;
-          expect(grown.top, lessThanOrEqualTo(math.min(strip.top, y - half)));
-          expect(
-            grown.bottom,
-            greaterThanOrEqualTo(math.max(strip.bottom, y + half)),
-          );
-          // Not past the band but to the next pixel.
-          expect(grown.top, greaterThan(math.min(strip.top, y - half) - 1));
-          expect(grown.bottom, lessThan(math.max(strip.bottom, y + half) + 1));
-        }
-        // The one at 90 is far from every strip and keeps its own path.
-        expect(
-          withReference.referencePath!.getBounds().top,
-          closeTo(withReference.referenceYs.last!, 1e-3),
-        );
-        if (joins) {
-          expect(
-            withReference.stripReferencePath!.getBounds().top,
-            closeTo(withReference.referenceYs.first!, 1e-3),
-          );
-          expect(
-            withReference.referencePath!.getBounds().height,
-            closeTo(0, 1e-3),
-          );
-        }
-      }
-    });
-
-    test('a line within reach of the grown strip alone lies on it too, and '
-        'without an average or a median none does (L82)', () {
-      final plain = overBars(const [50]);
-      final near = over(plain, 50, 7);
-      final next = over(plain, 50, 14);
-      expect(overBars(const [50], references: [next]).stripReferencePath, null);
-      final chained = overBars(const [50], goal: near, references: [next]);
-      expect(chained.stripGoals, {0});
-      expect(chained.stripReferencePath, isNotNull);
-      expect(chained.referencePath, isNull);
-      expect(stripsOf(chained), hasLength(1));
-      // Two strips apart are one where a goal between them joins both.
-      final bridged = overBars([50, next], goal: near);
-      expect(stripsOf(bridged), hasLength(1));
-
-      for (final geometry in [
-        overBars(
+      expect(plain.filled, isTrue);
+      final dashes = dashesOf(plain.marks.single.levels!);
+      expect(dashes, hasLength(19), reason: 'one each 14 dp of 256.7');
+      for (final near in [50.0, 51.0, 53.0]) {
+        final crowded = overBars(
           const [50],
-          kind: SeriesPlotLevelKind.low,
-          goal: 50,
-          references: [near],
-        ),
-        overBars(const [], goal: 50, references: [near]),
-      ]) {
-        expect(geometry.stripGoals, isEmpty);
-        expect(geometry.stripReferencePath, isNull);
-        expect(geometry.referencePath, isNotNull);
-      }
-    });
-
-    test('a strip grown by a line near zero stops at the baseline, and a line '
-        'on it joins none (L82)', () {
-      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
-        final plain = overBars(const [50], low: -100, devicePixelRatio: ratio);
-        final dp = over(plain, 50, 1) - 50;
-        final baseline = plain.baseline!.getBounds();
-        for (final side in [1, -1]) {
-          final grown = overBars(
-            [side * 6 * dp],
-            low: -100,
-            references: [side * 1.5 * dp],
-            devicePixelRatio: ratio,
-          );
-          expect(grown.stripReferencePath, isNotNull, reason: '$ratio');
-          final strip = stripsOf(grown).single;
-          expect(
-            side > 0 ? strip.bottom : strip.top,
-            closeTo(side > 0 ? baseline.top : baseline.bottom, 1e-3),
-            reason: '$side at $ratio',
-          );
-          final onZero = overBars(
-            [side * 6 * dp],
-            low: -100,
-            goal: 0,
-            devicePixelRatio: ratio,
-          );
-          expect(onZero.stripGoals, isEmpty, reason: '$ratio');
-        }
-      }
-    });
-
-    test('none touches the baseline: a level on it keeps its line alone '
-        '(L82)', () {
-      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
-        final plain = overBars(const [50], devicePixelRatio: ratio);
-        for (final value in [0.0, over(plain, 50, 1) - 50]) {
-          final geometry = overBars([value], devicePixelRatio: ratio);
-          // A path all the same: with none the painter would put the line
-          // under the bars, as it does over strokes.
-          expect(stripsOf(geometry), isEmpty, reason: '$value at $ratio');
-          expect(geometry.marks.single.levels, isNotNull);
-          final both = overBars([value, 50], devicePixelRatio: ratio);
-          expect(stripsOf(both), stripsOf(plain));
-        }
-      }
-    });
-
-    test('two levels close on either side of zero never join over the '
-        'baseline (L82)', () {
-      var near = 0;
-      final unit = over(overBars(const [50], low: -100), 50, 1) - 50;
-      for (var off = 1.0; off <= 6; off += 0.25) {
-        final geometry = overBars(
-          [off * unit, -off * unit],
-          low: -100,
-          devicePixelRatio: 3,
+          goal: near,
+          references: [near, 90, 0],
         );
-        final baseline = geometry.baseline!.getBounds();
-        final strips = stripsOf(geometry);
-        for (final strip in strips) {
-          expect(
-            strip.bottom < baseline.top || strip.top > baseline.bottom,
-            isTrue,
-            reason: '$strip over $baseline',
-          );
-        }
-        if (strips.length == 2 &&
-            strips.last.top - strips.first.bottom <
-                ChartMetrics.statStripMergeGap) {
-          near++;
+        final marks = crowded.marks.single;
+        expect(dashesOf(marks.levels!), dashes, reason: '$near');
+        final (start, length) = dashesOf(marks.goal).single;
+        expect(start, 0, reason: '$near');
+        expect(length, closeTo(width, 1e-2), reason: '$near');
+        final lines = dashesOf(crowded.referencePath!);
+        expect(lines, hasLength(3), reason: '$near');
+        for (final (start, length) in lines) {
+          expect(start, 0, reason: '$near');
+          expect(length, closeTo(width, 1e-2), reason: '$near');
         }
       }
-      expect(near, greaterThan(0));
-    });
-
-    test('a strip\'s edges stand on device pixels (L82)', () {
-      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
-        final strips = stripsOf(
-          overBars(const [33.3, 47.7, 50.1, 81.9], devicePixelRatio: ratio),
-        );
-        expect(strips, hasLength(3), reason: '$ratio');
-        for (final strip in strips) {
-          for (final edge in [strip.top * ratio, strip.bottom * ratio]) {
-            expect(edge, closeTo(edge.roundToDouble(), 1e-3), reason: '$ratio');
-          }
-        }
-      }
+      final onZero = overBars(const [0]);
+      expect(dashesOf(onZero.marks.single.levels!), dashes);
+      expect(
+        onZero.marks.single.levelYs.single,
+        closeTo(onZero.baseline!.getBounds().center.dy, 1),
+      );
     });
   });
 
@@ -2401,56 +2151,57 @@ void main() {
       }
     });
 
-    test('bar widths follow §7\'s table to a device pixel, 1 to 4 series', () {
+    test('bars take 72 % of their slot to a device pixel, 1 to 4 series '
+        '(L105)', () {
       final cases = <(String, int, int, ChartBucket, List<double?>)>[
         (
           'day 1M',
           chartToday - 30,
           chartToday,
           ChartBucket.day,
-          [5.43, 2.22, null, null],
+          [5.59, 2.3, null, null],
         ),
         (
           'week 1M',
           dayOf(2026, 11, 2),
           chartToday,
           ChartBucket.week,
-          [24, 13.5, 8.7, 6.3],
+          [24, 13.94, 8.96, 6.47],
         ),
         (
           'week 3M',
           weeksFrom,
           chartToday,
           ChartBucket.week,
-          [12.0, 5.5, 3.35, 2.26],
+          [12.38, 5.69, 3.46, 2.34],
         ),
         (
           'week 6M',
           dayOf(2026, 6, 8),
           chartToday,
           ChartBucket.week,
-          [6.24, 2.62, null, null],
+          [6.42, 2.71, null, null],
         ),
         (
           'week 1Y',
           dayOf(2025, 12, 8),
           chartToday,
           ChartBucket.week,
-          [3.18, null, null, null],
+          [3.27, null, null, null],
         ),
         (
           'month 6M',
           dayOf(2026, 6),
           yearTo,
           ChartBucket.month,
-          [24, 11.5, 7.4, 5.3],
+          [24, 11.88, 7.59, 5.44],
         ),
         (
           'month 1Y',
           yearFrom,
           yearTo,
           ChartBucket.month,
-          [12.96, 5.98, 3.65, 2.49],
+          [13.33, 6.17, 3.78, 2.58],
         ),
       ];
       for (final (name, from, to, bucket, expected) in cases) {
@@ -2481,7 +2232,7 @@ void main() {
             final widths = widthsOf(bars.barRects);
             expect(widths, hasLength(days.length), reason: reason);
             for (final width in widths) {
-              expect(width, closeTo(want, 1), reason: reason);
+              expect(width, closeTo(want, 0.5 + 1e-6), reason: reason);
               expect(width, width.roundToDouble(), reason: reason);
               expect(width, lessThanOrEqualTo(ChartMetrics.barMaxWidth));
               expect(width, widths.first, reason: 'one width: $reason');
@@ -2489,6 +2240,109 @@ void main() {
           }
         }
       }
+    });
+
+    test('a bar\'s far corners are 4, half its width at most, and its foot '
+        'and the dense form are square (L105)', () {
+      final days = [for (var d = 9; d >= 0; d--) chartToday - d];
+      SeriesPlotBars at(double slotWidth, double value) => barsOf(
+        slotted(
+          [
+            plain(days, [for (final _ in days) value]),
+          ],
+          startDay: days.first,
+          endDay: days.last,
+          width: insets + days.length * slotWidth,
+        ),
+      );
+      for (final (slotWidth, width, corner) in [
+        (22.0, 16.0, 4.0),
+        (8.0, 6.0, 3.0),
+        (4.0, 3.0, 1.5),
+      ]) {
+        for (final value in [5.0, -5.0]) {
+          final reason = '$slotWidth wide at $value';
+          final shape = at(slotWidth, value).barOn(days[4])!;
+          expect(shape.width, width, reason: reason);
+          final top = [shape.tlRadius, shape.trRadius];
+          final bottom = [shape.blRadius, shape.brRadius];
+          final (far, foot) = value > 0 ? (top, bottom) : (bottom, top);
+          expect(far, everyElement(Radius.circular(corner)), reason: reason);
+          expect(foot, everyElement(Radius.zero), reason: reason);
+        }
+      }
+
+      final dense = at(1, 5);
+      expect(dense.dense, isTrue);
+      final fill = dense.bars.getBounds();
+      for (final corner in [
+        fill.topLeft + const Offset(0.05, 0.05),
+        fill.topRight + const Offset(-0.05, 0.05),
+      ]) {
+        expect(dense.bars.contains(corner), isTrue);
+      }
+    });
+
+    test('the bar of a day is its measured bar as it stands in the plot, and '
+        'none for a zero, an empty day, a later one or the dense form', () {
+      final all = [for (var d = 9; d >= 0; d--) chartToday - d];
+      final days = [...all]..removeAt(3);
+      final geometry = slotted(
+        [
+          SeriesPlotSeries(
+            data: chartSeriesOf(days, [
+              4,
+              0,
+              -3,
+              6,
+              double.nan,
+              2,
+              5,
+              7,
+              8,
+            ], laterFrom: 7),
+          ),
+        ],
+        startDay: all.first,
+        endDay: all.last,
+      );
+      final bars = barsOf(geometry);
+      final rects = bars.barRects;
+      final held = [days[0], days[2], days[3], days[5], days[6]];
+      expect(rects, hasLength(4 * held.length));
+      for (final (at, day) in held.indexed) {
+        final shape = bars.barOn(day)!;
+        expect(
+          [shape.left, shape.top, shape.right, shape.bottom],
+          [for (var k = 0; k < 4; k++) closeTo(rects[at * 4 + k], 1e-4)],
+          reason: '$at',
+        );
+        expect(shape.center.dx, closeTo(geometry.xOf(day), 0.5));
+      }
+      for (final day in [
+        days[1],
+        all[3],
+        days[4],
+        days[7],
+        days[8],
+        all.first - 1,
+        all.last + 1,
+      ]) {
+        expect(bars.barOn(day), isNull, reason: '${day - all.first}');
+      }
+
+      final year = [for (var d = 364; d >= 0; d--) chartToday - d];
+      final dense = barsOf(
+        slotted(
+          [
+            plain(year, [for (final _ in year) 5]),
+          ],
+          startDay: year.first,
+          endDay: year.last,
+        ),
+      );
+      expect(dense.dense, isTrue);
+      expect(dense.barOn(year[100]), isNull);
     });
 
     test('the group stands centred on its slot, and a series keeps its '
@@ -2872,6 +2726,7 @@ void main() {
         for (final day in [months.first, months.last]) {
           final box = geometry.cursorBoxOf(day)!;
           final reason = '$count series, slot ${geometry.slotOf(day)}';
+          expect((box.top, box.bottom), (0, geometry.size.height));
           expect(box.left, greaterThanOrEqualTo(0), reason: reason);
           expect(
             box.right,
