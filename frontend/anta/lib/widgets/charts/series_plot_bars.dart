@@ -635,8 +635,8 @@ void _averageOf(
 }
 
 /// Whether the measured days of [data] at [indices] stand on average farther
-/// from their trend than its stroke with an edge is wide (L111): nearer, the
-/// edge would hide the values the line lies on.
+/// from their trend than [ChartMetrics.trendEdgeSwing] strokes of it with an
+/// edge (L111): nearer, the edge would hide the values the line lies on.
 bool _swingsWide(
   SeriesPlotGeometry geometry,
   ChartSeriesData data,
@@ -650,7 +650,10 @@ bool _swingsWide(
     sum += (geometry.yOf(data.values[i]) - geometry.yOf(data.average[i])).abs();
     count++;
   }
-  return sum > count * SeriesPlotGeometry.edgedTrendWidth(several: several);
+  return sum >
+      count *
+          ChartMetrics.trendEdgeSwing *
+          SeriesPlotGeometry.edgedTrendWidth(several: several);
 }
 
 /// [day]'s bucket counted from the epoch's: the day itself, its week (a

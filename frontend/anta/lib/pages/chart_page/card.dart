@@ -347,8 +347,9 @@ class _FiveFacts extends StatelessWidget {
 
 /// A series' distance to its goal as the facts say it — "−0.5 to goal 92", the
 /// goal's number said at full text scale as the plot's label is not (L114) — or
-/// null for a series without a goal. The words hold together; the space after
-/// the distance is where a narrow line may break.
+/// null for a series without a goal. The whole phrase holds together, so a
+/// narrow line breaks before it: a distance left behind on the line above
+/// read as the change of the fact before it.
 String? _toGoalOf(_ChartView view, int at) {
   final goal = view.series[at].goal;
   if (goal == null) return null;
@@ -357,7 +358,7 @@ String? _toGoalOf(_ChartView view, int at) {
       ? null
       : facts[at].goalDistance;
   final words = view.l10n.chartToGoalOf(view.words.value(goal));
-  return '${distance == null ? _noFact : view.words.signed(distance)} '
+  return '${distance == null ? _noFact : view.words.signed(distance)}$_nbsp'
       '${words.replaceAll(' ', _nbsp)}';
 }
 

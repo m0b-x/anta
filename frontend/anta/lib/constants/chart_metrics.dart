@@ -215,6 +215,11 @@ abstract final class ChartMetrics {
   static const double trendEdge = 1;
   static const double trendEdgeSeveral = 0.5;
 
+  /// How many of its edged widths the days must stand from the trend, on
+  /// average, before it takes the edge: at one width a calm year lost nearly
+  /// half its values' ink to the edge and read as specks round the line.
+  static const double trendEdgeSwing = 2;
+
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
 

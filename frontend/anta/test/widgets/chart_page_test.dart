@@ -800,7 +800,7 @@ void main() {
       expect(header.right, closeTo(average.right, 0.01));
       expect(header.top, closeTo(average.bottom, 0.01));
 
-      final goal = tester.getRect(find.textContaining(' to${nb}goal$nb'));
+      final goal = tester.getRect(find.textContaining('${nb}to${nb}goal$nb'));
       for (final (at, facts) in state.facts.indexed) {
         final name = tester.getRect(find.text(shown.series[at].name).last);
         final value = words.value(
@@ -2113,8 +2113,8 @@ void main() {
     );
     expect(find.text('Change'), findsOneWidget);
     expect(find.textContaining('Change$nb'), findsNothing);
-    // The goal's number stands in the words (L114); a plain space before them.
-    expect(find.text('−11 to${nb}goal${nb}80'), findsOneWidget);
+    // The goal's number stands in the words (L114), the phrase unbroken.
+    expect(find.text('−11${nb}to${nb}goal${nb}80'), findsOneWidget);
     expect(find.text('Chest${nb}108'), findsOneWidget);
     expect(find.text('Chest${nb}107.5$nb· Waist${nb}91'), findsOneWidget);
 
@@ -2509,12 +2509,11 @@ void main() {
           for (final line in lines) {
             expect(line.data, isNot(contains(' ·')));
             expect(line.data, contains('$nb· '));
-            // An entry never breaks inside itself, but for the one place
-            // after the distance to a goal (L114).
+            // An entry never breaks inside itself, the distance to a goal
+            // (L114) included: left behind on the line above, the distance
+            // read as the change of the fact before it.
             expect(
-              line.data!
-                  .replaceAll('$nb· ', '')
-                  .replaceFirst(locale == 'en' ? ' to$nb' : ' bis$nb', ''),
+              line.data!.replaceAll('$nb· ', ''),
               isNot(contains(' ')),
             );
           }
@@ -2522,8 +2521,8 @@ void main() {
             lines.where(
               (line) => line.data!.endsWith(
                 locale == 'en'
-                    ? ' to${nb}goal${nb}100'
-                    : ' bis${nb}Ziel${nb}100',
+                    ? '${nb}to${nb}goal${nb}100'
+                    : '${nb}bis${nb}Ziel${nb}100',
               ),
             ),
             hasLength(1),
@@ -2566,7 +2565,7 @@ void main() {
       );
       final goal = find.descendant(
         of: table(),
-        matching: find.textContaining(' to${nb}goal$nb'),
+        matching: find.textContaining('${nb}to${nb}goal$nb'),
       );
 
       expect(goal, findsOneWidget);

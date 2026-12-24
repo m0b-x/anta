@@ -1787,13 +1787,14 @@ void main() {
       return [for (final marks in geometry.marks) marks.averageEdged];
     }
 
-    test('it stands where the days swing wider than the edged stroke: 3.5 '
-        'for one series, 2 for several', () {
+    test('it stands where the days swing wider than two edged strokes: 7 '
+        'for one series, 4 for several', () {
       expect(SeriesPlotGeometry.edgedTrendWidth(several: false), 3.5);
       expect(SeriesPlotGeometry.edgedTrendWidth(several: true), 2);
-      expect(edgesOf([under(3.4)]), [false]);
-      expect(edgesOf([under(3.6)]), [true]);
-      expect(edgesOf([under(1.9), under(2.1, slot: 1)]), [false, true]);
+      expect(ChartMetrics.trendEdgeSwing, 2);
+      expect(edgesOf([under(6.9)]), [false]);
+      expect(edgesOf([under(7.1)]), [true]);
+      expect(edgesOf([under(3.9), under(4.1, slot: 1)]), [false, true]);
     });
 
     test('a noisy year has it, its own month and four calm lines have not', () {
