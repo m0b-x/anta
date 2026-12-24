@@ -10,6 +10,7 @@ import '../../constants/row_metrics.dart';
 import '../../constants/semantics_ids.dart';
 import '../../models/saved_chart.dart' show ChartBucket, ChartKind;
 import 'computed_line_sample.dart';
+import 'device_pixel_aligned.dart';
 import 'series_plot_geometry.dart';
 import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
@@ -355,8 +356,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
         ? fit.goals.first
         : null;
     // The label column's widest text: of what stands there whatever the flat
-    // lines say, and of theirs with their numbers and without.
+    // lines say, and of theirs with their numbers and without. The goal out of
+    // reach needs the room on the date row but is none of the column's text.
     var widest = 0.0;
+    var widestOutside = 0.0;
     var widestNames = 0.0;
     var widestNumbered = 0.0;
     final levelNumbers = <String>[];
@@ -366,18 +369,18 @@ class _SeriesPlotState extends State<SeriesPlot> {
       }
       for (var i = 0; i < widget.series.length; i++) {
         final goal = widget.series[i].goal;
-        final place = fit.goals[i];
-        if (goal == null ||
-            !(place == SeriesGoalPlace.inReach || outside != null)) {
-          continue;
+        final inReach = fit.goals[i] == SeriesGoalPlace.inReach;
+        if (goal == null || !inReach && outside == null) continue;
+        final labelWidth =
+            glyphSize -
+            glyphBearing +
+            ChartMetrics.goalGlyphGap +
+            measure('', widget.words.value(goal));
+        if (inReach) {
+          widest = math.max(widest, labelWidth);
+        } else {
+          widestOutside = labelWidth;
         }
-        widest = math.max(
-          widest,
-          glyphSize -
-              glyphBearing +
-              ChartMetrics.goalGlyphGap +
-              measure('', widget.words.value(goal)),
-        );
       }
       for (final (at, reference) in widget.references.indexed) {
         if (fit.references[at] != SeriesGoalPlace.inReach) continue;
@@ -418,7 +421,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
               width * ChartMetrics.levelGutterShare;
           final gutter = quiet
               ? 0.0
-              : math.max(widest, numbered ? widestNumbered : widestNames) +
+              : math.max(
+                      math.max(widest, widestOutside),
+                      numbered ? widestNumbered : widestNames,
+                    ) +
                     ChartMetrics.gutterGap;
           final plotWidth = math.max(0.0, width - gutter);
           final labelLeft = plotWidth + ChartMetrics.gutterGap;
@@ -540,11 +546,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   top: 0,
                   width: plotWidth,
                   height: ChartMetrics.plotHeight,
-                  child: _PlotLayers(
-                    geometry: geometry,
-                    inks: inks,
-                    cursor: widget.cursor,
-                    onRead: _read,
+                  child: DevicePixelAligned(
+                    child: _PlotLayers(
+                      geometry: geometry,
+                      inks: inks,
+                      cursor: widget.cursor,
+                      onRead: _read,
+                    ),
                   ),
                 );
 

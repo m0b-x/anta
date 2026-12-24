@@ -34,9 +34,9 @@ final class SeriesPlotLabel {
   bool get led => (placedY - y).abs() > ChartMetrics.levelLabelShift;
 }
 
-/// A label that asks for a place. [order] is its line before the snap to
-/// device pixels, so two lines on one pixel row are named in their values'
-/// order.
+/// A label that asks for a place. [y] is its line's, or the one's that stands
+/// for a flat line not drawn; [order] is its own line before the snap to device
+/// pixels, so two lines on one pixel row are named in their values' order.
 typedef _WantedLabel = ({
   SeriesPlotLabelRole role,
   int index,
@@ -91,10 +91,14 @@ typedef _WantedLabel = ({
 
   final labels = _placed(wanted, labelPitch, size.height);
   Path? leaders;
+  // Strokes of two widths snap apart by a part of a pixel, which may turn two
+  // lines at one value over: a leader never starts above the one before it.
+  var from = 0.0;
   for (final label in labels) {
+    from = math.max(from, label.y);
     if (!label.led) continue;
     (leaders ??= Path())
-      ..moveTo(size.width, label.y)
+      ..moveTo(size.width, from)
       ..lineTo(
         size.width + ChartMetrics.gutterGap - ChartMetrics.levelLeaderInset,
         label.placedY,
@@ -128,8 +132,8 @@ typedef _WantedLabel = ({
 }
 
 /// The labels of [marks]' flat lines, in [SeriesPlotLevelKind]'s order: one
-/// for each line there is, those that give way to another's pattern on their
-/// pixel row included.
+/// for each line there is, those that give way to a line they would touch
+/// included.
 List<_WantedLabel> _levelLabelsOf(
   SeriesPlotGeometry geometry,
   SeriesPlotMarks marks,
@@ -155,7 +159,8 @@ List<_WantedLabel> _levelLabelsOf(
 /// [wanted] in the column, moved apart by the least total squared distance
 /// that leaves [pitch] between any two and all of them on the plot (L95):
 /// pool-adjacent-violators over each one's y less its rank's pitches. Lines
-/// at one value keep the order they were given in.
+/// at one value, or nearer than [ChartMetrics.levelLabelTie], which is only how
+/// a mean of it was rounded, keep the order they were given in.
 List<SeriesPlotLabel> _placed(
   List<_WantedLabel> wanted,
   double pitch,
@@ -166,6 +171,14 @@ List<SeriesPlotLabel> _placed(
       final byOrder = wanted[a].order.compareTo(wanted[b].order);
       return byOrder != 0 ? byOrder : a.compareTo(b);
     });
+  for (var from = 0, to = 1; from < ranked.length; from = to++) {
+    while (to < ranked.length &&
+        wanted[ranked[to]].order - wanted[ranked[to - 1]].order <
+            ChartMetrics.levelLabelTie) {
+      to++;
+    }
+    ranked.setRange(from, to, ranked.sublist(from, to)..sort());
+  }
   final blocks = <({double sum, int count})>[];
   for (final (rank, at) in ranked.indexed) {
     var block = (sum: wanted[at].y - rank * pitch, count: 1);

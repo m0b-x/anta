@@ -55,6 +55,20 @@ class _ReshapedSample extends ComputedLineSample {
   double get trendRise => rise;
 }
 
+/// Grows the caption's line and not its letters, so a pitch changes alone.
+class _LineScaler extends TextScaler {
+  const _LineScaler(this.factor);
+
+  final double factor;
+
+  @override
+  double scale(double fontSize) =>
+      fontSize >= FormMetrics.captionLineHeight ? fontSize * factor : fontSize;
+
+  @override
+  double get textScaleFactor => 1;
+}
+
 /// What [text] says, in one style or in two.
 String _wordsOf(Text text) => text.data ?? text.textSpan!.toPlainText();
 
@@ -972,6 +986,105 @@ void main() {
       }
     });
 
+    testWidgets(
+      'where no bar read is 3 high, the hairline and the dot mark the '
+      'value too, over the bars; one high enough needs neither',
+      (tester) async {
+        phone(tester);
+        SeriesPlotSeries held(List<double> values, {int slot = 0}) =>
+            SeriesPlotSeries(
+              data: chartSeriesOf(months.sublist(0, 5), values),
+              slot: slot,
+            );
+        List<Symbol> callsOn(SeriesPlotRobot robot, int at) {
+          cursor.value = months[at];
+          final painter = cursorPainterOf(robot);
+          final canvas = _RecordingCanvas();
+          painter.paint(canvas, painter.geometry.size);
+          return canvas.calls;
+        }
+
+        const small = [
+          #drawRRect,
+          #drawRRect,
+          #drawLine,
+          #drawCircle,
+          #drawCircle,
+        ];
+        const seen = [#drawRRect, #drawRRect];
+        var robot = await pumpBars(tester, [
+          held([1, 1200, -1, 15, 30]),
+        ]);
+        final bars = plotPainter(robot).geometry.marks.single as SeriesPlotBars;
+        expect(bars.barOn(months[3])!.height, inExclusiveRange(1, 3));
+        expect(bars.barOn(months[4])!.height, inExclusiveRange(3, 5));
+        expect(callsOn(robot, 0), small, reason: '1 beside 1200');
+        expect(callsOn(robot, 1), seen);
+        expect(callsOn(robot, 2), small, reason: '-1');
+        expect(callsOn(robot, 3), small);
+        expect(callsOn(robot, 4), seen);
+
+        robot = await pumpBars(tester, [
+          held([1, 1200, 1, 1, 1]),
+          held([1200, 1, 1, 1, 1], slot: 2),
+        ]);
+        expect(callsOn(robot, 0), [...seen, #drawRRect]);
+        expect(callsOn(robot, 2), [
+          for (var shape = 0; shape < 3; shape++) #drawRRect,
+          #drawLine,
+          for (var mark = 0; mark < 4; mark++) #drawCircle,
+        ]);
+      },
+    );
+
+    testWidgets('a series\' later bars are painted over its measured ones, in '
+        'the full series ink', (tester) async {
+      phone(tester);
+      final robot = await pumpBars(tester, [monthly(laterFrom: 9)]);
+      final SeriesPlotPainter(:geometry, :inks) = plotPainter(robot);
+      final bars = geometry.marks.single as SeriesPlotBars;
+      final canvas = _RecordingCanvas();
+      plotPainter(robot).paint(canvas, geometry.size);
+      int callOf(Path path) => canvas.arguments.indexWhere(
+        (arguments) => identical(arguments.first, path),
+      );
+      expect(callOf(bars.bars), isNonNegative);
+      expect(callOf(bars.later), greaterThan(callOf(bars.bars)));
+      final later = canvas.arguments[callOf(bars.later)][1]! as Paint;
+      expect(later.color, isSameColorAs(inks.of(0)));
+      expect(later.color, isNot(isSameColorAs(inks.barOf(0))));
+    });
+
+    testWidgets('a theme switch while a bar is read repaints the cursor in the '
+        'new inks', (tester) async {
+      phone(tester);
+      final series = [monthly()];
+      Future<SeriesPlotRobot> pump({required bool dark}) => pumpChart(
+        tester,
+        series: series,
+        startDay: from,
+        endDay: to,
+        kind: ChartKind.bar,
+        bucket: ChartBucket.month,
+        average: false,
+        dark: dark,
+      );
+      final robot = await pump(dark: false);
+      cursor.value = months[4];
+      await tester.pump();
+      final light = cursorPainterOf(robot);
+      final picture = pictureOf(tester, cursorLayer(robot));
+      await pump(dark: true);
+      expect(cursor.value, months[4]);
+      final dark = cursorPainterOf(robot);
+      expect(dark.shouldRepaint(light), isTrue);
+      expect(pictureOf(tester, cursorLayer(robot)), isNot(same(picture)));
+      final canvas = _RecordingCanvas();
+      dark.paint(canvas, dark.geometry.size);
+      expect(canvas.paints.last.color, isSameColorAs(dark.inks.strongOf(0)));
+      expect(dark.inks.strongOf(0), isNot(light.inks.strongOf(0)));
+    });
+
     testWidgets('a drag over bars repaints the cursor layer and not the plot', (
       tester,
     ) async {
@@ -1195,14 +1308,19 @@ void main() {
         'line cuts a bar (L90)', (tester) async {
       phone(tester);
       final daily = weightYear();
+      // The average and the low brought down the bars: on an axis from zero
+      // the figures of a weight touch, and only the first would be drawn.
       List<SeriesPlotLevel> levelsOf(SeriesPlotSeries one, int from, int to) {
         final facts = one.data.factsBetween(from, to);
         return [
           SeriesPlotLevel(
             kind: SeriesPlotLevelKind.mean,
-            value: facts.average!,
+            value: facts.average! * 0.6,
           ),
-          SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: facts.low!),
+          SeriesPlotLevel(
+            kind: SeriesPlotLevelKind.low,
+            value: facts.low! * 0.3,
+          ),
           SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: facts.high!),
         ];
       }
@@ -1979,16 +2097,8 @@ void main() {
         expect(marks, hasLength(2), reason: reason);
         final grown = math.min(scale, ChartMetrics.readoutMaxTextScale);
         for (final mark in marks) {
-          expect(
-            mark.width,
-            closeTo(ChartMetrics.computedKeyMarkWidth * grown, 1e-3),
-            reason: reason,
-          );
-          expect(
-            mark.height,
-            closeTo(ChartMetrics.referenceKeyStroke * grown, 1e-3),
-            reason: reason,
-          );
+          expect(mark.width, closeTo(24 * grown, 1e-3), reason: reason);
+          expect(mark.height, closeTo(1.5 * grown, 1e-3), reason: reason);
         }
 
         // Both entries stand on one line.
@@ -2548,6 +2658,156 @@ void main() {
       }
     });
 
+    testWidgets('a goal out of reach stands on the date row: it widens the '
+        'column and never takes the lines\' numbers', (tester) async {
+      phone(tester);
+      final robot = await pumpMonth(tester, [lined(goal: 10000000000000)]);
+      final plot = tester.getRect(robot.plot);
+      final goal = tester.getRect(find.text('10000000000000'));
+      expect(goal.top, greaterThan(robot.plotRect.bottom));
+      expect(goal.right, closeTo(plot.right, 0.01));
+      expect(
+        plot.right - robot.plotRect.right - 8,
+        greaterThan(plot.width * 0.36),
+      );
+      expect(
+        column(robot).keys,
+        containsAll(['Average 93.1', 'Median 93.1', 'Low 92.5', 'High 93.5']),
+      );
+    });
+
+    testWidgets(
+      'the average is rounded by the window\'s measured values, never '
+      'by one after today',
+      (tester) async {
+        phone(tester);
+        final robot = await pumpChart(
+          tester,
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                [for (var d = 2; d >= 0; d--) chartToday - d, chartToday + 2],
+                [93, 92, 92, 92.75],
+                laterFrom: 3,
+              ),
+              levels: const [
+                SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 277 / 3),
+              ],
+            ),
+          ],
+          startDay: chartToday - 10,
+          endDay: chartToday + 5,
+        );
+        expect(column(robot).keys, contains('Average 92.3'));
+      },
+    );
+
+    testWidgets('a wide reference number, and a goal\'s in its own weight, end '
+        'at the card\'s content', (tester) async {
+      phone(tester);
+      final data = chartSeriesOf(
+        [for (var d = 10; d >= 0; d--) chartToday - d],
+        [for (var d = 10; d >= 0; d--) 1234560.0 + d],
+      );
+      for (final (goal, references) in [
+        (null, const [SeriesPlotReference(value: 1234565.25)]),
+        (1234565.25, const <SeriesPlotReference>[]),
+      ]) {
+        final robot = await pumpMonth(tester, [
+          SeriesPlotSeries(data: data, goal: goal),
+        ], references: references);
+        expect(
+          tester
+              .getRect(
+                find
+                    .descendant(
+                      of: robot.plot,
+                      matching: find.text('1234565.25'),
+                    )
+                    .first,
+              )
+              .right,
+          closeTo(tester.getRect(robot.plot).right, 0.01),
+          reason: 'goal $goal',
+        );
+      }
+    });
+
+    testWidgets('a gridline\'s number and a line\'s name alone are said in the '
+        'caption\'s ink and weight', (tester) async {
+      phone(tester);
+      final steps = chartSeriesOf(
+        [for (var d = 30; d >= 0; d--) chartToday - d],
+        [for (var d = 30; d >= 0; d--) 9000.0 + 10 * (d % 11) + d / 10],
+      );
+      final robot = await pumpMonth(tester, [
+        SeriesPlotSeries(
+          data: steps,
+          levels: const [
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 9051.5),
+          ],
+        ),
+      ], textScale: 1.3);
+      final caption = seriesCaptionStyle(
+        Theme.of(tester.element(robot.plot)).colorScheme,
+      );
+      final geometry = plotPainter(robot).geometry;
+      final ticks = [
+        for (final label in geometry.labels)
+          if (label.role == SeriesPlotLabelRole.tick)
+            chartWords().value(geometry.fit.ticks[label.index]),
+      ];
+      expect(ticks, isNotEmpty);
+      for (final text in ['Average', ...ticks]) {
+        final found = tester
+            .widgetList<Text>(
+              find.descendant(of: robot.plot, matching: find.text(text)),
+            )
+            .first;
+        expect(found.style, caption, reason: text);
+      }
+    });
+
+    testWidgets('a text whose line alone grows lays the column out again in a '
+        'plot of the same size', (tester) async {
+      phone(tester);
+      final series = [lined()];
+      Future<SeriesPlotGeometry> geometryAt(double lines) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 780),
+              ).copyWith(textScaler: _LineScaler(lines)),
+              child: Scaffold(
+                body: SeriesPlot(
+                  key: SeriesPlotRobot.plotKey,
+                  series: series,
+                  startDay: chartToday - 30,
+                  endDay: chartToday,
+                  words: chartWords(),
+                  cursor: cursor,
+                  semanticsLabel: 'chart',
+                ),
+              ),
+            ),
+          ),
+        );
+        return plotPainter(SeriesPlotRobot(tester)).geometry;
+      }
+
+      final first = await geometryAt(1);
+      expect(await geometryAt(1), same(first));
+      final grown = await geometryAt(1.2);
+      expect(grown.size, first.size);
+      expect(grown.labelPitch, closeTo(18 * 1.2, 1e-9));
+      expect(grown, isNot(same(first)));
+      expect([
+        for (final label in grown.labels) label.placedY,
+      ], isNot([for (final label in first.labels) label.placedY]));
+    });
+
     testWidgets('several values have no label at their flat lines (L107)', (
       tester,
     ) async {
@@ -2670,8 +2930,12 @@ void main() {
 
     /// Each path, row of dots and end mark the plot paints, by name, in the
     /// order it is painted: the days' dots are two rows, their rings first,
-    /// and an end mark is two shapes.
-    List<(String, Paint)> strokesOf(SeriesPlotRobot robot) {
+    /// and an end mark is two shapes. With [between] the bridges, the later
+    /// line and its rings are named too.
+    List<(String, Paint)> strokesOf(
+      SeriesPlotRobot robot, {
+      bool between = false,
+    }) {
       final plot = plotPainter(robot);
       final geometry = plot.geometry;
       final canvas = _RecordingCanvas();
@@ -2704,7 +2968,17 @@ void main() {
               ? 'trend'
               : switch (marks) {
                   SeriesPlotLine() =>
-                    identical(path, marks.measured) ? 'values' : null,
+                    identical(path, marks.measured)
+                        ? 'values'
+                        : !between
+                        ? null
+                        : identical(path, marks.bridges)
+                        ? 'bridges'
+                        : identical(path, marks.later)
+                        ? 'later'
+                        : identical(path, marks.laterDots)
+                        ? 'later rings'
+                        : null,
                   SeriesPlotBars() =>
                     identical(path, marks.bars) ? 'values' : null,
                 };
@@ -2829,16 +3103,56 @@ void main() {
       }
     });
 
+    testWidgets('the goal, the bridges and the later line with its rings stand '
+        'under the values (polish.md §9)', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        series: [
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [
+                for (var d = 40; d >= 30; d--) chartToday - d,
+                chartToday - 15,
+                for (var d = 2; d >= 0; d--) chartToday - d,
+                chartToday + 5,
+              ],
+              [for (var at = 0; at < 16; at++) 92 + at / 10],
+              laterFrom: 15,
+            ),
+            goal: 93,
+            levels: levels,
+          ),
+        ],
+        startDay: chartToday - 40,
+        endDay: chartToday + 10,
+      );
+      expect(
+        [for (final (name, _) in strokesOf(robot, between: true)) name],
+        [
+          'level dots 0',
+          'levels 0',
+          'goal 0',
+          'bridges 0',
+          'later 0',
+          'later rings 0',
+          'later rings 0',
+          'values 0',
+          'trend 0',
+          'dots 0',
+          'dots 0',
+          'end 0',
+          'end 0',
+        ],
+      );
+    });
+
     testWidgets('a day\'s dot stands in a ring of the ground and the latest '
         'value in its own, with no halo (L102)', (tester) async {
       phone(tester);
       for (final (slot, cap, width) in [
-        (0, StrokeCap.round, ChartMetrics.dotDiameter),
-        (
-          1,
-          StrokeCap.square,
-          ChartMetrics.dotDiameter - ChartMetrics.squareMarkInset,
-        ),
+        (0, StrokeCap.round, 6.0),
+        (1, StrokeCap.square, 5.5),
       ]) {
         final robot = await pumpChart(
           tester,
@@ -2861,7 +3175,7 @@ void main() {
         ];
         expect(dot.strokeWidth, width);
         expect(dot.color, isSameColorAs(inks.of(slot)));
-        expect(ring.strokeWidth, width + 2 * ChartMetrics.dotRingWidth);
+        expect(ring.strokeWidth, width + 2 * 1.5);
         expect(ring.color, isSameColorAs(inks.ground));
         expect([dot.strokeCap, ring.strokeCap], [cap, cap]);
         expect(
@@ -2871,6 +3185,16 @@ void main() {
           ],
           [isSameColorAs(inks.ground), isSameColorAs(inks.of(slot))],
         );
+        final canvas = _RecordingCanvas();
+        plotPainter(robot).paint(canvas, plotPainter(robot).geometry.size);
+        // 4.5 in a ring of 2; a square one stands half a dp inside both.
+        expect([
+          for (final call in canvas.arguments)
+            if (call case [Offset _, final double radius, Paint _])
+              radius
+            else if (call case [final RRect shape, Paint _])
+              shape.width / 2,
+        ], slot == 0 ? [6.5, 4.5] : [6, 4]);
       }
     });
 
@@ -2879,9 +3203,9 @@ void main() {
         '(L103, ER)', (tester) async {
       phone(tester);
       for (final (series, days, width) in [
-        (two().sublist(0, 1), 365, ChartMetrics.denseLineWidth),
-        (two().sublist(0, 1), 30, ChartMetrics.measuredLineWidth),
-        (two(), 365, ChartMetrics.measuredLineWidth),
+        (two().sublist(0, 1), 365, 1.25),
+        (two().sublist(0, 1), 30, 2.0),
+        (two(), 365, 2.0),
       ]) {
         for (final average in [true, false]) {
           final robot = await pumpChart(
@@ -2911,10 +3235,15 @@ void main() {
       phone(tester);
       final robot = await pumpChart(
         tester,
-        series: two(),
+        series: two(
+          levels: const [
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 40),
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 80),
+          ],
+        ),
         kind: ChartKind.bar,
         startDay: chartToday - 365,
-        references: const [SeriesPlotReference(value: 95)],
+        references: const [SeriesPlotReference(value: 60)],
       );
       final strokes = strokesOf(robot);
       expect(
@@ -2955,12 +3284,12 @@ void main() {
         series: two(
           levels: const [
             SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 40),
-            SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 96),
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 80),
           ],
         ),
         kind: ChartKind.bar,
         startDay: chartToday - 30,
-        references: const [SeriesPlotReference(value: 95)],
+        references: const [SeriesPlotReference(value: 60)],
       );
       expect(
         [for (final (name, _) in strokesOf(robot)) name],
@@ -3002,12 +3331,18 @@ void main() {
       phone(tester);
       final robot = await pumpChart(
         tester,
-        series: two(),
+        // Each about 5 dp from the next.
+        series: two(
+          levels: const [
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 91),
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 94.5),
+          ],
+        ),
         kind: ChartKind.bar,
         startDay: chartToday - 30,
         average: false,
         references: const [
-          SeriesPlotReference(value: 95),
+          SeriesPlotReference(value: 88),
           SeriesPlotReference(value: 40),
         ],
       );
@@ -3364,11 +3699,13 @@ void main() {
         'marks none\'s; they grow with the text to 1.3', (tester) async {
       phone(tester);
       final square = SeriesPlotSeries(data: weightYear(), slot: 1);
-      for (final (kind, series, scale, factor) in [
-        (ChartKind.line, [square], 1.0, 1.0),
-        (ChartKind.bar, [square], 1.0, 1.0),
-        (ChartKind.line, [weight, square], 2.0, 1.3),
-        (ChartKind.bar, [weight, square], 2.0, 1.3),
+      for (final (kind, series, scale, factor, dark) in [
+        (ChartKind.line, [square], 1.0, 1.0, false),
+        (ChartKind.bar, [square], 1.0, 1.0, false),
+        (ChartKind.line, [square], 1.0, 1.0, true),
+        (ChartKind.bar, [square], 1.0, 1.0, true),
+        (ChartKind.line, [weight, square], 2.0, 1.3, false),
+        (ChartKind.bar, [weight, square], 2.0, 1.3, false),
       ]) {
         final robot = await pumpChart(
           tester,
@@ -3376,9 +3713,12 @@ void main() {
           textScale: scale,
           flatLines: every,
           kind: kind,
+          dark: dark,
         );
         final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
         final inks = SeriesPlotInks.of(scheme);
+        // Only in dark do the two inks differ, so only there is it told.
+        if (dark) expect(inks.strongOf(1), isNot(inks.trendOf(1)));
         final single = series.length == 1;
         expect(marks(tester), hasLength(single ? 1 : 4));
         for (final mark in marks(tester)) {

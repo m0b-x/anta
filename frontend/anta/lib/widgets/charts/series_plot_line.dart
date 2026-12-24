@@ -83,7 +83,8 @@ SeriesPlotLine _lineOf(
   SeriesPlotGeometry geometry,
   SeriesPlotSeries series,
   (int, int) window,
-  SeriesGoalPlace goalPlace, {
+  SeriesGoalPlace goalPlace,
+  List<_LevelStroke> referenceStrokes, {
   required bool alone,
 }) {
   final measuredPath = Path();
@@ -95,7 +96,12 @@ SeriesPlotLine _lineOf(
     series,
     goalPlace,
   );
-  final levels = SeriesPlotGeometry._levelsOf(geometry, series);
+  final levels = SeriesPlotGeometry._levelsOf(
+    geometry,
+    series,
+    goalY,
+    referenceStrokes,
+  );
   final averagePath = Path();
   final average = <double>[];
   final (from, to) = window;
@@ -223,7 +229,8 @@ SeriesPlotLine _lineOf(
     final points = run.length ~/ 2;
     final onLine = List<bool>.filled(points, false);
     for (var k = 0; k + 1 < points; k++) {
-      if (run[2 * k + 2] - run[2 * k] < ChartMetrics.minDotSpacing) {
+      if (run[2 * k + 2] - run[2 * k] <
+          ChartMetrics.minDotSpacing - _distanceNoise) {
         onLine[k] = onLine[k + 1] = true;
       }
     }

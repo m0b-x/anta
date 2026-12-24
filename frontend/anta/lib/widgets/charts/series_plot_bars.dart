@@ -21,7 +21,6 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required this.dense,
     required this.stroked,
     required this.later,
-    required this.barRects,
     required List<RRect> shapes,
     required Int32List shapeIndices,
     required this.laterRects,
@@ -54,15 +53,26 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   /// (L68); dashes laid out here, never per frame.
   final Path later;
 
-  /// Each measured bar's left, top, right and bottom in turn, and each
-  /// later bar's: what the widths and the bound on bars are checked against.
-  final Float32List barRects;
+  /// Each later bar's left, top, right and bottom in turn, as [barRects] are
+  /// the measured ones'.
   final Float32List laterRects;
 
   /// Each measured bar's shape in [bars], and beside it, ascending, the index
   /// of its value in the series' data; none in the dense form.
   final List<RRect> _shapes;
   final Int32List _shapeIndices;
+
+  /// Each measured bar's left, top, right and bottom in turn: what the widths
+  /// and the bound on bars are checked against.
+  @visibleForTesting
+  Float32List get barRects => Float32List.fromList([
+    for (final shape in _shapes) ...[
+      shape.left,
+      shape.top,
+      shape.right,
+      shape.bottom,
+    ],
+  ]);
 
   /// The dense form's columns, x and y in turn — a column's centre and its
   /// value farthest from zero — and its later columns' (with the last
@@ -71,7 +81,7 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   final Float32List laterVertices;
 
   /// Whether [bars] holds anything to draw.
-  bool get hasBars => barRects.isNotEmpty || vertices.isNotEmpty;
+  bool get hasBars => _shapes.isNotEmpty || vertices.isNotEmpty;
 
   /// Whether [later] holds anything to draw.
   bool get hasLater => laterRects.isNotEmpty || laterVertices.length >= 4;
@@ -155,6 +165,12 @@ SeriesPlotGeometry _barGeometry({
       ? 0.0
       : count * width + (count - 1) * ChartMetrics.barInnerGap;
 
+  final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
+  final referenceStrokes = SeriesPlotGeometry._referenceStrokesOf(
+    frame,
+    references,
+    referenceYs,
+  );
   final marks = <SeriesPlotBars>[
     for (var index = 0; index < count; index++)
       _barsOf(
@@ -167,9 +183,9 @@ SeriesPlotGeometry _barGeometry({
         width: width,
         group: group,
         filled: count == 1,
+        referenceStrokes: referenceStrokes,
       ),
   ];
-  final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
   final (:labels, :leaders, :grid) = _labelsOf(
     frame,
     marks,
@@ -196,7 +212,7 @@ SeriesPlotGeometry _barGeometry({
     barGroupWidth: group,
     referencePath: SeriesPlotGeometry._referencePathOf(frame, referenceYs),
     referenceYs: referenceYs,
-    referencesOverMarks: true,
+    referencesOverMarks: SeriesPlotGeometry.referencesOver(ChartKind.bar),
   );
 }
 
@@ -213,20 +229,25 @@ SeriesPlotBars _barsOf(
   required double width,
   required double group,
   required bool filled,
+  required List<_LevelStroke> referenceStrokes,
 }) {
   final (goalPath, goalY) = SeriesPlotGeometry._goalOf(
     geometry,
     series,
     goalPlace,
   );
-  final levels = SeriesPlotGeometry._levelsOf(geometry, series);
+  final levels = SeriesPlotGeometry._levelsOf(
+    geometry,
+    series,
+    goalY,
+    referenceStrokes,
+  );
   final (from, to) = window;
   final data = series.data;
   final bars = Path();
   final later = Path();
   final averagePath = Path();
   final days = <int>[];
-  final barRects = <double>[];
   final shapes = <RRect>[];
   final shapeIndices = <int>[];
   final laterRects = <double>[];
@@ -276,7 +297,6 @@ SeriesPlotBars _barsOf(
         bars.addRRect(shape);
         shapes.add(shape);
         shapeIndices.add(i);
-        barRects.addAll([left, top, right, bottom]);
       } else {
         _laterBar(later, left, value > 0 ? top : bottom, right, zeroY);
         laterRects.addAll([left, top, right, bottom]);
@@ -318,7 +338,6 @@ SeriesPlotBars _barsOf(
     levels: levels.dashes,
     levelDots: levels.dots,
     levelYs: levels.ys,
-    barRects: Float32List.fromList(barRects),
     shapes: shapes,
     shapeIndices: Int32List.fromList(shapeIndices),
     laterRects: Float32List.fromList(laterRects),

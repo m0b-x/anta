@@ -35,6 +35,10 @@ abstract final class ChartMetrics {
   static const double levelLeaderWidth = 1;
   static const double levelLeaderInset = 2;
 
+  /// Two lines nearer than this stand at one number for their labels' order:
+  /// thirty days of 92.1 have a mean of 92.09999999999995.
+  static const double levelLabelTie = 0.01;
+
   /// The share of the card's content the label column's widest text may take
   /// with the flat lines' numbers in it: past it they say their names alone,
   /// and the facts under the plot give the numbers.
@@ -92,7 +96,8 @@ abstract final class ChartMetrics {
 
   /// The key under the date row: the room above it, between two entries —
   /// nearer, a line without a name read as the end of a range the entry before
-  /// it began — and between a name and its number, a word space. The last two are scaled with the text.
+  /// it began — and between a name and its number, a word space. The last two
+  /// are scaled with the text.
   static const double referenceKeyGap = 8;
   static const double referenceKeySpacing = 20;
   static const double referenceKeyNumberGap = 4;
@@ -285,6 +290,11 @@ abstract final class ChartMetrics {
   /// How much of the strong ink the tint takes: a soft ground, since the bar
   /// in full strong ink is what says which one is read.
   static const double barCursorTint = 0.10;
+
+  /// Where no bar read is at least this high, the hairline and the dot of a
+  /// line chart mark the value too: a 1 beside a 1200 is a bar nobody sees
+  /// change its ink.
+  static const double barReadMinHeight = 3;
 
   /// The text scale the readout's large number stops following (L15), and the
   /// plot's label column and date row (L104): at 2.0 the first would take the

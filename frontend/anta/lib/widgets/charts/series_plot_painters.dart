@@ -545,7 +545,8 @@ class SeriesPlotPainter extends CustomPainter {
 /// at most four marks, found by a binary search per series. On bars it
 /// tints the read bucket and draws its measured bars again in the strong ink
 /// (L106); the hairline and the marks stand on the tint only where no measured
-/// bar does — a later one, the dense form — so nothing crosses the bar read.
+/// bar does — a later one, the dense form — or none high enough to see, so
+/// nothing crosses the bar read.
 class SeriesCursorPainter extends CustomPainter {
   SeriesCursorPainter({
     required this.geometry,
@@ -665,9 +666,9 @@ class SeriesCursorPainter extends CustomPainter {
   }
 
   /// Draws every series' measured bar of [day] in its strong ink, and whether
-  /// there was one.
+  /// one of them is high enough to say which bucket is read.
   bool _paintBars(Canvas canvas, int day) {
-    var read = false;
+    var seen = false;
     for (var index = geometry.marks.length - 1; index >= 0; index--) {
       final bar = switch (geometry.marks[index]) {
         SeriesPlotLine() => null,
@@ -675,9 +676,9 @@ class SeriesCursorPainter extends CustomPainter {
       };
       if (bar == null) continue;
       canvas.drawRRect(bar, _bars[index]);
-      read = true;
+      seen = seen || bar.height >= ChartMetrics.barReadMinHeight;
     }
-    return read;
+    return seen;
   }
 
   @override

@@ -271,7 +271,7 @@ void main() {
         expect(
           geometry.lines.single.goalY,
           closeTo(geometry.yOf(-4), 1),
-          reason: 'and its dashed line is drawn',
+          reason: 'and its line is drawn',
         );
       });
 
@@ -578,6 +578,23 @@ void main() {
       expect(pair(12).dots.length, 4);
       expect(pair(13).dots.length, 4);
     });
+
+    test(
+      'days exactly 12 dp apart all are dots, however the division rounds',
+      () {
+        final line = geometryOf(
+          [
+            plain(
+              [for (var d = 30; d >= 0; d--) chartToday - d],
+              [for (var d = 30; d >= 0; d--) 90 + d / 7],
+            ),
+          ],
+          startDay: chartToday - 30,
+          width: 30 * 12 + insets,
+        ).lines.single;
+        expect(line.dots.length ~/ 2, 31);
+      },
+    );
 
     test('a month of days is a clean line; its weeks keep their dots', () {
       SeriesPlotLine every(int step) => geometryOf([
@@ -1691,6 +1708,14 @@ void main() {
       SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 96.9),
     ];
 
+    /// Four figures that stand apart on an axis from zero too.
+    const spread = [
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 60.37),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.median, value: 45.1),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: 31.2),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 96.9),
+    ];
+
     SeriesPlotGeometry build(
       List<SeriesPlotSeries> series, {
       ChartKind kind = ChartKind.line,
@@ -1724,16 +1749,19 @@ void main() {
 
     test('each stands at its value within a device pixel, its stroke\'s edges '
         'on pixels', () {
-      for (final kind in ChartKind.values) {
+      for (final (kind, levels) in [
+        (ChartKind.line, every),
+        (ChartKind.bar, spread),
+      ]) {
         for (final ratio in [1.0, 2.625, 3.0]) {
           final geometry = build(
-            [weight(every)],
+            [weight(levels)],
             kind: kind,
             devicePixelRatio: ratio,
           );
           final marks = geometry.marks.single;
-          expect(marks.levelYs, hasLength(every.length));
-          for (final (at, level) in every.indexed) {
+          expect(marks.levelYs, hasLength(levels.length));
+          for (final (at, level) in levels.indexed) {
             final y = marks.levelYs[at];
             final half =
                 geometry.snapWidth(switch (level.kind) {
@@ -1856,7 +1884,7 @@ void main() {
             ]),
           ], kind: kind).marks.single;
           final reason = '${kind.name}, $levels';
-          // Every line keeps its y: it is named, though another is drawn.
+          // Every line has a y: it is named, though another is drawn.
           expect(marks.levelYs, hasLength(levels.length), reason: reason);
           final dashes = marks.levels == null
               ? const <(double, double)>[]
@@ -1890,6 +1918,114 @@ void main() {
           unorderedEquals([long, short]),
           reason: kind.name,
         );
+      }
+    });
+
+    test('a flat line whose stroke would touch the goal, a reference line or '
+        'a flat line before it is drawn by that one alone, and both are where '
+        'they stand apart (polish.md §6)', () {
+      const mean = SeriesPlotLevelKind.mean;
+      const median = SeriesPlotLevelKind.median;
+      const low = SeriesPlotLevelKind.low;
+      const goal = 'goal';
+      const reference = 'reference';
+      double widthOf(Object line) => switch (line) {
+        goal => ChartMetrics.goalLineWidth,
+        reference => ChartMetrics.referenceLineWidth,
+        low => ChartMetrics.extremesDotWidth,
+        _ => ChartMetrics.statLineWidth,
+      };
+      for (final kind in ChartKind.values) {
+        for (final ratio in [1.0, 2.625, 3.0]) {
+          SeriesPlotGeometry holding(Map<Object, double> lines) => build(
+            [
+              SeriesPlotSeries(
+                data: weightYear(),
+                goal: lines[goal],
+                levels: [
+                  for (final MapEntry(:key, :value) in lines.entries)
+                    if (key is SeriesPlotLevelKind)
+                      SeriesPlotLevel(kind: key, value: value),
+                ],
+              ),
+            ],
+            kind: kind,
+            devicePixelRatio: ratio,
+            references: [
+              if (lines[reference] case final value?)
+                SeriesPlotReference(value: value),
+            ],
+          );
+          double yOf(SeriesPlotGeometry geometry, Object line) =>
+              switch (line) {
+                goal => geometry.marks.single.goalY!,
+                reference => geometry.referenceYs.single!,
+                _ => geometry.marks.single.levelYs.first,
+              };
+          int flatLinesOf(SeriesPlotGeometry geometry) =>
+              (geometry.marks.single.levels == null
+                  ? 0
+                  : dashesOf(
+                      geometry.marks.single.levels!,
+                    ).where((dash) => dash.$1 == 0).length) +
+              ysOf(
+                geometry.marks.single.levelDots ?? Float32List(0),
+              ).toSet().length;
+
+          final bare = holding(const {});
+          // The middle of a pixel row near the plot's, so a step of whole
+          // pixels lands whole.
+          final from = ((100 * ratio).floor() + 0.5) / ratio;
+          double valueAt(double y) =>
+              bare.fit.hi -
+              (y - ChartMetrics.plotInsetTop) /
+                  (ChartMetrics.plotHeight -
+                      ChartMetrics.plotInsetTop -
+                      ChartMetrics.plotInsetBottom) *
+                  (bare.fit.hi - bare.fit.lo);
+          for (final (first, second) in <(Object, Object)>[
+            (mean, median),
+            (goal, median),
+            (reference, mean),
+            (mean, low),
+            (goal, low),
+          ]) {
+            for (final apart in [0, 1, 2, 3, 4, 5, 9]) {
+              final one = {first: valueAt(from)};
+              final other = {second: valueAt(from + apart / ratio)};
+              final firstY = yOf(holding(one), first);
+              final alone = holding(other);
+              final secondY = yOf(alone, second);
+              final overlap =
+                  (firstY - secondY).abs() <=
+                  (bare.snapWidth(widthOf(first)) +
+                              bare.snapWidth(widthOf(second))) /
+                          2 +
+                      1e-6;
+              final both = holding({...one, ...other});
+              final reason =
+                  '${kind.name} at $ratio: $second $apart px from $first';
+              expect(both.fit.lo, bare.fit.lo, reason: reason);
+              expect(yOf(both, first), closeTo(firstY, 1e-9), reason: reason);
+              expect(
+                flatLinesOf(both),
+                (first is SeriesPlotLevelKind ? 1 : 0) + (overlap ? 0 : 1),
+                reason: reason,
+              );
+              // Its label's line is the one there is.
+              expect(
+                both.marks.single.levelYs.last,
+                closeTo(overlap ? firstY : secondY, 1e-9),
+                reason: reason,
+              );
+              // A dot of 2 pixels stands a half of one off its row.
+              if (apart == 0 || apart == 1 && second != low) {
+                expect(overlap, isTrue, reason: reason);
+              }
+              if (apart == 9) expect(overlap, isFalse, reason: reason);
+            }
+          }
+        }
       }
     });
 
@@ -1982,7 +2118,7 @@ void main() {
       expect(plain.filled, isTrue);
       final dashes = dashesOf(plain.marks.single.levels!);
       expect(dashes, hasLength(19), reason: 'one each 14 dp of 256.7');
-      for (final near in [50.0, 51.0, 53.0]) {
+      for (final near in [51.0, 53.0]) {
         final crowded = overBars(
           const [50],
           goal: near,
@@ -2133,7 +2269,15 @@ void main() {
       expect(leaders, hasLength(moved.length), reason: reason);
       for (final (at, (start, end)) in leaders.indexed) {
         expect(start.dx, closeTo(size.width, 1e-3), reason: reason);
-        expect(start.dy, closeTo(moved[at].y, 1e-3), reason: reason);
+        expect(start.dy, closeTo(moved[at].y, 1), reason: reason);
+        // Fanned out or side by side, never crossed.
+        if (at > 0) {
+          expect(
+            start.dy,
+            greaterThanOrEqualTo(leaders[at - 1].$1.dy),
+            reason: reason,
+          );
+        }
         expect(end.dx, closeTo(size.width + 6, 1e-3), reason: reason);
         expect(end.dy, closeTo(moved[at].placedY, 1e-3), reason: reason);
       }
@@ -2219,6 +2363,61 @@ void main() {
           levels[upper.index].value,
           greaterThan(levels[lower.index].value),
         );
+      }
+    });
+
+    test('a mean that only its rounding parts from the others is at their '
+        'value: thirty days of 92.1 are named in the order of the kinds', () {
+      final data = chartSeriesOf(
+        [for (var d = 0; d < 30; d++) d],
+        [for (var d = 0; d < 30; d++) 92.1],
+      );
+      final facts = data.factsBetween(0, 29);
+      expect(facts.average, isNot(facts.median));
+      final series = [
+        SeriesPlotSeries(
+          data: data,
+          levels: [
+            for (final (at, value) in [
+              facts.average!,
+              facts.median!,
+              facts.low!,
+              facts.high!,
+            ].indexed)
+              SeriesPlotLevel(kind: kinds[at], value: value),
+          ],
+        ),
+      ];
+      final geometry = SeriesPlotGeometry.build(
+        ChartKind.line,
+        series: series,
+        fit: SeriesAxisFit.of(series, startDay: 0, endDay: 29, average: false),
+        startDay: 0,
+        endDay: 29,
+        size: size,
+        average: false,
+        devicePixelRatio: 2.625,
+      );
+      expect([
+        for (final label in of(geometry, SeriesPlotLabelRole.level))
+          kinds[label.index],
+      ], kinds);
+    });
+
+    test('a label moved 2 has no leader, one moved 2.5 has', () {
+      final fit = build().fit;
+      double valueAt(double y) => fit.hi - (y - 12) / 180 * (fit.hi - fit.lo);
+      for (final (apart, led) in [(14, false), (13, true)]) {
+        // Lines [apart] want a pitch of 18: each label gives half the rest.
+        final geometry = build(
+          levels: [valueAt(100.5), valueAt(100.5 + apart)],
+        );
+        final labels = of(geometry, SeriesPlotLabelRole.level);
+        expect([
+          for (final label in labels) (label.placedY - label.y).abs(),
+        ], everyElement(closeTo((18 - apart) / 2, 1e-9)));
+        expect([for (final label in labels) label.led], [led, led]);
+        expect(leadersOf(geometry), hasLength(led ? 2 : 0));
       }
     });
 
@@ -2308,6 +2507,7 @@ void main() {
       int weekStart = DateTime.monday,
       double width = 256.7,
       bool average = false,
+      double devicePixelRatio = 1,
     }) {
       final fit = SeriesAxisFit.of(
         series,
@@ -2326,6 +2526,7 @@ void main() {
         average: average,
         bucket: bucket,
         weekStart: weekStart,
+        devicePixelRatio: devicePixelRatio,
       );
     }
 
@@ -2574,6 +2775,52 @@ void main() {
         fill.topRight + const Offset(-0.05, 0.05),
       ]) {
         expect(dense.bars.contains(corner), isTrue);
+      }
+    });
+
+    test('a corner is never more than the bar is high', () {
+      final days = [for (var d = 9; d >= 0; d--) chartToday - d];
+      for (final small in [2.0, -2.0]) {
+        final shape = barsOf(
+          slotted(
+            [
+              plain(days, [for (final d in days) d == days[4] ? small : 200]),
+            ],
+            startDay: days.first,
+            endDay: days.last,
+            width: insets + days.length * 22,
+          ),
+        ).barOn(days[4])!;
+        expect(shape.height, inExclusiveRange(0.5, 3), reason: '$small');
+        final far = small > 0 ? shape.tlRadius : shape.blRadius;
+        expect(far.y, closeTo(shape.height, 1e-9), reason: '$small');
+        expect(far.x, far.y, reason: '$small');
+      }
+    });
+
+    test('the cursor\'s tint stands on device pixels', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      for (final ratio in [1.0, 2.625, 3.0]) {
+        final geometry = slotted(
+          [
+            plain(months, [for (final _ in months) 8.0]),
+          ],
+          startDay: yearFrom,
+          endDay: yearTo,
+          bucket: ChartBucket.month,
+          devicePixelRatio: ratio,
+        );
+        for (final day in months) {
+          final box = geometry.cursorBoxOf(day)!;
+          for (final edge in [box.left, box.right]) {
+            final physical = edge * ratio;
+            expect(
+              physical,
+              closeTo(physical.roundToDouble(), 1e-6),
+              reason: '$ratio',
+            );
+          }
+        }
       }
     });
 
