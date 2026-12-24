@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16) · §17 Negative numbers, a leading decimal mark and reference lines (issue #18) · §18 Trend, average, median and low/high lines (issue #20)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16) · §17 Negative numbers, a leading decimal mark and reference lines (issue #18) · §18 Trend, average, median and low/high lines (issue #20) · §19 A polish of the plot's look (issue #22)
 
 ## 1. How to run this
 
@@ -949,3 +949,41 @@ Four runs, not three: the kit's paint and its words are nine items against 150 t
 - **EZ, FB**: 2 to 365 days; low and high under one switch.
 - The look's defaults not asked one by one (L78, L82, L86 to L89), the German and Romanian words, and the phone look.
 - What the lead changed in the look after the reviews, L79 to L81 that he had said yes to among it (`lines.md` §1, the three "Amended" blocks): when the trend's line rises above the values, its ground in every state, no band where it would only add noise, thinner strips over bars and none for the low and the high, a goal that shares a flat line's strip, the median's shifted dashes, the days' field left empty, and the captions' words.
+
+## 19. A polish of the plot's look (issue #22, 2026-12-24)
+
+**Status: IN PROGRESS #22.** Branch `feature/22-chart-polish`, cut from `feature/20-chart-lines` while #21 waits for its merge.
+
+The owner, on a phone shot of dense daily bars with every line on: "the charts features are amazing … this graph looks cheap … seems a bit aliased … make the most user friendly graph that everybody can understand … just polish how the graphs look and make sure they look professional and user friendly".
+
+### 19.1 Decisions
+
+- **FD** — the look is `docs/note-charts-specs/polish.md` (L90 to L107), from the `designer`, judged from before and after renders of the same states. The owner's yes of 2026-12-24, from eight renders and three questions: the whole direction; one solid trend line (L97, over the band he had approved as L79); names and numbers at the lines (L94, over the key he had approved as L83). L93 and L98 replace looks he had approved as well (L81, L80): he saw them in the renders and was not asked one by one, as with the other defaults.
+- **FE** — look only: nothing stored, computed, said or offered changes, and no string. Not taken: quieting by behaviour (the lines of the read value only).
+- **FF** — "aliased" was not a pixel fault: the lines were snapped already and density 2.625 rendered as crisp as 3. It was the cut bars, the square 1 dp dashes and the beads of dots; no snapping work is in this pass.
+- **FG** — the plot's own text stops growing at 1.3 (L104); the same numbers stand at full scale in the readout, the facts, the key and the Values list. Not taken: full growth, which left one date under the plot at 2.0.
+
+### 19.2 Must not change, and what changes on purpose
+
+§18.5 and §17.4 but for the goldens, and:
+
+- A chart with nothing switched on keeps its card height (381 at 360); the plot is 200 high in every state.
+- The plot's sentence, its ids, the readout's behaviour, every gesture; the setup's rows, ids and behaviour (its glyphs alone move); the three ARBs.
+- §4.7's six rules: `polish.md` §13 says where each new piece is built.
+
+On purpose: every plot golden moves; a card with lines on gets shorter (the key names less); EK's dropped second label goes (L95); a plot with labels at its lines is narrower, so fewer dates fit under it.
+
+### 19.3 Slices
+
+| Slice | What |
+| --- | --- |
+| S19a — strokes | `polish.md` §2, §3, §5, §6 and §9's first column: the inks, the values and their dots, the trend everywhere, the flat lines', the goal's and the reference lines' strokes |
+| S19b — bars | §4, §9's second column, §11: the bar's ink and shape, no strip and no casing, the lines' ink over bars, the cursor on bars |
+| S19c — labels and key | §7, §8, §10, §12: the label column with its placement and leaders, a gridline per printed tick, the 1.3 clamp, the key, the setup's glyphs, the heights |
+
+One `implementer` per slice; one `reviewer` on each commit, in a worktree while the next slice builds; one `design-reviewer` after S19c against `polish.md` §16; then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+
+### 19.4 For the owner
+
+- The phone look: `polish.md` §16's last line (the dotted and dashed lines in daylight, the dark trend over a noisy year).
+- L93, L98 and the defaults he saw in the renders and was not asked one by one.
