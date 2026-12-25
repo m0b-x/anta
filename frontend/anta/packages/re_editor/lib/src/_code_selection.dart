@@ -790,7 +790,9 @@ enum _SelectionChangedCause {
   drag,
 }
 
-abstract class _SelectionOverlayController {
+/// An observer on either platform: a toolbar is placed against the window as
+/// it was, so a change of its metrics moves the one and closes the other.
+abstract class _SelectionOverlayController implements WidgetsBindingObserver {
   void showHandle(BuildContext context);
 
   void hideHandle();
@@ -798,6 +800,9 @@ abstract class _SelectionOverlayController {
   /// Whether [globalPosition] falls in the touch target of a handle that
   /// is shown, so another recognizer can leave that touch to the handle.
   bool handleTargetContains(Offset globalPosition);
+
+  /// Whether a toolbar is up, so Esc can close it before anything else.
+  bool get isToolbarShown;
 
   void showToolbar(BuildContext context, Offset position);
 
@@ -820,15 +825,91 @@ typedef OnToolbarShow = void Function(
   Rect? renderRect,
 );
 
+/// Shows the desktop's context menu and closes it with everything it was
+/// opened for. The menu stands in the root overlay and follows nothing, so
+/// what moves the text under it, changes what its actions would work on or
+/// takes the editor away has to be heard here.
 class _DesktopSelectionOverlayController
+    with WidgetsBindingObserver
     implements _SelectionOverlayController {
+  final CodeLineEditingController controller;
   final OnToolbarShow onShowToolbar;
   final VoidCallback onHideToolbar;
 
-  const _DesktopSelectionOverlayController({
+  /// The selection the open menu was built for; null while none is open.
+  CodeLineSelection? _toolbarSelection;
+
+  /// The positions of the scrollables around the editor, listened to while
+  /// the menu is open: their notifications go up from them, past the editor.
+  List<ScrollPosition> _outerScrolls = const [];
+
+  _DesktopSelectionOverlayController({
+    required this.controller,
     required this.onShowToolbar,
     required this.onHideToolbar,
-  });
+  }) {
+    controller.addListener(_onEditingChanged);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  bool get isToolbarShown => _toolbarSelection != null;
+
+  /// Cut and Copy take the whole line once the selection is gone, so a menu
+  /// left open over another selection would act on text nobody chose.
+  ///
+  /// Decided once the turn is over: the menu's own "Select all" shows it
+  /// again for the new selection in the same turn, and stays up in place.
+  void _onEditingChanged() {
+    if (!isToolbarShown || controller.selection == _toolbarSelection) {
+      return;
+    }
+    scheduleMicrotask(() {
+      if (isToolbarShown && controller.selection != _toolbarSelection) {
+        hideToolbar();
+      }
+    });
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (isToolbarShown) {
+      hideToolbar();
+    }
+  }
+
+  void _forgetToolbar() {
+    _toolbarSelection = null;
+    for (final ScrollPosition position in _outerScrolls) {
+      position.removeListener(_onOuterScroll);
+    }
+    _outerScrolls = const [];
+  }
+
+  /// A scroll that animates with nobody's hand on it is the host's own,
+  /// bringing the field or the caret on screen — because the right-click
+  /// gave the editor the focus, or "Select all" moved the caret. It must not
+  /// take away the menu it came from.
+  void _onOuterScroll() {
+    final bool byHand = _outerScrolls.any((position) =>
+        position.userScrollDirection != ScrollDirection.idle);
+    final bool animated = _outerScrolls
+        .any((position) => position.isScrollingNotifier.value);
+    if (byHand || !animated) {
+      hideToolbar();
+    }
+  }
+
+  static List<ScrollPosition> _scrollsAround(BuildContext context) {
+    final List<ScrollPosition> positions = [];
+    ScrollableState? outer =
+        context.findAncestorStateOfType<ScrollableState>();
+    while (outer != null) {
+      positions.add(outer.position);
+      outer = outer.context.findAncestorStateOfType<ScrollableState>();
+    }
+    return positions;
+  }
 
   @override
   void hideHandle() {}
@@ -841,6 +922,7 @@ class _DesktopSelectionOverlayController
 
   @override
   void hideToolbar() {
+    _forgetToolbar();
     onHideToolbar();
   }
 
@@ -848,6 +930,12 @@ class _DesktopSelectionOverlayController
   void showToolbar(BuildContext context, Offset? position) {
     if (position == null) {
       return;
+    }
+    _forgetToolbar();
+    _toolbarSelection = controller.selection;
+    _outerScrolls = _scrollsAround(context);
+    for (final ScrollPosition position in _outerScrolls) {
+      position.addListener(_onOuterScroll);
     }
     onShowToolbar(
       context,
@@ -867,7 +955,13 @@ class _DesktopSelectionOverlayController
   void restoreToolbarAfterScroll(BuildContext context) {}
 
   @override
-  void dispose() {}
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    controller.removeListener(_onEditingChanged);
+    if (isToolbarShown) {
+      hideToolbar();
+    }
+  }
 }
 
 class _MobileSelectionOverlayController
@@ -1026,6 +1120,9 @@ class _MobileSelectionOverlayController
             _handleRectOf(selectionControls, type, lineHeight))
         .shift(anchor);
   }
+
+  @override
+  bool get isToolbarShown => _toolbarShown;
 
   @override
   void hideToolbar() {

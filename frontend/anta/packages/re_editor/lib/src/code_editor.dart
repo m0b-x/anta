@@ -539,6 +539,7 @@ class _CodeEditorState extends State<CodeEditor> {
             },
           )
         : _DesktopSelectionOverlayController(
+            controller: _editingController,
             onShowToolbar: (context, anchors, renderRect) {
               widget.toolbarController?.show(
                 context: context,
@@ -547,6 +548,11 @@ class _CodeEditorState extends State<CodeEditor> {
                 renderRect: renderRect,
                 layerLink: _toolbarLayerLink,
                 visibility: _effectiveToolbarVisibility,
+                // Both through the overlay, which knows what the menu was
+                // opened for: "Select all" opens it for the new selection.
+                onRefresh: () => _selectionOverlayController.showToolbar(
+                    context, anchors.primaryAnchor),
+                onDismiss: () => _selectionOverlayController.hideToolbar(),
               );
             },
             onHideToolbar: () {
@@ -817,6 +823,7 @@ class _CodeEditorState extends State<CodeEditor> {
             editingController: _editingController,
             inputController: _inputController,
             findController: find != null ? _findController : null,
+            selectionOverlayController: _selectionOverlayController,
             commentFormatter: widget.commentFormatter,
             overrideActions: widget.shortcutOverrideActions,
             readOnly: readOnly,

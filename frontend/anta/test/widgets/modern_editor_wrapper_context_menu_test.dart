@@ -11,8 +11,8 @@ import 'package:anta/utils/re_editor_search_controller.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 
 /// A secondary click in the note editor on desktop: the phone toolbar's
-/// actions at the pointer, gone with an edit, a press in the text or the
-/// focus.
+/// actions at the pointer, gone with whatever it was opened for — the
+/// selection, the place under the pointer, the focus, the editor.
 ///
 /// The fork's gesture path is chosen by `kIsAndroid` / `kIsIOS`, top-level
 /// `final`s resolved once per test process, so `setUpAll` resolves them
@@ -34,8 +34,19 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  Widget hostOf(Widget body) => MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: body),
+  );
+
   Future<({CodeLineEditingController controller, FocusNode focusNode})>
-  pumpEditor(WidgetTester tester, {bool readOnly = false}) async {
+  pumpEditor(
+    WidgetTester tester, {
+    bool readOnly = false,
+    bool focused = true,
+    Widget Function(Widget editor)? within,
+  }) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async => switch (call.method) {
@@ -60,32 +71,29 @@ void main() {
       searchController.dispose();
       controller.dispose();
     });
+    final editor = ModernEditorWrapper(
+      controller: controller,
+      focusNode: focusNode,
+      scrollController: CodeScrollController(),
+      searchController: searchController,
+      editorFontSize: fontSize,
+      onTextChanged: () {},
+      readOnly: readOnly,
+      wordWrap: false,
+      showScrollIndicator: false,
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          // Off the overlay's origin, so a menu placed from the field's
-          // corner instead of the pointer lands somewhere else.
-          body: Padding(
-            padding: const EdgeInsets.only(left: 60, top: 80),
-            child: ModernEditorWrapper(
-              controller: controller,
-              focusNode: focusNode,
-              scrollController: CodeScrollController(),
-              searchController: searchController,
-              editorFontSize: fontSize,
-              onTextChanged: () {},
-              readOnly: readOnly,
-              wordWrap: false,
-              showScrollIndicator: false,
-            ),
-          ),
+      hostOf(
+        // Off the overlay's origin, so a menu placed from the field's
+        // corner instead of the pointer lands somewhere else.
+        Padding(
+          padding: const EdgeInsets.only(left: 60, top: 80),
+          child: within?.call(editor) ?? editor,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    focusNode.requestFocus();
+    if (focused) focusNode.requestFocus();
     await tester.pump();
     return (controller: controller, focusNode: focusNode);
   }
@@ -214,6 +222,159 @@ void main() {
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
     expect(tester.takeException(), isNull);
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  testWidgets('Esc closes the menu and keeps the selection; a second one '
+      'drops it', (tester) async {
+    final e = await pumpEditor(tester);
+    await selectSquat(tester, e.controller);
+    await rightClick(tester, onSquat(tester));
+    expect(menu, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(e.controller.selectedText, 'squat');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(e.controller.selection.isCollapsed, isTrue);
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  testWidgets('Esc closes a menu opened over a caret', (tester) async {
+    final e = await pumpEditor(tester);
+    await rightClick(tester, onSquat(tester));
+    expect(e.controller.selection.isCollapsed, isTrue);
+    expect(menu, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(menu, findsNothing);
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  // Cut on the caret an arrow leaves would take the whole line.
+  testWidgets('an arrow key closes the menu with the selection it was opened '
+      'for', (tester) async {
+    final e = await pumpEditor(tester);
+    await selectSquat(tester, e.controller);
+    await rightClick(tester, onSquat(tester));
+    expect(menu, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+
+    expect(e.controller.selection.isCollapsed, isTrue);
+    expect(menu, findsNothing);
+    expect(e.controller.text, 'do squat now\nand bench');
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  testWidgets('a resized window closes the menu', (tester) async {
+    await pumpEditor(tester);
+    await rightClick(tester, onSquat(tester));
+    expect(menu, findsOneWidget);
+
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = tester.view.physicalSize * 0.8;
+    await tester.pumpAndSettle();
+
+    expect(menu, findsNothing);
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  testWidgets('the menu goes with its editor', (tester) async {
+    await pumpEditor(tester);
+    await rightClick(tester, onSquat(tester));
+    expect(menu, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.pumpWidget(hostOf(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(menu, findsNothing);
+  }, variant: desktop);
+
+  testWidgets('a scroll of what the editor stands in closes the menu', (
+    tester,
+  ) async {
+    final outer = ScrollController();
+    addTearDown(outer.dispose);
+    await pumpEditor(
+      tester,
+      within: (editor) => ListView(
+        controller: outer,
+        children: [
+          SizedBox(height: 200, child: editor),
+          const SizedBox(height: 2000),
+        ],
+      ),
+    );
+    await rightClick(tester, onSquat(tester));
+    expect(menu, findsOneWidget);
+
+    outer.jumpTo(40);
+    await tester.pumpAndSettle();
+
+    expect(menu, findsNothing);
+    expect(tester.takeException(), isNull);
+    await teardownEditor(tester);
+  }, variant: desktop);
+
+  // The event form's description: a form that brings the field it just
+  // focused into view, a moment after the focus came.
+  testWidgets('the scroll a right-click causes by focusing the editor leaves '
+      'the menu open', (tester) async {
+    final outer = ScrollController();
+    final field = GlobalKey();
+    addTearDown(outer.dispose);
+    final e = await pumpEditor(
+      tester,
+      focused: false,
+      within: (editor) => SingleChildScrollView(
+        controller: outer,
+        child: Column(
+          children: [
+            const SizedBox(height: 250),
+            SizedBox(key: field, height: 200, child: editor),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    void reveal() => Future.delayed(
+      const Duration(milliseconds: 320),
+      () => Scrollable.ensureVisible(
+        field.currentContext!,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 220),
+      ),
+    );
+    e.focusNode.addListener(reveal);
+    expect(e.focusNode.hasFocus, isFalse);
+
+    await rightClick(tester, onSquat(tester));
+    expect(e.focusNode.hasFocus, isTrue);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    e.focusNode.removeListener(reveal);
+
+    expect(outer.offset, greaterThan(0));
+    expect(menu, findsOneWidget);
+
+    // A wheel under the hand still closes it.
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byType(SingleChildScrollView).first),
+        scrollDelta: const Offset(0, 40),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
     await teardownEditor(tester);
   }, variant: desktop);
 
