@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:anta/core/mac_layout.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +43,14 @@ void main() {
       );
     });
 
+    // Read, not run: the assert stops a second call before it gets this far.
+    test('keeps its first answer in a release build, which has no assert', () {
+      expect(
+        File('lib/core/mac_layout.dart').readAsStringSync(),
+        contains('_active ??= defaultTargetPlatform'),
+      );
+    });
+
     test('follows the test setter, and null is unresolved again', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       MacLayout.debugActive = true;
@@ -50,6 +60,27 @@ void main() {
       MacLayout.resolve(phoneLayout: false);
       expect(MacLayout.active, isTrue);
     });
+  });
+
+  test('main settles it from the environment, once, before a frame can show '
+      'and before the database opens', () {
+    final code = File('lib/main.dart')
+        .readAsStringSync()
+        .split('\n')
+        .where((line) => !line.trimLeft().startsWith('//'))
+        .join(' ')
+        .replaceAll(RegExp(r'\s+'), '');
+    final main = code.indexOf('voidmain()async{');
+    expect(main, isNonNegative);
+    const call =
+        'MacLayout.resolve(phoneLayout:'
+        'MacLayout.phoneLayoutRequested(Platform.environment),);';
+    final settles = code.indexOf(call);
+    expect(settles, greaterThan(main));
+    expect(code.indexOf('MacLayout.resolve(', settles + 1), -1);
+    for (final after in ['openDatabaseForLaunch(', 'runApp(']) {
+      expect(code.indexOf(after, main), greaterThan(settles), reason: after);
+    }
   });
 
   group('MacLayout.phoneLayoutRequested', () {

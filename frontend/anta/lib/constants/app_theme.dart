@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/mac_layout.dart';
@@ -155,24 +156,26 @@ abstract final class AppTheme {
     );
   }
 
-  static final ThemeData _light = _themeFor(lightScheme);
-  static final ThemeData _dark = _themeFor(darkScheme);
+  /// Keyed by all that a build of the theme reads: the layout for its sizes,
+  /// and the platform, which `ThemeData` fixes as it is built, its density and
+  /// tap target with it. The app only ever fills one key of each brightness;
+  /// a test that turns either would otherwise leave its theme to the next.
+  static final Map<(Brightness, TargetPlatform, bool), ThemeData> _themes = {};
 
-  /// The Mac layout's pair. Fields of their own rather than one pair built on
-  /// first use, which would keep the first layout's sizes when a test turns
-  /// the gate; each is built on its first read, so under its own layout.
-  static final ThemeData _macLight = _themeFor(lightScheme);
-  static final ThemeData _macDark = _themeFor(darkScheme);
+  static ThemeData _cached(ColorScheme scheme) =>
+      _themes[(scheme.brightness, defaultTargetPlatform, MacLayout.active)] ??=
+          _themeFor(scheme);
 
   /// The light theme `MaterialApp` is handed.
   ///
-  /// One instance per layout for the process: `MaterialApp` is rebuilt on
-  /// every settings emission and a fresh `ThemeData` there invalidates every
-  /// theme-keyed cache below it, the editor's render context included.
-  static ThemeData light() => MacLayout.active ? _macLight : _light;
+  /// One instance per layout and platform for the process: `MaterialApp` is
+  /// rebuilt on every settings emission and a fresh `ThemeData` there
+  /// invalidates every theme-keyed cache below it, the editor's render
+  /// context included.
+  static ThemeData light() => _cached(lightScheme);
 
   /// The dark theme `MaterialApp` is handed.
-  static ThemeData dark() => MacLayout.active ? _macDark : _dark;
+  static ThemeData dark() => _cached(darkScheme);
 
   /// The Mac's icon button: a 28 square where Material's own is 40, padded to
   /// 48. The density is named because macOS's default is compact, which would

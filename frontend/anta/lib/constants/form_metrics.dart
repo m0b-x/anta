@@ -257,6 +257,12 @@ abstract final class FormMetrics {
   /// glyph 6 from the edge, so 6 more puts it on the chevrons' 12.
   static double get trailingButtonInset => MacLayout.active ? 6 : 0;
 
+  /// The density of an icon button drawn tighter than Material's 48. The
+  /// Mac's theme already holds every icon button to 28, and a button's own
+  /// compact density would win over the theme's and take 8 off that floor.
+  static VisualDensity get compactButtonDensity =>
+      MacLayout.active ? VisualDensity.standard : VisualDensity.compact;
+
   /// What a row's switch is scaled by, in layout as well as in paint:
   /// Material's box is 40 high, so unscaled it would set the height of the
   /// Mac's 40 and 50 rows.

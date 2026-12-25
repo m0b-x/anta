@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../services/move_coordinator.dart';
@@ -210,7 +211,7 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
                       color: colorScheme.primary,
                     ),
                     onPressed: () => MoveCoordinator.undoEntry(context, entry),
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: FormMetrics.compactButtonDensity,
                     tooltip: l10n.undo,
                   ),
                 ),

@@ -469,7 +469,7 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
                       _searchController.clear();
                       _onSearchChanged();
                     },
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: FormMetrics.compactButtonDensity,
                   ),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
           ),
@@ -804,7 +804,7 @@ class _AddressBarState extends State<_AddressBar> {
                   child: IconButton(
                     icon: const Icon(Icons.arrow_back),
                     iconSize: 18,
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: FormMetrics.compactButtonDensity,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 32,

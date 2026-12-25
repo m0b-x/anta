@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/counter/counter_bloc.dart';
+import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../services/app_navigator.dart';
@@ -311,7 +312,7 @@ class _CounterPickerDialogState extends State<CounterPickerDialog> {
                     IconButton(
                       icon: const Icon(Icons.chevron_left_rounded, size: 22),
                       onPressed: _page > 0 ? () => _goToPage(_page - 1) : null,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: FormMetrics.compactButtonDensity,
                       tooltip: MaterialLocalizations.of(
                         context,
                       ).previousPageTooltip,
@@ -325,7 +326,7 @@ class _CounterPickerDialogState extends State<CounterPickerDialog> {
                       onPressed: _page < _totalPages - 1
                           ? () => _goToPage(_page + 1)
                           : null,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: FormMetrics.compactButtonDensity,
                       tooltip: MaterialLocalizations.of(
                         context,
                       ).nextPageTooltip,

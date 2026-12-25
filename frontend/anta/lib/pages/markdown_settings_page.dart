@@ -4,6 +4,7 @@ import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../config/default_markdown_shortcuts.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
@@ -888,7 +889,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                       icon: const Icon(Icons.add, size: 20),
                       tooltip: l10n.addBar,
                       onPressed: _addBarProfile,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: FormMetrics.compactButtonDensity,
                     ),
                     AutomationId(
                       identifier: SemanticsIds.markdownProfileMenu,

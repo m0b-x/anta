@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/guide_metrics.dart';
@@ -12,6 +14,7 @@ import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_section_list.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -190,6 +193,12 @@ final List<_Size> _sizes = [
     () => FormMetrics.trailingButtonSize,
     48.0,
     28.0,
+  ),
+  (
+    'FormMetrics.compactButtonDensity',
+    () => FormMetrics.compactButtonDensity,
+    VisualDensity.compact,
+    VisualDensity.standard,
   ),
   ('FormMetrics.dragHandleSlot', () => FormMetrics.dragHandleSlot, 48.0, 28.0),
   (
@@ -465,6 +474,72 @@ void main() {
     }
   }, variant: mac);
 
+  // A metrics class has a getter only where a size follows the layout, its own
+  // or through another; one that does not is `const`. Elsewhere in the folder
+  // a getter counts when it names the gate itself.
+  test('every getter that follows the layout is in the table', () {
+    final classStart = RegExp(r'^[a-z ]*\bclass (\w+)', multiLine: true);
+    final getter = RegExp(
+      r'^  static [^;={]*?\bget\s+(\w+)\s*(=>[^;]*;|\{.*?^  \})',
+      multiLine: true,
+      dotAll: true,
+    );
+    final following = <String>{};
+    for (final file in Directory('lib/constants').listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      final source = file.readAsStringSync();
+      final classes = classStart.allMatches(source).toList();
+      for (final match in getter.allMatches(source)) {
+        if (!file.path.endsWith('_metrics.dart') &&
+            !match[2]!.contains('MacLayout.active')) {
+          continue;
+        }
+        final owner = classes.lastWhere((c) => c.start < match.start)[1];
+        following.add('$owner.${match[1]}');
+      }
+    }
+    final listed = {
+      for (final (name, _, _, _) in _sizes) name.split(',').first,
+    };
+
+    expect(following, contains('AppTheme.menuWidth'));
+    expect(following.difference(listed), isEmpty);
+  });
+
+  group('an icon button that asks for compact', () {
+    Future<Size> sizeOf(
+      WidgetTester tester, {
+      BoxConstraints? constraints,
+    }) async {
+      await pump(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: IconButton(
+            visualDensity: FormMetrics.compactButtonDensity,
+            constraints: constraints,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {},
+          ),
+        ),
+      );
+      return tester.getSize(find.byType(IconButton));
+    }
+
+    // The folder picker's back button.
+    const small = BoxConstraints(minWidth: 32, minHeight: 32);
+
+    testWidgets('is the phone\'s 40', (tester) async {
+      expect(await sizeOf(tester), const Size.square(40));
+      expect(await sizeOf(tester, constraints: small), const Size.square(40));
+    });
+
+    testWidgets('is never under 28 on the Mac', (tester) async {
+      expect(await sizeOf(tester), const Size.square(28));
+      expect(await sizeOf(tester, constraints: small), const Size.square(32));
+    }, variant: mac);
+  });
+
   test('the shell\'s numbers', () {
     for (final MapEntry(key: name, value: (actual, expected))
         in _shell.entries) {
@@ -543,20 +618,11 @@ void main() {
       expect(heightOf<FormSwitchRow>(tester), 50);
     }, variant: mac);
 
-    testWidgets('a picker row\'s own switch does not set its height', (
+    // By the room it leaves the text: the row always has its caption, which
+    // makes it taller than an unscaled switch, so its height tells nothing.
+    testWidgets('a picker row\'s own switch lays out at 45 x 36', (
       tester,
     ) async {
-      await pump(
-        tester,
-        FormPickerRow(
-          glyph: Icons.notifications_none,
-          label: 'Digest',
-          caption: '08:00',
-          onTap: () {},
-        ),
-      );
-      final without = heightOf<FormPickerRow>(tester);
-
       await pump(
         tester,
         FormPickerSwitchRow(
@@ -568,7 +634,11 @@ void main() {
           onChanged: (_) {},
         ),
       );
-      expect(heightOf<FormPickerSwitchRow>(tester), without);
+      expect(
+        tester.getRect(find.byType(FormPickerSwitchRow)).right -
+            tester.getRect(find.byType(FormPickerRow)).right,
+        45 + FormMetrics.rowEndPadding,
+      );
       expect(
         tester.getSize(
           find.ancestor(
@@ -794,5 +864,24 @@ void main() {
         expect(theme(), same(phone));
       }
     }, variant: mac);
+
+    test('carries the platform it is read under, whichever came first', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final theme in [AppTheme.light, AppTheme.dark]) {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        final onMac = theme();
+        expect(onMac.platform, TargetPlatform.macOS);
+        expect(onMac.visualDensity, VisualDensity.compact);
+
+        debugDefaultTargetPlatformOverride = null;
+        final phone = theme();
+        expect(phone.platform, TargetPlatform.android);
+        expect(phone.visualDensity, VisualDensity.standard);
+        expect(theme(), same(phone));
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        expect(theme(), same(onMac));
+      }
+    });
   });
 }

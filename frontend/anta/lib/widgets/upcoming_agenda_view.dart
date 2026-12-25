@@ -8,6 +8,7 @@ import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_priorities.dart';
 import '../constants/fasting_calendar.dart';
+import '../constants/form_metrics.dart';
 import '../constants/public_holidays.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
@@ -1199,7 +1200,7 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
                         ? null
                         : IconButton(
                             tooltip: l10n.upcomingClearSearch,
-                            visualDensity: VisualDensity.compact,
+                            visualDensity: FormMetrics.compactButtonDensity,
                             icon: const Icon(Icons.close_rounded, size: 18),
                             onPressed: () => _onQueryChanged(''),
                           ),

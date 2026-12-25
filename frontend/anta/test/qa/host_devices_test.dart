@@ -4,7 +4,13 @@ import 'package:anta/core/mac_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/qa.dart'
-    show PhoneLayoutOption, QaCommand, QaCommandRunner, QaContext;
+    show
+        PhoneLayoutOption,
+        QaCommand,
+        QaCommandRunner,
+        QaContext,
+        RelaunchCommand,
+        RunAppCommand;
 import '../../tool/qa/src/device.dart';
 import '../../tool/qa/src/errors.dart';
 import '../../tool/qa/src/ios_device.dart';
@@ -342,6 +348,86 @@ void main() {
         expect(export, lessThan(script.indexOf('flutter')));
       });
 
+      test('reaches the app through a relaunch', () async {
+        Future<bool?> launched(List<String> flags) async {
+          final mac = _LaunchedMac(paths);
+          final runner = QaCommandRunner(
+            contextFactory: (results) =>
+                _DeviceContext(results, mac, paths: paths),
+            commands: [RelaunchCommand()],
+          )..lineSink = (line, {required prefix, required isError}) {};
+          await expectLater(
+            runner.run(['-d', 'macos', 'relaunch', ...flags]),
+            throwsA(isA<_Launched>()),
+          );
+          return mac.phoneLayout;
+        }
+
+        expect(await launched(const ['--phone-layout']), isTrue);
+        expect(await launched(const ['--no-phone-layout']), isFalse);
+        expect(await launched(const []), isNull);
+      });
+
+      test('reaches the launch through a run', () async {
+        Future<Map<String, String>?> launched(List<String> flags) async {
+          final verb = _LaunchedRun();
+          final runner = QaCommandRunner(
+            contextFactory: (results) =>
+                _DeviceContext(results, _LaunchedMac(paths), paths: paths),
+            commands: [verb],
+          )..lineSink = (line, {required prefix, required isError}) {};
+          // Without the flag the verb looks for this host's own runs to end.
+          await expectLater(
+            runner.run(['run', '--no-kill-previous', ...flags]),
+            throwsA(isA<_Launched>()),
+          );
+          return verb.environment;
+        }
+
+        expect(
+          await launched(const ['--phone-layout']),
+          phoneLayoutEnvironment(true),
+        );
+        expect(
+          await launched(const ['--no-phone-layout']),
+          phoneLayoutEnvironment(false),
+        );
+        expect(await launched(const []), isEmpty);
+      });
+
+      // Read, not run: past this call is the host's own flutter.
+      test('is handed on by the launch of a run', () {
+        final source = File('tool/qa/qa.dart').readAsStringSync();
+        final verb = source.indexOf('abstract class LaunchingCommand');
+        final start = source.indexOf('await launchDetached(', verb);
+        expect(verb, isNonNegative);
+        expect(start, greaterThan(verb));
+        expect(
+          source.substring(start, source.indexOf(');', start)),
+          contains('environment: environment,'),
+        );
+      });
+
+      test('reaches the flutter a run starts', () async {
+        final flutter = File('${temp.path}/flutter')
+          ..writeAsStringSync(
+            '#!/bin/sh\n'
+            'echo "layout=[\$$phoneLayoutVariable]"\n'
+            'echo "Serving the Dart Tooling Daemon at ws://127.0.0.1:1/a"\n'
+            'echo "Dart VM Service is available at: http://127.0.0.1:2/b"\n',
+          );
+        Process.runSync('chmod', ['+x', flutter.path]);
+
+        await launchDetached(
+          paths: paths,
+          flutterExecutable: flutter.path,
+          arguments: const ['run'],
+          environment: phoneLayoutEnvironment(true),
+          timeout: const Duration(seconds: 20),
+        );
+        expect(File(paths.runLog).readAsStringSync(), contains('layout=[1]'));
+      }, skip: Platform.isWindows ? 'flutter is a shell script here' : false);
+
       test('is a flag of run and relaunch, unset by default, and says it is '
           'ignored on a phone', () async {
         final said = <String>[];
@@ -411,12 +497,52 @@ class _LayoutVerb extends QaCommand with PhoneLayoutOption {
 }
 
 class _DeviceContext extends QaContext {
-  _DeviceContext(super.globalResults, this.dev);
+  _DeviceContext(super.globalResults, this.dev, {super.paths});
 
   final Device dev;
 
   @override
   Future<Device> device() async => dev;
+}
+
+/// Ends a verb where the app or the flutter it asked for would start.
+class _Launched implements Exception {}
+
+class _LaunchedMac extends MacosDevice {
+  _LaunchedMac(QaPaths paths)
+    : super(paths: paths, runner: FakeProcessRunner(), productName: 'ANTA');
+
+  bool? phoneLayout;
+
+  @override
+  Future<bool> isInstalled() async => true;
+
+  @override
+  Future<void> forceStop() async {}
+
+  @override
+  Future<AppLaunch> launchApp({
+    required int vmServicePort,
+    int? previousVmServicePort,
+    bool? phoneLayout,
+  }) async {
+    this.phoneLayout = phoneLayout;
+    throw _Launched();
+  }
+}
+
+class _LaunchedRun extends RunAppCommand {
+  Map<String, String>? environment;
+
+  @override
+  Future<int> launch(
+    String command, {
+    List<String> extraArgs = const [],
+    Map<String, String> environment = const {},
+  }) async {
+    this.environment = environment;
+    throw _Launched();
+  }
 }
 
 class _PhoneDevice implements Device {

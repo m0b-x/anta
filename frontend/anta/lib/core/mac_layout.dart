@@ -7,6 +7,11 @@ import 'package:flutter/foundation.dart';
 /// and nothing that differs by layout can follow a change half-way. Until
 /// [resolve] runs it is false, which is the app as the phone has it: a test
 /// and a background isolate, neither of which runs `main`, stay on it.
+///
+/// Statics are per isolate, so a worker on the Mac reads false while the UI
+/// reads true. Nothing run in one (`Isolate.run`, `compute`) may read
+/// [active], or a size or a theme that follows it: read the value first and
+/// hand it over.
 abstract final class MacLayout {
   /// The environment variable that keeps the phone's layout on the Mac build
   /// when it is `1`, so a QA pass can still drive it there.
@@ -23,13 +28,14 @@ abstract final class MacLayout {
   static bool get active => _active ?? false;
 
   /// Settles [active] for the life of the process; `main` calls it once,
-  /// before the first `runApp`.
+  /// before the first `runApp`. A second call is a mistake the assert names,
+  /// and in a release build, which has no asserts, the first answer stands.
   ///
   /// By [defaultTargetPlatform], never `Platform.isMacOS`: `dart:io` answers
   /// for the host, so on a Mac every test would be the Mac layout.
   static void resolve({required bool phoneLayout}) {
     assert(_active == null, 'the layout is settled once per process');
-    _active = defaultTargetPlatform == TargetPlatform.macOS && !phoneLayout;
+    _active ??= defaultTargetPlatform == TargetPlatform.macOS && !phoneLayout;
   }
 
   /// Whether [environment] asks for the phone's layout. Only `1` does, a rule

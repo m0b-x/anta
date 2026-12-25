@@ -5,6 +5,7 @@ import 'package:get_it/get_it.dart';
 import '../bloc/note_picker/note_picker_bloc.dart';
 import '../bloc/note_picker/note_picker_event.dart';
 import '../bloc/note_picker/note_picker_state.dart';
+import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/note_metadata.dart';
 import '../services/app_navigator.dart';
@@ -200,7 +201,7 @@ class _NoteList extends StatelessWidget {
                           NotePickerPageChanged(paginatedNotes.currentPage - 1),
                         )
                       : null,
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: FormMetrics.compactButtonDensity,
                   tooltip: MaterialLocalizations.of(
                     context,
                   ).previousPageTooltip,
@@ -216,7 +217,7 @@ class _NoteList extends StatelessWidget {
                           NotePickerPageChanged(paginatedNotes.currentPage + 1),
                         )
                       : null,
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: FormMetrics.compactButtonDensity,
                   tooltip: MaterialLocalizations.of(context).nextPageTooltip,
                 ),
               ],

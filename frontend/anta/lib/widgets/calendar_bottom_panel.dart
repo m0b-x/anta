@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
 import '../constants/app_colors.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list_mode.dart';
@@ -728,7 +729,7 @@ class PanelModeBar extends StatelessWidget {
               ),
               IconButton(
                 tooltip: expanded ? l10n.panelShowCalendar : l10n.panelExpand,
-                visualDensity: VisualDensity.compact,
+                visualDensity: FormMetrics.compactButtonDensity,
                 icon: Icon(
                   expanded
                       ? Icons.unfold_less_rounded
