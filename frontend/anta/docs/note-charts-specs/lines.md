@@ -2,6 +2,8 @@
 
 The look of the trend, average, median and low/high lines, for `docs/note-charts-roadmap.md` §18 (EP–FC bind it). A chart with none of them on is drawn, laid out and spoken as today, bit for bit. Judged from real-font renders of a throwaway copy of the kit that keeps §4.7's rules (2026-12-24, 360 dp, light and dark, 1.0 en / 1.3 ro / 2.0 de). Every number is a `ChartMetrics` constant unless another class is named; dp throughout.
 
+**Amended by `polish.md` (issue #22, 2026-12-24):** the trend's form and place, every line's stroke and pattern, how a line lies over bars, the key and the heights are that file's (L79 to L83 replaced, the ink of L78 over filled bars with them; its §14 lists what it replaces and what stays: L84 to L89, §7 to §9 and §15 here). Where this file differs, that file is the present.
+
 Contents: 1 Decisions · 2 Inks and contrast · 3 The trend · 4 The flat lines · 5 Paint order · 6 The key · 7 The Values band · 8 The readout · 9 The setup's Lines group · 10 States and scales · 11 Semantics · 12 Performance · 13 New and retired `ChartMetrics` · 14 For the design-reviewer · 15 Strings
 
 ## 1. Decisions

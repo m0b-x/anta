@@ -20,19 +20,28 @@ final class SeriesPlotLine extends SeriesPlotMarks {
     required super.days,
     required super.average,
     required super.averageVertices,
-    required super.lifted,
-    required super.banded,
+    required super.averageEdged,
     required super.levels,
+    required super.levelDots,
     required super.levelYs,
+    required this.dense,
     this.latest,
     this.latestSquare,
     this.latestSquareRing,
     super.goalY,
   }) : super._();
 
+  @override
+  bool get filled => false;
+
   /// The line through the measured days, the same with the trend on as with
   /// it off (§18 ER).
   final Path measured;
+
+  /// Whether [measured] takes [ChartMetrics.denseLineWidth]: the plot's one
+  /// series, its measured days closer on average than
+  /// [ChartMetrics.denseLineSpacing] (L103).
+  final bool dense;
 
   /// The dashed bridges across the gaps, dashes laid out here.
   final Path bridges;
@@ -69,13 +78,14 @@ final class SeriesPlotLine extends SeriesPlotMarks {
   final RRect? latestSquareRing;
 }
 
-/// [series]' marks; [alone] where the plot draws no other, which its trend is
-/// lifted and banded by (L80).
+/// [series]' marks; [alone] where the plot draws no other, whose line alone
+/// may be a [SeriesPlotLine.dense] one.
 SeriesPlotLine _lineOf(
   SeriesPlotGeometry geometry,
   SeriesPlotSeries series,
   (int, int) window,
-  SeriesGoalPlace goalPlace, {
+  SeriesGoalPlace goalPlace,
+  List<_LevelStroke> referenceStrokes, {
   required bool alone,
 }) {
   final measuredPath = Path();
@@ -87,7 +97,12 @@ SeriesPlotLine _lineOf(
     series,
     goalPlace,
   );
-  final (levels, levelYs) = SeriesPlotGeometry._levelsOf(geometry, series);
+  final levels = SeriesPlotGeometry._levelsOf(
+    geometry,
+    series,
+    goalY,
+    referenceStrokes,
+  );
   final averagePath = Path();
   final average = <double>[];
   final (from, to) = window;
@@ -99,7 +114,8 @@ SeriesPlotLine _lineOf(
     List<double> later = const [],
     List<double> laterDots = const [],
     Offset? latest,
-    bool lifted = false,
+    bool dense = false,
+    bool averageEdged = false,
   }) => SeriesPlotLine._(
     series: series,
     measured: measuredPath,
@@ -117,10 +133,11 @@ SeriesPlotLine _lineOf(
     days: Int32List.fromList(days),
     average: averagePath,
     averageVertices: Float32List.fromList(average),
-    lifted: lifted,
-    banded: alone || !lifted,
-    levels: levels,
-    levelYs: levelYs,
+    averageEdged: averageEdged,
+    levels: levels.dashes,
+    levelDots: levels.dots,
+    levelYs: levels.ys,
+    dense: dense,
     latest: latest,
     latestSquare: latest != null && series.square
         ? squareMark(
@@ -215,7 +232,8 @@ SeriesPlotLine _lineOf(
     final points = run.length ~/ 2;
     final onLine = List<bool>.filled(points, false);
     for (var k = 0; k + 1 < points; k++) {
-      if (run[2 * k + 2] - run[2 * k] < ChartMetrics.minDotSpacing) {
+      if (run[2 * k + 2] - run[2 * k] <
+          ChartMetrics.minDotSpacing - _distanceNoise) {
         onLine[k] = onLine[k + 1] = true;
       }
     }
@@ -262,18 +280,13 @@ SeriesPlotLine _lineOf(
     // neighbour, the dashed line carries the day. The last one always has
     // its ring, since a dash phase that ends in a gap leaves the line's end
     // unmarked.
+    const least = ChartMetrics.laterDotSpacing - _distanceNoise;
     const radius =
         (ChartMetrics.laterDotDiameter - ChartMetrics.laterDotStroke) / 2;
     for (var k = start; k < count; k++) {
       final last = k == count - 1;
-      if (!last &&
-          k > start &&
-          xs[k] - xs[k - 1] < ChartMetrics.laterDotSpacing) {
-        continue;
-      }
-      if (!last && xs[k + 1] - xs[k] < ChartMetrics.laterDotSpacing) {
-        continue;
-      }
+      if (!last && k > start && xs[k] - xs[k - 1] < least) continue;
+      if (!last && xs[k + 1] - xs[k] < least) continue;
       final centre = Offset(xs[k], ys[k]);
       laterDots.addAll([centre.dx, centre.dy]);
       if (series.square) {
@@ -291,6 +304,11 @@ SeriesPlotLine _lineOf(
     }
   }
 
+  // Closer than the spacing on average over the window (L103).
+  final crowded =
+      plotted.length > 1 &&
+      geometry.xOf(days[plotted.last]) - geometry.xOf(days[plotted.first]) <
+          ChartMetrics.denseLineSpacing * (plotted.length - 1);
   return lineOf(
     days: [
       for (final i in plotted) days[i],
@@ -302,18 +320,11 @@ SeriesPlotLine _lineOf(
     later: later,
     laterDots: laterDots,
     latest: latest,
-    lifted:
-        average.isNotEmpty &&
-        dots.length ~/ 2 <= ChartMetrics.trendLiftDotShare * plotted.length &&
-        _swingsWide(
-          geometry,
-          data,
-          from,
-          to,
-          over: alone
-              ? ChartMetrics.trendLiftSwingAlone
-              : ChartMetrics.trendLiftSwing,
-        ),
+    dense: alone && crowded,
+    averageEdged:
+        geometry.average &&
+        crowded &&
+        _swingsWide(geometry, data, plotted, several: !alone),
   );
 }
 

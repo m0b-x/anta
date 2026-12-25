@@ -1334,7 +1334,6 @@
   "chartKeyTrend": "{count, plural, one{Tendință, {count} zi} few{Tendință, {count} zile} other{Tendință, {count} de zile}}",
   "chartReadingTrend": "{date} · tendință {value}",
   "chartToGoalOf": "până la ținta {goal}",
-  "chartToGoal": "Până la țintă",
   "chartBackToLatest": "Înapoi la ultima valoare",
   "chartNoneInRange": "Nicio valoare în acest interval",
   "chartSpokenLatest": "{name}, {range}. Ultima valoare {value}, pe {date}.",

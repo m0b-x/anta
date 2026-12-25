@@ -17,59 +17,91 @@ abstract final class ChartMetrics {
   static const double plotInsetBottom = 8;
 
   /// Room inside the plot before the first day and after the last; the end
-  /// holds the latest mark's halo or a later value's ring.
+  /// holds the latest mark's ring or a later value's.
   static const double plotInsetStart = 4;
   static const double plotInsetEnd = 12;
 
   /// A gridline, snapped to the device's pixels so it stays one crisp line.
   static const double gridLineWidth = 1;
 
-  /// Between the plot's end and the widest value label of the gutter.
+  /// Between the plot's end and the label column, whose labels all start there
+  /// (L101): each touches its line but for this.
   static const double gutterGap = 8;
+
+  /// How far a label may stand off its line before a leader ties the two
+  /// (L95): nearer, the eye still joins them. The leader's stroke, and the
+  /// room it leaves before its label.
+  static const double levelLabelShift = 2;
+  static const double levelLeaderWidth = 1;
+  static const double levelLeaderInset = 2;
+
+  /// The share of the card's content the label column's widest text may take
+  /// with the flat lines' numbers in it: past it they say their names alone,
+  /// and the facts under the plot give the numbers.
+  static const double levelGutterShare = 0.36;
 
   /// Between the plot and the date row.
   static const double axisGap = 4;
 
   /// The line through the measured days: the chart's main line whether the
-  /// trend is on or off (§18 ER).
-  static const double measuredLineWidth = 1.5;
+  /// trend is on or off (§18 ER), and its heaviest stroke (L103).
+  static const double measuredLineWidth = 2;
+
+  /// The same where one series' measured days stand on average closer than
+  /// [denseLineSpacing]: at full weight a year of noisy days fills in to a
+  /// blot (L103).
+  static const double denseLineWidth = 1.25;
+  static const double denseLineSpacing = 2;
 
   /// A measured day that stands apart: full ink, so it holds 3:1 in every
-  /// slot (L1).
-  static const double dotDiameter = 4;
+  /// slot (L1), in a ring of the card's ground that parts it from the line
+  /// through it (L102).
+  static const double dotDiameter = 6;
+  static const double dotRingWidth = 1.5;
 
   /// Closer than this to a neighbour, a measured day is joined by a line
-  /// rather than drawn as a dot (L2); decimated columns always are.
-  static const double minDotSpacing = 6;
+  /// rather than drawn as a dot (L2, L102): nearer, the dots read as beads on
+  /// a string. Decimated columns always are joined.
+  static const double minDotSpacing = 12;
 
   /// The dashed bridge across a gap: present but quieter than a line, since
-  /// no day stands under it (L4).
-  static const double bridgeWidth = 1.5;
+  /// no day stands under it (L4). The later values' line and the stroke of a
+  /// later bar too narrow to be hollow share its dashes.
+  static const double bridgeWidth = 2;
   static const double bridgeAlpha = 0.55;
   static const double bridgeDash = 3;
   static const double bridgeDashGap = 4;
 
-  /// The goal's dashed line across the whole plot.
-  static const double goalLineWidth = 1;
-  static const double goalDash = 4;
-  static const double goalDashGap = 4;
+  /// The goal's line across the whole plot: solid, as a target the person set
+  /// is firm where a figure the chart worked out is not (L93).
+  static const double goalLineWidth = 1.25;
+
+  /// A reference line's: solid too, and under the goal's weight, since it
+  /// asks nothing.
+  static const double referenceLineWidth = 1;
 
   /// The flag beside an in-reach goal's value and the arrow beside one out
   /// of reach, and the room between glyph and value.
   static const double goalGlyphSize = 14;
   static const double goalGlyphGap = 2;
 
-  /// The key of the reference lines under the date row: the room above it,
-  /// between two entries — nearer, a line without a name read as the end of
-  /// a range the entry before it began — and between a name and its number,
-  /// a word space. The last two are scaled with the text.
+  /// The air before the pole inside the flag's box at [goalGlyphSize], which
+  /// that box gives back to the left, so the pole stands where the label
+  /// column's text begins.
+  static const double goalGlyphBearing = 2.5;
+
+  /// The key under the date row: the room above it, between two entries —
+  /// nearer, a line without a name read as the end of a range the entry before
+  /// it began — and between a name and its number, a word space. The last two
+  /// are scaled with the text.
   static const double referenceKeyGap = 8;
   static const double referenceKeySpacing = 20;
   static const double referenceKeyNumberGap = 4;
 
-  /// The thickness of a key entry's dashes: the line's own 1 dp would be a
-  /// speck at a glyph's size. It grows with the dashes, as their box does.
-  static const double referenceKeyDashHeight = 2;
+  /// The stroke of a reference line's mark there: the line's own 1 dp would be
+  /// a hair beside a word, and the computed lines' weight would make it more
+  /// than a line that asks nothing. It grows with the mark's box.
+  static const double referenceKeyStroke = 1.5;
 
   /// How far past the values, in spans of them, a goal still joins the axis
   /// (L5): beyond it the values would be pressed into a band of the plot.
@@ -99,16 +131,15 @@ abstract final class ChartMetrics {
   static const int gridLinesMax = 4;
 
   /// The latest measured value's mark (L3): a dot on a ring of the card's
-  /// ground inside a translucent halo.
-  static const double latestDotRadius = 4;
+  /// ground, larger than a day's so it reads as the line's end. No halo: a
+  /// glow with no meaning (L102).
+  static const double latestDotRadius = 4.5;
   static const double latestRingWidth = 2;
-  static const double latestHaloRadius = 10;
-  static const double latestHaloAlpha = 0.18;
 
   /// A value dated after today (CK): a ring in the series ink around the
   /// card's ground. Larger than a measured dot because a hollow dot needs a
-  /// hole to read as hollow, and a 1.5 ring around 4 would leave one pixel.
-  static const double laterDotDiameter = 6;
+  /// hole to read as hollow.
+  static const double laterDotDiameter = 7;
   static const double laterDotStroke = 1.5;
 
   /// Closer than this to a later neighbour, a later day has no ring and the
@@ -116,7 +147,7 @@ abstract final class ChartMetrics {
   /// shape.
   static const double laterDotSpacing = 8;
 
-  /// A later ring's corner in slots 2 and 4: small, so the 6 dp ring reads
+  /// A later ring's corner in slots 2 and 4: small, so the 7 dp ring reads
   /// square. The shape is the channel that tells two slots apart where their
   /// hues do not (`plot.md` §6); a rounder corner drew a circle.
   static const double laterSquareCorner = 0.5;
@@ -153,90 +184,84 @@ abstract final class ChartMetrics {
   static const int dateLabelDaysSpan = 45;
   static const int dateLabelMonthsSpan = 800;
 
-  // ── The computed lines (`docs/note-charts-specs/lines.md`) ────────────
+  // ── The computed lines (`docs/note-charts-specs/polish.md` §2, §5, §6) ──
 
   /// The way from a series' ink to `outline` where the ink of what the chart
   /// worked out stands (L78): one rule tells it from what the person wrote in
   /// every slot, and holds 3:1 in both themes.
   static const double computedInkShift = 0.5;
 
-  /// The trend's soft band (L79): it carries the look, the thin line in its
-  /// middle the contrast.
-  static const double trendBandWidth = 6;
-  static const double trendBandAlpha = 0.3;
+  /// The way from a series' ink to `onSurface` where its strong ink stands
+  /// (L92): the one ink that reads on a bar and beside it, still told from
+  /// another series'.
+  static const double strongInkShift = 0.7;
 
-  /// The trend's line, and the ground on each side of it: on the band's own
-  /// tint it would stand under 3:1 in three of the four slots.
-  static const double trendLineWidth = 1;
-  static const double trendLineCasing = 1;
+  /// The contrast a filled bar's ink leaves the strong ink over it (L91): the
+  /// 3:1 a mark needs, and a hair for the rounding to a screen's colours.
+  static const double barInkContrast = 3.1;
 
-  /// The mean distance between a dense series' values and its trend over
-  /// which the trend's line rises above them (L80): the band's own width,
-  /// past which the values bury it.
-  static const double trendLiftSwing = 6;
+  /// The trend's one solid line (L97), under the values' weight; thinner
+  /// among several series, where the values' 2 must show on each side of it.
+  static const double trendLineWidth = 1.5;
+  static const double trendLineWidthSeveral = 1;
 
-  /// The same where the plot draws one series: a calm year of daily values
-  /// already hides most of the line, and there is no neighbour for a lifted
-  /// line's ground to cut.
-  static const double trendLiftSwingAlone = 2.5;
+  /// The trend over bars with air between them, which would break a thinner
+  /// line up.
+  static const double trendOverBarsWidth = 2;
 
-  /// The share of a period's measured days drawn as dots up to which its
-  /// values are that dense mass (L80): a lone weigh-in inside a trip leaves a
-  /// noisy year one.
-  static const double trendLiftDotShare = 0.25;
+  /// The card's ground on each side of the trend over a mass of noisy days
+  /// (L111), where no one ink stands out from the bright values and the dark
+  /// card both; thinner among several series, as the line is.
+  static const double trendEdge = 1;
+  static const double trendEdgeSeveral = 0.5;
+
+  /// How many of its edged widths the days must stand from the trend, on
+  /// average, before it takes the edge: at one width a calm year lost nearly
+  /// half its values' ink to the edge and read as specks round the line.
+  static const double trendEdgeSwing = 2;
 
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
 
-  /// The ground each side of an average or a median line over bars (L82): a
-  /// pattern's own gaps would leave bites in the bars that read as data.
-  static const double statStripCasing = 1;
+  /// The least ground between a flat line's edge and that of a line drawn
+  /// before it (L108): nearer, dashes hang on a goal as a torn edge and two
+  /// broken lines close into a ragged one, so it is not drawn.
+  static const double levelClearGap = 1.5;
 
-  /// The gap under which the strips of ground under two flat lines over bars
-  /// are one (L82): the sliver of bar left between them would read as a line.
-  /// Nearer than this to a strip, a goal or a reference line lies on it too.
-  static const double statStripMergeGap = 4;
+  /// The flat lines' strokes, dash and gap in turn: broken, as the chart
+  /// worked them out (L93), and long for the average, short for the median,
+  /// since the colour already names the series.
+  static const List<double> meanDashes = [10, 4];
+  static const List<double> medianDashes = [4, 4];
 
-  /// The flat lines' strokes, dash and gap in turn: a pattern per kind, since
-  /// the colour already names the series (L81). The first two share a period,
-  /// so two lines a dp apart keep their own rhythm.
-  static const List<double> meanDashes = [12, 8];
-  static const List<double> medianDashes = [12, 3, 2, 3];
-  static const List<double> extremesDashes = [2, 3];
+  /// The low's and the high's round dots, and about how far one's centre
+  /// stands from the next's: the pitch gives way so that a whole dot stands at
+  /// each edge of the plot.
+  static const double extremesDotWidth = 1.5;
+  static const double extremesDotPitch = 4;
 
-  /// How far after the average's the median's pattern starts: half the period
-  /// they share, so that one's long dash lies beside the other's gap. In step,
-  /// two lines a dp apart read as one thick one.
-  static const double medianDashShift = 10;
-
-  /// A computed line's mark in the key under the dates: wide enough for one
-  /// period and a half of the longest pattern, which shows as a rhythm there
-  /// and not as a dash. It grows with the text up to [readoutMaxTextScale].
-  static const double computedKeyMarkWidth = 32;
+  /// A line's mark in the key under the dates: wide enough for two dashes of
+  /// the longest pattern and the gap between them, which show as a rhythm and
+  /// not as a dash. It grows with the text up to [readoutMaxTextScale].
+  static const double computedKeyMarkWidth = 24;
   static const double computedKeyMarkHeight = 12;
 
   /// The mark's stroke: the plot's 1 dp would be a hair beside a word.
-  static const double computedKeyStroke = 1.5;
-
-  /// Between the two dotted rows of the low and high lines' mark.
-  static const double extremesMarkGap = 6;
+  static const double computedKeyStroke = 2;
 
   /// A line's sample as its switch's glyph in the setup (L86): the stroke
   /// that weighs as much as the icons of the rows around it.
   static const double setupSampleStroke = 1.75;
 
-  /// The low's and the high's dots there, each this far from the centre.
-  static const double setupSampleOffset = 5;
-
   /// How far the trend's curve there starts under the centre and ends over
-  /// it: in a square a level band reads as a bar.
+  /// it: in a square a level line reads as a bar.
   static const double setupTrendRise = 4;
 
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that
   /// keeps two buckets apart, where bars filling the slot fuse into an area.
-  static const double barGroupShare = 0.7;
+  static const double barGroupShare = 0.72;
 
   /// The widest bar: wider, one month of three reads as a block.
   static const double barMaxWidth = 24;
@@ -254,37 +279,52 @@ abstract final class ChartMetrics {
   /// narrows the plot never turns a month of bars into lines.
   static const double barGroupMinGap = 1;
 
-  /// A bar's far corners; the corners on the baseline stay square.
-  static const double barCornerRadius = 2;
+  /// A bar's far corners (L105), half its width at most: a rounded end reads
+  /// as a finished one. The corners on the baseline stay square.
+  static const double barCornerRadius = 4;
 
-  /// A later bar's dashed outline (L63).
+  /// A later bar's outline, whole and solid (L115); the thin one on a bar under
+  /// [laterBarThinBelow] wide, where the other would leave no hollow to see.
   static const double laterBarStroke = 1.5;
+  static const double laterBarStrokeThin = 1;
+  static const double laterBarThinBelow = 5;
 
   /// Under this width a later bar has no room for a hollow and is one
   /// dashed stroke up its centre.
-  static const double laterBarMinHollow = 5;
+  static const double laterBarMinHollow = 3;
 
   /// The zero line bars stand on, in place of zero's gridline (L61).
   static const double baselineWidth = 1;
 
-  /// The card's ground each side of a line drawn over bars (L66), the
-  /// trend's band included, so a line in a bar's own ink still reads over it.
-  static const double lineCasing = 1.5;
-
-  /// Between the read bucket's bars and the cursor's box (L65), the box's
-  /// least width — one narrow bar, the dense form — and its corner.
+  /// Between the read bucket's bars and the edge of the cursor's tint (L106),
+  /// the tint's least width — one narrow bar, the dense form — and its corner.
   static const double barCursorPad = 2;
   static const double barCursorMinWidth = 8;
   static const double barCursorRadius = 4;
 
-  /// The text scale the readout's large number stops following (L15): at
-  /// 2.0 it would take the card.
+  /// How much of the strong ink the tint takes: a soft ground, since the bar
+  /// in full strong ink is what says which one is read.
+  static const double barCursorTint = 0.10;
+
+  /// How much of it the inside of a later bar takes while it is read (L116):
+  /// changed like every read bar, and still not a measured one.
+  static const double laterReadFill = 0.5;
+
+  /// Where no bar read is at least this high, the hairline and the dot of a
+  /// line chart mark the value too: a 1 beside a 1200 is a bar nobody sees
+  /// change its ink.
+  static const double barReadMinHeight = 3;
+
+  /// The text scale the readout's large number stops following (L15), and the
+  /// plot's label column and date row (L104): at 2.0 the first would take the
+  /// card and the others the plot. The same numbers stand at full scale in the
+  /// facts, the key and the Values list.
   static const double readoutMaxTextScale = 1.3;
 
   /// The readout's value line at scale 1.0, a 48 dp close button's height.
   static const double readoutValueHeight = 48;
 
-  /// A fact's number and the To goal figure beside the latest value.
+  /// A fact's number and the distance to the goal beside the latest value.
   static const double factValueSize = 17;
   static const double factValueLineHeight = 22;
 

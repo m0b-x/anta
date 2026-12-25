@@ -4591,9 +4591,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get chartToGoal => 'To goal';
-
-  @override
   String get chartBackToLatest => 'Back to latest';
 
   @override

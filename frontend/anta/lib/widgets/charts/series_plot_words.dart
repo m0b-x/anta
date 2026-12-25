@@ -25,6 +25,8 @@ final class SeriesPlotWords {
     required this.trendOver,
     required this.average,
     required this.median,
+    required this.low,
+    required this.high,
     required this.extremes,
     required this.toGoalOf,
     required this.backToLatest,
@@ -67,11 +69,14 @@ final class SeriesPlotWords {
   /// One series: the caption while a day is read with the trend on.
   final String Function(String date, String value) readingTrend;
 
-  /// The computed lines' names in the key (`lines.md` L85): the trend's with
-  /// the days it averages over, and the flat lines'.
+  /// The computed lines' names (`lines.md` L85): the trend's with the days it
+  /// averages over; the flat lines', at the ends of one value's and in the key
+  /// of several's, where the low and the high share one ([extremes]).
   final String Function(int days) trendOver;
   final String average;
   final String median;
+  final String low;
+  final String high;
   final String extremes;
 
   /// One series: the goal caption at rest.

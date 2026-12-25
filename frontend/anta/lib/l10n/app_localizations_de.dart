@@ -4622,9 +4622,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get chartToGoal => 'Bis Ziel';
-
-  @override
   String get chartBackToLatest => 'Zurück zum letzten Wert';
 
   @override

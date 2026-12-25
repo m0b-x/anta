@@ -7765,17 +7765,11 @@ abstract class AppLocalizations {
   /// **'{date} · trend {value}'**
   String chartReadingTrend(String date, String value);
 
-  /// Chart readout caption: the goal the distance beside the latest value is measured to
+  /// Chart readout caption, and after the distance in the facts of several values: the goal the distance to the latest value is measured to
   ///
   /// In en, this message translates to:
   /// **'to goal {goal}'**
   String chartToGoalOf(String goal);
-
-  /// Chart facts with several values: the distance from the latest value to the goal
-  ///
-  /// In en, this message translates to:
-  /// **'To goal'**
-  String get chartToGoal;
 
   /// Chart readout: tooltip of the button that stops reading a day
   ///

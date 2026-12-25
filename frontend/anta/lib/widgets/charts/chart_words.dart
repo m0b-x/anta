@@ -175,6 +175,8 @@ SeriesPlotWords _buildWords(
     trendOver: l10n.chartKeyTrend,
     average: l10n.chartFactAverage,
     median: l10n.chartMedian,
+    low: l10n.chartLow,
+    high: l10n.chartHigh,
     extremes: l10n.chartExtremes,
     toGoalOf: l10n.chartToGoalOf,
     backToLatest: l10n.chartBackToLatest,

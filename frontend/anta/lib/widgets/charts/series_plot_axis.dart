@@ -220,7 +220,7 @@ final class SeriesAxisFit {
     if (!lo.isFinite || !hi.isFinite) return null;
     final lines = [for (var k = first; k <= last; k++) valueOf(k, step)];
     // An in-reach goal's or reference line's own value is no gridline: its
-    // dashed line and its label stand there.
+    // solid line and its label stand there.
     final onLevel = size * 1e-6;
     final ticks = <double>[
       for (final line

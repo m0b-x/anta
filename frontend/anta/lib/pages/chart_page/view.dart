@@ -77,8 +77,9 @@ final class _ChartView {
   /// The reference lines of the chart drawn, as [series] is of it.
   final List<SeriesPlotReference> references;
 
-  /// The flat lines the chart is defined with, drawn or not: what the plot's
-  /// key names, so it stands while nothing is read.
+  /// The flat lines the chart is defined with, drawn or not: what the key of
+  /// several values names, so it stands while nothing is read. One value's are
+  /// named where they end.
   final Set<ComputedLineKind> flatLines;
   final int startDay;
   final int endDay;

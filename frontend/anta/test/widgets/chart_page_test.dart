@@ -330,10 +330,10 @@ void main() {
       expect(levelsOf(tester).single, hasLength(4));
     });
 
-    testWidgets('the key names them with the trend\'s own days, and the card '
-        'is as tall loading, loaded, reading and over another range', (
-      tester,
-    ) async {
+    testWidgets('one value\'s say their name and number at the line, as the '
+        'facts say them, and the key names the trend alone with its own days; '
+        'the card is as tall loading, loaded, reading and over another range '
+        '(L94, L96)', (tester) async {
       final robot = ChartPageRobot(tester);
       final lined = chart.copyWith(
         averageDays: 30,
@@ -347,25 +347,48 @@ void main() {
       final loading = robot.cardRect;
       void hasKey() {
         expect(find.text('Trend, 30 days'), findsOneWidget);
-        expect(find.text('Low and high'), findsOneWidget);
-        // Beside the fact under the same word (L83).
-        expect(find.text('Average'), findsNWidgets(2));
-        expect(find.text('Median'), findsNWidgets(2));
+        expect(find.text('Low and high'), findsNothing);
+        // The facts alone.
+        expect(find.text('Average'), findsOneWidget);
+        expect(find.text('Median'), findsOneWidget);
+      }
+
+      void hasLabels(ChartReady state) {
+        final ChartRangeFacts(:average, :median, :low, :high) =
+            state.facts.single;
+        final values = state.data.series.single.reading.data.values;
+        final from = state.facts.single.firstIndex;
+        final to = from + state.facts.single.count;
+        final numbers = ChartNumbers('en');
+        for (final (name, value) in [
+          ('Average', chartRoundedAverage(average!, values, from, to)),
+          ('Median', chartRoundedAverage(median!, values, from, to)),
+          ('Low', low!),
+          ('High', high!),
+        ]) {
+          final number = numbers.value(value);
+          expect(find.text('$name $number'), findsOneWidget);
+          expect(find.text(number), findsAtLeastNWidgets(1), reason: name);
+        }
       }
 
       hasKey();
       final monthly = chartDataOf([weightYear()], averageDays: 30);
-      chartBloc.show(readyOf(lined, monthly, stamp: 2));
+      final loaded = readyOf(lined, monthly, stamp: 2);
+      chartBloc.show(loaded);
       await flush(tester);
       expect(levelsOf(tester).single, hasLength(4));
       hasKey();
+      hasLabels(loaded);
       expect(robot.cardRect, loading);
       await robot.readAt(0.4);
       expect(robot.closeReading, findsOneWidget);
       expect(robot.cardRect, loading);
-      chartBloc.show(readyOf(lined, monthly, range: ChartRange.m1, stamp: 3));
+      final month = readyOf(lined, monthly, range: ChartRange.m1, stamp: 3);
+      chartBloc.show(month);
       await flush(tester);
       expect(robot.cardRect, loading);
+      hasLabels(month);
 
       chartBloc.show(ChartFailed(chart: lined, range: lined.range, stamp: 4));
       await flush(tester);
@@ -777,7 +800,7 @@ void main() {
       expect(header.right, closeTo(average.right, 0.01));
       expect(header.top, closeTo(average.bottom, 0.01));
 
-      final goal = tester.getRect(find.textContaining('To goal$nb'));
+      final goal = tester.getRect(find.textContaining('${nb}to${nb}goal$nb'));
       for (final (at, facts) in state.facts.indexed) {
         final name = tester.getRect(find.text(shown.series[at].name).last);
         final value = words.value(
@@ -868,33 +891,215 @@ void main() {
       }
     });
 
-    testWidgets('the card at 360 with a goal and a reference line, with every '
-        'computed line and with none (lines.md §10)', (tester) async {
-      for (final (locale, scale, every, bare) in [
-        ('en', 1.0, 491.0, 407.0),
-        ('ro', 1.3, 601.0, 532.0),
-        ('de', 2.0, 871.0, 639.0),
-      ]) {
-        final lined = chart.copyWith(
-          stats: ChartStat.values.toSet(),
-          lines: const [ChartReferenceLine(name: 'Start', at: 95)],
-        );
-        for (final (shown, height) in [
-          (lined, every),
-          (lined.copyWith(average: false, stats: const {}), bare),
-        ]) {
+    testWidgets('the card at 360 in each state of the chart, the plot 200 high '
+        'in all of them (polish.md §12)', (tester) async {
+      SavedChart of(
+        ChartKind kind, {
+        ChartBucket bucket = ChartBucket.day,
+        ChartRange range = ChartRange.m1,
+        num goal = 92,
+        num? line,
+        bool every = true,
+        bool two = false,
+      }) =>
+          weightChart(
+            range: range,
+            series: [
+              ChartSeries(name: 'Weight', key: 'kg', goal: goal),
+              if (two) const ChartSeries(name: 'Waist', key: 'w', colour: 1),
+            ],
+          ).copyWith(
+            kind: kind,
+            bucket: bucket,
+            average: every,
+            stats: every ? ChartStat.values.toSet() : const {},
+            lines: [
+              if (line != null) ChartReferenceLine(name: 'Start', at: line),
+            ],
+          );
+      const day = ChartBucket.day;
+      const week = ChartBucket.week;
+      final weight = weightYear();
+      final waist = weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23);
+      final steps = chartSeriesOf(
+        [for (var d = 30; d >= 0; d--) chartToday - d],
+        [for (var d = 30; d >= 0; d--) 3000.0 + 401 * (d * 7 % 27)],
+      );
+      final balance = chartSeriesOf(
+        [for (var d = 30; d >= 0; d--) chartToday - d],
+        [for (var d = 30; d >= 0; d--) -90.0 + 10 * (d * 7 % 16)],
+      );
+      for (final (
+            kind,
+            bucket,
+            range,
+            series,
+            goal,
+            line,
+            locale,
+            scale,
+            height,
+          )
+          in [
+            (
+              ChartKind.line,
+              day,
+              ChartRange.m1,
+              [weight],
+              92,
+              94.5,
+              'en',
+              1.0,
+              455.0,
+            ),
+            (
+              ChartKind.line,
+              day,
+              ChartRange.m1,
+              [weight],
+              92,
+              94.5,
+              'ro',
+              1.3,
+              531.0,
+            ),
+            (
+              ChartKind.line,
+              day,
+              ChartRange.m1,
+              [weight],
+              92,
+              94.5,
+              'de',
+              2.0,
+              751.0,
+            ),
+            (
+              ChartKind.bar,
+              day,
+              ChartRange.m1,
+              [steps],
+              10000,
+              12000,
+              'en',
+              1.0,
+              455.0,
+            ),
+            (
+              ChartKind.bar,
+              day,
+              ChartRange.m1,
+              [steps],
+              10000,
+              12000,
+              'ro',
+              1.3,
+              554.0,
+            ),
+            (
+              ChartKind.bar,
+              day,
+              ChartRange.m1,
+              [steps],
+              10000,
+              12000,
+              'de',
+              2.0,
+              751.0,
+            ),
+            (
+              ChartKind.bar,
+              week,
+              ChartRange.m3,
+              [weight],
+              92,
+              null,
+              'en',
+              1.0,
+              429.0,
+            ),
+            (
+              ChartKind.line,
+              day,
+              ChartRange.y1,
+              [weight],
+              90,
+              95,
+              'en',
+              1.0,
+              455.0,
+            ),
+            (
+              ChartKind.bar,
+              day,
+              ChartRange.y1,
+              [weight],
+              90,
+              95,
+              'en',
+              1.0,
+              455.0,
+            ),
+            (
+              ChartKind.line,
+              day,
+              ChartRange.m1,
+              [weight, waist],
+              92,
+              null,
+              'en',
+              1.0,
+              521.0,
+            ),
+            (
+              ChartKind.bar,
+              week,
+              ChartRange.m3,
+              [weight, waist],
+              92,
+              90,
+              'en',
+              1.0,
+              521.0,
+            ),
+            (
+              ChartKind.bar,
+              day,
+              ChartRange.m1,
+              [balance],
+              20,
+              -40,
+              'en',
+              1.0,
+              455.0,
+            ),
+          ]) {
+        final data = chartDataOf(series, bucket: bucket);
+        for (final (every, high) in [(true, height), (false, 381.0)]) {
+          if (!every && (scale != 1 || series.length > 1)) continue;
+          final shown = of(
+            kind,
+            bucket: bucket,
+            range: range,
+            goal: goal,
+            line: every ? line : null,
+            every: every,
+            two: series.length > 1,
+          );
           await open(
             tester,
-            state: readyOf(shown, year),
+            state: readyOf(shown, data),
             shown: shown,
             locale: Locale(locale),
             scale: scale,
           );
-          expect(
-            ChartPageRobot(tester).cardRect.height,
-            closeTo(height, 1),
-            reason: '$locale $scale',
-          );
+          final robot = ChartPageRobot(tester);
+          final plot = tester.getSize(robot.plotLayer);
+          final reason =
+              '${kind.name} by ${bucket.name} over ${range.name}, '
+              '${series.length}, $locale $scale, every line $every';
+          expect(plot.height, ChartMetrics.plotHeight, reason: reason);
+          expect(robot.cardRect.height, closeTo(high, 1), reason: reason);
         }
       }
     });
@@ -1908,8 +2113,8 @@ void main() {
     );
     expect(find.text('Change'), findsOneWidget);
     expect(find.textContaining('Change$nb'), findsNothing);
-    expect(find.textContaining('To goal$nb+'), findsNothing);
-    expect(find.text('To goal$nb−11'), findsOneWidget);
+    // The goal's number stands in the words (L114), the phrase unbroken.
+    expect(find.text('−11${nb}to${nb}goal${nb}80'), findsOneWidget);
     expect(find.text('Chest${nb}108'), findsOneWidget);
     expect(find.text('Chest${nb}107.5$nb· Waist${nb}91'), findsOneWidget);
 
@@ -2304,9 +2509,24 @@ void main() {
           for (final line in lines) {
             expect(line.data, isNot(contains(' ·')));
             expect(line.data, contains('$nb· '));
-            // An entry never breaks inside itself: "To goal" stays whole.
-            expect(line.data!.replaceAll('$nb· ', ''), isNot(contains(' ')));
+            // An entry never breaks inside itself, the distance to a goal
+            // (L114) included: left behind on the line above, the distance
+            // read as the change of the fact before it.
+            expect(
+              line.data!.replaceAll('$nb· ', ''),
+              isNot(contains(' ')),
+            );
           }
+          expect(
+            lines.where(
+              (line) => line.data!.endsWith(
+                locale == 'en'
+                    ? '${nb}to${nb}goal${nb}100'
+                    : '${nb}bis${nb}Ziel${nb}100',
+              ),
+            ),
+            hasLength(1),
+          );
         }
         expect(tester.takeException(), isNull);
       });
@@ -2345,7 +2565,7 @@ void main() {
       );
       final goal = find.descendant(
         of: table(),
-        matching: find.textContaining('To goal$nb'),
+        matching: find.textContaining('${nb}to${nb}goal$nb'),
       );
 
       expect(goal, findsOneWidget);

@@ -2,6 +2,8 @@
 
 **Amended by `lines.md` (issue #20, 2026-12-24):** with the average on, the values stay the main line and the 7-day average is the trend beside them. L1's hero, L2's thin line "under the average" and the constants `averageLineWidth`, `measuredUnderWidth` and `measuredUnderAlpha` are gone (`lines.md` L78 to L80, §3); where this file still describes them, that file is the present.
 
+**Amended by `polish.md` (issue #22, 2026-12-24):** the strokes, the dots and their rule, the latest value's mark, the label column's side and the growth of the plot's text are that file's (L2, L3, L6 and L15 amended; its §14 lists what it replaces). Where this file differs, that file is the present.
+
 The look of `SeriesPlot` and of the readout the cursor drives, for `docs/note-charts-roadmap.md` §4.7. Judged from real-font renders of a prototype that obeys §4.7's six rules (2026-12-13); the pages around it are `pages.md`, the sheets `sheets.md`, the picture `mock.html`. Every number is a constant of `ChartMetrics` (`lib/constants/chart_metrics.dart`) unless another metrics class is named. Tolerance ±1 dp where no test pins a value.
 
 ## 1. Decisions taken by default (owner: confirm or reverse)

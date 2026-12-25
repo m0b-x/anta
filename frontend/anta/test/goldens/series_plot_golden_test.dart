@@ -15,14 +15,14 @@ import '../widgets/support/series_plot_robot.dart';
 import 'support/golden_matrix.dart';
 
 /// The chart kit in its card (`plot.md` §10): a year of daily weigh-ins with
-/// three trips and a goal, the trend on; its last month, where the days
-/// stand apart as dots; and two series with a day being read. The computed
-/// lines (`lines.md`), all on and named in the key: a month of one series, a
-/// noisy year whose trend is lifted, a year of four, weekly bars, a dense
-/// year of daily ones, and a month of them with a goal beside the median; and
-/// the trend alone over a calm year of one series, lifted too, and over a year
-/// of daily bars of two, which are strokes. Fixed seeds and a fixed today, so
-/// nothing reads the clock.
+/// three trips and a goal, the trend on; its last month, whose days stand too
+/// near for dots; and two series with a day being read. The computed lines
+/// (`polish.md`), all on, one value's named where they end and several's in
+/// the key: a month of one series, a noisy year, a year of four, weekly bars,
+/// a dense year of daily ones, a month of them with a goal beside the median,
+/// and the same with the trend and a reference line; and the trend alone over a calm year
+/// of one series and over a year of daily bars of two, which are strokes.
+/// Fixed seeds and a fixed today, so nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
   late SeriesPlotSeries weight;
@@ -41,7 +41,7 @@ void main() {
 
   tearDown(() => cursor.dispose());
 
-  /// The flat lines a chart with every one on names in its key.
+  /// The flat lines of a chart with every one on.
   const everyFlat = {
     ComputedLineKind.mean,
     ComputedLineKind.median,
@@ -107,7 +107,9 @@ void main() {
       );
     });
 
-    testWidgets('the last month as dots, ${cell.label}', (tester) async {
+    testWidgets('the last month as a clean line, ${cell.label}', (
+      tester,
+    ) async {
       await shoot(
         tester,
         cell,
@@ -558,6 +560,28 @@ void main() {
         );
       });
 
+      testWidgets('daily bars of a month with every line on, a goal and a '
+          'reference line, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_computed_every',
+          series: [
+            SeriesPlotSeries(
+              data: steps,
+              name: 'Steps',
+              goal: 10000,
+              levels: levelsOf(steps, chartToday - 30),
+            ),
+          ],
+          startDay: chartToday - 30,
+          endDay: chartToday,
+          average: true,
+          flatLines: everyFlat,
+          references: const [SeriesPlotReference(value: 12000, name: 'Best')],
+        );
+      });
+
       testWidgets('a year of daily bars, dense, ${cell.label}', (tester) async {
         await shootBars(
           tester,
@@ -610,7 +634,7 @@ void main() {
         );
       });
 
-      testWidgets('monthly bars under a goal and a cased reference line, '
+      testWidgets('monthly bars under a goal and a reference line, '
           '${cell.label}', (tester) async {
         await shootBars(
           tester,
