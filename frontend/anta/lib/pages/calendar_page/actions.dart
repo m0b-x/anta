@@ -72,7 +72,10 @@ mixin _CalendarActions on _CalendarFilters {
   /// The quick-alarm sheet on [day] and what its draft becomes: one one-time
   /// event with one alert at start, created in the template-add pattern —
   /// dispatched at once, undone by deleting the event.
+  ///
+  /// Every way in ends here, so a device that cannot ring has none.
   Future<void> _quickAlarmBody(BuildContext context, DateTime day) async {
+    if (!AlertScheduler.deviceCanDeliver) return;
     final draft = await QuickAlarmSheet.show(context, day: day);
     if (draft == null || !context.mounted) return;
     final l10n = AppLocalizations.of(context)!;

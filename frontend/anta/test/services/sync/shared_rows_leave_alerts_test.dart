@@ -31,6 +31,9 @@ class _RecordingGateway extends NoOpAlertGateway {
   final List<int> cancelled = [];
 
   @override
+  bool get canDeliver => true;
+
+  @override
   Future<void> cancel(int osId) async => cancelled.add(osId);
 }
 

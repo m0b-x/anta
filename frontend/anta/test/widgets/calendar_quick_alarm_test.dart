@@ -32,6 +32,7 @@ import 'package:anta/widgets/quick_alarm_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../services/permission_support.dart';
+import '../support/fake_alert_delivery.dart';
 
 /// Where the Quick Settings tile and the launcher shortcut land (OS-5, **B9**):
 /// `main.dart`'s drain publishes a `QuickAlarmRequest` and brings the calendar
@@ -190,6 +191,24 @@ void main() {
 
     expect(find.byType(QuickAlarmSheet), findsOneWidget);
   });
+
+  for (final canDeliver in [true, false]) {
+    testWidgets('a device that ${canDeliver ? 'rings' : 'cannot ring'} '
+        'answers a request with ${canDeliver ? 'the sheet' : 'nothing'}', (
+      tester,
+    ) async {
+      bindAlertDelivery(canDeliver: canDeliver);
+      QuickAlarmRequest.instance.publish();
+
+      await pumpCalendar(tester);
+
+      expect(
+        find.byType(QuickAlarmSheet),
+        canDeliver ? findsOneWidget : findsNothing,
+      );
+      expect(QuickAlarmRequest.instance.hasPending, isFalse);
+    });
+  }
 
   testWidgets('a stale request opens nothing', (tester) async {
     QuickAlarmRequest.instance.clock = () =>

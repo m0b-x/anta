@@ -33,6 +33,7 @@ import 'package:anta/widgets/alert_sound_sheet.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
+import '../support/fake_alert_delivery.dart';
 import 'support/alert_settings_robot.dart';
 import 'support/alert_sheet_robot.dart';
 import 'support/page_route_recorder.dart';
@@ -717,6 +718,27 @@ void main() {
 
       await teardownApp(tester);
     });
+
+    for (final canDeliver in [true, false]) {
+      testWidgets('a device that ${canDeliver ? 'rings' : 'cannot ring'} '
+          '${canDeliver ? 'has' : 'has no'} test alarm', (tester) async {
+        bindAlertDelivery(canDeliver: canDeliver);
+        await pumpPage(tester);
+
+        final expected = canDeliver ? findsOneWidget : findsNothing;
+        expect(
+          find.bySemanticsIdentifier(SemanticsIds.alertsTestAlarm),
+          expected,
+        );
+        expect(find.text(l10n.alertsForceStopNote), expected);
+        expect(
+          find.bySemanticsIdentifier(SemanticsIds.alertSettingsPermissions),
+          findsOneWidget,
+        );
+
+        await teardownApp(tester);
+      });
+    }
   });
 
   group('the rows to other pages', () {

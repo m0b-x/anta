@@ -536,50 +536,52 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
           builder: (context, title, description) =>
               _permissionsTile(colorScheme, title, description),
         ),
-        SettingsEntry(
-          title: l10n.alertsTestAlarm,
-          // The force-stop note rides this row rather than a row of its own:
-          // it is the one thing about alerts nothing in the app can fix, and
-          // it belongs beside the button that proves they work.
-          description: l10n.alertsForceStopNote,
-          builder: (context, title, description) => Padding(
-            padding: FormMetrics.settingsControlRowPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AutomationId(
-                  identifier: SemanticsIds.alertsTestAlarm,
-                  child: OutlinedButton.icon(
-                    onPressed: _scheduleTestAlarm,
-                    icon: const Icon(Icons.alarm_add_rounded),
-                    label: title,
-                    style: OutlinedButton.styleFrom(
-                      padding: FormMetrics.settingsButtonPadding,
-                      // One label line at the reader's scale plus its air,
-                      // never under a row's target.
-                      minimumSize: Size(
-                        0,
-                        math.max(
-                          FormMetrics.rowMinHeight,
-                          MediaQuery.textScalerOf(
-                                context,
-                              ).scale(FormMetrics.labelLineHeight) +
-                              FormMetrics.settingsButtonPadding.vertical,
+        // Nothing to prove on a device that cannot ring.
+        if (AlertScheduler.deviceCanDeliver)
+          SettingsEntry(
+            title: l10n.alertsTestAlarm,
+            // The force-stop note rides this row rather than a row of its
+            // own: it is the one thing about alerts nothing in the app can
+            // fix, and it belongs beside the button that proves they work.
+            description: l10n.alertsForceStopNote,
+            builder: (context, title, description) => Padding(
+              padding: FormMetrics.settingsControlRowPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AutomationId(
+                    identifier: SemanticsIds.alertsTestAlarm,
+                    child: OutlinedButton.icon(
+                      onPressed: _scheduleTestAlarm,
+                      icon: const Icon(Icons.alarm_add_rounded),
+                      label: title,
+                      style: OutlinedButton.styleFrom(
+                        padding: FormMetrics.settingsButtonPadding,
+                        // One label line at the reader's scale plus its air,
+                        // never under a row's target.
+                        minimumSize: Size(
+                          0,
+                          math.max(
+                            FormMetrics.rowMinHeight,
+                            MediaQuery.textScalerOf(
+                                  context,
+                                ).scale(FormMetrics.labelLineHeight) +
+                                FormMetrics.settingsButtonPadding.vertical,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: FormMetrics.settingsControlGap),
-                if (description != null)
-                  DefaultTextStyle.merge(
-                    style: captionStyle,
-                    child: description,
-                  ),
-              ],
+                  const SizedBox(height: FormMetrics.settingsControlGap),
+                  if (description != null)
+                    DefaultTextStyle.merge(
+                      style: captionStyle,
+                      child: description,
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }

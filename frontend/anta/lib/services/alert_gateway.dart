@@ -111,6 +111,14 @@ abstract class AlertGateway {
   /// cancel, even after the tier's backend has been switched under it.
   String get backendName;
 
+  /// Whether an alert can reach the user on this device at all.
+  ///
+  /// False on the no-op binding. Alerts are still edited, saved and synced
+  /// there and ring on the phone, so the scheduler arms, registers and
+  /// settles nothing, and no surface says that one is set here
+  /// (`docs/macos-program.md`, P11).
+  bool get canDeliver => true;
+
   /// Whether [pendingEntries] reflects what the OS actually holds.
   ///
   /// False on the no-op binding, and the difference matters: OS truth is what
@@ -384,15 +392,20 @@ abstract class AlertGateway {
 /// Bound where alerts cannot reach an operating system — desktop, web, every
 /// widget test, and every platform in Session 2.
 ///
-/// Schedules nothing and holds nothing. The scheduler still plans, still diffs
-/// and still writes the registry against it, which is exactly what makes the
-/// whole pipeline testable without a single channel stub. What the operating
-/// system allows is not asked here at all: that is `PermissionGateway`.
+/// Schedules nothing and holds nothing, and says so through [canDeliver]: the
+/// scheduler then plans, arms and registers nothing against it. A subclass
+/// that answers true there is a silent device the whole pipeline runs
+/// against, which is what makes it testable without a single channel stub.
+/// What the operating system allows is not asked here at all: that is
+/// `PermissionGateway`.
 class NoOpAlertGateway extends AlertGateway {
   const NoOpAlertGateway();
 
   @override
   String get backendName => 'none';
+
+  @override
+  bool get canDeliver => false;
 
   @override
   bool get tracksPending => false;

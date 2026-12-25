@@ -11,6 +11,8 @@ import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/event_template_picker_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 
+import '../support/fake_alert_delivery.dart';
+
 /// The picker's two neutral rows are what make the FAB long press worth
 /// answering with no templates saved: the quick alarm above the blank form.
 /// Since the 2026-09-27 Tier 1 pass every row is one of the language's,
@@ -88,6 +90,20 @@ void main() {
       expect(result.value, isA<EventTemplateQuickAlarm>());
     },
   );
+
+  for (final canDeliver in [true, false]) {
+    testWidgets('a device that ${canDeliver ? 'rings' : 'cannot ring'} '
+        '${canDeliver ? 'offers' : 'has no'} quick alarm', (tester) async {
+      bindAlertDelivery(canDeliver: canDeliver);
+      await openSheet(tester);
+
+      expect(
+        byId(SemanticsIds.quickAlarmRow),
+        canDeliver ? findsOneWidget : findsNothing,
+      );
+      expect(byId(SemanticsIds.templatePickBlank), findsOneWidget);
+    });
+  }
 
   testWidgets('the blank row still opens the form', (tester) async {
     final result = await openSheet(tester);

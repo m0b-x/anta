@@ -398,6 +398,15 @@ class AlertScheduler {
   /// so on device this is always true.
   static bool get _hasGateway => GetIt.I.isRegistered<AlertGateway>();
 
+  /// Whether this device can ring at all ([AlertGateway.canDeliver]), for a
+  /// surface that would otherwise confirm an alert here or offer one that
+  /// exists only to ring here. Opens no database.
+  ///
+  /// True with no binding registered: that is a suite that never said
+  /// otherwise, never a device.
+  static bool get deviceCanDeliver =>
+      !_hasGateway || GetIt.I<AlertGateway>().canDeliver;
+
   /// Resolves the singleton, binding it to the active database and the
   /// registered gateway.
   ///
@@ -893,6 +902,10 @@ class AlertScheduler {
   /// case too: their enabled rows are imagined the same way, under the
   /// event's switch.
   ///
+  /// A device that cannot deliver registers nothing, so there the first
+  /// answer is the plan a pass would have armed: what rings on the phone is
+  /// still listed and switched here (P11).
+  ///
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason. A
   /// test ring is left out: it has no event to show and nothing to toggle.
   Future<List<AlertHubEntry>> hubEntries() async {
@@ -921,7 +934,11 @@ class AlertScheduler {
     final entries = <AlertHubEntry>[];
     final partnerName = await _hubPartnerName(events);
 
-    for (final row in await _dao.pending()) {
+    final canDeliver = _gateway.canDeliver;
+    final registered = canDeliver
+        ? await _dao.pending()
+        : const <AlertRegistrationRow>[];
+    for (final row in registered) {
       // Listed through [digestEntries] instead: a digest has no event.
       if (AlertKind.fromName(row.kind) == AlertKind.digest) continue;
       final fireAt = DateTime.fromMillisecondsSinceEpoch(row.fireAt);
@@ -968,12 +985,18 @@ class AlertScheduler {
     // every event in its category.
     final disabled = <String, EventAlert>{};
     final imagined = <String, List<EventAlert>>{};
+    final unregistered = <String, List<EventAlert>>{};
     for (final event in events) {
       // The pass's predicate: what cannot arm is no row to switch on here.
       final inherit = shareAlerts.inheritsOn(event);
       if (inherit == null) continue;
       for (final alert in EventAlerts.effectiveFor(event, inherit: inherit)) {
-        if (alert.enabled) continue;
+        if (alert.enabled) {
+          if (!canDeliver) {
+            (unregistered[event.id] ??= <EventAlert>[]).add(alert);
+          }
+          continue;
+        }
         // A category alert paused in the category editor (D5) has no switch
         // here: the row's switch is the event's opt-out, and it would read
         // "on" for an alert that cannot fire.
@@ -992,6 +1015,26 @@ class AlertScheduler {
         if (!alert.enabled) continue;
         disabled['${event.id}|${alert.id}'] = alert;
         (imagined[event.id] ??= <EventAlert>[]).add(alert);
+      }
+    }
+    if (unregistered.isNotEmpty) {
+      final plan = AlertPlanner.plan(
+        events: events,
+        alertsByEvent: unregistered,
+        defaults: settings,
+        horizon: _horizon,
+        now: now,
+      );
+      for (final fire in plan) {
+        entries.add(
+          AlertHubEntry(
+            event: fire.event,
+            alert: fire.alert,
+            day: fire.day,
+            fireAt: fire.fireAt,
+            partnerName: fire.event.fromPartner ? partnerName : null,
+          ),
+        );
       }
     }
     if (imagined.isNotEmpty) {
@@ -1291,12 +1334,14 @@ class AlertScheduler {
   /// itself from and what keeps the Missed path from resolving an event that
   /// was never there.
   ///
-  /// Returns the os id it was armed under, or null when the platform refused.
+  /// Returns the os id it was armed under, or null when the platform refused
+  /// or this device cannot deliver at all.
   Future<int?> scheduleTestAlarm({
     required String title,
     required Duration delay,
   }) {
     return _serialize(() async {
+      if (!_gateway.canDeliver) return null;
       final AlertSettings settings;
       try {
         settings = await (await SettingsService.getInstance())
@@ -1409,6 +1454,15 @@ class AlertScheduler {
     String? eventId,
   }) async {
     final now = _clock();
+    if (!_gateway.canDeliver) {
+      await _retireRegistrations(now);
+      debugPrint(
+        '[AlertScheduler] reconcile(${reason.name}'
+        '${eventId == null ? '' : ', $eventId'}) '
+        'backend=${_gateway.backendName}: this device delivers nothing',
+      );
+      return;
+    }
 
     // Before anything is read or written: a pass with no app and nothing to
     // arm under is no pass.
@@ -1891,6 +1945,24 @@ class AlertScheduler {
       'digests=${digestPlan.length} '
       'scheduled=$scheduled cancelled=$cancelled',
     );
+  }
+
+  /// The whole pass of a device that cannot deliver
+  /// ([AlertGateway.canDeliver]).
+  ///
+  /// It can still hold registrations: an earlier build wrote them, and a
+  /// `.db` file from a phone brings the phone's. A pending one is dropped the
+  /// way OS truth drops a row the platform does not know — this platform
+  /// knows none — so it never comes due and is never settled as missed or
+  /// delivered. A settled one leaves with the sweep.
+  Future<void> _retireRegistrations(DateTime now) async {
+    final straysMarker = await _dao.straysMarker();
+    await _dao.sweep(now: now, retention: kAlertRegistrationRetention);
+    for (final row in await _dao.pending()) {
+      await _dao.markState(row.osId, AlertRegistrationState.cancelled.name);
+    }
+    if (straysMarker != null) await _dao.clearStraysMarker(straysMarker);
+    _sharedRefresh?.call(SharedRefreshNeed.none);
   }
 
   /// What of the partner's the pass that just ended left able to ring

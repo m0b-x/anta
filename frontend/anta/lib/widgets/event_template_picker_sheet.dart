@@ -8,6 +8,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/event_template.dart';
+import '../services/alert_scheduler.dart';
 import '../utils/event_template_summary.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
@@ -156,15 +157,17 @@ class _EventTemplatePickerSheetState extends State<EventTemplatePickerSheet> {
                 // The two neutral rows sit below the templates, the alarm
                 // first: it is the row the sheet exists for when there are
                 // no templates at all, which is why the FAB long press
-                // always opens it.
-                FormActionRow(
-                  glyph: Icons.alarm_add_rounded,
-                  label: l10n.quickAlarmRow,
-                  identifier: SemanticsIds.quickAlarmRow,
-                  onTap: () => Navigator.of(
-                    context,
-                  ).pop(const EventTemplateQuickAlarm()),
-                ),
+                // always opens it. A device that cannot ring has no quick
+                // alarm to offer.
+                if (AlertScheduler.deviceCanDeliver)
+                  FormActionRow(
+                    glyph: Icons.alarm_add_rounded,
+                    label: l10n.quickAlarmRow,
+                    identifier: SemanticsIds.quickAlarmRow,
+                    onTap: () => Navigator.of(
+                      context,
+                    ).pop(const EventTemplateQuickAlarm()),
+                  ),
                 FormActionRow(
                   glyph: Icons.edit_calendar_rounded,
                   label: l10n.templateBlankEvent,
