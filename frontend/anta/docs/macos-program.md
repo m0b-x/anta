@@ -1,6 +1,6 @@
 # ANTA for macOS — program record (2026-12-25)
 
-**Status: BUILD — M0, P17's four fixes, on `main`; then W1, the seam (#29).** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
+**Status: BUILD — W1, the seam (#29), on `feature/29-macos-seam`; M0 is on `main` (`346d4cf4`).** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
 
 Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · §4 Survey · §5 Shared contracts (§5.1 the shell, §5.2 how a phone pattern arrives on the Mac, §5.3 sizes, §5.4 the calendar, §5.5 commands, §5.6 must not change, §5.7 hot files, §5.8 the other pages) · §6 Workstreams · §7 Open decisions · §8 Deferred
 
@@ -8,7 +8,7 @@ Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · �
 
 Load `program` and `delegation`, and `ui-language` for anything visual. This record is edited on `main` only, by the session that leads the program; that session builds nothing.
 
-- **Now: M0**, P17's four fixes on `main`, each built by an `implementer` and read by a `reviewer`. **Then W1, the seam**, alone on its branch from its own record; no surface branches before W1 is merged.
+- **Now: W1, the seam**, alone on its branch from its own record (`docs/macos-seam.md`, on that branch); no surface branches before W1 is merged. M0, P17's four fixes, is done on `main`.
 - The lead keeps §6 after every merge, and writes each workstream's record when it starts: from its area's table in `docs/macos-program-survey.md` (read one area at a time, by its `## Area` heading), its row of §5.8 and its board.
 - A workstream session finds its row in §6, switches to its branch and reads its own record. Here it reads §5 only.
 
@@ -202,8 +202,8 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 
 | Id | Scope | Depends on | Issue | Branch | Record | Status | Last hash |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | built; the fixes from its two reviews in flight | `f8a7a176` |
-| W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | next | |
+| M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | done, both reviews answered; not yet seen on a Mac build (§8) | `346d4cf4` |
+| W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | building; its own record keeps the slice | |
 | W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | | | |
 | W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | | | |
 | W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | | | | | |
@@ -228,8 +228,10 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 - **An event's details in place** on Alerts, Overview, Report and Checks (P19): each page would host the details without the calendar's bloc.
 - **Found, and outside a UI port** (survey, area 11): on the Mac a partner's changes arrive only on a resume, an own change or Sync now; the daily full pull is judged only at a start or a resume; push is a no-op, so a Mac edit to a shared row does not wake the partner's phone. Each is the owner's to schedule.
 - **Found on the way, on the phone too:** "Reset Counter" on a per-note counter, from the Counters page, resets a shared value no note shows (`counter_management_page.dart:554–570`; read, not run).
-- **Found by M0, for W3:** Escape does not close the editor's context menu, and any press in the text does. A quit from a note not yet created relaunches on the page beneath it: it is pushed with no destination (`app_navigator.dart:431–433`), on the phone too.
-- **Found by M0, for W7:** on a device that cannot ring, an event's details lose their "Next …" line, the add button's long press holds only "Blank event" when there is no template, and settled Missed and Recent rows stay until the 7-day sweep. "Test alarm" is still a search keyword (`settings_hub_page.dart`, `calendar_settings_page.dart`) and `calendarGuidePageAlertsCaption` still names the quick alarm. iOS now answers as the Mac does.
+- **M0, not seen on a Mac build.** The file panel opening and the variable of the phone-layout switch reaching the app are checked by W1's window slice, which builds anyway; the context menu's look and ⌘Q as a key press wait for the QA tool's secondary click and the `mac` suite (W1, S9). The quit flush was run on the QA build (`40557f09`), its review's fixes were not.
+- **M0, left as they are:** two forced saves waiting on one failing write spend two retry rungs at once; the page's wait for a new note's counter presses is pinned at the bloc, not at the page; a per-note press whose values are still being read at a quit is not waited for; a title lookup that throws while typing is an unhandled zone error, as before.
+- **Found by M0, for W3:** a quit from a note not yet created relaunches on the page beneath it: it is pushed with no destination (`app_navigator.dart:431–433`), on the phone too. An animated scroll by the host leaves the editor's context menu open, since the reveal a focus causes must not close it.
+- **Found by M0, for W7:** on a device that cannot ring, the add button's long press holds only "Blank event" when there is no template, settled Missed and Recent rows stay until the 7-day sweep, and what it lists follows its own partner-alerts setting, which can differ from the phone's. "Test alarm" is still a search keyword (`settings_hub_page.dart`, `calendar_settings_page.dart`) and `calendarGuidePageAlertsCaption` still names the quick alarm. iOS now answers as the Mac does.
 - **Goldens, since they have a set per host** (`a5aedd86`): the Windows set's three `alerts_page_*` masters predate the settings gear of `8598a31a` and passed under the 0.1 % limit. They are redrawn on the Windows machine, where a redraw is first measured for being byte-identical before that limit goes to zero.
 - **Not reached.** What no audit reached closes each area of the survey file; a workstream reads its own before it plans.
 - **Not drawn:** the Overview's Month mode, a chart's setup, a check's editor, a counter's form, the Language and Theme panes, the find bar, Values per Note, a third folder level, and every empty, loading and error state. Each follows its page's board and §5.
