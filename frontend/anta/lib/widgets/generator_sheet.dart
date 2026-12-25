@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/calendar_bounds.dart';
+import '../constants/markdown_bar_metrics.dart';
 import '../constants/markdown_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -18,10 +19,12 @@ import '../models/generator_config.dart';
 import '../services/recurrence_formatter.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/generator_series.dart';
+import '../utils/text_field_shortcut.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'calendar_date_picker_sheet.dart';
 import 'form_rows.dart';
+import 'markdown_bar.dart';
 import 'overlay_snackbar.dart';
 
 part 'generator_sheet/draft.dart';
@@ -70,6 +73,11 @@ class GeneratorSheet extends StatefulWidget {
   /// Told the draft whenever it changes, and once as the sheet opens.
   final ValueChanged<GeneratorConfig> onChanged;
 
+  /// The shortcuts of the markdown bar under the token strip while a text is
+  /// typed, in the bar's own order; empty leaves the bar out. The caller hands
+  /// over what its own bar shows, without the Generator's button.
+  final List<CustomMarkdownShortcut> barShortcuts;
+
   /// The look of the day picker behind Start and Until.
   final CalendarAppearance appearance;
 
@@ -85,6 +93,7 @@ class GeneratorSheet extends StatefulWidget {
     required this.readCounter,
     required this.onChanged,
     required this.today,
+    this.barShortcuts = const [],
     this.appearance = const CalendarAppearance(),
   });
 
@@ -103,6 +112,7 @@ class GeneratorSheet extends StatefulWidget {
     required List<GeneratorCounterChoice> counters,
     required Future<int?> Function(String counterId) readCounter,
     required ValueChanged<GeneratorConfig> onDraft,
+    List<CustomMarkdownShortcut> barShortcuts = const [],
     CalendarAppearance appearance = const CalendarAppearance(),
     DateTime? today,
   }) async {
@@ -126,6 +136,7 @@ class GeneratorSheet extends StatefulWidget {
             counters: counters,
             readCounter: readCounter,
             onChanged: (config) => draft = config,
+            barShortcuts: barShortcuts,
             appearance: appearance,
             today: day,
           ),
@@ -198,16 +209,14 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
         _chromeHeight -
         clearance;
     final typing = _focusedText;
-    // In landscape the strip would stand on the field it serves.
-    final strip =
-        typing != null &&
-            _hasLiveChip(typing) &&
-            room - _TokenStrip.height >= FormMetrics.generatorPinnedMinBody
-        ? typing
-        : null;
+    final dock = _dockFor(typing, room);
+    final dockHeight = _GeneratorRows._dockHeight(dock);
+    // Without a dock the form scrolls behind the keyboard, down to the
+    // screen's edge.
+    final covered = dockHeight == 0 ? clearance : 0.0;
     final pinned =
         room -
-            (strip == null ? 0 : _TokenStrip.height) -
+            dockHeight -
             _GeneratorPreview.heightIn(context) -
             _previewPadding.vertical >=
         FormMetrics.generatorPinnedMinBody;
@@ -269,7 +278,7 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
                 RowMetrics.groupInset,
                 FormMetrics.bodyTop,
                 RowMetrics.groupInset,
-                FormMetrics.bodyBottom + (strip == null ? clearance : 0),
+                FormMetrics.bodyBottom + covered,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -281,16 +290,16 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
                       ),
                       child: preview,
                     ),
-                  ..._buildForm(l10n),
+                  ..._buildForm(l10n, covered: covered),
                 ],
               ),
             ),
           ),
         ),
-        if (strip != null)
+        if (typing != null && dockHeight > 0)
           Padding(
             padding: EdgeInsets.only(bottom: clearance),
-            child: _buildStrip(l10n, strip),
+            child: _buildDock(l10n, typing, dock),
           ),
       ],
     );

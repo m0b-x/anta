@@ -7707,6 +7707,33 @@ void main() {
         await teardownPage(tester);
       });
 
+      testWidgets('the sheet gets the shortcuts the note\'s bar shows, in '
+          'their order, without the Generator\'s own', (tester) async {
+        final bars = (await tester.runAsync(MarkdownBarService.getInstance))!;
+        final profile = bars.activeProfile;
+        addTearDown(() => bars.updateShortcuts(profile.id, profile.shortcuts));
+        await tester.runAsync(
+          () => bars.updateShortcuts(profile.id, [
+            for (final s in profile.shortcuts.reversed)
+              s.copyWith(isVisible: s.id != 'default_italic'),
+          ]),
+        );
+        await mount(tester);
+        final all = [for (final s in barOf(tester).shortcuts) s.id];
+        expect(all, containsAll(['default_italic', 'default_generator']));
+        await open(tester, GeneratorConfig.fresh);
+
+        expect(
+          [for (final s in sheetOf(tester).barShortcuts) s.id],
+          [
+            for (final id in all)
+              if (id != 'default_italic' && id != 'default_generator') id,
+          ],
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+        await teardownPage(tester);
+      });
+
       testWidgets('two quick taps open one sheet', (tester) async {
         await mount(tester);
         barOf(tester).onGenerator!();

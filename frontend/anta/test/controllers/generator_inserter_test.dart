@@ -107,6 +107,20 @@ void main() {
       ', ',
       'on 1, 2, 3|, then',
     ),
+    (
+      'values of two lines each, one under the other',
+      '# Week|\nlast',
+      '- [ ] a\n  x\n- [ ] b\n  x',
+      '\n',
+      '# Week\n- [ ] a\n  x\n- [ ] b\n  x|\nlast',
+    ),
+    (
+      'values of two lines each in a run, below the text at the caret',
+      'on |, then',
+      'a\nb, a\nb',
+      ', ',
+      'on \na\nb, a\nb|\n, then',
+    ),
     ('the first line of the note', '|', 'a\nb', '\n', 'a\nb|'),
     ('the last line of the note', 'x\n|', 'a\nb', '\n', 'x\na\nb|'),
   ]) {

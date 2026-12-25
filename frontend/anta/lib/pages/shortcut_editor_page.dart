@@ -20,6 +20,7 @@ import '../utils/icon_utils.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/markdown_list_utils.dart';
 import '../utils/money_display_config.dart';
+import '../utils/text_field_shortcut.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
@@ -436,67 +437,12 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
     if (field == null) return;
 
     final (controller, focusNode) = field;
-    final text = controller.text;
-    final selection = controller.selection;
-    final start = selection.start;
-    final end = selection.end;
+    if (!controller.selection.isValid) return;
 
-    if (start < 0 || end < 0) return;
-
-    String newText = text;
-    int newCursor = end;
-
-    if (shortcut.insertType == 'date') {
-      final now = DateTime.now();
-      final formatted = DateFormat(
-        shortcut.dateFormat ?? 'yyyy-MM-dd',
-      ).format(now);
-      final middle = start != end ? text.substring(start, end) : formatted;
-      final wrapped = '${shortcut.beforeText}$middle${shortcut.afterText}';
-      newText = text.replaceRange(start, end, wrapped);
-      newCursor = start + wrapped.length;
-    } else if (shortcut.insertType == 'header') {
-      final lineStart = text.lastIndexOf('\n', start - 1) + 1;
-      int lineEnd = text.indexOf('\n', lineStart);
-      if (lineEnd == -1) lineEnd = text.length;
-      final lineText = text.substring(lineStart, lineEnd);
-
-      final headerMatch = RegExp(r'^(#{1,6})\s').firstMatch(lineText);
-      String newLineText;
-
-      if (headerMatch != null) {
-        final currentHashes = headerMatch.group(1)!;
-        final textWithoutHeader = lineText.substring(headerMatch.end);
-
-        if (currentHashes.length >= 6) {
-          newLineText = textWithoutHeader;
-        } else {
-          newLineText = '$currentHashes# $textWithoutHeader';
-        }
-      } else {
-        newLineText = '# $lineText';
-      }
-
-      newText = text.replaceRange(lineStart, lineEnd, newLineText);
-      newCursor = lineStart + newLineText.length;
-    } else {
-      final before = shortcut.beforeText;
-      final after = shortcut.afterText;
-
-      if (start != end) {
-        final replaced = '$before${text.substring(start, end)}$after';
-        newText = text.replaceRange(start, end, replaced);
-        newCursor = start + replaced.length;
-      } else {
-        final inserted = '$before$after';
-        newText = text.replaceRange(start, end, inserted);
-        newCursor = start + before.length;
-      }
-    }
-
-    controller.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: newCursor),
+    controller.value = TextFieldShortcut.apply(
+      controller.value,
+      shortcut,
+      now: DateTime.now(),
     );
 
     focusNode.requestFocus();

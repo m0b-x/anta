@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/config/default_markdown_shortcuts.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
@@ -29,6 +30,14 @@ void main() {
   final today = GeneratorSheetRobot.today;
   const pushups = GeneratorCounterChoice(id: 'a', name: 'Push-ups', step: 1);
   const squats = GeneratorCounterChoice(id: 'b', name: 'Squats', step: 10);
+
+  /// The bar of a fresh install, as the note page hands it over.
+  final barShortcuts = [
+    for (final shortcut in DefaultMarkdownShortcuts.shortcuts)
+      if (shortcut.isVisible &&
+          shortcut.insertType != CustomMarkdownShortcut.generatorType)
+        shortcut,
+  ];
 
   group('leaving', () {
     testWidgets('Insert returns the request and hands the draft over once', (
@@ -805,7 +814,48 @@ void main() {
       await robot.close();
     });
 
+    testWidgets('draws a line break in a value as a mark on the value\'s one '
+        'row, and says it', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(
+          beforeText: '- [ ] {n}\n',
+          middle: GeneratorMiddle.none,
+          afterText: 'a\r\nb',
+        ),
+      );
+      final ink = Theme.of(
+        tester.element(robot.sheet),
+      ).colorScheme.onSurfaceVariant;
+      expect(robot.previewCount, '7 lines');
+      expect(robot.previewLines, [
+        for (final n in [1, 2, 7]) '- [ ] $n New line a New line b',
+      ]);
+      expect(robot.previewMarks, List.filled(6, ink));
+      final texts = robot.previewTexts;
+      expect(texts, hasLength(6));
+      expect(
+        texts[5].bottom - texts[1].bottom,
+        moreOrLessEquals(44),
+        reason: 'three rows, a line each',
+      );
+
+      await robot.toggleMore();
+      await robot.pick(
+        SemanticsIds.generatorSeparator,
+        SemanticsIds.generatorSeparatorItem('comma'),
+      );
+      expect(robot.previewCount, '7 items');
+      expect(
+        robot.previewLines.single,
+        startsWith('- [ ] 1 New line a New line b, - [ ] 2 New line a'),
+      );
+      expect(robot.previewMarks, List.filled(14, ink));
+      await robot.close();
+    });
+
     final states = {
+      'line breaks in the values': const GeneratorConfig(afterText: ' x\ny'),
       'a text before the series': const GeneratorConfig(
         beforeSeriesText: '# Plan',
       ),
@@ -1242,17 +1292,372 @@ void main() {
       await robot.close();
     });
 
-    testWidgets('the keyboard goes from Before to After, and closes there', (
+    testWidgets('Enter writes a line break in all four, and Insert hands it '
+        'over', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open();
+      await robot.toggleMore();
+      for (final id in [
+        SemanticsIds.generatorBefore,
+        SemanticsIds.generatorAfter,
+        SemanticsIds.generatorBeforeSeries,
+        SemanticsIds.generatorAfterSeries,
+      ]) {
+        await robot.focus(id);
+        final keyboard = tester.testTextInput.setClientArgs!;
+        expect(keyboard['inputAction'], 'TextInputAction.newline', reason: id);
+        expect(
+          (keyboard['inputType'] as Map)['name'],
+          'TextInputType.multiline',
+          reason: id,
+        );
+        await robot.type(id, 'a\nb');
+        expect(robot.textIn(id), 'a\nb');
+        expect(robot.hasFocus(id), isTrue);
+      }
+      await robot.insert();
+      final config = outcome.request!.config;
+      expect(
+        {
+          config.beforeText,
+          config.afterText,
+          config.beforeSeriesText,
+          config.afterSeriesText,
+        },
+        {'a\nb'},
+      );
+    });
+
+    testWidgets('a field grows with its lines to four and moves only what is '
+        'under it', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open();
+      double height() =>
+          robot.rowAndView(SemanticsIds.generatorBefore).$1.height;
+      await robot.focus(SemanticsIds.generatorBefore);
+      final top = robot.rowAndView(SemanticsIds.generatorBefore).$1.top;
+      final oneLine = height();
+      expect(oneLine, 48);
+      for (final (text, lines) in [
+        ('- [ ] ', 1),
+        ('- [ ] \n', 2),
+        ('a\nb\nc\nd', 4),
+        ('a\nb\nc\nd\ne\nf', 4),
+      ]) {
+        await tester.enterText(
+          find.descendant(
+            of: robot.carrier(SemanticsIds.generatorBefore),
+            matching: find.byType(EditableText),
+          ),
+          text,
+        );
+        await tester.pumpAndSettle();
+        expect(height(), oneLine + (lines - 1) * 20, reason: text);
+        expect(robot.rowAndView(SemanticsIds.generatorBefore).$1.top, top);
+      }
+      // The line typed in is the one in sight.
+      final (caret, field) = robot.caretIn(SemanticsIds.generatorBefore);
+      expect(caret.center.dy, inInclusiveRange(60, field.height));
+      await robot.close();
+    });
+
+    testWidgets('the space marks stand on the two edges of the whole text, '
+        'and a token keeps its colour on every line', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(beforeText: ' a \n {n} \n{k} '),
+      );
+      final primary = Theme.of(tester.element(robot.sheet)).colorScheme.primary;
+      final span = robot.drawnSpan(SemanticsIds.generatorBefore);
+      expect(
+        [
+          for (final part in span.children!.cast<TextSpan>())
+            (
+              part.text,
+              part.style?.decorationColor == primary,
+              part.style?.color == primary,
+            ),
+        ],
+        [
+          ('\u00A0', true, false),
+          ('a \n ', false, false),
+          ('{n}', false, true),
+          (' \n', false, false),
+          ('{k}', false, true),
+          ('\u00A0', true, false),
+        ],
+      );
+      await robot.close();
+    });
+  });
+
+  group('the markdown bar', () {
+    testWidgets('stands under the strip while a text is typed, and nowhere '
+        'else', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(barShortcuts: barShortcuts);
+      await robot.toggleMore();
+      expect(robot.barShown, isFalse);
+
+      for (final keyboard in [0.0, 300.0, 0.0]) {
+        await robot.focus(SemanticsIds.generatorBefore);
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(robot.stripShown, isTrue);
+        expect(robot.bar.top, robot.strip.bottom);
+        expect(robot.bar.bottom, 780 - keyboard);
+        expect(robot.previewPinned, isTrue);
+      }
+
+      await robot.focus(SemanticsIds.generatorBeforeSeries);
+      expect(robot.stripShown, isFalse, reason: 'no counter to offer');
+      expect(robot.barShown, isTrue);
+      await robot.focus(SemanticsIds.generatorCount);
+      expect(robot.barShown, isFalse);
+      await robot.focus(SemanticsIds.generatorAfter);
+      expect(robot.barShown, isTrue);
+      await robot.done();
+      expect(robot.barShown, isFalse);
+      expect(robot.stripShown, isFalse);
+      await robot.close();
+
+      await robot.open();
+      await robot.focus(SemanticsIds.generatorBefore);
+      expect(robot.stripShown, isTrue);
+      expect(robot.barShown, isFalse, reason: 'no shortcuts handed over');
+      await robot.close();
+    });
+
+    testWidgets('draws the shortcuts and none of the note\'s own buttons', (
       tester,
     ) async {
       final robot = GeneratorSheetRobot(tester);
-      await robot.open();
+      await robot.open(
+        barShortcuts: [
+          ...barShortcuts.take(2),
+          DefaultMarkdownShortcuts.shortcuts
+              .singleWhere(
+                (s) => s.insertType == CustomMarkdownShortcut.generatorType,
+              )
+              .copyWith(isVisible: true),
+        ],
+      );
       await robot.focus(SemanticsIds.generatorBefore);
-      await tester.testTextInput.receiveAction(TextInputAction.next);
+      expect(
+        find.descendant(
+          of: robot.carrier(SemanticsIds.generatorBar),
+          matching: find.byType(Tooltip),
+        ),
+        findsNWidgets(2),
+      );
+      await robot.close();
+    });
+
+    for (final id in [
+      SemanticsIds.generatorBefore,
+      SemanticsIds.generatorAfter,
+    ]) {
+      testWidgets('a tap writes into $id and keeps the keyboard', (
+        tester,
+      ) async {
+        final robot = GeneratorSheetRobot(tester);
+        final outcome = await robot.open(barShortcuts: barShortcuts);
+        await robot.type(id, 'one\ntwo');
+        final controller = robot.controllerOf(id);
+
+        controller.selection = const TextSelection(
+          baseOffset: 4,
+          extentOffset: 7,
+        );
+        await robot.tapShortcut('default_bold');
+        expect(controller.text, 'one\n**two**');
+        expect(controller.selection, const TextSelection.collapsed(offset: 11));
+
+        controller.selection = const TextSelection.collapsed(offset: 3);
+        await robot.tapShortcut('default_italic');
+        final (before, after) = switch (barShortcuts.singleWhere(
+          (s) => s.id == 'default_italic',
+        )) {
+          final s => (s.beforeText, s.afterText),
+        };
+        expect(controller.text, 'one$before$after\n**two**');
+        expect(
+          controller.selection,
+          TextSelection.collapsed(offset: 3 + before.length),
+        );
+
+        expect(robot.hasFocus(id), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(robot.previewLines.first, contains('New line **two**'));
+        await robot.close();
+        final draft = outcome.drafts.single;
+        expect(
+          id == SemanticsIds.generatorBefore
+              ? draft.beforeText
+              : draft.afterText,
+          controller.text,
+        );
+      });
+    }
+
+    testWidgets('a shortcut\'s own {c1} becomes the Generator\'s token', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(
+          middle: GeneratorMiddle.none,
+          counters: [CounterBinding(counterId: 'a')],
+        ),
+        counters: const [pushups],
+        counterValues: {'a': 4},
+        barShortcuts: const [
+          CustomMarkdownShortcut(
+            id: 'mine',
+            label: 'Set',
+            iconCodePoint: 0xe145,
+            iconFontFamily: 'MaterialIcons',
+            beforeText: 'Set {c1}',
+            afterText: '',
+          ),
+        ],
+      );
+      await robot.focus(SemanticsIds.generatorBefore);
+      await robot.tapShortcut('mine');
+      expect(robot.previewLines.first, 'Set 5');
+      await robot.close();
+    });
+
+    // On a desktop the menu takes the focus while it is open.
+    testWidgets(
+      'the heading menu\'s pick lands in the field',
+      (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(barShortcuts: barShortcuts);
+        await robot.type(SemanticsIds.generatorBefore, 'Day');
+        await robot.tapShortcut('default_header');
+        expect(robot.barShown, isTrue);
+        await tester.tap(
+          find.bySemanticsIdentifier(SemanticsIds.editorHeadingLevel(1)),
+        );
+        await tester.pumpAndSettle();
+        expect(robot.textIn(SemanticsIds.generatorBefore), '# Day');
+        expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+        await robot.close();
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('gives way in landscape before the strip does, and the line '
+        'typed in stays in view as the keyboard comes and goes', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(size: const Size(780, 360), barShortcuts: barShortcuts);
+      for (final id in [
+        SemanticsIds.generatorBefore,
+        SemanticsIds.generatorAfter,
+      ]) {
+        await robot.type(id, 'a\nb\nc');
+        for (final (keyboard, strip, bar) in [
+          (0.0, true, true),
+          (120.0, true, false),
+          (160.0, false, false),
+          (120.0, true, false),
+          (90.0, true, true),
+          (160.0, false, false),
+          (0.0, true, true),
+        ]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+          await tester.pumpAndSettle();
+          expect((robot.stripShown, robot.barShown), (strip, bar));
+          final (_, view) = robot.rowAndView(id);
+          expect(view.height, greaterThanOrEqualTo(64));
+          final caret = robot.caretOnScreen(id);
+          expect(caret.top, greaterThanOrEqualTo(view.top), reason: id);
+          expect(caret.bottom, lessThanOrEqualTo(view.bottom), reason: id);
+        }
+        // And as it grows, with nothing but the keyboard under it.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+        await tester.pumpAndSettle();
+        for (final text in ['a', 'a\nb', 'a\nb\nc\nd', 'a\nb\nc\nd\ne']) {
+          await tester.enterText(
+            find.descendant(
+              of: robot.carrier(id),
+              matching: find.byType(EditableText),
+            ),
+            text,
+          );
+          await tester.pumpAndSettle();
+          final (_, view) = robot.rowAndView(id);
+          final caret = robot.caretOnScreen(id);
+          expect(caret.top, greaterThanOrEqualTo(view.top), reason: text);
+          expect(caret.bottom, lessThanOrEqualTo(view.bottom), reason: text);
+        }
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+      await robot.close();
+    });
+
+    testWidgets('a form scrolled on past the field stays there as the '
+        'keyboard closes', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(barShortcuts: barShortcuts);
+      await robot.toggleMore();
+      await robot.focus(SemanticsIds.generatorBefore);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
-      expect(robot.hasFocus(SemanticsIds.generatorAfter), isTrue);
-      await robot.done();
-      expect(robot.hasFocus(SemanticsIds.generatorAfter), isFalse);
+      await tester.ensureVisible(robot.carrier(SemanticsIds.generatorUnit));
+      await tester.pumpAndSettle();
+      double top() =>
+          tester.getTopLeft(robot.carrier(SemanticsIds.generatorUnit)).dy;
+      final before = top();
+      for (final keyboard in [200.0, 100.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(top(), before, reason: 'at $keyboard');
+      }
+      expect(robot.barShown, isTrue);
+      await robot.close();
+    });
+
+    testWidgets('a field that grows on a phone keeps its line above the dock', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(barShortcuts: barShortcuts);
+      await robot.toggleMore();
+      for (final id in [
+        SemanticsIds.generatorBefore,
+        SemanticsIds.generatorAfter,
+        SemanticsIds.generatorAfterSeries,
+      ]) {
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await robot.focus(id);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        for (var text = 'a'; text.length < 12; text = '$text\na') {
+          await tester.enterText(
+            find.descendant(
+              of: robot.carrier(id),
+              matching: find.byType(EditableText),
+            ),
+            text,
+          );
+          await tester.pumpAndSettle();
+          final (_, view) = robot.rowAndView(id);
+          expect(view.bottom, lessThan(robot.bar.top));
+          final caret = robot.caretOnScreen(id);
+          expect(caret.top, greaterThanOrEqualTo(view.top), reason: id);
+          expect(caret.bottom, lessThanOrEqualTo(view.bottom), reason: id);
+        }
+      }
       await robot.close();
     });
   });
@@ -1554,10 +1959,12 @@ void main() {
     await robot.close();
   });
 
-  for (final (locale, scale, dark) in [
-    ('de', 2.0, false),
-    ('ro', 2.0, true),
-    ('en', 1.0, false),
+  // In Romanian at 2.0 the title takes a line of its own, and the preview
+  // then gives its place to the two rows over the keyboard.
+  for (final (locale, scale, dark, pinned) in [
+    ('de', 2.0, false, true),
+    ('ro', 2.0, true, false),
+    ('en', 1.0, false, true),
   ]) {
     testWidgets('$locale at text scale $scale on 360 by 780: nothing '
         'overflows and no word is cut', (tester) async {
@@ -1570,6 +1977,7 @@ void main() {
             repeatEach: 3,
           ),
           counters: const [pushups, squats],
+          barShortcuts: barShortcuts,
           locale: locale,
           textScale: scale,
           dark: dark,
@@ -1589,6 +1997,12 @@ void main() {
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         await tester.pumpAndSettle();
         expect(robot.stripShown, isTrue);
+        expect(robot.barShown, isTrue);
+        expect(robot.previewPinned, pinned);
+        await robot.type(SemanticsIds.generatorBefore, 'a\nb\nc\nd\ne');
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(robot.barShown, isTrue);
         expect(robot.previewPinned, isTrue);
       });
       expect(errors.map((error) => error.exceptionAsString()), isEmpty);
@@ -1606,6 +2020,7 @@ void main() {
         counters: [CounterBinding(counterId: 'a')],
       ),
       counters: const [pushups, squats],
+      barShortcuts: barShortcuts,
     );
     await robot.toggleMore();
     await robot.pickDay(SemanticsIds.generatorUntil, 28);
@@ -1644,6 +2059,8 @@ void main() {
       SemanticsIds.generatorCounter(2),
       SemanticsIds.generatorCounterOp(2),
       ...GeneratorSheetRobot.stripChips,
+      for (final shortcut in barShortcuts)
+        SemanticsIds.markdownBarShortcut(shortcut.id),
     ]) {
       await tester.ensureVisible(robot.carrier(id));
       await tester.pumpAndSettle();

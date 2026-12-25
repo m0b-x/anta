@@ -17,8 +17,10 @@ mixin _GeneratorRows on _GeneratorDraft {
 
   static String _counterToken(int index) => '{c${index + 1}}';
 
-  List<Widget> _buildForm(AppLocalizations l10n) => [
-    _buildLine(l10n),
+  /// The form; [covered] is how much of the scroll view's foot the keyboard
+  /// stands on, where no dock ends the view above it.
+  List<Widget> _buildForm(AppLocalizations l10n, {required double covered}) => [
+    _buildLine(l10n, covered: covered),
     _buildSeries(l10n),
     FormRowGroup(
       trailingGap: _moreOpen,
@@ -45,7 +47,7 @@ mixin _GeneratorRows on _GeneratorDraft {
       FormSectionLabel(text: l10n.generatorStep),
       _buildStepOptions(l10n),
       FormSectionLabel(text: l10n.generatorTextSection),
-      _buildTextOptions(l10n),
+      _buildTextOptions(l10n, covered: covered),
       FormSectionLabel(text: l10n.counters),
       _buildCounters(l10n),
     ],
@@ -53,55 +55,58 @@ mixin _GeneratorRows on _GeneratorDraft {
 
   // --- The line ------------------------------------------------------------
 
-  Widget _buildLine(AppLocalizations l10n) => FormRowGroup(
-    children: [
-      _buildText(
-        _TextSlot.before,
-        glyph: Icons.align_horizontal_left_rounded,
-        hint: l10n.generatorBefore,
-        identifier: SemanticsIds.generatorBefore,
-        next: _TextSlot.after,
-      ),
-      FormIndentedRow(
-        dividerIndent: FormMetrics.dividerIndentPlain,
-        // The fields' own tap region: the switch keeps the keyboard up.
-        child: TextFieldTapRegion(
-          child: FormChipRow(
-            indented: false,
-            chips: [
-              for (final middle in GeneratorMiddle.values)
-                FormChip(
-                  label: switch (middle) {
-                    GeneratorMiddle.date => l10n.generatorMiddleDate,
-                    GeneratorMiddle.number => l10n.generatorMiddleNumber,
-                    GeneratorMiddle.none => l10n.generatorMiddleNone,
-                  },
-                  selected: _config.middle == middle,
-                  identifier: SemanticsIds.generatorMiddle(middle.name),
-                  onTap: () =>
-                      _update(() => _config = _config.copyWith(middle: middle)),
-                ),
-            ],
+  Widget _buildLine(AppLocalizations l10n, {required double covered}) =>
+      FormRowGroup(
+        children: [
+          _buildText(
+            _TextSlot.before,
+            glyph: Icons.align_horizontal_left_rounded,
+            hint: l10n.generatorBefore,
+            identifier: SemanticsIds.generatorBefore,
+            covered: covered,
           ),
-        ),
-      ),
-      _buildText(
-        _TextSlot.after,
-        glyph: Icons.align_horizontal_right_rounded,
-        hint: l10n.generatorAfter,
-        identifier: SemanticsIds.generatorAfter,
-      ),
-    ],
-  );
+          FormIndentedRow(
+            dividerIndent: FormMetrics.dividerIndentPlain,
+            // The fields' own tap region: the switch keeps the keyboard up.
+            child: TextFieldTapRegion(
+              child: FormChipRow(
+                indented: false,
+                chips: [
+                  for (final middle in GeneratorMiddle.values)
+                    FormChip(
+                      label: switch (middle) {
+                        GeneratorMiddle.date => l10n.generatorMiddleDate,
+                        GeneratorMiddle.number => l10n.generatorMiddleNumber,
+                        GeneratorMiddle.none => l10n.generatorMiddleNone,
+                      },
+                      selected: _config.middle == middle,
+                      identifier: SemanticsIds.generatorMiddle(middle.name),
+                      onTap: () => _update(
+                        () => _config = _config.copyWith(middle: middle),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          _buildText(
+            _TextSlot.after,
+            glyph: Icons.align_horizontal_right_rounded,
+            hint: l10n.generatorAfter,
+            identifier: SemanticsIds.generatorAfter,
+            covered: covered,
+          ),
+        ],
+      );
 
-  /// One of the four text fields; [next] is the one the keyboard's Next goes
-  /// to, and without one the keyboard offers Done.
+  /// One of the four text fields. Enter writes a line break, so the keyboard
+  /// has no way on to the next one.
   Widget _buildText(
     _TextSlot slot, {
     required IconData glyph,
     required String hint,
     required String identifier,
-    _TextSlot? next,
+    required double covered,
   }) {
     final controller = _texts[slot]!
       ..liveTokens = {
@@ -110,19 +115,17 @@ mixin _GeneratorRows on _GeneratorDraft {
           if (_boundCounter(i) != null) _counterToken(i),
       };
     return FormEntryRow(
-      key: _textRows[slot],
       glyph: glyph,
       controller: controller,
       focusNode: _textFocus[slot],
       hint: hint,
       identifier: identifier,
       autocorrect: false,
-      textInputAction: next == null
-          ? TextInputAction.done
-          : TextInputAction.next,
-      onSubmitted: next == null
-          ? null
-          : (_) => _textFocus[next]!.requestFocus(),
+      maxLines: FormMetrics.generatorTextMaxLines,
+      keyboardType: TextInputType.multiline,
+      textInputAction: TextInputAction.newline,
+      scrollPadding:
+          FormMetrics.fieldScrollPadding + EdgeInsets.only(bottom: covered),
     );
   }
 
@@ -438,7 +441,7 @@ mixin _GeneratorRows on _GeneratorDraft {
     );
   }
 
-  Widget _buildTextOptions(AppLocalizations l10n) {
+  Widget _buildTextOptions(AppLocalizations l10n, {required double covered}) {
     final appFormat = widget.appDateFormat;
     final format = _config.dateFormat ?? appFormat;
     // The bar's own format can be one the list does not offer.
@@ -516,13 +519,14 @@ mixin _GeneratorRows on _GeneratorDraft {
           glyph: Icons.vertical_align_top_rounded,
           hint: l10n.generatorBeforeSeries,
           identifier: SemanticsIds.generatorBeforeSeries,
-          next: _TextSlot.afterSeries,
+          covered: covered,
         ),
         _buildText(
           _TextSlot.afterSeries,
           glyph: Icons.vertical_align_bottom_rounded,
           hint: l10n.generatorAfterSeries,
           identifier: SemanticsIds.generatorAfterSeries,
+          covered: covered,
         ),
       ],
     );
@@ -590,7 +594,79 @@ mixin _GeneratorRows on _GeneratorDraft {
     );
   }
 
-  // --- The strip -----------------------------------------------------------
+  // --- Over the keyboard ---------------------------------------------------
+
+  static const double _barHeight =
+      MarkdownBar.rowHeight + 2 * MarkdownBarMetrics.verticalPadding;
+
+  static double _dockHeight(_Dock dock) => !dock.strip && !dock.bar
+      ? 0
+      : RowMetrics.dividerThickness +
+            (dock.strip ? _TokenStrip.height : 0) +
+            (dock.bar ? _barHeight : 0);
+
+  /// What stands over the keyboard while [slot] is typed in, with [room] left
+  /// for it and the form. The form keeps its least, or in landscape the dock
+  /// would stand on the field it serves: the bar goes first, then the strip.
+  _Dock _dockFor(_TextSlot? slot, double room) {
+    if (slot != null) {
+      final strip = _hasLiveChip(slot);
+      for (final bar in {widget.barShortcuts.isNotEmpty, false}) {
+        final _Dock dock = (strip: strip, bar: bar);
+        if (room - _dockHeight(dock) >= FormMetrics.generatorPinnedMinBody) {
+          return dock;
+        }
+      }
+    }
+    return (strip: false, bar: false);
+  }
+
+  /// A tap region of the text fields' own, so neither a chip nor a shortcut
+  /// costs the one typed in its focus.
+  Widget _buildDock(AppLocalizations l10n, _TextSlot slot, _Dock dock) {
+    final colorScheme = Theme.of(context).colorScheme;
+    void nothing() {}
+    return TextFieldTapRegion(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(
+            height: RowMetrics.dividerThickness,
+            thickness: RowMetrics.dividerThickness,
+            color: colorScheme.rowDivider,
+          ),
+          if (dock.strip) _buildStrip(l10n, slot),
+          if (dock.bar)
+            Semantics(
+              identifier: SemanticsIds.generatorBar,
+              explicitChildNodes: true,
+              // The shortcuts alone: what the utility buttons do is the
+              // note's, and here they would stand dead.
+              child: MarkdownBar(
+                shortcuts: widget.barShortcuts,
+                splitEnabled: false,
+                utilityConfigs: const [],
+                isPreviewMode: false,
+                canUndo: false,
+                canRedo: false,
+                previewFontSize: FormMetrics.labelSize,
+                onUndo: nothing,
+                onRedo: nothing,
+                onDecreaseFontSize: nothing,
+                onIncreaseFontSize: nothing,
+                onSettings: nothing,
+                onShortcutPressed: (shortcut) => _applyShortcut(slot, shortcut),
+                showSettings: false,
+                showBackground: false,
+                fadeGround: colorScheme.pageGround,
+                showReorder: false,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   /// Whether any chip means something in [slot]: the texts around the series
   /// take a counter's token and nothing else.

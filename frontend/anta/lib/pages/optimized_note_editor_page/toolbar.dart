@@ -369,6 +369,12 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       ],
       readCounter: (id) => _mutateShortcutCounter(id, CounterOp.keep),
       onDraft: (draft) => unawaited(_keepGeneratorDraft(draft)),
+      barShortcuts: [
+        for (final shortcut in _shortcuts)
+          if (shortcut.isVisible &&
+              shortcut.insertType != CustomMarkdownShortcut.generatorType)
+            shortcut,
+      ],
       appearance: appearance,
     );
     if (request == null || !mounted || !_takesLateWrite) return;

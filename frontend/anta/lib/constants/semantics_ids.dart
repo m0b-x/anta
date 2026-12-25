@@ -139,6 +139,11 @@ abstract final class SemanticsIds {
   /// The markdown bar's Generator button.
   static const String editorGenerator = 'editor-generator';
 
+  /// A shortcut's button on a markdown bar, by the shortcut's own id. The
+  /// Generator's sheet stands a second bar over the note's; the sheet's
+  /// barrier hides the one below from whoever looks an id up.
+  static String markdownBarShortcut(String id) => 'markdown-bar-shortcut-$id';
+
   /// The drawer's account row, above the places while signed in and absent
   /// signed out; it opens Sync & sharing (§12 of
   /// `docs/cloud-sync-phase-02-own-space.md`).
@@ -2337,4 +2342,7 @@ abstract final class SemanticsIds {
   /// `c2`), a line marker by what it starts (`task`, `bullet`, `number`).
   static String generatorToken(String name) => 'generator-token-$name';
   static String generatorMarker(String name) => 'generator-marker-$name';
+
+  /// The markdown bar under that strip.
+  static const String generatorBar = 'generator-bar';
 }

@@ -1,0 +1,52 @@
+# The Generator's texts: the bar's button switched on, a line break and a
+# shortcut of the markdown bar typed into Before, two values inserted, and
+# one undo that takes them back.
+# - 08's header says why the scroll goes two rows past the Generator's, and
+#   why the undo is the editor's own Ctrl+Z.
+# - The bar over the keyboard is up while Before has the focus. Its buttons
+#   are the note's bar's, so Bold is found by the shortcut's own id.
+# - A tap on Bold leaves the caret between its markers, so each value reads
+#   "**QA set", a line break, "part**" and its day: two lines of the note.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-shortcut-row-default_color_text --in id:markdown-settings-list --max 20
+tap id:markdown-shortcut-visibility-default_generator
+key back
+wait id:settings-bar-hub
+key back
+wait id:create-folder
+tap "Money"
+wait "January"
+tap "January"
+wait id:editor-body
+tap id:editor-body
+expect --absent "QA set" --absent "{{day}}"
+tap id:editor-generator
+wait id:generator-insert
+expect --absent id:generator-bar
+tap id:generator-before
+wait id:generator-bar
+tap id:markdown-bar-shortcut-default_bold
+type "QA set"
+key enter
+type "part"
+shot 09_text_typed
+tap id:generator-count
+type "2" --replace
+wait id:generator-bar --gone
+shot 09_two_values
+tap id:generator-insert
+wait id:generator-insert --gone
+expect "**QA set" "part**{{day}}" "part**{{day+1}}" --absent "{{day+2}}"
+shot 09_inserted
+key ctrl+z
+expect --absent "QA set" --absent "{{day}}" --absent "{{day+1}}"
+shot 09_undone
+key back
+wait id:editor-body --gone
+errors

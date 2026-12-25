@@ -3636,6 +3636,8 @@ void main() {
       var field = tester.widget<TextField>(find.byType(TextField));
       expect(field.scrollPadding, const TextField().scrollPadding);
       expect(field.decoration!.hintMaxLines, isNull);
+      expect(field.maxLines, 1);
+      expect(field.minLines, isNull);
 
       await tester.pumpWidget(
         host(
@@ -3652,6 +3654,55 @@ void main() {
       expect(field.scrollPadding, EdgeInsets.zero);
       expect(field.decoration!.hintMaxLines, 2);
     });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('with more lines it grows with the text to as many, then '
+          'scrolls inside itself, its glyph on the first line: text scale '
+          '$scale', (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        Widget row({
+          required int maxLines,
+        }) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: scale,
+          maxScaleFactor: scale,
+          child: FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint:
+                'A hint far too long for the one line that a phone has for it',
+            maxLines: maxLines,
+          ),
+        );
+        double height() => tester.getSize(find.byType(FormEntryRow)).height;
+        double glyph() => tester.getCenter(find.byType(FormGlyph)).dy;
+
+        await tester.pumpWidget(host(row(maxLines: 1)));
+        final (oneLine, onIt) = (height(), glyph());
+        await tester.pumpWidget(host(row(maxLines: 3)));
+        expect(height(), oneLine, reason: 'a long hint takes no second line');
+        expect(glyph(), onIt);
+
+        final line = FormMetrics.labelLineHeight * scale;
+        for (final (text, lines) in [
+          ('a', 1),
+          ('a\nb', 2),
+          ('a\nb\nc', 3),
+          ('a\nb\nc\nd', 3),
+        ]) {
+          await tester.enterText(find.byType(TextField), text);
+          await tester.pumpAndSettle();
+          expect(controller.text, text);
+          expect(
+            height(),
+            moreOrLessEquals(oneLine + (lines - 1) * line),
+            reason: text,
+          );
+          expect(glyph(), onIt, reason: text);
+        }
+      });
+    }
 
     testWidgets('hint templates size the row by the tallest, unseen and '
         'unread; the field keeps its top', (tester) async {

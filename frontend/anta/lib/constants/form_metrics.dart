@@ -647,4 +647,9 @@ abstract final class FormMetrics {
   /// over the keyboard: about twenty letters and the token, so the chips
   /// after it stay within a swipe.
   static const double generatorCounterChipMaxWidth = 200;
+
+  /// The lines a text field of the Generator grows to before it scrolls
+  /// inside itself: a value's few lines are read whole, and the field still
+  /// stands between the pinned preview and the bar over the keyboard.
+  static const int generatorTextMaxLines = 4;
 }

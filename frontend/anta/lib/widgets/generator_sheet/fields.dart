@@ -131,10 +131,12 @@ class _NumberField {
   }
 }
 
+/// The rows over the keyboard while a text field is typed in: the tokens'
+/// [strip] and the markdown [bar] under it.
+typedef _Dock = ({bool strip, bool bar});
+
 /// The chips above the keyboard while a text field is typed in: what is slow
 /// to type on a phone, one tap away.
-///
-/// A tap region of the text field's own, so a chip never costs it the focus.
 class _TokenStrip extends StatefulWidget {
   /// The field typed in. Another one scrolls the strip to its own first live
   /// chip: past the ones that are off there, the live ones can start beyond
@@ -144,8 +146,7 @@ class _TokenStrip extends StatefulWidget {
 
   const _TokenStrip({required this.slot, required this.chips});
 
-  static const double height =
-      RowMetrics.dividerThickness + FormMetrics.chipTapTarget;
+  static const double height = FormMetrics.chipTapTarget;
 
   @override
   State<_TokenStrip> createState() => _TokenStripState();
@@ -194,30 +195,15 @@ class _TokenStripState extends State<_TokenStrip> {
   @override
   Widget build(BuildContext context) {
     final live = widget.chips.indexWhere((chip) => chip.enabled);
-    return TextFieldTapRegion(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: RowMetrics.groupInset),
+      child: Row(
+        spacing: FormMetrics.chipSpacing,
         children: [
-          Divider(
-            height: RowMetrics.dividerThickness,
-            thickness: RowMetrics.dividerThickness,
-            color: Theme.of(context).colorScheme.rowDivider,
-          ),
-          SingleChildScrollView(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: RowMetrics.groupInset,
-            ),
-            child: Row(
-              spacing: FormMetrics.chipSpacing,
-              children: [
-                for (final (i, chip) in widget.chips.indexed)
-                  KeyedSubtree(key: i == live ? _live : null, child: chip),
-              ],
-            ),
-          ),
+          for (final (i, chip) in widget.chips.indexed)
+            KeyedSubtree(key: i == live ? _live : null, child: chip),
         ],
       ),
     );

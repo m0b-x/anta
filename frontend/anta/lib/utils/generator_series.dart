@@ -142,18 +142,21 @@ final class GeneratorPlan {
   final _Template _after;
   final _Template _afterSeries;
 
-  /// How many lines the series writes, one per value and copy.
+  /// How many lines the series writes, one per value and copy: a line break
+  /// in Before or After makes a value longer, not more of them.
   int get lineCount => valueCount * _config.repeatEach;
 
   /// Whether there is nothing to insert. The texts around the series are not
   /// written alone, and no counter counts.
   bool get isEmpty => valueCount == 0;
 
-  /// Whether the lines stand below each other, which is when a text around
-  /// them gets a line of its own.
-  static bool _breaksLines(String separator) => separator.contains('\n');
+  /// Whether [text] holds a line break. A separator that does stands its
+  /// lines below each other, which is when a text around them gets a line of
+  /// its own.
+  static bool _breaksLines(String text) => text.contains('\n');
 
-  static final RegExp _lineBreak = RegExp(r'\r?\n');
+  /// A line break as a text may hold it: typed, or pasted from Windows.
+  static final RegExp lineBreak = RegExp(r'\r?\n');
 
   /// The text to insert, with one entry of [counterValues] for each of
   /// [counterTokens]; a null or missing entry leaves its token as typed, and
@@ -178,7 +181,7 @@ final class GeneratorPlan {
       _writeLine(out, values, line, middle);
     }
     if (_config.afterSeriesText.isNotEmpty) {
-      if (ownLines && !_config.afterSeriesText.startsWith(_lineBreak)) {
+      if (ownLines && !_config.afterSeriesText.startsWith(lineBreak)) {
         out.write('\n');
       }
       _afterSeries.write(out, values);
@@ -363,21 +366,22 @@ final class GeneratorPlan {
 
   /// Fits [series] to the line it lands on.
   ///
-  /// When [separator] breaks lines the series wants lines of its own, so
-  /// text around the selection — [textBefore] and [textAfter] on its first
-  /// and its last line — is pushed off them. Blanks are not text, and an
-  /// indent in front is replaced. Neither is the marker of an empty list
-  /// item: a series that brings its own replaces it, so no empty checkbox is
-  /// left above, and any other continues the item. A one-line series goes in
-  /// where the caret is. Either way the caret ends behind the series' last
-  /// character.
+  /// When [separator] breaks lines, or the [series] holds a line break of
+  /// its own, it wants lines of its own, so text around the selection —
+  /// [textBefore] and [textAfter] on its first and its last line — is pushed
+  /// off them. Blanks are not text, and an indent in front is replaced.
+  /// Neither is the marker of an empty list item: a series that brings its
+  /// own replaces it, so no empty checkbox is left above, and any other
+  /// continues the item. A one-line series goes in where the caret is. Either
+  /// way the caret ends behind the series' last character.
   static GeneratorInsertion place({
     required String series,
     required String separator,
     required String textBefore,
     required String textAfter,
   }) {
-    final ownLines = series.isNotEmpty && _breaksLines(separator);
+    final ownLines =
+        series.isNotEmpty && (_breaksLines(separator) || _breaksLines(series));
     var lead = '';
     var replaceBefore = 0;
     if (ownLines) {

@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/generator_sheet.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 
 /// What `GeneratorSheet.show` gave back, and everything it called meanwhile.
 class GeneratorOutcome {
@@ -45,6 +47,7 @@ class GeneratorSheetRobot {
     List<GeneratorCounterChoice> counters = const [],
     Map<String, int> counterValues = const {},
     Future<int?> Function(String id)? readCounter,
+    List<CustomMarkdownShortcut> barShortcuts = const [],
     String locale = 'en',
     double textScale = 1,
     Size size = const Size(360, 780),
@@ -84,6 +87,7 @@ class GeneratorSheetRobot {
                     return counterValues[id];
                   },
                   onDraft: outcome.drafts.add,
+                  barShortcuts: barShortcuts,
                   today: today,
                 );
                 outcome.isDone = true;
@@ -216,6 +220,30 @@ class GeneratorSheetRobot {
   /// The rows the card shows, or the reason it is empty.
   List<String> get previewLines => _preview.sublist(1);
 
+  /// The line-break marks the card draws, each with its ink.
+  List<Color?> get previewMarks {
+    final marks = <Color?>[];
+    final glyph = String.fromCharCode(Icons.keyboard_return_rounded.codePoint);
+    for (final text in tester.widgetList<RichText>(
+      find.descendant(
+        of: carrier(SemanticsIds.generatorPreview),
+        matching: find.byType(RichText),
+      ),
+    )) {
+      text.text.visitChildren((span) {
+        if (span is TextSpan && span.text == glyph) {
+          expect(
+            span.style!.fontFamily,
+            Icons.keyboard_return_rounded.fontFamily,
+          );
+          marks.add(span.style!.color);
+        }
+        return true;
+      });
+    }
+    return marks;
+  }
+
   /// The boxes of the texts in the card, the number and the line of each row
   /// in turn.
   List<Rect> get previewTexts => [
@@ -299,6 +327,13 @@ class GeneratorSheetRobot {
     );
   }
 
+  /// The caret of the field [id] on the screen, as tall as its line.
+  Rect caretOnScreen(String id) {
+    final editable = tester.state<EditableTextState>(_field(id)).renderEditable;
+    final (caret, _) = caretIn(id);
+    return caret.shift(editable.localToGlobal(Offset.zero));
+  }
+
   /// The row the field [id] stands in, and the part of the screen the form
   /// scrolls in above the keyboard.
   (Rect row, Rect view) rowAndView(String id) {
@@ -355,6 +390,27 @@ class GeneratorSheetRobot {
 
   bool get stripShown =>
       carrier(SemanticsIds.generatorMarker('task')).evaluate().isNotEmpty;
+
+  bool get barShown => find
+      .descendant(of: sheet, matching: find.byType(MarkdownBar))
+      .evaluate()
+      .isNotEmpty;
+
+  /// Where a chip of the strip stands.
+  Rect get strip => tester.getRect(carrier(SemanticsIds.generatorToken('n')));
+
+  Rect get bar => tester.getRect(carrier(SemanticsIds.generatorBar));
+
+  /// Taps the bar's button of the shortcut [id].
+  Future<void> tapShortcut(String id) async {
+    await tester.tap(
+      find.descendant(
+        of: carrier(SemanticsIds.generatorBar),
+        matching: carrier(SemanticsIds.markdownBarShortcut(id)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 
   bool chipEnabled(String id) =>
       _row<FormChip>((chip) => chip.identifier == id).onTap != null;

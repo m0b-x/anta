@@ -38,12 +38,6 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   final Map<_TextSlot, FocusNode> _textFocus = {
     for (final slot in _TextSlot.values) slot: FocusNode(),
   };
-
-  /// The rows of the text fields. Where no strip stands over the keyboard the
-  /// form scrolls behind it, so a field does not see that it is covered.
-  final Map<_TextSlot, GlobalKey> _textRows = {
-    for (final slot in _TextSlot.values) slot: GlobalKey(),
-  };
   final _NumberField _countField = _NumberField(min: 1);
   final _NumberField _stepField = _NumberField(min: 1);
   final _NumberField _numberStartField = _NumberField(
@@ -115,11 +109,12 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       _wideDateKey = dateKey;
       _wideDate = _widestDate();
     }
-    GlobalKey? focused = _textRows[_focusedText];
+    GlobalKey? number;
     for (final field in _numberFields) {
-      if (field.focus.hasFocus) focused = field.row;
+      if (field.focus.hasFocus) number = field.row;
     }
-    _reveal.insetChanged(context, focused);
+    _reveal.insetChanged(context, number);
+    if (_focusedText case final slot?) _revealCaret(slot, fromBelow: true);
   }
 
   @override
@@ -228,9 +223,13 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       };
 
   /// The text field being typed in, null when none is.
+  ///
+  /// Asked of the sheet's focus scope rather than of the field: with a
+  /// hardware keyboard the bar's heading menu takes the focus for as long as
+  /// it is open, and its pick needs the bar, and the field, still there.
   _TextSlot? get _focusedText {
     for (final MapEntry(:key, :value) in _textFocus.entries) {
-      if (value.hasFocus) return key;
+      if (value.enclosingScope?.focusedChild == value) return key;
     }
     return null;
   }
@@ -249,18 +248,58 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
     );
   }
 
-  /// The strip comes and goes with the focus.
+  /// The dock comes and goes with the focus; the field that takes it brings
+  /// its own caret into view.
   void _onTextFocus() {
-    if (!mounted) return;
-    setState(() {});
-    if (_textRows[_focusedText] case final row?) {
-      _reveal.afterFrame(context, row);
-    }
+    if (mounted) setState(() {});
+  }
+
+  /// Brings the line typed in on the field [slot] clear of what stands over
+  /// the form, by the field's own scroll padding. A field does so itself as
+  /// it is typed in, but not for what its controller is handed, nor when the
+  /// dock grows under a falling keyboard. That one asks [fromBelow]: only a
+  /// line that ran under the view's foot comes back, so a form scrolled on
+  /// past the field stays where it is as the keyboard closes.
+  void _revealCaret(_TextSlot slot, {bool fromBelow = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final caret = _texts[slot]!.selection.extent;
+      final field = _textFocus[slot]!.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      if (field == null || caret.offset < 0) return;
+      if (!fromBelow) field.bringIntoView(caret);
+      final RenderEditable editable = field.renderEditable;
+      final line = field.widget.scrollPadding.inflateRect(
+        editable.getLocalRectForCaret(caret),
+      );
+      if (fromBelow) {
+        final view = RenderAbstractViewport.of(editable);
+        final foot = MatrixUtils.transformRect(
+          editable.getTransformTo(view),
+          line,
+        ).bottom;
+        if (foot <= view.paintBounds.bottom) return;
+      }
+      editable.showOnScreen(rect: line);
+    });
+  }
+
+  /// A tap on the markdown bar, for the field [slot]: what the shortcut
+  /// editor's bar writes into its own two. A `{c1}` in a shortcut arrives as
+  /// typed, and is then this sheet's token.
+  void _applyShortcut(_TextSlot slot, CustomMarkdownShortcut shortcut) {
+    final controller = _texts[slot]!;
+    controller.value = TextFieldShortcut.apply(
+      controller.value,
+      shortcut,
+      now: DateTime.now(),
+    );
+    _textFocus[slot]!.requestFocus();
+    _revealCaret(slot);
   }
 
   /// A chip's tap: [text] over the selection of the field [slot], the caret
-  /// behind it and in sight: the field scrolls to what is typed, not to what
-  /// its controller is handed.
+  /// behind it.
   void _insertText(_TextSlot slot, String text) {
     final controller = _texts[slot]!;
     final TextEditingValue(text: before, :selection) = controller.value;
@@ -271,12 +310,7 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       text: before.replaceRange(at.start, at.end, text),
       selection: TextSelection.collapsed(offset: at.start + text.length),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _textFocus[slot]!.context
-          ?.findAncestorStateOfType<EditableTextState>()
-          ?.bringIntoView(controller.selection.extent);
-    });
+    _revealCaret(slot);
   }
 
   // --- The numbers ---------------------------------------------------------

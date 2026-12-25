@@ -385,9 +385,12 @@ class _MarkdownBarState extends State<MarkdownBar> {
         // The heading menu hangs from its own button, so it needs that
         // button's context rather than the whole bar's.
         return Builder(
-          builder: (buttonContext) => _ShortcutButton(
-            shortcut: shortcut,
-            onTap: () => _showHeaderMenu(buttonContext),
+          builder: (buttonContext) => AutomationId(
+            identifier: SemanticsIds.markdownBarShortcut(shortcut.id),
+            child: _ShortcutButton(
+              shortcut: shortcut,
+              onTap: () => _showHeaderMenu(buttonContext),
+            ),
           ),
         );
       }
@@ -400,9 +403,12 @@ class _MarkdownBarState extends State<MarkdownBar> {
           ),
         );
       }
-      return _ShortcutButton(
-        shortcut: shortcut,
-        onTap: () => widget.onShortcutPressed(shortcut),
+      return AutomationId(
+        identifier: SemanticsIds.markdownBarShortcut(shortcut.id),
+        child: _ShortcutButton(
+          shortcut: shortcut,
+          onTap: () => widget.onShortcutPressed(shortcut),
+        ),
       );
     }).toList();
 

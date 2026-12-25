@@ -39,6 +39,38 @@ class _PreviewContent {
     );
   }
 
+  /// Stands for a line break in a value, which is drawn on one line. A glyph
+  /// of the icon font: a "↵" is the system font's to draw or not.
+  static const IconData _lineBreakGlyph = Icons.keyboard_return_rounded;
+
+  /// [text] as the preview draws it, each line break its mark.
+  static TextSpan drawn(String text, ColorScheme colorScheme) {
+    final mark = TextSpan(
+      text: String.fromCharCode(_lineBreakGlyph.codePoint),
+      style: TextStyle(
+        fontFamily: _lineBreakGlyph.fontFamily,
+        package: _lineBreakGlyph.fontPackage,
+        color: colorScheme.onSurfaceVariant,
+      ),
+    );
+    final lines = text.split(GeneratorPlan.lineBreak);
+    return TextSpan(
+      children: [
+        TextSpan(text: lines.first),
+        for (final line in lines.skip(1)) ...[
+          const TextSpan(text: ' '),
+          mark,
+          TextSpan(text: ' $line'),
+        ],
+      ],
+    );
+  }
+
+  /// [text] as a screen reader is told it: a break between two rows is only
+  /// a pause, so one inside a row is a word.
+  static String spoken(String text, AppLocalizations l10n) =>
+      text.replaceAll(GeneratorPlan.lineBreak, ' ${l10n.newLine} ');
+
   /// More of a one-line series than three lines hold on any phone: the rest
   /// would be written and shaped on every keystroke and never seen.
   static const int _joinedMaxCharacters = 1000;
@@ -121,7 +153,13 @@ class _GeneratorPreview extends StatelessWidget {
         : l10n.generatorItems(lineCount);
     final count = isCut ? l10n.generatorPreviewCut(lines) : lines;
     final reason = emptyReason;
-    final spoken = reason ?? joined ?? rows.map((row) => row.text).join('\n');
+    final spoken =
+        reason ??
+        [
+          for (final text
+              in joined == null ? rows.map((row) => row.text) : [joined])
+            _PreviewContent.spoken(text, l10n),
+        ].join('\n');
     return Semantics(
       container: true,
       identifier: SemanticsIds.generatorPreview,
@@ -156,11 +194,12 @@ class _GeneratorPreview extends StatelessWidget {
                     ? Center(child: FormCaption(text: reason, maxLines: 2))
                     : joined == null
                     ? _PreviewRows(rows: rows, maxLines: maxLines)
-                    : Text(
-                        joined,
+                    : Text.rich(
+                        _PreviewContent.drawn(joined, colorScheme),
                         maxLines: FormMetrics.generatorPreviewLines,
                         overflow: TextOverflow.ellipsis,
                         style: _textStyle(colorScheme),
+                        strutStyle: _strut,
                       ),
               ),
             ],
@@ -169,6 +208,14 @@ class _GeneratorPreview extends StatelessWidget {
       ),
     );
   }
+
+  /// One line box whatever is in it: a row without a number, an empty line, an
+  /// emoji and a line break's mark each stood on a baseline of their own.
+  static const StrutStyle _strut = StrutStyle(
+    fontSize: FormMetrics.descriptionFontSize,
+    height: FormMetrics.descriptionLineHeight / FormMetrics.descriptionFontSize,
+    forceStrutHeight: true,
+  );
 
   static TextStyle _textStyle(ColorScheme colorScheme) => TextStyle(
     fontSize: FormMetrics.descriptionFontSize,
@@ -203,14 +250,7 @@ class _PreviewRows extends StatelessWidget {
     );
     final gutter = widest.width;
     widest.dispose();
-    // One line box whatever is in it: a row without a number, an empty line
-    // and an emoji each stood on a baseline of their own.
-    const strut = StrutStyle(
-      fontSize: FormMetrics.descriptionFontSize,
-      height:
-          FormMetrics.descriptionLineHeight / FormMetrics.descriptionFontSize,
-      forceStrutHeight: true,
-    );
+    const strut = _GeneratorPreview._strut;
     return Column(
       children: [
         for (final row in rows)
@@ -235,8 +275,8 @@ class _PreviewRows extends StatelessWidget {
                 ),
                 const SizedBox(width: FormMetrics.generatorPreviewGutterGap),
                 Expanded(
-                  child: Text(
-                    row.text,
+                  child: Text.rich(
+                    _PreviewContent.drawn(row.text, colorScheme),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _GeneratorPreview._textStyle(colorScheme),

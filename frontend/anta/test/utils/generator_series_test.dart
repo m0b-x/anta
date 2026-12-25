@@ -755,6 +755,37 @@ void main() {
     });
   });
 
+  group('a line break in a value', () {
+    const config = GeneratorConfig(
+      beforeText: '- [ ] {n}\n',
+      afterText: '\n  done',
+      middle: GeneratorMiddle.number,
+      count: 2,
+      repeatEach: 2,
+      beforeSeriesText: 'Plan\n\n',
+    );
+
+    test('makes it longer, not more of them', () {
+      final plan = GeneratorPlan.of(
+        GeneratorRequest(config: config, start: DateTime(2026, 12, 25)),
+        maxLines: 4,
+        appDateFormat: 'yyyy-MM-dd',
+      );
+      expect((plan.lineCount, plan.rowCount, plan.isCut), (4, 5, false));
+      expect(plan.rowAt(1, const []), (number: 1, text: '- [ ] 1\n1\n  done'));
+      expect(
+        plan.render(const []),
+        'Plan\n\n'
+        '- [ ] 1\n1\n  done\n- [ ] 1\n1\n  done\n'
+        '- [ ] 2\n2\n  done\n- [ ] 2\n2\n  done',
+      );
+    });
+
+    test('survives the stored config', () {
+      expect(GeneratorConfig.fromJson(config.toJson()), config);
+    });
+  });
+
   group('preview rows', () {
     const config = GeneratorConfig(
       beforeText: '{c1}. ',
@@ -927,6 +958,19 @@ void main() {
           replaceBefore: 0,
         ));
       }
+    });
+
+    test('a line break in a value gives the series its own lines under any '
+        'separator', () {
+      expect(place('head', 'tail', separator: ', ', series: 'a\nb, a\nb'), (
+        text: '\na\nb, a\nb\n',
+        caretOffset: 9,
+        replaceBefore: 0,
+      ));
+      expect(
+        place('- [ ] ', '', separator: ', ', series: '- a\nb').replaceBefore,
+        6,
+      );
     });
 
     test('an empty series adds no line of its own', () {
