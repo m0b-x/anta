@@ -1,6 +1,9 @@
 # Markdown bar — the Generator (2026-12-25)
 
-**Status: BUILT 2026-12-25 — issue #24, branch
+**Status: IN PROGRESS 2026-12-25 — G4 (line breaks in the text fields and
+the markdown bar in the sheet, HA–HH, §3.6 "Line breaks and the bar") is
+being built on the owner's first look; then its review and, on the owner's
+word, the merge. Before it: issue #24, branch
 `feature/24-bar-generator`, pull request #27. G1 (model, series, settings)
 is `bde99700`, its review answered in `a262eecf`; G2 (the sheet) is
 `3a5ccf36`, its code and design reviews answered in `c910c914`; G3 (button,
@@ -116,6 +119,36 @@ The owner's, on the designer's renders (2026-12-25):
   which always opens folded and says how many of its settings differ.
 - **GX** While Before has the focus, the strip above the keyboard also
   offers the line markers `- [ ] `, `- ` and `{n}. `.
+
+The owner's, after the first build ("I can't add newlines to before and
+after, neither the markdown bar", 2026-12-25):
+
+- **HA** Before and After take line breaks.
+- **HB** The markdown bar is there while a text field is typed in, as in the
+  shortcut editor, as a second row: the token strip, then the bar, then the
+  keyboard. Not taken: one row with the tokens ahead of the bar's buttons;
+  the bar alone.
+- **HC** The preview keeps one generated value a row, and a line break
+  inside it is drawn as a mark. Not taken: the written text lines, which
+  hide the second value.
+
+The lead's readings on those three:
+
+- **HD** All four text fields take line breaks: one builder, and DA already
+  reads a series text that ends in one.
+- **HE** GM stands — the limit, the count and "7 lines" are values × K. A
+  line break in a text makes a value longer, not more of them.
+- **HF** GS widened: GJ applies when the separator holds a line break or the
+  written series does.
+- **HG** A text field grows with its line breaks to four lines and then
+  scrolls inside itself; Enter writes a line break, so the keyboard's Next
+  is gone. Not taken: a box that is always tall, which moves the rows for
+  everyone who types one line.
+- **HH** The bar is the note's bar as it stands — its visible shortcuts in
+  their order, without the Generator's own button — and a tap writes what
+  the shortcut editor's bar writes into a text field. Undo, redo and the
+  bar's settings are off there too. A custom shortcut's `{c1}` arrives as
+  typed and is then the Generator's own token (GU).
 
 The designer's defaults, taken by the lead on those renders — the owner saw
 the renders, not each letter:
@@ -408,6 +441,34 @@ on the settings page `markdown-generator-limit`,
   content shrinks. Accepted.
 - Nothing as the middle with both texts empty inserts blank lines. Kept.
 
+**Line breaks and the bar** (HA–HH, slice G4).
+
+- *Fields.* `FormEntryRow` gains `maxLines` (1 by default); the four fields
+  pass `FormMetrics.generatorTextMaxLines` (4) with the multiline keyboard
+  and the newline action. The row keeps its one-line height until a second
+  line exists. The space marks stay on the whole text's two edges.
+- *Series.* A value may hold line breaks; counts are unchanged (HE).
+  Placement's own-lines test is "the separator breaks lines, or the series
+  holds a line break" (HF).
+- *Preview.* Wherever it draws generated text, a line break is the mark:
+  `Icons.keyboard_return_rounded` as a text span in the icon's own font (a
+  `↵` character is the system font's to draw or not), `onSurfaceVariant`,
+  a space either side; a screen reader hears the existing `newLine` word.
+  Three rows, one line each, as before.
+- *The dock.* While one of the four text fields has the focus: the strip
+  (when a chip is live), then the bar (when the host handed shortcuts), in
+  one `TextFieldTapRegion`, one `rowDivider` hairline above the first row
+  and none between; the bar on the sheet's own ground (`showBackground:
+  false`, `fadeGround` the sheet's ground), configured as the shortcut
+  editor's. The dock carries the bottom clearance. When both rows would
+  leave the scroll area under `generatorPinnedMinBody`, the bar goes first,
+  then the strip; the preview's unpin rule counts the dock.
+- *A tap on the bar* goes through one function shared with the shortcut
+  editor (the wrap, the date as today's text, the heading's hashes) on the
+  focused field, which keeps the focus.
+- The host hands the sheet the shortcuts its own bar shows; the sheet reads
+  no bloc.
+
 **For the design review and the device.** Re-render: rest, the keyboard in
 Before and in After, the three middles, empty, cut, a pinned until, the
 options open, landscape with the keyboard, `ro` at 1.3, `de` at 2.0 dark.
@@ -431,6 +492,9 @@ TalkBack on the preview, the Reset message over the last rows.
 - A partner's read-only note has no bar and gains no write path.
 - The bars in `event_description_sheet.dart`, `event_editor_sheet/` and
   `guide_try_editor.dart` behave as today (GR).
+- What the shortcut editor's bar writes into its own Before and After
+  fields: G4 moves that code into one shared function and changes nothing
+  it does. `MarkdownBar`'s constructor takes no new parameter.
 
 ## 5. Facts from the tree (HEAD `be223d2a`, re-grep before editing)
 
