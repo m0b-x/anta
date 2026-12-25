@@ -1463,9 +1463,8 @@ below are done as that record says; N3 is not started.
 - **R7 — iPhone.** Deployment target 15.0 and the URL scheme are in; it
   has never been run; the App Store asks for Sign in with Apple beside
   Google and for D2.
-- **R8 — Desktop sign-in.** None: `google_sign_in` has no desktop
-  implementation (readiness §8: the official plugin on macOS, a loopback
-  flow on Windows).
+- **R8 — Desktop sign-in.** macOS is wired through the official plugin
+  (2026-12-25, issue #25); Windows has none (readiness §8: a loopback flow).
 - **R9 — Backups with shared rows.** `owner_id` travels in backups, and a
   restore re-creates foreign notes and folders as copies under fresh ids
   that never meet their originals (readiness §8, F6). Decide: read-only

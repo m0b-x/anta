@@ -129,7 +129,7 @@ void main() {
     expect(await probe.pendingIds(), {7, 9});
   });
 
-  test('availability is the SyncAvailability rule, phones only', () {
+  test('availability is phones only', () {
     expect(AlertAvailability.isSupported, Platform.isAndroid || Platform.isIOS);
     // The test host is a desktop, so this is also the assertion that desktop
     // stays plan-only.

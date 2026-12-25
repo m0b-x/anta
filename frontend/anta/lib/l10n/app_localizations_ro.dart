@@ -5589,7 +5589,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get syncUnavailablePlatformDesc =>
-      'Partajarea funcționează pe Android și iOS. Datele tale rămân pe acest dispozitiv.';
+      'Partajarea funcționează pe Android, iOS și macOS. Datele tale rămân pe acest dispozitiv.';
 
   @override
   String syncConflictCopyTitle(String title, DateTime dateTime) {
