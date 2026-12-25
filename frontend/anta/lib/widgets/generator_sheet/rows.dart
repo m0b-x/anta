@@ -1,0 +1,651 @@
+part of '../generator_sheet.dart';
+
+/// The form's rows (`docs/bar-generator-roadmap.md` §3.6). What the chosen
+/// middle does not read is switched off in its place, and a row whose words
+/// change with it stands in a slot sized for all of them, so no choice moves
+/// what is under it.
+mixin _GeneratorRows on _GeneratorDraft {
+  static const String _ordinalToken = '{n}';
+  static const String _copyToken = '{k}';
+
+  /// The widest the typed numbers get.
+  static const String _widestNumber = '0000';
+  static const String _widestNumberStart = '000000';
+
+  /// What a row that has nothing to read shows.
+  static const String _nothing = '–';
+
+  static String _counterToken(int index) => '{c${index + 1}}';
+
+  List<Widget> _buildForm(AppLocalizations l10n) => [
+    _buildLine(l10n),
+    _buildSeries(l10n),
+    FormRowGroup(
+      trailingGap: _moreOpen,
+      children: [
+        FormActionRow(
+          glyph: Icons.restart_alt_rounded,
+          label: l10n.reset,
+          identifier: SemanticsIds.generatorReset,
+          onTap: _canReset ? _reset : null,
+        ),
+        FormActionRow.disclosure(
+          glyph: _moreOpen
+              ? Icons.expand_less_rounded
+              : Icons.expand_more_rounded,
+          label: _moreLabel(l10n),
+          labelIndent: FormMetrics.dividerIndentGlyph,
+          expanded: _moreOpen,
+          identifier: SemanticsIds.generatorMoreOptions,
+          onTap: () => setState(() => _moreOpen = !_moreOpen),
+        ),
+      ],
+    ),
+    if (_moreOpen) ...[
+      FormSectionLabel(text: l10n.generatorStep),
+      _buildStepOptions(l10n),
+      FormSectionLabel(text: l10n.generatorTextSection),
+      _buildTextOptions(l10n),
+      FormSectionLabel(text: l10n.counters),
+      _buildCounters(l10n),
+    ],
+  ];
+
+  // --- The line ------------------------------------------------------------
+
+  Widget _buildLine(AppLocalizations l10n) => FormRowGroup(
+    children: [
+      _buildText(
+        _TextSlot.before,
+        glyph: Icons.align_horizontal_left_rounded,
+        hint: l10n.generatorBefore,
+        identifier: SemanticsIds.generatorBefore,
+        next: _TextSlot.after,
+      ),
+      FormIndentedRow(
+        dividerIndent: FormMetrics.dividerIndentPlain,
+        // The fields' own tap region: the switch keeps the keyboard up.
+        child: TextFieldTapRegion(
+          child: FormChipRow(
+            indented: false,
+            chips: [
+              for (final middle in GeneratorMiddle.values)
+                FormChip(
+                  label: switch (middle) {
+                    GeneratorMiddle.date => l10n.generatorMiddleDate,
+                    GeneratorMiddle.number => l10n.generatorMiddleNumber,
+                    GeneratorMiddle.none => l10n.generatorMiddleNone,
+                  },
+                  selected: _config.middle == middle,
+                  identifier: SemanticsIds.generatorMiddle(middle.name),
+                  onTap: () =>
+                      _update(() => _config = _config.copyWith(middle: middle)),
+                ),
+            ],
+          ),
+        ),
+      ),
+      _buildText(
+        _TextSlot.after,
+        glyph: Icons.align_horizontal_right_rounded,
+        hint: l10n.generatorAfter,
+        identifier: SemanticsIds.generatorAfter,
+      ),
+    ],
+  );
+
+  /// One of the four text fields; [next] is the one the keyboard's Next goes
+  /// to, and without one the keyboard offers Done.
+  Widget _buildText(
+    _TextSlot slot, {
+    required IconData glyph,
+    required String hint,
+    required String identifier,
+    _TextSlot? next,
+  }) {
+    final controller = _texts[slot]!
+      ..liveTokens = {
+        if (slot.onLine) ...[_ordinalToken, _copyToken],
+        for (var i = 0; i < GeneratorConfig.maxCounters; i++)
+          if (_boundCounter(i) != null) _counterToken(i),
+      };
+    return FormEntryRow(
+      glyph: glyph,
+      controller: controller,
+      focusNode: _textFocus[slot],
+      hint: hint,
+      identifier: identifier,
+      autocorrect: false,
+      textInputAction: next == null
+          ? TextInputAction.done
+          : TextInputAction.next,
+      onSubmitted: next == null
+          ? null
+          : (_) => _textFocus[next]!.requestFocus(),
+    );
+  }
+
+  // --- The series ----------------------------------------------------------
+
+  Widget _buildSeries(AppLocalizations l10n) {
+    final each = _config.repeatEach;
+    // An empty series still has a value to come.
+    final values = math.max(1, _shownCount);
+    return FormRowGroup(
+      children: [
+        _buildStart(l10n),
+        _buildStep(l10n),
+        _buildTypedStepper(
+          l10n,
+          _countField,
+          label: l10n.generatorCount,
+          identifier: SemanticsIds.generatorCount,
+          widestValue: _widestNumber,
+          onDecrement: _shownCount > 1
+              ? () => _setCount(math.min(_shownCount - 1, _maxCount))
+              : null,
+          onIncrement: _shownCount < _maxCount
+              ? () => _setCount(_shownCount + 1)
+              : null,
+        ),
+        _buildUntil(l10n),
+        FormIndentedRow(
+          dividerIndent: FormMetrics.dividerIndentPlain,
+          child: Semantics(
+            identifier: SemanticsIds.generatorEach,
+            child: FormStepperRow(
+              label: l10n.generatorEach,
+              value: l10n.generatorEachTimes(each),
+              widestValue: l10n.generatorEachTimes(widget.maxLines),
+              valueInLabelNode: true,
+              decrementTooltip: l10n.generatorLess,
+              incrementTooltip: l10n.generatorMore,
+              decrementIdentifier: SemanticsIds.generatorLess(
+                SemanticsIds.generatorEach,
+              ),
+              incrementIdentifier: SemanticsIds.generatorMore(
+                SemanticsIds.generatorEach,
+              ),
+              onDecrement: each > 1 ? () => _setEach(each - 1) : null,
+              onIncrement: values * (each + 1) <= widget.maxLines
+                  ? () => _setEach(each + 1)
+                  : null,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A stepper whose value can be typed; [live] false is the copy that only
+  /// sizes a slot, with no field and no ids of its own.
+  Widget _buildTypedStepper(
+    AppLocalizations l10n,
+    _NumberField field, {
+    required String label,
+    required String identifier,
+    required String widestValue,
+    String? widestLabel,
+    bool live = true,
+    bool enabled = true,
+    VoidCallback? onDecrement,
+    VoidCallback? onIncrement,
+  }) => FormStepperRow(
+    key: live ? field.row : null,
+    label: label,
+    value: widestValue,
+    widestValue: widestValue,
+    widestLabel: widestLabel,
+    controller: live ? field.controller : null,
+    focusNode: live ? field.focus : null,
+    maxDigits: widestValue.length,
+    enabled: enabled,
+    fieldIdentifier: live ? identifier : null,
+    decrementTooltip: l10n.generatorLess,
+    incrementTooltip: l10n.generatorMore,
+    decrementIdentifier: live ? SemanticsIds.generatorLess(identifier) : null,
+    incrementIdentifier: live ? SemanticsIds.generatorMore(identifier) : null,
+    onDecrement: onDecrement,
+    onIncrement: onIncrement,
+  );
+
+  String _dayLabel(AppLocalizations l10n, DateTime day) =>
+      day == _today ? l10n.today : DateFormat.yMMMEd(_locale).format(day);
+
+  /// The first day, or the first number: two rows in one slot as tall as
+  /// either.
+  Widget _buildStart(AppLocalizations l10n) {
+    final number = _config.numberStart;
+    Widget day({required bool live}) => FormPickerRow(
+      label: l10n.generatorStart,
+      value: _dayLabel(l10n, _start),
+      valueTemplates: [l10n.today, _wideDate],
+      dividerIndent: FormMetrics.dividerIndentPlain,
+      identifier: live ? SemanticsIds.generatorStart : null,
+      enabled: _isDate,
+      onTap: _pickStart,
+    );
+    Widget count({required bool live}) => _buildTypedStepper(
+      l10n,
+      _numberStartField,
+      label: l10n.generatorStart,
+      identifier: SemanticsIds.generatorNumberStart,
+      widestValue: _widestNumberStart,
+      live: live,
+      onDecrement: number > GeneratorConfig.minNumberStart
+          ? () => _setNumberStart(number - 1)
+          : null,
+      onIncrement: number < GeneratorConfig.maxNumberStart
+          ? () => _setNumberStart(number + 1)
+          : null,
+    );
+    return FormIndentedRow(
+      dividerIndent: FormMetrics.dividerIndentPlain,
+      child: FormCaptionSlot(
+        candidates: [day(live: false), count(live: false)],
+        child: _config.middle == GeneratorMiddle.number
+            ? count(live: true)
+            : day(live: true),
+      ),
+    );
+  }
+
+  Widget _buildStep(AppLocalizations l10n) {
+    final labels = [
+      l10n.generatorStep,
+      for (final unit in GeneratorUnit.values) _stepLabel(l10n, unit),
+    ];
+    final step = _config.step;
+    final enabled = _config.middle != GeneratorMiddle.none;
+    Widget row(String label, {required bool live}) => _buildTypedStepper(
+      l10n,
+      _stepField,
+      label: label,
+      identifier: SemanticsIds.generatorStep,
+      widestValue: _widestNumber,
+      // Without it the row changed height as the middle did: the words of
+      // the unit decide where the stepper stands.
+      widestLabel: labels.join(' '),
+      live: live,
+      enabled: enabled,
+      onDecrement: step > 1 ? () => _setStep(step - 1) : null,
+      onIncrement: step < _GeneratorDraft._maxStep
+          ? () => _setStep(step + 1)
+          : null,
+    );
+    return FormIndentedRow(
+      dividerIndent: FormMetrics.dividerIndentPlain,
+      child: FormCaptionSlot(
+        candidates: [for (final label in labels) row(label, live: false)],
+        child: row(
+          _isDate ? _stepLabel(l10n, _config.unit) : l10n.generatorStep,
+          live: true,
+        ),
+      ),
+    );
+  }
+
+  static String _stepLabel(AppLocalizations l10n, GeneratorUnit unit) =>
+      switch (unit) {
+        GeneratorUnit.days => l10n.generatorStepDays,
+        GeneratorUnit.weeks => l10n.generatorStepWeeks,
+        GeneratorUnit.months => l10n.generatorStepMonths,
+        GeneratorUnit.years => l10n.generatorStepYears,
+      };
+
+  /// The pinned end, or where the count ends the series.
+  Widget _buildUntil(AppLocalizations l10n) {
+    final pinned = _activeUntil;
+    final day = pinned ?? _plan.lastDate;
+    return FormPickerRow(
+      label: l10n.generatorUntil,
+      value: day == null ? _nothing : _dayLabel(l10n, day),
+      valueTemplates: [l10n.today, _wideDate],
+      dividerIndent: FormMetrics.dividerIndentPlain,
+      identifier: SemanticsIds.generatorUntil,
+      enabled: _isDate,
+      onTap: _pickUntil,
+      trailingButton: pinned == null
+          ? null
+          : FormTrailingButton(
+              icon: Icons.close_rounded,
+              tooltip: l10n.generatorUntilClear,
+              identifier: SemanticsIds.generatorUntilClear,
+              onPressed: _clearUntil,
+            ),
+    );
+  }
+
+  // --- More options --------------------------------------------------------
+
+  /// How many of the settings under More options differ from a fresh sheet.
+  int get _changedOptions {
+    const fresh = GeneratorConfig.fresh;
+    var changed = 0;
+    for (final differs in [
+      _config.unit != fresh.unit,
+      _config.backwards != fresh.backwards,
+      !setEquals(_config.weekdays, fresh.weekdays),
+      _config.dateFormat != fresh.dateFormat,
+      _config.separator != fresh.separator,
+      _config.beforeSeriesText != fresh.beforeSeriesText,
+      _config.afterSeriesText != fresh.afterSeriesText,
+      for (var i = 0; i < GeneratorConfig.maxCounters; i++)
+        if (_boundCounter(i) != null) ...[
+          true,
+          _config.counters[i].op != CounterOp.increment,
+        ],
+    ]) {
+      if (differs) changed++;
+    }
+    return changed;
+  }
+
+  String _moreLabel(AppLocalizations l10n) {
+    if (_moreOpen) return l10n.generatorFewerOptions;
+    final changed = _changedOptions;
+    return changed == 0
+        ? l10n.generatorMoreOptions
+        : l10n.generatorMoreOptionsChanged(changed);
+  }
+
+  Widget _buildStepOptions(AppLocalizations l10n) {
+    final units = {
+      GeneratorUnit.days: l10n.generatorUnitDays,
+      GeneratorUnit.weeks: l10n.generatorUnitWeeks,
+      GeneratorUnit.months: l10n.generatorUnitMonths,
+      GeneratorUnit.years: l10n.generatorUnitYears,
+    };
+    return FormRowGroup(
+      children: [
+        FormMenuRow<GeneratorUnit>(
+          glyph: Icons.date_range_rounded,
+          label: l10n.generatorUnit,
+          value: units[_config.unit]!,
+          valueTemplates: units.values.toList(),
+          selected: _config.unit,
+          menuWidth: FormMetrics.menuWidth,
+          identifier: SemanticsIds.generatorUnit,
+          items: [
+            for (final MapEntry(:key, :value) in units.entries)
+              FormMenuItem(
+                value: key,
+                label: value,
+                identifier: SemanticsIds.generatorUnitItem(key.name),
+              ),
+          ],
+          onSelected: _isDate
+              ? (unit) => _update(() => _config = _config.copyWith(unit: unit))
+              : null,
+        ),
+        FormSwitchRow(
+          glyph: Icons.history_rounded,
+          label: l10n.generatorBackwards,
+          value: _config.backwards,
+          identifier: SemanticsIds.generatorBackwards,
+          onChanged: _config.middle == GeneratorMiddle.none
+              ? null
+              : (backwards) => _update(() {
+                  _config = _config.copyWith(backwards: backwards);
+                  // The end now lies on the wrong side of the start.
+                  _until = null;
+                }),
+        ),
+        _buildWeekdays(l10n),
+      ],
+    );
+  }
+
+  Widget _buildWeekdays(AppLocalizations l10n) {
+    final enabled = _isDate && _config.unit == GeneratorUnit.days;
+    final days = _config.weekdays;
+    FormCaption caption(String text, {bool error = false}) => FormCaption(
+      text: text,
+      error: error,
+      padding: FormWeekdayRow.captionPadding,
+    );
+    return FormWeekdayRow(
+      weekdays: days,
+      localeName: l10n.localeName,
+      enabled: enabled,
+      identifierOf: SemanticsIds.generatorWeekday,
+      onToggle: _toggleWeekday,
+      caption: FormCaptionSlot(
+        candidates: [
+          caption(l10n.generatorEveryDay),
+          caption(l10n.generatorWeekdaysOff),
+          caption(l10n.weeklyDaysHint),
+          caption(
+            RecurrenceFormatter.formatWeekdays(
+              GeneratorConfig.everyWeekday,
+              l10n.localeName,
+            ),
+          ),
+        ],
+        child: !enabled
+            ? caption(l10n.generatorWeekdaysOff)
+            : days.isEmpty
+            ? caption(l10n.weeklyDaysHint, error: true)
+            : days.length == DateTime.daysPerWeek
+            ? caption(l10n.generatorEveryDay)
+            : caption(
+                RecurrenceFormatter.formatWeekdays(days, l10n.localeName),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildTextOptions(AppLocalizations l10n) {
+    final appFormat = widget.appDateFormat;
+    final format = _config.dateFormat ?? appFormat;
+    // The bar's own format can be one the list does not offer.
+    final formats = {
+      ...MarkdownConstants.dateFormatChoices,
+      appFormat,
+      format,
+    }.toList();
+    String sample(String pattern) =>
+        DateFormat(pattern, _locale).format(_start);
+    final samples = [for (final pattern in formats) sample(pattern)];
+    final separators = [
+      ('\n', 'new-line', l10n.newLine),
+      ('\n\n', 'blank-line', l10n.blankLine),
+      ('', 'none', l10n.noSeparator),
+      (' ', 'space', l10n.space),
+      ('\u00A0', 'nbsp', l10n.nbspSpace),
+      (', ', 'comma', l10n.comma),
+      (' | ', 'pipe', l10n.pipe),
+    ];
+    return FormRowGroup(
+      children: [
+        FormMenuRow<String>(
+          glyph: Icons.text_format_rounded,
+          label: l10n.generatorDateFormat,
+          value: sample(format),
+          valueTemplates: samples,
+          selected: format,
+          menuWidth: FormMetrics.menuWidth,
+          identifier: SemanticsIds.generatorFormat,
+          items: [
+            for (final (i, pattern) in formats.indexed)
+              FormMenuItem(
+                value: pattern,
+                label: samples[i],
+                identifier: SemanticsIds.generatorFormatItem(i),
+              ),
+          ],
+          // The app's own is stored as none, so it keeps following the bar's
+          // date button.
+          onSelected: _isDate
+              ? (pattern) => _update(
+                  () => _config = _config.copyWith(
+                    dateFormat: pattern,
+                    clearDateFormat: pattern == appFormat,
+                  ),
+                )
+              : null,
+        ),
+        FormMenuRow<String>(
+          glyph: Icons.wrap_text_rounded,
+          label: l10n.separator,
+          value: [
+            for (final (separator, _, label) in separators)
+              if (separator == _config.separator) label,
+            _config.separator,
+          ].first,
+          valueTemplates: [for (final (_, _, label) in separators) label],
+          selected: _config.separator,
+          menuWidth: FormMetrics.menuWidth,
+          identifier: SemanticsIds.generatorSeparator,
+          items: [
+            for (final (separator, name, label) in separators)
+              FormMenuItem(
+                value: separator,
+                label: label,
+                identifier: SemanticsIds.generatorSeparatorItem(name),
+              ),
+          ],
+          onSelected: (separator) =>
+              _update(() => _config = _config.copyWith(separator: separator)),
+        ),
+        _buildText(
+          _TextSlot.beforeSeries,
+          glyph: Icons.vertical_align_top_rounded,
+          hint: l10n.generatorBeforeSeries,
+          identifier: SemanticsIds.generatorBeforeSeries,
+          next: _TextSlot.afterSeries,
+        ),
+        _buildText(
+          _TextSlot.afterSeries,
+          glyph: Icons.vertical_align_bottom_rounded,
+          hint: l10n.generatorAfterSeries,
+          identifier: SemanticsIds.generatorAfterSeries,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCounters(AppLocalizations l10n) => FormRowGroup(
+    trailingGap: false,
+    children: [
+      for (var i = 0; i < GeneratorConfig.maxCounters; i++) ...[
+        _buildCounter(l10n, i),
+        _buildCounterOp(l10n, i),
+      ],
+    ],
+  );
+
+  /// The second counter waits for the first, and the first cannot be taken
+  /// away under the second ([_bindCounter]).
+  Widget _buildCounter(AppLocalizations l10n, int index) {
+    const none = '';
+    final bound = _boundCounter(index);
+    final counters = _config.counters.length;
+    return FormMenuRow<String>(
+      glyph: Icons.exposure_plus_1_rounded,
+      label: l10n.generatorCounter(_counterToken(index)),
+      value: bound?.name ?? l10n.generatorCounterNone,
+      valueTemplates: [
+        l10n.generatorCounterNone,
+        for (final counter in widget.counters) counter.name,
+      ],
+      selected: bound?.id ?? none,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.generatorCounter(index + 1),
+      items: [
+        FormMenuItem(
+          value: none,
+          label: l10n.generatorCounterNone,
+          enabled: index + 1 >= counters,
+        ),
+        for (final counter in widget.counters)
+          FormMenuItem(value: counter.id, label: counter.name),
+      ],
+      onSelected: widget.counters.isEmpty || index > counters
+          ? null
+          : (id) => _bindCounter(index, id == none ? null : id),
+    );
+  }
+
+  Widget _buildCounterOp(AppLocalizations l10n, int index) {
+    final ops = {
+      CounterOp.increment: l10n.counterOpIncrement,
+      CounterOp.keep: l10n.counterOpKeep,
+      CounterOp.decrement: l10n.counterOpDecrement,
+    };
+    final bound = _boundCounter(index) != null;
+    final op = bound ? _config.counters[index].op : CounterOp.increment;
+    return FormMenuRow<CounterOp>(
+      glyph: Icons.swap_vert_rounded,
+      label: l10n.generatorOperation(_counterToken(index)),
+      value: ops[op]!,
+      valueTemplates: ops.values.toList(),
+      selected: op,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.generatorCounterOp(index + 1),
+      items: [
+        for (final MapEntry(:key, :value) in ops.entries)
+          FormMenuItem(value: key, label: value),
+      ],
+      onSelected: bound ? (op) => _setCounterOp(index, op) : null,
+    );
+  }
+
+  // --- The strip -----------------------------------------------------------
+
+  /// The chips for the field [slot]: the line markers for Before, then the
+  /// tokens; what means nothing in [slot] is off in its place.
+  Widget _buildStrip(AppLocalizations l10n, _TextSlot slot) {
+    FormChip chip(
+      String label,
+      String text, {
+      required String identifier,
+      required bool enabled,
+      bool singleLine = false,
+    }) => FormChip(
+      label: label,
+      selected: false,
+      singleLine: singleLine,
+      identifier: identifier,
+      onTap: enabled ? () => _insertText(slot, text) : null,
+    );
+    return _TokenStrip(
+      chips: [
+        for (final (name, label, text) in const [
+          ('task', '- [ ]', '- [ ] '),
+          ('bullet', '-', '- '),
+          ('number', '1.', '$_ordinalToken. '),
+        ])
+          chip(
+            label,
+            text,
+            identifier: SemanticsIds.generatorMarker(name),
+            enabled: slot == _TextSlot.before,
+          ),
+        chip(
+          l10n.generatorTokenNumber(_ordinalToken),
+          _ordinalToken,
+          identifier: SemanticsIds.generatorToken('n'),
+          enabled: slot.onLine,
+        ),
+        chip(
+          l10n.generatorTokenCopy(_copyToken),
+          _copyToken,
+          identifier: SemanticsIds.generatorToken('k'),
+          enabled: slot.onLine,
+        ),
+        for (var i = 0; i < GeneratorConfig.maxCounters; i++)
+          chip(
+            switch (_boundCounter(i)) {
+              null => l10n.generatorTokenCounter(i + 1, _counterToken(i)),
+              final counter => '${counter.name} ${_counterToken(i)}',
+            },
+            _counterToken(i),
+            identifier: SemanticsIds.generatorToken('c${i + 1}'),
+            enabled: _boundCounter(i) != null,
+            singleLine: true,
+          ),
+      ],
+    );
+  }
+}

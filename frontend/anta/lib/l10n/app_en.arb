@@ -18422,5 +18422,261 @@
   "linkedViewsSaveFailed": "Couldn't save the links",
   "@linkedViewsSaveFailed": {
     "description": "Snackbar on the Linked views page when storing or reading back the links fails"
+  },
+  "generatorTitle": "Generator",
+  "@generatorTitle": {
+    "description": "Title of the sheet that writes a series of lines into a note, and the name of its button in the markdown bar"
+  },
+  "generatorInsert": "Insert",
+  "@generatorInsert": {
+    "description": "Generator sheet: the button that writes the series into the note"
+  },
+  "generatorLines": "{count, plural, =1{1 line} other{{count} lines}}",
+  "@generatorLines": {
+    "description": "How many lines the Generator writes: beside the preview, and the value of its limit in settings",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "7"
+      }
+    }
+  },
+  "generatorItems": "{count, plural, =1{1 item} other{{count} items}}",
+  "@generatorItems": {
+    "description": "How many values the Generator writes when they stand on one line, beside the preview",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "60"
+      }
+    }
+  },
+  "generatorPreviewCut": "{count} · limit",
+  "@generatorPreviewCut": {
+    "description": "Beside the Generator preview when the line limit cut the series short",
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "100 lines"
+      }
+    }
+  },
+  "generatorBefore": "Before",
+  "@generatorBefore": {
+    "description": "Generator sheet: hint of the field for the text in front of each value"
+  },
+  "generatorAfter": "After",
+  "@generatorAfter": {
+    "description": "Generator sheet: hint of the field for the text behind each value"
+  },
+  "generatorMiddleDate": "Date",
+  "@generatorMiddleDate": {
+    "description": "Generator sheet: what stands between Before and After, a date"
+  },
+  "generatorMiddleNumber": "Number",
+  "@generatorMiddleNumber": {
+    "description": "Generator sheet: what stands between Before and After, a number"
+  },
+  "generatorMiddleNone": "Nothing",
+  "@generatorMiddleNone": {
+    "description": "Generator sheet: nothing stands between Before and After"
+  },
+  "generatorStart": "Start",
+  "@generatorStart": {
+    "description": "Generator sheet: the first date or number of the series"
+  },
+  "generatorStep": "Step",
+  "@generatorStep": {
+    "description": "Generator sheet: how far one number lies from the next, and the section with the step options"
+  },
+  "generatorStepDays": "Step in days",
+  "@generatorStepDays": {
+    "description": "Generator sheet: how far one date lies from the next"
+  },
+  "generatorStepWeeks": "Step in weeks",
+  "@generatorStepWeeks": {
+    "description": "Generator sheet: how far one date lies from the next"
+  },
+  "generatorStepMonths": "Step in months",
+  "@generatorStepMonths": {
+    "description": "Generator sheet: how far one date lies from the next"
+  },
+  "generatorStepYears": "Step in years",
+  "@generatorStepYears": {
+    "description": "Generator sheet: how far one date lies from the next"
+  },
+  "generatorCount": "How many",
+  "@generatorCount": {
+    "description": "Generator sheet: how many values the series has"
+  },
+  "generatorUntil": "Until",
+  "@generatorUntil": {
+    "description": "Generator sheet: the last day the series may reach"
+  },
+  "generatorUntilClear": "Back to a count",
+  "@generatorUntilClear": {
+    "description": "Generator sheet: tooltip of the button that drops the end date, so How many decides again"
+  },
+  "generatorEach": "Each value",
+  "@generatorEach": {
+    "description": "Generator sheet: how many lines in a row each value gets"
+  },
+  "generatorEachTimes": "{count, plural, =1{once} other{{count} times}}",
+  "@generatorEachTimes": {
+    "description": "Generator sheet: the value of Each value",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "generatorLess": "Less",
+  "@generatorLess": {
+    "description": "Generator sheet: tooltip of a stepper minus button"
+  },
+  "generatorMore": "More",
+  "@generatorMore": {
+    "description": "Generator sheet: tooltip of a stepper plus button"
+  },
+  "generatorMoreOptions": "More options",
+  "@generatorMoreOptions": {
+    "description": "Generator sheet: the row that shows the settings used less often"
+  },
+  "generatorMoreOptionsChanged": "{count, plural, =1{More options · 1 changed} other{More options · {count} changed}}",
+  "@generatorMoreOptionsChanged": {
+    "description": "Generator sheet: the More options row while some of the hidden settings are not at their default",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "generatorFewerOptions": "Fewer options",
+  "@generatorFewerOptions": {
+    "description": "Generator sheet: the row that hides the settings used less often"
+  },
+  "generatorUnit": "Step unit",
+  "@generatorUnit": {
+    "description": "Generator sheet: what one step of a date series counts in"
+  },
+  "generatorUnitDays": "Days",
+  "@generatorUnitDays": {
+    "description": "Generator sheet: a step unit"
+  },
+  "generatorUnitWeeks": "Weeks",
+  "@generatorUnitWeeks": {
+    "description": "Generator sheet: a step unit"
+  },
+  "generatorUnitMonths": "Months",
+  "@generatorUnitMonths": {
+    "description": "Generator sheet: a step unit"
+  },
+  "generatorUnitYears": "Years",
+  "@generatorUnitYears": {
+    "description": "Generator sheet: a step unit"
+  },
+  "generatorBackwards": "Backwards",
+  "@generatorBackwards": {
+    "description": "Generator sheet: the switch that makes the series run down from its start"
+  },
+  "generatorEveryDay": "Every day",
+  "@generatorEveryDay": {
+    "description": "Generator sheet: under the weekdays while all seven are chosen"
+  },
+  "generatorWeekdaysOff": "Only with a step in days",
+  "@generatorWeekdaysOff": {
+    "description": "Generator sheet: under the weekdays while they are switched off"
+  },
+  "generatorDateFormat": "Date format",
+  "@generatorDateFormat": {
+    "description": "Generator sheet: how the dates are written"
+  },
+  "generatorTextSection": "Text",
+  "@generatorTextSection": {
+    "description": "Generator sheet: the section with the format, the separator and the texts around the series"
+  },
+  "generatorBeforeSeries": "Before the series",
+  "@generatorBeforeSeries": {
+    "description": "Generator sheet: hint of the field for the text written once in front of all lines"
+  },
+  "generatorAfterSeries": "After the series",
+  "@generatorAfterSeries": {
+    "description": "Generator sheet: hint of the field for the text written once behind all lines"
+  },
+  "generatorCounter": "Counter {token}",
+  "@generatorCounter": {
+    "description": "Generator sheet: the counter a token writes",
+    "placeholders": {
+      "token": {
+        "type": "String",
+        "example": "{c1}"
+      }
+    }
+  },
+  "generatorOperation": "Operation {token}",
+  "@generatorOperation": {
+    "description": "Generator sheet: what a token does to its counter",
+    "placeholders": {
+      "token": {
+        "type": "String",
+        "example": "{c1}"
+      }
+    }
+  },
+  "generatorCounterNone": "None",
+  "@generatorCounterNone": {
+    "description": "Generator sheet: no counter is chosen"
+  },
+  "generatorTokenNumber": "No. {token}",
+  "@generatorTokenNumber": {
+    "description": "Generator sheet: chip that writes the token for the value number, 1, 2, 3",
+    "placeholders": {
+      "token": {
+        "type": "String",
+        "example": "{n}"
+      }
+    }
+  },
+  "generatorTokenCopy": "Copy {token}",
+  "@generatorTokenCopy": {
+    "description": "Generator sheet: chip that writes the token for the number of the copy of a value",
+    "placeholders": {
+      "token": {
+        "type": "String",
+        "example": "{k}"
+      }
+    }
+  },
+  "generatorTokenCounter": "Counter {number} {token}",
+  "@generatorTokenCounter": {
+    "description": "Generator sheet: chip that writes a counter token, while no counter is chosen for it",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "1"
+      },
+      "token": {
+        "type": "String",
+        "example": "{c1}"
+      }
+    }
+  },
+  "generatorNoDates": "No date falls on the chosen weekdays",
+  "@generatorNoDates": {
+    "description": "Generator sheet: in place of the preview when no date of the series is on a chosen weekday"
+  },
+  "generatorResetDone": "Generator reset",
+  "@generatorResetDone": {
+    "description": "Message after the Generator sheet was reset, beside Undo"
+  },
+  "generatorLimit": "Generator limit",
+  "@generatorLimit": {
+    "description": "Markdown settings: the row with the largest number of lines one insert writes"
+  },
+  "generatorLimitDescription": "The most lines one insert writes",
+  "@generatorLimitDescription": {
+    "description": "Markdown settings: description of the Generator limit"
   }
 }

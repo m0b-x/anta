@@ -46,11 +46,13 @@ final class GeneratorPlan {
 
   /// Plans [request], writing at most [maxLines] lines and never part of a
   /// value's copies. [appDateFormat] is the pattern for a config that names
-  /// none.
+  /// none, and [locale] the language of the month and weekday names: nothing
+  /// in the app sets `Intl`'s default, so without one they are English.
   factory GeneratorPlan.of(
     GeneratorRequest request, {
     required int maxLines,
     required String appDateFormat,
+    String? locale,
   }) {
     final config = request.config;
     final isDate = config.middle == GeneratorMiddle.date;
@@ -91,7 +93,7 @@ final class GeneratorPlan {
       config: config,
       dates: dates,
       dateFormat: isDate
-          ? DateFormat(config.dateFormat ?? appDateFormat)
+          ? DateFormat(config.dateFormat ?? appDateFormat, locale)
           : null,
       beforeSeries: beforeSeries,
       before: before,
@@ -103,6 +105,10 @@ final class GeneratorPlan {
   /// How many values the series holds, each written
   /// [GeneratorConfig.repeatEach] times.
   final int valueCount;
+
+  /// The calendar day of the last value: null for a series without dates, and
+  /// for an empty one.
+  DateTime? get lastDate => _dates.isEmpty ? null : _dates.last;
 
   /// Whether the line limit ended the series before its count or its end
   /// date did.

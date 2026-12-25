@@ -2287,4 +2287,45 @@ abstract final class SemanticsIds {
   static const String noteRowChart = 'note-row-chart';
   static String chartChooser(String id) => 'chart-chooser-$id';
   static const String chartChooserNew = 'chart-chooser-new';
+
+  /// The Generator's sheet (`docs/bar-generator-roadmap.md` §3.6), from its
+  /// header down. A stepper's buttons add `-less` and `-more` to its own id.
+  static const String generatorClose = 'generator-close';
+  static const String generatorInsert = 'generator-insert';
+  static const String generatorPreview = 'generator-preview';
+  static const String generatorBefore = 'generator-before';
+  static const String generatorAfter = 'generator-after';
+  static const String generatorBeforeSeries = 'generator-before-series';
+  static const String generatorAfterSeries = 'generator-after-series';
+  static String generatorMiddle(String name) => 'generator-middle-$name';
+  static const String generatorStart = 'generator-start';
+  static const String generatorNumberStart = 'generator-number-start';
+  static const String generatorStep = 'generator-step';
+  static const String generatorCount = 'generator-count';
+  static const String generatorEach = 'generator-each';
+  static String generatorLess(String stepper) => '$stepper-less';
+  static String generatorMore(String stepper) => '$stepper-more';
+  static const String generatorUntil = 'generator-until';
+  static const String generatorUntilClear = 'generator-until-clear';
+  static const String generatorReset = 'generator-reset';
+  static const String generatorMoreOptions = 'generator-more';
+  static const String generatorUnit = 'generator-unit';
+  static String generatorUnitItem(String name) => 'generator-unit-$name';
+  static const String generatorBackwards = 'generator-backwards';
+  static String generatorWeekday(int weekday) => 'generator-weekday-$weekday';
+  static const String generatorFormat = 'generator-format';
+  static String generatorFormatItem(int index) => 'generator-format-$index';
+  static const String generatorSeparator = 'generator-separator';
+  static String generatorSeparatorItem(String name) =>
+      'generator-separator-$name';
+
+  /// The two counters by the number in their token, 1 or 2.
+  static String generatorCounter(int number) => 'generator-counter-$number';
+  static String generatorCounterOp(int number) =>
+      'generator-counter-op-$number';
+
+  /// The strip above the keyboard: a token by its name (`n`, `k`, `c1`,
+  /// `c2`), a line marker by what it starts (`task`, `bullet`, `number`).
+  static String generatorToken(String name) => 'generator-token-$name';
+  static String generatorMarker(String name) => 'generator-marker-$name';
 }

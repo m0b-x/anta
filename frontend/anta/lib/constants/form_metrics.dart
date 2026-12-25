@@ -610,4 +610,21 @@ abstract final class FormMetrics {
   /// The lines a word list's Text view field shows at least, so the view
   /// reads as a text cell, not a one-line field, before anything is typed.
   static const int textCellMinLines = 8;
+
+  /// The lines the Generator's preview always holds — the first two of the
+  /// series and its last — so the card is one height whatever it shows.
+  static const int generatorPreviewLines = 3;
+
+  /// The text scale the Generator's preview stops growing at: it is pinned
+  /// over a form that is typed into with the keyboard up, and at 2.0 it would
+  /// leave the fields no room on a phone.
+  static const double generatorPreviewMaxTextScale = 1.4;
+
+  /// Between a preview line's number and its text.
+  static const double generatorPreviewGutterGap = 10;
+
+  /// The least of the Generator's form that must show under the pinned
+  /// preview — one row and the edge of the next. With less, in landscape with
+  /// the keyboard up, the preview scrolls with the form instead.
+  static const double generatorPinnedMinBody = 64;
 }

@@ -7777,6 +7777,99 @@ void main() {
     });
   });
 
+  group('weekday row', () {
+    Widget row({
+      Set<int> weekdays = const {DateTime.monday, DateTime.friday},
+      ValueChanged<int>? onToggle,
+      bool enabled = true,
+      Widget? caption,
+    }) => host(
+      FormWeekdayRow(
+        weekdays: weekdays,
+        localeName: 'en',
+        enabled: enabled,
+        caption: caption,
+        identifierOf: (weekday) => 'day-$weekday',
+        onToggle: onToggle,
+      ),
+    );
+
+    SemanticsData day(WidgetTester tester, int weekday) => tester
+        .getSemantics(find.bySemanticsIdentifier('day-$weekday'))
+        .getSemanticsData();
+
+    /// The opacity the circles are drawn at; none is whole.
+    double drawnAt(WidgetTester tester) {
+      final opacity = find.descendant(
+        of: find.byType(FormWeekdayRow),
+        matching: find.byType(Opacity),
+      );
+      return opacity.evaluate().isEmpty
+          ? 1
+          : tester.widget<Opacity>(opacity).opacity;
+    }
+
+    testWidgets('seven named buttons, Monday first, the chosen ones '
+        'selected, each telling its day', (tester) async {
+      final tapped = <int>[];
+      await tester.pumpWidget(row(onToggle: tapped.add));
+      expect(day(tester, 1).label, 'Monday');
+      expect(day(tester, 7).label, 'Sunday');
+      for (var weekday = 1; weekday <= 7; weekday++) {
+        final data = day(tester, weekday);
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(
+          data.flagsCollection.isSelected,
+          weekday == 1 || weekday == 5 ? Tristate.isTrue : Tristate.isFalse,
+        );
+        await tester.tap(find.bySemanticsIdentifier('day-$weekday'));
+      }
+      expect(tapped, [1, 2, 3, 4, 5, 6, 7]);
+      expect(drawnAt(tester), 1);
+      expect(
+        tester.getSize(find.byType(FormWeekdayRow)).height,
+        FormWeekdayRow.cellHeight,
+      );
+    });
+
+    testWidgets('off, the circles dim and take no tap where they stand, and '
+        'the caption that says why stays whole', (tester) async {
+      const caption = FormCaption(
+        text: 'Only with a step in days',
+        padding: FormWeekdayRow.captionPadding,
+      );
+      final tapped = <int>[];
+      await tester.pumpWidget(row(onToggle: tapped.add, caption: caption));
+      final size = tester.getSize(find.byType(FormWeekdayRow));
+
+      await tester.pumpWidget(
+        row(onToggle: tapped.add, caption: caption, enabled: false),
+      );
+      expect(tester.getSize(find.byType(FormWeekdayRow)), size);
+      expect(drawnAt(tester), FormMetrics.disabledOpacity);
+      expect(
+        find.ancestor(
+          of: find.text('Only with a step in days'),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      expect(day(tester, 1).flagsCollection.isEnabled, Tristate.isFalse);
+      expect(day(tester, 1).flagsCollection.isSelected, Tristate.isTrue);
+      expect(day(tester, 1).hasAction(SemanticsAction.tap), isFalse);
+      await tester.tap(
+        find.bySemanticsIdentifier('day-1'),
+        warnIfMissed: false,
+      );
+      expect(tapped, isEmpty);
+    });
+
+    testWidgets('a copy without a tap is drawn whole', (tester) async {
+      await tester.pumpWidget(row());
+      expect(drawnAt(tester), 1);
+    });
+  });
+
   group('disclosure action row', () {
     Future<void> pump(WidgetTester tester, Widget row) async {
       addTearDown(tester.view.reset);
@@ -7866,6 +7959,23 @@ void main() {
         ).dividerIndent,
         FormMetrics.dividerIndentGlyph,
       );
+    });
+
+    testWidgets('labelIndent moves the label and the hairline under it', (
+      tester,
+    ) async {
+      const row = FormActionRow.disclosure(
+        glyph: Icons.expand_more_rounded,
+        label: 'More options',
+        labelIndent: FormMetrics.dividerIndentGlyph,
+        onTap: null,
+      );
+      await pump(tester, row);
+      expect(
+        tester.getTopLeft(find.text('More options')).dx,
+        FormMetrics.dividerIndentGlyph,
+      );
+      expect(row.dividerIndent, FormMetrics.dividerIndentGlyph);
     });
 
     testWidgets('the trailing glyph is the named part: trailingIconSize, '

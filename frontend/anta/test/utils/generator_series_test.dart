@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
@@ -142,6 +143,36 @@ void main() {
         }
       }
     });
+  });
+
+  test('the last value\'s day is there for a date series that has one', () {
+    expect(planOf(GeneratorConfig.fresh).lastDate, DateTime(2026, 12, 31));
+    expect(
+      planOf(const GeneratorConfig(repeatEach: 3), maxLines: 10).lastDate,
+      DateTime(2026, 12, 27),
+      reason: 'the last one written, not the last one asked for',
+    );
+    for (final middle in [GeneratorMiddle.number, GeneratorMiddle.none]) {
+      expect(planOf(GeneratorConfig(middle: middle)).lastDate, isNull);
+    }
+    expect(
+      planOf(GeneratorConfig.fresh, until: DateTime(2026, 12, 24)).lastDate,
+      isNull,
+    );
+  });
+
+  test('a locale writes the names of the months and the days', () async {
+    await initializeDateFormatting('de');
+    final plan = GeneratorPlan.of(
+      GeneratorRequest(
+        config: const GeneratorConfig(count: 1),
+        start: DateTime(2026, 12, 25),
+      ),
+      maxLines: 100,
+      appDateFormat: 'EEEE d MMMM yyyy',
+      locale: 'de',
+    );
+    expect(plan.render(const []), 'Freitag 25 Dezember 2026');
   });
 
   group('the weekday filter', () {
