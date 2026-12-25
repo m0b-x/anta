@@ -93,6 +93,17 @@ List<UtilityButtonConfig> _decodeUtilityConfig(String? raw) {
   }
 }
 
+/// An unreadable row opens the Generator as a sheet never used, for the
+/// reason [_decodeUtilityConfig] gives.
+GeneratorConfig _decodeGeneratorConfig(String? raw) {
+  if (raw == null || raw.isEmpty) return GeneratorConfig.fresh;
+  try {
+    return GeneratorConfig.decode(raw);
+  } catch (_) {
+    return GeneratorConfig.fresh;
+  }
+}
+
 /// The editor and the preview: live rendering, line numbers, wrapping,
 /// vocabulary suggestions, the keyboard's behaviour, the text sizes — and
 /// the markdown bar's layout.
@@ -545,6 +556,44 @@ mixin _EditorSettings on _GeneralSettings {
     await _db.userSettingsDao.setValue(
       SettingsKeys.toolbarUtilityConfig,
       UtilityButtonConfig.encode(configs),
+    );
+  }
+
+  /// The Generator's sheet as it was last left, whether that visit inserted
+  /// or was cancelled.
+  Future<GeneratorConfig> getGeneratorConfig() async {
+    return _decodeGeneratorConfig(
+      await _db.userSettingsDao.getValue(SettingsKeys.generatorConfig),
+    );
+  }
+
+  Future<void> setGeneratorConfig(GeneratorConfig config) async {
+    await _db.userSettingsDao.setValue(
+      SettingsKeys.generatorConfig,
+      config.encode(),
+    );
+  }
+
+  /// The most lines one press of the Generator writes, clamped on both
+  /// sides of the boundary.
+  Future<int> getGeneratorMaxLines() async {
+    final stored = await _getInt(
+      SettingsKeys.generatorMaxLines,
+      SettingsKeys.defaultGeneratorMaxLines,
+    );
+    return stored.clamp(
+      SettingsKeys.minGeneratorMaxLines,
+      SettingsKeys.maxGeneratorMaxLines,
+    );
+  }
+
+  Future<void> setGeneratorMaxLines(int value) async {
+    await _setInt(
+      SettingsKeys.generatorMaxLines,
+      value.clamp(
+        SettingsKeys.minGeneratorMaxLines,
+        SettingsKeys.maxGeneratorMaxLines,
+      ),
     );
   }
 }

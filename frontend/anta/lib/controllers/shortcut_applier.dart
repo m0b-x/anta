@@ -39,6 +39,10 @@ final RegExp _counterTokenPattern = RegExp(r'\{c(\d+)\}');
 class ShortcutApplier {
   ShortcutApplier._();
 
+  /// The pattern a date is written in when its shortcut names none. The
+  /// Generator falls back to the same one, so its dates read like the bar's.
+  static const String fallbackDateFormat = 'yyyy-MM-dd';
+
   /// Resolves [shortcut] to the text it inserts, mutating counters along
   /// the way but leaving the document untouched — so the caller can run
   /// the insert itself, synchronously, under whatever guards it needs.
@@ -71,7 +75,7 @@ class ShortcutApplier {
         _counterTokenPattern.hasMatch(afterRepeatText);
 
     final baseDate = _resolveBaseDate(shortcut);
-    final dateFormat = shortcut.dateFormat ?? 'yyyy-MM-dd';
+    final dateFormat = shortcut.dateFormat ?? fallbackDateFormat;
     final repeatConfig = shortcut.repeatConfig;
 
     final results = <String>[];
@@ -155,8 +159,13 @@ class ShortcutApplier {
   /// Whether [shortcut] rewrites what is already there — the caret line's
   /// heading, the covered lines' markers, a wrapper around the selection —
   /// instead of inserting resolved text at the selection.
+  ///
+  /// The Generator's button counts as one, and its rewrite is nothing: its
+  /// text comes from a sheet, and read as an insert it would write the
+  /// selection over itself, an edit and an undo step for no change.
   static bool rewrites(CustomMarkdownShortcut shortcut) =>
       shortcut.insertType == 'header' ||
+      shortcut.insertType == CustomMarkdownShortcut.generatorType ||
       _togglesLinePrefix(shortcut) ||
       _isPlainWrapper(shortcut);
 
@@ -178,6 +187,7 @@ class ShortcutApplier {
     int Function(int lineIndex)? headingLevelAt,
   }) {
     assert(rewrites(shortcut), '${shortcut.id} inserts, it does not rewrite');
+    if (shortcut.insertType == CustomMarkdownShortcut.generatorType) return;
     if (shortcut.insertType == 'header') {
       if (isFenceLine?.call(controller.selection.startIndex) ?? false) return;
       final level = shortcut.id == _cyclingHeaderId

@@ -1981,6 +1981,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Deschide meniul de titluri (text normal, H1-H6)';
 
   @override
+  String get opensGenerator =>
+      'Deschide Generatorul, care scrie o serie de rânduri';
+
+  @override
   String beforeAfterText(String before, String after) {
     return 'Înainte: \"$before\" | După: \"$after\"';
   }
@@ -15418,4 +15422,201 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get linkedViewsSaveFailed => 'Legăturile nu au putut fi salvate';
+
+  @override
+  String get generatorTitle => 'Generator';
+
+  @override
+  String get generatorInsert => 'Inserează';
+
+  @override
+  String generatorLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de rânduri',
+      few: '$count rânduri',
+      one: '1 rând',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de elemente',
+      few: '$count elemente',
+      one: '1 element',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorPreviewCut(String count) {
+    return '$count · limită';
+  }
+
+  @override
+  String get generatorBefore => 'Înainte';
+
+  @override
+  String get generatorAfter => 'După';
+
+  @override
+  String get generatorMiddleDate => 'Dată';
+
+  @override
+  String get generatorMiddleNumber => 'Număr';
+
+  @override
+  String get generatorMiddleNone => 'Nimic';
+
+  @override
+  String get generatorStart => 'Început';
+
+  @override
+  String get generatorStep => 'Pas';
+
+  @override
+  String get generatorStepDays => 'Pas în zile';
+
+  @override
+  String get generatorStepWeeks => 'Pas în săptămâni';
+
+  @override
+  String get generatorStepMonths => 'Pas în luni';
+
+  @override
+  String get generatorStepYears => 'Pas în ani';
+
+  @override
+  String get generatorCount => 'Câte';
+
+  @override
+  String get generatorUntil => 'Până la';
+
+  @override
+  String get generatorUntilClear => 'Înapoi la număr';
+
+  @override
+  String get generatorEach => 'Fiecare valoare';
+
+  @override
+  String generatorEachTimes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'de $count de ori',
+      few: 'de $count ori',
+      one: 'o singură dată',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorLess(String row) {
+    return 'Mai puțin, $row';
+  }
+
+  @override
+  String generatorMore(String row) {
+    return 'Mai mult, $row';
+  }
+
+  @override
+  String get generatorMoreOptions => 'Mai multe opțiuni';
+
+  @override
+  String generatorMoreOptionsChanged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mai multe opțiuni · $count de modificate',
+      few: 'Mai multe opțiuni · $count modificate',
+      one: 'Mai multe opțiuni · 1 modificată',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get generatorFewerOptions => 'Mai puține opțiuni';
+
+  @override
+  String get generatorUnit => 'Unitatea pasului';
+
+  @override
+  String get generatorUnitDays => 'Zile';
+
+  @override
+  String get generatorUnitWeeks => 'Săptămâni';
+
+  @override
+  String get generatorUnitMonths => 'Luni';
+
+  @override
+  String get generatorUnitYears => 'Ani';
+
+  @override
+  String get generatorBackwards => 'În ordine inversă';
+
+  @override
+  String get generatorEveryDay => 'În fiecare zi';
+
+  @override
+  String get generatorWeekdaysOff => 'Doar cu pasul în zile';
+
+  @override
+  String get generatorDateFormat => 'Formatul datei';
+
+  @override
+  String get generatorTextSection => 'Text';
+
+  @override
+  String get generatorBeforeSeries => 'Înainte de serie';
+
+  @override
+  String get generatorAfterSeries => 'După serie';
+
+  @override
+  String generatorCounter(String token) {
+    return 'Contor $token';
+  }
+
+  @override
+  String generatorOperation(String token) {
+    return 'Operație $token';
+  }
+
+  @override
+  String get generatorCounterNone => 'Niciunul';
+
+  @override
+  String generatorTokenNumber(String token) {
+    return 'Nr. $token';
+  }
+
+  @override
+  String generatorTokenCopy(String token) {
+    return 'Copia $token';
+  }
+
+  @override
+  String generatorTokenCounter(int number, String token) {
+    return 'Contor $number $token';
+  }
+
+  @override
+  String get generatorNoDates => 'Nicio dată nu cade în zilele alese';
+
+  @override
+  String get generatorResetDone => 'Generator resetat';
+
+  @override
+  String get generatorLimit => 'Limita generatorului';
+
+  @override
+  String get generatorLimitDescription =>
+      'Cele mai multe rânduri scrise la o inserare';
 }

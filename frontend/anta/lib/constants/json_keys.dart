@@ -71,6 +71,19 @@ class JsonKeys {
   static const String counters = 'counters';
   static const String counterOp = 'op';
 
+  // Generator config keys, beside the shortcut's own that it shares
+  static const String generatorMiddle = 'middle';
+  static const String generatorCount = 'count';
+  static const String generatorRepeatEach = 'repeatEach';
+  static const String generatorStep = 'step';
+  static const String generatorUnit = 'unit';
+  static const String generatorBackwards = 'backwards';
+  static const String generatorWeekdays = 'weekdays';
+  static const String generatorNumberStart = 'numberStart';
+  static const String generatorSeparator = 'separator';
+  static const String generatorBeforeSeriesText = 'beforeSeriesText';
+  static const String generatorAfterSeriesText = 'afterSeriesText';
+
   static const String wordToNoteIds = 'wordToNoteIds';
   static const String termFrequency = 'termFrequency';
 

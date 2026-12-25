@@ -3319,6 +3319,12 @@ abstract class AppLocalizations {
   /// **'Opens the heading menu (body text, H1-H6)'**
   String get opensHeaderMenu;
 
+  /// Markdown settings: description of the Generator button in the shortcut list
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the Generator, which writes a series of lines'**
+  String get opensGenerator;
+
   /// Description showing before and after text
   ///
   /// In en, this message translates to:
@@ -21753,6 +21759,294 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t save the links'**
   String get linkedViewsSaveFailed;
+
+  /// Title of the sheet that writes a series of lines into a note, and the name of its button in the markdown bar
+  ///
+  /// In en, this message translates to:
+  /// **'Generator'**
+  String get generatorTitle;
+
+  /// Generator sheet: the button that writes the series into the note
+  ///
+  /// In en, this message translates to:
+  /// **'Insert'**
+  String get generatorInsert;
+
+  /// How many lines the Generator writes: beside the preview, and the value of its limit in settings
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 line} other{{count} lines}}'**
+  String generatorLines(int count);
+
+  /// How many values the Generator writes when they stand on one line, beside the preview
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String generatorItems(int count);
+
+  /// Beside the Generator preview when the line limit cut the series short
+  ///
+  /// In en, this message translates to:
+  /// **'{count} · limit'**
+  String generatorPreviewCut(String count);
+
+  /// Generator sheet: hint of the field for the text in front of each value
+  ///
+  /// In en, this message translates to:
+  /// **'Before'**
+  String get generatorBefore;
+
+  /// Generator sheet: hint of the field for the text behind each value
+  ///
+  /// In en, this message translates to:
+  /// **'After'**
+  String get generatorAfter;
+
+  /// Generator sheet: what stands between Before and After, a date
+  ///
+  /// In en, this message translates to:
+  /// **'Date'**
+  String get generatorMiddleDate;
+
+  /// Generator sheet: what stands between Before and After, a number
+  ///
+  /// In en, this message translates to:
+  /// **'Number'**
+  String get generatorMiddleNumber;
+
+  /// Generator sheet: nothing stands between Before and After
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing'**
+  String get generatorMiddleNone;
+
+  /// Generator sheet: the first date or number of the series
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get generatorStart;
+
+  /// Generator sheet: how far one number lies from the next, and the section with the step options
+  ///
+  /// In en, this message translates to:
+  /// **'Step'**
+  String get generatorStep;
+
+  /// Generator sheet: how far one date lies from the next
+  ///
+  /// In en, this message translates to:
+  /// **'Step in days'**
+  String get generatorStepDays;
+
+  /// Generator sheet: how far one date lies from the next
+  ///
+  /// In en, this message translates to:
+  /// **'Step in weeks'**
+  String get generatorStepWeeks;
+
+  /// Generator sheet: how far one date lies from the next
+  ///
+  /// In en, this message translates to:
+  /// **'Step in months'**
+  String get generatorStepMonths;
+
+  /// Generator sheet: how far one date lies from the next
+  ///
+  /// In en, this message translates to:
+  /// **'Step in years'**
+  String get generatorStepYears;
+
+  /// Generator sheet: how many values the series has
+  ///
+  /// In en, this message translates to:
+  /// **'How many'**
+  String get generatorCount;
+
+  /// Generator sheet: the last day the series may reach
+  ///
+  /// In en, this message translates to:
+  /// **'Until'**
+  String get generatorUntil;
+
+  /// Generator sheet: tooltip of the button that drops the end date, so How many decides again
+  ///
+  /// In en, this message translates to:
+  /// **'Back to a count'**
+  String get generatorUntilClear;
+
+  /// Generator sheet: how many lines in a row each value gets
+  ///
+  /// In en, this message translates to:
+  /// **'Each value'**
+  String get generatorEach;
+
+  /// Generator sheet: the value of Each value
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{once} other{{count} times}}'**
+  String generatorEachTimes(int count);
+
+  /// Generator sheet: tooltip of a stepper minus button, with its row's name
+  ///
+  /// In en, this message translates to:
+  /// **'Less, {row}'**
+  String generatorLess(String row);
+
+  /// Generator sheet: tooltip of a stepper plus button, with its row's name
+  ///
+  /// In en, this message translates to:
+  /// **'More, {row}'**
+  String generatorMore(String row);
+
+  /// Generator sheet: the row that shows the settings used less often
+  ///
+  /// In en, this message translates to:
+  /// **'More options'**
+  String get generatorMoreOptions;
+
+  /// Generator sheet: the More options row while some of the hidden settings are not at their default
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{More options · 1 changed} other{More options · {count} changed}}'**
+  String generatorMoreOptionsChanged(int count);
+
+  /// Generator sheet: the row that hides the settings used less often
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer options'**
+  String get generatorFewerOptions;
+
+  /// Generator sheet: what one step of a date series counts in
+  ///
+  /// In en, this message translates to:
+  /// **'Step unit'**
+  String get generatorUnit;
+
+  /// Generator sheet: a step unit
+  ///
+  /// In en, this message translates to:
+  /// **'Days'**
+  String get generatorUnitDays;
+
+  /// Generator sheet: a step unit
+  ///
+  /// In en, this message translates to:
+  /// **'Weeks'**
+  String get generatorUnitWeeks;
+
+  /// Generator sheet: a step unit
+  ///
+  /// In en, this message translates to:
+  /// **'Months'**
+  String get generatorUnitMonths;
+
+  /// Generator sheet: a step unit
+  ///
+  /// In en, this message translates to:
+  /// **'Years'**
+  String get generatorUnitYears;
+
+  /// Generator sheet: the switch that makes the series run down from its start
+  ///
+  /// In en, this message translates to:
+  /// **'Backwards'**
+  String get generatorBackwards;
+
+  /// Generator sheet: under the weekdays while all seven are chosen
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get generatorEveryDay;
+
+  /// Generator sheet: under the weekdays while they are switched off
+  ///
+  /// In en, this message translates to:
+  /// **'Only with a step in days'**
+  String get generatorWeekdaysOff;
+
+  /// Generator sheet: how the dates are written
+  ///
+  /// In en, this message translates to:
+  /// **'Date format'**
+  String get generatorDateFormat;
+
+  /// Generator sheet: the section with the format, the separator and the texts around the series
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get generatorTextSection;
+
+  /// Generator sheet: hint of the field for the text written once in front of all lines
+  ///
+  /// In en, this message translates to:
+  /// **'Before the series'**
+  String get generatorBeforeSeries;
+
+  /// Generator sheet: hint of the field for the text written once behind all lines
+  ///
+  /// In en, this message translates to:
+  /// **'After the series'**
+  String get generatorAfterSeries;
+
+  /// Generator sheet: the counter a token writes
+  ///
+  /// In en, this message translates to:
+  /// **'Counter {token}'**
+  String generatorCounter(String token);
+
+  /// Generator sheet: what a token does to its counter
+  ///
+  /// In en, this message translates to:
+  /// **'Operation {token}'**
+  String generatorOperation(String token);
+
+  /// Generator sheet: no counter is chosen
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get generatorCounterNone;
+
+  /// Generator sheet: chip that writes the token for the value number, 1, 2, 3
+  ///
+  /// In en, this message translates to:
+  /// **'No. {token}'**
+  String generatorTokenNumber(String token);
+
+  /// Generator sheet: chip that writes the token for the number of the copy of a value
+  ///
+  /// In en, this message translates to:
+  /// **'Copy {token}'**
+  String generatorTokenCopy(String token);
+
+  /// Generator sheet: chip that writes a counter token, while no counter is chosen for it
+  ///
+  /// In en, this message translates to:
+  /// **'Counter {number} {token}'**
+  String generatorTokenCounter(int number, String token);
+
+  /// Generator sheet: in place of the preview when no date of the series is on a chosen weekday
+  ///
+  /// In en, this message translates to:
+  /// **'No date falls on the chosen weekdays'**
+  String get generatorNoDates;
+
+  /// Message after the Generator sheet was reset, beside Undo
+  ///
+  /// In en, this message translates to:
+  /// **'Generator reset'**
+  String get generatorResetDone;
+
+  /// Markdown settings: the row with the largest number of lines one insert writes
+  ///
+  /// In en, this message translates to:
+  /// **'Generator limit'**
+  String get generatorLimit;
+
+  /// Markdown settings: description of the Generator limit
+  ///
+  /// In en, this message translates to:
+  /// **'The most lines one insert writes'**
+  String get generatorLimitDescription;
 }
 
 class _AppLocalizationsDelegate

@@ -400,6 +400,29 @@ void main() {
       await teardownApp(tester);
     });
 
+    // The Generator's limit is a row of its own on the Markdown page; the
+    // button's name alone has to find it too.
+    testWidgets('the Generator and its limit find the Markdown page only', (
+      tester,
+    ) async {
+      DevOptions.instance.developerModeUnlocked = true;
+      await pumpHub(tester);
+
+      for (final query in ['Generator', 'Generator limit']) {
+        await search(tester, query);
+
+        for (final kind in allRows) {
+          expect(
+            row(kind),
+            kind == 'markdownSettings' ? findsOneWidget : findsNothing,
+            reason: '$query: $kind',
+          );
+        }
+      }
+
+      await teardownApp(tester);
+    });
+
     // Snooze is a row on Alert settings, not a section, and it left
     // Calendar settings with the rest of the alerts (D5).
     testWidgets('"snooze" finds Alert settings only', (tester) async {

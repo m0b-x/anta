@@ -1,10 +1,16 @@
 part of '../optimized_note_editor_page.dart';
 
-/// The markdown bar's work: a shortcut and its counters, ghost text, the
-/// format keys, paste and indent, the bar switcher, and a dragged order.
+/// The markdown bar's work: a shortcut and its counters, the Generator, ghost
+/// text, the format keys, paste and indent, the bar switcher, and a dragged
+/// order.
 mixin _NoteEditorToolbar on _NoteEditorTaps {
   /// Whether the counter button is waiting for a load in flight.
   bool _counterLoadAwaited = false;
+
+  /// Whether a tap on the Generator is still being served, from the settings
+  /// it reads to the series it writes: a second one meanwhile would open a
+  /// sheet over the first's, or behind its counting.
+  bool _generatorRunning = false;
 
   /// Adopts a dragged shortcut order locally before the bloc answers, so
   /// the row does not snap back for the length of the write.
@@ -301,6 +307,129 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
         _contentController.makeCursorVisible();
       }
     });
+  }
+
+  /// Opens the Generator's sheet and writes the series it hands back.
+  ///
+  /// The counters are awaited one by one with the document untouched, for
+  /// the reason [_handleShortcut] gives, and where the series lands is read
+  /// only then: a keystroke that arrived meanwhile has moved the caret with
+  /// it, and a remote merge keeps it at its line and column, clamped, exactly
+  /// as it does for a shortcut ([_adoptLoadedContent]).
+  ///
+  /// A page that is covered or leaving by then takes neither the text nor the
+  /// focus, and the series is lost; what its counters already counted stays
+  /// counted, as a shortcut's does.
+  Future<void> _showGenerator() async {
+    if (_generatorRunning) return;
+    _generatorRunning = true;
+    try {
+      await _runGenerator();
+    } finally {
+      _generatorRunning = false;
+    }
+  }
+
+  /// Whether a late write may still land here: the page is on top and not on
+  /// its way out. Asked only of a mounted page.
+  bool get _takesLateWrite => _isCurrentRoute && !_isExiting;
+
+  Future<void> _runGenerator() async {
+    var config = GeneratorConfig.fresh;
+    var maxLines = SettingsKeys.defaultGeneratorMaxLines;
+    var appearance = const CalendarAppearance();
+    // A read that fails must not make the tap a dead one: the sheet opens
+    // with the defaults of what was not read.
+    try {
+      final settings = await SettingsService.getInstance();
+      config = await settings.getGeneratorConfig();
+      maxLines = await settings.getGeneratorMaxLines();
+      appearance = await settings.getCalendarAppearance();
+    } catch (e) {
+      debugPrint('[NoteEditor] Generator settings read error: $e');
+    }
+    // A link tapped during the reads has its own page in front by now.
+    if (!mounted || !_isCurrentRoute) return;
+
+    final counterState = context.read<CounterBloc>().state;
+    final dateFormat = _barDateFormat;
+    final request = await GeneratorSheet.show(
+      context,
+      initial: config,
+      maxLines: maxLines,
+      appDateFormat: dateFormat,
+      counters: [
+        if (counterState is CounterLoaded)
+          for (final counter in counterState.counters)
+            GeneratorCounterChoice(
+              id: counter.id,
+              name: counter.name,
+              step: counter.step,
+            ),
+      ],
+      readCounter: (id) => _mutateShortcutCounter(id, CounterOp.keep),
+      onDraft: (draft) => unawaited(_keepGeneratorDraft(draft)),
+      barShortcuts: [
+        for (final shortcut in _shortcuts)
+          if (shortcut.isVisible &&
+              shortcut.insertType != CustomMarkdownShortcut.generatorType)
+            shortcut,
+      ],
+      appearance: appearance,
+    );
+    if (request == null || !mounted || !_takesLateWrite) return;
+
+    final plan = GeneratorPlan.of(
+      request,
+      maxLines: maxLines,
+      appDateFormat: dateFormat,
+      locale: GeneratorSheet.seriesLocaleOf(context),
+    );
+    if (plan.isEmpty) return;
+    final counted = <int?>[];
+    for (final index in plan.counterTokens) {
+      final binding = request.config.counters[index];
+      counted.add(await _mutateShortcutCounter(binding.counterId, binding.op));
+      if (!mounted) return;
+    }
+    if (!mounted || !_takesLateWrite) return;
+    final series = plan.render(counted);
+
+    _focusContentFirst();
+    final beforeLength = _contentController.textLength;
+    _edits.runGuarded(
+      () => GeneratorInserter.insert(
+        _contentController,
+        series: series,
+        separator: request.config.separator,
+      ),
+    );
+    _onTextChanged();
+    _edits.reformatInserted(beforeLength: beforeLength);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _contentController.makeCursorVisible();
+    });
+  }
+
+  /// The pattern the active bar's Date button writes, which a Generator that
+  /// names no format of its own follows.
+  String get _barDateFormat {
+    for (final shortcut in _shortcuts) {
+      if (shortcut.id != 'default_date') continue;
+      return shortcut.dateFormat ?? ShortcutApplier.fallbackDateFormat;
+    }
+    return ShortcutApplier.fallbackDateFormat;
+  }
+
+  /// Keeps the Generator as it was left. A write that fails costs only that,
+  /// so it is logged and the insert goes on without it.
+  Future<void> _keepGeneratorDraft(GeneratorConfig draft) async {
+    try {
+      final settings = await SettingsService.getInstance();
+      await settings.setGeneratorConfig(draft);
+    } catch (e) {
+      debugPrint('[NoteEditor] Generator config save error: $e');
+    }
   }
 
   /// Resolves one `{cN}` binding for [ShortcutApplier.resolve] — see

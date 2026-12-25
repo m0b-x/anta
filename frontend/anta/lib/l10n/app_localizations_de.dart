@@ -1960,6 +1960,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Öffnet das Überschriftenmenü (Fließtext, H1-H6)';
 
   @override
+  String get opensGenerator =>
+      'Öffnet den Generator, der eine Reihe von Zeilen schreibt';
+
+  @override
   String beforeAfterText(String before, String after) {
     return 'Vorher: \"$before\" | Nachher: \"$after\"';
   }
@@ -15068,4 +15072,198 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get linkedViewsSaveFailed =>
       'Verknüpfungen konnten nicht gespeichert werden';
+
+  @override
+  String get generatorTitle => 'Generator';
+
+  @override
+  String get generatorInsert => 'Einfügen';
+
+  @override
+  String generatorLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zeilen',
+      one: '1 Zeile',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Einträge',
+      one: '1 Eintrag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorPreviewCut(String count) {
+    return '$count · Limit';
+  }
+
+  @override
+  String get generatorBefore => 'Davor';
+
+  @override
+  String get generatorAfter => 'Danach';
+
+  @override
+  String get generatorMiddleDate => 'Datum';
+
+  @override
+  String get generatorMiddleNumber => 'Zahl';
+
+  @override
+  String get generatorMiddleNone => 'Nichts';
+
+  @override
+  String get generatorStart => 'Start';
+
+  @override
+  String get generatorStep => 'Schritt';
+
+  @override
+  String get generatorStepDays => 'Schritt in Tagen';
+
+  @override
+  String get generatorStepWeeks => 'Schritt in Wochen';
+
+  @override
+  String get generatorStepMonths => 'Schritt in Monaten';
+
+  @override
+  String get generatorStepYears => 'Schritt in Jahren';
+
+  @override
+  String get generatorCount => 'Wie viele';
+
+  @override
+  String get generatorUntil => 'Bis';
+
+  @override
+  String get generatorUntilClear => 'Zurück zur Anzahl';
+
+  @override
+  String get generatorEach => 'Jeder Wert';
+
+  @override
+  String generatorEachTimes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count-mal',
+      one: 'einmal',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String generatorLess(String row) {
+    return 'Weniger, $row';
+  }
+
+  @override
+  String generatorMore(String row) {
+    return 'Mehr, $row';
+  }
+
+  @override
+  String get generatorMoreOptions => 'Weitere Optionen';
+
+  @override
+  String generatorMoreOptionsChanged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Weitere Optionen · $count geändert',
+      one: 'Weitere Optionen · 1 geändert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get generatorFewerOptions => 'Weniger Optionen';
+
+  @override
+  String get generatorUnit => 'Schritteinheit';
+
+  @override
+  String get generatorUnitDays => 'Tage';
+
+  @override
+  String get generatorUnitWeeks => 'Wochen';
+
+  @override
+  String get generatorUnitMonths => 'Monate';
+
+  @override
+  String get generatorUnitYears => 'Jahre';
+
+  @override
+  String get generatorBackwards => 'Rückwärts';
+
+  @override
+  String get generatorEveryDay => 'Jeden Tag';
+
+  @override
+  String get generatorWeekdaysOff => 'Nur bei einem Schritt in Tagen';
+
+  @override
+  String get generatorDateFormat => 'Datumsformat';
+
+  @override
+  String get generatorTextSection => 'Text';
+
+  @override
+  String get generatorBeforeSeries => 'Vor der Serie';
+
+  @override
+  String get generatorAfterSeries => 'Nach der Serie';
+
+  @override
+  String generatorCounter(String token) {
+    return 'Zähler $token';
+  }
+
+  @override
+  String generatorOperation(String token) {
+    return 'Operation $token';
+  }
+
+  @override
+  String get generatorCounterNone => 'Keiner';
+
+  @override
+  String generatorTokenNumber(String token) {
+    return 'Nr. $token';
+  }
+
+  @override
+  String generatorTokenCopy(String token) {
+    return 'Kopie $token';
+  }
+
+  @override
+  String generatorTokenCounter(int number, String token) {
+    return 'Zähler $number $token';
+  }
+
+  @override
+  String get generatorNoDates =>
+      'Kein Datum fällt auf die gewählten Wochentage';
+
+  @override
+  String get generatorResetDone => 'Generator zurückgesetzt';
+
+  @override
+  String get generatorLimit => 'Generator-Limit';
+
+  @override
+  String get generatorLimitDescription =>
+      'So viele Zeilen schreibt ein Einfügen höchstens';
 }

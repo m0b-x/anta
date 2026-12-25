@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/pairing/pairing_bloc.dart';
+import 'package:anta/config/default_markdown_shortcuts.dart';
 import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -21,6 +22,8 @@ import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/event_alert.dart';
+import 'package:anta/models/custom_markdown_shortcut.dart';
+import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/markdown_bar_profile.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/upcoming_agenda_filters.dart';
@@ -91,6 +94,8 @@ import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/widgets/fasting_schedule_sheet.dart';
 import 'package:anta/widgets/fasting_style_sheet.dart';
 import 'package:anta/widgets/removed_holidays_sheet.dart';
+import 'package:anta/widgets/generator_sheet.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/icon_picker_sheet.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
@@ -1246,6 +1251,102 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.digestSheetClose));
     await tester.pumpAndSettle();
     expect(find.byType(DigestEditorSheet), findsNothing);
+  });
+
+  Future<void> openGenerator(
+    BuildContext context, {
+    List<CustomMarkdownShortcut> barShortcuts = const [],
+  }) => GeneratorSheet.show(
+    context,
+    initial: GeneratorConfig.fresh,
+    maxLines: 100,
+    appDateFormat: 'yyyy-MM-dd',
+    counters: const [],
+    readCounter: (_) async => null,
+    onDraft: (_) {},
+    barShortcuts: barShortcuts,
+  );
+
+  testWidgets('the Generator\'s markdown bar carries the clearance under the '
+      'strip', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => openGenerator(
+        context,
+        barShortcuts: DefaultMarkdownShortcuts.shortcuts,
+      ),
+    );
+    final atRest = scrollBottomPadding(tester);
+    final bar = find.bySemanticsIdentifier(SemanticsIds.generatorBar);
+    expect(bar, findsNothing);
+    await tester.showKeyboard(find.byType(TextField).first);
+    for (final keyboard in [0.0, 300.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      expect(scrollBottomPadding(tester), atRest - navBar);
+      expect(
+        tester.getRect(find.byType(MarkdownBar)).bottom,
+        surface.height - (keyboard == 0 ? navBar : keyboard),
+      );
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(bar, findsNothing);
+    expect(scrollBottomPadding(tester), atRest);
+  });
+
+  testWidgets('the Generator clears the navigation bar with its scroll view, '
+      'and with the strip while that stands under it', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openGenerator);
+    final atRest = scrollBottomPadding(tester);
+    expect(atRest, greaterThanOrEqualTo(navBar));
+
+    // Focus without an inset: a hardware keyboard, or a phone's between its
+    // two states.
+    final chip = find.bySemanticsIdentifier(
+      SemanticsIds.generatorMarker('task'),
+    );
+    await tester.showKeyboard(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(scrollBottomPadding(tester), atRest - navBar);
+    expect(tester.getRect(chip).bottom, surface.height - navBar);
+
+    // The keyboard covers the bar, so the taller of the two is cleared.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(chip).bottom, surface.height - 300);
+
+    tester.view.resetViewInsets();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(chip, findsNothing);
+    expect(scrollBottomPadding(tester), atRest);
+  });
+
+  testWidgets('the Generator keeps its header when the keyboard is taller '
+      'than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openGenerator);
+
+    final box = tester.getSize(find.byType(GeneratorSheet));
+    expect(box.height, surface.height * 0.92);
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+
+    // No room for the strip: it stays away, and the scroll view keeps the
+    // clearance.
+    await tester.showKeyboard(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.generatorMarker('task')),
+      findsNothing,
+    );
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.generatorClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(GeneratorSheet), findsNothing);
   });
 
   Future<CalendarLinkSheetResult?> openLinkSheet(BuildContext context) =>

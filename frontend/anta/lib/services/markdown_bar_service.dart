@@ -470,6 +470,32 @@ class MarkdownBarService extends ChangeNotifier {
       'default_color_text',
       'default_color_highlight',
     ], _colorSeedKey);
+    await _ensureShortcut('default_generator');
+  }
+
+  /// Appends the default shortcut [shortcutId], as it ships, to every profile
+  /// that lacks it, and writes only when one did.
+  ///
+  /// Without the guard its older siblings carry: a guard remembers that this
+  /// database was seeded, not that the profiles in it were, so profiles
+  /// restored from a backup older than the button would leave the feature
+  /// without its only door. Nor is there a removal to respect — a built-in
+  /// can be hidden and moved, never deleted.
+  Future<void> _ensureShortcut(String shortcutId) async {
+    final proto = DefaultMarkdownShortcuts.shortcuts.firstWhere(
+      (s) => s.id == shortcutId,
+    );
+    var changed = false;
+    for (var i = 0; i < _profiles.length; i++) {
+      final profile = _profiles[i];
+      if (profile.shortcuts.any((s) => s.id == shortcutId)) continue;
+      _profiles[i] = profile.copyWith(
+        shortcuts: [...profile.shortcuts, proto],
+        updatedAt: DateTime.now(),
+      );
+      changed = true;
+    }
+    if (changed) await _persist();
   }
 
   /// Batch counterpart of [_seedDefaultShortcutIfNeeded]: appends every

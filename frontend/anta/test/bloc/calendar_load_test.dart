@@ -126,7 +126,9 @@ void main() {
     'a reload keeps the month, the day and the format the user is on',
     () async {
       await dispatch(const LoadCalendarEvents());
-      final christmas = DateTime.utc(2026, 12, 25);
+      // A day in the past: on the day itself the selection would change
+      // nothing, no state would follow, and the dispatch would time out.
+      final christmas = DateTime.utc(2025, 12, 25);
       await dispatch(
         SelectCalendarDay(
           day: christmas,

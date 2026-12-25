@@ -70,6 +70,7 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
         onPaste: _pasteFromBar,
         onIndent: () => _shiftListIndent(outdent: false),
         onOutdent: () => _shiftListIndent(outdent: true),
+        onGenerator: _showGenerator,
         currentHeadingLevel: _caretHeadingLevel,
         hapticsEnabled: settings.hapticFeedback,
         // The switcher is offered once there is something to switch to; a
