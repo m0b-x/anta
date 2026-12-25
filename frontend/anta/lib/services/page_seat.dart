@@ -16,7 +16,8 @@ enum LeaveReason {
 }
 
 /// Answers true once what the page holds is written or given up, so that it
-/// may be disposed; false keeps it, and what is selected with it.
+/// may be disposed; false keeps it, and what is selected with it. The whole
+/// contract is on [PageSeat.guard].
 typedef LeaveAsk = Future<bool> Function(LeaveReason reason);
 
 /// Where a page sits — on a route of its own, or in a column of the Mac's
@@ -48,16 +49,39 @@ abstract interface class PageSeat {
 
   /// Takes the page away, wherever it sits, handing [result] to whoever
   /// opened it.
+  ///
+  /// The page alone: a sheet or a dialog over it stays, and is its opener's
+  /// to close. It may be a form with something typed in it, or another page's
+  /// notice, and neither would be asked.
   void leave([Object? result]);
 
-  /// Has [ask] answered before a column disposes the page, until the returned
+  /// Has the page asked before a column disposes it, until the returned
   /// function is called — from the page's `dispose`, and safe to call twice.
-  ///
   /// For a page that holds what `dispose` does not write: a click in the
-  /// sidebar passes no `PopScope`. The answer may take as long as it needs,
-  /// for a limit would make a slow write a lost one; one that throws counts
-  /// as a refusal.
-  VoidCallback guard(LeaveAsk ask);
+  /// sidebar passes no `PopScope`.
+  ///
+  /// [isClean] says whether disposing the page now loses nothing. It is read
+  /// synchronously and often; a throw counts as not clean, and is reported.
+  ///
+  /// [ask] is asked only while the page is not clean. True means that what it
+  /// held is written or given up, and from then on [isClean] answers true
+  /// until the page takes new input: a yes while it still answers false is a
+  /// refusal, and reported. The answer may take as long as it needs, for a
+  /// limit would make a slow write a lost one; one that throws is a refusal.
+  ///
+  /// A page may stay after its yes: a page below it refused, a newer pick
+  /// overtook this one, the shell went away. It is clean then, and its guard
+  /// stands as before.
+  ///
+  /// A page that has a `PopScope` too, the phone's guard, asks once: its own
+  /// discard makes it clean before it leaves.
+  ///
+  /// An ask must not wait for a move of its own shell, which waits for the
+  /// ask. A way back of the very page being asked is refused at once.
+  VoidCallback guard({
+    required ValueGetter<bool> isClean,
+    required LeaveAsk ask,
+  });
 }
 
 /// The seat of a page on [route]: every page on the phone, and on the Mac
@@ -99,19 +123,16 @@ class RouteSeat implements PageSeat {
   @override
   bool get isFrontmost => isShown && route.isCurrent;
 
-  /// Popped, with the page's own sheets and dialogs first: they would stay up
-  /// over the page beneath, which hears that it is shown from a pop alone.
-  /// Under another page the route is removed, and what is over it stays. The
-  /// navigator's first route is not left: an empty navigator is a blank
-  /// window.
+  /// Popped when it is on top, else removed from under whatever is over it,
+  /// which stays. Removed too with a drawer open on it: a pop would close the
+  /// drawer, keep the page and lose [result]. The navigator's first route is
+  /// not left: an empty navigator is a blank window.
   @override
   void leave([Object? result]) {
     final navigator = route.navigator;
     if (navigator == null || !route.isActive || route.isFirst) return;
-    if (route.isCurrent || isShown) {
-      navigator
-        ..popUntil((top) => identical(top, route))
-        ..pop(result);
+    if (route.isCurrent && !route.willHandlePopInternally) {
+      navigator.pop(result);
     } else {
       navigator.removeRoute(route, result);
     }
@@ -120,5 +141,8 @@ class RouteSeat implements PageSeat {
   /// Registers nothing: a route's guard is the page's own `PopScope`, on both
   /// platforms.
   @override
-  VoidCallback guard(LeaveAsk ask) => () {};
+  VoidCallback guard({
+    required ValueGetter<bool> isClean,
+    required LeaveAsk ask,
+  }) => () {};
 }

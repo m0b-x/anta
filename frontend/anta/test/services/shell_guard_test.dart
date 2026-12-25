@@ -194,7 +194,7 @@ void main() {
           throw StateError('later');
         },
       ]) {
-        final leave = topSeat().guard(ask);
+        final leave = topSeat().guard(isClean: () => false, ask: ask);
         final answers = pick(alerts);
         await tester.pump();
 
@@ -204,6 +204,93 @@ void main() {
         leave();
       }
     });
+
+    testWidgets('by a yes of a page that is not clean, which is reported', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      var asked = 0;
+      topSeat().guard(
+        isClean: () => false,
+        ask: (_) async {
+          asked++;
+          return true;
+        },
+      );
+
+      final answers = pick(alerts);
+      await tester.pump();
+
+      expect(tester.takeException(), isStateError);
+      expect(answers, [null]);
+      expect(shell.section, calendar);
+      expect(asked, 1);
+    });
+  });
+
+  group('clean', () {
+    testWidgets('pages are not asked: a section and a way back go in the same '
+        'call', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final below = _Guard(topSeat(), isClean: true);
+      cover();
+      final above = _Guard(topSeat(), isClean: true);
+
+      unawaited(shell.leaveTop(ShellColumn.detail));
+      expect(shell.stackOf(ShellColumn.detail), hasLength(1));
+      pick(alerts);
+      expect(shell.section, alerts);
+      expect([...above.asked, ...below.asked], isEmpty);
+    });
+
+    testWidgets('one goes in the same call though an older ask of it still '
+        'runs, whose answer then touches nothing', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final guard = _Guard(topSeat());
+      final overtaken = pick(alerts);
+
+      // Its write is done, and its future is not told yet.
+      guard.isClean = true;
+      pick(charts);
+      expect(shell.section, charts);
+
+      final next = _Guard(topSeat());
+      pick(alerts);
+      expect(next.asked, [LeaveReason.section], reason: 'nothing to wait for');
+      guard.answer(false);
+      await tester.pump();
+      expect(overtaken, [null]);
+      expect(shell.section, charts);
+
+      next.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+    });
+
+    testWidgets('is a no when it cannot be read, which is reported', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      final asked = <LeaveReason>[];
+      topSeat().guard(
+        isClean: () => throw StateError('unread'),
+        ask: (reason) async {
+          asked.add(reason);
+          return false;
+        },
+      );
+
+      pick(alerts);
+      await tester.pump();
+
+      expect(tester.takeException(), isStateError);
+      expect(asked, [LeaveReason.section]);
+      expect(shell.section, calendar);
+    });
   });
 
   testWidgets('the top page first, its newest guard first, and no further '
@@ -211,21 +298,21 @@ void main() {
     await mount(tester);
     pick(calendar);
     final order = <String>[];
+    final clean = <String>{};
     var older = false;
-    topSeat().guard((_) async {
-      order.add('below');
-      return true;
-    });
+    void guard(String name, {ValueGetter<bool>? answers}) => topSeat().guard(
+      isClean: () => clean.contains(name),
+      ask: (_) async {
+        order.add(name);
+        final answer = answers?.call() ?? true;
+        if (answer) clean.add(name);
+        return answer;
+      },
+    );
+    guard('below');
     cover();
-    topSeat()
-      ..guard((_) async {
-        order.add('older');
-        return older;
-      })
-      ..guard((_) async {
-        order.add('newer');
-        return true;
-      });
+    guard('older', answers: () => older);
+    guard('newer');
 
     pick(alerts);
     await tester.pump();
@@ -237,8 +324,232 @@ void main() {
     older = true;
     pick(alerts);
     await tester.pump();
-    expect(order, ['newer', 'older', 'below']);
+    expect(order, ['older', 'below'], reason: 'the newer one is clean since');
     expect(shell.section, alerts);
+  });
+
+  testWidgets('what is typed after a yes, while another page is asked, is '
+      'asked about again', (tester) async {
+    await mount(tester);
+    pick(calendar);
+    final below = _Guard(topSeat());
+    cover();
+    final above = _Guard(topSeat());
+    pick(alerts);
+    above.answer(true);
+    await tester.pump();
+    expect(below.asked, hasLength(1));
+
+    above.isClean = false;
+    below.answer(true);
+    await tester.pump();
+    expect(shell.section, calendar);
+    expect(above.asked, hasLength(2));
+    expect(below.asked, hasLength(1));
+
+    above.answer(true);
+    await tester.pump();
+    expect(shell.section, alerts);
+  });
+
+  testWidgets('a page that stays after its yes is guarded as before', (
+    tester,
+  ) async {
+    await mount(tester);
+    pick(calendar);
+    final below = _Guard(topSeat());
+    cover();
+    final above = _Guard(topSeat());
+    pick(alerts);
+    above.answer(true);
+    await tester.pump();
+    below.answer(false);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.detail), hasLength(2));
+
+    above.isClean = false;
+    unawaited(shell.leaveTop(ShellColumn.detail));
+    expect(above.asked, [LeaveReason.section, LeaveReason.back]);
+    expect(shell.stackOf(ShellColumn.detail), hasLength(2));
+
+    above.answer(true);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.detail), hasLength(1));
+  });
+
+  group('an ask that never ends', () {
+    testWidgets('is waited for no more once its guard is taken back', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      final guard = _Guard(topSeat());
+      final other = _Guard(topSeat());
+      pick(alerts);
+
+      other.leave();
+      await tester.pump();
+      expect(shell.section, calendar);
+      expect(guard.asked, [LeaveReason.section], reason: 'the next in turn');
+
+      guard.leave();
+      await tester.pump();
+      expect(shell.section, alerts);
+
+      final next = _Guard(topSeat());
+      pick(charts);
+      other.answer(false);
+      await tester.pump();
+      expect(next.asked, hasLength(1));
+      next.answer(true);
+      await tester.pump();
+      expect(shell.section, charts);
+    });
+
+    testWidgets('does not outlive its shell: the next one starts clean, and a '
+        'late answer touches nothing', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final home = ModalRoute.of(tester.element(find.byType(SizedBox)))!;
+      final guard = _Guard(topSeat());
+      final answers = pick(alerts);
+      final late = guard._answer;
+
+      shell
+        ..detach('mounted')
+        ..attach('mounted anew', home);
+      await tester.pump();
+      expect(answers, [null]);
+      final newest = pick(charts);
+      expect(guard.asked, hasLength(2), reason: 'behind no old ask');
+
+      late.complete(false);
+      await tester.pump();
+      expect(newest, isEmpty);
+      guard.answer(true);
+      await tester.pump();
+      expect(shell.section, charts);
+    });
+
+    testWidgets('is not what an ask that leaves its own page gets: it is '
+        'refused at once', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final entry = cover();
+      final seat = topSeat();
+      var isClean = false;
+      for (final leave in <FutureOr<void> Function()>[
+        () => shell.leaveTop(ShellColumn.detail),
+        () => shell.leaveSeat(seat),
+        seat.leave,
+      ]) {
+        final release = seat.guard(
+          isClean: () => isClean,
+          ask: (_) async {
+            // Past an await too, where a question is put.
+            await Future<void>.value();
+            await leave();
+            return true;
+          },
+        );
+        final back = shell.leaveTop(ShellColumn.detail);
+        await tester.pump();
+
+        expect(tester.takeException(), isAssertionError);
+        expect(await back, isFalse);
+        expect(shell.stackOf(ShellColumn.detail).last, same(entry));
+        release();
+      }
+
+      // And the shell is none the worse for it.
+      isClean = true;
+      pick(alerts);
+      expect(shell.section, alerts);
+    });
+  });
+
+  group('the columns are read when a move acts', () {
+    testWidgets('a page seated above meanwhile is asked as well', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      final below = _Guard(topSeat());
+      pick(alerts);
+      final entry = cover();
+      final above = _Guard(topSeat());
+      var left = false;
+      unawaited(entry.left.then((_) => left = true));
+
+      below.answer(true);
+      await tester.pump();
+      expect(above.asked, [LeaveReason.section]);
+      expect(shell.section, calendar);
+
+      above.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+      expect(left, isTrue);
+    });
+
+    testWidgets('a way back takes no page that came over its own', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      cover();
+      final guard = _Guard(topSeat());
+      final back = shell.leaveTop(ShellColumn.detail);
+      final entry = cover();
+
+      guard.answer(true);
+
+      expect(await back, isFalse);
+      expect(shell.stackOf(ShellColumn.detail), hasLength(3));
+      expect(shell.stackOf(ShellColumn.detail).last, same(entry));
+    });
+
+    testWidgets('the no of a page that a newer way back leaves in place does '
+        'not count against it', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final below = _Guard(topSeat());
+      cover();
+      final above = _Guard(topSeat(), isClean: true);
+      final overtaken = pick(alerts);
+      expect(below.asked, hasLength(1));
+
+      above.isClean = false;
+      final back = shell.leaveTop(ShellColumn.detail);
+      below.answer(false);
+      await tester.pump();
+      expect(overtaken, [null]);
+      expect(above.asked, [LeaveReason.back]);
+
+      above.answer(true);
+      expect(await back, isTrue);
+      expect(shell.section, calendar);
+    });
+  });
+
+  testWidgets('a second way back from the same page joins the first, and both '
+      'are told that it went', (tester) async {
+    await mount(tester);
+    pick(calendar);
+    final entry = cover();
+    final guard = _Guard(topSeat());
+    Object? result;
+    unawaited(entry.left.then((value) => result = value));
+
+    final first = shell.leaveTop(ShellColumn.detail, 'first');
+    final second = shell.leaveTop(ShellColumn.detail);
+    final third = shell.leaveSeat(topSeat(), 'third');
+    guard.answer(true);
+
+    expect(await Future.wait([first, second, third]), [true, true, true]);
+    expect(result, 'first');
+    expect(guard.asked, hasLength(1));
+    expect(shell.stackOf(ShellColumn.detail), hasLength(1));
   });
 
   group('while one is asked', () {
@@ -346,10 +657,13 @@ void main() {
       await mount(tester);
       pick(calendar);
       late final VoidCallback leave;
-      leave = topSeat().guard((_) async {
-        leave();
-        return true;
-      });
+      leave = topSeat().guard(
+        isClean: () => false,
+        ask: (_) async {
+          leave();
+          return true;
+        },
+      );
 
       pick(alerts);
       await tester.pump();
@@ -408,7 +722,7 @@ void main() {
   testWidgets('without a guard a page leaves in the same call', (tester) async {
     await mount(tester);
     pick(calendar);
-    topSeat().guard((_) async => false)();
+    topSeat().guard(isClean: () => false, ask: (_) async => false)();
 
     pick(alerts);
     expect(shell.section, alerts);
@@ -419,20 +733,29 @@ void main() {
   });
 }
 
-/// A guard on [seat] that answers when the test says.
+/// A guard on [seat] that answers when the test says, for a page with
+/// something typed into it unless [isClean].
 class _Guard {
-  _Guard(ColumnSeat seat) {
-    leave = seat.guard((reason) {
-      asked.add(reason);
-      return (_answer = Completer<bool>()).future;
-    });
+  _Guard(ColumnSeat seat, {this.isClean = false}) {
+    leave = seat.guard(
+      isClean: () => isClean,
+      ask: (reason) {
+        asked.add(reason);
+        return (_answer = Completer<bool>()).future;
+      },
+    );
   }
 
+  bool isClean;
   final List<LeaveReason> asked = [];
   late final VoidCallback leave;
   late Completer<bool> _answer;
 
-  void answer(bool value) => _answer.complete(value);
+  /// A yes comes with what the page held written.
+  void answer(bool value) {
+    if (value) isClean = true;
+    _answer.complete(value);
+  }
 }
 
 class _Aware with RouteAware {

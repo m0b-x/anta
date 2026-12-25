@@ -16,6 +16,12 @@ import 'route_subscription.dart';
 /// every column with it and leave a blank window. No `PopScope` can refuse a
 /// raw pop; a route's own [didPop] can. A drawer open over the shell still
 /// closes, and [NavigatorState.pushReplacement] still replaces the route.
+///
+/// It refuses a pop alone. [NavigatorState.removeRoute] asks no route, so
+/// nothing may remove the home (`AppRouteObserver.didRemove` asserts it). And
+/// a [NavigatorState.popUntil] whose predicate matches no route loops for
+/// ever here, where on the phone it empties the navigator: the refused home
+/// is always there to be popped again.
 class ShellHomeRoute extends MaterialPageRoute<void> {
   ShellHomeRoute({required super.builder, super.settings});
 
@@ -75,10 +81,10 @@ class _AppShellState extends State<AppShell> with RouteAware {
   }
 
   @override
-  void didPushNext() => widget.controller.tellShown();
+  void didPushNext() => widget.controller.homeCovered();
 
   @override
-  void didPopNext() => widget.controller.tellShown();
+  void didPopNext() => widget.controller.homeShownAgain();
 
   /// Lets go of [controller], and of its place on [AppNavigator] unless a
   /// shell mounted since has taken it.

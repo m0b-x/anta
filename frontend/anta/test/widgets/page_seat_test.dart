@@ -130,6 +130,11 @@ void main() {
       await pumpPhone(tester);
       final kept = AppNavigator.routeObserver.mountedRoutes;
       final before = kept.toList();
+      expect(
+        () => (kept as Set<ModalRoute<dynamic>>).clear(),
+        throwsUnsupportedError,
+        reason: "the observer's own to change",
+      );
       unawaited(shell.open(settingsPlace));
       await tester.pumpAndSettle();
       final settings = ModalRoute.of(at(tester, 'settings'))!;
@@ -354,31 +359,118 @@ void main() {
       expect(find.text('page alerts'), findsOneWidget, reason: 'left once');
     });
 
-    testWidgets("closes the page's own sheets with it, and both pages hear of "
-        'a pop', (tester) async {
+    testWidgets('on top it is a pop to both pages', (tester) async {
       final below = <String>[];
       final log = <String>[];
       await pumpPhone(tester, home: _Listening(below));
-      Object? answer;
-      unawaited(
-        shell
-            .open(settingsPlace, page: _Listening(log))
-            .then((value) => answer = value),
-      );
+      unawaited(shell.open(settingsPlace, page: _Listening(log)));
       await tester.pumpAndSettle();
-      final seat = PageSeat.of(tester.element(find.byType(_Listening)))!;
-      openSheet();
-      openDialog();
+
+      PageSeat.of(tester.element(find.byType(_Listening)))!.leave();
+      await tester.pumpAndSettle();
+
+      expect(log, ['didPush', 'didPop']);
+      expect(below, ['didPush', 'didPushNext', 'didPopNext']);
+    });
+
+    testWidgets('takes a page from under a sheet, which stays and whose '
+        'PopScope hears nothing', (tester) async {
+      await pumpPhone(tester);
+      Object? answer;
+      unawaited(shell.open(settingsPlace).then((value) => answer = value));
+      await tester.pumpAndSettle();
+      final seat = PageSeat.of(at(tester, 'settings'))!;
+      final heard = <bool>[];
+      unawaited(
+        showModalBottomSheet<void>(
+          context: at(tester, 'settings'),
+          builder: (_) => PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) => heard.add(didPop),
+            child: const Text('sheet'),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       seat.leave('done');
       await tester.pumpAndSettle();
 
       expect(answer, 'done');
-      expect(find.text('dialog'), findsNothing);
-      expect(find.text('sheet'), findsNothing);
-      expect(log, ['didPush', 'didPop']);
-      expect(below, ['didPush', 'didPushNext', 'didPopNext']);
+      expect(find.text('page settings', skipOffstage: false), findsNothing);
+      expect(find.text('sheet'), findsOneWidget);
+      expect(heard, isEmpty);
+    });
+
+    testWidgets('takes a page with its drawer open, and keeps the result', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      Object? answer;
+      unawaited(
+        shell
+            .open(
+              settingsPlace,
+              page: const Scaffold(
+                drawer: Drawer(child: Text('drawer')),
+                body: Text('under the drawer'),
+              ),
+            )
+            .then((value) => answer = value),
+      );
+      await tester.pumpAndSettle();
+      final page = tester.element(find.text('under the drawer'));
+      Scaffold.of(page).openDrawer();
+      await tester.pumpAndSettle();
+      expect(ModalRoute.of(page)!.willHandlePopInternally, isTrue);
+
+      PageSeat.of(page)!.leave('done');
+      await tester.pumpAndSettle();
+
+      expect(answer, 'done');
+      expect(find.text('drawer'), findsNothing);
+      expect(find.text('page phone'), findsOneWidget);
+    });
+
+    testWidgets('never takes the first route, under a page or a sheet either', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      final seat = PageSeat.of(at(tester, 'phone'))!;
+      for (final open in [
+        () => unawaited(shell.open(settingsPlace)),
+        openSheet,
+      ]) {
+        open();
+        await tester.pumpAndSettle();
+        seat.leave();
+        back();
+        await tester.pumpAndSettle();
+        expect(find.text('page phone'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a page in a column goes from under a sheet and a page, which '
+        'stay', (tester) async {
+      await shell.pump(tester);
+      for (final (open, over) in [
+        (openSheet, 'sheet'),
+        (() => unawaited(shell.open(settingsPlace)), 'page settings'),
+      ]) {
+        final entry = ColumnEntry(const StubPage('above'));
+        shell.controller.debugCover(entry);
+        open();
+        await tester.pumpAndSettle();
+
+        ColumnSeat(shell.controller, ShellColumn.detail, entry).leave('done');
+        await tester.pumpAndSettle();
+
+        expect(await entry.left, 'done');
+        expect(shell.controller.stackOf(ShellColumn.detail), hasLength(1));
+        expect(find.text(over), findsOneWidget);
+        back();
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('a page in a column leaves itself alone, never the one that '
@@ -518,10 +610,25 @@ void main() {
       unawaited(shell.open(settingsPlace));
       await tester.pumpAndSettle();
 
+      shell.controller.showRoot();
+      await tester.pumpAndSettle();
+      expect(log, ['didPushNext', 'didPop', 'notified']);
+
+      back();
+      await tester.pumpAndSettle();
+      expect(log, hasLength(3));
+    });
+
+    testWidgets('Go to Root from a page over it is heard as on the phone: '
+        'shown again, then left', (tester) async {
+      await show(tester);
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+
       AppNavigator.popUntilFirst(at(tester, 'settings'));
       await tester.pumpAndSettle();
 
-      expect(log, ['didPushNext', 'didPop', 'notified']);
+      expect(log, ['didPushNext', 'didPopNext', 'didPop', 'notified']);
     });
 
     testWidgets('a section picked again tells nothing', (tester) async {
@@ -581,22 +688,112 @@ void main() {
       expect(log, ['didPushNext', 'didPopNext', 'didPushNext']);
     });
 
-    testWidgets('a page pushed from a sheet covers it, though the sheet went '
-        'from under that page before it was left', (tester) async {
+    // On the phone the observer speaks between two page routes alone, and the
+    // calendar counts on not hearing of its own sheets' pages.
+    testWidgets('a page pushed from a sheet tells it nothing, coming or going, '
+        'though it is not shown meanwhile', (tester) async {
       await show(tester);
+      final seat = ColumnSeat(
+        shell.controller,
+        ShellColumn.detail,
+        shell.controller.stackOf(ShellColumn.detail).single,
+      );
       openSheet();
       await tester.pumpAndSettle();
-      final sheet = ModalRoute.of(tester.element(find.text('sheet')))!;
+      for (final leave in <void Function(ModalRoute<dynamic>)>[
+        (_) => back(),
+        shell.navigator.removeRoute,
+      ]) {
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+        expect(seat.isShown, isFalse);
+        leave(ModalRoute.of(at(tester, 'settings'))!);
+        await tester.pumpAndSettle();
+        expect(seat.isShown, isTrue);
+      }
+      back();
+      await tester.pumpAndSettle();
+      expect(log, isEmpty);
+
       unawaited(shell.open(settingsPlace));
-      expect(log, ['didPushNext']);
+      await tester.pumpAndSettle();
+      back();
+      await tester.pumpAndSettle();
+      expect(log, ['didPushNext', 'didPopNext'], reason: 'pushed directly');
+    });
+
+    testWidgets('a page whose sheet went from under it gives the page back, '
+        'on the phone and here', (tester) async {
+      final phone = <String>[];
+      for (final (heard, pump) in [
+        (phone, () => pumpPhone(tester, home: _Listening(phone))),
+        (log, () => show(tester)),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump();
+        heard.clear();
+        openSheet();
+        await tester.pumpAndSettle();
+        final sheet = ModalRoute.of(tester.element(find.text('sheet')))!;
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+        shell.navigator.removeRoute(sheet);
+        await tester.pumpAndSettle();
+        back();
+        await tester.pumpAndSettle();
+        expect(heard, ['didPopNext']);
+      }
+    });
+
+    testWidgets('a page over it removed, or replaced by a popup, gives the '
+        'page back, which the phone would leave deaf', (tester) async {
+      await show(tester);
+      for (final end in <void Function(ModalRoute<dynamic>)>[
+        shell.navigator.removeRoute,
+        (over) => shell.navigator.replace(
+          oldRoute: over,
+          newRoute: RawDialogRoute<void>(
+            pageBuilder: (_, _, _) => const Text('popup'),
+          ),
+        ),
+      ]) {
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+        expect(log, ['didPushNext']);
+        end(ModalRoute.of(at(tester, 'settings'))!);
+        expect(log, ['didPushNext', 'didPopNext']);
+        await tester.pumpAndSettle();
+        log.clear();
+      }
+      back();
+      await tester.pumpAndSettle();
+      expect(log, isEmpty);
+    });
+
+    testWidgets('a page that takes the place of a popup is known to be there', (
+      tester,
+    ) async {
+      await show(tester);
+      final seat = ColumnSeat(
+        shell.controller,
+        ShellColumn.detail,
+        shell.controller.stackOf(ShellColumn.detail).single,
+      );
+      openDialog();
+      await tester.pumpAndSettle();
+      final page = MaterialPageRoute<void>(
+        builder: (_) => const StubPage('instead'),
+      );
+      unawaited(shell.navigator.pushReplacement<void, void>(page));
       await tester.pumpAndSettle();
 
-      shell.navigator.removeRoute(sheet);
-      await tester.pumpAndSettle();
-      expect(log, hasLength(1));
+      expect(AppNavigator.routeObserver.pageRoutes.last, same(page));
+      expect(PageSeat.of(at(tester, 'instead'))!.isShown, isTrue);
+      expect(seat.isShown, isFalse);
+
       back();
-      expect(log, ['didPushNext', 'didPopNext']);
       await tester.pumpAndSettle();
+      expect(seat.isShown, isTrue);
     });
 
     testWidgets('a page over the shell replaced by another tells nothing', (
@@ -992,17 +1189,19 @@ void main() {
       expect(find.text('page instead'), findsOneWidget);
     });
 
-    testWidgets('a debug build finds a home that was popped all the same', (
-      tester,
-    ) async {
+    testWidgets('a debug build finds a home that was popped all the same, or '
+        'removed', (tester) async {
       await shell.pump(tester);
       final home = ModalRoute.of(at(tester, 'root'))!;
 
-      // Told to the observer by hand: `ShellHomeRoute` lets no pop through.
-      expect(
-        () => AppNavigator.routeObserver.didPop(home, null),
-        throwsAssertionError,
-      );
+      // Told to the observer by hand: `ShellHomeRoute` lets no pop through,
+      // and a removal would leave the test an empty navigator.
+      for (final told in [
+        AppNavigator.routeObserver.didPop,
+        AppNavigator.routeObserver.didRemove,
+      ]) {
+        expect(() => told(home, null), throwsAssertionError);
+      }
     });
   });
 }

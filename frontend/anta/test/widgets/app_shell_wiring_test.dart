@@ -63,4 +63,33 @@ void main() {
       ),
     );
   });
+
+  test('every popUntil has been checked to find its route', () {
+    final calls = <String, int>{};
+    for (final folder in ['lib', 'packages']) {
+      for (final entity in Directory(folder).listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final count = RegExp(
+          r'\bpopUntil(WithResult)?\s*(<[^>]*>)?\(',
+        ).allMatches(entity.readAsStringSync()).length;
+        if (count > 0) calls[entity.path.replaceAll(r'\', '/')] = count;
+      }
+    }
+    expect(
+      calls,
+      {
+        'lib/services/app_navigator.dart': 5,
+        'lib/pages/sharing_page.dart': 1,
+        'lib/pages/optimized_folder_content_page.dart': 1,
+        'lib/pages/chart_page.dart': 1,
+        'lib/widgets/shared_event_sheet.dart': 1,
+        'lib/widgets/shared_category_sheet.dart': 1,
+      },
+      reason:
+          "On the Mac the home refuses to be popped, so a popUntil whose "
+          'predicate matches no live route never ends. Check that a new call '
+          'stops at the first route at the latest, or at one it has just '
+          'found active on the same navigator, and then count it here.',
+    );
+  });
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:async';
+import 'dart:collection';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/calendar_report/calendar_report_bloc.dart';
 import '../core/mac_layout.dart';
@@ -218,7 +219,8 @@ abstract final class AppNavigator {
   ///
   /// This and [maybePop] are the only ways back from a column: a raw
   /// `maybePop` there asks the home route, so every column's `PopScope` hears
-  /// that it holds a page nobody was leaving, and a raw `pop` takes the home.
+  /// that it holds a page nobody was leaving, and a raw `pop` is refused by
+  /// the home (`ShellHomeRoute`) and leaves nothing.
   static void pop<T>(BuildContext context, [T? result]) {
     final shell = AppNavigator.shell;
     if (shell == null || !shell.isInFront || shell.hasLocalHistory) {
@@ -246,7 +248,8 @@ abstract final class AppNavigator {
     final seated = ShellSeat.of(context);
     if (seated == null) return false;
     if (_heldByPage(seated.element, result)) return true;
-    // `PageSeat.leave`, for its answer.
+    // Not `PageSeat.leave`: this is the user's way back, dropped like any pick
+    // when a form was opened from the page while its guard was asked.
     return shell.leaveSeat(seated.seat, result);
   }
 
@@ -275,8 +278,10 @@ abstract final class AppNavigator {
   static void popUntilFirst(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell == null || !shell.isInFront) {
-      shell?.showRoot();
       Navigator.of(context).popUntil((route) => route.isFirst);
+      // After the pops: a guard may open its question in this very call, and
+      // the pops would close it unanswered.
+      shell?.showRoot();
       return;
     }
     final seat = ShellSeat.of(context)?.seat;
@@ -475,8 +480,9 @@ abstract final class AppNavigator {
       popUntilFirst(context);
       return Future<void>.value();
     }
-    shell?.showRoot();
     _collapseOnto(navigator, routes, index);
+    // After the pop, as in [popUntilFirst].
+    shell?.showRoot();
     return Future<void>.value();
   }
 
@@ -2082,7 +2088,9 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   /// Every route whose content may still be on screen, popups and one still
   /// playing its exit included, in no order: what [PageSeat.of] finds a
   /// context's own route among.
-  Iterable<ModalRoute<dynamic>> get mountedRoutes => _mountedRoutes;
+  late final Iterable<ModalRoute<dynamic>> mountedRoutes = UnmodifiableSetView(
+    _mountedRoutes,
+  );
 
   /// Keeps [route] until it is disposed, which no observer is told of and its
   /// [TransitionRoute.completed] is. Not until its pop: it plays its exit
@@ -2119,7 +2127,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     if (route is PageRoute) _pageRoutes.add(route);
     _keepMounted(route);
     super.didPush(route, previousRoute);
-    AppNavigator.shell?.tellShown();
+    AppNavigator.shell?.endStaleCover();
   }
 
   /// The assert does not prevent the pop, which has happened by now: that is
@@ -2133,14 +2141,19 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
-    AppNavigator.shell?.tellShown();
+    AppNavigator.shell?.endStaleCover();
   }
 
+  /// The assert finds the home removed, which no route can refuse.
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    assert(
+      !(AppNavigator.shell?.isHome(route) ?? false),
+      'the home route is never removed',
+    );
     _pageRoutes.remove(route);
     super.didRemove(route, previousRoute);
-    AppNavigator.shell?.tellShown();
+    AppNavigator.shell?.endStaleCover();
   }
 
   @override
@@ -2152,8 +2165,12 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
       } else {
         _pageRoutes.removeAt(index);
       }
+    } else if (newRoute is PageRoute) {
+      // It took the place of a popup, which is on top when it is replaced.
+      _pageRoutes.add(newRoute);
     }
     _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    AppNavigator.shell?.endStaleCover();
   }
 }
