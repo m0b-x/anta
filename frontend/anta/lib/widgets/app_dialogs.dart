@@ -46,7 +46,8 @@ class AppDialogs {
   ///
   /// On the Mac Enter cancels, whatever the button's colour: a confirm is
   /// asked because its action costs something, so the default answer is the
-  /// safe one. [enterConfirms] is for the rare one that costs nothing.
+  /// safe one. No caller can turn that round: a key held in the system's file
+  /// panel reaches the dialog that follows it as a fresh press.
   ///
   /// Scrollable: at 200 % in German or Romanian a two-sentence body is taller
   /// than the dialog may grow, and a fixed dialog cut its last line off with
@@ -64,22 +65,17 @@ class AppDialogs {
     bool isDestructive = false,
     IconData? icon,
     String? confirmIdentifier,
-    bool enterConfirms = false,
   }) async {
     assert(
       content != null || contentWidget != null,
       'Provide either content or contentWidget',
-    );
-    assert(
-      !(isDestructive && enterConfirms),
-      'Enter never confirms a destructive action',
     );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
     final result = await _show<bool>(
       context: context,
-      onEnter: (ctx) => AppNavigator.pop(ctx, enterConfirms),
+      onEnter: (ctx) => AppNavigator.pop(ctx, false),
       builder: (ctx) => AlertDialog(
         scrollable: true,
         icon: icon != null

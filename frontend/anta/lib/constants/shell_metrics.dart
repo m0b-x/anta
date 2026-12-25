@@ -88,6 +88,11 @@ abstract final class ShellMetrics {
   /// The widest a message grows, a panel's width.
   static const double snackbarMaxWidth = panelWidth;
 
+  /// What a context menu that has to pass the pointer's height keeps beside
+  /// it: with its edge on the pointer, or a pixel off it, a second click that
+  /// drifts picks the row at that height.
+  static const double menuPointerGap = 4;
+
   static const double settingsPanelWidth = 760;
   static const double settingsPanelHeight = 560;
   static const double settingsColumnWidth = 220;

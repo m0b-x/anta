@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 
@@ -204,7 +205,7 @@ void main() {
 
       expect(menu.height, 14 * 28 + 12);
       expect(menu.bottom, 480 - margin);
-      expect(edge(menu), closeTo(at.dx, 1));
+      expect((edge(menu) - at.dx).abs(), ShellMetrics.menuPointerGap);
       expectNoItemUnder(tester, at);
     });
   }

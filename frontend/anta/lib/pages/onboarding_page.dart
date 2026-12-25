@@ -271,9 +271,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
       context,
       title: l10n.confirmImport,
       confirmText: l10n.import,
-      // Into an install that holds nothing yet: the one confirm that has
-      // nothing to lose.
-      enterConfirms: true,
       contentWidget: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

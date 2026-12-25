@@ -689,18 +689,14 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     }
 
-    Future<bool> confirm(
-      BuildContext context, {
-      bool isDestructive = false,
-      bool enterConfirms = false,
-    }) => AppDialogs.confirm(
-      context,
-      title: 'Sure?',
-      content: 'Body',
-      confirmText: 'Do it',
-      isDestructive: isDestructive,
-      enterConfirms: enterConfirms,
-    );
+    Future<bool> confirm(BuildContext context, {bool isDestructive = false}) =>
+        AppDialogs.confirm(
+          context,
+          title: 'Sure?',
+          content: 'Body',
+          confirmText: 'Do it',
+          isDestructive: isDestructive,
+        );
 
     Future<int?> choose(BuildContext context, {int? currentValue}) =>
         AppDialogs.choose<int>(
@@ -773,42 +769,22 @@ void main() {
     });
 
     for (final key in enters) {
-      testWidgets('${key.debugName} cancels a confirm, whatever its colour, '
-          'and confirms the one that says so', (tester) async {
+      testWidgets('${key.debugName} cancels a confirm, whatever its colour', (
+        tester,
+      ) async {
         useMacLayout(tester);
-        for (final (question, answer) in [
-          (confirm, false),
-          (
-            (BuildContext context) => confirm(context, isDestructive: true),
-            false,
-          ),
-          (AppDialogs.confirmDiscard, false),
-          (
-            (BuildContext context) => confirm(context, enterConfirms: true),
-            true,
-          ),
+        for (final question in [
+          confirm,
+          (BuildContext context) => confirm(context, isDestructive: true),
+          AppDialogs.confirmDiscard,
         ]) {
           await ask(tester, question);
           await press(tester, key);
-          expect(given, [answer]);
+          expect(given, [false]);
           expect(find.byType(AlertDialog), findsNothing);
         }
       });
     }
-
-    testWidgets('a destructive confirm refuses to be confirmed by Enter', (
-      tester,
-    ) async {
-      await tester.pumpWidget(const SizedBox());
-      await expectLater(
-        confirm(
-          tester.element(find.byType(SizedBox)),
-          isDestructive: true,
-          enterConfirms: true,
-        ),
-        throwsAssertionError,
-      );
-    });
 
     testWidgets('a second Enter while the dialog closes leaves the page', (
       tester,
@@ -870,7 +846,7 @@ void main() {
 
     testWidgets('a click on the barrier cancels', (tester) async {
       useMacLayout(tester);
-      await ask(tester, (context) => confirm(context, enterConfirms: true));
+      await ask(tester, confirm);
       await tester.tapAt(const Offset(20, 20), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
 

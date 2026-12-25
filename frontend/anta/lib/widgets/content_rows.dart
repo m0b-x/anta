@@ -562,6 +562,10 @@ Future<void> showRowActionMenu(
 ///
 /// The menu has no room for [headerBuilder]'s controls: what they do has to
 /// be reachable another way on the Mac.
+///
+/// The menu drops the chosen action once [context] is unmounted. A lazy list
+/// unmounts a row that is only pushed out of its built range, so a page
+/// passes a context that outlives its rows — its own.
 Future<void> showRowActions(
   BuildContext context, {
   required String title,

@@ -8,6 +8,7 @@ import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
+import '../constants/shell_metrics.dart';
 
 class FormMenuItem<T> {
   final T value;
@@ -308,6 +309,9 @@ Future<T?> _showFormMenuAt<T>(
   List<PopupMenuEntry<T>> items,
   double menuWidth,
 ) {
+  // As `showMenu` asserts for the anchored road: an empty menu shows nothing
+  // and its barrier takes the next click.
+  assert(items.isNotEmpty);
   final navigator = Navigator.of(anchor);
   final localizations = MaterialLocalizations.of(anchor);
   final overlayBox = navigator.overlay?.context.findRenderObject();
@@ -525,10 +529,6 @@ class _FormMenuAtLayout extends SingleChildLayoutDelegate {
   final double menuWidth;
   final TextDirection textDirection;
 
-  /// What a menu that has to pass the pointer's height keeps beside it: with
-  /// its edge on the pointer, the row at that height would take the click.
-  static const double _clearOfPointer = 1;
-
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final room = constraints.loosen().deflate(bounds);
@@ -556,7 +556,7 @@ class _FormMenuAtLayout extends SingleChildLayoutDelegate {
       inside.left,
       inside.right,
       forward: textDirection == TextDirection.ltr,
-      gap: top == null ? _clearOfPointer : 0,
+      gap: top == null ? ShellMetrics.menuPointerGap : 0,
     );
     return Offset(
       left ?? inside.right - childSize.width,
