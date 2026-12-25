@@ -17,6 +17,8 @@ void main() {
   /// The one with a list column.
   const allNotes = NavDestination(NavDestinationKind.allNotes);
   const page = SizedBox();
+  const list = ShellColumn.list;
+  const detail = ShellColumn.detail;
 
   late ShellController shell;
   late int heard;
@@ -460,8 +462,29 @@ void main() {
       expect(shell.section, charts);
     });
 
-    testWidgets('is not what an ask that leaves its own page gets: it is '
-        'refused at once', (tester) async {
+    testWidgets('goes with its shell while a pick waits over two columns', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(allNotes);
+      final inList = _Guard(ColumnSeat(shell, list, shell.stackOf(list).last));
+      replace();
+      final inDetail = _Guard(topSeat());
+      final kept = [...shell.stackOf(list), ...shell.stackOf(detail)];
+      final answers = pick(alerts);
+      expect(inDetail.asked, hasLength(1));
+
+      shell.detach('mounted');
+      inDetail.answer(true);
+      await tester.pump();
+
+      expect(answers, [null]);
+      expect(inList.asked, isEmpty);
+      expect([...shell.stackOf(list), ...shell.stackOf(detail)], kept);
+    });
+
+    testWidgets('is not what an ask that goes back from its own page gets: it '
+        'is refused at once', (tester) async {
       await mount(tester);
       pick(calendar);
       final entry = cover();
@@ -470,7 +493,6 @@ void main() {
       for (final leave in <FutureOr<void> Function()>[
         () => shell.leaveTop(ShellColumn.detail),
         () => shell.leaveSeat(seat),
-        seat.leave,
       ]) {
         final release = seat.guard(
           isClean: () => isClean,
@@ -494,6 +516,201 @@ void main() {
       isClean = true;
       pick(alerts);
       expect(shell.section, alerts);
+    });
+  });
+
+  group('a page that takes itself away', () {
+    testWidgets('goes at once, asking nobody, and the pick that waits for '
+        'another page goes on waiting', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      final opened = cover();
+      final inList = ColumnSeat(shell, list, opened);
+      final own = _Guard(inList);
+      replace();
+      final inDetail = _Guard(topSeat());
+      final answers = pick(alerts);
+      expect(inDetail.asked, hasLength(1));
+
+      inList.leave('saved');
+      expect(shell.stackOf(list), hasLength(1));
+      expect(await opened.left, 'saved');
+      expect(own.asked, isEmpty);
+      expect(shell.section, allNotes);
+      expect(answers, isEmpty);
+
+      inDetail.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+      expect(inDetail.asked, hasLength(1));
+      expect(own.asked, isEmpty);
+    });
+
+    testWidgets('while it is asked has answered, and the next page is asked', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      final below = _Guard(topSeat());
+      final entry = cover();
+      final asked = _Guard(topSeat());
+      pick(alerts);
+
+      topSeat().leave('saved');
+      expect(await entry.left, 'saved');
+      expect(below.asked, [LeaveReason.section]);
+      expect(shell.section, calendar);
+
+      asked.answer(false);
+      await tester.pump();
+      expect(shell.section, calendar);
+      below.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+    });
+
+    testWidgets('from inside its own ask has answered too', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final entry = cover();
+      final seat = topSeat();
+      seat.guard(
+        isClean: () => false,
+        ask: (_) async {
+          await Future<void>.value();
+          seat.leave('saved');
+          return false;
+        },
+      );
+
+      pick(alerts);
+      await tester.pump();
+
+      expect(await entry.left, 'saved');
+      expect(shell.section, alerts);
+    });
+
+    testWidgets("meets the user's way back from it with its own result", (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      final below = _Guard(topSeat());
+      final entry = cover();
+      final guard = _Guard(topSeat());
+      final back = shell.leaveTop(detail, 'back');
+      expect(guard.asked, [LeaveReason.back]);
+
+      topSeat().leave('saved');
+
+      expect(await back, isTrue);
+      expect(await entry.left, 'saved');
+      expect(shell.stackOf(detail), hasLength(1));
+
+      // Nothing is left to wait for.
+      pick(alerts);
+      expect(below.asked, [LeaveReason.section]);
+      guard.answer(true);
+      below.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+    });
+
+    testWidgets('from beneath another leaves that one standing, and tells no '
+        'page but itself', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      replace();
+      for (final column in ShellColumn.values) {
+        final first = shell.stackOf(column).single;
+        final covered = cover(from: column);
+        final top = cover(from: column);
+        final told = {
+          for (final entry in [first, covered, top]) entry: _Aware(),
+        };
+        for (final MapEntry(key: entry, value: page) in told.entries) {
+          shell.listen(page, ColumnSeat(shell, column, entry));
+          page.told.clear();
+        }
+
+        ColumnSeat(shell, column, covered).leave('done');
+
+        expect(await covered.left, 'done');
+        expect(shell.stackOf(column), [same(first), same(top)]);
+        expect(told[covered]!.told, ['didPop']);
+        expect([...told[first]!.told, ...told[top]!.told], isEmpty);
+
+        ColumnSeat(shell, column, covered).leave();
+        expect(shell.stackOf(column), hasLength(2), reason: 'gone already');
+        await shell.leaveTop(column);
+        expect(told[first]!.told, ['didPopNext']);
+      }
+    });
+  });
+
+  group("back to the section's own page", () {
+    testWidgets('asks what lies over it, top first, and one no keeps it all', (
+      tester,
+    ) async {
+      await mount(tester);
+      for (final (section, again) in <(VoidCallback, VoidCallback)>[
+        (() => pick(calendar), () => pick(calendar)),
+        (shell.showRoot, shell.showRoot),
+      ]) {
+        section();
+        final own = _Guard(topSeat());
+        final first = shell.stackOf(detail).single;
+        final lower = cover();
+        final below = _Guard(topSeat());
+        final page = _Aware();
+        shell.listen(page, topSeat());
+        final upper = cover();
+        final above = _Guard(topSeat());
+        final before = heard;
+
+        again();
+        expect(above.asked, [LeaveReason.section]);
+        above.answer(true);
+        await tester.pump();
+        below.answer(false);
+        await tester.pump();
+        expect(shell.stackOf(detail), hasLength(3));
+        expect(heard, before);
+
+        again();
+        below.answer(true);
+        await tester.pump();
+        expect(shell.stackOf(detail), [same(first)]);
+        expect(heard, before + 1, reason: 'one move');
+        expect([await lower.left, await upper.left], [null, null]);
+        expect(page.told, ['didPush', 'didPushNext', 'didPop']);
+        expect(own.asked, isEmpty);
+        own.leave();
+      }
+    });
+
+    testWidgets("asks nothing of the detail beside it, nor of a page that "
+        'takes itself away meanwhile', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      cover();
+      final lower = _Guard(ColumnSeat(shell, list, shell.stackOf(list).last));
+      cover();
+      final seat = ColumnSeat(shell, list, shell.stackOf(list).last);
+      final upper = _Guard(seat);
+      replace();
+      final beside = _Guard(topSeat());
+
+      shell.showSection();
+      expect(upper.asked, hasLength(1));
+      seat.leave();
+      expect(lower.asked, hasLength(1));
+      lower.answer(true);
+      await tester.pump();
+
+      expect(shell.stackOf(list), hasLength(1));
+      expect(shell.stackOf(detail), hasLength(1));
+      expect(beside.asked, isEmpty);
     });
   });
 

@@ -420,6 +420,53 @@ void main() {
       expectColumns([allNotes, folder, null, null], [null]);
     });
 
+    testWidgets('a renamed folder and a moved note are the pages they were', (
+      tester,
+    ) async {
+      await mount(tester);
+      open(allNotes);
+      open(
+        NavDestination.folder(folderId: 'same', title: 'Old'),
+        from: list,
+      );
+      open(NavDestination.note(noteId: 'same', folderId: 'old'));
+      final kept = [...shell.stackOf(list), ...shell.stackOf(detail)];
+
+      open(
+        NavDestination.folder(folderId: 'same', title: 'New'),
+        from: list,
+      );
+      open(NavDestination.note(noteId: 'same', folderId: 'new'));
+
+      expect([...shell.stackOf(list), ...shell.stackOf(detail)], kept);
+    });
+
+    testWidgets("the section asked for again takes the list back to its first "
+        'page, and the detail keeps what it shows', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      final first = shell.stackOf(list).single;
+      final above = open(folder, from: list);
+      final further = open(inner, from: list);
+      open(note);
+      open(folder, from: detail);
+      final beside = shell.stackOf(detail);
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      final again = open(allNotes);
+      expect(shell.landed, list);
+      await tester.pump();
+
+      expect(shell.stackOf(list), [same(first)]);
+      expect(shell.stackOf(detail), beside);
+      expect([again, above, further], everyElement([null]));
+      expect(heard, 1);
+
+      open(allNotes);
+      expect(heard, 1, reason: 'its page is on top already');
+    });
+
     testWidgets('the way back is per column, never from its only page, and '
         'hands the result over', (tester) async {
       await mount(tester);
@@ -447,11 +494,10 @@ void main() {
         'then the list, and not under a popup', (tester) async {
       final navigator = await mount(tester);
       expect(shell.canGoBack, isFalse);
-      expect(await shell.goBack(), isFalse);
       open(allNotes);
       open(folder, from: list);
       open(note);
-      final opened = open(inner, from: detail);
+      open(inner, from: detail);
       expect(shell.canGoBack, isTrue);
 
       navigator.push(
@@ -461,16 +507,16 @@ void main() {
         ),
       );
       expect(shell.canGoBack, isFalse);
-      expect(await shell.goBack(), isFalse);
+      expect(shell.backSeat, isNull);
       navigator.pop();
 
-      expect(await shell.goBack('done'), isTrue);
-      expect(opened, ['done']);
-      expectColumns([allNotes, folder], [note]);
-      expect(await shell.goBack(), isTrue);
+      for (final (column, page) in [(detail, inner), (list, folder)]) {
+        final seat = shell.backSeat!;
+        expect((seat.column, seat.entry.destination), (column, page));
+        await shell.leaveSeat(seat);
+      }
       expectColumns([allNotes], [note]);
       expect(shell.canGoBack, isFalse);
-      expect(await shell.goBack(), isFalse);
       await tester.pumpAndSettle();
     });
 

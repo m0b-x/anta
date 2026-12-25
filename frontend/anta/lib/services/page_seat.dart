@@ -8,7 +8,8 @@ enum LeaveReason {
   /// Another page takes its place in its column, under the same section.
   replaced,
 
-  /// Another section, or Root, was picked.
+  /// A section, or Root, was picked: another, or the selected one, whose page
+  /// comes back from under this one.
   section,
 
   /// The way back to the page below it.
@@ -50,8 +51,13 @@ abstract interface class PageSeat {
   /// Takes the page away, wherever it sits, handing [result] to whoever
   /// opened it.
   ///
-  /// The page alone: a sheet or a dialog over it stays, and is its opener's
-  /// to close. It may be a form with something typed in it, or another page's
+  /// The page's own decision, so at once and unasked: what it holds it has
+  /// written or given up, and its [guard] is not consulted. A pick of the
+  /// user's that waits for an answer goes on waiting, and one that waited for
+  /// this page's has it.
+  ///
+  /// The page alone: whatever lies over it stays, and is its opener's to
+  /// close. It may be a form with something typed in it, or another page's
   /// notice, and neither would be asked.
   void leave([Object? result]);
 
@@ -77,7 +83,8 @@ abstract interface class PageSeat {
   /// discard makes it clean before it leaves.
   ///
   /// An ask must not wait for a move of its own shell, which waits for the
-  /// ask. A way back of the very page being asked is refused at once.
+  /// ask: the user's way back from the very page being asked is refused at
+  /// once. The page's own [leave] is no such move.
   VoidCallback guard({
     required ValueGetter<bool> isClean,
     required LeaveAsk ask,

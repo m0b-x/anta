@@ -78,15 +78,14 @@ class ColumnEntry {
 
 typedef _Guard = ({ValueGetter<bool> isClean, LeaveAsk ask});
 
-/// A change to the columns that disposes pages and may have to wait for their
-/// guards. It ends in one of the two calls.
+/// What the user asked for that disposes pages and may have to wait for their
+/// guards. It ends in one of the two calls, or with the page of its [back].
 class _Move {
   _Move(
     this.reason, {
     required this.going,
     required this.carryOut,
     required this.drop,
-    this.isPick = true,
     this.back,
   });
 
@@ -98,13 +97,9 @@ class _Move {
   final VoidCallback carryOut;
   final VoidCallback drop;
 
-  /// Whether the user asked for it, and not the page that leaves: one that
-  /// had to wait is then dropped when the shell is no longer in front.
-  bool isPick;
-
-  /// The page a way back takes, and what its callers are told; null for a
-  /// pick of a section.
-  final ({ColumnEntry page, Future<bool> left})? back;
+  /// The page a way back takes, and what its callers are told; null for every
+  /// other move.
+  final ({ColumnEntry page, Completer<bool> left})? back;
 
   bool hasWaited = false;
 }
@@ -368,8 +363,9 @@ class ShellController extends ChangeNotifier {
   /// never shown: a guard kept what is there ([PageSeat.guard]), or while it
   /// was asked a newer pick overtook this one or something was opened over
   /// the shell. A second click on a row does not stack its page twice: where
-  /// the page is on top already, stamped the same, nothing changes and the
-  /// future is completed.
+  /// the page is on top already nothing changes, the selected section's own
+  /// page is brought back ([showSection]), and the future is completed. The
+  /// page is known by [NavDestination.isSamePlaceAs].
   ///
   /// The column that asks is the one [from] is in, or [fromColumn] for a
   /// caller without a context.
@@ -394,10 +390,14 @@ class ShellController extends ChangeNotifier {
         // A section is found again by its destination: in the sidebar, and at
         // the next launch.
         if (to == null) return null;
+        if (to.isSamePlaceAs(section)) {
+          showSection();
+          return Future<T?>.value();
+        }
         column = place == PagePlace.section
             ? ShellColumn.detail
             : ShellColumn.list;
-        there = section;
+        there = null;
       case PagePlace.detail:
         column = ShellColumn.detail;
         there = _detail.lastOrNull?.destination;
@@ -406,7 +406,7 @@ class ShellController extends ChangeNotifier {
         there = _stack(column).last.destination;
     }
     _revision++;
-    if (to != null && to == there) {
+    if (to != null && to.isSamePlaceAs(there)) {
       _dropPending();
       _landed = column;
       return Future<T?>.value();
@@ -430,36 +430,62 @@ class ShellController extends ChangeNotifier {
     return _list.isEmpty ? ShellColumn.detail : ShellColumn.list;
   }
 
-  /// Selects Root. Not a [place]: the root browser has no destination, since
-  /// the phone never pushes it.
+  /// Selects Root, or brings the root browser back where Root is selected
+  /// ([showSection]). Not a [place]: the root browser has no destination,
+  /// since the phone never pushes it.
   void showRoot() {
-    _revision++;
     if (section == null) {
-      _dropPending();
-    } else {
-      _select(ColumnEntry(_root), ShellColumn.detail);
+      showSection();
+      return;
     }
+    _revision++;
+    _select(ColumnEntry(_root), ShellColumn.detail);
   }
 
-  /// Whether [goBack] has a page to go back from.
-  bool get canGoBack => _backColumn != null;
+  /// Brings the selected section's own page back from under what lies over it
+  /// in its column; the other column keeps what it shows.
+  void showSection() =>
+      leaveToFirst(_list.isEmpty ? ShellColumn.detail : ShellColumn.list);
 
-  /// [leaveTop] for a caller with no page — a menu, the mouse's back button:
-  /// in the detail column while it holds more than one page, else in the
-  /// list. Not while anything is over the shell, where the page to go back
-  /// from is not one of these.
-  Future<bool> goBack([Object? result]) {
-    final column = _backColumn;
-    return column == null
-        ? Future<bool>.value(false)
-        : leaveTop(column, result);
+  /// Goes back to the first page of [column] in one move, asked for as a pick
+  /// is: a page that refuses keeps them all. With that page on top already it
+  /// changes nothing, and calls off what is pending as any pick does.
+  void leaveToFirst(ShellColumn column) {
+    _revision++;
+    _move(
+      _Move(
+        LeaveReason.section,
+        going: () => _stack(column).skip(1).toList(),
+        carryOut: () {
+          _landed = column;
+          final pages = _stack(column);
+          if (pages.length < 2) return;
+          _showIn(column, [pages.first]);
+        },
+        drop: () {},
+      ),
+    );
   }
 
-  ShellColumn? get _backColumn {
+  /// Whether [backSeat] names a page.
+  bool get canGoBack => backSeat != null;
+
+  /// The page a way back takes when no page asks for it, a menu's or the
+  /// mouse's back button (`AppNavigator.goBack`): the detail column's top one
+  /// while another lies beneath it, else the list's. Null while anything is
+  /// over the shell, where the page to go back from is not one of these.
+  ColumnSeat? get backSeat {
     if (!isInFront) return null;
-    if (_detail.length > 1) return ShellColumn.detail;
-    return _list.length > 1 ? ShellColumn.list : null;
+    for (final column in [ShellColumn.detail, ShellColumn.list]) {
+      final pages = _stack(column);
+      if (pages.length > 1) return ColumnSeat(this, column, pages.last);
+    }
+    return null;
   }
+
+  /// Whether the page in [seat] has another beneath it to go back to.
+  bool hasPageBelow(ColumnSeat seat) =>
+      _stack(seat.column).indexOf(seat.entry) > 0;
 
   /// Goes back one page in [column], handing [result] to whoever opened it,
   /// and answers whether it did.
@@ -469,7 +495,8 @@ class ShellController extends ChangeNotifier {
   ///
   /// The page may stay for the reasons a page is not [place]d, and it is
   /// asked once: a second way back from the same page joins the first, with
-  /// the first's result, and both are told whether it went.
+  /// the first's result, and both are told whether it went. A page that takes
+  /// itself away meanwhile has gone, and with its own result.
   Future<bool> leaveTop(ShellColumn column, [Object? result]) {
     final pages = _stack(column);
     if (pages.length < 2) return Future<bool>.value(false);
@@ -482,34 +509,45 @@ class ShellController extends ChangeNotifier {
   Future<bool> leaveSeat(ColumnSeat seat, [Object? result]) =>
       _isTop(seat) ? leaveTop(seat.column, result) : Future<bool>.value(false);
 
-  /// The page in [seat] takes itself away, whatever is over the window. Any
-  /// top page but the section's own: the only page beside a list leaves the
-  /// detail empty.
+  /// The page in [seat] takes itself away, whatever is over the window or
+  /// over the page. Any but the section's own: the only page beside a list
+  /// leaves the detail empty.
+  ///
+  /// Not a [_Move], which is what the user asked for: it asks no guard, the
+  /// page's own included, and leaves a pick that waits waiting. The pick only
+  /// loses a question this page was being asked.
   void _leave(ColumnSeat seat, Object? result) {
-    if (!_isTop(seat) || identical(seat.entry, _sectionPage)) return;
-    unawaited(_goBack(seat.column, seat.entry, result, isPick: false));
+    final ColumnSeat(:column, :entry) = seat;
+    final pages = _stack(column);
+    if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
+    _revision++;
+    final wasAsked = identical(_asked?.page, entry);
+    Completer<bool>? wayBack;
+    if (_pending case _Move(:final back?) when identical(back.page, entry)) {
+      _pending = null;
+      wayBack = back.left;
+    }
+    _showIn(column, [
+      for (final page in pages)
+        if (!identical(page, entry)) page,
+    ], result: result);
+    wayBack?.complete(true);
+    if (wasAsked) _advance();
   }
 
   bool _isTop(ColumnSeat seat) =>
       identical(_stack(seat.column).lastOrNull, seat.entry);
 
-  Future<bool> _goBack(
-    ShellColumn column,
-    ColumnEntry top,
-    Object? result, {
-    bool isPick = true,
-  }) {
+  Future<bool> _goBack(ShellColumn column, ColumnEntry top, Object? result) {
     // Its ask would wait for the move, and the move for its ask.
     if (_asked case final asked?
         when identical(asked.page, top) &&
             identical(Zone.current[_Question.zoneKey], asked)) {
-      assert(false, "a page's ask answers, and does not leave by itself");
+      assert(false, "a page's ask answers, and asks for no way back");
       return Future<bool>.value(false);
     }
-    if (_pending case _Move(:final back?) && final waiting
-        when identical(back.page, top)) {
-      waiting.isPick = waiting.isPick && isPick;
-      return back.left;
+    if (_pending case _Move(:final back?) when identical(back.page, top)) {
+      return back.left.future;
     }
     _revision++;
     final left = Completer<bool>();
@@ -518,18 +556,12 @@ class ShellController extends ChangeNotifier {
         LeaveReason.back,
         going: () => identical(_stack(column).lastOrNull, top) ? [top] : null,
         carryOut: () {
-          final below = _stack(column).sublist(0, _stack(column).length - 1);
-          switch (column) {
-            case ShellColumn.list:
-              _show(list: below, detail: _detail, result: result);
-            case ShellColumn.detail:
-              _show(list: _list, detail: below, result: result);
-          }
+          final pages = _stack(column);
+          _showIn(column, pages.sublist(0, pages.length - 1), result: result);
           left.complete(true);
         },
         drop: () => left.complete(false),
-        isPick: isPick,
-        back: (page: top, left: left.future),
+        back: (page: top, left: left),
       ),
     );
     return left.future;
@@ -588,12 +620,7 @@ class ShellController extends ChangeNotifier {
       going: () => const [],
       carryOut: () {
         _landed = column;
-        switch (column) {
-          case ShellColumn.list:
-            _show(list: [..._list, entry], detail: _detail);
-          case ShellColumn.detail:
-            _show(list: _list, detail: [..._detail, entry]);
-        }
+        _showIn(column, [..._stack(column), entry]);
       },
       drop: () => entry._left.complete(),
     ),
@@ -626,7 +653,7 @@ class ShellController extends ChangeNotifier {
     final going = move.going();
     // A form opened over the page while it was asked would hand its result to
     // a page that is gone.
-    if (going == null || (move.hasWaited && move.isPick && !isInFront)) {
+    if (going == null || (move.hasWaited && !isInFront)) {
       _dropPending();
       return;
     }
@@ -704,9 +731,16 @@ class ShellController extends ChangeNotifier {
     if (_pending?.going()?.contains(page) ?? false) _dropPending();
   }
 
+  /// [_show] with [pages] in [column] and the other as it is.
+  void _showIn(ShellColumn column, List<ColumnEntry> pages, {Object? result}) =>
+      switch (column) {
+        ShellColumn.list => _show(list: pages, detail: _detail, result: result),
+        ShellColumn.detail => _show(list: _list, detail: pages, result: result),
+      };
+
   /// Puts [list] and [detail] in the columns. A page in neither is gone, and
-  /// hands [result] to whoever opened it: a way back is one page's, and every
-  /// other change hands over null.
+  /// hands [result] to whoever opened it: a page that leaves by itself or by
+  /// a way back goes alone, and every other change hands over null.
   void _show({
     required List<ColumnEntry> list,
     required List<ColumnEntry> detail,
@@ -760,9 +794,9 @@ class ColumnSeat implements PageSeat {
   @override
   bool get isFrontmost => isShown && _controller.isInFront;
 
-  /// Whatever is over the window stays, a page, a sheet or a dialog, and does
-  /// not keep this page. Not from under another page of its column, and never
-  /// the section's own page: another row leaves that one.
+  /// Whatever is over this page stays and does not keep it, in its column or
+  /// over the window. Never the section's own page: another row leaves that
+  /// one.
   @override
   void leave([Object? result]) => _controller._leave(this, result);
 
@@ -795,6 +829,23 @@ class ShellSeat extends StatelessWidget {
     }
 
     if (visit(context as Element)) context.visitAncestorElements(visit);
+    return found;
+  }
+
+  /// The element of the page in [seat], for a caller that has no context in
+  /// it; null while it is not mounted.
+  static Element? elementOf(ColumnSeat seat) {
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget case ShellSeat(seat: final other)) {
+        if (identical(other.entry, seat.entry)) found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    seat._controller._home?.subtreeContext?.visitChildElements(visit);
     return found;
   }
 

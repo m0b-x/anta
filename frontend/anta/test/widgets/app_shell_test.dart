@@ -15,6 +15,7 @@ import 'package:anta/models/app_user.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/quick_alarm_request.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/sync_status.dart';
 import 'package:anta/widgets/app_places.dart';
@@ -719,10 +720,12 @@ void main() {
       AppNavigator.pendingCalendarOccurrence.value = null;
       AppNavigator.pendingOverviewLook.value = null;
       AppNavigator.pendingReportLook.value = null;
+      QuickAlarmRequest.instance.clearForTesting();
     });
 
     /// Shows [place] served through [notifier] and, when [covered], a page
-    /// over it. Answers what the section takes.
+    /// over it in its column and one over the window. Answers what the section
+    /// takes.
     Future<List<T>> show<T extends Object>(
       WidgetTester tester,
       NavDestination place, {
@@ -738,7 +741,10 @@ void main() {
           page: _Serving<T>(notifier: notifier, serves: serves, taken: taken),
         ),
       );
-      if (covered) unawaited(shell.open(settingsPlace));
+      if (covered) {
+        shell.cover(const StubPage('above'));
+        unawaited(shell.open(settingsPlace));
+      }
       await tester.pumpAndSettle();
       shell.routes.pushed.clear();
       return taken;
@@ -748,10 +754,15 @@ void main() {
       expect(shell.routes.pushed, isEmpty, reason: 'nothing is stacked');
       expect(shell.controller.section, place);
       expect(shell.controller.isInFront, isTrue);
+      expect(
+        shell.controller.stackOf(ShellColumn.detail),
+        hasLength(1),
+        reason: 'nothing hides it in its column',
+      );
     }
 
     for (final covered in [false, true]) {
-      final where = covered ? 'with a page over it' : 'shown';
+      final where = covered ? 'with pages over it' : 'shown';
 
       testWidgets('toCalendarOccurrence, the calendar $where', (tester) async {
         final taken = await show(
@@ -896,6 +907,7 @@ void main() {
 
       for (final (place, go) in <(NavDestination, Future<void> Function())>[
         (alerts, AppNavigator.toAlertsFromPlatform),
+        (calendarPlace, AppNavigator.toCalendarQuickAlarm),
         (
           alerts,
           () => AppNavigator.returnOrPush(over(), alerts.kind, neverPush),
@@ -916,6 +928,7 @@ void main() {
         ),
       ]) {
         unawaited(shell.open(place));
+        shell.cover(const StubPage('above'));
         unawaited(shell.open(settingsPlace));
         await tester.pumpAndSettle();
         shell.routes.pushed.clear();

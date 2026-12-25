@@ -1,5 +1,9 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bloc/optimized_folder/optimized_folder_bloc.dart';
+import '../bloc/optimized_note/optimized_note_bloc.dart';
 import '../constants/app_colors.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
@@ -52,6 +56,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with RouteAware {
+  final _PageFocus _focus = _PageFocus();
   ModalRoute<dynamic>? _home;
 
   @override
@@ -72,6 +77,7 @@ class _AppShellState extends State<AppShell> with RouteAware {
   @override
   void dispose() {
     _leave(widget.controller);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -116,36 +122,50 @@ class _AppShellState extends State<AppShell> with RouteAware {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
+              _focus.follow(
+                controller,
+                FocusScope.of(context, createDependency: false),
+              );
               final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
+              // A traversal group each, or Tab would go from side to side
+              // wherever two controls stand on one line.
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
                     width: ShellMetrics.sidebarZoneWidth,
-                    child: AppSidebar(
-                      section: controller.section,
-                      onRoot: controller.showRoot,
+                    child: FocusTraversalGroup(
+                      child: AppSidebar(
+                        section: controller.section,
+                        onRoot: controller.showRoot,
+                      ),
                     ),
                   ),
                   hairline,
                   if (hasList) ...[
                     SizedBox(
                       width: ShellMetrics.listWidth,
-                      child: _Column(
-                        controller: controller,
-                        column: ShellColumn.list,
-                        identifier: SemanticsIds.shellList,
+                      child: FocusTraversalGroup(
+                        child: _Column(
+                          controller: controller,
+                          focus: _focus,
+                          column: ShellColumn.list,
+                          identifier: SemanticsIds.shellList,
+                        ),
                       ),
                     ),
                     hairline,
                   ],
                   Expanded(
-                    child: _Column(
-                      controller: controller,
-                      column: ShellColumn.detail,
-                      identifier: hasList
-                          ? SemanticsIds.shellDetail
-                          : SemanticsIds.shellContent,
+                    child: FocusTraversalGroup(
+                      child: _Column(
+                        controller: controller,
+                        focus: _focus,
+                        column: ShellColumn.detail,
+                        identifier: hasList
+                            ? SemanticsIds.shellDetail
+                            : SemanticsIds.shellContent,
+                      ),
                     ),
                   ),
                 ],
@@ -163,11 +183,13 @@ class _AppShellState extends State<AppShell> with RouteAware {
 class _Column extends StatelessWidget {
   const _Column({
     required this.controller,
+    required this.focus,
     required this.column,
     required this.identifier,
   });
 
   final ShellController controller;
+  final _PageFocus focus;
   final ShellColumn column;
   final String identifier;
 
@@ -196,6 +218,7 @@ class _Column extends StatelessWidget {
                     key: ObjectKey(entry),
                     seat: ColumnSeat(controller, column, entry),
                     isTop: identical(entry, entries.last),
+                    focus: focus.of(entry),
                   ),
               ],
             ),
@@ -208,13 +231,25 @@ class _Column extends StatelessWidget {
 
 /// The page of [seat], kept as it is while another lies over it: the phone's
 /// covered routes keep their state too, and pages rely on it. Then it is not
-/// drawn, runs no animation and holds no focus, or keys typed over it would
-/// reach it.
+/// drawn, runs no animation, takes no focus ([_PageFocus]), and has no hero to
+/// send to a page over the window, where the top page's may carry the same
+/// tag.
+///
+/// It has a folder bloc and a note bloc of its own (D26 of
+/// `docs/macos-seam.md`), built when it first reads one: each serves one page,
+/// and here two are on screen. Two of a kind hear each other's writes through
+/// the storage services.
 class _Seated extends StatelessWidget {
-  const _Seated({super.key, required this.seat, required this.isTop});
+  const _Seated({
+    super.key,
+    required this.seat,
+    required this.isTop,
+    required this.focus,
+  });
 
   final ColumnSeat seat;
   final bool isTop;
+  final FocusScopeNode focus;
 
   @override
   Widget build(BuildContext context) {
@@ -222,11 +257,139 @@ class _Seated extends StatelessWidget {
       offstage: !isTop,
       child: TickerMode(
         enabled: isTop,
-        child: ExcludeFocus(
-          excluding: !isTop,
-          child: ShellSeat(seat: seat, child: seat.entry.page),
+        child: HeroMode(
+          enabled: isTop,
+          child: FocusScope.withExternalFocusNode(
+            focusScopeNode: focus,
+            child: ShellSeat(
+              seat: seat,
+              child: MultiBlocProvider(
+                providers: [
+                  BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
+                  BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
+                ],
+                child: seat.entry.page,
+              ),
+            ),
+          ),
         ),
       ),
     );
+  }
+}
+
+/// Which page of the columns has the keys (D29 of `docs/macos-seam.md`).
+///
+/// Every page is in the home route, so without a scope of its own a page that
+/// is covered would hand them to whatever was focused before it, in the other
+/// column or in the sidebar.
+class _PageFocus {
+  final Map<ColumnEntry, _PageScope> _scopes = {};
+
+  FocusScopeNode of(ColumnEntry entry) => _scopes[entry]!;
+
+  /// Follows the columns of [controller] in the frame that draws them, before
+  /// their pages are built. The page that had the keys in [home] keeps them
+  /// while it is its column's top one; else the page now on top there takes
+  /// them, or the section's where the column is empty.
+  void follow(ShellController controller, FocusScopeNode home) {
+    final list = controller.stackOf(ShellColumn.list);
+    final detail = controller.stackOf(ShellColumn.detail);
+    final tops = {?list.lastOrNull, ?detail.lastOrNull};
+    for (final (column, entries) in [
+      (ShellColumn.list, list),
+      (ShellColumn.detail, detail),
+    ]) {
+      for (final entry in entries) {
+        _scopes[entry] ??= _PageScope(
+          controller,
+          column,
+          isBesideList: list.isNotEmpty && identical(entry, detail.firstOrNull),
+        );
+      }
+    }
+    for (final top in tops) {
+      _scopes[top]!.canRequestFocus = true;
+    }
+    final holder = home.focusedChild;
+    if (holder is _PageScope &&
+        !tops.any((top) => identical(_scopes[top], holder))) {
+      final heir =
+          controller.stackOf(holder.column).lastOrNull ??
+          list.lastOrNull ??
+          detail.last;
+      home.setFirstFocus(_scopes[heir]!);
+    }
+    // After the heir has them, or they would go to what was focused before.
+    for (final MapEntry(key: entry, value: scope) in _scopes.entries) {
+      if (!tops.contains(entry)) scope.canRequestFocus = false;
+    }
+    final gone = [
+      for (final entry in _scopes.keys)
+        if (!list.contains(entry) && !detail.contains(entry)) entry,
+    ];
+    if (gone.isEmpty) return;
+    final scopes = [for (final entry in gone) _scopes.remove(entry)!];
+    // Their pages are mounted until the end of this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final scope in scopes) {
+        scope.dispose();
+      }
+    });
+  }
+
+  void dispose() {
+    for (final scope in _scopes.values) {
+      scope.dispose();
+    }
+  }
+}
+
+/// The focus of one page, which remembers what had it while the page is
+/// covered.
+class _PageScope extends FocusScopeNode {
+  _PageScope(this._controller, this.column, {required this.isBesideList})
+    : super(
+        debugLabel: 'Page in the ${column.name} column',
+        // Tab goes on into the next column, the sidebar included.
+        traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+      ) {
+    addListener(_onFocus);
+  }
+
+  final ShellController _controller;
+  final ShellColumn column;
+
+  /// Whether the page is what a row of the list opened. The keys stay with the
+  /// row then, whether or not the list had them already.
+  final bool isBesideList;
+
+  /// What asked to be focused first while the page had no claim to the keys.
+  FocusNode? _first;
+
+  /// Granted to the page that has the keys, or when no page has: a page opened
+  /// in the other column, or under a dialog, would take them away from there.
+  /// Else kept for when they come.
+  @override
+  void autofocus(FocusNode node) {
+    final holder = enclosingScope?.focusedChild;
+    final mayTake = holder == null ? !isBesideList : identical(holder, this);
+    if (mayTake && canRequestFocus && _controller.isInFront) {
+      super.autofocus(node);
+    } else {
+      _first ??= node;
+    }
+  }
+
+  void _onFocus() {
+    if (!hasFocus) return;
+    final first = _first;
+    _first = null;
+    if (hasPrimaryFocus &&
+        first != null &&
+        (first.context?.mounted ?? false) &&
+        first.ancestors.contains(this)) {
+      first.requestFocus();
+    }
   }
 }

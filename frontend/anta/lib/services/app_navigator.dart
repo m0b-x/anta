@@ -253,6 +253,16 @@ abstract final class AppNavigator {
     return shell.leaveSeat(seated.seat, result);
   }
 
+  /// [maybePop] for a caller with no context in a column of the Mac's shell: a
+  /// menu's Back, the mouse's back button. It leaves the page of
+  /// [ShellController.backSeat], and answers false where there is none
+  /// ([ShellController.canGoBack]).
+  static Future<bool> goBack() async {
+    final seat = shell?.backSeat;
+    final page = seat == null ? null : ShellSeat.elementOf(seat);
+    return page != null && await maybePop<void>(page);
+  }
+
   /// Whether a `PopScope` under [seat] holds its page, having told them all,
   /// as a route does with its own.
   static bool _heldByPage(Element seat, Object? result) {
@@ -284,22 +294,16 @@ abstract final class AppNavigator {
       shell?.showRoot();
       return;
     }
-    final seat = ShellSeat.of(context)?.seat;
-    if (seat != null) unawaited(_leaveToFirst(shell, seat.column));
-  }
-
-  static Future<void> _leaveToFirst(
-    ShellController shell,
-    ShellColumn column,
-  ) async {
-    while (await shell.leaveTop(column)) {}
+    if (ShellSeat.of(context)?.seat case final seat?) {
+      shell.leaveToFirst(seat.column);
+    }
   }
 
   static bool canPop(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell != null && shell.isInFront && !shell.hasLocalHistory) {
       final seat = ShellSeat.of(context)?.seat;
-      return seat != null && shell.stackOf(seat.column).length > 1;
+      return seat != null && shell.hasPageBelow(seat);
     }
     return Navigator.canPop(context);
   }
@@ -553,6 +557,26 @@ abstract final class AppNavigator {
       navigator.removeRoute(routes[i]);
     }
     navigator.pop();
+  }
+
+  /// [_collapseOnto] for a page found by [_shows]. The Mac's section is found
+  /// as the home route, and its page is then brought back from under what lies
+  /// over it in its column as well: what is handed to it there would
+  /// otherwise reach a page nobody sees.
+  ///
+  /// Not from under a sheet or a dialog the collapse left standing: it may be
+  /// the form of a page that would go.
+  static void _goBackOnto(
+    NavigatorState navigator,
+    List<Route<dynamic>> routes,
+    int index,
+  ) {
+    _collapseOnto(navigator, routes, index);
+    // After the pop, as in [popUntilFirst].
+    final shell = AppNavigator.shell;
+    if (shell != null && shell.isInFront && shell.isHome(routes[index])) {
+      shell.showSection();
+    }
   }
 
   /// The root browser's "All notes" row. Stamped: it holds no query and no
@@ -940,7 +964,7 @@ abstract final class AppNavigator {
       }
       if (index >= 0) {
         pendingCalendarOccurrence.value = (day: day, eventId: eventId);
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -992,7 +1016,7 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendar),
       );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         QuickAlarmRequest.instance.publish();
         return Future<void>.value();
       }
@@ -1310,7 +1334,7 @@ abstract final class AppNavigator {
           ? _isCalendar(route)
           : _shows(route, target);
       if (isTarget) {
-        _collapseOnto(navigator, routes, i);
+        _goBackOnto(navigator, routes, i);
         return Future<void>.value();
       }
       if (!_isCalendarView(route)) break;
@@ -1346,7 +1370,7 @@ abstract final class AppNavigator {
     final current = ModalRoute.of(context);
     final index = routes.indexWhere((route) => identical(route, current));
     if (index > 0 && _shows(routes[index - 1], kind)) {
-      _collapseOnto(navigator, routes, index - 1);
+      _goBackOnto(navigator, routes, index - 1);
       return Future<void>.value();
     }
     return push();
@@ -1370,7 +1394,7 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.alerts),
       );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1404,7 +1428,7 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
-        if (routes.last.isCurrent) _collapseOnto(navigator, routes, index);
+        if (routes.last.isCurrent) _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1464,7 +1488,7 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1539,7 +1563,7 @@ abstract final class AppNavigator {
       );
       if (index >= 0) {
         pendingReportLook.value = look;
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }

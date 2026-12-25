@@ -122,13 +122,12 @@ void main() {
         shell = ShellHarness();
         await show(tester, covering: true);
         if (!alone) unawaited(shell.controller.leaveTop(ShellColumn.detail));
-        PageSeat.of(page.context)!.leave();
         await openForm(tester);
-        expect(page.asked, [LeaveReason.back]);
 
-        page.answer.complete(true);
+        PageSeat.of(page.context)!.leave();
         await tester.pumpAndSettle();
 
+        expect(page.asked, [if (!alone) LeaveReason.back]);
         expect(page.mounted, isFalse);
         expect(find.text('form'), findsOneWidget, reason: "its opener's");
       }

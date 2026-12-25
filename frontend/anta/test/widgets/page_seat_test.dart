@@ -472,8 +472,8 @@ void main() {
       }
     });
 
-    testWidgets('a page in a column leaves itself alone, never the one that '
-        'came over it or took its place', (tester) async {
+    testWidgets("a page in a column leaves itself alone, and the section's "
+        'own not at all, covered or not', (tester) async {
       await shell.pump(tester);
       unawaited(shell.open(calendarPlace));
       await tester.pump();

@@ -364,6 +364,45 @@ void main() {
     });
   });
 
+  group('the same place', () {
+    test('is a renamed folder and a moved note, which are not equal', () {
+      for (final (now, before) in [
+        (
+          NavDestination.folder(folderId: 'f1', title: 'New'),
+          NavDestination.folder(folderId: 'f1', title: 'Old'),
+        ),
+        (
+          NavDestination.note(noteId: 'n1', folderId: 'f2'),
+          NavDestination.note(noteId: 'n1', folderId: 'f1'),
+        ),
+      ]) {
+        expect(now, isNot(before));
+        expect(now.isSamePlaceAs(before), isTrue);
+      }
+    });
+
+    test('is not another kind, another target, or none', () {
+      final places = [
+        NavDestination.folder(folderId: 'a', title: 'Title'),
+        NavDestination.folder(folderId: 'b', title: 'Title'),
+        NavDestination.note(noteId: 'a', folderId: 'f1'),
+        NavDestination.note(noteId: 'b', folderId: 'f1'),
+        NavDestination.counterManagement(),
+        NavDestination.counterManagement(noteId: 'a'),
+        NavDestination.counterPerNote(counterId: 'a'),
+        NavDestination.counterPerNote(counterId: 'b'),
+        NavDestination.chart(chartId: 'a'),
+        NavDestination.chart(chartId: 'b'),
+        const NavDestination(NavDestinationKind.calendar),
+        const NavDestination(NavDestinationKind.charts),
+      ];
+      for (final place in places) {
+        expect(place.isSamePlaceAs(null), isFalse);
+        expect(places.where(place.isSamePlaceAs), [place]);
+      }
+    });
+  });
+
   group('restore modes', () {
     final stack = [
       NavDestination.folder(folderId: 'f1', title: 'Training'),
