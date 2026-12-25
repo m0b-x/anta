@@ -3204,10 +3204,23 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// import event. Routing by extension keeps the UI thin: the bloc and
   /// service decide how to actually parse the file.
   Future<void> _pickAndImport() async {
-    final result = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: const ['zip', 'json', 'md', 'txt'],
-    );
+    final PlatformFile? result;
+    try {
+      result = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['zip', 'json', 'md', 'txt'],
+      );
+    } catch (e, st) {
+      // A picker that cannot open throws instead of answering null, and
+      // nothing else would tell the user why no dialog came.
+      debugPrint('[FolderPage] file picker failed: $e\n$st');
+      if (!mounted) return;
+      CustomSnackbar.showError(
+        context,
+        AppLocalizations.of(context)!.importFileError,
+      );
+      return;
+    }
     if (result == null) return;
     final path = result.path;
     if (path == null || !mounted) return;

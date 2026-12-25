@@ -353,6 +353,23 @@ void main() {
       },
     );
 
+    testWidgets('a picker that cannot open says the import failed and copies '
+        'nothing', (tester) async {
+      picker.failure = PlatformException(code: 'ENTITLEMENT_NOT_FOUND');
+
+      final robot = DatabaseSettingsRobot(tester);
+      await robot.pump();
+      await robot.tapButton(l10n.importDatabase);
+      await robot.settleUntil(() => robot.shows(l10n.importFailed));
+
+      expect(picker.picks, 1);
+      expect(tester.takeException(), isNull);
+      expect(robot.showsDialog, isFalse);
+      expect(await filesOnDisk(tester), {'gym_notes', 'work'});
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('the copy fills a determinate bar under a live Cancel; the '
         'check runs under an indeterminate one whose Cancel is disabled', (
       tester,

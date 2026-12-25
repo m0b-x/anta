@@ -10,6 +10,7 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/bloc/import_export/import_export_state.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_event.dart';
@@ -69,6 +70,7 @@ import 'package:anta/widgets/user_avatar.dart';
 
 import '../services/support/body_index_support.dart';
 import '../support/fake_share_service.dart';
+import 'support/settings_platform_fakes.dart';
 
 /// The first page-level test for the browser.
 ///
@@ -3673,6 +3675,26 @@ void main() {
         await teardownPage(tester);
       });
     }
+
+    testWidgets('a picker that cannot open says the import failed and asks '
+        'the bloc for nothing', (tester) async {
+      final picker = FakeFilePicker()
+        ..failure = PlatformException(code: 'ENTITLEMENT_NOT_FOUND')
+        ..install();
+      await pumpPage(tester);
+      events.clear();
+
+      await tester.tap(find.byTooltip(l10n.importNoteOrFolder));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(picker.picks, 1);
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.importFileError), findsOneWidget);
+      expect(events.of<ImportExportEvent>(), isEmpty);
+
+      await teardownPage(tester);
+    });
   });
 
   /// Record D24/D24a: "Confirm before delete" gates the rows' Delete, the

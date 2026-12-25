@@ -19,6 +19,10 @@ class FakeFilePicker extends FilePickerPlatform {
   /// What the next pick returns; `null` is a cancelled picker.
   String? nextPath;
 
+  /// What the next picks throw instead: the plugin's answer when it cannot
+  /// open a panel at all, as in a sandbox without the files entitlement.
+  PlatformException? failure;
+
   int picks = 0;
 
   @override
@@ -36,6 +40,7 @@ class FakeFilePicker extends FilePickerPlatform {
     WebOptions webOptions = const WebOptions(),
   }) async {
     picks++;
+    if (failure case final failure?) throw failure;
     final path = nextPath;
     return path == null ? null : _PickedFile(path);
   }

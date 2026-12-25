@@ -704,7 +704,17 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
   Future<void> _importDatabase(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
 
-    final result = await FilePicker.pickFile(type: FileType.any);
+    final PlatformFile? result;
+    try {
+      result = await FilePicker.pickFile(type: FileType.any);
+    } catch (e, st) {
+      // A picker that cannot open throws instead of answering null, and
+      // nothing else would tell the user why no dialog came.
+      debugPrint('[DatabaseSettings] file picker failed: $e\n$st');
+      if (!mounted) return;
+      CustomSnackbar.showError(this.context, l10n.importFailed);
+      return;
+    }
     if (result == null) return;
     final sourcePath = result.path;
     if (sourcePath == null) return;
