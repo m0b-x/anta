@@ -12,3 +12,9 @@ PRODUCT_BUNDLE_IDENTIFIER = com.alexzamfir.anta
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Alex Zamfir. All rights reserved.
+
+// The signing team is machine-local, because the repository is public: the ignored
+// Signing.local.xcconfig sets DEVELOPMENT_TEAM and CODE_SIGN_IDENTITY = Apple Development.
+// Without that file the app is signed to run locally, which is enough for anything but
+// the keychain group Google sign-in needs.
+#include? "Signing.local.xcconfig"
