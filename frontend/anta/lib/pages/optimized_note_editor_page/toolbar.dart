@@ -313,8 +313,13 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   ///
   /// The counters are awaited one by one with the document untouched, for
   /// the reason [_handleShortcut] gives, and where the series lands is read
-  /// only then: a keystroke or a merge that arrived meanwhile has moved the
-  /// selection with it.
+  /// only then: a keystroke that arrived meanwhile has moved the caret with
+  /// it, and a remote merge keeps it at its line and column, clamped, exactly
+  /// as it does for a shortcut ([_adoptLoadedContent]).
+  ///
+  /// A page that is covered or leaving by then takes neither the text nor the
+  /// focus, and the series is lost; what its counters already counted stays
+  /// counted, as a shortcut's does.
   Future<void> _showGenerator() async {
     if (_generatorRunning) return;
     _generatorRunning = true;
@@ -325,11 +330,24 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
     }
   }
 
+  /// Whether a late write may still land here: the page is on top and not on
+  /// its way out. Asked only of a mounted page.
+  bool get _takesLateWrite => _isCurrentRoute && !_isExiting;
+
   Future<void> _runGenerator() async {
-    final settings = await SettingsService.getInstance();
-    final config = await settings.getGeneratorConfig();
-    final maxLines = await settings.getGeneratorMaxLines();
-    final appearance = await settings.getCalendarAppearance();
+    var config = GeneratorConfig.fresh;
+    var maxLines = SettingsKeys.defaultGeneratorMaxLines;
+    var appearance = const CalendarAppearance();
+    // A read that fails must not make the tap a dead one: the sheet opens
+    // with the defaults of what was not read.
+    try {
+      final settings = await SettingsService.getInstance();
+      config = await settings.getGeneratorConfig();
+      maxLines = await settings.getGeneratorMaxLines();
+      appearance = await settings.getCalendarAppearance();
+    } catch (e) {
+      debugPrint('[NoteEditor] Generator settings read error: $e');
+    }
     // A link tapped during the reads has its own page in front by now.
     if (!mounted || !_isCurrentRoute) return;
 
@@ -350,10 +368,10 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
             ),
       ],
       readCounter: (id) => _mutateShortcutCounter(id, CounterOp.keep),
-      onDraft: (draft) => unawaited(_keepGeneratorDraft(settings, draft)),
+      onDraft: (draft) => unawaited(_keepGeneratorDraft(draft)),
       appearance: appearance,
     );
-    if (request == null || !mounted) return;
+    if (request == null || !mounted || !_takesLateWrite) return;
 
     final plan = GeneratorPlan.of(
       request,
@@ -368,6 +386,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       counted.add(await _mutateShortcutCounter(binding.counterId, binding.op));
       if (!mounted) return;
     }
+    if (!mounted || !_takesLateWrite) return;
     final series = plan.render(counted);
 
     _focusContentFirst();
@@ -398,11 +417,9 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
 
   /// Keeps the Generator as it was left. A write that fails costs only that,
   /// so it is logged and the insert goes on without it.
-  Future<void> _keepGeneratorDraft(
-    SettingsService settings,
-    GeneratorConfig draft,
-  ) async {
+  Future<void> _keepGeneratorDraft(GeneratorConfig draft) async {
     try {
+      final settings = await SettingsService.getInstance();
       await settings.setGeneratorConfig(draft);
     } catch (e) {
       debugPrint('[NoteEditor] Generator config save error: $e');

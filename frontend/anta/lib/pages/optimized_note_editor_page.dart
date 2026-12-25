@@ -18,6 +18,7 @@ import '../bloc/optimized_note/optimized_note_state.dart';
 import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../bloc/markdown_preview/markdown_preview_bloc.dart';
 import '../bloc/counter/counter_bloc.dart';
+import '../models/calendar_appearance.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/dev_options.dart';
 import '../models/generator_config.dart';
@@ -99,6 +100,7 @@ import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/settings_keys.dart';
 
 part 'optimized_note_editor_page/state.dart';
 part 'optimized_note_editor_page/preview.dart';

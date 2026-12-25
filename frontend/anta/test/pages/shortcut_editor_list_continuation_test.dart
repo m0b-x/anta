@@ -14,6 +14,7 @@ import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/pages/shortcut_editor_page.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 
 /// The shortcut editor's "before" / "after" fields continue a list on
 /// Enter, exactly as the note editor does. They used to do it with a
@@ -147,6 +148,36 @@ void main() {
     expect(saved!.category, 'Gym');
     expect(saved, shortcut);
     expect(find.byType(ShortcutEditorPage), findsNothing);
+  });
+
+  // The bar here works, unlike the settings page's preview, and a series has
+  // no place in a shortcut's own text.
+  testWidgets('the bar leaves the Generator out, shown on the note\'s bar or '
+      'not', (tester) async {
+    final shipped = barBloc.state as MarkdownBarLoaded;
+    final profileId = shipped.activeProfile.id;
+    Future<void> store(List<CustomMarkdownShortcut> shortcuts) async {
+      barBloc.add(UpdateShortcuts(profileId: profileId, shortcuts: shortcuts));
+      await barBloc.stream.first;
+    }
+
+    await tester.runAsync(
+      () => store([
+        for (final s in shipped.currentShortcuts)
+          if (s.id == 'default_generator') s.copyWith(isVisible: true) else s,
+      ]),
+    );
+    await pumpPage(tester);
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.pumpAndSettle();
+
+    final bar = tester.widget<MarkdownBar>(find.byType(MarkdownBar));
+    expect(bar.shortcuts.map((s) => s.id), contains('default_generator'));
+    expect(bar.onGenerator, isNull);
+    expect(find.byIcon(Icons.today), findsOneWidget);
+    expect(find.byIcon(Icons.bolt), findsNothing);
+
+    await tester.runAsync(() => store(shipped.currentShortcuts));
   });
 
   testWidgets('Enter continues a `*` bullet the old grammar ignored', (

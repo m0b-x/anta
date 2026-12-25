@@ -250,6 +250,8 @@ class _SettingsHubPageState extends State<SettingsHubPage> {
               l10n.markdownColorsTitle,
               l10n.vocabularySection,
               l10n.moneySection,
+              l10n.generatorTitle,
+              l10n.generatorLimit,
             ],
             identifier: SemanticsIds.settingsHubRow('markdownSettings'),
             builder: (_, title, description) => _pageRow(

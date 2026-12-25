@@ -158,7 +158,6 @@ void main() {
 
     expect(controller.text, 'one two');
     expect(controller.selection, selection);
-    controller.undo();
-    expect(controller.text, 'one two');
+    expect(controller.canUndo, isFalse);
   });
 }
