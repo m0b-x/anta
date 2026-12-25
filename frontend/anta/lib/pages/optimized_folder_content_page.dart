@@ -59,6 +59,7 @@ import '../widgets/selection_action_bar.dart';
 import '../widgets/selection_app_bar.dart';
 import '../utils/bloc_helpers.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/file_picker_error.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
 import '../widgets/app_dialogs.dart';
@@ -3211,6 +3212,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         allowedExtensions: const ['zip', 'json', 'md', 'txt'],
       );
     } catch (e, st) {
+      if (isPickerAlreadyOpen(e)) return;
       // A picker that cannot open throws instead of answering null, and
       // nothing else would tell the user why no dialog came.
       debugPrint('[FolderPage] file picker failed: $e\n$st');

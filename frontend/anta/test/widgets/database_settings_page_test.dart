@@ -370,6 +370,32 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    for (final (name, failure) in [
+      ('a cancelled picker', null),
+      (
+        'a second tap while the picker opens',
+        PlatformException(code: 'already_active'),
+      ),
+    ]) {
+      testWidgets('$name says nothing', (tester) async {
+        picker
+          ..nextPath = null
+          ..failure = failure;
+
+        final robot = DatabaseSettingsRobot(tester);
+        await robot.pump();
+        await robot.tapButton(l10n.importDatabase);
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(picker.picks, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(robot.showsDialog, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
     testWidgets('the copy fills a determinate bar under a live Cancel; the '
         'check runs under an indeterminate one whose Cancel is disabled', (
       tester,

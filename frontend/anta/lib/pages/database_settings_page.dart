@@ -16,6 +16,7 @@ import '../services/device_state.dart';
 import '../services/import_export_service.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/file_picker_error.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/database_import_dialog.dart';
@@ -708,6 +709,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
     try {
       result = await FilePicker.pickFile(type: FileType.any);
     } catch (e, st) {
+      if (isPickerAlreadyOpen(e)) return;
       // A picker that cannot open throws instead of answering null, and
       // nothing else would tell the user why no dialog came.
       debugPrint('[DatabaseSettings] file picker failed: $e\n$st');

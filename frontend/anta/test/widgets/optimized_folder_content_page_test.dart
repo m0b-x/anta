@@ -3695,6 +3695,35 @@ void main() {
 
       await teardownPage(tester);
     });
+
+    for (final (name, failure) in [
+      ('a cancelled picker', null),
+      (
+        'a second tap while the picker opens',
+        PlatformException(code: 'already_active'),
+      ),
+    ]) {
+      testWidgets('$name says nothing and asks the bloc for nothing', (
+        tester,
+      ) async {
+        final picker = FakeFilePicker()
+          ..failure = failure
+          ..install();
+        await pumpPage(tester);
+        events.clear();
+
+        await tester.tap(find.byTooltip(l10n.importNoteOrFolder));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(picker.picks, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(events.of<ImportExportEvent>(), isEmpty);
+
+        await teardownPage(tester);
+      });
+    }
   });
 
   /// Record D24/D24a: "Confirm before delete" gates the rows' Delete, the
