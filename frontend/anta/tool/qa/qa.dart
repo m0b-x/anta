@@ -24,6 +24,7 @@ import 'src/guest_state.dart';
 import 'src/interrupt.dart';
 import 'src/ios_device.dart';
 import 'src/log_parse.dart';
+import 'src/mac_menu.dart';
 import 'src/macos_device.dart';
 import 'src/pass_history.dart';
 import 'src/pass_report.dart';
@@ -167,6 +168,7 @@ class QaCommandRunner extends CommandRunner<int> {
     addCommand(HoverCommand());
     addCommand(WheelCommand());
     addCommand(WindowCommand());
+    addCommand(MenuCommand());
     addCommand(LongPressCommand());
     addCommand(TextCommand());
     addCommand(WaitCommand());
@@ -3541,6 +3543,112 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
   static Map<String, Object?> _keyArguments(
     ({List<String> modifiers, String key}) chord,
   ) => {AgentKeys.name: chord.key, AgentKeys.modifiers: chord.modifiers};
+}
+
+/// The Mac's menu bar as AppKit has it: printed, or compared.
+class MenuCommand extends QaCommand with MacVerb {
+  MenuCommand() {
+    argParser
+      ..addOption(
+        'is',
+        help:
+            'The whole menu must read so: ` · ` between two items, ` | ` for '
+            'a separator, `*` before one that can be chosen, `✓` before one '
+            'that is checked, its keys after it.',
+      )
+      ..addMultiOption(
+        'has',
+        splitCommas: false,
+        help:
+            'An item the menu must have, word for word as it prints. '
+            'Repeatable.',
+      )
+      ..addOption(
+        'choose',
+        help:
+            'Chooses the item of this title, as a click on it does; exit 2 '
+            'while it is disabled.',
+      )
+      ..addOption(
+        'timeout',
+        defaultsTo: '5',
+        help:
+            'Seconds to keep re-checking: the bar follows the app a moment '
+            'later.',
+      );
+  }
+
+  @override
+  String get name => 'menu';
+
+  @override
+  String get description =>
+      'macOS: the native menu bar — `menu` (every menu), `menu View` (one of '
+      'them), `menu Go --has "*Back ⌘["` and `menu Help --is "*How to use '
+      'ANTA"` (exit 2 when it reads otherwise), `menu Go --choose Calendar`.';
+
+  @override
+  Future<int> run() async {
+    final rest = argResults!.rest;
+    final whole = argResults!['is'] as String?;
+    final has = argResults!['has'] as List<String>;
+    final chosen = argResults!['choose'] as String?;
+    final compares = whole != null || has.isNotEmpty;
+    final needsMenu = compares || chosen != null;
+    if (rest.length > 1 || (needsMenu && rest.isEmpty)) {
+      throw UsageFailure(
+        'menu takes one menu\'s title${needsMenu ? ', and needs it here' : ''} '
+        '(got "${rest.join(' ')}")',
+      );
+    }
+    if (chosen != null && compares) {
+      throw UsageFailure('--choose goes without --is and --has');
+    }
+    final wanted = rest.firstOrNull;
+    final seconds = intOption('timeout') ?? 5;
+    final agent = await macAgent();
+    if (chosen != null) {
+      await agent.window(AgentWindowActions.choose, {
+        AgentKeys.menu: wanted,
+        AgentKeys.name: chosen,
+      });
+      out('chose $wanted ▸ $chosen');
+      return 0;
+    }
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    while (true) {
+      final report = await agent.window(AgentWindowActions.menu);
+      final menus = [
+        for (final menu in report[AgentKeys.menu] as List)
+          MacMenu.of(menu as Map<String, dynamic>),
+      ];
+      final menu = menus.where((menu) => menu.title == wanted).firstOrNull;
+      final misses = [
+        if (wanted != null && menu == null)
+          'no menu "$wanted"; there are '
+              '${menus.map((menu) => menu.title).join(', ')}',
+        if (menu != null) ...[
+          if (whole != null && '$menu' != whole) 'is not "$whole"',
+          for (final item in has)
+            if (!menu.items.contains(item)) 'has no "$item"',
+        ],
+      ];
+      if (misses.isEmpty) {
+        for (final shown in menu == null ? menus : [menu]) {
+          out('${shown.title}: $shown');
+        }
+        return 0;
+      }
+      if (!DateTime.now().isBefore(deadline)) {
+        throw TargetFailure(
+          'the menu bar is not as asked after ${seconds}s:\n  '
+          '${misses.join('\n  ')}'
+          '${menu == null ? '' : '\n${menu.title}: $menu'}',
+        );
+      }
+      await pause(const Duration(milliseconds: 200));
+    }
+  }
 }
 
 class LongPressCommand extends TargetCommand with PostActions {

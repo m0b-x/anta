@@ -111,13 +111,22 @@ void main() {
     });
     final mac = MacWindow();
     await mac.closeWindow();
-    await mac.nameSystemItems({'hide:': 'ANTA ausblenden'});
+    await mac.nameSystemItems(
+      {'hide:': 'ANTA ausblenden', 'toggleFullScreen:': 'Vollbildmodus'},
+      inFullScreen: {'toggleFullScreen:': 'Vollbildmodus aus'},
+    );
     await mac.checkMenuItems([
       ['View', 'Month'],
     ]);
     expect(heard, {
       MacWindow.closeWindowMethod: null,
-      MacWindow.systemTitlesMethod: {'hide:': 'ANTA ausblenden'},
+      MacWindow.systemTitlesMethod: {
+        'titles': {
+          'hide:': 'ANTA ausblenden',
+          'toggleFullScreen:': 'Vollbildmodus',
+        },
+        'inFullScreen': {'toggleFullScreen:': 'Vollbildmodus aus'},
+      },
       MacWindow.checkMenuItemsMethod: [
         ['View', 'Month'],
       ],
@@ -224,6 +233,7 @@ void main() {
       expect(swift, contains('name: "${MacWindow.channelName}"'));
       for (final method in [
         MacWindow.showMethod,
+        MacWindow.bringBackMethod,
         MacWindow.leadingInsetMethod,
         MacWindow.titleBarPressedMethod,
         MacWindow.answeringQuitMethod,
@@ -402,8 +412,18 @@ void main() {
         allOf(
           contains('titles[NSStringFromSelector(action)]'),
           contains('name(systemMenu)'),
+          contains('name(NSApp.mainMenu)'),
+          contains('styleMask.contains(.fullScreen)'),
         ),
       );
+      expect(body(swift, 'func handle('), contains('named["titles"]'));
+      expect(body(swift, 'func handle('), contains('named["inFullScreen"]'));
+      for (final turn in ['Enter', 'Exit']) {
+        expect(
+          body(swift, 'func windowDid${turn}FullScreen('),
+          contains('nameSystemItems()'),
+        );
+      }
       expect(
         body(swift, 'func checkMenuItems('),
         allOf(
@@ -492,7 +512,7 @@ void main() {
         ).allMatches(tables.first))
           entry[1]!: entry[2]!,
         for (final entry in RegExp(
-          r'"([a-z0-9,.])": (\d+)',
+          r'"([a-z0-9,.=\[\]-])": (\d+)',
         ).allMatches(tables.last))
           entry[1]!: entry[2]!,
       };

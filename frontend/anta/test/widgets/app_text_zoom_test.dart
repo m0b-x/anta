@@ -1,66 +1,91 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/core/qa/qa_overrides.dart';
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/services/device_state.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/widgets/app_text_zoom.dart';
 
 import '../support/mac_layout_variant.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   tearDown(() => QaOverrides.textScale.value = null);
 
+  Future<double?> kept() async {
+    await pumpEventQueue();
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getDouble(SettingsKeys.macTextZoom);
+  }
+
   group('the steps', () {
-    test('go up and down one at a time, and stop at the ends', () async {
-      final kept = <double>[];
-      final zoom = TextZoom(keep: (step) async => kept.add(step));
-      expect(zoom.value, 1.0);
+    test(
+      'go up and down one at a time, stop at the ends, and are kept',
+      () async {
+        final zoom = TextZoom();
+        expect(zoom.value, 1.0);
+        expect(await kept(), isNull);
 
-      final up = <double>[];
-      while (zoom.canZoomIn) {
+        final up = <double>[];
+        while (zoom.canZoomIn) {
+          zoom.zoomIn();
+          up.add(zoom.value);
+        }
+        expect(up, [1.15, 1.3, 1.5, 1.75, 2.0]);
         zoom.zoomIn();
-        up.add(zoom.value);
-      }
-      expect(up, [1.15, 1.3, 1.5, 1.75, 2.0]);
-      zoom.zoomIn();
-      expect(zoom.value, 2.0);
+        expect(zoom.value, 2.0);
+        expect(await kept(), 2.0);
 
-      while (zoom.canZoomOut) {
+        while (zoom.canZoomOut) {
+          zoom.zoomOut();
+        }
         zoom.zoomOut();
+        expect(zoom.value, 0.85);
+        expect(await kept(), 0.85);
+
+        zoom.reset();
+        expect(zoom.value, 1.0);
+        expect(await kept(), 1.0);
+      },
+    );
+
+    test('a kept step is taken up by the next launch, anything else left '
+        'aside', () async {
+      for (final (stored, value) in <(Object?, double)>[
+        (1.3, 1.3),
+        (1.4, 1.0),
+        (double.nan, 1.0),
+        ('large', 1.0),
+        (null, 1.0),
+      ]) {
+        SharedPreferences.setMockInitialValues({
+          SettingsKeys.macTextZoom: ?stored,
+        });
+        final zoom = TextZoom();
+        await zoom.restore();
+        expect(zoom.value, value, reason: '$stored');
       }
-      zoom.zoomOut();
-      expect(zoom.value, 0.85);
-
-      zoom
-        ..reset()
-        ..reset();
-      expect(zoom.value, 1.0);
-      expect(kept, [...up, 1.75, 1.5, 1.3, 1.15, 1.0, 0.85, 1.0]);
     });
 
-    test('a kept step is taken up and written no second time; anything else is '
-        'left aside', () {
-      final kept = <double>[];
-      final zoom = TextZoom(keep: (step) async => kept.add(step))
-        ..restore(1.4)
-        ..restore(double.nan);
-      expect(zoom.value, 1.0);
-      zoom.restore(1.3);
-      expect(zoom.value, 1.3);
-      expect(kept, isEmpty);
-    });
-
-    test('one that cannot be kept still zooms', () async {
-      final zoom = TextZoom(keep: (_) async => throw StateError('full'))
-        ..zoomIn();
+    test('is this machine\'s: a database switch leaves it, and it is no state '
+        'a new phone drops', () async {
+      final zoom = TextZoom()..zoomIn();
       await pumpEventQueue();
+      DatabaseLifecycle.notifyDatabaseSwitching();
       expect(zoom.value, 1.15);
+      final next = TextZoom();
+      await next.restore();
+      expect(next.value, 1.15);
+      expect(DeviceState.keys, isNot(contains(SettingsKeys.macTextZoom)));
     });
   });
 
   group('drawn', () {
     late TextZoom zoom;
-    setUp(() => zoom = TextZoom(keep: (_) async {}));
+    setUp(() => zoom = TextZoom());
 
     Widget host({double platform = 1}) => MaterialApp(
       builder: (context, child) => MediaQuery(

@@ -1,0 +1,24 @@
+# The menus in German and Romanian, the system's items included, and English
+# again, each without a relaunch.
+# - The lines AppKit adds to Edit are in the language the app was started in,
+#   which is the Mac's: no flow can change that.
+set locale=de
+menu ANTA --is "*Über ANTA | *Einstellungen … ⌘, | *ANTA ausblenden ⌘H · *Andere ausblenden ⌥⌘H | *ANTA beenden ⌘Q"
+menu Ablage --is "Neue Notiz ⌘N · Neuer Ordner ⇧⌘N · Neues Ereignis ⌥⌘N · Neues Ereignis aus Vorlage | *Fenster schließen ⌘W · Sichern ⌘S | Importieren … · Kopie senden … · Ereignisse exportieren (.ics) …"
+menu Bearbeiten --has "Widerrufen ⌘Z" --has "Alles auswählen ⌘A" --has "Alle Notizen durchsuchen … ⌥⌘F" --has "Suchen und Ersetzen …"
+menu Format --is "Fett ⌘B · Kursiv ⌘I | Kontrollkästchen ⇧⌘L · Aufzählungsliste ⇧⌘7 · Nummerierte Liste ⇧⌘9 | Deine Kurzbefehle"
+menu Darstellung --is "Seitenleiste ausblenden ⌃⌘S · Tagesspalte ausblenden ⌥⌘I | Monat ⌘1 · 2 Wochen ⌘2 · Woche ⌘3 | Notizvorschau ⇧⌘P | *Vergrößern ⌘+ · *Verkleinern ⌘- · *Originalgröße ⌘0 | *Vollbildmodus fn F"
+menu "Gehe zu" --has "Zurück ⌘[" --has "*Kalender" --has "*Alle Notizen"
+menu Fenster --is "*Minimieren ⌘M · *Zoomen | *ANTA | *Alle nach vorne bringen"
+menu Hilfe --is "*So nutzt du ANTA"
+set locale=ro
+menu ANTA --is "*Despre ANTA | *Configurări… ⌘, | *Ascundeți ANTA ⌘H · *Ascundeți restul ⌥⌘H | *Închideți aplicația ANTA ⌘Q"
+menu Fișier --is "Notiță nouă ⌘N · Folder nou ⇧⌘N · Eveniment nou ⌥⌘N · Eveniment nou din șablon | *Închideți fereastra ⌘W · Salvați ⌘S | Importați… · Trimiteți o copie… · Exportați evenimentele (.ics)…"
+menu Format --is "Aldin ⌘B · Cursiv ⌘I | Casetă de bifat ⇧⌘L · Listă cu marcatori ⇧⌘7 · Listă numerotată ⇧⌘9 | Scurtăturile tale"
+menu Vizualizare --is "Ascundeți bara laterală ⌃⌘S · Ascundeți coloana zilei ⌥⌘I | Lună ⌘1 · 2 săptămâni ⌘2 · Săptămână ⌘3 | Previzualizați notița ⇧⌘P | *Zoom înainte ⌘+ · *Zoom înapoi ⌘- · *Dimensiune efectivă ⌘0 | *Afișați pe tot ecranul fn F"
+menu Accesare --has "Înapoi ⌘[" --has "*Calendar" --has "*Toate notițele"
+menu Fereastră --is "*Minimizați ⌘M · *Zoom | *ANTA | *Aduceți tot în față"
+menu Ajutor --is "*Cum folosești ANTA"
+set locale=en
+menu View --has "*Enter Full Screen fn F"
+errors --strict

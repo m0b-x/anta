@@ -22036,6 +22036,24 @@ abstract class AppLocalizations {
   /// **'Actual Size'**
   String get menuActualSize;
 
+  /// Mac menu bar, View menu: the system's command that takes the window into full screen
+  ///
+  /// In en, this message translates to:
+  /// **'Enter Full Screen'**
+  String get menuEnterFullScreen;
+
+  /// Mac menu bar, View menu: what Enter Full Screen reads while the window is in full screen
+  ///
+  /// In en, this message translates to:
+  /// **'Exit Full Screen'**
+  String get menuExitFullScreen;
+
+  /// Mac menu bar, Go menu: opens the list of every note. The sidebar's row in the capitals of a menu
+  ///
+  /// In en, this message translates to:
+  /// **'All Notes'**
+  String get menuAllNotes;
+
   /// Mac menu bar, Go menu: the opposite of Back
   ///
   /// In en, this message translates to:

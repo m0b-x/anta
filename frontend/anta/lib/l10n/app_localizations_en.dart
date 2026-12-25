@@ -15110,6 +15110,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuActualSize => 'Actual Size';
 
   @override
+  String get menuEnterFullScreen => 'Enter Full Screen';
+
+  @override
+  String get menuExitFullScreen => 'Exit Full Screen';
+
+  @override
+  String get menuAllNotes => 'All Notes';
+
+  @override
   String get menuForward => 'Forward';
 
   @override

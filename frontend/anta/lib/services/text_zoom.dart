@@ -1,17 +1,16 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/settings_keys.dart';
-import 'settings_service.dart';
 
 /// How large the Mac app draws its text, over the platform's own scale: View ▸
-/// Zoom In, Zoom Out and Actual Size.
+/// Zoom In, Zoom Out and Actual Size. This machine's, whichever database is
+/// open, so it is kept in the preferences.
 ///
 /// Outside GetIt, like `MacWindow`: `MaterialApp.builder` reads it above
 /// everything that is drawn.
 class TextZoom extends ValueNotifier<double> {
-  TextZoom({AsyncValueSetter<double> keep = _keepInSettings})
-    : _keep = keep,
-      super(actualSize);
+  TextZoom() : super(actualSize);
 
   /// What a zoom goes through, and its two ends.
   static const List<double> steps = [
@@ -28,15 +27,19 @@ class TextZoom extends ValueNotifier<double> {
   /// The app-wide instance.
   static final TextZoom instance = TextZoom();
 
-  final AsyncValueSetter<double> _keep;
-
   bool get canZoomIn => value < steps.last;
   bool get canZoomOut => value > steps.first;
 
-  /// Takes up what an earlier launch kept. A value that is no step, from
-  /// another build or an edited database, is left aside.
-  void restore(double kept) {
-    if (steps.contains(kept)) value = kept;
+  /// Takes up what an earlier launch kept. A value that is no step, another
+  /// build's, is left aside. Never throws: the launch waits for it.
+  Future<void> restore() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final kept = preferences.getDouble(SettingsKeys.macTextZoom);
+      if (steps.contains(kept)) value = kept!;
+    } catch (e, st) {
+      debugPrint('[TextZoom] not restored: $e\n$st');
+    }
   }
 
   void zoomIn() {
@@ -53,12 +56,10 @@ class TextZoom extends ValueNotifier<double> {
     if (step == value) return;
     value = step;
     try {
-      await _keep(step);
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setDouble(SettingsKeys.macTextZoom, step);
     } catch (e, st) {
       debugPrint('[TextZoom] $step not kept: $e\n$st');
     }
   }
-
-  static Future<void> _keepInSettings(double step) async =>
-      (await SettingsService.getInstance()).setMacTextZoom(step);
 }

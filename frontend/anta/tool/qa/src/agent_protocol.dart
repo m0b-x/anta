@@ -114,6 +114,12 @@ abstract final class AgentKeys {
   /// into. Absent from a build that predates it.
   static const String isKey = 'key';
 
+  /// `window`'s report after [AgentWindowActions.menu]: the native menu bar,
+  /// a map for each menu with its `title` and `items`. An item has a `title`,
+  /// `enabled`, `checked`, the `keys` it draws and `items` of its own when it
+  /// is a submenu, or is a `separator`.
+  static const String menu = 'menu';
+
   /// `move-event`: how far to move the start, and in the answer the minute
   /// of the day it starts at now.
   static const String minutes = 'minutes';
@@ -249,6 +255,15 @@ abstract final class AgentWindowActions {
   /// other op reaches it.
   static const String cancelPanel = 'cancel-panel';
 
+  /// Adds the menu bar to the report ([AgentKeys.menu]): AppKit's own, which
+  /// is what the system made of the one Flutter handed it.
+  static const String menu = 'menu';
+
+  /// Chooses the item [AgentKeys.name] of the menu [AgentKeys.menu], both by
+  /// title, as a click on it does, and is refused what a click is. For the
+  /// items with no shortcut and those whose shortcut is the system's.
+  static const String choose = 'choose';
+
   static const List<String> all = [
     click,
     key,
@@ -256,6 +271,8 @@ abstract final class AgentWindowActions {
     close,
     show,
     cancelPanel,
+    menu,
+    choose,
   ];
 }
 
@@ -266,11 +283,16 @@ abstract final class AgentPerfActions {
 }
 
 /// Splits `cmd+shift+s` into the modifiers it holds and its last key;
-/// [refuse] says what is wrong with one that is not such a spec.
+/// [refuse] says what is wrong with one that is not such a spec. `cmd++` is
+/// `cmd+shift+=`: a plus sign has no key of its own.
 ({List<String> modifiers, String key}) parseChord(
   String spec, {
   required Never Function(String message) refuse,
 }) {
+  if (spec.endsWith('++')) {
+    final plus = spec.substring(0, spec.length - 2);
+    return parseChord('$plus+shift+=', refuse: refuse);
+  }
   final parts = [
     for (final part in spec.split('+'))
       if (part.trim().isNotEmpty) part.trim(),
@@ -423,7 +445,8 @@ const Set<String> agentWindowKeys = {
   'arrowUp', 'arrowDown', 'arrowLeft', 'arrowRight', 'pageUp', 'pageDown',
   'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', //
   'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '.',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '.', //
+  '-', '=', '[', ']',
 };
 
 /// The name [agentWindowKeys] has for the key a person wrote; [refuse] says

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -12,6 +13,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/text_zoom.dart';
+import 'package:anta/widgets/app_command_scope.dart';
 import 'package:anta/widgets/app_menu_bar.dart';
 import 'package:anta/widgets/app_shell.dart';
 
@@ -46,7 +48,8 @@ void main() {
     log.clear();
     systemTitles = null;
     checks.clear();
-    zoom = TextZoom(keep: (_) async {});
+    SharedPreferences.setMockInitialValues({});
+    zoom = TextZoom();
     messenger.setMockMethodCallHandler(SystemChannels.menu, (call) async {
       if (call.method != 'Menu.setMenus') return null;
       final window = (call.arguments as Map<Object?, Object?>)['0']! as List;
@@ -96,9 +99,16 @@ void main() {
           ),
   );
 
-  Future<void> pumpShell(WidgetTester tester, {Locale? locale}) async {
+  Future<void> pumpShell(
+    WidgetTester tester, {
+    Locale? locale,
+    Map<Enum, PlaceRule> places = const {},
+  }) async {
     useMacLayout(tester);
-    final shell = ShellController(root: const StubPage('root'));
+    final shell = ShellController(
+      root: const StubPage('root'),
+      places: {...shellPlaces, ...places},
+    );
     addTearDown(shell.dispose);
     await tester.pumpWidget(
       app(shell: shell, locale: locale ?? const Locale('en')),
@@ -194,7 +204,7 @@ void main() {
       'Back ⌘[ · Forward ⌘] | '
       'Today ⌘t · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘t | '
       '*Calendar · *Overview · *Report · *Checks · *Categories · *Alerts | '
-      '*All notes · *Recent · *Counters · *Charts',
+      '*All Notes · *Recent · *Counters · *Charts',
     );
     expect(
       read('Window'),
@@ -274,8 +284,8 @@ void main() {
     withdraw();
   });
 
-  testWidgets('under a dialog only the text items, the Window menu and the '
-      'system\'s own are left, and Undo is the field\'s, not the page\'s', (
+  testWidgets('under a dialog the window\'s own two and what the field '
+      'answers are left, and a sidebar that is hidden still reads so', (
     tester,
   ) async {
     await pumpShell(tester);
@@ -284,6 +294,10 @@ void main() {
       commands.publish({
         AppCommandId.newNote: AppCommandBinding(invoke: () => ran.add('note')),
         AppCommandId.undo: AppCommandBinding(invoke: () => ran.add('undo')),
+        AppCommandId.hideSidebar: AppCommandBinding(
+          invoke: () => ran.add('sidebar'),
+          isChecked: () => true,
+        ),
       }),
     );
     await tester.pumpAndSettle();
@@ -302,8 +316,12 @@ void main() {
           if (line['enabled'] == true && line['label'] != null)
             '${line['label']}',
     ];
-    expect(usable(), ['ANTA']);
+    expect(usable(), ['Close Window', 'ANTA']);
     expect(read('ANTA'), contains('<quit>'));
+    expect(enabled('View', 'Show Sidebar'), isFalse);
+    log.clear();
+    await choose(tester, ['File', 'Close Window']);
+    expect(log, [MacWindow.closeWindowMethod]);
 
     AppNavigator.navigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
@@ -315,6 +333,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(usable(), [
+      'Close Window',
       'Undo',
       'Redo',
       'Cut',
@@ -333,9 +352,8 @@ void main() {
     expect(ran, ['undo']);
   });
 
-  testWidgets('Edit works on the focused field through the text intents', (
-    tester,
-  ) async {
+  testWidgets('Edit works on the focused field through the text intents, '
+      'before any page that answers the same', (tester) async {
     useMacLayout(tester);
     final clipboard = <String?>[];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -353,15 +371,22 @@ void main() {
     addTearDown(field.dispose);
     final focus = FocusNode();
     addTearDown(focus.dispose);
+    final ran = <String>[];
     await tester.pumpWidget(
       app(
-        home: Scaffold(
-          body: TextField(controller: field, focusNode: focus),
+        home: AppCommandScope(
+          commands: {
+            AppCommandId.cut: AppCommandBinding(invoke: () => ran.add('cut')),
+          },
+          child: Scaffold(
+            body: TextField(controller: field, focusNode: focus),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(enabled('Edit', 'Select All'), isFalse);
+    expect(enabled('Edit', 'Cut'), isTrue);
 
     focus.requestFocus();
     await tester.pumpAndSettle();
@@ -374,28 +399,138 @@ void main() {
     await choose(tester, ['Edit', 'Cut']);
     expect(clipboard, ['squat']);
     expect(field.text, isEmpty);
+    expect(ran, isEmpty);
 
     focus.unfocus();
     await tester.pumpAndSettle();
     expect(enabled('Edit', 'Select All'), isFalse);
+    await choose(tester, ['Edit', 'Cut']);
+    expect(ran, ['cut']);
+  });
+
+  testWidgets('Edit works on a selectable text, which takes no typing', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      app(
+        home: SelectionArea(focusNode: focus, child: const Text('squat')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enabled('Edit', 'Copy'), isFalse);
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(enabled('Edit', 'Copy'), isTrue);
+    expect(enabled('Edit', 'Select All'), isTrue);
+    expect(enabled('Edit', 'Cut'), isFalse);
+    expect(enabled('Edit', 'Paste'), isFalse);
+  });
+
+  testWidgets('the keys going from field to field set no menu', (tester) async {
+    useMacLayout(tester);
+    final (one, two) = (FocusNode(), FocusNode());
+    addTearDown(one.dispose);
+    addTearDown(two.dispose);
+    await tester.pumpWidget(
+      app(
+        home: Scaffold(
+          body: Column(
+            children: [
+              TextField(focusNode: one),
+              TextField(focusNode: two),
+            ],
+          ),
+        ),
+      ),
+    );
+    one.requestFocus();
+    await tester.pumpAndSettle();
+    final set = timesSet;
+    for (final field in [two, one, two]) {
+      field.requestFocus();
+      await tester.pumpAndSettle();
+      expect(field.hasPrimaryFocus, isTrue);
+    }
+    expect(timesSet, set);
+  });
+
+  testWidgets('a binding that throws costs its own item and no other', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    Never fail() => throw StateError('gone');
+    final reported = <Object>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    final withdraw = commands.publish({
+      AppCommandId.newNote: AppCommandBinding(invoke: () {}, isEnabled: fail),
+      AppCommandId.showMonth: AppCommandBinding(invoke: () {}, isChecked: fail),
+      AppCommandId.yourShortcuts: AppCommandBinding.submenu(children: fail),
+      AppCommandId.newFolder: AppCommandBinding(invoke: () {}),
+    });
+    await tester.pumpAndSettle();
+    withdraw();
+    FlutterError.onError = report;
+    expect(reported, everyElement(isStateError));
+    expect(reported.length, greaterThanOrEqualTo(3));
+    expect(enabled('File', 'New Note'), isFalse);
+    expect(enabled('View', 'Month'), isFalse);
+    expect(enabled('Format', 'Your Shortcuts'), isFalse);
+    expect(enabled('File', 'New Folder'), isTrue);
+  });
+
+  testWidgets('the two Hide items read Show while what they hide is hidden, '
+      'and show no check', (tester) async {
+    await pumpShell(tester);
+    var hidden = false;
+    final binding = AppCommandBinding(
+      invoke: () => hidden = !hidden,
+      isChecked: () => hidden,
+    );
+    addTearDown(
+      commands.publish({
+        AppCommandId.hideSidebar: binding,
+        AppCommandId.hideDayColumn: binding,
+      }),
+    );
+    await tester.pumpAndSettle();
+    await choose(tester, ['View', 'Hide Sidebar']);
+    commands.refresh();
+    await tester.pumpAndSettle();
+    expect(
+      read('View'),
+      startsWith('*Show Sidebar ⌃⌘s · *Show Day Column ⌥⌘i'),
+    );
+    expect(checks, isEmpty);
+    await choose(tester, ['View', 'Show Day Column']);
+    commands.refresh();
+    await tester.pumpAndSettle();
+    expect(enabled('View', 'Hide Sidebar'), isTrue);
   });
 
   testWidgets('another language titles the menus anew, the system\'s items '
       'first', (tester) async {
     await pumpShell(tester);
     expect(systemTitles, {
-      'hide:': 'Hide ANTA',
-      'hideOtherApplications:': 'Hide Others',
-      'terminate:': 'Quit ANTA',
-      'performMiniaturize:': 'Minimize',
-      'performZoom:': 'Zoom',
-      'arrangeInFront:': 'Bring All to Front',
+      'titles': {
+        'hide:': 'Hide ANTA',
+        'hideOtherApplications:': 'Hide Others',
+        'terminate:': 'Quit ANTA',
+        'toggleFullScreen:': 'Enter Full Screen',
+        'performMiniaturize:': 'Minimize',
+        'performZoom:': 'Zoom',
+        'arrangeInFront:': 'Bring All to Front',
+      },
+      'inFullScreen': {'toggleFullScreen:': 'Exit Full Screen'},
     });
     expect(log.first, MacWindow.systemTitlesMethod);
 
     log.clear();
     await pumpShell(tester, locale: const Locale('de'));
-    expect(systemTitles!['terminate:'], 'ANTA beenden');
+    expect(systemTitles!['titles'], containsPair('terminate:', 'ANTA beenden'));
     expect(log, [MacWindow.systemTitlesMethod, 'menus']);
     expect(menus.map((menu) => menu['label']), [
       'ANTA',
@@ -429,8 +564,31 @@ void main() {
     expect(enabled('Go', 'Back'), isFalse);
   });
 
-  testWidgets('About opens the drawer\'s dialog, and the window comes back '
-      'first when it is hidden', (tester) async {
+  testWidgets('Back goes back in a column, and is there as soon as a page is '
+      'put over another in it', (tester) async {
+    await pumpShell(
+      tester,
+      places: {UnstampedPage.check: (_) => PagePlace.deeper},
+    );
+    expect(enabled('Go', 'Back'), isFalse);
+    unawaited(
+      AppNavigator.rootPush<void>(
+        const StubPage('deeper'),
+        kind: UnstampedPage.check,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('page deeper'), findsOneWidget);
+    expect(enabled('Go', 'Back'), isTrue);
+    expect(enabled('Go', 'Calendar'), isTrue, reason: 'no route is over it');
+
+    await choose(tester, ['Go', 'Back']);
+    expect(find.text('page deeper'), findsNothing);
+    expect(find.text('page root'), findsOneWidget);
+    expect(enabled('Go', 'Back'), isFalse);
+  });
+
+  testWidgets('About opens the drawer\'s dialog', (tester) async {
     await pumpShell(tester);
     await choose(tester, ['ANTA', 'About ANTA']);
     expect(
@@ -438,26 +596,52 @@ void main() {
       findsOneWidget,
     );
     expect(log, isNot(contains(MacWindow.showMethod)));
-    AppNavigator.navigatorKey.currentState!.pop();
-    await tester.pumpAndSettle();
+  });
 
-    final about = line(['ANTA', 'About ANTA'])['id'];
+  testWidgets('a command of a page\'s brings a closed window back before it '
+      'runs, and Close Window does not', (tester) async {
+    await pumpShell(tester);
     addTearDown(
-      () => tester.binding.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      ),
+      commands.publish({
+        AppCommandId.newNote: AppCommandBinding(invoke: () => log.add('note')),
+        AppCommandId.newEventFromTemplate: AppCommandBinding.submenu(
+          children: () => [(label: 'Swim', invoke: () => log.add('swim'))],
+        ),
+      }),
     );
-    tester.binding
-      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    await messenger.handlePlatformMessage(
-      SystemChannels.menu.name,
-      SystemChannels.menu.codec.encodeMethodCall(
-        MethodCall('Menu.selectedCallback', about),
-      ),
-      (_) {},
-    );
-    expect(log, contains(MacWindow.showMethod));
+    await tester.pumpAndSettle();
+    final ids = [
+      for (final path in [
+        ['File', 'New Note'],
+        ['File', 'New Event from Template', 'Swim'],
+        ['View', 'Zoom In'],
+        ['Window', 'ANTA'],
+        ['File', 'Close Window'],
+      ])
+        line(path)['id'],
+    ];
+    // Still resumed: right after ⌘W the app has not heard that it is hidden,
+    // and the command brings the window back all the same.
+    log.clear();
+    for (final id in ids) {
+      await messenger.handlePlatformMessage(
+        SystemChannels.menu.name,
+        SystemChannels.menu.codec.encodeMethodCall(
+          MethodCall('Menu.selectedCallback', id),
+        ),
+        (_) {},
+      );
+    }
+    expect(log, [
+      MacWindow.bringBackMethod,
+      'note',
+      MacWindow.bringBackMethod,
+      'swim',
+      MacWindow.bringBackMethod,
+      MacWindow.showMethod,
+      MacWindow.closeWindowMethod,
+    ]);
+    expect(zoom.value, 1.15);
   });
 
   testWidgets('neither Settings nor the guide opens over the onboarding, and '
@@ -507,6 +691,42 @@ void main() {
     expect(zoom.value, 1.0);
   });
 
+  testWidgets('⌘= zooms in as ⌘+ does, wherever the keys are, and no other '
+      'chord of that key', (tester) async {
+    await pumpShell(tester);
+    Future<bool> press(List<LogicalKeyboardKey> held) async {
+      for (final key in held) {
+        await tester.sendKeyDownEvent(key);
+      }
+      final handled = await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      for (final key in held.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      return handled;
+    }
+
+    expect(await press([LogicalKeyboardKey.metaLeft]), isTrue);
+    expect(zoom.value, 1.15);
+    // The menu's own.
+    expect(
+      await press([LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.shiftLeft]),
+      isFalse,
+    );
+    expect(await press([]), isFalse);
+    expect(zoom.value, 1.15);
+
+    unawaited(
+      showDialog<void>(
+        context: AppNavigator.navigatorKey.currentContext!,
+        builder: (_) => const AlertDialog(content: Text('dialog')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await press([LogicalKeyboardKey.metaLeft]);
+    expect(zoom.value, 1.15, reason: 'the item is disabled there');
+  });
+
   testWidgets('off the Mac layout there is no menu bar', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
@@ -541,7 +761,7 @@ void main() {
       ),
     );
     final restored = source.indexOf(
-      'TextZoom.instance.restore(await settings.getMacTextZoom());',
+      'if (MacLayout.active) await TextZoom.instance.restore();',
     );
     expect(restored, isPositive);
     expect(restored, lessThan(source.indexOf('_showOnboarding = !completed')));

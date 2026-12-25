@@ -451,9 +451,10 @@ class SettingsKeys {
   static const String restoreLocationMode = 'restore_location_mode';
   static const String defaultRestoreLocationMode = 'everything';
 
-  /// The Mac app's text zoom (`TextZoom`), one of its steps. Of this machine's
-  /// window alone: a phone never reads it, and like [lastLocationStack] it is
-  /// left out of the backup.
+  /// The Mac app's text zoom (`TextZoom`), one of its steps. In the app's
+  /// preferences and never in a database, which is switched, shared whole and
+  /// restored (D36 of `docs/macos-seam.md`): it is this machine's window's
+  /// alone. No phone reads it, so it is none of `DeviceState.keys` either.
   static const String macTextZoom = 'mac_text_zoom';
   static const double defaultMacTextZoom = 1.0;
 

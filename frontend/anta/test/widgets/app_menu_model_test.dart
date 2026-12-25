@@ -57,12 +57,18 @@ void main() {
         final titles = [
           menu.title(l10n),
           for (final item in menu.groups.expand((group) => group))
-            switch (item) {
-              AppMenuCommand(:final title) => title(l10n),
-              AppMenuSubmenu(:final title) => title(l10n),
-              AppMenuSystemItem(:final title?) => title(l10n),
-              AppMenuSystemItem() => 'AppKit\'s own',
-            },
+            for (final title in switch (item) {
+              AppMenuCommand(:final title, :final checkedTitle) => [
+                title,
+                ?checkedTitle,
+              ],
+              AppMenuSubmenu(:final title) => [title],
+              AppMenuSystemItem(:final title, :final fullScreenTitle) => [
+                title,
+                ?fullScreenTitle,
+              ],
+            })
+              title(l10n),
         ];
         expect(titles, everyElement(isNotEmpty));
         // The ANTA menu's own name is none of its lines.

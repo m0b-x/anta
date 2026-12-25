@@ -10,33 +10,35 @@ import 'about_anta.dart';
 import 'app_menu_model.dart';
 import 'app_places.dart';
 
-/// What the app answers from anywhere, whatever page is shown. A page that
-/// publishes one of these ids answers it instead.
+/// What the app answers from anywhere, whatever page is shown, where no page
+/// publishes the id itself. Edit's six are not among them: the widget with the
+/// keys answers those (`AppCommands.read`).
 Map<AppCommandId, AppCommandBinding> appWideCommands({
   required MacWindow window,
   required TextZoom zoom,
 }) => {
-  AppCommandId.about: AppCommandBinding(
-    invoke: () => _open(window, showAboutAnta),
-  ),
+  AppCommandId.about: AppCommandBinding(invoke: () => _open(showAboutAnta)),
   // Not before the shell is there: neither page belongs over the onboarding.
   AppCommandId.settings: AppCommandBinding(
-    invoke: () => _open(window, AppNavigator.toSettingsHub),
+    invoke: () => _open(AppNavigator.toSettingsHub),
     isEnabled: _hasShell,
   ),
   AppCommandId.howToUse: AppCommandBinding(
-    invoke: () => _open(window, AppNavigator.toGuideHub),
+    invoke: () => _open(AppNavigator.toGuideHub),
     isEnabled: _hasShell,
   ),
+  // Both under a popup too, as the red button and the Dock work there.
   AppCommandId.closeWindow: AppCommandBinding(
     invoke: () => unawaited(window.closeWindow()),
+    worksInPopups: true,
   ),
   AppCommandId.showWindow: AppCommandBinding(
     invoke: () => unawaited(window.show()),
+    worksInPopups: true,
   ),
   for (final place in AppPlace.values)
     commandTo(place): AppCommandBinding(
-      invoke: () => _open(window, place.open),
+      invoke: () => _open(place.open),
       isEnabled: () => AppNavigator.shell?.isInFront ?? false,
     ),
   AppCommandId.goBack: const AppCommandBinding(
@@ -52,62 +54,32 @@ Map<AppCommandId, AppCommandBinding> appWideCommands({
     isEnabled: () => zoom.canZoomOut,
   ),
   AppCommandId.actualSize: AppCommandBinding(invoke: zoom.reset),
-  AppCommandId.undo: _inField(
-    const UndoTextIntent(SelectionChangedCause.keyboard),
-  ),
-  AppCommandId.redo: _inField(
-    const RedoTextIntent(SelectionChangedCause.keyboard),
-  ),
-  AppCommandId.cut: _inField(
-    const CopySelectionTextIntent.cut(SelectionChangedCause.keyboard),
-  ),
-  AppCommandId.copy: _inField(CopySelectionTextIntent.copy),
-  AppCommandId.paste: _inField(
-    const PasteTextIntent(SelectionChangedCause.keyboard),
-  ),
-  AppCommandId.selectAll: _inField(
-    const SelectAllTextIntent(SelectionChangedCause.keyboard),
-  ),
 };
 
 bool _hasShell() => AppNavigator.shell != null;
 
-/// Opens something in the window, which the menu bar outlives: closed or in
-/// the Dock, it comes back first, or the choice would seem to do nothing.
-void _open(MacWindow window, Future<void> Function(BuildContext) open) {
+void _open(Future<void> Function(BuildContext) open) {
   final context = AppNavigator.navigatorKey.currentContext;
-  if (context == null) return;
-  if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden) {
-    unawaited(window.show());
-  }
-  unawaited(open(context));
+  if (context != null) unawaited(open(context));
 }
 
-/// Go ▸ Back, the one place for it: today the way back from a page that lies
-/// over the shell. A column's own way back joins here once the columns stack.
+/// Go ▸ Back, the one place for it: out of a page over the shell, else back in
+/// a column.
 void _goBack() {
-  unawaited(AppNavigator.navigatorKey.currentState?.maybePop());
+  if (_isUnderPage) {
+    unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+  } else {
+    unawaited(AppNavigator.goBack());
+  }
 }
 
-bool _canGoBack() {
+bool _canGoBack() => _isUnderPage || (AppNavigator.shell?.canGoBack ?? false);
+
+/// Whether a page on a route of its own lies over the shell, with nothing over
+/// it.
+bool get _isUnderPage {
   final navigator = AppNavigator.navigatorKey.currentState;
   if (navigator == null || AppNavigator.shell == null) return false;
   final pages = AppNavigator.routeObserver.livePages(navigator);
   return pages.length > 1 && pages.last.isCurrent;
-}
-
-AppCommandBinding _inField(Intent intent) => AppCommandBinding(
-  invoke: () {
-    if (_focusedField() case final field?) Actions.maybeInvoke(field, intent);
-  },
-  isEnabled: () => _focusedField() != null,
-);
-
-/// The focus of the text field that has it, or null when something else does.
-BuildContext? _focusedField() {
-  final focused = FocusManager.instance.primaryFocus?.context;
-  if (focused == null || !focused.mounted) return null;
-  return focused.findAncestorWidgetOfExactType<EditableText>() == null
-      ? null
-      : focused;
 }

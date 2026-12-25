@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/mac_layout.dart';
@@ -8,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
+import '../services/shell_controller.dart';
 import '../services/text_zoom.dart';
 import 'app_menu_model.dart';
 import 'app_wide_commands.dart';
@@ -77,13 +79,12 @@ class _MacMenuBar extends StatefulWidget {
 }
 
 class _MacMenuBarState extends State<_MacMenuBar> {
-  /// The app's own answers. Published before any page's, so a page's win.
-  late final Map<AppCommandId, AppCommandBinding> _own = appWideCommands(
-    window: widget.window,
-    zoom: widget.zoom,
-  );
   late final VoidCallback _withdraw;
   late AppLocalizations _l10n;
+
+  /// The shell whose columns the menus follow: a page put over another there
+  /// moves no route, and often no focus.
+  ShellController? _shell;
 
   List<_Line> _lines = const [];
   List<PlatformMenu> _menus = const [];
@@ -92,10 +93,14 @@ class _MacMenuBarState extends State<_MacMenuBar> {
   @override
   void initState() {
     super.initState();
-    _withdraw = widget.commands.publish(_own);
+    _withdraw = widget.commands.publishBase(
+      appWideCommands(window: widget.window, zoom: widget.zoom),
+    );
     widget.commands.addListener(_update);
     widget.zoom.addListener(widget.commands.refresh);
-    FocusManager.instance.addListener(widget.commands.refresh);
+    FocusManager.instance
+      ..addListener(widget.commands.refresh)
+      ..addLateKeyEventHandler(_zoomInByEquals);
   }
 
   @override
@@ -103,10 +108,14 @@ class _MacMenuBarState extends State<_MacMenuBar> {
     super.didChangeDependencies();
     _l10n = AppLocalizations.of(context)!;
     unawaited(
-      widget.window.nameSystemItems({
-        for (final item in _systemItems)
-          if (item.title case final title?) item.selector: title(_l10n),
-      }),
+      widget.window.nameSystemItems(
+        {for (final item in _systemItems) item.selector: item.title(_l10n)},
+        inFullScreen: {
+          for (final item in _systemItems)
+            if (item.fullScreenTitle case final title?)
+              item.selector: title(_l10n),
+        },
+      ),
     );
     _read();
   }
@@ -121,7 +130,10 @@ class _MacMenuBarState extends State<_MacMenuBar> {
 
   @override
   void dispose() {
-    FocusManager.instance.removeListener(widget.commands.refresh);
+    FocusManager.instance
+      ..removeListener(widget.commands.refresh)
+      ..removeLateKeyEventHandler(_zoomInByEquals);
+    _shell?.removeListener(widget.commands.refresh);
     widget.zoom.removeListener(widget.commands.refresh);
     widget.commands.removeListener(_update);
     _withdraw();
@@ -134,32 +146,47 @@ class _MacMenuBarState extends State<_MacMenuBar> {
       .whereType<AppMenuSystemItem>();
 
   void _update() {
-    if (mounted && _read()) setState(() {});
+    if (!mounted) return;
+    final shell = AppNavigator.shell;
+    if (!identical(shell, _shell)) {
+      _shell?.removeListener(widget.commands.refresh);
+      _shell = shell?..addListener(widget.commands.refresh);
+    }
+    if (_read()) setState(() {});
   }
 
-  /// Whether a panel, a dialog or a menu is on top, one of the app's own
-  /// navigator: a page there is a [PageRoute].
-  static bool get _underPopup => AppNavigator.routeObserver.mountedRoutes.any(
-    (route) => route is PopupRoute && route.isCurrent,
-  );
-
-  /// The binding [id] shows and runs, or null while it is disabled. Under a
-  /// popup only the app's own answer counts: a page below still publishes,
-  /// and its Undo is not the one for a field in the panel.
-  AppCommandBinding? _usable(AppCommandId id, {bool worksInPopups = false}) {
-    final AppCommandBinding? binding;
-    if (!_underPopup) {
-      binding = widget.commands.bindingOf(id);
-    } else {
-      binding = worksInPopups ? _own[id] : null;
+  /// ⌘= zooms in as ⌘+ does, which on most keyboards is the same key with
+  /// Shift: an item has one shortcut, and Apple's own apps take both. Late,
+  /// so that whatever has the keys comes first.
+  KeyEventResult _zoomInByEquals(KeyEvent event) {
+    if (!const SingleActivator(
+      LogicalKeyboardKey.equal,
+      meta: true,
+    ).accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
     }
-    return binding != null && binding.isEnabled() ? binding : null;
+    _run(AppCommandId.zoomIn);
+    return KeyEventResult.handled;
+  }
+
+  /// Runs [id], or the line of its submenu that [choose] finds.
+  ///
+  /// The menu bar outlives the window. Closed or in the Dock the window comes
+  /// back first, or the choice would seem to do nothing, and a new note would
+  /// be made where nobody sees it. Whether it is there is the window's to say:
+  /// the app's lifecycle turns to hidden a moment after it.
+  void _run(AppCommandId id, {VoidCallback? Function()? choose}) {
+    if (id != AppCommandId.closeWindow && id != AppCommandId.showWindow) {
+      unawaited(widget.window.bringBack());
+    }
+    choose == null ? widget.commands.invoke(id) : choose()?.call();
   }
 
   /// Reads the menus anew and answers whether they differ. Only then are they
   /// set again: AppKit gets a whole new menu bar each time, and an open menu
   /// goes with the old one.
   bool _read() {
+    final answers = widget.commands.read();
     final lines = <_Line>[];
     final checked = <List<String>>[];
     final menus = <PlatformMenu>[];
@@ -173,7 +200,8 @@ class _MacMenuBarState extends State<_MacMenuBar> {
             for (final group in menu.groups)
               PlatformMenuItemGroup(
                 members: [
-                  for (final item in group) _item(title, item, lines, checked),
+                  for (final item in group)
+                    _item(title, item, answers, lines, checked),
                 ],
               ),
           ],
@@ -190,50 +218,42 @@ class _MacMenuBarState extends State<_MacMenuBar> {
   PlatformMenuItem _item(
     String menu,
     AppMenuItem item,
+    Map<AppCommandId, AppCommandBinding> answers,
     List<_Line> lines,
     List<List<String>> checked,
   ) {
     switch (item) {
       case AppMenuSystemItem():
-        lines.add((
-          title: item.title?.call(_l10n) ?? '',
-          enabled: true,
-          checked: false,
-        ));
+        lines.add((title: item.title(_l10n), enabled: true, checked: false));
         return PlatformProvidedMenuItem(type: item.type);
-      case AppMenuCommand():
-        final title = item.title(_l10n);
-        final binding = _usable(item.id, worksInPopups: item.worksInPopups);
-        final isChecked = binding?.isChecked() ?? false;
-        lines.add((title: title, enabled: binding != null, checked: isChecked));
-        if (isChecked) checked.add([menu, title]);
+      case AppMenuCommand(:final id, :final checkedTitle):
+        final state = answers[id]?.read();
+        final isEnabled = state?.isEnabled ?? false;
+        final isChecked = state?.isChecked ?? false;
+        final title = isChecked && checkedTitle != null
+            ? checkedTitle(_l10n)
+            : item.title(_l10n);
+        final showsCheck = isChecked && checkedTitle == null;
+        lines.add((title: title, enabled: isEnabled, checked: showsCheck));
+        if (showsCheck) checked.add([menu, title]);
         return PlatformMenuItem(
           label: title,
           shortcut: item.shortcut,
-          onSelected: binding == null
-              ? null
-              // Asked for again: the menu can be a moment behind the page.
-              : () => _usable(
-                  item.id,
-                  worksInPopups: item.worksInPopups,
-                )?.invoke(),
+          onSelected: isEnabled ? () => _run(id) : null,
         );
-      case AppMenuSubmenu():
+      case AppMenuSubmenu(:final id):
         final title = item.title(_l10n);
-        final children = _childrenOf(item.id);
+        final children = answers[id]?.read().children ?? const [];
         lines.add((title: title, enabled: children.isNotEmpty, checked: false));
         return PlatformMenu(
           label: title,
           menus: [
             for (final (index, child) in children.indexed)
-              _child(item.id, index, child.label, lines),
+              _child(id, index, child.label, lines),
           ],
         );
     }
   }
-
-  List<AppCommandChild> _childrenOf(AppCommandId id) =>
-      _usable(id)?.children?.call() ?? const [];
 
   /// Found again by its place and its name when it is chosen, for a page may
   /// hand over new children that read the same, and then no menu is set.
@@ -246,12 +266,16 @@ class _MacMenuBarState extends State<_MacMenuBar> {
     lines.add((title: label, enabled: true, checked: false));
     return PlatformMenuItem(
       label: label,
-      onSelected: () {
-        final children = _childrenOf(id);
-        if (index < children.length && children[index].label == label) {
-          children[index].invoke();
-        }
-      },
+      onSelected: () => _run(
+        id,
+        choose: () {
+          final children =
+              widget.commands.bindingOf(id)?.read().children ?? const [];
+          return index < children.length && children[index].label == label
+              ? children[index].invoke
+              : null;
+        },
+      ),
     );
   }
 

@@ -15181,7 +15181,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuNumberedList => 'Nummerierte Liste';
 
   @override
-  String get menuYourShortcuts => 'Deine Verknüpfungen';
+  String get menuYourShortcuts => 'Deine Kurzbefehle';
 
   @override
   String get menuHideSidebar => 'Seitenleiste ausblenden';
@@ -15209,6 +15209,15 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuActualSize => 'Originalgröße';
+
+  @override
+  String get menuEnterFullScreen => 'Vollbildmodus';
+
+  @override
+  String get menuExitFullScreen => 'Vollbildmodus aus';
+
+  @override
+  String get menuAllNotes => 'Alle Notizen';
 
   @override
   String get menuForward => 'Vorwärts';

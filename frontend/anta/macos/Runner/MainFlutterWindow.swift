@@ -53,6 +53,11 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// items out of it each time, so a title set here is the one that shows.
   private var systemMenu: NSMenu?
 
+  /// What Dart calls the system's items, by selector, and those among them that
+  /// read otherwise in full screen.
+  private var systemTitles: [String: String] = [:]
+  private var fullScreenTitles: [String: String] = [:]
+
   #if DEBUG
   /// What the last press Dart handed back came to, for the probe.
   private var lastPressOutcome: String?
@@ -254,6 +259,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     updateLeadingInset()
   }
 
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    nameSystemItems()
+  }
+
   func windowDidFailToEnterFullScreen(_ window: NSWindow) {
     leftFullScreen()
   }
@@ -270,6 +279,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   func windowDidExitFullScreen(_ notification: Notification) {
     leftFullScreen()
+    nameSystemItems()
     if hidesAfterFullScreen {
       hidesAfterFullScreen = false
       orderOut(nil)
@@ -338,9 +348,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   // MARK: The menu bar
 
-  /// Gives the system's items their titles, by selector, for the next menu
-  /// Flutter sets.
-  private func nameSystemItems(_ titles: [String: String]) {
+  /// Gives the system's items their titles, in the menu that shows and for the
+  /// next one Flutter sets. AppKit retitles none of them: Flutter's menus have
+  /// its own validation switched off.
+  private func nameSystemItems() {
+    let titles =
+      styleMask.contains(.fullScreen)
+      ? systemTitles.merging(fullScreenTitles) { $1 } : systemTitles
     func name(_ menu: NSMenu?) {
       for item in menu?.items ?? [] {
         if let action = item.action, let title = titles[NSStringFromSelector(action)] {
@@ -350,6 +364,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       }
     }
     name(systemMenu)
+    name(NSApp.mainMenu)
   }
 
   /// Checks the items at `paths`, titles from the menu bar down, in the menu
@@ -374,6 +389,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     case "show":
       reveal()
       result(nil)
+    case "bringBack":
+      if !isVisible || isMiniaturized || isHiding { reveal() }
+      result(nil)
     case "leadingInset":
       leadingInset = buttonsEnd
       result(Double(leadingInset))
@@ -388,7 +406,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       _ = windowShouldClose(self)
       result(nil)
     case "systemTitles":
-      nameSystemItems(call.arguments as? [String: String] ?? [:])
+      let named = call.arguments as? [String: [String: String]] ?? [:]
+      systemTitles = named["titles"] ?? [:]
+      fullScreenTitles = named["inFullScreen"] ?? [:]
+      nameSystemItems()
       result(nil)
     case "checkMenuItems":
       checkMenuItems(call.arguments as? [[String]] ?? [])
@@ -468,6 +489,19 @@ extension MainFlutterWindow {
       let panels = NSApp.windows.compactMap { $0 as? NSSavePanel }.filter(\.isVisible)
       panels.forEach { $0.cancel(nil) }
       result(panels.count)
+    case "probeMenu":
+      result(Self.lines(of: NSApp.mainMenu))
+    case "probeChoose":
+      let menu = arguments["menu"] as? String ?? ""
+      let title = arguments["item"] as? String ?? ""
+      guard let submenu = NSApp.mainMenu?.item(withTitle: menu)?.submenu,
+        let item = submenu.item(withTitle: title)
+      else { return refuse(result, "target", "no \"\(title)\" in the menu \"\(menu)\"") }
+      guard item.isEnabled else {
+        return refuse(result, "target", "\"\(title)\" in the menu \"\(menu)\" is disabled")
+      }
+      submenu.performActionForItem(at: submenu.index(of: item))
+      result(nil)
     default:
       return false
     }
@@ -518,6 +552,32 @@ extension MainFlutterWindow {
     ]
   }
 
+  /// What `menu` shows, each item with its submenu's; one AppKit keeps out of
+  /// sight, an alternate or its own, is left out.
+  private static func lines(of menu: NSMenu?) -> [[String: Any]] {
+    (menu?.items ?? []).filter { !$0.isHidden && !$0.isAlternate }.map { item in
+      if item.isSeparatorItem { return ["separator": true] }
+      var line: [String: Any] = [
+        "title": item.title, "enabled": item.isEnabled, "checked": item.state == .on,
+        "keys": keys(of: item),
+      ]
+      if let submenu = item.submenu { line["items"] = lines(of: submenu) }
+      return line
+    }
+  }
+
+  /// The shortcut of `item` as its menu draws it, or nothing. Flutter gives an
+  /// item without one a null character.
+  private static func keys(of item: NSMenuItem) -> String {
+    guard !["", "\0"].contains(item.keyEquivalent) else { return "" }
+    let signs: [(NSEvent.ModifierFlags, String)] = [
+      (.function, "fn "), (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘"),
+    ]
+    let held = signs.filter { item.keyEquivalentModifierMask.contains($0.0) }.map(\.1)
+    let named = ["\u{F702}": "←", "\u{F703}": "→", " ": "Space"]
+    return held.joined() + (named[item.keyEquivalent] ?? item.keyEquivalent.uppercased())
+  }
+
   /// Whether the window server holds any area of this window to drag it by.
   ///
   /// AppKit has no public answer, hence the private name, in debug builds only;
@@ -563,7 +623,9 @@ extension MainFlutterWindow {
     then done: @escaping () -> Void
   ) {
     hold(modifiers) { flags in
-      let characters = flags.contains(.shift) ? key.characters.uppercased() : key.characters
+      // A capital, and the one other shifted character a menu asks for.
+      let shifted = key.characters == "=" ? "+" : key.characters.uppercased()
+      let characters = flags.contains(.shift) ? shifted : key.characters
       post(.keyDown, flags: flags, characters: characters, code: key.code)
       post(.keyUp, flags: flags, characters: characters, code: key.code)
     }
@@ -631,7 +693,8 @@ extension MainFlutterWindow {
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
     "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21,
     "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35,
-    "l": 37, "j": 38, "k": 40, ",": 43, "n": 45, "m": 46, ".": 47,
+    "l": 37, "j": 38, "k": 40, ",": 43, "n": 45, "m": 46, ".": 47, "=": 24, "-": 27,
+    "]": 30, "[": 33,
   ]
 }
 #endif

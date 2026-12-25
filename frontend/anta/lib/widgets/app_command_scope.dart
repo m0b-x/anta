@@ -1,18 +1,18 @@
 import 'package:flutter/widgets.dart';
 
-import '../core/mac_layout.dart';
 import '../services/app_commands.dart';
 import '../services/page_seat.dart';
-import 'route_subscription.dart';
+import '../services/shell_controller.dart';
 
-/// Answers [commands] while the page it wraps is shown, on a route or in a
-/// column of the Mac's shell: not under another page and not once it has gone,
-/// but still under a sheet, a dialog or a menu, which hide no page (D8 of
-/// `docs/macos-seam.md`).
+/// Answers [commands] for the page or the popup it wraps, from its mount to
+/// its dispose and while that one is shown: a page on a route or in a column
+/// of the Mac's shell, a popup while it is on top. Which of several shown
+/// answers is the registry's to say ([AppCommandPlace]).
 ///
-/// A page builds it with its handlers and rebuilds it freely; for a state that
-/// changes without a rebuild there is [AppCommands.refresh]. In a popup it
-/// answers nothing. Off the Mac's layout it is its [child].
+/// It wraps the whole page, for the page's keys are those of the focus scope
+/// around it. A page builds it with its handlers and rebuilds it freely; for a
+/// state that changes without a rebuild there is [AppCommands.refresh]. Off
+/// the Mac's layout it is its [child].
 class AppCommandScope extends StatefulWidget {
   const AppCommandScope({
     super.key,
@@ -32,18 +32,22 @@ class AppCommandScope extends StatefulWidget {
   State<AppCommandScope> createState() => _AppCommandScopeState();
 }
 
-class _AppCommandScopeState extends State<AppCommandScope> with RouteAware {
+class _AppCommandScopeState extends State<AppCommandScope> {
   /// What is published, one map for the life of this state: a rebuild changes
-  /// what is in it, and the page keeps its place among those that publish.
+  /// what is in it.
   final Map<AppCommandId, AppCommandBinding> _commands = {};
-  VoidCallback? _withdraw;
+  late final AppCommands _registry = widget.registry ?? AppCommands.instance;
+  late final VoidCallback _withdraw;
 
-  AppCommands get _registry => widget.registry ?? AppCommands.instance;
+  /// Kept once found, for a page never changes its seat and finding it is a
+  /// walk up the tree.
+  PageSeat? _seat;
 
   @override
   void initState() {
     super.initState();
     _commands.addAll(widget.commands);
+    _withdraw = _registry.publish(_commands, place: _place);
   }
 
   @override
@@ -52,39 +56,30 @@ class _AppCommandScopeState extends State<AppCommandScope> with RouteAware {
     _commands
       ..clear()
       ..addAll(widget.commands);
-    if (_withdraw != null) _registry.refresh();
+    _registry.refresh();
   }
 
   @override
   void dispose() {
-    _hide();
+    _withdraw();
     super.dispose();
   }
 
-  void _show() => _withdraw ??= _registry.publish(_commands);
-
-  void _hide() {
-    _withdraw?.call();
-    _withdraw = null;
+  /// Null while a page or another popup covers this one.
+  AppCommandPlace? _place() {
+    final seat = _seat ??= PageSeat.of(context);
+    if (seat case RouteSeat(:final route) when route is PopupRoute) {
+      return route.isCurrent ? AppCommandPlace.popup : null;
+    }
+    if (!(seat?.isShown ?? true)) return null;
+    if (FocusScope.of(context, createDependency: false).hasFocus) {
+      return AppCommandPlace.keyedPage;
+    }
+    return seat is ColumnSeat && seat.column == ShellColumn.list
+        ? AppCommandPlace.listPage
+        : AppCommandPlace.detailPage;
   }
 
-  /// Told of one that is built with a page already over it as well.
   @override
-  void didPush() {
-    if (PageSeat.of(context)?.isShown ?? true) _show();
-  }
-
-  @override
-  void didPushNext() => _hide();
-
-  @override
-  void didPopNext() => _show();
-
-  @override
-  void didPop() => _hide();
-
-  @override
-  Widget build(BuildContext context) => MacLayout.active
-      ? RouteSubscription(observer: this, child: widget.child)
-      : widget.child;
+  Widget build(BuildContext context) => widget.child;
 }

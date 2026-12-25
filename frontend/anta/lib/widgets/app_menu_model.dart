@@ -23,16 +23,15 @@ final class AppMenuCommand extends AppMenuItem {
     this.id,
     this.title, {
     super.shortcut,
-    this.worksInPopups = false,
+    this.checkedTitle,
   });
 
   final AppCommandId id;
   final MenuTitle title;
 
-  /// Whether it stays usable under a panel, a dialog or a menu, where every
-  /// other command of the app is disabled, as under a modal sheet in any Mac
-  /// app.
-  final bool worksInPopups;
+  /// What it reads instead of [title] while its binding is checked, for one
+  /// that says what it will do: Hide, then Show. It never shows a check.
+  final MenuTitle? checkedTitle;
 }
 
 /// A submenu whose lines are the children of [id]'s binding.
@@ -49,6 +48,7 @@ final class AppMenuSystemItem extends AppMenuItem {
     this.type, {
     required this.selector,
     required this.title,
+    this.fullScreenTitle,
     super.shortcut,
   });
 
@@ -57,8 +57,10 @@ final class AppMenuSystemItem extends AppMenuItem {
   /// AppKit's name for what the item does, by which the window finds it.
   final String selector;
 
-  /// Null where AppKit titles the item itself.
-  final MenuTitle? title;
+  final MenuTitle title;
+
+  /// What the window calls it while it is in full screen, where that differs.
+  final MenuTitle? fullScreenTitle;
 }
 
 /// One menu of the bar: [groups] are drawn with a separator between them.
@@ -155,13 +157,11 @@ final List<AppMenu> appMenus = [
         AppCommandId.undo,
         (l10n) => l10n.menuUndo,
         shortcut: _command(LogicalKeyboardKey.keyZ),
-        worksInPopups: true,
       ),
       AppMenuCommand(
         AppCommandId.redo,
         (l10n) => l10n.menuRedo,
         shortcut: _command(LogicalKeyboardKey.keyZ, shift: true),
-        worksInPopups: true,
       ),
     ],
     [
@@ -169,25 +169,21 @@ final List<AppMenu> appMenus = [
         AppCommandId.cut,
         (l10n) => l10n.menuCut,
         shortcut: _command(LogicalKeyboardKey.keyX),
-        worksInPopups: true,
       ),
       AppMenuCommand(
         AppCommandId.copy,
         (l10n) => l10n.menuCopy,
         shortcut: _command(LogicalKeyboardKey.keyC),
-        worksInPopups: true,
       ),
       AppMenuCommand(
         AppCommandId.paste,
         (l10n) => l10n.menuPaste,
         shortcut: _command(LogicalKeyboardKey.keyV),
-        worksInPopups: true,
       ),
       AppMenuCommand(
         AppCommandId.selectAll,
         (l10n) => l10n.menuSelectAll,
         shortcut: _command(LogicalKeyboardKey.keyA),
-        worksInPopups: true,
       ),
     ],
     [
@@ -259,11 +255,13 @@ final List<AppMenu> appMenus = [
       AppMenuCommand(
         AppCommandId.hideSidebar,
         (l10n) => l10n.menuHideSidebar,
+        checkedTitle: (l10n) => l10n.menuShowSidebar,
         shortcut: _command(LogicalKeyboardKey.keyS, control: true),
       ),
       AppMenuCommand(
         AppCommandId.hideDayColumn,
         (l10n) => l10n.menuHideDayColumn,
+        checkedTitle: (l10n) => l10n.menuShowDayColumn,
         shortcut: _command(LogicalKeyboardKey.keyI, alt: true),
       ),
     ],
@@ -309,11 +307,11 @@ final List<AppMenu> appMenus = [
       ),
     ],
     [
-      // AppKit turns this one into the way back out of full screen.
       AppMenuSystemItem(
         PlatformProvidedMenuItemType.toggleFullScreen,
         selector: 'toggleFullScreen:',
-        title: null,
+        title: (l10n) => l10n.menuEnterFullScreen,
+        fullScreenTitle: (l10n) => l10n.menuExitFullScreen,
         shortcut: _command(LogicalKeyboardKey.keyF, control: true),
       ),
     ],
@@ -357,7 +355,13 @@ final List<AppMenu> appMenus = [
       [
         for (final place in AppPlace.values)
           if (place.group == group)
-            AppMenuCommand(commandTo(place), place.title),
+            AppMenuCommand(
+              commandTo(place),
+              // A menu capitalizes its English, the sidebar's row does not.
+              place == AppPlace.allNotes
+                  ? (l10n) => l10n.menuAllNotes
+                  : place.title,
+            ),
       ],
   ]),
   AppMenu((l10n) => l10n.menuWindow, [
@@ -378,7 +382,6 @@ final List<AppMenu> appMenus = [
       AppMenuCommand(
         AppCommandId.showWindow,
         (l10n) => l10n.appTitle,
-        worksInPopups: true,
       ),
     ],
     [

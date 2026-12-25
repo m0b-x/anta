@@ -18611,6 +18611,18 @@
   "@menuActualSize": {
     "description": "Mac menu bar, View menu: the text back at its own size"
   },
+  "menuEnterFullScreen": "Enter Full Screen",
+  "@menuEnterFullScreen": {
+    "description": "Mac menu bar, View menu: the system's command that takes the window into full screen"
+  },
+  "menuExitFullScreen": "Exit Full Screen",
+  "@menuExitFullScreen": {
+    "description": "Mac menu bar, View menu: what Enter Full Screen reads while the window is in full screen"
+  },
+  "menuAllNotes": "All Notes",
+  "@menuAllNotes": {
+    "description": "Mac menu bar, Go menu: opens the list of every note. The sidebar's row in the capitals of a menu"
+  },
   "menuForward": "Forward",
   "@menuForward": {
     "description": "Mac menu bar, Go menu: the opposite of Back"

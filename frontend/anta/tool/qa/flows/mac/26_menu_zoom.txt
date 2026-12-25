@@ -1,0 +1,26 @@
+# The text zoom goes up by cmd+plus and by cmd+=, stops at its end, survives
+# a relaunch and goes back to its own size.
+# - The end of the steps is where Zoom In is disabled: it is what the relaunch
+#   shows, for a dump holds no text size.
+# - The step is written as it is taken; the settle gives the write its time.
+window key cmd+=
+window key cmd++
+window key cmd+=
+window key cmd++
+menu View --has "*Zoom In ⌘+"
+window key cmd+= --settle 1000
+menu View --has "Zoom In ⌘+" --has "*Zoom Out ⌘-"
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:sidebar-list
+menu View --has "Zoom In ⌘+" --has "*Zoom Out ⌘-"
+window key cmd+-
+menu View --has "*Zoom In ⌘+"
+window key cmd+0
+menu View --has "*Zoom Out ⌘-"
+window key cmd+-
+menu View --has "Zoom Out ⌘-" --has "*Zoom In ⌘+"
+window key cmd+0
+errors --strict

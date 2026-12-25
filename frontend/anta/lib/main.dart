@@ -850,9 +850,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     final settings = await SettingsService.getInstance();
     final completed = await settings.isOnboardingCompleted();
     // Before the home shows, which would else be drawn once at another size.
-    if (MacLayout.active) {
-      TextZoom.instance.restore(await settings.getMacTextZoom());
-    }
+    if (MacLayout.active) await TextZoom.instance.restore();
     if (mounted) {
       setState(() => _showOnboarding = !completed);
     }

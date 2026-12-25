@@ -360,6 +360,7 @@ class QaAgent {
       if (point != null) ...{'x': point.dx, 'y': point.dy},
     };
     final action = request[AgentKeys.action];
+    List<Object?>? menu;
     switch (action) {
       case null:
         break;
@@ -401,6 +402,14 @@ class QaAgent {
         await _untilDrawing();
       case AgentWindowActions.cancelPanel:
         await channel.invokeMethod<int>('probeCancelPanel');
+      case AgentWindowActions.menu:
+        menu = await channel.invokeListMethod<Object?>('probeMenu');
+      case AgentWindowActions.choose:
+        await _probe(channel, 'probeChoose', {
+          'menu': _string(request, AgentKeys.menu),
+          'item': _string(request, AgentKeys.name),
+        });
+        await _settle();
       default:
         throw QaAgentException(
           'action must be one of ${AgentWindowActions.all.join(', ')}, a click '
@@ -408,8 +417,10 @@ class QaAgent {
           kind: AgentErrorKinds.usage,
         );
     }
-    return await channel.invokeMapMethod<String, Object?>('probe', at) ??
-        const {};
+    return {
+      ...?await channel.invokeMapMethod<String, Object?>('probe', at),
+      AgentKeys.menu: ?menu,
+    };
   }
 
   /// One of the probe's actions. What it refuses keeps its own words and the

@@ -15531,7 +15531,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuNumberedList => 'Listă numerotată';
 
   @override
-  String get menuYourShortcuts => 'Comenzile tale rapide';
+  String get menuYourShortcuts => 'Scurtăturile tale';
 
   @override
   String get menuHideSidebar => 'Ascundeți bara laterală';
@@ -15559,6 +15559,15 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get menuActualSize => 'Dimensiune efectivă';
+
+  @override
+  String get menuEnterFullScreen => 'Afișați pe tot ecranul';
+
+  @override
+  String get menuExitFullScreen => 'Opriți afișarea pe tot ecranul';
+
+  @override
+  String get menuAllNotes => 'Toate notițele';
 
   @override
   String get menuForward => 'Înainte';

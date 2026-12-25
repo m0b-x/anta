@@ -8,6 +8,7 @@ import '../../tool/qa/qa.dart'
         ClickCommand,
         ErrorsCommand,
         HoverCommand,
+        MenuCommand,
         QaCommand,
         QaCommandRunner,
         QaContext,
@@ -37,6 +38,12 @@ void main() {
       expect(modifiers, ['cmd', 'shift']);
       expect(key, 'k');
       expect(parseChord('escape', refuse: refuse).modifiers, isEmpty);
+    });
+
+    test('ends in a plus sign by the key it is on', () {
+      final (:modifiers, :key) = parseChord('cmd++', refuse: refuse);
+      expect(modifiers, ['cmd', 'shift']);
+      expect(key, '=');
     });
 
     test('refuses a key held as a modifier, and nothing at all', () {
@@ -219,6 +226,89 @@ void main() {
       expect(mac.sent, isEmpty);
     });
 
+    group('menu', () {
+      const view =
+          '*✓Month ⌘1 · Week ⌘3 | New from Template ▸ (*Swim · Run) · *Zoom';
+
+      _Mac mac() => _Mac()
+        ..menu = [
+          {
+            'title': 'View',
+            'items': [
+              {
+                'title': 'Month',
+                'enabled': true,
+                'checked': true,
+                'keys': '⌘1',
+              },
+              {
+                'title': 'Week',
+                'enabled': false,
+                'checked': false,
+                'keys': '⌘3',
+              },
+              {'separator': true},
+              {
+                'title': 'New from Template',
+                'enabled': false,
+                'checked': false,
+                'keys': '',
+                'items': [
+                  {'title': 'Swim', 'enabled': true},
+                  {'title': 'Run', 'enabled': false},
+                ],
+              },
+              {'title': 'Zoom', 'enabled': true},
+            ],
+          },
+          {'title': 'Help', 'items': <Object>[]},
+        ];
+
+      test('prints every menu, or the one it names', () async {
+        final app = mac();
+        expect(await app.run(['menu']), 0);
+        expect(app.sent.last, containsPair(AgentKeys.action, 'menu'));
+        expect(app.said, ['View: $view', 'Help: ']);
+        await app.run(['menu', 'View']);
+        expect(app.said, ['View: $view']);
+      });
+
+      test('compares the whole menu, or items of it', () async {
+        final app = mac();
+        Future<int?> compare(List<String> words) =>
+            app.run(['menu', 'View', '--timeout', '0', ...words]);
+        expect(await compare(['--is', view]), 0);
+        expect(await compare(['--has', 'Week ⌘3', '--has', '*Zoom']), 0);
+        expect(await compare(['--has', '*Week ⌘3']), exitTarget);
+        expect(app.said.last, contains('has no "*Week ⌘3"'));
+        expect(app.said.last, contains('View: $view'));
+        expect(await compare(['--is', '*Zoom']), exitTarget);
+        expect(await app.run(['menu', 'Go', '--timeout', '0']), exitTarget);
+        expect(app.said.last, contains('no menu "Go"; there are View, Help'));
+      });
+
+      test('chooses an item by its title', () async {
+        final app = mac();
+        expect(await app.run(['menu', 'View', '--choose', 'Zoom']), 0);
+        expect(app.sent.single, containsPair(AgentKeys.action, 'choose'));
+        expect(app.sent.single, containsPair(AgentKeys.menu, 'View'));
+        expect(app.sent.single, containsPair(AgentKeys.name, 'Zoom'));
+      });
+
+      test('refuses what it cannot do before it asks the app', () async {
+        final app = mac();
+        for (final bad in [
+          ['menu', 'View', 'Help'],
+          ['menu', '--has', 'Zoom'],
+          ['menu', '--choose', 'Zoom'],
+          ['menu', 'View', '--choose', 'Zoom', '--has', 'Zoom'],
+        ]) {
+          expect(await app.run(bad), exitUsage, reason: bad.join(' '));
+        }
+        expect(app.sent, isEmpty);
+      });
+    });
+
     group('--quits', () {
       const quit = ['window', 'key', 'cmd+q', '--quits'];
 
@@ -294,6 +384,7 @@ void main() {
           ['window', 'show'],
           ['window', 'key', 'escape'],
           ['window', 'click', '10,20'],
+          ['menu'],
         ]) {
           final reason = '${kind.label}: ${words.join(' ')}';
           expect(await phone.run(words), exitUsage, reason: reason);
@@ -401,6 +492,9 @@ class _Mac implements VmServiceClient {
   bool qaMode = true;
   bool key = true;
 
+  /// The native menu bar, as the agent reports it.
+  List<Map<String, Object>> menu = const [];
+
   /// The process, as the device sees it.
   bool running = true;
 
@@ -430,6 +524,7 @@ class _Mac implements VmServiceClient {
         HoverCommand(),
         WheelCommand(),
         WindowCommand(quitPatience: Duration.zero),
+        MenuCommand(),
         TapCommand(quitPatience: Duration.zero),
         ErrorsCommand(),
         _MarkVerb(),
@@ -463,6 +558,7 @@ class _Mac implements VmServiceClient {
       AgentKeys.qaMode: qaMode,
       AgentKeys.isKey: key,
       AgentKeys.list: errors,
+      AgentKeys.menu: menu,
       'visible': visible,
       'content': content,
       'leadingInset': 79,

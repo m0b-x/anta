@@ -1,0 +1,19 @@
+# The menu bar outlives the window: a command brings a closed one back and
+# then does what it says, whether chosen or pressed.
+# - `window click` refuses a hidden window, so it is what shows that the
+#   window is there.
+tap id:sidebar-counters --wait id:settings-bar-counters
+window key cmd+w
+menu Go --has "*Calendar"
+window key cmd+, --wait id:settings-bar-hub
+window click id:settings-hub-search
+window key cmd+[ --wait-gone id:settings-bar-hub
+window close
+menu Go --choose "Calendar"
+wait id:calendar-month-title
+window click id:sidebar-root --wait id:drawer-recent
+window close
+menu ANTA --choose "About ANTA"
+wait id:about-dialog
+window key escape --wait-gone id:about-dialog
+errors --strict

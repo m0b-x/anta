@@ -25,6 +25,7 @@ class MacWindow {
   static const String closeWindowMethod = 'closeWindow';
   static const String systemTitlesMethod = 'systemTitles';
   static const String checkMenuItemsMethod = 'checkMenuItems';
+  static const String bringBackMethod = 'bringBack';
 
   /// The two calls that come from the window.
   static const String closeMethod = 'close';
@@ -69,6 +70,10 @@ class MacWindow {
   /// Brings the window back, as it was when it was hidden.
   Future<void> show() => _invoke<void>(showMethod);
 
+  /// [show] for a window that is closed, on its way to it or in the Dock; one
+  /// that is there is left as it is, and so is whatever panel has its keys.
+  Future<void> bringBack() => _invoke<void>(bringBackMethod);
+
   /// Closes the window as its red button does: [attach]'s `onClose` writes,
   /// then the window hides. Not AppKit's `performClose:`, which beeps when the
   /// window answers that it stays open, as this one always does.
@@ -77,8 +82,16 @@ class MacWindow {
   /// Names the menu items the system answers itself, by AppKit's selector.
   /// Flutter copies them out of the xib's menu, whose titles are English, each
   /// time a menu is set: so before the menu, and at every change of language.
-  Future<void> nameSystemItems(Map<String, String> titles) =>
-      _invoke<void>(systemTitlesMethod, titles);
+  ///
+  /// [inFullScreen] are the titles of those that read otherwise there. The
+  /// window puts them in as it enters and takes them out as it leaves.
+  Future<void> nameSystemItems(
+    Map<String, String> titles, {
+    Map<String, String> inFullScreen = const {},
+  }) => _invoke<void>(systemTitlesMethod, {
+    'titles': titles,
+    'inFullScreen': inFullScreen,
+  });
 
   /// Puts a check beside each of [items], a menu's title and an item's in it.
   /// Flutter's own menu has no notion of one; every menu it sets starts with

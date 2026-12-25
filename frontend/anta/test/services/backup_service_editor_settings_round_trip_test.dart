@@ -94,19 +94,6 @@ void main() {
     },
   );
 
-  test('the Mac\'s text zoom is kept, and is no part of the archive', () async {
-    final settings = await SettingsService.getInstance();
-    expect(await settings.getMacTextZoom(), 1.0);
-    await settings.setMacTextZoom(1.3);
-    expect(await settings.getMacTextZoom(), 1.3);
-
-    final exported = await exportBackupArchive();
-    expect(
-      (exported['settings'] as Map<String, dynamic>).keys,
-      isNot(contains(SettingsKeys.macTextZoom)),
-    );
-  });
-
   test('the label style survives an export/import round trip', () async {
     // Both the facade and the singleton are process-global, and this case
     // deliberately leaves them on the stripe: without this the next test in
