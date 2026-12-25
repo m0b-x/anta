@@ -225,3 +225,15 @@ Each fix leaves the phone unchanged.
 - **Measure at scale 1.0, light and dark:** the six heights in section 2, plus switch, check, search and description rows, the panel header, a captioned menu item, and a wrapped chip run.
 - **Repeat at 1.3 and 2.0, and in German.** Every height here is a floor, so rows should grow. The toolbar title with a subtitle is the tightest: 34 in 52 reaches 52 at about 1.5.
 - **Check the phone goldens are unchanged.** That proves the phone's values did not move.
+
+## 9. As built (S6, `454c6099`)
+
+What the build changed from the sections above, and what it left to others. Each deviation is reversible.
+
+- **Two getters more than §3 names:** `FormMetrics.headerLeadingInset` 4 → 10 and `headerLeadingGap` 4 → 8, the numbers of trap 6.
+- **Trap 7 is one Mac-only `iconButtonTheme`** (28, shrink-wrapped, standard density), not constraints per toolbar. It reaches the period nav and the sheet's ✕ as well; an icon button with constraints or a style of its own is outside it. The settings kit pins `VisualDensity.standard` on the Mac for the same reason: the platform's compact default takes 4 to 8 off.
+- **`listInset` and `listRowInset` exist and nothing reads them:** `ContentRowShell` also draws the cards of full-width pages, so they belong with the 300 column (W2).
+- **A primitive whose default moved resolves it inside**, through a nullable parameter (`FormMenuChoiceItem`, `SeriesPlotGeometry`'s factories).
+- **Traps 9 and 10 stand:** a captioned picker row and a picker row with a switch are 65. Structure, not a number.
+- **Left to their surfaces:** the `SwitchListTile`s of the settings kit and the raw `Switch`es in `alerts_page`, `calendar_report_settings_page`, `shortcut_editor_page` and `markdown_settings_page` are unscaled; `FolderSliverAppBar`'s `expandedHeightNested` 116 and `expandedHeightRoot` 102 are literals that hold the phone's 48, and its menu gap is a literal 12; `toolbarButtonRadius` is not applied, so an icon button keeps the round highlight.
+- **For §8's review, beyond its list:** the heights were asserted in the box font; a captioned menu item drew at 40 against the estimate of 50.

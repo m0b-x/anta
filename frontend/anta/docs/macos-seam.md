@@ -1,6 +1,6 @@
 # ANTA for macOS — W1, the seam (2026-12-25)
 
-**Status: IN PROGRESS — S0, the gate, is being committed; S6 is being built in lane B.** Issue #29, branch `feature/29-macos-seam`. One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract this builds to, and nothing here repeats it.
+**Status: IN PROGRESS — S0 (`be457151`) and S6 (`454c6099`) are committed and not yet reviewed; next S1 in lane A and S7 in lane B.** Issue #29, branch `feature/29-macos-seam`. One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract this builds to, and nothing here repeats it.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the gate, §4.2 the window, §4.3 the shell and placement, §4.4 the seat, shown and leaving, §4.5 commands and the menu bar, §4.6 sizes, §4.7 the presenter and the panel, §4.8 menus, dialogs and messages, §4.9 the test and QA levers) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
