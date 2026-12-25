@@ -32,6 +32,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// and it must begin where the press was.
   private var lastPress: NSEvent?
 
+  /// Whether the press under way began as a Control-click. Decided as it
+  /// begins: Control can go down or up before the button does.
+  private var pressIsSecondary = false
+
   /// What Dart was last told.
   private var leadingInset: CGFloat = 0
 
@@ -144,8 +148,40 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
 
   override func sendEvent(_ event: NSEvent) {
+    if event.type == .leftMouseDown { pressIsSecondary = isControlClick(event) }
+    if pressIsSecondary, let secondary = secondary(event) {
+      super.sendEvent(secondary)
+      return
+    }
     if !Self.phoneLayout, event.type == .leftMouseDown { lastPress = event }
     super.sendEvent(event)
+  }
+
+  /// Whether `press` asks for the context menu, as Control and a click do in
+  /// every Mac app. AppKit leaves that to each view and Flutter's does not do
+  /// it. The three buttons keep theirs: they lie outside the content.
+  private func isControlClick(_ press: NSEvent) -> Bool {
+    guard !Self.phoneLayout, press.modifierFlags.contains(.control),
+      let content = contentViewController?.view,
+      let hit = contentView?.superview?.hitTest(press.locationInWindow)
+    else { return false }
+    return hit.isDescendant(of: content)
+  }
+
+  /// `event` as the right button's, or nil for one no button makes. Control
+  /// stays in its flags: Flutter reads from them which keys are down.
+  private func secondary(_ event: NSEvent) -> NSEvent? {
+    let type: NSEvent.EventType
+    switch event.type {
+    case .leftMouseDown: type = .rightMouseDown
+    case .leftMouseDragged: type = .rightMouseDragged
+    case .leftMouseUp: type = .rightMouseUp
+    default: return nil
+    }
+    return NSEvent.mouseEvent(
+      with: type, location: event.locationInWindow, modifierFlags: event.modifierFlags,
+      timestamp: event.timestamp, windowNumber: windowNumber, context: nil,
+      eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure)
   }
 
   /// Does what a title bar does with a press that no control wants.

@@ -218,6 +218,47 @@ void main() {
       );
     });
 
+    test('makes a Control-click of the Mac layout, in the content alone, the '
+        'right button\'s from its press to its release', () {
+      final release = swift.replaceAll(
+        RegExp(r'^ *#if DEBUG$[\s\S]*?^ *#endif$', multiLine: true),
+        '',
+      );
+      // Decided at the press alone, so nothing held later changes one.
+      expect('pressIsSecondary = '.allMatches(release), hasLength(2));
+      expect(release, contains('private var pressIsSecondary = false'));
+      expect(
+        body(release, 'override func sendEvent('),
+        matches(
+          RegExp(
+            r'if event\.type == \.leftMouseDown \{ '
+            r'pressIsSecondary = isControlClick\(event\) \}\s*'
+            r'if pressIsSecondary, let secondary = secondary\(event\) \{\s*'
+            r'super\.sendEvent\(secondary\)\s*return\s*\}',
+          ),
+        ),
+      );
+      expect(
+        body(release, 'func isControlClick('),
+        allOf(
+          contains(
+            'guard !Self.phoneLayout, press.modifierFlags.contains(.control),',
+          ),
+          contains('return hit.isDescendant(of: content)'),
+        ),
+      );
+      expect(
+        body(release, 'func secondary('),
+        allOf([
+          contains('case .leftMouseDown: type = .rightMouseDown'),
+          contains('case .leftMouseDragged: type = .rightMouseDragged'),
+          contains('case .leftMouseUp: type = .rightMouseUp'),
+          contains('default: return nil'),
+          contains('modifierFlags: event.modifierFlags'),
+        ]),
+      );
+    });
+
     test('does not end with its last window on the Mac layout, and a Dock '
         'click brings the window back or calls its hide off', () {
       expect(

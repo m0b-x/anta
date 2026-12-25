@@ -1,0 +1,26 @@
+# A Control-click is a secondary click: on a word of a text field it selects
+# the word and opens the menu with Cut and Copy, and the same click without
+# Control does not.
+# - Both go through AppKit, where the window makes the one from the other;
+#   the agent's own `click` starts past it.
+# - The text is long enough to lie under the field's centre: beside the text
+#   there is no word to select, and with no word no Cut and no Copy.
+# - It is typed anew before the second click. The first leaves the caret
+#   under the pointer, and a click on the selection selects no word either.
+# - The plain click settles for the second a menu would need: that one can
+#   open there is what the Control-click shows.
+# - Paste is not asked for: it is there only while the clipboard has text.
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:calendar-add-event --wait id:event-title
+tap id:event-title
+type "Swimming training at the town pool"
+window click id:event-title --settle 1000
+expect "Swimming training at the town pool" --absent "Cut" --absent "Copy"
+clear
+type "Swimming training at the town pool"
+window click id:event-title --mod control --wait "Copy"
+expect "Cut" "Copy"
+shot 10_menu
+window key escape --wait-gone "Copy"
+expect id:event-title "Swimming training at the town pool"
+errors --strict
