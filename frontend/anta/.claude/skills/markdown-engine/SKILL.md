@@ -32,6 +32,7 @@ OptimizedNoteEditorPage
 - `MarkdownPreviewBlocView` binds its own `GlobalKey<SourceMappedMarkdownViewState>` into the bloc's scroll controller on mount (reusing one already bound, so a remount keeps targeting the live state); the page holds no preview key of its own (2026-09-04) and reads `scrollController.currentLineIndex` — never an inline anonymous key on the view.
 - Chunks are **block-aligned with variable line counts** — never compute `lineIndex ~/ linesPerChunk`; use `chunkStartLine(i)`, `chunkIndexForLine(line)`, `MarkdownRenderService.chunkStartLineForLine(line)`.
 - Toolbar: `_buildMarkdownBar()` is the only `MarkdownBar(...)` tree; new async render inputs join the `_isLoading` gate, never a post-mount refresh (`references/preview-layering.md`).
+- The bar's Generator (`docs/bar-generator-roadmap.md`): a series is planned and rendered by `GeneratorPlan` alone — pure, UTC days, no clock, one `tokenPattern` — and written by `GeneratorInserter` with every `await` before the guards; a host draws the button only by passing `MarkdownBar.onGenerator`; the built-in never takes a seed guard (`anta-context/references/feature-areas.md`, the bar's entry).
 - Preview links: validate schemes (`http`, `https`, `mailto`, `tel`) before `launchUrl` in `LaunchMode.externalApplication`; localized errors via `CustomSnackbar.showError`.
 
 ## Single-source-of-truth grammars (never fork them)

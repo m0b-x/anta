@@ -5,8 +5,10 @@
 its direction (§3.6). G1 (model, series, settings) is `bde99700`, its
 review answered in `a262eecf`; G2 (the sheet) is `3a5ccf36`, its code and
 design reviews answered in `c910c914`; G3 (button, insert, the limit's
-row) is being built, and its review and the device pass follow. Nothing
-opens the sheet yet.**
+row) is `7bb6d54b`, its review answered in `ceb9b9bb`. The gate is green
+on that tree (`dart analyze lib test` clean, the whole suite `+25957 ~21`).
+The device pass (§7) is next; the owner's: the lead's readings GK–GZ, the
+ro/de words, the phone look.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
@@ -196,18 +198,27 @@ page's own row pattern.
 
 A built-in `default_generator`: label `Generator`, `Icons.bolt`,
 `insertType` `generator` (a named constant on `CustomMarkdownShortcut`),
-`isVisible: false`, empty texts. Existing profiles receive it once, at the
-end, through `_seedDefaultShortcutIfNeeded` under its own guard key; a new
-profile holds it after `default_date`. The owner shows it from the shortcut
-list in Markdown settings like any other. A build that predates it reads
-the type as a plain insert of nothing.
+`isVisible: false`, empty texts. A new profile holds it after
+`default_date`. A stored profile that lacks it gets it appended, hidden, at
+every load — with no guard key, unlike the older seeded shortcuts: a guard
+set by the first launch left a bar restored from an older backup without
+the feature's only door (G3's review), and a built-in cannot be deleted, so
+the guard protected nothing. The owner shows it from the shortcut list in
+Markdown settings like any other. A build that predates it reads the type
+as a plain insert of nothing.
 
-In the note editor `_handleShortcut` routes the type to the sheet before
-`ShortcutApplier.resolve`. On Insert the page resolves the counters, then
-writes once with `replaceSelection` inside `_edits.runGuarded` and
-`runRevocableOp` — one undo entry — and runs the tail every shortcut runs
-(`_onTextChanged`, `reformatInserted`, `makeCursorVisible`). The editor's
-selection is the one it holds when the sheet closes.
+The bar takes a nullable `onGenerator`: with it null the button is left
+out, so only the note editor draws it (GR); the applier treats the type as
+a rewrite that does nothing. On Insert the page counts the counters, then
+`GeneratorInserter` (`lib/controllers/`) writes once with
+`replaceSelection` inside `_edits.runGuarded` and `runRevocableOp` — one
+undo entry — and the page runs the tail every shortcut runs
+(`_onTextChanged`, `reformatInserted`, `makeCursorVisible`). The selection
+is the one the controller holds at the write; a remote merge while the
+sheet is open keeps the caret's line and column, as it does for a
+shortcut. A page that is covered or leaving writes nothing; what its
+counters already counted stays counted. Further taps are ignored from the
+first tap until the series is written.
 
 ### 3.5 The sheet — `lib/widgets/generator_sheet.dart`
 
@@ -402,8 +413,9 @@ TalkBack on the preview, the Reset message over the last rows.
 
 ## 4. Must not change
 
-- A stored profile is never rewritten except by the one guarded append; a
-  shortcut the user deleted does not come back.
+- A stored profile is rewritten only to append the hidden button to a
+  profile that lacks it (§3.4); one that holds it keeps its place and its
+  visibility. The older seeded shortcuts keep their guards.
 - `ShortcutApplier.resolve` / `applyRewrite` and what every existing
   shortcut inserts, repeat and counters included.
 - The write stays synchronous inside `runGuarded` + `runRevocableOp`; no
@@ -474,7 +486,14 @@ TalkBack on the preview, the Reset message over the last rows.
 - The Generator in an event's description bar and the guide's try-it editor
   (GR).
 - Named presets; zero-padded numbers; an escape for a literal token.
-- A batch counter operation, unless the device pass shows a wait (GP).
+- A batch counter operation, unless the device pass shows a wait (GP):
+  the counts run one after another on the UI thread — 100 took 21 ms and
+  2000 took 235 ms in a debug build on the desktop.
+- The older seeded shortcuts (ghost, highlight, callout, money, colours)
+  share the restore gap §3.4 closes for this button; changing them makes
+  visible buttons reappear in a restored bar, which is the owner's call.
+- Counters that finish loading while the sheet is open: the preview showed
+  the tokens and the insert writes numbers.
 - From the sheet's reviews, each in a shared widget or needing a device
   first: a minimum gap between a stacking header's title and its action (in
   `de` at 2.0 "Generator" ends 5 dp from "Einfügen";
