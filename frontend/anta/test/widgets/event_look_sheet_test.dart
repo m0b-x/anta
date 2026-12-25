@@ -368,9 +368,9 @@ void main() {
     final before = sheetSize(tester);
 
     const runs = 2;
-    const paletteRow =
+    final paletteRow =
         8 + runs * ColorSwatchDot.tapTarget + (runs - 1) * 2 + 12;
-    const expectedHeight =
+    final expectedHeight =
         FormMetrics.handleStripHeight +
         FormMetrics.headerHeight +
         FormMetrics.bodyTop +

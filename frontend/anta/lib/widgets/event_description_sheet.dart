@@ -559,7 +559,7 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: RowMetrics.gap),
+                    SizedBox(width: RowMetrics.gap),
                     Text(
                       l10n.eventDescriptionCount(_length, widget.limit),
                       style: statusStyle?.copyWith(

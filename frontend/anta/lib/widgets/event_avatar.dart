@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/app_user.dart';
 import '../models/partner_look.dart';
@@ -12,16 +13,16 @@ import '../utils/marker_contrast.dart';
 import 'user_avatar.dart';
 
 class EventAvatar extends StatelessWidget {
-  static const double radius = 20;
-  static const double iconSize = 24;
+  static double get radius => FormMetrics.rowLeadingSize / 2;
+  static double get iconSize => MacLayout.active ? 16 : 24;
   static const double backgroundAlpha = 0.16;
 
   /// The badge's centre from the avatar box's top and start edges: on the
   /// rim at 45°, bottom-end, so the sign never takes width from the title.
-  static const double badgeCentre = radius + radius * math.sqrt1_2;
+  static double get badgeCentre => radius + radius * math.sqrt1_2;
 
   /// The badge's outer disc, its halo included.
-  static const double badgeDiameter =
+  static double get badgeDiameter =>
       2 * (RowMetrics.partnerAvatarRadius + RowMetrics.shareBadgeHalo);
 
   final IconData icon;
@@ -182,7 +183,7 @@ class _Badge extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(RowMetrics.shareBadgeHalo),
+        padding: EdgeInsets.all(RowMetrics.shareBadgeHalo),
         child: badge.isMine
             ? CircleAvatar(
                 radius: RowMetrics.partnerAvatarRadius,

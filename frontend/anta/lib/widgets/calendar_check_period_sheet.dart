@@ -553,7 +553,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+            padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
             child: AutomationId(
               identifier: SemanticsIds.checkPeriodEmpty(i),
               child: FormCaption(

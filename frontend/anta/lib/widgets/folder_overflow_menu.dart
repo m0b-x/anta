@@ -155,7 +155,7 @@ class FolderOverflowMenu extends StatelessWidget {
         label: Text('$moveHistoryCount'),
         child: const Icon(Icons.more_vert),
       ),
-      constraints: const BoxConstraints.tightFor(width: AppTheme.menuWidth),
+      constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
       onSelected: (action) {
         switch (action) {
           case _FolderMenuAction.sort:
@@ -204,7 +204,7 @@ class FolderOverflowMenu extends StatelessWidget {
           count: moveHistoryCount,
           identifier: SemanticsIds.folderMenuMoveHistory,
         ),
-        const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+        PopupMenuDivider(height: AppTheme.menuDividerHeight),
         if (!isRootPage) ...[
           _row(
             colorScheme,
@@ -237,7 +237,7 @@ class FolderOverflowMenu extends StatelessWidget {
           enabled: !readOnly,
         ),
         if (!isRootPage) ...[
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
           _row(
             colorScheme,
             value: _FolderMenuAction.delete,
@@ -248,7 +248,7 @@ class FolderOverflowMenu extends StatelessWidget {
             enabled: !readOnly,
           ),
         ],
-        const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+        PopupMenuDivider(height: AppTheme.menuDividerHeight),
         _row(
           colorScheme,
           value: _FolderMenuAction.settings,
@@ -297,7 +297,7 @@ class FolderOverflowMenu extends StatelessWidget {
             alpha: enabled ? 1 : FormMetrics.disabledOpacity,
           ),
         ),
-        const SizedBox(width: FormMetrics.menuRowGap),
+        SizedBox(width: FormMetrics.menuRowGap),
         Expanded(
           child: trailing == null
               ? labelText
@@ -324,7 +324,7 @@ class FolderOverflowMenu extends StatelessWidget {
                 ),
         ),
         if (count > 0) ...[
-          const SizedBox(width: FormMetrics.menuRowGap),
+          SizedBox(width: FormMetrics.menuRowGap),
           MenuCountPill(count: count),
         ],
       ],

@@ -538,7 +538,7 @@ class _DigestEditorSheetState extends State<DigestEditorSheet> {
     bool use24Hour,
   ) {
     final localeName = l10n.localeName;
-    final style = const TextStyle(fontSize: FormMetrics.captionSize);
+    final style = TextStyle(fontSize: FormMetrics.captionSize);
     double widthOf(String text) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
@@ -848,7 +848,7 @@ class _DigestEditorSheetState extends State<DigestEditorSheet> {
                       ),
                     ),
                     if (_isEditing) ...[
-                      const SizedBox(height: RowMetrics.groupGap),
+                      SizedBox(height: RowMetrics.groupGap),
                       FormRowGroup(
                         trailingGap: false,
                         children: [

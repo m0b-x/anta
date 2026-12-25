@@ -270,7 +270,7 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
       menuPadding: FormMetrics.menuPadding,
       // The preset ⋮'s floor, not a choice menu's: an actions menu floors
       // at the app's menu width and grows for a label that needs it.
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minWidth: AppTheme.menuWidth,
         maxWidth: FormMetrics.menuMaxWidth,
       ),
@@ -470,10 +470,10 @@ enum _SwatchAction { edit, delete, manage }
 /// round things where a near-miss picks the wrong one.
 class ColorSwatchDot extends StatelessWidget {
   /// Diameter of the painted circle.
-  static const double diameter = FormMetrics.swatchDiameter;
+  static double get diameter => FormMetrics.swatchDiameter;
 
   /// Footprint of an interactive dot, and therefore the row's grid unit.
-  static const double tapTarget = FormMetrics.trailingButtonSize;
+  static double get tapTarget => FormMetrics.trailingButtonSize;
 
   final Color? color;
   final IconData? icon;
@@ -487,7 +487,8 @@ class ColorSwatchDot extends StatelessWidget {
   final String? semanticLabel;
 
   final bool selected;
-  final double size;
+  double get size => _size ?? diameter;
+  final double? _size;
 
   /// A null [onTap] renders the swatch as a sample rather than a choice — the
   /// built-in list in the management sheet, where tapping would promise an
@@ -513,8 +514,8 @@ class ColorSwatchDot extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.identifier,
-    this.size = diameter,
-  });
+    double? size,
+  }) : _size = size;
 
   @override
   Widget build(BuildContext context) {

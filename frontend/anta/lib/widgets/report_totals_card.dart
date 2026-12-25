@@ -159,7 +159,7 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
     fontFeatures: [FontFeature.proportionalFigures()],
   );
 
-  static const TextStyle _unitStyle = TextStyle(
+  static TextStyle get _unitStyle => TextStyle(
     fontSize: FormMetrics.labelSize,
     fontWeight: FontWeight.w400,
   );

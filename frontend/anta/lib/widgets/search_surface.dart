@@ -666,7 +666,7 @@ class SearchResultRow extends StatelessWidget {
         ),
         child: labelled(
           ConstrainedBox(
-            constraints: const BoxConstraints(
+            constraints: BoxConstraints(
               minHeight: RowMetrics.twoLineMinHeight,
             ),
             child: Padding(
@@ -679,7 +679,7 @@ class SearchResultRow extends StatelessWidget {
                   : Row(
                       children: [
                         Expanded(child: body),
-                        const SizedBox(width: RowMetrics.gap),
+                        SizedBox(width: RowMetrics.gap),
                         LabelDot(label: metadata.label),
                       ],
                     ),

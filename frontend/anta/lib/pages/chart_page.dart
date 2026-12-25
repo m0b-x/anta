@@ -487,7 +487,7 @@ class _ChartPageState extends State<ChartPage>
         tooltip: l10n.chartActions,
         icon: const Icon(Icons.more_vert),
         iconSize: AppBarMetrics.glyphSize,
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minWidth: AppTheme.menuWidth,
           maxWidth: AppTheme.menuMaxWidth,
         ),
@@ -656,10 +656,10 @@ class _ChartBody extends StatelessWidget {
                   onRetry: onRetry,
                 ),
                 if (view.notices.isNotEmpty) ...[
-                  const SizedBox(height: RowMetrics.groupGap),
+                  SizedBox(height: RowMetrics.groupGap),
                   _ChartNotices(notices: view.notices, onTap: onEdit),
                 ] else if (entries.isNotEmpty)
-                  const SizedBox(height: RowMetrics.groupGap),
+                  SizedBox(height: RowMetrics.groupGap),
               ],
             ),
           ),

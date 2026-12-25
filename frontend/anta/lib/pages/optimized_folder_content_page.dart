@@ -149,7 +149,7 @@ class _SmartRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
+          constraints: BoxConstraints(
             minHeight: RowMetrics.singleLineMinHeight,
           ),
           child: Padding(
@@ -161,7 +161,7 @@ class _SmartRow extends StatelessWidget {
                   size: RowMetrics.glyphSize,
                   color: colorScheme.primary,
                 ),
-                const SizedBox(width: RowMetrics.gap),
+                SizedBox(width: RowMetrics.gap),
                 Expanded(
                   child: Text(
                     label,
@@ -174,7 +174,7 @@ class _SmartRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: RowMetrics.gap),
+                SizedBox(width: RowMetrics.gap),
                 RowCountChevron(count: count),
               ],
             ),
@@ -1541,7 +1541,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                       PinnedHeaderSliver(child: _buildPartnerLine(context)),
                       // The air one group leaves the next, so the band does
                       // not sit tight on the first section's label.
-                      const SliverToBoxAdapter(
+                      SliverToBoxAdapter(
                         child: SizedBox(height: RowMetrics.groupGap),
                       ),
                     ],

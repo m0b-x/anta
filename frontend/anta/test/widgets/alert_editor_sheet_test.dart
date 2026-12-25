@@ -1184,7 +1184,7 @@ void main() {
       );
       expect(
         highlight.borderRadius,
-        const BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
+        BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
       );
       // The row is the last of its group, flush with the corners the
       // group's clipped surface rounds (the group's own box carries the air

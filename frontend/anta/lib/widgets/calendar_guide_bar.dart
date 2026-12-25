@@ -60,7 +60,7 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
   ];
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   /// The calendar page's funnel: a badge counting the active filters on the
   /// glyph, out of the button's merged node. Null [onPressed] draws it

@@ -396,7 +396,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
       menuPadding: FormMetrics.menuPadding,
       // The header menus' floor and cap: "Auf aktuellen Filter
       // aktualisieren" does not fit the floor.
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minWidth: AppTheme.menuWidth,
         maxWidth: AppTheme.menuMaxWidth,
       ),

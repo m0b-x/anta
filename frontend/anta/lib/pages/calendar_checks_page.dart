@@ -799,7 +799,7 @@ class _ChecksViewState extends State<_ChecksView>
               padding: FormMetrics.groupCaptionPadding,
             ),
           ),
-          const SizedBox(height: RowMetrics.groupGap),
+          SizedBox(height: RowMetrics.groupGap),
           FormRowGroup(
             trailingGap: false,
             children: [

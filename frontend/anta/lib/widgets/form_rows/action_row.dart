@@ -23,8 +23,7 @@ class FormActionRow extends FormDividedRow {
   /// The glyph trails the label instead of leading it.
   final bool _trailingGlyph;
 
-  @override
-  final double dividerIndent;
+  final double? _dividerIndent;
 
   const FormActionRow({
     super.key,
@@ -33,9 +32,10 @@ class FormActionRow extends FormDividedRow {
     required this.onTap,
     this.destructive = false,
     this.identifier,
-    this.dividerIndent = FormMetrics.dividerIndentGlyph,
+    double? dividerIndent,
     this.singleLine = false,
-  }) : expanded = null,
+  }) : _dividerIndent = dividerIndent,
+       expanded = null,
        semanticsLabel = null,
        _trailingGlyph = false;
 
@@ -52,9 +52,16 @@ class FormActionRow extends FormDividedRow {
     this.semanticsLabel,
     this.identifier,
   }) : destructive = false,
-       dividerIndent = FormMetrics.dividerIndentTitle,
+       _dividerIndent = null,
        singleLine = false,
        _trailingGlyph = true;
+
+  @override
+  double get dividerIndent =>
+      _dividerIndent ??
+      (_trailingGlyph
+          ? FormMetrics.dividerIndentTitle
+          : FormMetrics.dividerIndentGlyph);
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +77,10 @@ class FormActionRow extends FormDividedRow {
       ),
     );
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: _trailingGlyph
-            ? const EdgeInsets.only(
+            ? EdgeInsets.only(
                 left: FormMetrics.dividerIndentTitle,
                 right: FormMetrics.rowEndPadding,
               )
@@ -85,12 +92,12 @@ class FormActionRow extends FormDividedRow {
           children: _trailingGlyph
               ? [
                   text,
-                  const SizedBox(width: FormMetrics.gap),
+                  SizedBox(width: FormMetrics.gap),
                   FormTrailingGlyph(icon: glyph, color: color),
                 ]
               : [
                   FormGlyph(icon: glyph, color: color),
-                  const SizedBox(width: FormMetrics.gap),
+                  SizedBox(width: FormMetrics.gap),
                   text,
                 ],
         ),

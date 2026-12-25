@@ -341,7 +341,7 @@ class GuideTwoPhones extends StatelessWidget {
 
   List<Widget> _under(GuidePhoneView view) => [
     if (view.control case final control?) ...[
-      const SizedBox(height: RowMetrics.groupGap),
+      SizedBox(height: RowMetrics.groupGap),
       control,
     ],
   ];

@@ -1217,7 +1217,7 @@ void main() {
       ]) {
         expect(
           tester.getSize(find.descendant(of: bar, matching: find.byIcon(icon))),
-          const Size.square(AppBarMetrics.glyphSize),
+          Size.square(AppBarMetrics.glyphSize),
           reason: '$icon',
         );
       }
@@ -1233,7 +1233,7 @@ void main() {
       );
       expect(
         tester.getSize(button),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
       expect(
         tester.getSize(
@@ -1242,14 +1242,14 @@ void main() {
             matching: find.byIcon(Icons.search_rounded),
           ),
         ),
-        const Size.square(FormMetrics.trailingIconSize),
+        Size.square(FormMetrics.trailingIconSize),
       );
       expect(tester.widget<IconButton>(button).isSelected, isFalse);
       await robot.typeQuery('leg');
       expect(tester.widget<IconButton>(button).isSelected, isTrue);
       expect(
         tester.getSize(button),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
     });
 

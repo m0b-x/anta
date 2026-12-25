@@ -713,7 +713,7 @@ class _AgendaDayListSheetState extends State<AgendaDayListSheet> {
               // The group gap above the first group: the grid's last row of
               // cells ends flush, and a rounded group straight under it
               // read as part of the grid.
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 RowMetrics.groupGap,
                 RowMetrics.groupInset,

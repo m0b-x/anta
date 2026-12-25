@@ -1000,7 +1000,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       // the same with or without a problem.
       labelTrailing: reportLabelEnd(
         state: problem == null
-            ? const SizedBox.square(dimension: FormMetrics.trailingIconSize)
+            ? SizedBox.square(dimension: FormMetrics.trailingIconSize)
             : FormTrailingGlyph(
                 icon: gone
                     ? Icons.link_off_rounded
@@ -1549,14 +1549,14 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: RowMetrics.groupGap),
+                      SizedBox(height: RowMetrics.groupGap),
                       FormSectionLabel(text: l10n.alertsNotifications),
                       FormRowGroup(
                         trailingGap: false,
                         children: _buildNotices(l10n, labels),
                       ),
                       if (_isEditing) ...[
-                        const SizedBox(height: RowMetrics.groupGap),
+                        SizedBox(height: RowMetrics.groupGap),
                         FormRowGroup(
                           trailingGap: false,
                           children: [

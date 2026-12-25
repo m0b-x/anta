@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/mac_layout.dart';
 import 'app_colors.dart';
 import 'form_metrics.dart';
+import 'shell_metrics.dart';
 
 /// The app's palette, declared token by token rather than derived from a seed.
 ///
@@ -117,13 +119,14 @@ abstract final class AppTheme {
 
   /// Menu geometry the mock draws: 236 wide, 44 dp rows, a 15/400 label and
   /// a 20 px glyph in `onSurfaceVariant`. Declared on the theme so both
-  /// overflow menus and the ancestor `showMenu` cannot drift apart.
-  static const double menuWidth = 236.0;
-  static const double menuItemHeight = 44.0;
-  static const double menuIconSize = 20.0;
-  static const double menuLabelSize = 15.0;
-  static const double menuTrailingSize = 13.0;
-  static const double menuDividerHeight = 13.0;
+  /// overflow menus and the ancestor `showMenu` cannot drift apart. The Mac's
+  /// menu is narrower and denser, on the second value of each.
+  static double get menuWidth => MacLayout.active ? 208.0 : 236.0;
+  static double get menuItemHeight => MacLayout.active ? 28.0 : 44.0;
+  static double get menuIconSize => MacLayout.active ? 16.0 : 20.0;
+  static double get menuLabelSize => MacLayout.active ? 13.0 : 15.0;
+  static double get menuTrailingSize => MacLayout.active ? 11.5 : 13.0;
+  static double get menuDividerHeight => MacLayout.active ? 11.0 : 13.0;
   static const double menuVerticalPadding = 6.0;
 
   /// Material's popup menu default, named so the snackbar can float at the
@@ -155,15 +158,31 @@ abstract final class AppTheme {
   static final ThemeData _light = _themeFor(lightScheme);
   static final ThemeData _dark = _themeFor(darkScheme);
 
+  /// The Mac layout's pair. Fields of their own rather than one pair built on
+  /// first use, which would keep the first layout's sizes when a test turns
+  /// the gate; each is built on its first read, so under its own layout.
+  static final ThemeData _macLight = _themeFor(lightScheme);
+  static final ThemeData _macDark = _themeFor(darkScheme);
+
   /// The light theme `MaterialApp` is handed.
   ///
-  /// One instance for the process: `MaterialApp` is rebuilt on every settings
-  /// emission and a fresh `ThemeData` there invalidates every theme-keyed
-  /// cache below it, the editor's render context included.
-  static ThemeData light() => _light;
+  /// One instance per layout for the process: `MaterialApp` is rebuilt on
+  /// every settings emission and a fresh `ThemeData` there invalidates every
+  /// theme-keyed cache below it, the editor's render context included.
+  static ThemeData light() => MacLayout.active ? _macLight : _light;
 
   /// The dark theme `MaterialApp` is handed.
-  static ThemeData dark() => _dark;
+  static ThemeData dark() => MacLayout.active ? _macDark : _dark;
+
+  /// The Mac's icon button: a 28 square where Material's own is 40, padded to
+  /// 48. The density is named because macOS's default is compact, which would
+  /// take 8 more off that square.
+  static final ButtonStyle _macIconButton = IconButton.styleFrom(
+    padding: EdgeInsets.zero,
+    minimumSize: const Size.square(ShellMetrics.toolbarButtonSize),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+  );
 
   /// `scaffoldBackgroundColor` is deliberately left at its default (`surface`):
   /// the settings pages paint `surfaceContainer` cards onto it and the editor
@@ -174,6 +193,9 @@ abstract final class AppTheme {
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
+      iconButtonTheme: MacLayout.active
+          ? IconButtonThemeData(style: _macIconButton)
+          : null,
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         elevation: menuElevation,

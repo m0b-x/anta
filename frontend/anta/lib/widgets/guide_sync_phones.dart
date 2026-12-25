@@ -448,7 +448,7 @@ class GuideSyncNoteTask extends FormDividedRow {
     final Widget well = InkWell(
       onTap: toggle,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+        constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
         child: Padding(
           padding: const EdgeInsetsDirectional.only(
             start: RowMetrics.groupInset,
@@ -462,7 +462,7 @@ class GuideSyncNoteTask extends FormDividedRow {
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: Text(
                   line,

@@ -606,7 +606,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final all = _presets?.presets ?? const <CalendarFilterPreset>[];
     final rows = widget.chipRows;
     final style = Theme.of(context).textTheme.bodyMedium!.merge(
-      const TextStyle(
+      TextStyle(
         fontSize: FormMetrics.chipFontSize,
         fontWeight: FontWeight.w500,
       ),

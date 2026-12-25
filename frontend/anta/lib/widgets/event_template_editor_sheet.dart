@@ -980,7 +980,7 @@ class _DescriptionRow extends FormDividedRow {
     final colorScheme = Theme.of(context).colorScheme;
     final empty = preview.isEmpty;
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(
           left: RowMetrics.groupInset,
@@ -989,7 +989,7 @@ class _DescriptionRow extends FormDividedRow {
         child: Row(
           children: [
             const FormGlyph(icon: Icons.notes_rounded),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -1013,7 +1013,7 @@ class _DescriptionRow extends FormDividedRow {
                 ),
               ),
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             const FormChevron(),
           ],
         ),

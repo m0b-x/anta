@@ -1057,7 +1057,7 @@ void main() {
         );
         final back = tester.getRect(byId(SemanticsIds.practiceStepBack));
         final forward = tester.getRect(byId(SemanticsIds.practiceSkip));
-        const pair = Size(
+        final pair = Size(
           GuideMetrics.bannerButtonWidth,
           FormMetrics.trailingButtonSize,
         );

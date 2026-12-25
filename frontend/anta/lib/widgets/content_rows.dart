@@ -236,7 +236,7 @@ class RowCountChevron extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: RowMetrics.countMinWidth),
+          constraints: BoxConstraints(minWidth: RowMetrics.countMinWidth),
           child: Text(
             value == null ? '' : '$value',
             textAlign: TextAlign.end,
@@ -248,7 +248,7 @@ class RowCountChevron extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: RowMetrics.gap),
+        SizedBox(width: RowMetrics.gap),
         Icon(
           Icons.chevron_right,
           size: RowMetrics.chevronSize,

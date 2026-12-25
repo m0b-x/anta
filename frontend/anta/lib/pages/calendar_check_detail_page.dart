@@ -46,7 +46,7 @@ enum _CheckAction { pause, resume, duplicate, delete }
 
 /// [AppTheme.menuWidth] as the floor and sized to the labels up to
 /// [AppTheme.menuMaxWidth], as the calendar's ⋮.
-const BoxConstraints _menuConstraints = BoxConstraints(
+BoxConstraints get _menuConstraints => BoxConstraints(
   minWidth: AppTheme.menuWidth,
   maxWidth: AppTheme.menuMaxWidth,
 );
@@ -369,7 +369,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
           enabled: canCopy,
         ),
       ),
-      const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+      PopupMenuDivider(height: AppTheme.menuDividerHeight),
       PopupMenuItem<_CheckAction>(
         value: _CheckAction.delete,
         height: AppTheme.menuItemHeight,

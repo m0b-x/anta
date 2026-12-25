@@ -335,7 +335,7 @@ class GuideCategoriesDemo extends GuideCardDemo {
                 child: InkWell(
                   onTap: edit,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
+                    constraints: BoxConstraints(
                       minHeight: RowMetrics.twoLineMinHeight,
                     ),
                     child: Padding(
@@ -346,7 +346,7 @@ class GuideCategoriesDemo extends GuideCardDemo {
                         children: [
                           _handle(),
                           leading,
-                          const SizedBox(width: RowMetrics.gap),
+                          SizedBox(width: RowMetrics.gap),
                           Expanded(child: texts),
                         ],
                       ),
@@ -462,7 +462,7 @@ class GuideCategoriesDemo extends GuideCardDemo {
             ),
           ],
         ),
-        const SizedBox(height: RowMetrics.groupGap),
+        SizedBox(height: RowMetrics.groupGap),
         FormRowGroup(
           trailingGap: false,
           children: [

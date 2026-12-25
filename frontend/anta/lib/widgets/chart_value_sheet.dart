@@ -677,7 +677,7 @@ class _PreviewBox extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(width: FormMetrics.gap),
+                        SizedBox(width: FormMetrics.gap),
                         Text(
                           number.value(readings[i].value),
                           style: valueStyle,
@@ -700,9 +700,9 @@ class _PreviewBox extends StatelessWidget {
     // The first read and a problem cover the whole box; nothing found
     // covers only the rows, so the count still says what was passed over.
     final Widget? over = switch (shown) {
-      null => const SizedBox.square(
+      null => SizedBox.square(
         dimension: FormMetrics.rowBusyIndicatorSize,
-        child: CircularProgressIndicator(
+        child: const CircularProgressIndicator(
           strokeWidth: FormMetrics.rowBusyIndicatorStroke,
         ),
       ),

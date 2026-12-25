@@ -573,7 +573,7 @@ void main() {
 
     group('the caption cue', () {
       const caption = 'Most on Thursday · usually 6:00 PM – 7:00 PM';
-      const style = TextStyle(
+      final style = TextStyle(
         fontSize: FormMetrics.captionSize,
         height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
       );

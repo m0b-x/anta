@@ -517,7 +517,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
                 _applyHsv(saturation: _saturation - _semanticStep),
           ),
         ),
-        const SizedBox(height: FormMetrics.gap),
+        SizedBox(height: FormMetrics.gap),
         // One slider row in both modes, same metrics, so the toggle moves
         // nothing below it. The wheel owns hue, so its slider takes the
         // axis the wheel has no room for.
@@ -554,7 +554,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
             formatValue: (v) => '${(v * 100).round()}%',
             onChanged: (value) => _applyHsv(value: value),
           ),
-        const SizedBox(height: FormMetrics.gap),
+        SizedBox(height: FormMetrics.gap),
         Row(
           children: [
             if (initial != null) ...[
@@ -572,7 +572,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
               ),
             ],
             _PreviewDot(color: _color, tooltip: l10n.colorPickerNew),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               // The id on the field's own node, as the search row lands
               // its own: what a device script types a code into.

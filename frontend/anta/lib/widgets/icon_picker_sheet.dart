@@ -330,7 +330,7 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
     return Padding(
       // The language's gap between groups, the wrap standing for a group
       // under its section label.
-      padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+      padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

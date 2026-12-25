@@ -56,7 +56,7 @@ class FormMenuItem<T> {
 /// iOS, so every menu here is a popup route built from this item, and a
 /// second copy of the anatomy would let the two drift.
 class FormMenuChoiceItem<T> extends PopupMenuItem<T> {
-  const FormMenuChoiceItem({
+  FormMenuChoiceItem({
     super.key,
     required super.value,
     required this.checked,
@@ -258,7 +258,7 @@ Future<T?> showFormMenu<T>(
     items: [
       for (final item in items) ...[
         if (item.dividerBefore)
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
         FormMenuChoiceItem<T>(
           value: item.value,
           checked: item.value == selected,
@@ -703,7 +703,7 @@ class FormMenuItemRow extends StatelessWidget {
     final Widget text;
     if (caption case final line?) {
       text = Padding(
-        padding: const EdgeInsets.symmetric(
+        padding: EdgeInsets.symmetric(
           vertical: FormMetrics.menuCaptionRowVerticalPadding,
         ),
         child: Column(
@@ -733,11 +733,11 @@ class FormMenuItemRow extends StatelessWidget {
             size: FormMetrics.menuIconSize,
             color: color ?? colorScheme.onSurfaceVariant,
           ),
-          const SizedBox(width: FormMetrics.menuRowGap),
+          SizedBox(width: FormMetrics.menuRowGap),
         ],
         Expanded(child: text),
         if (checked) ...[
-          const SizedBox(width: FormMetrics.menuRowGap),
+          SizedBox(width: FormMetrics.menuRowGap),
           Icon(
             Icons.check_rounded,
             size: FormMetrics.menuIconSize,

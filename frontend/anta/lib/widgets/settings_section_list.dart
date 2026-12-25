@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/settings_search.dart';
 
@@ -246,7 +247,7 @@ class SettingsSectionList extends StatelessWidget {
                     size: RowMetrics.emptyStateGlyphSize,
                     color: colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(height: RowMetrics.gap),
+                  SizedBox(height: RowMetrics.gap),
                   Text(
                     l10n.noMatchesFound,
                     style: TextStyle(
@@ -269,13 +270,13 @@ class SettingsSectionList extends StatelessWidget {
         children: [
           if (query.isEmpty && header.isNotEmpty) ...[
             ...header,
-            const SizedBox(height: RowMetrics.groupGap),
+            SizedBox(height: RowMetrics.groupGap),
           ],
           // Every header is a 48 dp box whose label sits at its bottom edge,
           // so its own height is the air above it.
           ...cards,
           if (query.isEmpty && footer.isNotEmpty) ...[
-            const SizedBox(height: RowMetrics.groupGap),
+            SizedBox(height: RowMetrics.groupGap),
             ...footer,
           ],
         ],
@@ -293,9 +294,12 @@ class SettingsSectionList extends StatelessWidget {
           minVerticalPadding: compact
               ? FormMetrics.settingsCompactRowVerticalPadding
               : FormMetrics.settingsRowVerticalPadding,
-          minTileHeight: RowMetrics.singleLineMinHeight,
+          minTileHeight: FormMetrics.rowMinHeight,
           minLeadingWidth: FormMetrics.settingsLeadingWidth,
           horizontalTitleGap: FormMetrics.settingsTitleGap,
+          // macOS's default density is compact, which a tile takes off its
+          // title gap: the kit's own numbers are the Mac's density already.
+          visualDensity: MacLayout.active ? VisualDensity.standard : null,
           // Over the theme's body styles: a tile sets these as its text
           // style outright, so a bare style would lose the app's font.
           titleTextStyle: textTheme.bodyLarge
@@ -310,9 +314,14 @@ class SettingsSectionList extends StatelessWidget {
               ?.merge(settingsCaptionStyle)
               .copyWith(color: colorScheme.onSurfaceVariant),
         ),
-        child: listIdentifier == null
-            ? list
-            : Semantics(identifier: listIdentifier, child: list),
+        // A tile leaves its leading icon the ambient size, so the slot's width
+        // has to be the icon's too.
+        child: IconTheme.merge(
+          data: IconThemeData(size: FormMetrics.settingsLeadingWidth),
+          child: listIdentifier == null
+              ? list
+              : Semantics(identifier: listIdentifier, child: list),
+        ),
       ),
     );
   }
@@ -320,7 +329,7 @@ class SettingsSectionList extends StatelessWidget {
 
 /// A settings row's title: the browser's 15 / 400 on the form label's line.
 /// Colourless, so a disabled tile's grey still reaches it.
-const TextStyle _entryTitleStyle = TextStyle(
+TextStyle get _entryTitleStyle => TextStyle(
   fontSize: RowMetrics.titleFontSize,
   height: FormMetrics.labelLineHeight / RowMetrics.titleFontSize,
   fontWeight: FontWeight.w400,
@@ -330,7 +339,7 @@ const TextStyle _entryTitleStyle = TextStyle(
 /// line, colourless. Public for a row that draws a caption of its own beside
 /// the kit's descriptions — a slider's draft reading — so the two never
 /// differ in size or line.
-const TextStyle settingsCaptionStyle = TextStyle(
+TextStyle get settingsCaptionStyle => TextStyle(
   fontSize: RowMetrics.secondLineFontSize,
   height: FormMetrics.captionLineHeight / RowMetrics.secondLineFontSize,
   fontWeight: FontWeight.w400,
@@ -390,7 +399,7 @@ class SettingsSectionCard extends StatelessWidget {
                   Semantics(
                     container: true,
                     child: Padding(
-                      padding: const EdgeInsets.only(
+                      padding: EdgeInsets.only(
                         top: FormMetrics.settingsRowVerticalPadding,
                       ),
                       child: DefaultTextStyle.merge(
@@ -470,7 +479,7 @@ class SettingsSectionCard extends StatelessWidget {
     );
 
     Widget box(Widget child) => Container(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: RowMetrics.singleLineMinHeight,
       ),
       alignment: AlignmentDirectional.bottomStart,
@@ -482,7 +491,7 @@ class SettingsSectionCard extends StatelessWidget {
     if (toggle == null) {
       // The chevron's height without its width, so a label that cannot fold
       // sits on the line a folding one does.
-      const chevronLine = SizedBox(height: RowMetrics.glyphSize);
+      final chevronLine = SizedBox(height: RowMetrics.glyphSize);
       final hasStatus =
           section.id == null &&
           (section.trailing != null || section.trailingTemplates.isNotEmpty);
@@ -517,7 +526,7 @@ class SettingsSectionCard extends StatelessWidget {
             children: [
               Expanded(child: title),
               Padding(
-                padding: const EdgeInsetsDirectional.only(
+                padding: EdgeInsetsDirectional.only(
                   start: RowMetrics.gap,
                 ),
                 child: ConstrainedBox(
@@ -561,7 +570,7 @@ class SettingsSectionCard extends StatelessWidget {
                 // is behind it, an open one is already showing you.
                 if (collapsed)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(
+                    padding: EdgeInsetsDirectional.only(
                       start: RowMetrics.gap,
                     ),
                     child: ConstrainedBox(
@@ -811,8 +820,8 @@ class SettingsYieldingTile extends StatelessWidget {
   /// title line up with its neighbours'. A page off the kit passes the
   /// padding its own rows have.
   final EdgeInsetsDirectional contentPadding;
-  static const double _minLeadingWidth = FormMetrics.settingsLeadingWidth;
-  static const double _titleGap = FormMetrics.settingsTitleGap;
+  static double get _minLeadingWidth => FormMetrics.settingsLeadingWidth;
+  static double get _titleGap => FormMetrics.settingsTitleGap;
 
   const SettingsYieldingTile({
     super.key,
@@ -1083,12 +1092,12 @@ Widget settingsChoiceRow<T extends Object>({
   required Map<T, String> labels,
   required ValueChanged<T> onChanged,
   bool enabled = true,
-  EdgeInsetsGeometry padding = FormMetrics.settingsControlRowPadding,
+  EdgeInsetsGeometry? padding,
   Map<T, IconData>? icons,
   Map<T, String>? identifiers,
 }) {
   return Padding(
-    padding: padding,
+    padding: padding ?? FormMetrics.settingsControlRowPadding,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -1405,7 +1405,7 @@ class _HeadingMenuRow extends StatelessWidget {
             ),
           ),
           if (showsMarker) ...[
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             ExcludeSemantics(
               child: Text(
                 '#' * level,
@@ -1413,7 +1413,7 @@ class _HeadingMenuRow extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
           SizedBox.square(
             dimension: FormMetrics.menuIconSize,
             child: checked

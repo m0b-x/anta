@@ -116,7 +116,7 @@ class _ReportDetailWhenBodyState extends State<ReportDetailWhenBody> {
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+                padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
                 child: ReportWhenChart(
                   when: widget.when,
                   labels: labels.labels,

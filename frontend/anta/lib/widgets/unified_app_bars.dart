@@ -150,13 +150,13 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {
     final titleText = Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: AppBarMetrics.titleFontSize,
         fontWeight: AppBarMetrics.titleFontWeight,
       ),
@@ -445,7 +445,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +454,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: AppBarMetrics.titleFontSize,
         fontWeight: AppBarMetrics.titleFontWeight,
       ),
@@ -516,7 +516,7 @@ class SearchAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {

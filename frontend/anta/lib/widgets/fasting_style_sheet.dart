@@ -582,7 +582,7 @@ class _Preview extends StatelessWidget {
         child: Row(
           children: [
             cell,
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(child: row),
           ],
         ),

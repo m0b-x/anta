@@ -197,7 +197,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        const screen = 780 - AppBarMetrics.toolbarHeight;
+        final screen = 780 - AppBarMetrics.toolbarHeight;
         for (final (control, changed) in [
           (card.byId('events'), row('lunch')),
           (markMine(), row('dentist')),

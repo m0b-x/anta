@@ -631,7 +631,7 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
         value: minute,
         // The group's own radius: this is the group's last row, and a flash
         // on a tighter corner than the group's clip lost its bottom corners.
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
         child: FormPickerRow(

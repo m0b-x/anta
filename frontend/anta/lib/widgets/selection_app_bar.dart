@@ -28,10 +28,10 @@ class SelectionAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   /// What the page's swap compensation measures the tall sliver against.
-  static const double height = AppBarMetrics.toolbarHeight;
+  static double get height => AppBarMetrics.toolbarHeight;
 
   @override
-  Size get preferredSize => const Size.fromHeight(height);
+  Size get preferredSize => Size.fromHeight(height);
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +47,7 @@ class SelectionAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       title: Text(
         '$count',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: AppBarMetrics.titleFontSize,
           fontWeight: AppBarMetrics.titleFontWeight,
         ),

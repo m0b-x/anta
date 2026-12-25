@@ -1041,9 +1041,9 @@ void main() {
     // The tall sliver leaves the scroll view and the 48 dp selection bar
     // takes its place outside it, so an uncompensated offset would carry
     // every row up by the difference.
-    const shift =
+    final shift =
         FolderSliverAppBar.expandedHeightNested - SelectionAppBar.height;
-    const rootShift =
+    final rootShift =
         FolderSliverAppBar.expandedHeightRoot - SelectionAppBar.height;
 
     testWidgets('entering selection leaves the rows where they are, and '

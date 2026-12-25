@@ -440,7 +440,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
                       ? _buildTypedEntry(l10n)
                       : _buildWheels(l10n, theme),
                 ),
-                const SizedBox(height: RowMetrics.groupGap),
+                SizedBox(height: RowMetrics.groupGap),
                 FormRowGroup(
                   trailingGap: false,
                   children: [

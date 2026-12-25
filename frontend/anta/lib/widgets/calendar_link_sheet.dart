@@ -605,7 +605,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         candidates: _pagesCaptionCandidates(l10n),
         identifier: SemanticsIds.linkSheetPagesCaption,
       ),
-      const SizedBox(height: RowMetrics.groupGap),
+      SizedBox(height: RowMetrics.groupGap),
     ];
   }
 
@@ -614,7 +614,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     if (sides.isEmpty) return const [];
     final taken = _plan?.startWith;
     return [
-      const SizedBox(height: RowMetrics.groupGap),
+      SizedBox(height: RowMetrics.groupGap),
       FormSectionLabel(text: l10n.linkSheetStartWith),
       FormRowGroup(
         trailingGap: false,
@@ -721,7 +721,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
                     ),
                     ..._startWithRows(l10n),
                     if (_isEditing) ...[
-                      const SizedBox(height: RowMetrics.groupGap),
+                      SizedBox(height: RowMetrics.groupGap),
                       FormRowGroup(
                         trailingGap: false,
                         children: [

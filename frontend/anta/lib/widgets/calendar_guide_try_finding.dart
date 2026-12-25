@@ -270,7 +270,7 @@ class GuideFindingDemo extends GuideCardDemo {
             _rows(context, matches, firstKey: _firstMatchKey),
           ],
         ),
-        const SizedBox(height: RowMetrics.groupGap),
+        SizedBox(height: RowMetrics.groupGap),
         FormRowGroup(
           children: [
             FormActionRow(

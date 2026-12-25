@@ -246,7 +246,7 @@ class _IconRow extends FormDividedRow {
     final well = InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minHeight: FormMetrics.titleRowMinHeight,
         ),
         child: Padding(
@@ -261,12 +261,12 @@ class _IconRow extends FormDividedRow {
           child: Row(
             children: [
               EventAvatar(icon: icon, color: color),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: FormLabelValue(label: label, value: value),
               ),
               if (button == null) ...[
-                const SizedBox(width: FormMetrics.gap),
+                SizedBox(width: FormMetrics.gap),
                 const FormChevron(),
               ],
             ],

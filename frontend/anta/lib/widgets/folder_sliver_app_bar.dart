@@ -29,7 +29,7 @@ Future<void> showFolderAncestorMenu(
   final glyphColor = Theme.of(anchorContext).colorScheme.onSurfaceVariant;
   final selected = await showMenu<int>(
     context: anchorContext,
-    constraints: const BoxConstraints.tightFor(width: AppTheme.menuWidth),
+    constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
     positionBuilder: (_, constraints) =>
         _anchorUnder(anchorContext, constraints),
     items: [
@@ -160,7 +160,7 @@ class FolderSliverAppBar extends StatelessWidget {
   /// default and ignores `toolbarHeight`, so this is handed to it explicitly
   /// — with the status bar added, which the large variant does not do for a
   /// supplied value — or the toolbar would float above a dead band.
-  static const double collapsedHeight = AppBarMetrics.toolbarHeight;
+  static double get collapsedHeight => AppBarMetrics.toolbarHeight;
 
   final String title;
   final bool isRootPage;
@@ -210,7 +210,7 @@ class FolderSliverAppBar extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: AppBarMetrics.titleFontSize,
             fontWeight: AppBarMetrics.titleFontWeight,
           ),

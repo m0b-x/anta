@@ -144,7 +144,7 @@ class FolderRow extends StatelessWidget {
         },
         child: labelled(
           ConstrainedBox(
-            constraints: const BoxConstraints(
+            constraints: BoxConstraints(
               minHeight: RowMetrics.singleLineMinHeight,
             ),
             child: Padding(
@@ -162,7 +162,7 @@ class FolderRow extends StatelessWidget {
                           size: RowMetrics.glyphSize,
                           color: AppColors.folderIcon(context),
                         ),
-                  const SizedBox(width: RowMetrics.gap),
+                  SizedBox(width: RowMetrics.gap),
                   Expanded(
                     child: Text(
                       folder.name,
@@ -175,7 +175,7 @@ class FolderRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: RowMetrics.gap),
+                  SizedBox(width: RowMetrics.gap),
                   _buildTrailing(context, decoration, mark),
                 ],
               ),
@@ -274,7 +274,7 @@ class FolderRow extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         LabelDot(label: folder.label),
-        const SizedBox(width: RowMetrics.gap),
+        SizedBox(width: RowMetrics.gap),
         trailing,
       ],
     );

@@ -275,17 +275,17 @@ void main() {
       await tester.pumpWidget(button());
       expect(
         tester.getSize(find.byType(FormTrailingButton)),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
 
       await tester.pumpWidget(button(width: 40));
       expect(
         tester.getSize(find.byType(FormTrailingButton)),
-        const Size(40, FormMetrics.trailingButtonSize),
+        Size(40, FormMetrics.trailingButtonSize),
       );
       expect(
         tester.getSize(find.byType(Icon)),
-        const Size.square(FormMetrics.trailingIconSize),
+        Size.square(FormMetrics.trailingIconSize),
       );
     });
   });
@@ -2328,7 +2328,7 @@ void main() {
       expect(button.tooltip, 'Saved filter options');
       expect(
         tester.getSize(find.byTooltip('Saved filter options')),
-        const Size(
+        Size(
           FormMetrics.trailingButtonSize,
           FormMetrics.trailingButtonSize,
         ),
@@ -2378,7 +2378,7 @@ void main() {
       final slot = find.byType(FormDragHandle);
       expect(
         tester.getSize(slot),
-        const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+        Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
       );
       expect(
         tester.getTopLeft(slot).dx,
@@ -2440,7 +2440,7 @@ void main() {
       final rowFinder = find.byType(FormPickerRow);
       expect(
         tester.getSize(slot),
-        const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+        Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
       );
       expect(tester.getTopLeft(slot).dx, tester.getTopLeft(rowFinder).dx);
       expect(
@@ -2485,7 +2485,7 @@ void main() {
       // locks the list.
       expect(
         tester.getSize(find.byType(FormDragHandle)),
-        const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+        Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
       );
       expect(find.byType(ReorderableDragStartListener), findsNothing);
       expect(find.byIcon(Icons.drag_handle), findsOneWidget);
@@ -2516,11 +2516,11 @@ void main() {
         );
         expect(
           tester.getSize(find.byType(ReorderHandle)),
-          const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+          Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
         );
         expect(
           tester.getSize(find.byType(ReorderableDragStartListener)),
-          const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+          Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
           reason: 'the whole target lifts the row, not only the glyph',
         );
         final glyph = tester.widget<Icon>(find.byIcon(Icons.drag_handle));
@@ -2535,7 +2535,7 @@ void main() {
         await pumpHandle(tester, const ReorderHandle(enabled: false));
         expect(
           tester.getSize(find.byType(ReorderHandle)),
-          const Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
+          Size(FormMetrics.dragHandleSlot, FormMetrics.dragHandleSlot),
         );
         expect(find.byType(ReorderableDragStartListener), findsNothing);
         expect(
@@ -4046,7 +4046,7 @@ void main() {
       );
       expect(FormRowGroup.indentOf(row), FormMetrics.dividerIndentPlain);
       expect(tester.getTopLeft(find.text('Minutes')).dx, RowMetrics.groupInset);
-      const button = Size(
+      final button = Size(
         FormMetrics.trailingButtonSize,
         FormMetrics.trailingButtonSize,
       );
@@ -4134,8 +4134,8 @@ void main() {
       final less = tester.getRect(find.byTooltip('Weniger Vorlauf'));
       final more = tester.getRect(find.byTooltip('Mehr Vorlauf'));
       expect(less.top, greaterThanOrEqualTo(label.bottom));
-      expect(less.size, const Size.square(FormMetrics.trailingButtonSize));
-      expect(more.size, const Size.square(FormMetrics.trailingButtonSize));
+      expect(less.size, Size.square(FormMetrics.trailingButtonSize));
+      expect(more.size, Size.square(FormMetrics.trailingButtonSize));
       expect(more.right, tester.getRect(find.byType(FormStepperRow)).right);
       expect(
         more.left - less.right,
@@ -4630,7 +4630,7 @@ void main() {
       // past it — on the hairline's indent.
       final avatar = tester.getRect(find.byType(EventAvatar));
       expect(avatar.left, RowMetrics.groupInset);
-      expect(avatar.size, const Size.square(FormMetrics.rowLeadingSize));
+      expect(avatar.size, Size.square(FormMetrics.rowLeadingSize));
       final field = tester.getRect(find.byType(TextField));
       expect(field.left, FormMetrics.dividerIndentTitle);
       // One 26 px line, dropped so it centres on the avatar.
@@ -4932,7 +4932,7 @@ void main() {
         counterLabel: (length, max) => '$length/$max',
         identifier: 'check-name',
       );
-      const line = FormMetrics.titleFontSize * FormMetrics.titleLineHeight;
+      final line = FormMetrics.titleFontSize * FormMetrics.titleLineHeight;
 
       await pumpOnNarrowPhoneAtDouble(tester, clamped());
       final free = tester.getSize(find.byType(TextField)).height;
@@ -5015,9 +5015,9 @@ void main() {
     testWidgets('a hint that wraps at 200 % does not hold its lines open '
         'under a typed title: empty the row is as tall as the hint, typed as '
         'tall as one line', (tester) async {
-      const line =
+      final line =
           FormMetrics.titleFontSize * FormMetrics.titleLineHeight * 2.0;
-      const around =
+      final around =
           2 * FormMetrics.titleRowVerticalPadding +
           FormMetrics.titleFieldTopInset;
       double fieldHeight() => tester.getSize(find.byType(TextField)).height;
@@ -5116,7 +5116,7 @@ void main() {
 
   group('read title row', () {
     const avatar = EventAvatar(icon: Icons.fitness_center, color: Colors.blue);
-    const titleLine = FormMetrics.titleFontSize * FormMetrics.titleLineHeight;
+    final titleLine = FormMetrics.titleFontSize * FormMetrics.titleLineHeight;
 
     /// The line a caption sits on, at every caption in the kit.
     const captionLine = 18.0;
@@ -5163,7 +5163,7 @@ void main() {
       );
       final avatarRect = tester.getRect(find.byType(EventAvatar));
       expect(avatarRect.left, RowMetrics.groupInset);
-      expect(avatarRect.size, const Size.square(FormMetrics.rowLeadingSize));
+      expect(avatarRect.size, Size.square(FormMetrics.rowLeadingSize));
       expect(avatarRect.center.dy, moreOrLessEquals(rect.center.dy));
       final title = tester.getRect(find.text('Leg day'));
       final caption = tester.getRect(find.text('Gym'));
@@ -5252,13 +5252,13 @@ void main() {
       // The avatar does not scale with the text and stays on the row's
       // centre line.
       final avatarRect = tester.getRect(find.byType(EventAvatar));
-      expect(avatarRect.size, const Size.square(FormMetrics.rowLeadingSize));
+      expect(avatarRect.size, Size.square(FormMetrics.rowLeadingSize));
       expect(avatarRect.center.dy, moreOrLessEquals(row.center.dy));
     });
 
     testWidgets('a glyph-sized leading gives the title the 18 dp it frees, '
         'the hairline at the glyph rows\' indent', (tester) async {
-      const row = FormReadTitleRow(
+      final row = FormReadTitleRow(
         leading: Icon(Icons.star, size: FormMetrics.glyphSize),
         leadingSize: FormMetrics.glyphSize,
         title: 'Leg day',
@@ -6430,7 +6430,7 @@ void main() {
       bool? expanded,
       VoidCallback? onTap,
     }) => FormMeterRow(
-      leading: const SizedBox.square(dimension: FormMetrics.rowLeadingSize),
+      leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
       label: 'Gym',
       caption: caption,
       fraction: fraction,
@@ -6559,7 +6559,7 @@ void main() {
       final handle = tester.ensureSemantics();
       await pump(
         tester,
-        const FormMeterRow(
+        FormMeterRow(
           leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
           label: 'Gym',
           onTap: null,
@@ -6633,7 +6633,7 @@ void main() {
     testWidgets('no colour fills in primary', (tester) async {
       await pump(
         tester,
-        const FormMeterRow(
+        FormMeterRow(
           leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
           label: 'Gym',
           fraction: 0.5,
@@ -6654,7 +6654,7 @@ void main() {
           'langen Abkühlphase danach';
       await pump(
         tester,
-        const FormMeterRow(
+        FormMeterRow(
           leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
           label: label,
           caption: '14 · 13,2 Std. · 2 verpasst',
@@ -6847,8 +6847,8 @@ void main() {
       Widget? labelTrailing,
       Widget? compactLeading,
     }) => FormMeterRow(
-      leading: const SizedBox.square(
-        key: ValueKey('avatar'),
+      leading: SizedBox.square(
+        key: const ValueKey('avatar'),
         dimension: FormMetrics.rowLeadingSize,
       ),
       label: 'Gym',
@@ -7007,7 +7007,7 @@ void main() {
                 )
                 .first,
           ),
-          const Size.square(RowMetrics.glyphSize),
+          Size.square(RowMetrics.glyphSize),
         );
         expect(dividerIndent(tester), RowMetrics.dividerIndentWithGlyph);
         final first = tester.getRect(find.byType(FormMeterRow).first);
@@ -7039,7 +7039,7 @@ void main() {
 
     FormMeterRow chartRow({String caption = span, int? captionLines}) =>
         FormMeterRow(
-          leading: const SizedBox.square(dimension: FormMetrics.rowLeadingSize),
+          leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
           label: 'Gym',
           caption: caption,
           chart: const SizedBox(key: chartKey, height: 16),
@@ -7088,7 +7088,7 @@ void main() {
     });
 
     FormMeterRow markerRow(double? marker) => FormMeterRow(
-      leading: const SizedBox.square(dimension: FormMetrics.rowLeadingSize),
+      leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
       label: 'Gym',
       caption: '14 · 13.2 h · 2 missed',
       fraction: 0.5,
@@ -7181,7 +7181,7 @@ void main() {
         'Cardio, running and swimming at least five times every single week';
     // Wraps past three lines at every scale, so it fills captionLines.
     final full = List.filled(40, 'kept').join(' ');
-    const chartHeight = FormMetrics.rowLeadingSize;
+    final chartHeight = FormMetrics.rowLeadingSize;
 
     FormMeterRow row({
       required String label,
@@ -7195,7 +7195,7 @@ void main() {
       captionLines: lines,
       fraction: chart ? null : 0.5,
       chart: chart
-          ? const SizedBox(height: chartHeight, width: double.infinity)
+          ? SizedBox(height: chartHeight, width: double.infinity)
           : null,
       reserveUnderLabel: reserve,
       onTap: () {},
@@ -8221,7 +8221,7 @@ void main() {
           final label = tester.getRect(find.text('Trend'));
           await pumpRows(tester, [row(leading: drawn)], scale: scale);
           expect(tester.getRect(find.byKey(mark)), glyph);
-          expect(glyph.size, const Size.square(FormMetrics.glyphSize));
+          expect(glyph.size, Size.square(FormMetrics.glyphSize));
           expect(tester.getRect(find.text('Trend')), label);
         }
         expect(dimmed(find.byKey(mark), FormMetrics.disabledOpacity), isFalse);
@@ -8271,9 +8271,9 @@ void main() {
     });
 
     group('picker switch row leading, onTap null, enabled', () {
-      Widget avatar() => const SizedBox.square(
+      Widget avatar() => SizedBox.square(
         dimension: FormMetrics.rowLeadingSize,
-        child: ColoredBox(color: Color(0xFF6750A4)),
+        child: const ColoredBox(color: Color(0xFF6750A4)),
       );
 
       FormPickerSwitchRow received({
@@ -8461,7 +8461,7 @@ void main() {
           'Tomorrow · 7:00 PM – 8:00 PM\nOn for everything in a category '
           'whose name runs on and on past two lines of a phone';
       Widget row({required bool wraps}) => FormPickerRow(
-        leading: const SizedBox.square(dimension: FormMetrics.rowLeadingSize),
+        leading: SizedBox.square(dimension: FormMetrics.rowLeadingSize),
         label: 'Dinner',
         caption: long,
         captionWraps: wraps,

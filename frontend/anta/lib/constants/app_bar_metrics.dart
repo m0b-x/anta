@@ -1,24 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/mac_layout.dart';
+
 /// The geometry every app bar in the browser/editor family is drawn to.
 ///
 /// One toolbar height across the app is the point: the browser's collapsed
 /// large bar, the selection bar that replaces it, the search field bar, the
 /// editor bar and the settings bar all settle at [toolbarHeight], so swapping
 /// one for another moves nothing but the bar's own contents.
+///
+/// A size the Mac draws differently is a getter that answers by [MacLayout],
+/// here and in the other metric classes; one that is equal stays `const`. The
+/// Mac's set, and the sums behind it, is `docs/macos-seam-sizes.md`.
 class AppBarMetrics {
   /// The height of every bar's toolbar row, status bar excluded.
-  static const double toolbarHeight = 48.0;
+  static double get toolbarHeight => MacLayout.active ? 52.0 : 48.0;
 
   /// Bar glyphs — leading, actions and the search field's clear button.
-  static const double glyphSize = 22.0;
+  static double get glyphSize => MacLayout.active ? 18.0 : 22.0;
 
   /// The collapsed title, the editor title and the settings title.
-  static const double titleFontSize = 17.0;
+  static double get titleFontSize => MacLayout.active ? 15.0 : 17.0;
 
   /// The weight those titles share. Bold reads as a heading in a bar that is
-  /// already the shortest line on the screen.
-  static const FontWeight titleFontWeight = FontWeight.w500;
+  /// already the shortest line on the screen; the Mac's smaller title takes
+  /// the weight of a window's own.
+  static FontWeight get titleFontWeight =>
+      MacLayout.active ? FontWeight.w600 : FontWeight.w500;
 
   /// The browser's large title, the line it occupies, and the tracking that
   /// keeps 28 px from looking loose (−0.01 em).

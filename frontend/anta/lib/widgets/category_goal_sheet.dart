@@ -360,7 +360,7 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
                     ),
                   ),
                   if (widget.initial != null) ...[
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FormRowGroup(
                       trailingGap: false,
                       children: [

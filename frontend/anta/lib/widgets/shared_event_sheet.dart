@@ -547,7 +547,7 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
                     ),
                     // A section label has no top padding of its own and the
                     // caption no bottom one: the gap a group would leave.
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                   ],
                   // The Linked note row only for a note in a folder the
                   // partner shares, opened read-only; any other link shows

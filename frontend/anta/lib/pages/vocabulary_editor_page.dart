@@ -791,7 +791,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
           type: MaterialType.card,
           clipBehavior: Clip.antiAlias,
           color: colorScheme.rowGroup,
-          borderRadius: const BorderRadius.all(
+          borderRadius: BorderRadius.all(
             Radius.circular(RowMetrics.groupRadius),
           ),
           child: _rowAt(
@@ -804,7 +804,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         index,
         animation,
         // The card's own corner, so the shadow follows it.
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
       ),
@@ -813,7 +813,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   Widget _composerDock(AppLocalizations l10n) {
     final colorScheme = Theme.of(context).colorScheme;
-    const captionPadding = EdgeInsets.only(
+    final captionPadding = EdgeInsets.only(
       left: FormMetrics.dividerIndentGlyph,
       right: FormMetrics.rowEndPadding,
       bottom: FormMetrics.rowCaptionBottomPadding,
@@ -1107,7 +1107,7 @@ class _TextCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    const style = TextStyle(
+    final style = TextStyle(
       fontSize: FormMetrics.descriptionFontSize,
       height:
           FormMetrics.descriptionLineHeight / FormMetrics.descriptionFontSize,
@@ -1122,7 +1122,7 @@ class _TextCell extends StatelessWidget {
             onTap: focusNode.requestFocus,
             excludeFromSemantics: true,
             child: Padding(
-              padding: const EdgeInsets.all(FormMetrics.descriptionCellPadding),
+              padding: EdgeInsets.all(FormMetrics.descriptionCellPadding),
               child: AutomationId(
                 identifier: SemanticsIds.vocabularyEditorText,
                 child: Semantics(

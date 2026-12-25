@@ -106,7 +106,7 @@ class FormSwatchRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final row = Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
         FormMetrics.swatchRowTopPadding,
         RowMetrics.groupInset,
@@ -185,7 +185,7 @@ class FormRowShell extends StatelessWidget {
           );
     if (!last || !trailingGap) return shell;
     return Padding(
-      padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+      padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
       child: shell,
     );
   }

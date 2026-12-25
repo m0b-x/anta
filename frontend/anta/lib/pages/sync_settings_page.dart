@@ -835,7 +835,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
             titleStyle: muted,
             identifier: SemanticsIds.sharingHeldBackMore,
             builder: (context, title, description) => ListTile(
-              leading: const SizedBox(width: FormMetrics.settingsLeadingWidth),
+              leading: SizedBox(width: FormMetrics.settingsLeadingWidth),
               title: title,
             ),
           ),

@@ -171,18 +171,20 @@ class FormEntryRow extends FormDividedRow {
     final Widget end = button != null
         ? IgnorePointer(ignoring: !enabled, child: button)
         : reserveTrailingSlot
-        ? const SizedBox.square(dimension: FormMetrics.trailingButtonSize)
+        ? SizedBox.square(dimension: FormMetrics.trailingButtonSize)
         : const SizedBox(width: FormMetrics.rowEndPadding);
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(left: RowMetrics.groupInset),
         child: Row(
           children: [
             FormGlyph(icon: glyph),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(child: field),
             end,
+            if (button != null || reserveTrailingSlot)
+              SizedBox(width: FormMetrics.trailingButtonInset),
           ],
         ),
       ),

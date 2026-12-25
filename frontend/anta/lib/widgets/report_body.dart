@@ -823,7 +823,7 @@ class _ReportBodyState extends State<ReportBody> {
       return [
         _anchored(#totals, totalsLabel),
         SliverToBoxAdapter(child: RepaintBoundary(child: card)),
-        const SliverToBoxAdapter(child: SizedBox(height: RowMetrics.groupGap)),
+        SliverToBoxAdapter(child: SizedBox(height: RowMetrics.groupGap)),
         _anchored(#view, viewLabel),
         SliverToBoxAdapter(child: RepaintBoundary(child: viewCard)),
         ?captionSliver,
@@ -838,7 +838,7 @@ class _ReportBodyState extends State<ReportBody> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(child: totalsLabel),
-            const SizedBox(width: RowMetrics.groupGap),
+            SizedBox(width: RowMetrics.groupGap),
             Expanded(child: viewLabel),
           ],
         ),
@@ -849,7 +849,7 @@ class _ReportBodyState extends State<ReportBody> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: card),
-              const SizedBox(width: RowMetrics.groupGap),
+              SizedBox(width: RowMetrics.groupGap),
               Expanded(child: viewCard),
             ],
           ),
@@ -860,7 +860,7 @@ class _ReportBodyState extends State<ReportBody> {
   }
 
   /// The gap between two cards, and between the last card and the footer.
-  static const Widget _gap = SliverToBoxAdapter(
+  static Widget get _gap => SliverToBoxAdapter(
     child: SizedBox(height: RowMetrics.groupGap),
   );
 

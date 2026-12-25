@@ -268,7 +268,7 @@ class _QuickAlarmSheetState extends State<QuickAlarmSheet> {
         value: _minute,
         // The group's own radius: this is the group's first row, and a flash
         // on a tighter corner than the group's clip lost its top corners.
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
         child: FormHeroRow(

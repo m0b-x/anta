@@ -221,7 +221,7 @@ class FormMeterRow extends FormDividedRow {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(child: labelLine),
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
           SizedBox(
             height: scaler.scale(FormMetrics.labelLineHeight),
             child: Center(child: end),
@@ -353,11 +353,11 @@ class FormMeterRow extends FormDividedRow {
                     : FormMetrics.rowLeadingSize,
                 child: Center(child: compact ? compactLeading : leading),
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
             ],
             Expanded(child: text),
             if (trailing case final end?) ...[
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               end,
             ],
           ],
@@ -714,7 +714,7 @@ class FormStepperRow extends FormDividedRow {
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? focusNode!.requestFocus : null,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
+          constraints: BoxConstraints(
             minHeight: FormMetrics.trailingButtonSize,
           ),
           child: Center(child: input),
@@ -761,11 +761,14 @@ class FormStepperRow extends FormDividedRow {
     final labelWordWidth = labelPainter.minIntrinsicWidth;
     labelPainter.dispose();
 
-    const buttons = 2 * FormMetrics.trailingButtonSize;
+    final buttons = 2 * FormMetrics.trailingButtonSize;
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
-        padding: const EdgeInsets.only(left: RowMetrics.groupInset),
+        padding: EdgeInsets.only(
+          left: RowMetrics.groupInset,
+          right: FormMetrics.trailingButtonInset,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final bounded = constraints.hasBoundedWidth;

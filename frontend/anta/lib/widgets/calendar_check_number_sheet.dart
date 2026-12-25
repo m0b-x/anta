@@ -612,7 +612,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                       child: _buildNow(l10n),
                     ),
                   ),
-                  const SizedBox(height: RowMetrics.groupGap),
+                  SizedBox(height: RowMetrics.groupGap),
                   FormSectionLabel(text: l10n.calendarCheckReadBySection),
                   FormRowGroup(
                     children: [

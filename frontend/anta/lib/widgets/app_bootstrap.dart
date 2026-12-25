@@ -131,7 +131,7 @@ class _AppBootstrapPage extends StatelessWidget {
                             color: colorScheme.error,
                           ),
                   ),
-                  const SizedBox(height: RowMetrics.gap),
+                  SizedBox(height: RowMetrics.gap),
                   if (error == null)
                     ExcludeSemantics(
                       child: Text(
@@ -165,9 +165,9 @@ class _AppBootstrapPage extends StatelessWidget {
                         color: colorScheme.onSurface,
                       ),
                     ),
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FilledButton(onPressed: onRetry, child: Text(l10n.retry)),
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     // Last and whole: at most errorDetailLimit characters,
                     // so it never needs a scroller of its own. A long press
                     // selects it, so a one-line detail still takes a whole

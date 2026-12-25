@@ -727,8 +727,8 @@ void main() {
         final forward = tester.getRect(robot.skipButton);
         final back = tester.getRect(robot.backButton);
 
-        expect(forward.size, const Size.square(FormMetrics.trailingButtonSize));
-        expect(back.size, const Size.square(FormMetrics.trailingButtonSize));
+        expect(forward.size, Size.square(FormMetrics.trailingButtonSize));
+        expect(back.size, Size.square(FormMetrics.trailingButtonSize));
         // On the card's inset at every size; at 1.0 the stage's inset patch
         // ends there too — at 1.3 and 2.0 the stage goes full-bleed.
         expect(

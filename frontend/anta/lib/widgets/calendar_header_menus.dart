@@ -196,7 +196,7 @@ class CalendarViewMenu extends StatelessWidget {
           ),
         ),
       if (linked && onLinkedViews != null) ...[
-        const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+        PopupMenuDivider(height: AppTheme.menuDividerHeight),
         PopupMenuItem<_ViewChoice>(
           value: const _LinkedViewsChoice(),
           height: FormMetrics.menuRowHeight,
@@ -208,7 +208,7 @@ class CalendarViewMenu extends StatelessWidget {
         ),
       ],
       if (format != null) ...[
-        const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+        PopupMenuDivider(height: AppTheme.menuDividerHeight),
         for (final option in CalendarFormat.values)
           FormMenuChoiceItem<_ViewChoice>(
             value: _FormatChoice(option),
@@ -355,7 +355,7 @@ class CalendarOverflowMenu extends StatelessWidget {
                 label: l10n.overviewListOptions,
               ),
             ),
-            const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+            PopupMenuDivider(height: AppTheme.menuDividerHeight),
           ],
           PopupMenuItem<_OverflowAction>(
             value: _OverflowAction.alerts,
@@ -386,7 +386,7 @@ class CalendarOverflowMenu extends StatelessWidget {
               enabled: onExport != null,
             ),
           ),
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
           PopupMenuItem<_OverflowAction>(
             value: _OverflowAction.guide,
             height: AppTheme.menuItemHeight,
@@ -423,7 +423,7 @@ enum _OverflowAction {
 /// [AppTheme.menuWidth] as the floor, as in every menu of the app, but sized
 /// to the labels up to [AppTheme.menuMaxWidth]: the German export row does
 /// not fit 236.
-const BoxConstraints _menuConstraints = BoxConstraints(
+BoxConstraints get _menuConstraints => BoxConstraints(
   minWidth: AppTheme.menuWidth,
   maxWidth: AppTheme.menuMaxWidth,
 );

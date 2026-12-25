@@ -125,7 +125,7 @@ class CalendarCheckListRow extends FormDividedRow {
       // running one and the row never changes height with its state.
       labelTrailing: reportLabelEnd(
         state: glyph == null
-            ? const SizedBox.square(dimension: FormMetrics.trailingIconSize)
+            ? SizedBox.square(dimension: FormMetrics.trailingIconSize)
             : FormTrailingGlyph(icon: glyph.icon, color: glyph.colorIn(scheme)),
         opens: opens,
       ),

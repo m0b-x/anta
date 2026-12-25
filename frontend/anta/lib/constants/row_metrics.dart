@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/mac_layout.dart';
+
 /// The geometry every grouped browser row is drawn to — folder rows, note
 /// rows, the root's smart rows and the search surface's results.
 ///
@@ -8,20 +10,23 @@ import 'package:material_ui/material_ui.dart';
 /// share a rounded group, and what separates one group from the next is a
 /// single gap ([groupGap]) carried by the group's last row — never a second
 /// pad on the label above the next one.
+///
+/// The numbers in the comments are the phone's; the Mac's answer beside them
+/// ([AppBarMetrics] says how).
 class RowMetrics {
   /// Left and right of every group, and of the section label above it.
   static const double groupInset = 16.0;
 
   /// The rounded card a run of rows shares.
-  static const double groupRadius = 14.0;
+  static double get groupRadius => MacLayout.active ? 10.0 : 14.0;
 
   /// Between one group and the next. Sits under the group's last row so the
   /// first group starts flush with the list.
-  static const double groupGap = 18.0;
+  static double get groupGap => MacLayout.active ? 14.0 : 18.0;
 
   /// The hairline between two rows of one group starts past the leading
   /// glyph on rows that have one, and at the group edge on rows that do not.
-  static const double dividerIndentWithGlyph = 52.0;
+  static double get dividerIndentWithGlyph => MacLayout.active ? 44.0 : 52.0;
   static const double dividerIndentPlain = 16.0;
 
   /// The "FOLDERS" / "NOTES" / "RECENT" label above a group.
@@ -34,10 +39,10 @@ class RowMetrics {
   static const double sectionLabelBottomPadding = 6.0;
 
   /// A folder row, a smart row: one line, glyph, name, count, chevron.
-  static const double singleLineMinHeight = 48.0;
+  static double get singleLineMinHeight => MacLayout.active ? 36.0 : 48.0;
 
   /// A note row or a search result: title over a second line.
-  static const double twoLineMinHeight = 62.0;
+  static double get twoLineMinHeight => MacLayout.active ? 50.0 : 62.0;
 
   /// Inside a one-line row. The right side is tighter because the chevron
   /// carries its own optical margin.
@@ -47,20 +52,19 @@ class RowMetrics {
   );
 
   /// Inside a two-line row.
-  static const EdgeInsets twoLinePadding = EdgeInsets.symmetric(
-    horizontal: groupInset,
-    vertical: 9,
-  );
+  static EdgeInsets get twoLinePadding => MacLayout.active
+      ? const EdgeInsets.symmetric(horizontal: groupInset, vertical: 6)
+      : const EdgeInsets.symmetric(horizontal: groupInset, vertical: 9);
 
   /// Between a row's own parts — glyph to name, name to count, count to
   /// chevron.
-  static const double gap = 14.0;
+  static double get gap => MacLayout.active ? 10.0 : 14.0;
 
   /// Between the two lines of a note row.
   static const double lineGap = 2.0;
 
   /// The leading glyph on a folder or smart row.
-  static const double glyphSize = 22.0;
+  static double get glyphSize => MacLayout.active ? 18.0 : 22.0;
 
   /// A drawer row's leading glyph: the stock Material 3 tile's, which fills
   /// the settings kit's leading slot, so the drawer's titles start where the
@@ -93,17 +97,17 @@ class RowMetrics {
 
   /// Where a reorderable row's text and hairline start beside an avatar:
   /// [reorderHandleLead] + the 48 dp handle + the 40 dp avatar + [gap].
-  static const double reorderAvatarTextInset = 106.0;
+  static double get reorderAvatarTextInset => MacLayout.active ? 72.0 : 106.0;
 
   /// The same start beside a [glyphSize] glyph, the leading a large text
   /// scale takes instead of the avatar: [reorderHandleLead] + 48 + 22 +
   /// [gap].
-  static const double reorderGlyphTextInset = 88.0;
+  static double get reorderGlyphTextInset => MacLayout.active ? 60.0 : 88.0;
 
   /// Where a row's text and hairline start beside a 40 dp avatar when the
   /// row has no reorder handle — a partner's category on the categories
   /// page: [groupInset] + 40 + [gap].
-  static const double avatarTextInset = 70.0;
+  static double get avatarTextInset => MacLayout.active ? 56.0 : 70.0;
 
   /// The text-scale factor from which a reorderable row's leading drops the
   /// 40 dp avatar for a [glyphSize] glyph: the 18 dp it frees keeps every
@@ -114,7 +118,7 @@ class RowMetrics {
   static const double compactLeadingTextScale = 1.6;
 
   /// The chevron that says a row opens something.
-  static const double chevronSize = 18.0;
+  static double get chevronSize => MacLayout.active ? 12.0 : 18.0;
 
   /// The colour-label dot at a row's trailing edge. Drawn only on a labelled
   /// row — an unlabelled one reserves nothing, so turning a label on is the
@@ -135,11 +139,11 @@ class RowMetrics {
   /// The partner's face in the share badge an event avatar wears: a 20 dp
   /// disc, large enough for a photo to read, small enough to sit on the
   /// avatar's rim without reaching the title.
-  static const double partnerAvatarRadius = 10.0;
+  static double get partnerAvatarRadius => MacLayout.active ? 7.5 : 10.0;
 
   /// The share sign — the "mine" badge's glyph, and the bare glyph a row
   /// without an event avatar carries.
-  static const double shareMarkSize = 14.0;
+  static double get shareMarkSize => MacLayout.active ? 10.0 : 14.0;
 
   /// The air around a share mark — the sign on what I share, the partner's
   /// face: from a row's mark to the count after it, where the mark reads as
@@ -157,11 +161,11 @@ class RowMetrics {
 
   /// The category glyph inside a partner's 20 dp outlined ring on the Alerts
   /// hub's rows: at [shareMarkSize] the glyph touched the 1.5 dp ring.
-  static const double shareRingIconSize = 12.0;
+  static double get shareRingIconSize => MacLayout.active ? 9.0 : 12.0;
 
   /// The `rowGroup` ring that parts the share badge from the avatar under
   /// it; the badge's outer disc is `2 × (partnerAvatarRadius + this)`.
-  static const double shareBadgeHalo = 2.0;
+  static double get shareBadgeHalo => MacLayout.active ? 1.5 : 2.0;
 
   /// `SharedReadOnlyLine`: the group's side inset, and a vertical pad that
   /// keeps the 20 dp face clear of the band's edges at one line.
@@ -178,17 +182,17 @@ class RowMetrics {
   static const int sharedLineMaxLines = 3;
 
   /// The bare descendant count on a folder or smart row.
-  static const double countFontSize = 14.0;
+  static double get countFontSize => MacLayout.active ? 11.0 : 14.0;
 
   /// Reserved for the count so a late answer changes nothing above or below
   /// it — three tabular digits at [countFontSize].
-  static const double countMinWidth = 26.0;
+  static double get countMinWidth => MacLayout.active ? 22.0 : 26.0;
 
   /// A row's own name or title.
-  static const double titleFontSize = 15.0;
+  static double get titleFontSize => MacLayout.active ? 13.0 : 15.0;
 
   /// The date-and-preview line under a note title, and a result's path line.
-  static const double secondLineFontSize = 13.0;
+  static double get secondLineFontSize => MacLayout.active ? 11.5 : 13.0;
 
   /// The folder chain above a note's second line, drawn only where a listing
   /// spans folders.

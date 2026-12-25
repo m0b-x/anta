@@ -470,7 +470,7 @@ class _AlertsPageState extends State<AlertsPage> {
             identifier: SemanticsIds.alertsSettingsOpen,
             child: IconButton(
               tooltip: l10n.alertSettingsTitle,
-              icon: const Icon(
+              icon: Icon(
                 Icons.settings_rounded,
                 size: AppBarMetrics.glyphSize,
               ),
@@ -553,7 +553,7 @@ class _AlertsPageState extends State<AlertsPage> {
     if (empty) {
       children.add(
         Padding(
-          padding: const EdgeInsets.only(top: RowMetrics.groupGap),
+          padding: EdgeInsets.only(top: RowMetrics.groupGap),
           child: _EmptyState(
             title: l10n.alertsEmpty,
             body: l10n.alertsEmptyDesc,
@@ -1451,7 +1451,7 @@ class _PartnerGlyph extends StatelessWidget {
   final double dim;
   final PartnerLook look;
 
-  static const double _size = 2 * RowMetrics.partnerAvatarRadius;
+  static double get _size => 2 * RowMetrics.partnerAvatarRadius;
 
   const _PartnerGlyph({
     required this.icon,

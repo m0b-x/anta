@@ -607,7 +607,7 @@ class _SeveralSeries extends StatelessWidget {
     // The glyph flush with the content's edge and the 48 dp box over the
     // padding, so the cells keep the full width; the box is clamped inside
     // the readout, where every tap on it lands.
-    const overhang =
+    final overhang =
         (FormMetrics.trailingButtonSize - FormMetrics.trailingIconSize) / 2;
     // The caption as one series' (`bars.md` §5): as many lines as "Latest"
     // or the widest name a read can show take — a New-Year week at 2.0 —

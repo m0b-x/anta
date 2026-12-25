@@ -377,7 +377,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
         borderRadius: BorderRadius.circular(FormMetrics.menuRadius),
       ),
       menuPadding: FormMetrics.menuPadding,
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minWidth: AppTheme.menuWidth,
         maxWidth: AppTheme.menuMaxWidth,
       ),

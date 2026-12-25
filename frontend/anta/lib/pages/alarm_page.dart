@@ -521,7 +521,7 @@ class _AlarmPageState extends State<AlarmPage> with RouteAware {
                 FormIndentedRow(
                   dividerIndent: FormMetrics.dividerIndentPlain,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: RowMetrics.groupInset,
                       vertical: FormMetrics.descriptionCellPadding,
                     ),
@@ -714,7 +714,7 @@ class _RemoveRow extends StatelessWidget {
     final warning = FormCaption(text: l10n.alarmRemoveAfterCaption);
     final keptLine = FormCaption(text: l10n.alarmKeptEvent);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(
           left: RowMetrics.groupInset,
@@ -728,7 +728,7 @@ class _RemoveRow extends StatelessWidget {
                   : Icons.auto_delete_outlined,
               color: colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(
@@ -742,7 +742,7 @@ class _RemoveRow extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             // The word alone is enough beside the sentence it answers; a
             // screen reader reaches the button on its own and hears what is
             // kept.

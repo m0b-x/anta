@@ -300,7 +300,7 @@ class GuideSetupDemo extends GuideCardDemo {
     String control(String name) =>
         SemanticsIds.calendarGuideTryControl(slug, name);
     // Under the menu row's label, past its glyph column.
-    const captionPadding = EdgeInsets.only(
+    final captionPadding = EdgeInsets.only(
       left: RowMetrics.groupInset + FormMetrics.glyphSize + FormMetrics.gap,
       right: RowMetrics.groupInset,
       bottom: FormMetrics.rowCaptionBottomPadding,
@@ -392,7 +392,7 @@ class GuideSetupDemo extends GuideCardDemo {
             appearance: appearance.copyWith(weekStart: weekStart),
           ),
         ),
-        const SizedBox(height: RowMetrics.groupGap),
+        SizedBox(height: RowMetrics.groupGap),
         FormRowGroup(
           trailingGap: false,
           children: [

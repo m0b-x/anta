@@ -1112,7 +1112,7 @@ void main() {
       expect(button, findsOneWidget);
       expect(
         tester.getSize(button),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
 
       await tester.tap(button);

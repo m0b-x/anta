@@ -620,7 +620,7 @@ void main() {
       );
       expect(
         highlight.borderRadius,
-        const BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
+        BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
       );
       // The row is the first of its group, flush with the corners the group
       // rounds and clips.
@@ -1189,7 +1189,7 @@ void main() {
           FormMetrics.chipTapTarget,
         );
       }
-      const rowHeights = {
+      final rowHeights = {
         SemanticsIds.quickAlarmTime: FormMetrics.heroRowMinHeight,
         SemanticsIds.quickAlarmRemoveAfter: FormMetrics.twoLineRowMinHeight,
       };

@@ -159,7 +159,7 @@ class SearchBarField extends StatelessWidget {
             fontSize: AppBarMetrics.titleFontSize,
           ),
         ),
-        style: const TextStyle(fontSize: AppBarMetrics.titleFontSize),
+        style: TextStyle(fontSize: AppBarMetrics.titleFontSize),
         onChanged: onChanged,
         onSubmitted: onSubmitted,
       ),

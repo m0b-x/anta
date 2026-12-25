@@ -39,7 +39,7 @@ typedef _YearTitlesKey = ({
 class AgendaPeriodNav extends StatelessWidget {
   /// Side of the square slots the buttons sit in — a full Material touch
   /// target, matching the chevrons.
-  static const double slot = FormMetrics.trailingButtonSize;
+  static double get slot => FormMetrics.trailingButtonSize;
 
   /// How many entries [_yearTitleHeights] keeps: one per year shown at one
   /// locale, width, text scale and theme. A few dozen hold every year a

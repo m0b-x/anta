@@ -524,7 +524,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                     ),
                   ),
                   if (widget.initial != null) ...[
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FormRowGroup(
                       trailingGap: false,
                       children: [

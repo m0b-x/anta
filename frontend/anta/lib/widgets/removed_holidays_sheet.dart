@@ -154,9 +154,9 @@ class _RemovedHolidaysSheetState extends State<RemovedHolidaysSheet> {
     if (items == null) {
       // One row's height, so the sheet opens at the size its first row will
       // take rather than collapsing to a spinner and growing a frame later.
-      return const SizedBox(
+      return SizedBox(
         height: FormMetrics.rowMinHeight,
-        child: Center(child: CircularProgressIndicator()),
+        child: const Center(child: CircularProgressIndicator()),
       );
     }
     if (items.isEmpty) {

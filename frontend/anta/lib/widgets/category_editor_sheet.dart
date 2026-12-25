@@ -1056,7 +1056,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
                     ),
                     // A section label has no top padding of its own and the
                     // caption no bottom one: the gap a group would leave.
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FormSectionLabel(text: l10n.categoryReportSection),
                     FormRowGroup(
                       children: [

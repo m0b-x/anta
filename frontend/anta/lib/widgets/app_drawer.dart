@@ -89,7 +89,7 @@ class _AppDrawerState extends State<AppDrawer> {
   Widget _buildGroupLabel(BuildContext context, String label) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
         RowMetrics.groupGap,
         RowMetrics.groupInset,

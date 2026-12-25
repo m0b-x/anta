@@ -234,7 +234,7 @@ class _CalendarReportSettingsPageState
                   child: Material(
                     type: MaterialType.transparency,
                     clipBehavior: Clip.antiAlias,
-                    borderRadius: const BorderRadius.vertical(
+                    borderRadius: BorderRadius.vertical(
                       bottom: Radius.circular(RowMetrics.groupRadius),
                     ),
                     child: FormActionRow(
@@ -264,7 +264,7 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: RowMetrics.singleLineMinHeight,
       ),
       alignment: AlignmentDirectional.bottomStart,
@@ -345,7 +345,7 @@ class _CardRow extends StatelessWidget {
     );
     final reorderLabel = l10n.categoryReorderLabel(name);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Row(
         children: [
           // The handle's own name and node are excluded and redrawn here,
@@ -363,7 +363,7 @@ class _CardRow extends StatelessWidget {
               child: FormDragHandle(index: index, label: reorderLabel),
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: FormMetrics.dividerIndentGlyph - FormMetrics.dragHandleSlot,
           ),
           // The whole span past the handle toggles, as a kit switch row
@@ -374,14 +374,14 @@ class _CardRow extends StatelessWidget {
               excludeFromSemantics: true,
               onTap: () => onChanged(!on),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   vertical: FormMetrics.settingsRowVerticalPadding,
                 ),
                 child: ExcludeSemantics(child: label),
               ),
             ),
           ),
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
           AutomationId(
             identifier: SemanticsIds.reportCardSwitch(kind.name),
             child: Semantics(

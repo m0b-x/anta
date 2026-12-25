@@ -248,7 +248,7 @@ class _GuideHubListState extends State<GuideHubList> {
     final direction = Directionality.of(context);
     // The kit's title over the text style a ListTile gives its title.
     final style = theme.textTheme.bodyLarge?.merge(
-      const TextStyle(
+      TextStyle(
         fontSize: GuideMetrics.hubTitleFontSize,
         fontWeight: GuideMetrics.hubTitleFontWeight,
       ),

@@ -164,14 +164,14 @@ void main() {
     ) async {
       await pump(
         tester,
-        const Column(
+        Column(
           children: [
             ContentRowShell(
               position: RowGroupPosition.first,
               dividerIndent: RowMetrics.dividerIndentWithGlyph,
-              child: SizedBox(height: 48),
+              child: const SizedBox(height: 48),
             ),
-            ContentRowShell(
+            const ContentRowShell(
               position: RowGroupPosition.last,
               child: SizedBox(height: 48),
             ),

@@ -87,6 +87,7 @@ class FormSheetHeader extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     Widget leading = IconButton(
       tooltip: leadingTooltip,
+      iconSize: FormMetrics.headerGlyphSize,
       icon: Icon(leadingIcon),
       color: colorScheme.onSurfaceVariant,
       onPressed: onLeading,
@@ -96,7 +97,7 @@ class FormSheetHeader extends StatelessWidget {
     }
     final titleStyle = theme.textTheme.titleMedium?.copyWith(
       fontSize: FormMetrics.headerTitleSize,
-      fontWeight: FontWeight.w500,
+      fontWeight: AppBarMetrics.titleFontWeight,
       color: colorScheme.onSurface,
     );
     final Widget row;
@@ -104,12 +105,15 @@ class FormSheetHeader extends StatelessWidget {
       row = SizedBox(
         height: FormMetrics.headerHeight,
         child: Padding(
-          padding: EdgeInsets.only(left: 4, right: trailingInset),
+          padding: EdgeInsets.only(
+            left: FormMetrics.headerLeadingInset,
+            right: trailingInset,
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) => Row(
               children: [
                 leading,
-                const SizedBox(width: 4),
+                SizedBox(width: FormMetrics.headerLeadingGap),
                 Expanded(
                   child: _headingOf(
                     Text(
@@ -240,10 +244,9 @@ class _StackingHeaderLayout
 
 class _RenderStackingHeader extends RenderBox
     with SlottedContainerRenderObjectMixin<_HeaderSlot, RenderBox> {
-  /// The one-row header's insets: 4 before the ✕ and 4 between it and the
-  /// title.
-  static const double _leadingInset = 4;
-  static const double _gap = 4;
+  /// The one-row header's insets, before the ✕ and between it and the title.
+  static double get _leadingInset => FormMetrics.headerLeadingInset;
+  static double get _gap => FormMetrics.headerLeadingGap;
 
   /// Room left so a title measured to fit exactly is not cut by the
   /// engine's own rounding.
@@ -281,11 +284,11 @@ class _RenderStackingHeader extends RenderBox
     double width,
     Size Function(RenderBox child, BoxConstraints constraints) layoutChild,
   ) {
-    const rowHeight = FormMetrics.headerHeight;
+    final rowHeight = FormMetrics.headerHeight;
     final inner = math.max(0.0, width - _leadingInset - _trailingInset);
     final leading = layoutChild(
       _leading,
-      const BoxConstraints(maxHeight: rowHeight),
+      BoxConstraints(maxHeight: rowHeight),
     );
     final action = layoutChild(
       _action,
@@ -329,7 +332,7 @@ class _RenderStackingHeader extends RenderBox
           title.height +
           FormMetrics.headerStackedTitleBottomPadding,
       leading: leadingAt,
-      title: const Offset(RowMetrics.groupInset, rowHeight),
+      title: Offset(RowMetrics.groupInset, rowHeight),
       action: actionAt,
     );
   }
@@ -482,7 +485,7 @@ class FormHeaderTextButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color ?? theme.colorScheme.primary,
-        minimumSize: const Size(0, FormMetrics.headerHeight),
+        minimumSize: Size(0, FormMetrics.headerHeight),
         padding: FormMetrics.headerActionPadding,
         textStyle: theme.textTheme.labelLarge?.copyWith(
           fontSize: FormMetrics.headerActionFontSize,
