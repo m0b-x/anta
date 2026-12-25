@@ -739,7 +739,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   static Future<Set<String>> armedEventsIn(
     AppDatabase db,
     Set<String> eventIds,
-  ) => db.alertRegistrationDao.armedEventIds(eventIds, DateTime.now());
+  ) => AlertScheduler.eventsWithAlertAhead(db, eventIds);
 
   /// [PairingService.endingOf] — the pairing of this database, resolved as
   /// the account closer resolves it.

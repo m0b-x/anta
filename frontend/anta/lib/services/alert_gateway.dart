@@ -12,10 +12,10 @@ import 'pending_navigation.dart';
 /// Single gate deciding whether alerts can reach an operating system at all.
 ///
 /// The [SyncAvailability] shape, narrower by macOS: the two alert plugins
-/// are wired for Android and iOS only, so desktop and web
-/// stay plan-only in exactly one place rather than through a platform test per
-/// call site. Alert rows are still edited, saved, exported and synced there —
-/// they simply ring on the phone.
+/// are wired for Android and iOS only, so desktop and web take the binding
+/// that delivers nothing ([AlertGateway.canDeliver]) in exactly one place
+/// rather than through a platform test per call site. Alert rows are still
+/// edited, saved, exported and synced there — they simply ring on the phone.
 ///
 /// [kIsWeb] is checked first because `dart:io`'s [Platform] throws on web.
 abstract final class AlertAvailability {
@@ -123,8 +123,8 @@ abstract class AlertGateway {
   ///
   /// False on the no-op binding, and the difference matters: OS truth is what
   /// lets reconcile drop registry rows the platform forgot, and applying that
-  /// against a binding that simply knows nothing would cancel and re-register
-  /// the whole horizon on every pass.
+  /// against a binding that delivers and simply knows nothing would cancel and
+  /// re-register the whole horizon on every pass.
   bool get tracksPending;
 
   /// The os ids of rings in progress — everything emitted on [ringing] that

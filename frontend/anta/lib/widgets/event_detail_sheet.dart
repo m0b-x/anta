@@ -284,11 +284,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
   ];
 
   /// When each alert is next due, keyed by alert id — resolved **once** from
-  /// the registry, never in `build`, exactly like [_upcoming].
+  /// the scheduler, never in `build`, exactly like [_upcoming].
   ///
-  /// Empty until the read lands, and empty forever on a platform with no
-  /// registry at all: the row still names the alert, it simply cannot add a
-  /// date to it.
+  /// Empty until the read lands, and empty for good when it fails: the row
+  /// still names the alert, it simply cannot add a date to it.
   Map<String, DateTime> _nextFires = const {};
 
   /// The linked note's title once [EventDetailSheet.resolveNoteTitle] answers.

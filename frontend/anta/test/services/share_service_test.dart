@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/settings_keys.dart';
@@ -11,19 +12,26 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/app_user.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/share_notice.dart';
 import 'package:anta/models/share_overview.dart';
 import 'package:anta/models/share_settings.dart';
 import 'package:anta/models/sync_binding.dart';
+import 'package:anta/services/alert_gateway.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_service.dart';
+import 'package:anta/services/event_alert_service.dart';
+import 'package:anta/services/event_skip_service.dart';
 import 'package:anta/services/pairing_service.dart';
+import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/sync/sync_status.dart';
 import 'package:anta/widgets/share_notice_listener.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/fake_alert_delivery.dart';
 import '../support/fake_share_service.dart';
 import 'pairing_support.dart';
 
@@ -2153,6 +2161,83 @@ void main() {
           await pumpEventQueue();
 
           expect(notices, isEmpty);
+        });
+      });
+
+      // The Mac registers nothing, and the alert it is about to take away
+      // rings on the phone: what is ahead comes from the plan there.
+      group('on a device that cannot ring', () {
+        Future<ShareService> seedPlanned() async {
+          final share = await seedPartner();
+          final alerts = await EventAlertService.forTesting(db);
+          await EventSkipService.forTesting(db);
+          await PublicHolidayService.forTesting(db);
+          EventAlert at(String id, String eventId, {bool enabled = true}) =>
+              EventAlert(
+                id: id,
+                eventId: eventId,
+                dayMinute: 9 * 60,
+                enabled: enabled,
+              );
+          await alerts.replaceForEvent('t1', [at('a1', 't1'), at('a2', 't1')]);
+          await alerts.replaceForEvent('t2', [at('a3', 't2')]);
+          await alerts.replaceForEvent('t3', [at('a4', 't3', enabled: false)]);
+          await alerts.replaceForEvent('m2', [at('a5', 'm2')]);
+          return share;
+        }
+
+        void standOn(DateTime now) {
+          bindAlertDelivery(canDeliver: false);
+          AlertScheduler.forTesting(
+            db: db,
+            gateway: GetIt.I<AlertGateway>(),
+            databaseName: 'gym_notes',
+            clock: () => now,
+          );
+        }
+
+        tearDown(() {
+          EventAlertService.reset();
+          EventSkipService.reset();
+          PublicHolidayService.reset();
+        });
+
+        test('their events with an alert of mine still planned are counted, '
+            'never mine, never one switched off, with nothing '
+            'registered', () async {
+          final share = await seedPlanned();
+          standOn(DateTime(2026, 5, 31, 12));
+
+          expect(await db.alertRegistrationDao.pending(), isEmpty);
+          expect(await share.armedOnPartner(), 2);
+          expect(await share.armedOnPartner(categoryId: 'p1'), 1);
+          expect(await share.armedOnPartner(categoryId: 'work'), 0);
+        });
+
+        test('none once its time has passed', () async {
+          final share = await seedPlanned();
+          standOn(DateTime(2026, 6, 1, 12));
+
+          expect(await share.armedOnPartner(), 0);
+        });
+
+        test('hiding their category says whose alerts go with it', () async {
+          final share = await seedPlanned();
+          standOn(DateTime(2026, 5, 31, 12));
+          final notices = <ShareNotice>[];
+          final listening = ShareService.notices.listen(notices.add);
+          addTearDown(listening.cancel);
+
+          expect(await share.setCategoryShown('p1', false), 1);
+          await pumpEventQueue();
+
+          expect(notices, [
+            ShareHiddenWithAlerts(
+              categoryId: 'p1',
+              name: 'Their trips',
+              generation: ShareService.databaseGeneration,
+            ),
+          ]);
         });
       });
 

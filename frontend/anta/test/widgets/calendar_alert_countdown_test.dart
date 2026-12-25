@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -302,13 +303,21 @@ void main() {
       bool saved() => (bloc.state as CalendarPageLoaded).allEvents.any(
         (event) => event.id == 'pull-day',
       );
+      // The read the line waits on, asked after the save asked for its own: a
+      // line that was coming is up by the time this one is answered.
+      var read = false;
+      unawaited(() async {
+        await (await SettingsService.getInstance()).getAlertSettings();
+        read = true;
+      }());
       await letTheSaveLand(
         tester,
-        until: () => saved() && countdown.evaluate().isNotEmpty,
-        within: canDeliver
-            ? const Duration(seconds: 30)
-            : const Duration(milliseconds: 600),
+        until: () =>
+            saved() && (canDeliver ? countdown.evaluate().isNotEmpty : read),
+        within: const Duration(seconds: 30),
       );
+      expect(canDeliver || read, isTrue);
+      await tester.pump();
 
       expect(saved(), isTrue);
       expect(countdown, canDeliver ? findsOneWidget : findsNothing);

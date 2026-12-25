@@ -402,10 +402,14 @@ class AlertScheduler {
   /// surface that would otherwise confirm an alert here or offer one that
   /// exists only to ring here. Opens no database.
   ///
-  /// True with no binding registered: that is a suite that never said
-  /// otherwise, never a device.
-  static bool get deviceCanDeliver =>
-      !_hasGateway || GetIt.I<AlertGateway>().canDeliver;
+  /// The live scheduler's own gateway where there is one, so a surface and
+  /// the pass can never answer differently. True with no binding registered:
+  /// that is a suite that never said otherwise, never a device.
+  static bool get deviceCanDeliver {
+    final gateway =
+        _instance?._gateway ?? (_hasGateway ? GetIt.I<AlertGateway>() : null);
+    return gateway?.canDeliver ?? true;
+  }
 
   /// Resolves the singleton, binding it to the active database and the
   /// registered gateway.
@@ -853,9 +857,20 @@ class AlertScheduler {
   /// a fire instant in the past is one the ring handler has not settled yet,
   /// and calling that "next" would be a lie on the one surface that names a
   /// time.
+  ///
+  /// A device that cannot deliver answers from the plan ([_undeliveredPlan]).
   Future<Map<String, DateTime>> nextFiresForEvent(String eventId) async {
     final now = _clock();
     final next = <String, DateTime>{};
+    if (!_gateway.canDeliver) {
+      for (final fire in await _undeliveredFires()) {
+        // Soonest first, so an alert's first fire is its next one.
+        if (fire.event.id == eventId) {
+          next.putIfAbsent(fire.alert.id, () => fire.fireAt);
+        }
+      }
+      return next;
+    }
     for (final row in await _dao.forEvent(eventId)) {
       if (AlertRegistrationState.fromName(row.state) !=
           AlertRegistrationState.pending) {
@@ -874,10 +889,10 @@ class AlertScheduler {
   /// [nextFiresForEvent] for a surface that holds no scheduler, swallowing
   /// every failure into an empty map.
   ///
-  /// Swallowing is the point: on desktop, in a widget test and in any build
-  /// without a gateway there is no registry to read, and a detail sheet that
-  /// threw rather than simply omitting "Next …" would be a crash in service of
-  /// a subtitle.
+  /// Swallowing is the point: in a widget test and in any build without a
+  /// gateway there is no scheduler to ask, and a detail sheet that threw
+  /// rather than simply omitting "Next …" would be a crash in service of a
+  /// subtitle.
   static Future<Map<String, DateTime>> nextFiresForEventById(
     String eventId,
   ) async {
@@ -887,6 +902,75 @@ class AlertScheduler {
       debugPrint('[AlertScheduler] next fires for $eventId failed: $e');
       return const {};
     }
+  }
+
+  /// Which of [eventIds] an alert is still ahead for: what a confirmation and
+  /// a leave notice both say by.
+  ///
+  /// On a device that delivers, the registry of [db]
+  /// ([AlertRegistrationDao.armedEventIds]). One that cannot registers
+  /// nothing, yet the alert it is about to take away rings on the user's
+  /// phone, so there it is the plan ([_undeliveredPlan]) — over the event
+  /// cache, which still holds an event whose row has just gone.
+  static Future<Set<String>> eventsWithAlertAhead(
+    AppDatabase db,
+    Set<String> eventIds,
+  ) async {
+    if (deviceCanDeliver) {
+      return db.alertRegistrationDao.armedEventIds(eventIds, DateTime.now());
+    }
+    if (eventIds.isEmpty) return const {};
+    return {
+      for (final fire in await (await getInstance())._undeliveredFires())
+        if (eventIds.contains(fire.event.id)) fire.event.id,
+    };
+  }
+
+  /// What a plan made outside a pass reads, its facades resolved first; null
+  /// when the calendar or the settings cannot be read.
+  static Future<_PlanSources?> _readPlanSources() async {
+    await _resolveQuietly(EventSkipService.getInstance(), 'skips');
+    await _resolveQuietly(PublicHolidayService.getInstance(), 'holidays');
+    await _resolveQuietly(EventAlertService.getInstance(), 'alerts');
+    // An inherited alert is found through the event's resolved category.
+    await _resolveQuietly(CategoryService.getInstance(), 'categories');
+    try {
+      final eventService = await CalendarEventService.getInstance();
+      final settingsService = await SettingsService.getInstance();
+      return (
+        settings: await settingsService.getAlertSettings(),
+        shareAlerts: await settingsService.getShareAlerts(),
+        events: eventService.events,
+      );
+    } catch (e) {
+      debugPrint('[AlertScheduler] plan setup failed: $e');
+      return null;
+    }
+  }
+
+  /// The fires a pass would have armed, were this device able to deliver
+  /// them — the same alerts under the same horizon, soonest first. The one
+  /// answer there to everything a delivering device reads off its registry.
+  List<PlannedFire> _undeliveredPlan(_PlanSources sources, DateTime now) {
+    final alertsByEvent = <String, List<EventAlert>>{};
+    for (final event in sources.events) {
+      final inherit = sources.shareAlerts.inheritsOn(event);
+      if (inherit == null) continue;
+      final alerts = EventAlerts.effectiveFor(event, inherit: inherit);
+      if (alerts.isNotEmpty) alertsByEvent[event.id] = alerts;
+    }
+    return AlertPlanner.plan(
+      events: sources.events,
+      alertsByEvent: alertsByEvent,
+      defaults: sources.settings,
+      horizon: _horizon,
+      now: now,
+    );
+  }
+
+  Future<List<PlannedFire>> _undeliveredFires() async {
+    final sources = await _readPlanSources();
+    return sources == null ? const [] : _undeliveredPlan(sources, _clock());
   }
 
   /// Everything the Alerts hub lists (§5.6), soonest first.
@@ -909,27 +993,11 @@ class AlertScheduler {
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason. A
   /// test ring is left out: it has no event to show and nothing to toggle.
   Future<List<AlertHubEntry>> hubEntries() async {
-    await _resolveQuietly(EventSkipService.getInstance(), 'skips');
-    await _resolveQuietly(PublicHolidayService.getInstance(), 'holidays');
-    await _resolveQuietly(EventAlertService.getInstance(), 'alerts');
-    // An inherited alert is found through the event's resolved category.
-    await _resolveQuietly(CategoryService.getInstance(), 'categories');
-
-    final CalendarEventService eventService;
-    final AlertSettings settings;
-    final ShareAlerts shareAlerts;
-    try {
-      eventService = await CalendarEventService.getInstance();
-      final settingsService = await SettingsService.getInstance();
-      settings = await settingsService.getAlertSettings();
-      shareAlerts = await settingsService.getShareAlerts();
-    } catch (e) {
-      debugPrint('[AlertScheduler] hub setup failed: $e');
-      return const [];
-    }
+    final sources = await _readPlanSources();
+    if (sources == null) return const [];
 
     final now = _clock();
-    final events = eventService.events;
+    final (:events, :settings, :shareAlerts) = sources;
     final eventsById = {for (final event in events) event.id: event};
     final entries = <AlertHubEntry>[];
     final partnerName = await _hubPartnerName(events);
@@ -985,18 +1053,12 @@ class AlertScheduler {
     // every event in its category.
     final disabled = <String, EventAlert>{};
     final imagined = <String, List<EventAlert>>{};
-    final unregistered = <String, List<EventAlert>>{};
     for (final event in events) {
       // The pass's predicate: what cannot arm is no row to switch on here.
       final inherit = shareAlerts.inheritsOn(event);
       if (inherit == null) continue;
       for (final alert in EventAlerts.effectiveFor(event, inherit: inherit)) {
-        if (alert.enabled) {
-          if (!canDeliver) {
-            (unregistered[event.id] ??= <EventAlert>[]).add(alert);
-          }
-          continue;
-        }
+        if (alert.enabled) continue;
         // A category alert paused in the category editor (D5) has no switch
         // here: the row's switch is the event's opt-out, and it would read
         // "on" for an alert that cannot fire.
@@ -1017,15 +1079,8 @@ class AlertScheduler {
         (imagined[event.id] ??= <EventAlert>[]).add(alert);
       }
     }
-    if (unregistered.isNotEmpty) {
-      final plan = AlertPlanner.plan(
-        events: events,
-        alertsByEvent: unregistered,
-        defaults: settings,
-        horizon: _horizon,
-        now: now,
-      );
-      for (final fire in plan) {
+    if (!canDeliver) {
+      for (final fire in _undeliveredPlan(sources, now)) {
         entries.add(
           AlertHubEntry(
             event: fire.event,
@@ -1456,6 +1511,12 @@ class AlertScheduler {
     final now = _clock();
     if (!_gateway.canDeliver) {
       await _retireRegistrations(now);
+      // An event a partner takes back is gone from its table by the time its
+      // leave notice asks what was ahead on it ([eventsWithAlertAhead]): the
+      // caches loaded here still know, as a delivering device's registry does.
+      if (await _dao.attachedDatabase.sharedRowDao.owner() != null) {
+        await _readPlanSources();
+      }
       debugPrint(
         '[AlertScheduler] reconcile(${reason.name}'
         '${eventId == null ? '' : ', $eventId'}) '
@@ -1622,8 +1683,8 @@ class AlertScheduler {
     final live = settled.live;
 
     // OS truth, but only from a binding that can actually answer. Applying it
-    // against the no-op gateway — which knows nothing, always — would cancel
-    // and re-register the entire horizon on every pass.
+    // against one that delivers and cannot say what it holds would cancel and
+    // re-register the entire horizon on every pass.
     //
     // In-flight rows are deliberately outside this too: a ring the app has not
     // been told about yet may already have left the platform's pending list,
@@ -3082,3 +3143,10 @@ class AlertScheduler {
 /// notice's day, and the run kept back from then (0 but after a kept
 /// period).
 typedef _CheckJudgment = ({CheckPeriodResult period, int streak});
+
+/// What [AlertScheduler._readPlanSources] read for one plan outside a pass.
+typedef _PlanSources = ({
+  List<CalendarEvent> events,
+  AlertSettings settings,
+  ShareAlerts shareAlerts,
+});

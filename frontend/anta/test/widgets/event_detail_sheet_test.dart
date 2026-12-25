@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:intl/intl.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
@@ -12,6 +13,7 @@ import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/event_skips.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
@@ -19,9 +21,20 @@ import 'package:anta/models/category_alert.dart';
 import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/services/alert_gateway.dart';
+import 'package:anta/services/alert_scheduler.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/category_service.dart';
+import 'package:anta/services/event_alert_service.dart';
+import 'package:anta/services/event_skip_service.dart';
 import 'package:anta/services/event_time_formatter.dart';
+import 'package:anta/services/public_holiday_service.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
+
+import '../database/support/db_test_support.dart';
+import '../support/fake_alert_delivery.dart';
 
 /// The detail sheet in the editor's language (2026-09-26): the chrome, the
 /// read rule (a row exists only while it carries a fact), the WHEN values,
@@ -847,6 +860,55 @@ void main() {
       await tester.tap(find.text('At start'));
       await tester.pumpAndSettle();
       expect(actions, [EventDetailAction.edit]);
+    });
+
+    // The Mac holds no registration of an alert it lists: its next instant is
+    // the plan's there, the one the phone rings at.
+    testWidgets('a device that cannot ring still says when an alert is '
+        'next', (tester) async {
+      final subject = event(
+        startDate: offset(1),
+        time: const EventTime(startMinute: 450),
+      );
+      late AppDatabase db;
+      await tester.runAsync(() async {
+        db = await openTestDatabase();
+        SettingsService.forTesting(db);
+        await CategoryService.forTesting(db);
+        await EventSkipService.forTesting(db);
+        await PublicHolidayService.forTesting(db);
+        await (await CalendarEventService.forTesting(db)).upsert(subject);
+        await (await EventAlertService.forTesting(db)).replaceForEvent('e1', [
+          const EventAlert(id: 'a1', eventId: 'e1', mode: AlertMode.ring),
+        ]);
+      });
+      bindAlertDelivery(canDeliver: false);
+      AlertScheduler.forTesting(
+        db: db,
+        gateway: GetIt.I<AlertGateway>(),
+        databaseName: 'gym_notes',
+      );
+      addTearDown(() async {
+        CalendarEventService.reset();
+        CategoryService.reset();
+        EventAlertService.reset();
+        EventSkipService.reset();
+        PublicHolidayService.reset();
+        SettingsService.reset();
+        await db.close();
+      });
+
+      await openSheet(tester, subject, day: offset(1));
+      final next =
+          'Alarm · Next ${DateFormat.MMMEd('en').format(offset(1))} 07:30';
+      for (var i = 0; i < 100 && find.text(next).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+
+      expect(find.text(next), findsOneWidget);
     });
 
     testWidgets('Remove after it rings is a fact row under the alerts', (

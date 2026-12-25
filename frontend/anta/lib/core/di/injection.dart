@@ -354,8 +354,8 @@ void _registerSharedRefresh({required bool canSync}) {
 /// `AlertAvailability` is what keeps the plugins off every other platform
 /// and out of every test: desktop, web and `flutter test` all get the no-op
 /// binding, which is why no suite stubs an alarm channel. Alerts are still
-/// planned, diffed and recorded there — they simply reach no operating
-/// system.
+/// edited, listed and synced there; none is armed or registered
+/// ([AlertGateway.canDeliver]).
 ///
 /// Initialization is **not** awaited. `Alarm.init()` and the notification
 /// plugin's own setup talk to the platform, and nothing between here and the
