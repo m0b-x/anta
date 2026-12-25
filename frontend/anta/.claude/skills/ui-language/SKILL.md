@@ -71,6 +71,7 @@ Rules the rows encode — keep them when you extend one:
 
 Two shapes, and one box they share. Copy the one that fits; do not invent a third.
 
+- **Every sheet opens through `showFormSheet(context, kind:, builder:)`** (`form_sheet_presenter.dart`; a test refuses `showModalBottomSheet` in any other file). The kind carries the shape's route flags and its height, so the builder returns the sheet's content and never a box around it; on the Mac the same call is a panel.
 - **Form sheet** (typed text, a docked bar): `FormSheetFrame`, never a copy of its drag code; ✕, back and the barrier reach one `_leave()`, which asks `AppDialogs.confirmDiscard` only when the form is dirty.
 - **Sub-sheet** (the rest): content-tall under the `sheetHeightFactor` clamp, unguarded.
 - **Filler** (a grid, a matrix, a live-search list, a body that switches views): the form sheet's box, route drag, no `PopScope`, no `FormSheetFrame`, no header hairline.
