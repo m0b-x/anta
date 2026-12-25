@@ -7,8 +7,9 @@
 # - Type and Group by are the options' first rows; each edit waits for the
 #   row first, as 11_after_today_option waits for its last one, since a
 #   scroll-to sent before the sheet is up would swipe the page under it.
-# - The 7-day average shows off and disabled under Month, which no step
-#   reads: the shot holds it.
+# - The trend's switch stands in the Lines group above these rows, off and
+#   disabled under Month; its caption says why, and is read where it stands
+#   without a scroll.
 tap id:nav-menu
 wait id:drawer-calendar
 scroll-to id:drawer-charts --in id:drawer-list
@@ -29,6 +30,7 @@ tap id:chart-setup-bucket
 wait id:chart-setup-bucket-month
 tap id:chart-setup-bucket-month
 text id:chart-setup-bucket --match 'Month'
+text id:chart-setup-average --match 'Only when grouped by day'
 shot 12_setup_bars_month
 tap id:chart-setup-save --settle 700
 wait id:chart-setup-save --gone
@@ -46,6 +48,7 @@ tap id:chart-setup-bucket
 wait id:chart-setup-bucket-day
 tap id:chart-setup-bucket-day
 text id:chart-setup-bucket --match 'Day'
+text id:chart-setup-average --match 'Smooths the ups and downs'
 tap id:chart-setup-save --settle 700
 wait id:chart-setup-save --gone
 wait id:chart-plot

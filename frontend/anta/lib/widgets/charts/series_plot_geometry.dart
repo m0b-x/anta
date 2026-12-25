@@ -11,9 +11,25 @@ part 'series_plot_axis.dart';
 part 'series_plot_bars.dart';
 part 'series_plot_line.dart';
 
+/// Which figure of the period shown a flat line stands at (§18 EV): each has
+/// its own stroke, [low] and [high] one between them (L81).
+enum SeriesPlotLevelKind { mean, median, low, high }
+
+/// A flat line across the plot at a figure of its series (§18 EV). The kit
+/// computes no fact: the page hands it the number, unrounded.
+@immutable
+final class SeriesPlotLevel {
+  const SeriesPlotLevel({required this.kind, required this.value});
+
+  final SeriesPlotLevelKind kind;
+
+  /// One that is not a finite number is no line.
+  final double value;
+}
+
 /// One series as the plot draws it: its values, the words that name it, its
-/// palette slot and its goal. The slot belongs to the series (L13), so a
-/// chart that loses one never repaints the others in new colours.
+/// palette slot, its goal and its flat lines. The slot belongs to the series
+/// (L13), so a chart that loses one never repaints the others in new colours.
 @immutable
 final class SeriesPlotSeries {
   const SeriesPlotSeries({
@@ -21,6 +37,7 @@ final class SeriesPlotSeries {
     this.name = '',
     this.slot = 0,
     double? goal,
+    this.levels = const [],
   }) : _goal = goal;
 
   final ChartSeriesData data;
@@ -29,6 +46,9 @@ final class SeriesPlotSeries {
   /// `0..ChartLimits.maxSeries - 1`; slots 1 and 3 draw square marks.
   final int slot;
   final double? _goal;
+
+  /// Its flat lines, which lie within its values and so never move the axis.
+  final List<SeriesPlotLevel> levels;
 
   /// The goal, or null for none. A goal that is not a finite number is no
   /// goal: NaN would never equal itself, so it would rebuild the axis on
@@ -130,8 +150,14 @@ sealed class SeriesPlotMarks {
     required this.firstIndex,
     required this.endIndex,
     required this.days,
+    required this.average,
+    required this.averageVertices,
+    required this.lifted,
+    required this.banded,
+    required this.levels,
+    required List<double> levelYs,
     this.goalY,
-  });
+  }) : levelYs = List.unmodifiable(levelYs);
 
   final SeriesPlotSeries series;
 
@@ -148,6 +174,31 @@ sealed class SeriesPlotMarks {
 
   /// The goal line's y when it is in reach, the centre of its snapped line.
   final double? goalY;
+
+  /// The trend through the measured days, one path its band and its line are
+  /// both stroked along; empty without it. Its vertices, x and y in turn.
+  final Path average;
+  final Float32List averageVertices;
+
+  /// Whether [average] holds anything to draw.
+  bool get hasAverage => averageVertices.length >= 4;
+
+  /// Whether the trend's thin line stands over the values rather than under
+  /// them (L80): they are a dense mass that swings wider than the band.
+  final bool lifted;
+
+  /// Whether the trend's soft band is drawn under its line (L79). Not for a
+  /// lifted series among several, where two bands over noisy values are a
+  /// tangle, nor over one series' dense fill, whose tops it would hide.
+  final bool banded;
+
+  /// The dashes of every flat line of the series, one path for all kinds;
+  /// null where it has none.
+  final Path? levels;
+
+  /// Each flat line's y, the centre of its snapped line, in the order of
+  /// [SeriesPlotSeries.levels] without those at no finite number.
+  final List<double> levelYs;
 }
 
 /// The plot's geometry for one data · range · size · option (§4.7 rule 1):
@@ -176,6 +227,9 @@ final class SeriesPlotGeometry {
     this.referencePath,
     List<double?> referenceYs = const [],
     this.referencesOverMarks = false,
+    this.levelStrips,
+    this.stripReferencePath,
+    this.stripGoals = const {},
   }) : gridYs = List.unmodifiable(gridYs),
        marks = List.unmodifiable(marks),
        referenceYs = List.unmodifiable(referenceYs),
@@ -229,7 +283,7 @@ final class SeriesPlotGeometry {
   final List<SeriesPlotMarks> marks;
 
   /// The dashed lines of every reference line in reach, one path for all of
-  /// them; null where none is.
+  /// them, but for those of [stripReferencePath]; null where none is.
   final Path? referencePath;
 
   /// Per reference line as given, the centre of its snapped line; null out
@@ -240,6 +294,19 @@ final class SeriesPlotGeometry {
   /// over bars, which would hide them (L66) — rather than under them. The
   /// builder's answer, so the painter never asks the kind.
   final bool referencesOverMarks;
+
+  /// The strips of ground the average and the median lines of every series
+  /// stand on over filled bars (L82), empty where none has one. Null where
+  /// the flat lines need none — there is no flat line, or the marks are
+  /// strokes, under which the flat lines are painted.
+  final Path? levelStrips;
+
+  /// The dashed lines of the reference lines that lie on [levelStrips], and
+  /// the indices in [marks] of the goals that do: near a strip, a casing in a
+  /// line's own dashes would cut the flat line on it. Null and empty where
+  /// none does.
+  final Path? stripReferencePath;
+  final Set<int> stripGoals;
 
   /// [kind]'s geometry, over buckets of [bucket].
   factory SeriesPlotGeometry.build(
@@ -379,6 +446,9 @@ final class SeriesPlotGeometry {
   /// The line chart's builder (`plot.md` §3). Over weeks or months the
   /// marks stand at their slots' centres and an empty bucket between two
   /// measured ones is a gap (L69); a daily line is time in proportion.
+  ///
+  /// It draws a trend wherever [average] asks for one: that a week or a month
+  /// has none (DB) is the caller's to hold, and `SeriesPlot` is the one gate.
   factory SeriesPlotGeometry.line({
     required List<SeriesPlotSeries> series,
     required SeriesAxisFit fit,
@@ -421,10 +491,16 @@ final class SeriesPlotGeometry {
     }
     for (var index = 0; index < series.length; index++) {
       lines.add(
-        _lineOf(geometry, series[index], fit.windows[index], fit.goals[index]),
+        _lineOf(
+          geometry,
+          series[index],
+          fit.windows[index],
+          fit.goals[index],
+          alone: series.length == 1,
+        ),
       );
     }
-    final (referencePath, referenceYs) = _referencesOf(geometry, references);
+    final referenceYs = _referenceYsOf(geometry, references);
     return SeriesPlotGeometry._(
       size: size,
       startDay: startDay,
@@ -438,7 +514,7 @@ final class SeriesPlotGeometry {
       bucket: bucket,
       weekStart: weekStart,
       slotted: slotted,
-      referencePath: referencePath,
+      referencePath: _referencePathOf(geometry, referenceYs),
       referenceYs: referenceYs,
     );
   }
@@ -506,45 +582,93 @@ final class SeriesPlotGeometry {
     if (goalPlace != SeriesGoalPlace.inReach || goal == null) {
       return (goalPath, null);
     }
-    return (goalPath, _levelInto(goalPath, geometry, goal));
+    final y = _levelYOf(geometry, goal, ChartMetrics.goalLineWidth);
+    _levelInto(goalPath, geometry, y);
+    return (goalPath, y);
   }
 
-  /// The dashed line of every one of [references] in reach, in one path, and
-  /// each one's y; no path where none is.
-  static (Path?, List<double?>) _referencesOf(
+  /// Per one of [references], the centre of its snapped line; null out of
+  /// reach.
+  static List<double?> _referenceYsOf(
     SeriesPlotGeometry geometry,
     List<SeriesPlotReference> references,
+  ) => [
+    for (final (at, reference) in references.indexed)
+      geometry.fit.references[at] == SeriesGoalPlace.inReach
+          ? _levelYOf(geometry, reference.value, ChartMetrics.goalLineWidth)
+          : null,
+  ];
+
+  /// The dashed lines at those of [ys] there are, in one path; null for none.
+  static Path? _referencePathOf(
+    SeriesPlotGeometry geometry,
+    Iterable<double?> ys,
   ) {
     Path? path;
-    final ys = <double?>[
-      for (final (at, reference) in references.indexed)
-        geometry.fit.references[at] == SeriesGoalPlace.inReach
-            ? _levelInto(path ??= Path(), geometry, reference.value)
-            : null,
-    ];
-    return (path, ys);
+    for (final y in ys.nonNulls) {
+      _levelInto(path ??= Path(), geometry, y);
+    }
+    return path;
   }
 
-  /// A dashed line across the plot at [value], laid out into [into], and the
-  /// y of its snapped centre: a goal's and a reference line's alike.
-  static double _levelInto(
-    Path into,
+  /// A dashed line across the plot at [y], laid out into [into]: a goal's and
+  /// a reference line's alike.
+  static void _levelInto(Path into, SeriesPlotGeometry geometry, double y) =>
+      _dash(
+        into,
+        0,
+        y,
+        geometry.size.width,
+        y,
+        ChartMetrics.goalDash,
+        ChartMetrics.goalDashGap,
+      );
+
+  /// The centre of a level line of [width] at [value], placed so the edges of
+  /// its snapped stroke stand on device pixels.
+  static double _levelYOf(
     SeriesPlotGeometry geometry,
     double value,
+    double width,
   ) {
-    final thickness = geometry.snapWidth(ChartMetrics.goalLineWidth);
-    final y =
-        geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
-    _dash(
-      into,
-      0,
-      y,
-      geometry.size.width,
-      y,
-      ChartMetrics.goalDash,
-      ChartMetrics.goalDashGap,
-    );
-    return y;
+    final thickness = geometry.snapWidth(width);
+    return geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
+  }
+
+  /// The dashes of every flat line of [series] in one path — they share an
+  /// ink and a width (L81) — and each one's y; no path where it has none. The
+  /// median's start [ChartMetrics.medianDashShift] later, but on the
+  /// average's own pixel row, where in step they cover each other's gaps.
+  static (Path?, List<double>) _levelsOf(
+    SeriesPlotGeometry geometry,
+    SeriesPlotSeries series,
+  ) {
+    final placed = [
+      for (final SeriesPlotLevel(:kind, :value) in series.levels)
+        if (value.isFinite)
+          (kind, _levelYOf(geometry, value, ChartMetrics.statLineWidth)),
+    ];
+    if (placed.isEmpty) return (null, const []);
+    final path = Path();
+    for (final (kind, y) in placed) {
+      dashLevel(
+        path,
+        geometry.size.width,
+        y,
+        switch (kind) {
+          SeriesPlotLevelKind.mean => ChartMetrics.meanDashes,
+          SeriesPlotLevelKind.median => ChartMetrics.medianDashes,
+          SeriesPlotLevelKind.low ||
+          SeriesPlotLevelKind.high => ChartMetrics.extremesDashes,
+        },
+        shift:
+            kind == SeriesPlotLevelKind.median &&
+                !placed.contains((SeriesPlotLevelKind.mean, y))
+            ? ChartMetrics.medianDashShift
+            : 0,
+      );
+    }
+    return (path, [for (final (_, y) in placed) y]);
   }
 }
 
@@ -581,6 +705,32 @@ void _dash(
     into
       ..moveTo(x0 + ux * at, y0 + uy * at)
       ..lineTo(x0 + ux * end, y0 + uy * end);
+  }
+}
+
+/// [pattern]'s dashes and gaps in turn, each [scale] times its length, from
+/// x = 0 to [width] at [y], laid out once into [into] as [_dash]'s are: a flat
+/// line's on the plot and its sample's in the key. The pattern starts at
+/// [shift], within one period, and runs back from there to 0.
+void dashLevel(
+  Path into,
+  double width,
+  double y,
+  List<double> pattern, {
+  double scale = 1,
+  double shift = 0,
+}) {
+  var at = shift == 0
+      ? 0.0
+      : shift - pattern.fold(0.0, (sum, part) => sum + part) * scale;
+  for (var k = 0; at < width; k = (k + 1) % pattern.length) {
+    final end = math.min(at + pattern[k] * scale, width);
+    if (k.isEven && end > 0) {
+      into
+        ..moveTo(math.max(at, 0), y)
+        ..lineTo(end, y);
+    }
+    at = end;
   }
 }
 

@@ -15,6 +15,7 @@ import 'series_plot_geometry.dart';
 final class SeriesPlotInks {
   const SeriesPlotInks({
     required this.slots,
+    required this.computed,
     required this.grid,
     required this.ground,
     required this.cursor,
@@ -25,16 +26,27 @@ final class SeriesPlotInks {
   /// The four slots (L13): `primary`, then the app's label orange, pink and
   /// teal. The scheme has one hue; its `secondary` and `tertiary` sit too
   /// close to `primary` to tell apart.
-  factory SeriesPlotInks.of(ColorScheme scheme) => SeriesPlotInks(
-    slots: seriesSlotInks(scheme),
-    grid: scheme.rowDivider,
-    ground: scheme.rowGroup,
-    cursor: scheme.outline,
-    baseline: scheme.outlineVariant,
-    reference: scheme.outline,
-  );
+  factory SeriesPlotInks.of(ColorScheme scheme) {
+    final slots = seriesSlotInks(scheme);
+    return SeriesPlotInks(
+      slots: slots,
+      computed: [
+        for (final ink in slots)
+          Color.lerp(ink, scheme.outline, ChartMetrics.computedInkShift)!,
+      ],
+      grid: scheme.rowDivider,
+      ground: scheme.rowGroup,
+      cursor: scheme.outline,
+      baseline: scheme.outlineVariant,
+      reference: scheme.outline,
+    );
+  }
 
   final List<Color> slots;
+
+  /// Per slot, the ink of what the chart worked out — the trend's line and
+  /// the flat lines — so it never reads as what the person wrote (L78).
+  final List<Color> computed;
   final Color grid;
 
   /// The card's ground: the ring around a mark, and the casing of a line
@@ -54,10 +66,14 @@ final class SeriesPlotInks {
   /// [slot]'s ink.
   Color of(int slot) => slots[slot % slots.length];
 
+  /// [slot]'s computed ink.
+  Color computedOf(int slot) => computed[slot % computed.length];
+
   @override
   bool operator ==(Object other) =>
       other is SeriesPlotInks &&
       listEquals(other.slots, slots) &&
+      listEquals(other.computed, computed) &&
       other.grid == grid &&
       other.ground == ground &&
       other.cursor == cursor &&
@@ -67,6 +83,7 @@ final class SeriesPlotInks {
   @override
   int get hashCode => Object.hash(
     Object.hashAll(slots),
+    Object.hashAll(computed),
     grid,
     ground,
     cursor,
@@ -95,12 +112,14 @@ sealed class _SeriesPaints {
   ) => switch (marks) {
     SeriesPlotLine() => _LinePaints(
       inks.of(marks.series.slot),
+      _TrendPaints(inks, marks),
       marks,
       geometry,
     ),
     SeriesPlotBars() => _BarPaints(
       inks.of(marks.series.slot),
       inks.ground,
+      _TrendPaints(inks, marks),
       marks,
       geometry,
     ),
@@ -111,11 +130,82 @@ sealed class _SeriesPaints {
   void paintMarks(Canvas canvas, Paint ground);
 
   /// What stands over every series' bars (`bars.md` §2): nothing on a line.
-  void paintLines(Canvas canvas);
+  /// Where [goalOnStrip], the goal lies on a flat line's strip and brings no
+  /// casing, which would cut that line (L82).
+  void paintLines(Canvas canvas, {required bool goalOnStrip});
+}
+
+/// The trend's paints (`lines.md` §3), a line's and a bar chart's alike: a
+/// soft band in the series' ink with a thin line of the computed ink in its
+/// middle, on a stroke of the ground (L79), all stroked along the one path of
+/// [marks].
+final class _TrendPaints {
+  _TrendPaints(SeriesPlotInks inks, this.marks)
+    : _bandCasing = _stroke(
+        ChartMetrics.trendBandWidth + 2 * ChartMetrics.lineCasing,
+        inks.ground,
+      ),
+      _band = _stroke(
+        ChartMetrics.trendBandWidth,
+        inks
+            .of(marks.series.slot)
+            .withValues(alpha: ChartMetrics.trendBandAlpha),
+      ),
+      _lineCasing = _stroke(
+        ChartMetrics.trendLineWidth + 2 * ChartMetrics.trendLineCasing,
+        inks.ground,
+      ),
+      _line = _stroke(
+        ChartMetrics.trendLineWidth,
+        inks.computedOf(marks.series.slot),
+      );
+
+  final SeriesPlotMarks marks;
+  final Paint _bandCasing;
+  final Paint _band;
+  final Paint _lineCasing;
+  final Paint _line;
+
+  static Paint _stroke(double width, Color color) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.butt
+    ..strokeJoin = StrokeJoin.round
+    ..strokeWidth = width
+    ..color = color;
+
+  /// What lies under the series' values: the band, and the line unless it
+  /// is lifted (L80).
+  void paintUnder(Canvas canvas) {
+    if (!marks.hasAverage) return;
+    if (marks.banded) canvas.drawPath(marks.average, _band);
+    if (!marks.lifted) _paintLine(canvas);
+  }
+
+  /// The lifted line, over the series' values.
+  void paintLifted(Canvas canvas) {
+    if (marks.lifted) _paintLine(canvas);
+  }
+
+  /// The whole trend over filled bars, the band on its ground too (L66).
+  void paintOverBars(Canvas canvas) {
+    if (!marks.hasAverage) return;
+    if (marks.banded) {
+      canvas
+        ..drawPath(marks.average, _bandCasing)
+        ..drawPath(marks.average, _band);
+    }
+    _paintLine(canvas);
+  }
+
+  void _paintLine(Canvas canvas) {
+    canvas
+      ..drawPath(marks.average, _lineCasing)
+      ..drawPath(marks.average, _line);
+  }
 }
 
 final class _LinePaints implements _SeriesPaints {
-  _LinePaints(Color ink, this.line, SeriesPlotGeometry geometry)
+  _LinePaints(Color ink, this.trend, this.line, SeriesPlotGeometry geometry)
     : goal = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.butt
@@ -125,8 +215,8 @@ final class _LinePaints implements _SeriesPaints {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = ChartMetrics.measuredUnderWidth
-        ..color = ink.withValues(alpha: ChartMetrics.measuredUnderAlpha),
+        ..strokeWidth = ChartMetrics.measuredLineWidth
+        ..color = ink,
       bridge = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.butt
@@ -151,18 +241,11 @@ final class _LinePaints implements _SeriesPaints {
             ? ChartMetrics.dotDiameter - ChartMetrics.squareMarkInset
             : ChartMetrics.dotDiameter
         ..color = ink,
-      hero = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = geometry.average
-            ? ChartMetrics.averageLineWidth
-            : ChartMetrics.measuredLineWidth
-        ..color = ink,
       halo = Paint()
         ..color = ink.withValues(alpha: ChartMetrics.latestHaloAlpha),
       fill = Paint()..color = ink;
 
+  final _TrendPaints trend;
   final SeriesPlotLine line;
   final Paint goal;
   final Paint measured;
@@ -170,30 +253,32 @@ final class _LinePaints implements _SeriesPaints {
   final Paint later;
   final Paint laterRing;
   final Paint dot;
-  final Paint hero;
   final Paint halo;
   final Paint fill;
 
-  /// Goal, the measured line under the average, bridges and the later
-  /// line, dots and the later rings, the hero line, the latest mark
-  /// (`plot.md` §2, record §13.2).
+  /// Goal, the trend under the values, bridges and the later line, dots and
+  /// the later rings, the measured line, the latest mark (`plot.md` §2,
+  /// record §13.2, `lines.md` §5). A lifted trend's line follows the measured
+  /// one, and the dots follow it: it passes under every mark of a day (L80).
   @override
   void paintMarks(Canvas canvas, Paint ground) {
     if (line.goalY != null) canvas.drawPath(line.goal, goal);
-    canvas.drawPath(line.measured, measured);
+    trend.paintUnder(canvas);
     canvas.drawPath(line.bridges, bridge);
     if (line.laterVertices.isNotEmpty) {
       canvas.drawPath(line.later, later);
     }
-    if (line.dots.isNotEmpty) {
-      canvas.drawRawPoints(ui.PointMode.points, line.dots, dot);
-    }
+    if (!line.lifted) _paintDots(canvas);
     if (line.laterDotCentres.isNotEmpty) {
       canvas
         ..drawPath(line.laterDots, ground)
         ..drawPath(line.laterDots, laterRing);
     }
-    canvas.drawPath(line.hero, hero);
+    canvas.drawPath(line.measured, measured);
+    if (line.lifted) {
+      trend.paintLifted(canvas);
+      _paintDots(canvas);
+    }
     final latest = line.latest;
     if (latest == null) return;
     // One translucent circle: the halo needs no layer.
@@ -215,26 +300,33 @@ final class _LinePaints implements _SeriesPaints {
     }
   }
 
+  void _paintDots(Canvas canvas) {
+    if (line.dots.isEmpty) return;
+    canvas.drawRawPoints(ui.PointMode.points, line.dots, dot);
+  }
+
   @override
-  void paintLines(Canvas canvas) {}
+  void paintLines(Canvas canvas, {required bool goalOnStrip}) {}
 }
 
-/// A bar chart's paints (`bars.md` §2): at most six draw calls a series —
-/// the bars, the later bars, the goal and the average each over its casing
-/// of the card's ground (§11). The dense form's lines under the average
-/// take the measured line's alpha, as a line chart's do (L2): at full ink
-/// four of them would stand level with the line they sit under.
+/// A bar chart's paints (`bars.md` §2): at most eight draw calls a series —
+/// the bars, the later bars, the goal over its casing of the card's ground
+/// (§11), and the trend, which the dense form's strokes take as a line
+/// chart's values do.
 final class _BarPaints implements _SeriesPaints {
-  _BarPaints(Color ink, Color ground, this.bars, SeriesPlotGeometry geometry)
-    : body = bars.stroked
+  _BarPaints(
+    Color ink,
+    Color ground,
+    this.trend,
+    this.bars,
+    SeriesPlotGeometry geometry,
+  ) : body = bars.stroked
           ? (Paint()
               ..style = PaintingStyle.stroke
               ..strokeCap = StrokeCap.round
               ..strokeJoin = StrokeJoin.round
               ..strokeWidth = ChartMetrics.measuredLineWidth
-              ..color = geometry.average
-                  ? ink.withValues(alpha: ChartMetrics.measuredUnderAlpha)
-                  : ink)
+              ..color = ink)
           : (Paint()..color = ink),
       later = Paint()
         ..style = PaintingStyle.stroke
@@ -255,47 +347,30 @@ final class _BarPaints implements _SeriesPaints {
         ..strokeWidth =
             geometry.snapWidth(ChartMetrics.goalLineWidth) +
             2 * ChartMetrics.lineCasing
-        ..color = ground,
-      average = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = ChartMetrics.averageLineWidth
-        ..color = ink,
-      averageCasing = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth =
-            ChartMetrics.averageLineWidth + 2 * ChartMetrics.lineCasing
         ..color = ground;
 
+  final _TrendPaints trend;
   final SeriesPlotBars bars;
   final Paint body;
   final Paint later;
   final Paint goal;
   final Paint goalCasing;
-  final Paint average;
-  final Paint averageCasing;
 
   @override
   void paintMarks(Canvas canvas, Paint ground) {
+    if (bars.stroked) trend.paintUnder(canvas);
     if (bars.hasBars) canvas.drawPath(bars.bars, body);
     if (bars.hasLater) canvas.drawPath(bars.later, later);
+    trend.paintLifted(canvas);
   }
 
   @override
-  void paintLines(Canvas canvas) {
+  void paintLines(Canvas canvas, {required bool goalOnStrip}) {
     if (bars.goalY != null) {
-      canvas
-        ..drawPath(bars.goal, goalCasing)
-        ..drawPath(bars.goal, goal);
+      if (!goalOnStrip) canvas.drawPath(bars.goal, goalCasing);
+      canvas.drawPath(bars.goal, goal);
     }
-    if (bars.hasAverage) {
-      canvas
-        ..drawPath(bars.average, averageCasing)
-        ..drawPath(bars.average, average);
-    }
+    if (!bars.stroked) trend.paintOverBars(canvas);
   }
 }
 
@@ -303,7 +378,10 @@ final class _BarPaints implements _SeriesPaints {
 /// from the last series to the first, then the lines that stand over every
 /// series' bars, in the same order (`plot.md` §2, `bars.md` §2). The
 /// reference lines stand between: under every mark on a line chart, over the
-/// bars on their casing on a bar chart (§17 EI).
+/// bars on their casing on a bar chart (§17 EI). The flat lines stand under
+/// marks that are strokes, and over filled bars above the reference lines,
+/// the average's and the median's on their strips; a reference line that lies
+/// on a strip follows the strips (`lines.md` §5).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -324,6 +402,14 @@ class SeriesPlotPainter extends CustomPainter {
             geometry.snapWidth(ChartMetrics.goalLineWidth) +
             2 * ChartMetrics.lineCasing
         ..color = inks.ground,
+      _levels = [
+        for (final marks in geometry.marks)
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.butt
+            ..strokeWidth = geometry.snapWidth(ChartMetrics.statLineWidth)
+            ..color = inks.computedOf(marks.series.slot),
+      ],
       _series = [
         for (final marks in geometry.marks)
           _SeriesPaints.of(inks, marks, geometry),
@@ -336,6 +422,9 @@ class SeriesPlotPainter extends CustomPainter {
   final Paint _baseline;
   final Paint _reference;
   final Paint _referenceCasing;
+
+  /// Per series, the one paint of its flat lines.
+  final List<Paint> _levels;
   final List<_SeriesPaints> _series;
 
   @override
@@ -347,6 +436,8 @@ class SeriesPlotPainter extends CustomPainter {
     if (references != null && !geometry.referencesOverMarks) {
       canvas.drawPath(references, _reference);
     }
+    final strips = geometry.levelStrips;
+    if (strips == null) _paintLevels(canvas);
     for (var index = _series.length - 1; index >= 0; index--) {
       _series[index].paintMarks(canvas, _ground);
     }
@@ -355,8 +446,24 @@ class SeriesPlotPainter extends CustomPainter {
         ..drawPath(references, _referenceCasing)
         ..drawPath(references, _reference);
     }
+    if (strips != null) {
+      canvas.drawPath(strips, _ground);
+      final onStrips = geometry.stripReferencePath;
+      if (onStrips != null) canvas.drawPath(onStrips, _reference);
+      _paintLevels(canvas);
+    }
     for (var index = _series.length - 1; index >= 0; index--) {
-      _series[index].paintLines(canvas);
+      _series[index].paintLines(
+        canvas,
+        goalOnStrip: geometry.stripGoals.contains(index),
+      );
+    }
+  }
+
+  void _paintLevels(Canvas canvas) {
+    for (var index = _levels.length - 1; index >= 0; index--) {
+      final levels = geometry.marks[index].levels;
+      if (levels != null) canvas.drawPath(levels, _levels[index]);
     }
   }
 

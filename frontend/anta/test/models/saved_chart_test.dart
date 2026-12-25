@@ -1326,10 +1326,12 @@ void main() {
       range: ChartRange.custom,
       span: const ChartSpan(firstDay: 19000, lastDay: 19010),
       average: true,
+      averageDays: 30,
       later: ChartLater.hidden,
       bucket: ChartBucket.week,
       series: [value('remote')],
       lines: const [ChartReferenceLine(name: 'Remote', at: 1)],
+      stats: const {ChartStat.mean},
       sortOrder: 2,
       createdAt: DateTime(2025),
       unread: const {'stack': true},
@@ -1342,10 +1344,12 @@ void main() {
       source: const NotesChartSource(noteIds: ['o1']),
       range: ChartRange.m6,
       average: true,
+      averageDays: 14,
       later: ChartLater.apart,
       bucket: ChartBucket.day,
       series: [value('opened')],
       lines: const [ChartReferenceLine(name: 'Opened', at: 2)],
+      stats: const {ChartStat.median, ChartStat.extremes},
       sortOrder: 5,
       createdAt: DateTime(2026),
     );
@@ -1360,6 +1364,7 @@ void main() {
       ),
       range: ChartRange.y1,
       average: false,
+      averageDays: 21,
       later: ChartLater.alike,
       bucket: ChartBucket.month,
       series: [value('mine'), value('more')],
@@ -1367,6 +1372,7 @@ void main() {
         ChartReferenceLine(name: 'Mine', at: 3),
         ChartReferenceLine(at: 4),
       ],
+      stats: const {ChartStat.median},
       sortOrder: 9,
       createdAt: DateTime(2027),
     );
@@ -1381,10 +1387,12 @@ void main() {
       'range',
       'span',
       'average',
+      'averageDays',
       'later',
       'bucket',
       'series',
       'lines',
+      'stats',
       'sortOrder',
       'createdAt',
       'unread',
@@ -1396,10 +1404,12 @@ void main() {
       'range',
       'span',
       'average',
+      'averageDays',
       'later',
       'bucket',
       'series',
       'lines',
+      'stats',
     };
     const kept = {'id', 'sortOrder', 'createdAt', 'unread'};
 
@@ -1532,6 +1542,14 @@ void main() {
         'the average': (
           opened.copyWith(average: false),
           stored.copyWith(average: false),
+        ),
+        'the trend\'s days': (
+          opened.copyWith(averageDays: 90),
+          stored.copyWith(averageDays: 90),
+        ),
+        'the flat lines': (
+          opened.copyWith(stats: const {}),
+          stored.copyWith(stats: const {}),
         ),
         'After today': (
           opened.copyWith(later: ChartLater.alike),
@@ -2003,6 +2021,259 @@ void main() {
           .landOn(stored, from: opened);
       expect(emptied.encodePayload(), endsWith(',"lines":[{"type":"new"}]}'));
       expect(emptied.unread, kept);
+    });
+  });
+
+  group('the computed lines (§18.2)', () {
+    // A chart with neither key: a pinned literal, never built from the encoder.
+    const neither =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+        '"range":"m3","average":true,"series":[{"name":"Weight",'
+        '"mode":"label","key":"kg","fold":"last","colour":0}]}';
+    const example =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+        '"range":"m3","average":true,"averageDays":14,'
+        '"stats":["mean","median","extremes"],"series":[{"name":"Weight",'
+        '"mode":"label","key":"kg","fold":"last","colour":0}]}';
+
+    /// [neither] with [entries], raw JSON, where this build writes its own.
+    String withEntries(String entries) =>
+        neither.replaceFirst('"series"', '$entries,"series"');
+
+    test('the names are frozen', () {
+      expect(ChartStat.values.map((e) => e.name), [
+        'mean',
+        'median',
+        'extremes',
+      ]);
+    });
+
+    test('a chart with neither is written to the bytes it was before '
+        'them', () {
+      final chart = decode(neither);
+      expect(chart.averageDays, 7);
+      expect(chart.stats, isEmpty);
+      expect(chart.unread, isEmpty);
+      expect(chart.encodePayload(), neither);
+      expect(
+        chart.copyWith(averageDays: 7, stats: const {}).encodePayload(),
+        neither,
+      );
+    });
+
+    test('the record\'s example, both ways', () {
+      final chart = decode(example);
+      expect(chart.isReadable, isTrue);
+      expect(chart.average, isTrue);
+      expect(chart.averageDays, 14);
+      expect(chart.stats, ChartStat.values.toSet());
+      expect(chart.unread, isEmpty);
+      expect(chart.encodePayload(), example);
+      expect(roundTrip(chart), chart);
+      expect(() => chart.stats.clear(), throwsUnsupportedError);
+    });
+
+    test('the names are written in the enum\'s order, and the keys before '
+        'After today and Group by', () {
+      final chart = decode(neither).copyWith(
+        averageDays: 365,
+        stats: {ChartStat.extremes, ChartStat.mean},
+        later: ChartLater.hidden,
+        bucket: ChartBucket.week,
+      );
+      expect(
+        chart.encodePayload(),
+        contains(
+          '"average":true,"averageDays":365,"stats":["mean","extremes"],'
+          '"later":"hidden","bucket":"week","series":',
+        ),
+      );
+      expect(roundTrip(chart), chart);
+    });
+
+    group('averageDays stored as', () {
+      for (final (raw, read, kept) in <(String, int, Object?)>[
+        ('null', 7, null),
+        ('2', 2, null),
+        ('7', 7, null),
+        ('365', 365, null),
+        ('1', 7, 1),
+        ('0', 7, 0),
+        ('-14', 7, -14),
+        ('366', 7, 366),
+        ('14.0', 7, null),
+        ('14.5', 7, null),
+        ('1e400', 7, null),
+        ('"14"', 7, null),
+        ('true', 7, null),
+        ('[14]', 7, null),
+        ('{"days":14}', 7, null),
+      ]) {
+        test('$raw reads as $read, ${kept == null ? 'nothing' : 'it'} '
+            'kept', () {
+          final chart = decode(withEntries('"averageDays":$raw'));
+          expect(chart.isReadable, isTrue);
+          expect(chart.average, isTrue);
+          expect(chart.averageDays, read);
+          expect(chart.unread, kept == null ? isEmpty : {'averageDays': kept});
+          final json =
+              jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+          expect(json['averageDays'], kept ?? (read == 7 ? null : read));
+          expect(json['v'], 1);
+          expect(roundTrip(chart), chart);
+          expect(roundTrip(chart).encodePayload(), chart.encodePayload());
+        });
+      }
+    });
+
+    group('stats stored as', () {
+      const mean = {ChartStat.mean};
+      for (final (raw, read, kept) in <(String, Set<ChartStat>, List<Object?>)>[
+        ('null', const {}, const []),
+        ('[]', const {}, const []),
+        ('"mean"', const {}, const []),
+        ('5', const {}, const []),
+        ('{"mean":true}', const {}, const []),
+        ('["mean"]', mean, const []),
+        ('["mean","mean"]', mean, const []),
+        (
+          '["extremes","median"]',
+          {ChartStat.median, ChartStat.extremes},
+          const [],
+        ),
+        ('["p90","mean","Mean",""]', mean, const ['p90', 'Mean', '']),
+        ('["p90"]', const {}, const ['p90']),
+        ('[null,5,["mean"],{"type":"mean"},true,"mean"]', mean, const []),
+      ]) {
+        test('$raw reads as ${read.map((e) => e.name)}, $kept kept', () {
+          final chart = decode(withEntries('"stats":$raw'));
+          expect(chart.isReadable, isTrue);
+          expect(chart.stats, read);
+          expect(chart.unread, kept.isEmpty ? isEmpty : {'stats': kept});
+          final json =
+              jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+          expect(
+            json['stats'],
+            read.isEmpty && kept.isEmpty
+                ? isNull
+                : [
+                    for (final stat in ChartStat.values)
+                      if (read.contains(stat)) stat.name,
+                    ...kept,
+                  ],
+          );
+          expect(json['v'], 1);
+          expect(roundTrip(chart), chart);
+          expect(roundTrip(chart).encodePayload(), chart.encodePayload());
+        });
+      }
+    });
+
+    test('a kept name and a kept number of days are stable over two round '
+        'trips and through an edit of something else', () {
+      final chart = decode(
+        withEntries(
+          '"averageDays":400,"stats":["p90","median"],"lines":['
+          '{"type":"band"}],"stack":true',
+        ),
+      );
+      final once = chart.encodePayload();
+      expect(
+        once,
+        neither
+            .replaceFirst('"series"', '"stats":["median","p90"],"series"')
+            .replaceFirst(
+              '}]}',
+              '}],"lines":[{"type":"band"}],"averageDays":400,"stack":true}',
+            ),
+      );
+      expect(roundTrip(roundTrip(chart)).encodePayload(), once);
+
+      final edited = chart
+          .copyWith(series: [chart.series.single.copyWith(goal: 85)])
+          .landOn(chart, from: chart);
+      expect(edited.unread, chart.unread);
+      final lined = chart
+          .copyWith(lines: const [ChartReferenceLine(at: 5)])
+          .landOn(chart, from: chart);
+      expect(lined.unread, chart.unread);
+      final flat = chart
+          .copyWith(stats: const {ChartStat.mean})
+          .landOn(chart, from: chart);
+      expect(flat.encodePayload(), contains('"stats":["mean","p90"]'));
+      expect(flat.encodePayload(), contains('"averageDays":400'));
+    });
+
+    test('a number of days edited here is written as edited, the kept one '
+        'gone, back at seven too', () {
+      final stored = decode(withEntries('"averageDays":400'));
+      expect(
+        stored.copyWith(averageDays: 30).encodePayload(),
+        withEntries('"averageDays":30'),
+      );
+      final landed = stored
+          .copyWith(averageDays: 30)
+          .landOn(stored, from: stored);
+      expect(landed.unread, isEmpty);
+      expect(landed.averageDays, 30);
+
+      final opened = decode(withEntries('"averageDays":14'));
+      final seven = opened
+          .copyWith(averageDays: 7)
+          .landOn(stored, from: opened);
+      expect(seven.encodePayload(), neither);
+    });
+
+    test('a save lands the kept names of the stored chart, never the '
+        'draft\'s', () {
+      final opened = decode(withEntries('"stats":["mean","old"]'));
+      final stored = decode(withEntries('"stats":["median","new"]'));
+
+      final left = opened.copyWith(name: 'x').landOn(stored, from: opened);
+      expect(left.stats, {ChartStat.median});
+      expect(left.unread, stored.unread);
+
+      final changed = opened
+          .copyWith(stats: const {ChartStat.extremes})
+          .landOn(stored, from: opened);
+      expect(
+        changed.encodePayload(),
+        withEntries('"stats":["extremes","new"]'),
+      );
+    });
+
+    test('the same names switched on in another order are no edit', () {
+      final opened = decode(withEntries('"stats":["mean","median"]'));
+      final stored = decode(withEntries('"stats":["extremes"]'));
+      final draft = opened.copyWith(stats: {ChartStat.median, ChartStat.mean});
+      expect(draft, opened);
+      expect(draft.hashCode, opened.hashCode);
+      expect(draft.landOn(stored, from: opened).stats, stored.stats);
+    });
+
+    test('are part of equality, carried by copyWith, and never move v', () {
+      final chart = decode(example);
+      final renamed = chart.copyWith(name: 'x');
+      expect(renamed.averageDays, 14);
+      expect(renamed.stats, chart.stats);
+      expect(chart.copyWith(averageDays: 15), isNot(chart));
+      expect(chart.copyWith(stats: const {}), isNot(chart));
+      expect(SavedChart.payloadVersion, 2);
+      expect(chart.writtenVersion, 1);
+      expect(chart.copyWith(bucket: ChartBucket.month).writtenVersion, 2);
+    });
+
+    test('a number of days outside the bounds is asserted on the encode '
+        'side', () {
+      for (final days in [
+        ChartLimits.averageDaysMin - 1,
+        ChartLimits.averageDaysMax + 1,
+      ]) {
+        expect(
+          decode(neither).copyWith(averageDays: days).encodePayload,
+          throwsA(isA<AssertionError>()),
+        );
+      }
     });
   });
 

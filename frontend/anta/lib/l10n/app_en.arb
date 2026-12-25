@@ -5193,9 +5193,53 @@
   "@chartNotAvailableYet": {
     "description": "Chart setup: caption of a note row whose text has not arrived on this phone yet"
   },
-  "chartAverage": "7-day average",
-  "@chartAverage": {
-    "description": "Chart setup: switch that draws the 7-day average line"
+  "chartLines": "Lines",
+  "@chartLines": {
+    "description": "Chart setup: section label over the switches of the lines the chart works out itself (trend, average, median, low and high)"
+  },
+  "chartTrend": "Trend",
+  "@chartTrend": {
+    "description": "Chart setup: switch that draws the trend, a smoothed line through the values"
+  },
+  "chartTrendHint": "Smooths the ups and downs",
+  "@chartTrendHint": {
+    "description": "Chart setup: caption of the trend's switch"
+  },
+  "chartTrendByDayOnly": "Only when grouped by day",
+  "@chartTrendByDayOnly": {
+    "description": "Chart setup: caption of the trend's switch while it is off because the chart groups by week or month"
+  },
+  "chartTrendDays": "Days smoothed",
+  "@chartTrendDays": {
+    "description": "Chart setup: row with the number of days the trend averages over"
+  },
+  "chartTrendDaysLess": "Less smooth",
+  "@chartTrendDaysLess": {
+    "description": "Chart setup: tooltip of the button that takes a day off the trend"
+  },
+  "chartTrendDaysMore": "Smoother",
+  "@chartTrendDaysMore": {
+    "description": "Chart setup: tooltip of the button that adds a day to the trend"
+  },
+  "chartAverageLineHint": "Flat line at the average",
+  "@chartAverageLineHint": {
+    "description": "Chart setup: caption of the average line's switch"
+  },
+  "chartMedian": "Median",
+  "@chartMedian": {
+    "description": "The middle one of the range's values: the median line's switch in the chart's setup, its entry in the chart's key, and the chart fact"
+  },
+  "chartMedianLineHint": "Flat line at the middle value",
+  "@chartMedianLineHint": {
+    "description": "Chart setup: caption of the median line's switch"
+  },
+  "chartExtremes": "Low and high",
+  "@chartExtremes": {
+    "description": "The lines at the range's lowest and highest value: their switch in the chart's setup and their entry in the chart's key"
+  },
+  "chartExtremesLineHint": "Flat lines at the low and high",
+  "@chartExtremesLineHint": {
+    "description": "Chart setup: caption of the low and high lines' switch"
   },
   "chartDates": "Dates",
   "@chartDates": {
@@ -5635,9 +5679,18 @@
       }
     }
   },
-  "chartReadingAverage": "{date} · 7-day average {value}",
-  "@chartReadingAverage": {
-    "description": "Chart readout caption while a day is read: its date and the 7-day average there",
+  "chartKeyTrend": "{count, plural, =1{Trend, {count} day} other{Trend, {count} days}}",
+  "@chartKeyTrend": {
+    "description": "Chart key under the dates: the trend's line and the days it averages over",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chartReadingTrend": "{date} · trend {value}",
+  "@chartReadingTrend": {
+    "description": "Chart readout caption while a day is read: its date and the trend there",
     "placeholders": {
       "date": {
         "type": "String"
@@ -5719,6 +5772,27 @@
       },
       "average": {
         "type": "String"
+      }
+    }
+  },
+  "chartSpokenMedian": "Median {median}.",
+  "@chartSpokenMedian": {
+    "description": "Chart plot, spoken: the range's median, said after its other facts while the median line is drawn",
+    "placeholders": {
+      "median": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenTrend": "{count, plural, =1{Trend {value}, over {count} day.} other{Trend {value}, over {count} days.}}",
+  "@chartSpokenTrend": {
+    "description": "Chart plot, spoken: where the trend stands on the range's last measured day, and the days it averages over",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
       }
     }
   },

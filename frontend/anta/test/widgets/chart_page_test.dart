@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -33,6 +34,8 @@ import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/charts/chart_words.dart'
     show ChartNumbers, chartBucketName;
 import 'package:anta/widgets/charts/series_plot.dart';
+import 'package:anta/widgets/charts/series_plot_words.dart'
+    show chartRoundedAverage;
 import 'package:anta/widgets/charts/series_readout.dart';
 import 'package:anta/widgets/form_rows.dart';
 
@@ -40,6 +43,19 @@ import '../goldens/support/golden_fonts.dart';
 import 'support/chart_page_robot.dart';
 import 'support/series_plot_robot.dart';
 import 'support/text_cuts.dart';
+
+/// A scaler that is not linear, as Android 14's: it grows a caption by half
+/// and what is over 17 by less.
+class _BentTextScaler extends TextScaler {
+  const _BentTextScaler();
+
+  @override
+  double scale(double fontSize) =>
+      fontSize <= 17 ? fontSize * 1.5 : 25.5 + (fontSize - 17) * 0.5;
+
+  @override
+  double get textScaleFactor => 1.5;
+}
 
 /// A chart's page (`docs/note-charts-specs/pages.md` §3 and §7): the card
 /// keeps its rect through loading and reading, the chips are a view, the
@@ -94,13 +110,14 @@ void main() {
   }
 
   /// The page pushed over a root, as `AppNavigator.toChart` pushes it, on a
-  /// phone of [size] in [locale] at [scale].
+  /// phone of [size] in [locale] at [scale], or under [scaler].
   Future<void> open(
     WidgetTester tester, {
     ChartState? state,
     SavedChart? shown,
     Locale locale = const Locale('en'),
     double scale = 1.0,
+    TextScaler? scaler,
     Size size = const Size(360, 780),
     Future<CalendarAppearance>? appearance,
     Future<CalendarAppearance> Function()? readAppearance,
@@ -138,7 +155,7 @@ void main() {
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
+          ).copyWith(textScaler: scaler ?? TextScaler.linear(scale)),
           child: child!,
         ),
         onGenerateRoute: (settings) => MaterialPageRoute<void>(
@@ -247,6 +264,143 @@ void main() {
     await tester.pump();
     expect(find.text('Start'), findsOneWidget);
     handle.dispose();
+  });
+
+  group('the flat lines (§18 EV, EW)', () {
+    List<List<(SeriesPlotLevelKind, double)>> levelsOf(WidgetTester tester) => [
+      for (final one
+          in tester.widget<SeriesPlot>(find.byType(SeriesPlot)).series)
+        [for (final level in one.levels) (level.kind, level.value)],
+    ];
+
+    testWidgets('each series stands its lines at its own facts of the window, '
+        'unrounded, for the figures the chart asks for', (tester) async {
+      final four = measurementsChart();
+      final data = measurementsYear();
+      final every = four.copyWith(stats: ChartStat.values.toSet());
+      final month = readyOf(every, data, range: ChartRange.m1);
+      await open(tester, state: month, shown: every);
+      expect(levelsOf(tester), [
+        for (final facts in month.facts)
+          [
+            (SeriesPlotLevelKind.mean, facts.average!),
+            (SeriesPlotLevelKind.median, facts.median!),
+            (SeriesPlotLevelKind.low, facts.low!),
+            (SeriesPlotLevelKind.high, facts.high!),
+          ],
+      ]);
+
+      // They follow the range.
+      final all = readyOf(every, data, range: ChartRange.all, stamp: 2);
+      chartBloc.show(all);
+      await flush(tester);
+      expect(all.facts.first.average, isNot(month.facts.first.average));
+      expect(levelsOf(tester).first.first, (
+        SeriesPlotLevelKind.mean,
+        all.facts.first.average!,
+      ));
+
+      final one = four.copyWith(stats: {ChartStat.median});
+      chartBloc.show(readyOf(one, data, range: ChartRange.m1, stamp: 3));
+      await flush(tester);
+      expect(levelsOf(tester), [
+        for (final facts in month.facts)
+          [(SeriesPlotLevelKind.median, facts.median!)],
+      ]);
+    });
+
+    testWidgets('a chart that asks for none, a series with one value in the '
+        'window, and a chart with nothing read have none', (tester) async {
+      final lined = chart.copyWith(stats: ChartStat.values.toSet());
+      final single = chartDataOf([
+        chartSeriesOf([chartToday - 200, chartToday - 3], [94, 92.5]),
+      ]);
+      for (final (name, state) in [
+        ('none asked for', readyOf(chart, year)),
+        ('one value', readyOf(lined, single, range: ChartRange.m1, stamp: 2)),
+        ('loading', ChartLoading(chart: lined, range: lined.range)),
+        ('failed', ChartFailed(chart: lined, range: lined.range, stamp: 3)),
+      ]) {
+        await open(tester, state: state, shown: state.chart);
+        await tester.pump();
+        expect(levelsOf(tester), [isEmpty], reason: name);
+      }
+      final both = readyOf(lined, single, range: ChartRange.y1, stamp: 4);
+      await open(tester, state: both, shown: lined);
+      expect(levelsOf(tester).single, hasLength(4));
+    });
+
+    testWidgets('the key names them with the trend\'s own days, and the card '
+        'is as tall loading, loaded, reading and over another range', (
+      tester,
+    ) async {
+      final robot = ChartPageRobot(tester);
+      final lined = chart.copyWith(
+        averageDays: 30,
+        stats: ChartStat.values.toSet(),
+      );
+      await open(
+        tester,
+        state: ChartLoading(chart: lined, range: lined.range),
+        shown: lined,
+      );
+      final loading = robot.cardRect;
+      void hasKey() {
+        expect(find.text('Trend, 30 days'), findsOneWidget);
+        expect(find.text('Low and high'), findsOneWidget);
+        // Beside the fact under the same word (L83).
+        expect(find.text('Average'), findsNWidgets(2));
+        expect(find.text('Median'), findsNWidgets(2));
+      }
+
+      hasKey();
+      final monthly = chartDataOf([weightYear()], averageDays: 30);
+      chartBloc.show(readyOf(lined, monthly, stamp: 2));
+      await flush(tester);
+      expect(levelsOf(tester).single, hasLength(4));
+      hasKey();
+      expect(robot.cardRect, loading);
+      await robot.readAt(0.4);
+      expect(robot.closeReading, findsOneWidget);
+      expect(robot.cardRect, loading);
+      chartBloc.show(readyOf(lined, monthly, range: ChartRange.m1, stamp: 3));
+      await flush(tester);
+      expect(robot.cardRect, loading);
+
+      chartBloc.show(ChartFailed(chart: lined, range: lined.range, stamp: 4));
+      await flush(tester);
+      hasKey();
+    });
+
+    testWidgets('the sentence says the median and the trend, and neither on a '
+        'chart that draws neither', (tester) async {
+      final handle = tester.ensureSemantics();
+      String sentence() => tester
+          .getSemantics(find.bySemanticsIdentifier(SemanticsIds.chartPlot))
+          .label;
+      final few = chartDataOf([
+        chartSeriesOf(
+          [chartToday - 10, chartToday - 2, chartToday],
+          [94, 93, 92.5],
+        ),
+      ], averageDays: 14);
+      final lined = chart.copyWith(averageDays: 14, stats: {ChartStat.median});
+      await open(tester, state: readyOf(lined, few), shown: lined);
+      expect(
+        sentence(),
+        contains(
+          'Average 93.2. Median 93. Trend 93.2, over 14 days. Goal 90, ',
+        ),
+      );
+      final weekly = lined.copyWith(bucket: ChartBucket.week);
+      chartBloc.show(readyOf(weekly, few, stamp: 2));
+      await flush(tester);
+      expect(sentence(), isNot(contains('Trend')));
+      chartBloc.show(readyOf(chart.copyWith(average: false), few, stamp: 3));
+      await flush(tester);
+      expect(sentence(), contains('Average 93.2. Goal 90, '));
+      handle.dispose();
+    });
   });
 
   testWidgets('a line whose name is only spaces is known by its number, in '
@@ -381,6 +535,369 @@ void main() {
     expect(tester.getTopLeft(find.text('Tief')).dy, change.dy);
     expect(tester.getTopLeft(find.text('Hoch')).dy, greaterThan(change.dy));
     expect(tester.getTopLeft(find.text('Hoch')).dx, change.dx);
+  });
+
+  group('the Median fact (lines.md §7)', () {
+    final median = chart.copyWith(stats: {ChartStat.median});
+
+    /// The facts' band: the card's part under its hairline.
+    double bandHeight(WidgetTester tester) {
+      final robot = ChartPageRobot(tester);
+      final hairline = tester.getRect(
+        find.descendant(of: robot.card, matching: find.byType(Divider)).first,
+      );
+      return robot.cardRect.bottom - hairline.bottom;
+    }
+
+    /// The facts' own [word]: the last of its texts, under the key's.
+    Finder fact(String word) => find.text(word).last;
+
+    /// The facts' [number], under the readout's and over the Values list's.
+    Finder inCard(String number) => find
+        .descendant(
+          of: find
+              .ancestor(
+                of: find.byType(SeriesReadout),
+                matching: find.byType(Material),
+              )
+              .first,
+          matching: find.text(number),
+        )
+        .last;
+
+    testWidgets('a fifth cell under the first, rounded as the average is', (
+      tester,
+    ) async {
+      final few = chartDataOf([
+        chartSeriesOf(
+          [for (var i = 3; i >= 0; i--) chartToday - i],
+          [94.2, 93.1, 92.4, 92.5],
+        ),
+      ]);
+      await open(tester, state: readyOf(median, few), shown: median);
+      final change = tester.getTopLeft(fact('Change'));
+      expect(tester.getTopLeft(fact('High')).dy, change.dy);
+      final average = tester.getTopLeft(fact('Average'));
+      expect(average.dx, change.dx);
+      expect(average.dy, greaterThan(change.dy));
+      final word = tester.getRect(fact('Median'));
+      expect(word.top, average.dy);
+      expect(word.left, tester.getTopLeft(fact('Low')).dx);
+      // Of 92.4, 92.5, 93.1 and 94.2: 92.8, where the average is 93.05.
+      final number = tester.getRect(find.text('92.8'));
+      expect(number.left, word.left);
+      expect(number.top, closeTo(word.bottom, 1));
+      expect(find.text('93.1'), findsWidgets);
+    });
+
+    testWidgets('no number is smaller for the fifth cell, also under a scaler '
+        'that is not linear', (tester) async {
+      final few = chartDataOf([
+        chartSeriesOf([chartToday - 1, chartToday], [94.2, 92.4]),
+      ]);
+      for (final scaler in const [
+        TextScaler.noScaling,
+        TextScaler.linear(1.3),
+        _BentTextScaler(),
+      ]) {
+        final sizes = <List<Size>>[];
+        for (final (at, shown) in [chart, median].indexed) {
+          await open(
+            tester,
+            state: readyOf(shown, few, stamp: 1 + at),
+            shown: shown,
+            scaler: scaler,
+          );
+          sizes.add([
+            for (final number in ['−1.8', '92.4', '94.2', '93.3'])
+              tester.getRect(inCard(number)).size,
+          ]);
+        }
+        for (final (at, size) in sizes.last.indexed) {
+          // The engine rounds a line to whole pixels, the slot does not.
+          expect(
+            size.height / sizes.first[at].height,
+            closeTo(1, 0.02),
+            reason: '$scaler, $at',
+          );
+        }
+      }
+    });
+
+    testWidgets('five cells stand two to a row where a word alone is wider '
+        'than a third, and where the template number alone is', (tester) async {
+      double widthOf(WidgetTester tester, String text, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(
+            tester.element(ChartPageRobot(tester).card),
+          ),
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
+
+      TextStyle styleOf(Finder text) =>
+          tester.renderObject<RenderParagraph>(text).text.style!;
+
+      const en = ['Change', 'Low', 'High', 'Average', 'Median'];
+      const de = ['Änderung', 'Tief', 'Hoch', 'Schnitt', 'Median'];
+      for (final (locale, scale, words, wide) in [
+        ('en', 1.0, en, ''),
+        ('de', 1.75, de, 'word'),
+        ('en', 1.9, en, 'number'),
+      ]) {
+        await open(
+          tester,
+          state: readyOf(median, year),
+          shown: median,
+          locale: Locale(locale),
+          scale: scale,
+        );
+        final robot = ChartPageRobot(tester);
+        final third =
+            (robot.cardRect.width -
+                2 * ChartMetrics.cardPaddingHorizontal -
+                2 * ChartMetrics.factGap) /
+            3;
+        final label = styleOf(fact(words.first));
+        final number = styleOf(inCard(chartWords(locale).value(92.5)));
+        final widestWord = [
+          for (final word in words) widthOf(tester, word, label),
+        ].reduce(math.max);
+        final template = widthOf(
+          tester,
+          chartWords(locale).value(ChartMetrics.factMedianTemplate),
+          number,
+        );
+        expect(widestWord > third, wide == 'word', reason: '$locale $scale');
+        expect(template > third, wide == 'number', reason: '$locale $scale');
+        final change = tester.getTopLeft(fact(words[0]));
+        expect(tester.getTopLeft(fact(words[1])).dy, change.dy);
+        expect(
+          tester.getTopLeft(fact(words[2])).dy > change.dy,
+          wide.isNotEmpty,
+          reason: '$locale $scale',
+        );
+      }
+    });
+
+    testWidgets('a number of seven digits shrinks inside its cell', (
+      tester,
+    ) async {
+      final wide = chartDataOf([
+        chartSeriesOf([chartToday - 1, chartToday], [-1234567.89, -7654321.12]),
+      ]);
+      await open(tester, state: readyOf(median, wide), shown: median);
+      expect(tester.takeException(), isNull);
+      for (final (word, number) in [
+        ('Low', '−7,654,321.12'),
+        ('High', '−1,234,567.89'),
+      ]) {
+        final text = inCard(number);
+        final drawn = tester.getRect(text);
+        final cell = tester.getRect(
+          find.ancestor(of: text, matching: find.byType(FittedBox)).first,
+        );
+        expect(cell.left, tester.getTopLeft(fact(word)).dx);
+        expect(drawn.left, moreOrLessEquals(cell.left, epsilon: 0.01));
+        expect(drawn.right, lessThanOrEqualTo(cell.right + 0.01));
+        expect(drawn.width, lessThan(tester.getSize(text).width));
+      }
+    });
+
+    testWidgets('it is "—" wherever the average is, and gone with its line', (
+      tester,
+    ) async {
+      final one = chartDataOf([
+        chartSeriesOf([chartToday - 3], [92.5]),
+      ]);
+      await open(tester, state: readyOf(median, one), shown: median);
+      expect(find.text('—'), findsNWidgets(5));
+
+      for (final stats in [
+        <ChartStat>{},
+        {ChartStat.mean, ChartStat.extremes},
+      ]) {
+        final without = chart.copyWith(stats: stats);
+        chartBloc.show(readyOf(without, one, stamp: 2 + stats.length));
+        await flush(tester);
+        expect(find.text('Median'), findsNothing);
+        expect(find.text('—'), findsNWidgets(4));
+      }
+    });
+
+    for (final (locale, scale, height) in [
+      ('en', 1.0, 108.0),
+      ('ro', 1.3, 132.0),
+      ('de', 2.0, 276.0),
+    ]) {
+      testWidgets('$locale at $scale on 360: the band is $height high for any '
+          'data', (tester) async {
+        ChartReady stateOf(List<double> values, int stamp) => readyOf(
+          median,
+          chartDataOf([
+            chartSeriesOf([
+              for (var i = values.length; i > 0; i--) chartToday - i,
+            ], values),
+          ]),
+          stamp: stamp,
+        );
+        await open(
+          tester,
+          state: ChartLoading(chart: median, range: median.range),
+          shown: median,
+          locale: Locale(locale),
+          scale: scale,
+        );
+        expect(bandHeight(tester), closeTo(height, 1), reason: 'loading');
+        for (final (at, values) in const [
+          [92.5],
+          [94.0, 92.5],
+          [-1234567.89, 9876543.21, 1234567.89, -7654321.12],
+        ].indexed) {
+          chartBloc.show(stateOf(values, 2 + at));
+          await flush(tester);
+          expect(bandHeight(tester), closeTo(height, 1), reason: '$values');
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+
+    testWidgets('several series: under the average in its column, on the line '
+        'of the distance to the goal, on every row', (tester) async {
+      final shown = measurementsChart().copyWith(stats: {ChartStat.median});
+      final state = readyOf(shown, measurementsYear());
+      await open(tester, state: state, shown: shown);
+      final words = chartWords();
+      final average = tester.getRect(fact('Average'));
+      final header = tester.getRect(fact('Median'));
+      expect(header.right, closeTo(average.right, 0.01));
+      expect(header.top, closeTo(average.bottom, 0.01));
+
+      final goal = tester.getRect(find.textContaining('To goal$nb'));
+      for (final (at, facts) in state.facts.indexed) {
+        final name = tester.getRect(find.text(shown.series[at].name).last);
+        final value = words.value(
+          chartRoundedAverage(
+            facts.median!,
+            state.data.series[at].reading.data.values,
+            facts.firstIndex,
+            facts.firstIndex + facts.count,
+          ),
+        );
+        final number = [
+          for (final element in find.text(value).evaluate())
+            tester.getRect(find.byWidget(element.widget)),
+        ].singleWhere((rect) => (rect.right - average.right).abs() < 0.01);
+        expect(number.top, closeTo(name.bottom + RowMetrics.lineGap, 0.01));
+        if (at == 0) expect(number.top, goal.top);
+        if (at > 0) {
+          final before = find.text(shown.series[at - 1].name).last;
+          expect(
+            name.top - tester.getRect(before).top,
+            FormMetrics.labelLineHeight +
+                RowMetrics.lineGap +
+                FormMetrics.captionLineHeight +
+                ChartMetrics.factGap,
+            reason: 'the line stands in every row',
+          );
+        }
+      }
+    });
+
+    testWidgets('several series: a median wider than every average and both '
+        'words sizes their column', (tester) async {
+      final shown = weightChart(
+        series: const [
+          ChartSeries(name: 'Run', key: 'run'),
+          ChartSeries(name: 'Bike', key: 'bike', colour: 1),
+        ],
+      ).copyWith(stats: {ChartStat.median});
+      final days = [for (var i = 4; i >= 0; i--) chartToday - i];
+      await open(
+        tester,
+        state: readyOf(
+          shown,
+          chartDataOf([
+            chartSeriesOf(days, [1230, 1234, 1234.25, 1234.25, 1237.5]),
+            chartSeriesOf(days, [80, 81, 82, 83, 84]),
+          ]),
+        ),
+        shown: shown,
+      );
+      double natural(Finder text) => tester
+          .renderObject<RenderParagraph>(text)
+          .getMaxIntrinsicWidth(double.infinity);
+      final median = natural(find.text('1,234.25'));
+      for (final other in ['Average', 'Median', '1,234']) {
+        expect(natural(fact(other)), lessThan(median), reason: other);
+      }
+      expect(tester.getSize(fact('Average')).width, median.ceilToDouble());
+      // The column before it ends its gap short of the median.
+      expect(
+        tester.getRect(find.text('1,234.25')).left -
+            tester.getRect(fact('High')).right,
+        greaterThanOrEqualTo(ChartMetrics.factColumnGap),
+      );
+    });
+
+    testWidgets('several series that do not fit a table: after the average on '
+        'the line, in de at 2.0, with nothing past its box', (tester) async {
+      final shown = measurementsChart().copyWith(
+        stats: ChartStat.values.toSet(),
+      );
+      await open(
+        tester,
+        state: readyOf(shown, measurementsYear()),
+        shown: shown,
+        locale: const Locale('de'),
+        scale: 2.0,
+      );
+      expect(
+        find.textContaining(RegExp('Schnitt$nb[0-9,]+$nb· Median$nb[0-9,]+')),
+        findsNWidgets(4),
+      );
+      expect(tester.takeException(), isNull);
+      for (var drag = 0; drag < 4; drag++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('the card at 360 with a goal and a reference line, with every '
+        'computed line and with none (lines.md §10)', (tester) async {
+      for (final (locale, scale, every, bare) in [
+        ('en', 1.0, 491.0, 407.0),
+        ('ro', 1.3, 601.0, 532.0),
+        ('de', 2.0, 871.0, 639.0),
+      ]) {
+        final lined = chart.copyWith(
+          stats: ChartStat.values.toSet(),
+          lines: const [ChartReferenceLine(name: 'Start', at: 95)],
+        );
+        for (final (shown, height) in [
+          (lined, every),
+          (lined.copyWith(average: false, stats: const {}), bare),
+        ]) {
+          await open(
+            tester,
+            state: readyOf(shown, year),
+            shown: shown,
+            locale: Locale(locale),
+            scale: scale,
+          );
+          expect(
+            ChartPageRobot(tester).cardRect.height,
+            closeTo(height, 1),
+            reason: '$locale $scale',
+          );
+        }
+      }
+    });
   });
 
   testWidgets('one value: every fact reads —', (tester) async {
@@ -663,7 +1180,7 @@ void main() {
     );
   });
 
-  testWidgets('a weekly chart with the average stored on names no average '
+  testWidgets('a weekly chart with the trend stored on names no trend '
       'while reading, as its plot draws none (§14 DB)', (tester) async {
     final robot = ChartPageRobot(tester);
     final weekly = chart.copyWith(
@@ -690,7 +1207,7 @@ void main() {
     );
     await robot.readAt(0.5);
     expect(robot.closeReading, findsOneWidget);
-    expect(find.textContaining('7-day average'), findsNothing);
+    expect(find.textContaining(RegExp('[Tt]rend')), findsNothing);
   });
 
   group('a bucket\'s name (bars.md §5, §9)', () {
@@ -769,7 +1286,7 @@ void main() {
       await read(tester, chartDayOfDate(DateTime.utc(2026, 6)));
       expect(robot.closeReading, findsOneWidget);
       expect(find.text('June 2026'), findsOneWidget);
-      expect(find.textContaining('7-day average'), findsNothing);
+      expect(find.textContaining(RegExp('[Tt]rend')), findsNothing);
       expect(robot.cardRect, atRest);
 
       await robot.readAt(0.02);
@@ -1375,7 +1892,12 @@ void main() {
       chartSeriesOf([chartToday - 2, chartToday], [108, 107.5]),
       chartSeriesOf([chartToday - 1, chartToday], [92, 91]),
     ]);
-    await open(tester, state: readyOf(shown, data), shown: shown);
+    await open(
+      tester,
+      state: readyOf(shown, data),
+      shown: shown,
+      size: const Size(360, 900),
+    );
 
     expect(
       find.descendant(
@@ -1433,6 +1955,35 @@ void main() {
       );
     }
     expect(find.text('Chest only'), findsOneWidget, reason: 'the title moves');
+  });
+
+  testWidgets('a read redefined under the page keeps its flat lines and their '
+      'names while the refold holds it', (tester) async {
+    final lined = chart.copyWith(stats: ChartStat.values.toSet());
+    final ready = readyOf(lined, year);
+    await open(tester, state: ready, shown: lined);
+    SeriesPlot plot() => tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    final levels = plot().series.single.levels;
+    final named = plot().flatLines;
+    expect(levels, hasLength(4));
+    expect(named, hasLength(3));
+
+    for (final (at, stats) in [
+      <ChartStat>{},
+      {ChartStat.median},
+    ].indexed) {
+      final redefined = chart.copyWith(name: 'Other $at', stats: stats);
+      chartBloc.show(
+        ChartLoading(chart: redefined, range: redefined.range, previous: ready),
+      );
+      await flush(tester);
+      expect(find.text('Other $at'), findsOneWidget);
+      expect(
+        [for (final one in plot().series.single.levels) (one.kind, one.value)],
+        [for (final one in levels) (one.kind, one.value)],
+      );
+      expect(plot().flatLines, named);
+    }
   });
 
   group('Values merged from the series\' windows (§16 DU)', () {

@@ -7123,11 +7123,77 @@ abstract class AppLocalizations {
   /// **'Not available yet'**
   String get chartNotAvailableYet;
 
-  /// Chart setup: switch that draws the 7-day average line
+  /// Chart setup: section label over the switches of the lines the chart works out itself (trend, average, median, low and high)
   ///
   /// In en, this message translates to:
-  /// **'7-day average'**
-  String get chartAverage;
+  /// **'Lines'**
+  String get chartLines;
+
+  /// Chart setup: switch that draws the trend, a smoothed line through the values
+  ///
+  /// In en, this message translates to:
+  /// **'Trend'**
+  String get chartTrend;
+
+  /// Chart setup: caption of the trend's switch
+  ///
+  /// In en, this message translates to:
+  /// **'Smooths the ups and downs'**
+  String get chartTrendHint;
+
+  /// Chart setup: caption of the trend's switch while it is off because the chart groups by week or month
+  ///
+  /// In en, this message translates to:
+  /// **'Only when grouped by day'**
+  String get chartTrendByDayOnly;
+
+  /// Chart setup: row with the number of days the trend averages over
+  ///
+  /// In en, this message translates to:
+  /// **'Days smoothed'**
+  String get chartTrendDays;
+
+  /// Chart setup: tooltip of the button that takes a day off the trend
+  ///
+  /// In en, this message translates to:
+  /// **'Less smooth'**
+  String get chartTrendDaysLess;
+
+  /// Chart setup: tooltip of the button that adds a day to the trend
+  ///
+  /// In en, this message translates to:
+  /// **'Smoother'**
+  String get chartTrendDaysMore;
+
+  /// Chart setup: caption of the average line's switch
+  ///
+  /// In en, this message translates to:
+  /// **'Flat line at the average'**
+  String get chartAverageLineHint;
+
+  /// The middle one of the range's values: the median line's switch in the chart's setup, its entry in the chart's key, and the chart fact
+  ///
+  /// In en, this message translates to:
+  /// **'Median'**
+  String get chartMedian;
+
+  /// Chart setup: caption of the median line's switch
+  ///
+  /// In en, this message translates to:
+  /// **'Flat line at the middle value'**
+  String get chartMedianLineHint;
+
+  /// The lines at the range's lowest and highest value: their switch in the chart's setup and their entry in the chart's key
+  ///
+  /// In en, this message translates to:
+  /// **'Low and high'**
+  String get chartExtremes;
+
+  /// Chart setup: caption of the low and high lines' switch
+  ///
+  /// In en, this message translates to:
+  /// **'Flat lines at the low and high'**
+  String get chartExtremesLineHint;
 
   /// Chart setup row and Dates sheet title: how the chart's dates are written. Names the format, not 'data'
   ///
@@ -7687,11 +7753,17 @@ abstract class AppLocalizations {
   /// **'Latest · {date}'**
   String chartLatestOn(String date);
 
-  /// Chart readout caption while a day is read: its date and the 7-day average there
+  /// Chart key under the dates: the trend's line and the days it averages over
   ///
   /// In en, this message translates to:
-  /// **'{date} · 7-day average {value}'**
-  String chartReadingAverage(String date, String value);
+  /// **'{count, plural, =1{Trend, {count} day} other{Trend, {count} days}}'**
+  String chartKeyTrend(int count);
+
+  /// Chart readout caption while a day is read: its date and the trend there
+  ///
+  /// In en, this message translates to:
+  /// **'{date} · trend {value}'**
+  String chartReadingTrend(String date, String value);
 
   /// Chart readout caption: the goal the distance beside the latest value is measured to
   ///
@@ -7749,6 +7821,18 @@ abstract class AppLocalizations {
     String high,
     String average,
   );
+
+  /// Chart plot, spoken: the range's median, said after its other facts while the median line is drawn
+  ///
+  /// In en, this message translates to:
+  /// **'Median {median}.'**
+  String chartSpokenMedian(String median);
+
+  /// Chart plot, spoken: where the trend stands on the range's last measured day, and the days it averages over
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Trend {value}, over {count} day.} other{Trend {value}, over {count} days.}}'**
+  String chartSpokenTrend(String value, int count);
 
   /// Chart plot, spoken: the goal and the signed distance to it
   ///

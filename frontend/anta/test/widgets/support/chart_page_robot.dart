@@ -207,9 +207,11 @@ ChartData measurementsYear() => chartDataOf([
 
 /// [series]' values as the chart's notes source would hand them: each day
 /// read from line i of note `n<series>`, as of [chartToday], and folded as
-/// [later] and [bucket] say, a week starting on [weekStart].
+/// [later] and [bucket] say, a week starting on [weekStart], the trend over
+/// the [averageDays] of the chart it is read for.
 ChartData chartDataOf(
   List<ChartSeriesData> series, {
+  int averageDays = ChartLimits.averageDaysDefault,
   List<ChartNoteLeftOut> notesLeftOut = const [],
   int notesRead = 1,
   List<int> afterToday = const [],
@@ -246,6 +248,7 @@ ChartData chartDataOf(
           later: later,
           bucket: bucket,
           weekStart: weekStart,
+          averageDays: averageDays,
         ),
         linesWithoutDate: 0,
         problem: at < problems.length ? problems[at] : null,

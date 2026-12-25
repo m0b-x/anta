@@ -911,6 +911,50 @@ void main() {
       }
     });
 
+    test('the median is the middle value, or the mean of the two middle ones '
+        '(§18 EX)', () {
+      double? medianOf(List<double> values, {int? laterFrom}) => custom(
+        dataOf(
+          [for (var i = 0; i < values.length; i++) week.firstDay + i],
+          values,
+          laterFrom: laterFrom,
+        ),
+        week,
+      ).median;
+      expect(medianOf(const []), isNull);
+      expect(medianOf([80.5]), 80.5);
+      expect(medianOf([90, 80]), 85);
+      expect(medianOf([90, -10, 80]), 80);
+      expect(medianOf([100, 1, 4, 2]), 3);
+      expect(medianOf([5, 5, 5, 1]), 5);
+      expect(medianOf([90, 80, 5000], laterFrom: 2), 85, reason: 'CI');
+      expect(medianOf([1.7e308, 1.5e308]), 1.6e308);
+      expect(medianOf([-1.7e308, -1.5e308]), -1.6e308);
+    });
+
+    test('the median reads its window alone and leaves the values in their '
+        'days\' order', () {
+      final data = dataOf(
+        [
+          week.firstDay - 1,
+          week.firstDay,
+          week.firstDay + 1,
+          week.firstDay + 2,
+          week.lastDay + 1,
+        ],
+        [900, 3, 1, 2, -900],
+      );
+      expect(custom(data, week).median, 2);
+      expect(data.values, [900, 3, 1, 2, -900]);
+    });
+
+    test('the median is part of the facts\' equality', () {
+      expect(
+        const ChartRangeFacts(firstIndex: 0, count: 2, median: 1),
+        isNot(const ChartRangeFacts(firstIndex: 0, count: 2, median: 2)),
+      );
+    });
+
     test('a window wholly after today has no fact, however many measured '
         'values come before it', () {
       final data = dataOf(
@@ -930,6 +974,7 @@ void main() {
       expect(facts.low, isNull);
       expect(facts.high, isNull);
       expect(facts.average, isNull);
+      expect(facts.median, isNull);
       expect(facts.goalDistance, isNull);
     });
   });

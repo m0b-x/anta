@@ -42,6 +42,7 @@ class _ChartCard extends StatelessWidget {
           SeriesReadout(
             series: view.series,
             cursor: cursor,
+            startDay: view.startDay,
             endDay: view.endDay,
             words: view.words,
             average: view.chart.drawsAverage,
@@ -73,6 +74,8 @@ class _ChartCard extends StatelessWidget {
               bucket: view.chart.bucket,
               weekStart: view.data?.weekStart ?? DateTime.monday,
               average: view.chart.drawsAverage,
+              averageDays: view.chart.averageDays,
+              flatLines: view.flatLines,
               loading: view.loading,
               message: message == null
                   ? null
@@ -116,23 +119,40 @@ List<(String, String)> _factCells(_ChartView view, int at) {
   final facts = view.facts;
   final f = facts == null || at >= facts.length ? null : facts[at];
   String plain(double? value) => value == null ? _noFact : words.value(value);
-  final mean = f?.average;
-  final average = f == null || mean == null || f.count < 2
-      ? null
-      : chartRoundedAverage(
-          mean,
-          view.series[at].data.values,
-          f.firstIndex,
-          f.firstIndex + f.count,
-        );
   final change = f?.change;
   final lone = f == null || f.count < 2;
   return [
     (l10n.chartChange, change == null ? _noFact : words.signed(change)),
     (l10n.chartLow, lone ? _noFact : plain(f.low)),
     (l10n.chartHigh, lone ? _noFact : plain(f.high)),
-    (l10n.chartFactAverage, plain(average)),
+    (l10n.chartFactAverage, _roundedFact(view, at, f?.average)),
   ];
+}
+
+/// A series' median as its word and number, or null where the chart draws no
+/// median line (`lines.md` L84): the one home of the number that line stands
+/// at, "—" exactly where the average is.
+(String, String)? _medianCell(_ChartView view, int at) {
+  if (!view.chart.stats.contains(ChartStat.median)) return null;
+  final facts = view.facts;
+  final median = facts == null || at >= facts.length ? null : facts[at].median;
+  return (view.l10n.chartMedian, _roundedFact(view, at, median));
+}
+
+/// [figure], the average or the median of a series' window, rounded by the
+/// window's values (L12, §18 EX); "—" over fewer than two of them.
+String _roundedFact(_ChartView view, int at, double? figure) {
+  final facts = view.facts;
+  if (figure == null || facts == null || facts[at].count < 2) return _noFact;
+  final ChartRangeFacts(:firstIndex, :count) = facts[at];
+  return view.words.value(
+    chartRoundedAverage(
+      figure,
+      view.series[at].data.values,
+      firstIndex,
+      firstIndex + count,
+    ),
+  );
 }
 
 TextStyle _factLabelStyle(ColorScheme scheme) => TextStyle(
@@ -150,7 +170,8 @@ TextStyle _factValueStyle(ColorScheme scheme) => TextStyle(
 );
 
 /// One series: four equal cells, or two per row when any word or number is
-/// wider than a quarter cell (German folds at 1.3, English at 2.0).
+/// wider than a quarter cell (German folds at 1.3, English at 2.0). With the
+/// median five, three to a row or two (`lines.md` §7).
 class _SingleFacts extends StatelessWidget {
   const _SingleFacts({required this.view});
 
@@ -162,6 +183,7 @@ class _SingleFacts extends StatelessWidget {
     final labelStyle = _factLabelStyle(scheme);
     final valueStyle = _factValueStyle(scheme);
     final cells = _factCells(view, 0);
+    final median = _medianCell(view, 0);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: ChartMetrics.cardPaddingHorizontal,
@@ -184,6 +206,21 @@ class _SingleFacts extends StatelessWidget {
             final width = painter.width;
             painter.dispose();
             return width;
+          }
+
+          if (median != null) {
+            final five = [...cells, median];
+            final third = (constraints.maxWidth - 2 * ChartMetrics.factGap) / 3;
+            final template = view.words.value(ChartMetrics.factMedianTemplate);
+            final folds =
+                widthOf(template, valueStyle) > third ||
+                five.any((cell) => widthOf(cell.$1, labelStyle) > third);
+            return _FiveFacts(
+              cells: five,
+              across: folds ? 2 : 3,
+              labelStyle: labelStyle,
+              valueStyle: valueStyle,
+            );
           }
 
           final fold = cells.any(
@@ -233,6 +270,81 @@ class _SingleFacts extends StatelessWidget {
   }
 }
 
+/// One series' facts with the median, [across] to a row, a last row's empty
+/// places kept so every cell is one width. A number wider than its cell
+/// shrinks to it on a line of its own height: the band is as tall for any
+/// data, since its fold is chosen without the numbers.
+class _FiveFacts extends StatelessWidget {
+  const _FiveFacts({
+    required this.cells,
+    required this.across,
+    required this.labelStyle,
+    required this.valueStyle,
+  });
+
+  final List<(String, String)> cells;
+  final int across;
+  final TextStyle labelStyle;
+  final TextStyle valueStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    // The line the number's own style gives it: a scaler that is not linear
+    // (Android 14's) grows the line's height less than the number, and every
+    // number would shrink to that.
+    final valueHeight =
+        MediaQuery.textScalerOf(context).scale(ChartMetrics.factValueSize) *
+        ChartMetrics.factValueLineHeight /
+        ChartMetrics.factValueSize;
+    Widget cellOf((String, String) cell) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          cell.$1,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: labelStyle,
+        ),
+        SizedBox(
+          height: valueHeight,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              cell.$2,
+              maxLines: 1,
+              softWrap: false,
+              style: valueStyle,
+            ),
+          ),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var from = 0; from < cells.length; from += across) ...[
+          if (from > 0) const SizedBox(height: ChartMetrics.factGap),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = from; i < from + across; i++) ...[
+                if (i > from) const SizedBox(width: ChartMetrics.factGap),
+                Expanded(
+                  child: i < cells.length
+                      ? cellOf(cells[i])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// A series' distance to its goal as the facts say it — "To goal −1", the
 /// word held to the number — or null for a series without a goal.
 String? _toGoalOf(_ChartView view, int at) {
@@ -265,7 +377,9 @@ double _markRoom(TextScaler scaler) =>
 /// Several series: one table — the facts' words over a row per series, its
 /// mark and name and then its four numbers, each column right-aligned and
 /// as wide as its widest word or number, and a series' distance to its goal
-/// under its name — so the numbers are read down a column at a glance.
+/// under its name — so the numbers are read down a column at a glance. The
+/// median, where the chart draws its line, stands under the average in that
+/// one's column: a fifth does not fit a phone's width (`lines.md` L84).
 /// Where that leaves the names less than the widest of them and less than
 /// [ChartMetrics.factNameMinWidth] (German at 2.0), a block per series over
 /// one line of facts instead.
@@ -325,6 +439,17 @@ class _SeveralFactsState extends State<_SeveralFacts> {
           for (final cells in rows) widthOf(cells[column].$2, numberStyle),
         ].reduce(math.max).ceilToDouble(),
     ];
+    final medians = [
+      for (var at = 0; at < view.series.length; at++) ?_medianCell(view, at),
+    ];
+    if (medians.isNotEmpty) {
+      final medianStyle = ambient.merge(_factLineStyle(scheme));
+      columns.last = [
+        columns.last,
+        widthOf(medians.first.$1, headerStyle),
+        for (final (_, number) in medians) widthOf(number, medianStyle),
+      ].reduce(math.max).ceilToDouble();
+    }
     final names =
         width -
         _markRoom(scaler) -
@@ -382,7 +507,9 @@ TextStyle _factNumberStyle(ColorScheme scheme) => TextStyle(
 );
 
 /// The table [_SeveralFacts] measured: a header row, then a row per series
-/// with its distance to its goal under the name where it has one.
+/// with its distance to its goal under the name where it has one, and its
+/// median at the end of that line where the chart draws one — a line every
+/// row then has.
 class _FactTable extends StatelessWidget {
   const _FactTable({
     required this.view,
@@ -428,6 +555,14 @@ class _FactTable extends StatelessWidget {
             ...cellsOf([for (final cell in rows.first) cell.$1], headerStyle),
           ],
         ),
+        if (_medianCell(view, 0) case (final word, _)?)
+          Text(
+            word,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            softWrap: false,
+            style: headerStyle,
+          ),
         for (var at = 0; at < view.series.length; at++) ...[
           const SizedBox(height: ChartMetrics.factGap),
           Row(
@@ -447,7 +582,24 @@ class _FactTable extends StatelessWidget {
               ...cellsOf([for (final cell in rows[at]) cell.$2], numberStyle),
             ],
           ),
-          if (_toGoalOf(view, at) case final toGoal?)
+          if (_medianCell(view, at) case (_, final median)?)
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: markRoom,
+                top: RowMetrics.lineGap,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(_toGoalOf(view, at) ?? '', style: goalStyle),
+                  ),
+                  const SizedBox(width: ChartMetrics.factColumnGap),
+                  Text(median, maxLines: 1, softWrap: false, style: goalStyle),
+                ],
+              ),
+            )
+          else if (_toGoalOf(view, at) case final toGoal?)
             Padding(
               padding: EdgeInsetsDirectional.only(
                 start: markRoom,
@@ -463,8 +615,8 @@ class _FactTable extends StatelessWidget {
 
 /// Several series where the table does not fit: per series under its own
 /// hairline, its mark and name over one caption line — "Change … · Low … ·
-/// High … · Average …" and the distance to its goal — that wraps only after
-/// a dot.
+/// High … · Average …", the median where the chart draws its line, and the
+/// distance to its goal — that wraps only after a dot.
 class _FactLines extends StatelessWidget {
   const _FactLines({required this.view});
 
@@ -473,7 +625,11 @@ class _FactLines extends StatelessWidget {
   /// An entry's own spaces hold too ("To goal −1"), so the join's is the
   /// line's only place to break.
   String _lineOf(int at) => [
-    for (final (word, number) in _factCells(view, at)) '$word$_nbsp$number',
+    for (final (word, number) in [
+      ..._factCells(view, at),
+      ?_medianCell(view, at),
+    ])
+      '$word$_nbsp$number',
     ?_toGoalOf(view, at),
   ].map((entry) => entry.replaceAll(' ', _nbsp)).join(_entryJoin);
 

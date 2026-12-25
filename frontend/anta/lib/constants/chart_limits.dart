@@ -26,6 +26,13 @@ abstract final class ChartLimits {
   /// sheet's limit; a longer one stored elsewhere is read whole.
   static const int lineNameMaxLength = 32;
 
+  /// The days a chart's trend line means over (§18 EZ): seven where none is
+  /// stored. One day would be the values themselves, and past a year of a
+  /// daily log the trend is the average line.
+  static const int averageDaysDefault = 7;
+  static const int averageDaysMin = 2;
+  static const int averageDaysMax = 365;
+
   /// A chart's name, as long as a saved list's.
   static const int nameMaxLength = kSavedListNameMaxLength;
 

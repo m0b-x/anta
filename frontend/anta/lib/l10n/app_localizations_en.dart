@@ -4167,7 +4167,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNotAvailableYet => 'Not available yet';
 
   @override
-  String get chartAverage => '7-day average';
+  String get chartLines => 'Lines';
+
+  @override
+  String get chartTrend => 'Trend';
+
+  @override
+  String get chartTrendHint => 'Smooths the ups and downs';
+
+  @override
+  String get chartTrendByDayOnly => 'Only when grouped by day';
+
+  @override
+  String get chartTrendDays => 'Days smoothed';
+
+  @override
+  String get chartTrendDaysLess => 'Less smooth';
+
+  @override
+  String get chartTrendDaysMore => 'Smoother';
+
+  @override
+  String get chartAverageLineHint => 'Flat line at the average';
+
+  @override
+  String get chartMedian => 'Median';
+
+  @override
+  String get chartMedianLineHint => 'Flat line at the middle value';
+
+  @override
+  String get chartExtremes => 'Low and high';
+
+  @override
+  String get chartExtremesLineHint => 'Flat lines at the low and high';
 
   @override
   String get chartDates => 'Dates';
@@ -4537,8 +4570,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String chartReadingAverage(String date, String value) {
-    return '$date · 7-day average $value';
+  String chartKeyTrend(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Trend, $count days',
+      one: 'Trend, $count day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartReadingTrend(String date, String value) {
+    return '$date · trend $value';
   }
 
   @override
@@ -4583,6 +4627,22 @@ class AppLocalizationsEn extends AppLocalizations {
     String average,
   ) {
     return 'Change $change. Low $low. High $high. Average $average.';
+  }
+
+  @override
+  String chartSpokenMedian(String median) {
+    return 'Median $median.';
+  }
+
+  @override
+  String chartSpokenTrend(String value, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Trend $value, over $count days.',
+      one: 'Trend $value, over $count day.',
+    );
+    return '$_temp0';
   }
 
   @override

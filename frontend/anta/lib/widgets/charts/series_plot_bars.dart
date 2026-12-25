@@ -1,10 +1,12 @@
 part of 'series_plot_geometry.dart';
 
 /// A bar chart's marks (`bars.md` §2): the measured bars, the later ones as
-/// dashed outlines, and the lines that stand over every series' bars — the
-/// goal and, on daily bars, the 7-day average, each with its casing (L66).
-/// Where a bar would be narrower than [ChartMetrics.barMinWidth], [bars]
-/// holds the dense form instead (DD, L67).
+/// dashed outlines; the goal and, on daily bars, the trend stand over every
+/// series' bars, each with its casing (L66), and so do the flat lines, the
+/// average's and the median's on their strips
+/// ([SeriesPlotGeometry.levelStrips]). Where a bar would be
+/// narrower than [ChartMetrics.barMinWidth], [bars] holds the dense form
+/// instead (DD, L67).
 final class SeriesPlotBars extends SeriesPlotMarks {
   SeriesPlotBars._({
     required super.series,
@@ -12,16 +14,20 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required super.firstIndex,
     required super.endIndex,
     required super.days,
+    required super.average,
+    required super.averageVertices,
+    required super.lifted,
+    required super.banded,
+    required super.levels,
+    required super.levelYs,
     required this.bars,
     required this.dense,
     required this.stroked,
     required this.later,
-    required this.average,
     required this.barRects,
     required this.laterRects,
     required this.vertices,
     required this.laterVertices,
-    required this.averageVertices,
     super.goalY,
   }) : super._();
 
@@ -36,16 +42,13 @@ final class SeriesPlotBars extends SeriesPlotMarks {
 
   /// Whether [bars] is a line to stroke rather than an area to fill: the
   /// dense form of two to four series, where filled columns would hide
-  /// every series behind the first (L67).
+  /// every series behind the first (L67). Its trend and flat lines are then
+  /// painted as a line chart's.
   final bool stroked;
 
   /// The later bars' dashed outlines (L63), or the dense form's later line
   /// (L68); dashes laid out here, never per frame.
   final Path later;
-
-  /// The 7-day average through the measured days' slot centres; empty
-  /// without it.
-  final Path average;
 
   /// Each measured bar's left, top, right and bottom in turn, and each
   /// later bar's: what the widths and the bound on bars are checked against.
@@ -54,19 +57,15 @@ final class SeriesPlotBars extends SeriesPlotMarks {
 
   /// The dense form's columns, x and y in turn — a column's centre and its
   /// value farthest from zero — and its later columns' (with the last
-  /// measured column first where there is one); the average's vertices.
+  /// measured column first where there is one).
   final Float32List vertices;
   final Float32List laterVertices;
-  final Float32List averageVertices;
 
   /// Whether [bars] holds anything to draw.
   bool get hasBars => barRects.isNotEmpty || vertices.isNotEmpty;
 
   /// Whether [later] holds anything to draw.
   bool get hasLater => laterRects.isNotEmpty || laterVertices.length >= 4;
-
-  /// Whether [average] holds anything to draw.
-  bool get hasAverage => averageVertices.length >= 4;
 }
 
 /// [SeriesPlotGeometry.bar]'s body.
@@ -156,10 +155,11 @@ SeriesPlotGeometry _barGeometry({
         filled: count == 1,
       ),
   ];
-  final (referencePath, referenceYs) = SeriesPlotGeometry._referencesOf(
-    frame,
-    references,
-  );
+  final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
+  final strips = marks.first.stroked
+      ? null
+      : _stripsOf(frame, marks, referenceYs, baseline.getBounds());
+  final onStrips = strips?.references ?? const <int>{};
   return SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -175,10 +175,135 @@ SeriesPlotGeometry _barGeometry({
     slotted: true,
     baseline: baseline,
     barGroupWidth: group,
-    referencePath: referencePath,
+    referencePath: SeriesPlotGeometry._referencePathOf(frame, [
+      for (final (at, y) in referenceYs.indexed)
+        if (!onStrips.contains(at)) y,
+    ]),
     referenceYs: referenceYs,
     referencesOverMarks: true,
+    levelStrips: strips?.path,
+    stripReferencePath: SeriesPlotGeometry._referencePathOf(frame, [
+      for (final at in onStrips) referenceYs[at],
+    ]),
+    stripGoals: strips?.goals ?? const {},
   );
+}
+
+/// The strips of ground over filled bars, one path for all of them, and the
+/// indices of the goals and of the reference lines that lie on one.
+typedef _Strips = ({Path path, Set<int> goals, Set<int> references});
+
+/// The ground under the average and the median lines of every one of [marks]
+/// (L82): solid strips across the plot, since a casing in a line's own dashes
+/// leaves bites in the bars that read as data. They are painted before any
+/// flat line, so no strip cuts a neighbour; null where there is no flat line.
+/// The low and the high have none: it would cut the lowest and the highest
+/// bar off their own lines.
+///
+/// Strips closer than [ChartMetrics.statStripMergeGap] are one, and none
+/// touches the [baseline]: an average of zero would erase the zero line and
+/// the foot of every bar. So two either side of it stay two, however close.
+///
+/// A goal, or a reference line at one of [referenceYs], whose cased band
+/// comes as near to a strip lies on it: the strip grows to hold the band, up
+/// to the zero line, and one within reach only of the grown strip joins as
+/// well, since that strip would cut its dashes. One on the zero line itself
+/// has no side to stand on and joins none, as a flat line there has no strip.
+_Strips? _stripsOf(
+  SeriesPlotGeometry geometry,
+  List<SeriesPlotBars> marks,
+  List<double?> referenceYs,
+  Rect baseline,
+) {
+  if (marks.every((one) => one.levelYs.isEmpty)) return null;
+  // In whole device pixels, where two edges meet or do not: as fractions,
+  // two on one pixel differ by a rounding.
+  final ratio = geometry.devicePixelRatio;
+  int pixel(double logical) => (logical * ratio).round();
+  final height =
+      geometry.snapWidth(ChartMetrics.statLineWidth) +
+      2 * ChartMetrics.statStripCasing;
+  final lineHeight = geometry.snapWidth(ChartMetrics.goalLineWidth);
+  final casing = (ChartMetrics.lineCasing * ratio).ceil();
+  final baselineTop = pixel(baseline.top);
+  final baselineBottom = pixel(baseline.bottom);
+
+  // Every span that may be part of a strip, top down: a flat line's own, and
+  // a goal's or a reference line's band, which needs one of those near it.
+  final spans = <({int from, int to, int? goal, int? reference})>[];
+  void addFlat(double y) {
+    final from = pixel(y - height / 2);
+    final to = from + pixel(height);
+    if (from <= baselineBottom && to >= baselineTop) return;
+    spans.add((from: from, to: to, goal: null, reference: null));
+  }
+
+  void addBand(double? y, {int? goal, int? reference}) {
+    if (y == null) return;
+    final top = pixel(y - lineHeight / 2);
+    if (top == baselineTop) return;
+    final from = top - casing;
+    final to = top + pixel(lineHeight) + casing;
+    final above = top < baselineTop;
+    spans.add((
+      from: above ? from : math.max(from, baselineBottom),
+      to: above ? math.min(to, baselineTop) : to,
+      goal: goal,
+      reference: reference,
+    ));
+  }
+
+  for (final (at, one) in marks.indexed) {
+    final levels = one.series.levels.where((level) => level.value.isFinite);
+    for (final (index, level) in levels.indexed) {
+      switch (level.kind) {
+        case SeriesPlotLevelKind.mean || SeriesPlotLevelKind.median:
+          addFlat(one.levelYs[index]);
+        case SeriesPlotLevelKind.low || SeriesPlotLevelKind.high:
+          break;
+      }
+    }
+    addBand(one.goalY, goal: at);
+  }
+  for (final (at, y) in referenceYs.indexed) {
+    addBand(y, reference: at);
+  }
+  spans.sort((a, b) => a.from.compareTo(b.from));
+
+  final path = Path();
+  final goals = <int>{};
+  final references = <int>{};
+  // Walks the spans in runs with less than the gap between two neighbours: a
+  // run that holds a flat line is one strip, one of bands alone is none.
+  for (var start = 0; start < spans.length;) {
+    var bottom = spans[start].to;
+    var end = start + 1;
+    while (end < spans.length) {
+      final next = spans[end];
+      final near =
+          (next.from - bottom) / ratio < ChartMetrics.statStripMergeGap;
+      if (!near || bottom <= baselineTop && next.from >= baselineBottom) break;
+      bottom = math.max(bottom, next.to);
+      end++;
+    }
+    final run = spans.sublist(start, end);
+    if (run.any((span) => span.goal == null && span.reference == null)) {
+      path.addRect(
+        Rect.fromLTRB(
+          0,
+          run.first.from / ratio,
+          geometry.size.width,
+          bottom / ratio,
+        ),
+      );
+      for (final span in run) {
+        if (span.goal case final at?) goals.add(at);
+        if (span.reference case final at?) references.add(at);
+      }
+    }
+    start = end;
+  }
+  return (path: path, goals: goals, references: references);
 }
 
 /// One series' bars, standing [place]-th in each bucket's group (L60): a
@@ -200,6 +325,7 @@ SeriesPlotBars _barsOf(
     series,
     goalPlace,
   );
+  final (levels, levelYs) = SeriesPlotGeometry._levelsOf(geometry, series);
   final (from, to) = window;
   final data = series.data;
   final bars = Path();
@@ -278,6 +404,14 @@ SeriesPlotBars _barsOf(
     _averageOf(geometry, data, from, to, averagePath, averageVertices);
   }
 
+  final dense = width <= 0;
+  final stroked = dense && !filled;
+  // Over filled bars the trend stands on its casing, whatever the swing; the
+  // strokes are always of several series.
+  final lifted =
+      stroked &&
+      averageVertices.isNotEmpty &&
+      _swingsWide(geometry, data, from, to, over: ChartMetrics.trendLiftSwing);
   return SeriesPlotBars._(
     series: series,
     goal: goalPath,
@@ -286,15 +420,19 @@ SeriesPlotBars _barsOf(
     endIndex: to,
     days: Int32List.fromList(days),
     bars: bars,
-    dense: width <= 0,
-    stroked: width <= 0 && !filled,
+    dense: dense,
+    stroked: stroked,
     later: later,
     average: averagePath,
+    averageVertices: Float32List.fromList(averageVertices),
+    lifted: lifted,
+    banded: stroked ? !lifted : !dense,
+    levels: levels,
+    levelYs: levelYs,
     barRects: Float32List.fromList(barRects),
     laterRects: Float32List.fromList(laterRects),
     vertices: Float32List.fromList(vertices),
     laterVertices: Float32List.fromList(laterVertices),
-    averageVertices: Float32List.fromList(averageVertices),
   );
 }
 
@@ -472,10 +610,10 @@ void _columns(
   if (current != null) emit(current, farthest, firstDay, lastDay);
 }
 
-/// The 7-day average over daily bars (DB): through the slot centres of the
-/// measured days, split where the series is (L4) — no bridge, since the
-/// bars already show the stretch is empty — and bounded per column as a
-/// line's runs are (§4.7 rule 2). None after today (CK).
+/// The trend of a daily chart (DB), a line's and a bar chart's alike:
+/// through the measured days' averages, split where the series is (L4) — no
+/// bridge, since the values already show the stretch is empty — and bounded
+/// per column as a line's runs are (§4.7 rule 2). None after today (CK).
 void _averageOf(
   SeriesPlotGeometry geometry,
   ChartSeriesData data,
@@ -517,6 +655,29 @@ void _averageOf(
     }
     runStart = p;
   }
+}
+
+/// Whether the measured days of `data[from, to)` stand on average farther than
+/// [over] from their trend (L80): there a dense mass of values buries it. One
+/// pass, when the geometry is built.
+bool _swingsWide(
+  SeriesPlotGeometry geometry,
+  ChartSeriesData data,
+  int from,
+  int to, {
+  required double over,
+}) {
+  final end = math.max(from, math.min(to, data.laterFrom));
+  var sum = 0.0;
+  var count = 0;
+  for (var i = from; i < end; i++) {
+    final value = data.values[i];
+    final mean = data.average[i];
+    if (!value.isFinite || !mean.isFinite) continue;
+    sum += (geometry.yOf(value) - geometry.yOf(mean)).abs();
+    count++;
+  }
+  return count > 0 && sum / count > over;
 }
 
 /// [day]'s bucket counted from the epoch's: the day itself, its week (a

@@ -340,8 +340,10 @@ final class ChartSeriesData {
   /// so none asks for a today of its own.
   final int laterFrom;
 
-  /// The days [average] means over, the day itself included.
-  static const int averageDays = DateTime.daysPerWeek;
+  /// The days [average] means over, the day itself included: the chart's own
+  /// number (§18 EQ), held beside the means it made so whatever rounds or
+  /// names one reads the same window.
+  final int averageDays;
 
   /// A series with no value at all: the plot's empty state.
   static final ChartSeriesData empty = ChartSeriesData(
@@ -354,6 +356,7 @@ final class ChartSeriesData {
     required Int32List days,
     required Float64List values,
     required Float64List average,
+    this.averageDays = ChartLimits.averageDaysDefault,
     int? laterFrom,
   }) : days = days.asUnmodifiableView(),
        values = values.asUnmodifiableView(),
@@ -386,8 +389,9 @@ final class ChartSeriesData {
   /// only a series that measures its later days reads them (CR).
   ///
   /// The window is found in O(log n) but the low, the high and the mean are
-  /// a walk of it, so an All window of years is thousands of iterations: the
-  /// caller keeps the answer per window rather than ask again per frame.
+  /// a walk of it and the median a sort of its copy, so an All window of
+  /// years is thousands of iterations: the caller keeps the answer per window
+  /// rather than ask again per frame.
   ChartRangeFacts factsBetween(int firstDay, int lastDay, {num? goal}) {
     final first = math.min(_lowerBound(firstDay), laterFrom);
     final count = math.min(_lowerBound(lastDay + 1), laterFrom) - first;
@@ -414,6 +418,7 @@ final class ChartSeriesData {
       low: low,
       high: high,
       average: sum.isFinite ? sum / count : meanOf(values, first, last + 1),
+      median: _medianOf(values, first, last + 1),
       goalDistance: goal == null ? null : goal - latest,
     );
   }
@@ -434,6 +439,17 @@ final class ChartSeriesData {
       mean += values[i] / count;
     }
     return mean;
+  }
+
+  /// The middle of `values[from..to - 1]`, which holds at least one: of an
+  /// even count the mean of the two middle ones (§18 EX), taken half by half
+  /// because their sum can pass a double's range where they do not.
+  static double _medianOf(Float64List values, int from, int to) {
+    final sorted = values.sublist(from, to)..sort();
+    final middle = sorted.length >> 1;
+    return sorted.length.isOdd
+        ? sorted[middle]
+        : sorted[middle - 1] / 2 + sorted[middle] / 2;
   }
 
   /// The first index of [days] whose day is [day] or later; [days].length
@@ -474,8 +490,13 @@ final class ChartRangeFacts extends Equatable {
   final double? high;
 
   /// The mean of the range's values — not [ChartSeriesData.average], which
-  /// is the 7-day mean at each day.
+  /// is the trend's mean at each day.
   final double? average;
+
+  /// The middle one of the range's values, or the mean of the two middle ones
+  /// of an even count (§18 EX): half of them lie at or below it, so one
+  /// extreme day does not move it as it moves [average].
+  final double? median;
 
   /// The goal less the latest value: what is still to gain when positive,
   /// to lose when negative (92.5 against 90 is −2.5), as the readout writes
@@ -491,6 +512,7 @@ final class ChartRangeFacts extends Equatable {
     this.low,
     this.high,
     this.average,
+    this.median,
     this.goalDistance,
   });
 
@@ -504,6 +526,7 @@ final class ChartRangeFacts extends Equatable {
     low,
     high,
     average,
+    median,
     goalDistance,
   ];
 }

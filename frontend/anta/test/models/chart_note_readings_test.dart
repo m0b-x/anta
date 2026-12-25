@@ -7,7 +7,7 @@ import 'package:anta/models/saved_chart.dart';
 /// The fold of `docs/note-charts-roadmap.md` §4.5: a day's several values
 /// are ordered by the chart's note order, then by line, then by the order
 /// the reader found them, and folded by the series' own rule (K); a value
-/// after today is kept past `laterFrom` (CH); the 7-day average crosses a
+/// after today is kept past `laterFrom` (CH); the trend's mean crosses a
 /// gap without inventing days; and each day keeps the note and the line it
 /// came from.
 void main() {
@@ -362,6 +362,56 @@ void main() {
 
     ChartSeriesData dataOf(List<ChartReading> readings) =>
         foldOf([note('n1', readings)], today: today).data;
+
+    ChartSeriesData over(int averageDays, List<ChartReading> readings) =>
+        ChartSeriesReading.fold(
+          notes: [note('n1', readings)],
+          fold: ChartFold.last,
+          today: today,
+          averageDays: averageDays,
+        ).data;
+
+    test('the data carries the days it means over, seven unless asked '
+        '(§18 EZ)', () {
+      final readings = [
+        for (var i = 0; i < 20; i++)
+          (day: first + i, value: 80 + i / 7, line: i),
+      ];
+      expect(dataOf(readings).averageDays, 7);
+      expect(over(7, readings).average, dataOf(readings).average);
+      expect(over(14, readings).averageDays, 14);
+      expect(over(14, readings).values, dataOf(readings).values);
+    });
+
+    test('over 2, 14 and 365 days, the first and last day of each window '
+        'counted in', () {
+      final readings = [
+        for (final (i, back) in [364, 363, 14, 13, 1, 0].indexed)
+          (day: today - back, value: 10.0 * (i + 1), line: i),
+      ];
+      expect(over(2, readings).average, [10, 15, 30, 35, 50, 55]);
+      expect(over(14, readings).average, [10, 15, 30, 35, 40, 50]);
+      expect(over(365, readings).average, [10, 15, 20, 25, 30, 35]);
+      final older = [(day: today - 365, value: 1000.0, line: 9), ...readings];
+      expect(over(365, older).average.last, 35, reason: 'the 366th day back');
+    });
+
+    test('a very large value that has left a 14-day window takes no small '
+        'one with it', () {
+      final data = over(14, [
+        (day: first, value: 999999999999999, line: 0),
+        (day: first + 15, value: 0.3, line: 1),
+        (day: first + 16, value: 0.6, line: 2),
+      ]);
+      expect(data.average, [999999999999999, 0.3, (0.3 + 0.6) / 2]);
+      expect(
+        over(14, [
+          (day: first, value: 1.5e308, line: 0),
+          (day: first + 13, value: 1.5e308, line: 1),
+        ]).average,
+        [1.5e308, 1.5e308],
+      );
+    });
 
     test('means the day and the six before it', () {
       final data = dataOf([

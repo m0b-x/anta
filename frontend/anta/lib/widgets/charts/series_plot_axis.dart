@@ -39,9 +39,11 @@ final class SeriesAxisFit {
   final bool isEmpty;
 
   /// The fit of [series] between [startDay] and [endDay], both included;
-  /// with [average] the 7-day averages of the measured days join the
-  /// values, so the hero line is never cut by the box. A later day's value
-  /// counts, its average does not: no line draws it (CK).
+  /// with [average] the trend at the measured days joins the values, so its
+  /// line is never cut by the box: a mean may take in days before the range.
+  /// A later day's value counts, its average does not: no line draws it
+  /// (CK). The flat lines ([SeriesPlotSeries.levels]) are not asked: they lie
+  /// within the values.
   ///
   /// Each of [references] joins the axis as a goal does (§17 EH), its reach
   /// measured from the values alone, so one line never brings another in;

@@ -2,7 +2,7 @@
 # S8a), apart from the charts suite so its flows stay fast: one note of
 # some 306,000 characters of plain prose with 400 dated lines through it
 # (`- dd.mm.yyyy load NN.Nkg`, one a day, the newest today) and a chart
-# on it, "Long log" (the label kg, the 7-day average, opens on 1Y). A
+# on it, "Long log" (the label kg, the trend over 7 days, opens on 1Y). A
 # second chart, "Long log pattern", reads the same lines by the pattern
 # `load (\d+[.,]\d)kg`, and 08_large_pattern times its open (S16d).
 # - `perf start` / `perf stop` bracket the chips and the drags: the frame

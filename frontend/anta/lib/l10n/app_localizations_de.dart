@@ -4203,7 +4203,40 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartNotAvailableYet => 'Noch nicht verfügbar';
 
   @override
-  String get chartAverage => '7-Tage-Schnitt';
+  String get chartLines => 'Linien';
+
+  @override
+  String get chartTrend => 'Trend';
+
+  @override
+  String get chartTrendHint => 'Glättet das Auf und Ab';
+
+  @override
+  String get chartTrendByDayOnly => 'Nur nach Tag gruppiert';
+
+  @override
+  String get chartTrendDays => 'Geglättete Tage';
+
+  @override
+  String get chartTrendDaysLess => 'Weniger glatt';
+
+  @override
+  String get chartTrendDaysMore => 'Glatter';
+
+  @override
+  String get chartAverageLineHint => 'Gerade Linie beim Schnitt';
+
+  @override
+  String get chartMedian => 'Median';
+
+  @override
+  String get chartMedianLineHint => 'Gerade Linie beim mittleren Wert';
+
+  @override
+  String get chartExtremes => 'Tief und Hoch';
+
+  @override
+  String get chartExtremesLineHint => 'Gerade Linien bei Tief und Hoch';
 
   @override
   String get chartDates => 'Datumsformat';
@@ -4568,8 +4601,19 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String chartReadingAverage(String date, String value) {
-    return '$date · 7-Tage-Schnitt $value';
+  String chartKeyTrend(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Trend, $count Tage',
+      one: 'Trend, $count Tag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartReadingTrend(String date, String value) {
+    return '$date · Trend $value';
   }
 
   @override
@@ -4614,6 +4658,22 @@ class AppLocalizationsDe extends AppLocalizations {
     String average,
   ) {
     return 'Änderung $change. Tief $low. Hoch $high. Schnitt $average.';
+  }
+
+  @override
+  String chartSpokenMedian(String median) {
+    return 'Median $median.';
+  }
+
+  @override
+  String chartSpokenTrend(String value, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Trend $value, über $count Tage.',
+      one: 'Trend $value, über $count Tag.',
+    );
+    return '$_temp0';
   }
 
   @override

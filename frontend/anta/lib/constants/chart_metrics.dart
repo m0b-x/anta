@@ -30,16 +30,9 @@ abstract final class ChartMetrics {
   /// Between the plot and the date row.
   static const double axisGap = 4;
 
-  /// The 7-day average, the hero line when the average is on (L1).
-  static const double averageLineWidth = 2.5;
-
-  /// The line through the measured days when the average is off.
+  /// The line through the measured days: the chart's main line whether the
+  /// trend is on or off (§18 ER).
   static const double measuredLineWidth = 1.5;
-
-  /// The measured days under the average: thin and quiet, since the average
-  /// and the dots carry the same days at full contrast (L2).
-  static const double measuredUnderWidth = 1;
-  static const double measuredUnderAlpha = 0.4;
 
   /// A measured day that stands apart: full ink, so it holds 3:1 in every
   /// slot (L1).
@@ -160,6 +153,85 @@ abstract final class ChartMetrics {
   static const int dateLabelDaysSpan = 45;
   static const int dateLabelMonthsSpan = 800;
 
+  // ── The computed lines (`docs/note-charts-specs/lines.md`) ────────────
+
+  /// The way from a series' ink to `outline` where the ink of what the chart
+  /// worked out stands (L78): one rule tells it from what the person wrote in
+  /// every slot, and holds 3:1 in both themes.
+  static const double computedInkShift = 0.5;
+
+  /// The trend's soft band (L79): it carries the look, the thin line in its
+  /// middle the contrast.
+  static const double trendBandWidth = 6;
+  static const double trendBandAlpha = 0.3;
+
+  /// The trend's line, and the ground on each side of it: on the band's own
+  /// tint it would stand under 3:1 in three of the four slots.
+  static const double trendLineWidth = 1;
+  static const double trendLineCasing = 1;
+
+  /// The mean distance between a dense series' values and its trend over
+  /// which the trend's line rises above them (L80): the band's own width,
+  /// past which the values bury it.
+  static const double trendLiftSwing = 6;
+
+  /// The same where the plot draws one series: a calm year of daily values
+  /// already hides most of the line, and there is no neighbour for a lifted
+  /// line's ground to cut.
+  static const double trendLiftSwingAlone = 2.5;
+
+  /// The share of a period's measured days drawn as dots up to which its
+  /// values are that dense mass (L80): a lone weigh-in inside a trip leaves a
+  /// noisy year one.
+  static const double trendLiftDotShare = 0.25;
+
+  /// A flat line at a figure of the period shown.
+  static const double statLineWidth = 1;
+
+  /// The ground each side of an average or a median line over bars (L82): a
+  /// pattern's own gaps would leave bites in the bars that read as data.
+  static const double statStripCasing = 1;
+
+  /// The gap under which the strips of ground under two flat lines over bars
+  /// are one (L82): the sliver of bar left between them would read as a line.
+  /// Nearer than this to a strip, a goal or a reference line lies on it too.
+  static const double statStripMergeGap = 4;
+
+  /// The flat lines' strokes, dash and gap in turn: a pattern per kind, since
+  /// the colour already names the series (L81). The first two share a period,
+  /// so two lines a dp apart keep their own rhythm.
+  static const List<double> meanDashes = [12, 8];
+  static const List<double> medianDashes = [12, 3, 2, 3];
+  static const List<double> extremesDashes = [2, 3];
+
+  /// How far after the average's the median's pattern starts: half the period
+  /// they share, so that one's long dash lies beside the other's gap. In step,
+  /// two lines a dp apart read as one thick one.
+  static const double medianDashShift = 10;
+
+  /// A computed line's mark in the key under the dates: wide enough for one
+  /// period and a half of the longest pattern, which shows as a rhythm there
+  /// and not as a dash. It grows with the text up to [readoutMaxTextScale].
+  static const double computedKeyMarkWidth = 32;
+  static const double computedKeyMarkHeight = 12;
+
+  /// The mark's stroke: the plot's 1 dp would be a hair beside a word.
+  static const double computedKeyStroke = 1.5;
+
+  /// Between the two dotted rows of the low and high lines' mark.
+  static const double extremesMarkGap = 6;
+
+  /// A line's sample as its switch's glyph in the setup (L86): the stroke
+  /// that weighs as much as the icons of the rows around it.
+  static const double setupSampleStroke = 1.75;
+
+  /// The low's and the high's dots there, each this far from the centre.
+  static const double setupSampleOffset = 5;
+
+  /// How far the trend's curve there starts under the centre and ends over
+  /// it: in a square a level band reads as a bar.
+  static const double setupTrendRise = 4;
+
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that
@@ -195,8 +267,8 @@ abstract final class ChartMetrics {
   /// The zero line bars stand on, in place of zero's gridline (L61).
   static const double baselineWidth = 1;
 
-  /// The card's ground each side of a line drawn over bars (L66), so a line
-  /// in a bar's own ink still reads over it.
+  /// The card's ground each side of a line drawn over bars (L66), the
+  /// trend's band included, so a line in a bar's own ink still reads over it.
   static const double lineCasing = 1.5;
 
   /// Between the read bucket's bars and the cursor's box (L65), the box's
@@ -215,6 +287,11 @@ abstract final class ChartMetrics {
   /// A fact's number and the To goal figure beside the latest value.
   static const double factValueSize = 17;
   static const double factValueLineHeight = 22;
+
+  /// The number one series' five facts, the median among them, are folded by:
+  /// a weight or a change of three digits. The data's own are not measured,
+  /// so the band has one height whatever the range holds (`lines.md` §7).
+  static const double factMedianTemplate = -888.8;
 
   /// Several series: a series' value in its readout cell.
   static const double multiValueSize = 22;

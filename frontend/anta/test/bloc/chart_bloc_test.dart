@@ -91,6 +91,7 @@ class _FakeChartData implements ChartDataService {
               later: chart.later,
               bucket: chart.bucket,
               weekStart: weekStart,
+              averageDays: chart.averageDays,
             ),
             linesWithoutDate: 0,
             problem: null,
@@ -1016,6 +1017,51 @@ void main() {
       expect(data.reads, hasLength(2), reason: 'a name is no part of the read');
       expect(bloc.state.chart.name, 'Body weight');
     });
+
+    test('another number of days for the trend asks again, and the state '
+        'holds its means (§18 FC)', () async {
+      data.readings = [
+        (day: dayOf(2026, 12, 3), value: 90),
+        (day: dayOf(2026, 12, 13), value: 100),
+      ];
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf().copyWith(averageDays: 14)));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.averageDays, 14);
+      final ready = bloc.state as ChartReady;
+      expect(ready.chart.averageDays, 14);
+      expect(ready.data.series.single.reading.data.average, [90, 95]);
+    });
+
+    test('a flat line switched on is not read again, and is drawn from the '
+        'readings held (§18 EV)', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      final lined = chartOf().copyWith(
+        stats: const {ChartStat.median, ChartStat.mean},
+      );
+      bloc.add(ChartRedefined(lined));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1), reason: 'a figure of the facts held');
+      final ready = states.single as ChartReady;
+      expect(ready.chart.stats, lined.stats);
+      expect(ready.facts.single.median, closeTo(92.65, 1e-9));
+
+      bloc.add(
+        ChartRedefined(
+          lined.copyWith(stats: {ChartStat.mean, ChartStat.median}),
+        ),
+      );
+      await pumpEventQueue();
+      expect(states, hasLength(1), reason: 'the same set, the same chart');
+    });
   });
 
   group('the window, computed once (§14 DG)', () {
@@ -1664,6 +1710,15 @@ void main() {
       await pumpEventQueue();
       expect(ChartDataService.noteReads, 0, reason: 'a line reads no note');
       expect((states.single as ChartReady).chart.lines, hasLength(1));
+
+      final held = ready.data.series.single.reading.data;
+      bloc.add(ChartRedefined(bloc.state.chart.copyWith(averageDays: 30)));
+      await pumpEventQueue();
+      final trend = bloc.state as ChartReady;
+      final folded = trend.data.series.single.reading.data;
+      expect(folded, isNot(same(held)), reason: 'folded again');
+      expect(folded.averageDays, 30);
+      expect(ChartDataService.noteReads, 0, reason: 'the days read no note');
     });
   });
 

@@ -15,9 +15,14 @@ import '../widgets/support/series_plot_robot.dart';
 import 'support/golden_matrix.dart';
 
 /// The chart kit in its card (`plot.md` §10): a year of daily weigh-ins with
-/// three trips and a goal, the average on; its last month, where the days
-/// stand apart as dots; and two series with a day being read. Fixed seeds
-/// and a fixed today, so nothing reads the clock.
+/// three trips and a goal, the trend on; its last month, where the days
+/// stand apart as dots; and two series with a day being read. The computed
+/// lines (`lines.md`), all on and named in the key: a month of one series, a
+/// noisy year whose trend is lifted, a year of four, weekly bars, a dense
+/// year of daily ones, and a month of them with a goal beside the median; and
+/// the trend alone over a calm year of one series, lifted too, and over a year
+/// of daily bars of two, which are strokes. Fixed seeds and a fixed today, so
+/// nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
   late SeriesPlotSeries weight;
@@ -36,6 +41,25 @@ void main() {
 
   tearDown(() => cursor.dispose());
 
+  /// The flat lines a chart with every one on names in its key.
+  const everyFlat = {
+    ComputedLineKind.mean,
+    ComputedLineKind.median,
+    ComputedLineKind.extremes,
+  };
+
+  /// [data]'s flat lines from [startDay] to today, at its figures there, as
+  /// the page hands them.
+  List<SeriesPlotLevel> levelsOf(ChartSeriesData data, int startDay) {
+    final facts = data.factsBetween(startDay, chartToday);
+    return [
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: facts.average!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.median, value: facts.median!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: facts.low!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: facts.high!),
+    ];
+  }
+
   Future<void> shoot(
     WidgetTester tester,
     GoldenCell cell,
@@ -43,6 +67,7 @@ void main() {
     required List<SeriesPlotSeries> series,
     required ChartRange range,
     int? reading,
+    Set<ComputedLineKind> flatLines = const {},
     List<SeriesPlotReference> references = const [],
   }) async {
     setGoldenSurface(tester, cell);
@@ -52,6 +77,7 @@ void main() {
           series: series,
           cursor: cursor,
           startDay: chartRangeFirstDay(range, chartToday)!,
+          flatLines: flatLines,
           references: references,
           dark: cell.dark,
           locale: cell.locale,
@@ -122,6 +148,91 @@ void main() {
           SeriesPlotReference(value: 93.25),
           SeriesPlotReference(value: 110, name: 'Limit from the check-up'),
         ],
+      );
+    });
+
+    testWidgets('a month with the trend, every flat line, a goal and a '
+        'reference line, ${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed',
+        series: [
+          SeriesPlotSeries(
+            data: weight.data,
+            name: 'Weight',
+            goal: 92,
+            levels: levelsOf(
+              weight.data,
+              chartRangeFirstDay(ChartRange.m1, chartToday)!,
+            ),
+          ),
+        ],
+        range: ChartRange.m1,
+        flatLines: everyFlat,
+        references: const [SeriesPlotReference(value: 94.5, name: 'Start')],
+      );
+    });
+
+    testWidgets('a noisy year with every line on, its trend over the values, '
+        '${cell.label}', (tester) async {
+      final noisy = weightYear(seed: 17, swing: 2.4);
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_noisy',
+        series: [
+          SeriesPlotSeries(
+            data: noisy,
+            name: 'Weight',
+            levels: levelsOf(
+              noisy,
+              chartRangeFirstDay(ChartRange.y1, chartToday)!,
+            ),
+          ),
+        ],
+        range: ChartRange.y1,
+        flatLines: everyFlat,
+      );
+    });
+
+    testWidgets('a calm year with the trend alone, over the values, '
+        '${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_trend',
+        series: [SeriesPlotSeries(data: weight.data, name: 'Weight')],
+        range: ChartRange.y1,
+      );
+    });
+
+    testWidgets('a year of four with every line on, ${cell.label}', (
+      tester,
+    ) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_four',
+        series: [
+          for (final (slot, (name, data)) in [
+            ('Chest', weightYear(from: 104.5, to: 101.2, last: 101, seed: 11)),
+            ('Waist', weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23)),
+            ('Hips', weightYear(from: 98.4, to: 95.1, last: 95, seed: 31)),
+            ('Thigh', weightYear(from: 60.2, to: 57.6, last: 57.5, seed: 43)),
+          ].indexed)
+            SeriesPlotSeries(
+              data: data,
+              name: name,
+              slot: slot,
+              levels: levelsOf(
+                data,
+                chartRangeFirstDay(ChartRange.y1, chartToday)!,
+              ),
+            ),
+        ],
+        range: ChartRange.y1,
+        flatLines: everyFlat,
       );
     });
   }
@@ -203,6 +314,7 @@ void main() {
       ChartBucket bucket = ChartBucket.day,
       bool average = false,
       int? reading,
+      Set<ComputedLineKind> flatLines = const {},
       List<SeriesPlotReference> references = const [],
     }) async {
       setGoldenSurface(tester, cell);
@@ -216,6 +328,7 @@ void main() {
             average: average,
             kind: kind,
             bucket: bucket,
+            flatLines: flatLines,
             references: references,
             dark: cell.dark,
             locale: cell.locale,
@@ -241,6 +354,38 @@ void main() {
         if ((d * 7) % 11 != 0 && (d < chartToday - 200 || d > chartToday - 186))
           d,
     ];
+
+    final distances = chartSeriesOf(
+      yearDays,
+      amounts(yearDays.length, seed: 4, low: 2, high: 16),
+    );
+
+    /// A year of two daily amounts, whose bars are too narrow to stand.
+    List<SeriesPlotSeries> denseTwo() => [
+      SeriesPlotSeries(data: distances, name: 'Distance'),
+      SeriesPlotSeries(
+        data: chartSeriesOf(
+          yearDays,
+          amounts(yearDays.length, seed: 8, low: 1, high: 9),
+        ),
+        name: 'Climb',
+        slot: 1,
+      ),
+    ];
+
+    final monthDays = [
+      for (var d = chartToday - 30; d <= chartToday; d++)
+        if (d % 9 != 4) d,
+    ];
+    final steps = chartSeriesOf(monthDays, [
+      for (final v in amounts(
+        monthDays.length,
+        seed: 2,
+        low: 3000,
+        high: 14000,
+      ))
+        v.roundToDouble(),
+    ]);
 
     Future<void> monthlyBars(WidgetTester tester, GoldenCell cell) => shootBars(
       tester,
@@ -305,6 +450,88 @@ void main() {
       await weeklyBars(tester, wide);
     });
 
+    for (final cell in goldenCells) {
+      testWidgets('weekly bars under their flat lines, ${cell.label}', (
+        tester,
+      ) async {
+        final data = chartSeriesOf(
+          weeks,
+          amounts(weeks.length, low: 10, high: 42),
+        );
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_computed',
+          series: [
+            SeriesPlotSeries(
+              data: data,
+              name: 'Run',
+              levels: levelsOf(data, weeksFrom),
+            ),
+          ],
+          startDay: weeksFrom,
+          endDay: chartToday,
+          bucket: ChartBucket.week,
+          flatLines: everyFlat,
+        );
+      });
+
+      testWidgets('daily bars of a month under their flat lines, a goal '
+          'beside the median, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_computed_goal',
+          series: [
+            SeriesPlotSeries(
+              data: steps,
+              name: 'Steps',
+              // The median is 9873.5: a line less than 2 dp under it.
+              goal: 10000,
+              levels: levelsOf(steps, chartToday - 30),
+            ),
+          ],
+          startDay: chartToday - 30,
+          endDay: chartToday,
+          flatLines: everyFlat,
+        );
+      });
+
+      testWidgets('a year of daily bars with every line on, ${cell.label}', (
+        tester,
+      ) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense_computed',
+          series: [
+            SeriesPlotSeries(
+              data: distances,
+              name: 'Distance',
+              levels: levelsOf(distances, chartToday - 365),
+            ),
+          ],
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          average: true,
+          flatLines: everyFlat,
+        );
+      });
+
+      testWidgets('a year of daily bars of two with the trend, '
+          '${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense_two_trend',
+          series: denseTwo(),
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          average: true,
+        );
+      });
+    }
+
     for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
       testWidgets('monthly bars with a goal and two later, ${cell.label}', (
         tester,
@@ -320,29 +547,11 @@ void main() {
 
       testWidgets('daily bars of a month with the average and a goal, '
           '${cell.label}', (tester) async {
-        final days = [
-          for (var d = chartToday - 30; d <= chartToday; d++)
-            if (d % 9 != 4) d,
-        ];
         await shootBars(
           tester,
           cell,
           'series_plot_bars_days',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(days, [
-                for (final v in amounts(
-                  days.length,
-                  seed: 2,
-                  low: 3000,
-                  high: 14000,
-                ))
-                  v.roundToDouble(),
-              ]),
-              name: 'Steps',
-              goal: 10000,
-            ),
-          ],
+          series: [SeriesPlotSeries(data: steps, name: 'Steps', goal: 10000)],
           startDay: chartToday - 30,
           endDay: chartToday,
           average: true,
@@ -354,15 +563,7 @@ void main() {
           tester,
           cell,
           'series_plot_bars_dense',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 4, low: 2, high: 16),
-              ),
-              name: 'Distance',
-            ),
-          ],
+          series: [SeriesPlotSeries(data: distances, name: 'Distance')],
           startDay: chartToday - 365,
           endDay: chartToday,
         );
@@ -375,23 +576,7 @@ void main() {
           tester,
           cell,
           'series_plot_bars_dense_two',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 4, low: 2, high: 16),
-              ),
-              name: 'Distance',
-            ),
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 8, low: 1, high: 9),
-              ),
-              name: 'Climb',
-              slot: 1,
-            ),
-          ],
+          series: denseTwo(),
           startDay: chartToday - 365,
           endDay: chartToday,
         );

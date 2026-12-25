@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../constants/chart_limits.dart';
 import 'chart_series_data.dart';
 import 'saved_chart.dart';
 
@@ -101,9 +102,9 @@ final class ChartSeriesReading {
   /// [ChartSeriesData.laterFrom] on ([ChartLater.apart], CH), kept as an
   /// ordinary day with `laterFrom` at the end ([ChartLater.alike], CP), or
   /// left out ([ChartLater.hidden], CQ). This is the one place the option
-  /// branches: everything downstream reads `laterFrom`. The 7-day average is
-  /// computed here, once, with the data — it looks back only, so a later
-  /// value never moves a day up to today.
+  /// branches: everything downstream reads `laterFrom`. The trend's mean over
+  /// [averageDays] is computed here, once, with the data (§18 FC) — it looks
+  /// back only, so a later value never moves a day up to today.
   ///
   /// With a [bucket] other than a day, the readings of a whole week (one
   /// starting on [weekStart], a `DateTime` weekday) or month fold as a day's
@@ -111,8 +112,9 @@ final class ChartSeriesReading {
   /// day's last — and the value is dated on the bucket's first day. The
   /// bucket that holds today is measured from its readings up to today (DA):
   /// under [ChartLater.apart] a reading after today inside it is counted and
-  /// left out, and a bucket that starts after today is a later one. A week's
-  /// or a month's 7-day average is its own value.
+  /// left out, and a bucket that starts after today is a later one. The trend
+  /// is a daily chart's (DB): over a week or a month its mean still counts
+  /// days, and nothing draws it.
   ///
   /// No reading becomes an object and nothing is sorted (§16 DQ): each note
   /// is [ChartNoteReadings.ordered] on the way in, a no-op for one the data
@@ -126,7 +128,9 @@ final class ChartSeriesReading {
     ChartLater later = ChartLater.apart,
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
+    int averageDays = ChartLimits.averageDaysDefault,
   }) {
+    assert(averageDays > 0, 'a mean over $averageDays days');
     final runs = [for (final note in notes) note.ordered().readings];
     final heads = List<int>.filled(runs.length, 0);
     final group = _BucketFold(fold);
@@ -214,7 +218,8 @@ final class ChartSeriesReading {
       data: ChartSeriesData(
         days: dayList,
         values: valueList,
-        average: _averageOf(dayList, valueList),
+        average: _averageOf(dayList, valueList, averageDays),
+        averageDays: averageDays,
         laterFrom: laterFrom,
       ),
       sources: List.unmodifiable(sources),
@@ -222,16 +227,22 @@ final class ChartSeriesReading {
     );
   }
 
-  /// The 7-day average at each day, by two pointers over the days that have
-  /// a value, each window summed afresh: at most seven values, one per day,
-  /// so O(7n) whatever the gaps. Not a running sum: subtracting a very large
-  /// value that left the window takes the small ones that came after it
-  /// with it (999999999999999 then 0.3 averaged 0.25).
-  static Float64List _averageOf(Int32List days, Float64List values) {
+  /// The mean of [averageDays] days at each day, by two pointers over the
+  /// days that have a value, each window summed afresh: at most
+  /// [averageDays] values, one per day, whatever the gaps — about a million
+  /// additions for ten years of a daily log at a year's window. Not a running
+  /// sum: subtracting a very large value that left the window takes the small
+  /// ones that came after it with it (999999999999999 then 0.3 averaged
+  /// 0.25).
+  static Float64List _averageOf(
+    Int32List days,
+    Float64List values,
+    int averageDays,
+  ) {
     final average = Float64List(days.length);
     var from = 0;
     for (var i = 0; i < days.length; i++) {
-      final firstDay = days[i] - ChartSeriesData.averageDays + 1;
+      final firstDay = days[i] - averageDays + 1;
       while (days[from] < firstDay) {
         from++;
       }

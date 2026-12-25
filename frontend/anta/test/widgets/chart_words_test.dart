@@ -14,6 +14,8 @@ import 'package:anta/widgets/charts/chart_words.dart';
 import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_words.dart';
 
+import 'support/series_plot_robot.dart' show chartSeriesOf;
+
 /// A chart's numbers as every chart surface writes them (record §4.9): at
 /// most two decimals, no trailing zeros, a true minus, the locale's
 /// separators — and nothing a double cannot hold drawn as a number.
@@ -558,6 +560,127 @@ void main() {
         reason: 'a daily chart\'s words stay one per language',
       );
     });
+  });
+
+  test(
+    'the computed lines in three languages: the key\'s names, the caption '
+    'and the sentence\'s parts, in the app\'s number format (lines.md §15)',
+    () async {
+      final day = chartDayOfDate(DateTime.utc(2026, 12, 13));
+      // The one value of two decimals lies ten days back, inside the fourteen
+      // days the trend means over: it is rounded to two.
+      final data = chartSeriesOf(
+        [for (var i = 13; i >= 0; i--) day - i],
+        [for (var i = 13; i >= 0; i--) i == 10 ? 90.25 : 92.5],
+        averageDays: 14,
+      );
+      final facts = data.factsBetween(day - 30, day);
+      final series = SeriesPlotSeries(
+        data: data,
+        name: 'Kg',
+        levels: [
+          SeriesPlotLevel(
+            kind: SeriesPlotLevelKind.median,
+            value: facts.median!,
+          ),
+        ],
+      );
+      for (final (locale, names, caption, spoken) in [
+        (
+          'en',
+          [
+            'Trend, 14 days',
+            'Trend, 30 days',
+            'Average',
+            'Median',
+            'Low and high',
+          ],
+          'Dec 13, 2026 · trend 92.34',
+          'Average 92.34. Median 92.5. Trend 92.34, over 14 days.',
+        ),
+        (
+          'de',
+          [
+            'Trend, 14 Tage',
+            'Trend, 30 Tage',
+            'Schnitt',
+            'Median',
+            'Tief und Hoch',
+          ],
+          '13. Dez. 2026 · Trend 92,34',
+          'Schnitt 92,34. Median 92,5. Trend 92,34, über 14 Tage.',
+        ),
+        (
+          'ro',
+          [
+            'Tendință, 14 zile',
+            'Tendință, 30 de zile',
+            'Medie',
+            'Mediană',
+            'Minim și maxim',
+          ],
+          '13 dec. 2026 · tendință 92,34',
+          'Medie 92,34. Mediană 92,5. Tendință 92,34, pe 14 zile.',
+        ),
+      ]) {
+        await initializeDateFormatting(locale);
+        final l10n = lookupAppLocalizations(Locale(locale));
+        final words = chartWordsOf(l10n);
+        expect([
+          words.trendOver(14),
+          words.trendOver(30),
+          words.average,
+          words.median,
+          words.extremes,
+        ], names);
+        final trend = chartTrendAt(data, data.days.length - 1)!;
+        expect(
+          words.readingTrend(words.date(day), words.value(trend)),
+          caption,
+        );
+        expect(
+          seriesPlotSentence(
+            series: [series],
+            facts: [facts],
+            words: words,
+            speech: chartSpeechOf(l10n, 'x'),
+            trendDays: 14,
+          ),
+          endsWith(spoken),
+          reason: locale,
+        );
+      }
+    },
+  );
+
+  test('the sentence says the trend where its line ends, not at a value alone '
+      'after a trip (lines.md §11)', () {
+    final day = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String sentence(Map<int, double> ago, {int from = 91}) {
+      final data = chartSeriesOf(
+        [for (final d in ago.keys) day - d],
+        [...ago.values],
+      );
+      return seriesPlotSentence(
+        series: [SeriesPlotSeries(data: data, name: 'Kg')],
+        facts: [data.factsBetween(day - from, day)],
+        words: chartWordsOf(l10n),
+        speech: chartSpeechOf(l10n, 'x'),
+        trendDays: 7,
+      );
+    }
+
+    const trip = {40: 94.0, 39: 93.0, 38: 92.0, 37: 91.0, 36: 90.0, 0: 85.0};
+    expect(sentence(trip), endsWith(' Trend 92, over 7 days.'));
+    expect(sentence(trip, from: 37), endsWith(' Trend 92, over 7 days.'));
+    // Two values, each alone in the window.
+    expect(sentence(trip, from: 36), isNot(contains('Trend')));
+    // A value every fortnight is no stretch away for who logs weekly.
+    expect(
+      sentence(const {42: 94, 35: 93, 28: 92, 14: 91, 0: 90}),
+      endsWith(' Trend 90, over 7 days.'),
+    );
   });
 
   test('the sentence names a reference line by its name, or by its number '

@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16) · §17 Negative numbers, a leading decimal mark and reference lines (issue #18) · §18 Trend, average, median and low/high lines (issue #20)
 
 ## 1. How to run this
 
@@ -827,3 +827,125 @@ The goal's look carries over (dash, weight, casing, the column's number), so no 
 - **EJ**: names in a key under the plot, not on the lines.
 - **EK**: of two goal labels that overlapped, the first value's now stands alone.
 - The German and Romanian words, and the phone look.
+
+## 18. Trend, average, median and low/high lines (issue #20, 2026-12-24)
+
+**Status: DONE #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07`, S18d `bd62f1e2`; the reviews' fixes `a262aca8` and `9bf94d69`, the design review's `6248b28c` (analyze clean; 25,655 passed, 21 skipped). No slice's review found a defect against this record; what the reviews changed in the look is in `lines.md` §1's three "Amended" blocks. Device pass 2026-12-24 on `6248b28c`: `charts` 14 of 14, `charts_large` 2 of 2, no errors. Open, the owner's: §18.8.
+
+The owner: "we have the option 7 day average that is very confusing. I understand that from a statistic point it makes sense, but we need more options there that are clearer to users, the users should be able to choose if they draw a separate lines for averages, medians etc, make sure we have options". What the switch did when he said it: it names a statistic and not what appears, it turns the average into the thick main line with the person's numbers faint behind it (L1), it shares a word with the Average fact, which is another number, and under a week or a month it is disabled without a reason. EP to ES are his answers of that day, through a question dialog; ET to FC are the lead's readings.
+
+### 18.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| EP (owner) | **A chart may draw computed lines beside its values: a trend line, an average line, a median line, and low and high lines** — each optional. | Fewer: he chose all four offered. A moving median, a line per percentile: not asked. |
+| EQ (owner) | **The 7-day average is the trend line, over a number of days the person types.** | Seven days under a new name. A list of 7, 14 and 30. |
+| ER (owner) | **The values stay the main line; the trend is a line of its own beside them.** Supersedes L1's hero and E's wording: a chart with the trend on draws its values as one with it off. | As built: the trend thick, the values faint. |
+| ES (owner) | **Chosen in a Lines group of switches in the setup**, one tap each, above Reference lines, which keeps the person's own numbers. | One section where "Add line" asks for a kind. |
+| ET | **A new chart starts with no computed line.** The question he answered offered each "off until switched on". Supersedes the create path's seed (E as §4.8 built it); a stored chart keeps its choice. | The trend on at birth: the line he called confusing, on every new chart. |
+| EU | **The lines are the chart's, drawn for every value in that value's ink.** | Per value, in the value's sheet: a value has no identity to hang it on (DM), and four values would hold sixteen switches. An entry in `lines` (§17.6's `stat`): that list is the axis's (EB) and one unit of a save, so a switch here would undo a line added on the other phone. |
+| EV | **A flat line is a figure of the period shown**: the facts' window, measured days only (CI). The average line stands at the Average fact's number and moves with the range. | Over every value the chart holds: a line that disagrees with the fact under it. Counting the days after today. |
+| EW | **A flat line needs two values in the window**, as its fact does (a lone value writes "—"). | A line through a single point. |
+| EX | **The median is the middle value of the window; of an even count, the mean of the two middle ones**, rounded as the average is (L12). | The lower middle: a "middle" the person cannot check by hand on four values. |
+| EY | **The flat lines are drawn on every chart** — by day, week or month, lines and bars — over the values as bucketed. **The trend stays a daily chart's** (DB). | A trend over n buckets: DB's reason, and now a typed number that would change its unit with Group by. |
+| EZ | **The trend takes 2 to 365 days; 7 where none is stored.** | One day: the values themselves. No cap: past a year of a daily log it is the average line. |
+| FA | **Stored as looks, and `v` does not move** (CS, DN): `"average"` keeps its key and its meaning, so an older build draws its 7-day line; `"averageDays"` stands beside it only when it is not 7; `"stats"` is a list of names, absent when empty. A name this build does not know and a number of days outside its bounds are kept and written back, as an unknown `later` is. | `"trend"` as a new key: an older build would lose the line. `v` 3: ED's reason. A switch per key: the next statistic would be a key, a field and a unit of its own. |
+| FB | **Low and high are one switch and one name, `extremes`**, as he was shown. | Two switches: a fifth row for a pair read together. A later build may split them under names of its own, which this one keeps. |
+| FC | **A change of the days folds again and scans no note; the median is found with the facts**, one sort of the window per state. | The trend computed in the plot: §4.5's "once with the data". The median only where its line is on: a second path through `factsBetween` for a sort of a few thousand numbers. |
+
+### 18.2 The spec — the store and the data (S18a)
+
+**The model** (`lib/models/saved_chart.dart`) — `enum ChartStat { mean, median, extremes }`: a flat line a chart draws at a figure of the period shown, per value (`extremes` is two lines). `SavedChart.average` is not renamed: in the code `average` is the moving one and `mean` the flat one, as `ChartRangeFacts.average`'s comment already tells them apart; its comment now says the trend line. New: `averageDays` (`int`, default `ChartLimits.averageDaysDefault`, after `average`) and `stats` (`Set<ChartStat>`, unmodifiable, default empty, after `lines`), each in the constructor, `copyWith` and `props`. `drawsAverage` is unchanged.
+
+**`landOn`** — `averageDays` is a unit of its own, as `average` is; `stats` is one unit, compared as a set; names kept for a later build are the stored chart's, as every `unread` entry is. DM's list of units grows by these two, and the field count in `saved_chart_test.dart` by two.
+
+**The payload** — `averageDays` directly after `average`, then `stats`:
+
+```json
+{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},"range":"m3","average":true,"averageDays":14,
+ "stats":["mean","median","extremes"],"series":[{"name":"Weight","mode":"label","key":"kg","fold":"last","colour":0}]}
+```
+
+Encode: `averageDays` only when it is not the default; `stats` in the enum's order, then the kept names as stored, only when either holds one. A chart with neither encodes to the bytes it had. Both keys join `_chartKeys`. Decode, and nothing here throws `_Unreadable`:
+
+| Stored | Read as |
+| --- | --- |
+| `averageDays` absent or `null` | 7 |
+| an `int` from `averageDaysMin` to `averageDaysMax` | itself |
+| an `int` outside them | 7; kept, and written back while this build's stays 7 |
+| anything else | 7; dropped |
+| `stats` absent or `null`; not a list | none (not a list: dropped) |
+| an entry that is a known name | read; twice is once |
+| a string that is no known name | kept in `unread['stats']`, written after the read ones |
+| an entry that is no string | dropped |
+
+**Limits** — `ChartLimits.averageDaysDefault` 7 · `averageDaysMin` 2 · `averageDaysMax` 365.
+
+**The fold** — `ChartSeriesReading.fold(…, int averageDays = ChartLimits.averageDaysDefault)` hands it to `_averageOf`; every caller passes the chart's. `ChartSeriesData.averageDays` stops being a static constant and becomes the data's own field (default the same), which the readout's rounding window reads. Each window is still summed afresh (the comment's reason), so the cost is O(min(days, n) × n): about a million additions for ten years of a daily log at 365. With 7 the array is today's, bit for bit.
+
+**The bloc** — `_readsDiffer` gains `averageDays` beside `later` and `bucket`: applied to the readings, so no note is scanned.
+
+**The facts** — `ChartRangeFacts.median` (`double?`, in `props`): null in an empty window, else per EX over the window's measured values, from a sorted copy; the mean of two middle values is taken half by half, so it is finite wherever they are.
+
+**Tests** — `saved_chart_test.dart`: the pinned literal of a chart with neither key; the example both ways; both decode tables row by row; a kept name and a kept number of days stable over two round trips and through an edit of something else; `landOn` for each unit. `chart_limits_test.dart`: the three constants. `chart_note_readings_test.dart`, `chart_series_fold_oracle_test.dart`: 7 gives today's array; 2, 14 and 365 against the oracle; the huge-value case at 14. `chart_series_data_test.dart`: the median of one, two, three and four values, with a later day left out, and of two values near a double's top. `chart_bloc_test.dart`: a redefine of the days alone folds again and reads no note; one of `stats` alone does neither and emits the new chart. `chart_service_test.dart`, `backup_service_charts_test.dart`: a save of either writes, an unchanged one does not; a rename and a restore keep both and their kept entries.
+
+### 18.3 The spec — the plot, the page and the setup (S18b, S18c)
+
+What each draws, says and stores; how it looks is §18.4.
+
+- **The values with the trend on** are drawn as with it off (ER). The trend is one more line per value on a daily chart, none on a later day (CK, CL), a line over daily bars as before (L66), and it still joins the axis fit: a mean may take in days before the window.
+- **The flat lines** — per value and per `ChartStat` on: one level line across the plot at the mean, the median, or the low and the high of the window's measured values. The page maps them from the state's facts (the kit knows no `SavedChart` and computes no fact): none while a read is pending or failed, none where the window holds fewer than two values (EW). They lie inside the values' span by construction, so the axis fit does not move.
+- **Every number a line stands at is readable at rest and said by the plot's sentence**: the mean, the low and the high are the Values band's own numbers; the median gets a home of its own (§18.4), and its sentence part only when its line is on. The readout's caption on a day reads the trend there, in the trend's words, on a chart of one value (L89). The trend's days in any word come from the chart, never from the data: a series without values is the shared empty one, whose days are the default.
+- **The setup** — a `FormSectionLabel` "Lines" and one `FormRowGroup` between Values and Reference lines: the trend's switch (the row that was "7-day average", moved here with its id `chartSetupAverage`; under a bucket shown off and disabled in place, the draft keeping its choice, L72), the trend's days (digits, 2 to 365; out of bounds or empty returns to the nearest bound or the last number on leaving the field; disabled in place wherever the trend's switch is off or disabled), then the average, the median and the low-and-high switches. A new chart starts with every one off (ET). `ChartSetupFlow` is not touched.
+- **Words** — "Trend", "Average", "Median", "Low and high" (L85, the owner's yes); "7-day average" leaves every surface (`chartAverage`, `chartReadingAverage` are retired for keys in the trend's words). The fact "Average" and the fold "Average" keep theirs.
+
+### 18.4 The look
+
+`docs/note-charts-specs/lines.md`, from the `designer` (L78 to L89), judged from real-font renders; mock https://claude.ai/artifact/VD12RG9t6o1E78drfNFJqh. The owner's yes of 2026-12-24, from five renders and three questions: the look — the trend as a soft band with a thin line, lifted over a dense and noisy chart, and a stroke per flat line (L79, L80, L81); a key under the dates for the names and the Values band for the numbers, with a Median fact only while its line is on (L83, L84); the words (L85). L78, L82 and L86 to L89 are defaults he saw in the renders and was not asked one by one.
+
+### 18.5 Must not change, and what changes on purpose
+
+§17.4's whole, and:
+
+- A chart with the trend off and no `stats`: its payload's bytes, its goldens, its sentence, its facts and its plot's height, bit for bit.
+- `"average"`: the key, its decode default, what an older build draws from it. `payloadVersion`, `writtenVersion`, §4.1's refusal list: neither new key refuses a chart.
+- The Values band's four facts and how each is rounded; `factsBetween`'s other fields; a fold's sums (DQ).
+- The goal, the reference lines, their key and EK's order between them.
+- DB and L72 for the trend; CK and CL; `laterFrom` as the one boundary.
+- A name or a number of days this build does not read is never dropped by a save, a rename, a reorder or a restore here.
+- §4.7's six rules; the kit imports nothing of notes and nothing of `SavedChart`.
+- No schema, backup or sync change: the payload is the one text column it was.
+
+On purpose: a chart that stored `"average": true` draws its values as the main line and the trend beside them (ER), so the goldens with the average on move; the switch moves into the Lines group; a new chart is born without the trend (ET); `_readsDiffer` reads `averageDays`.
+
+### 18.6 Slices
+
+| Slice | What |
+| --- | --- |
+| S18a — the store and the data | §18.2; nothing a person sees moves |
+| S18b — the paint | `lines.md` §2 to §5, §12, §13: ER, the trend's band and line, the flat lines, over bars; the page hands the figures — after it a payload with `stats` draws |
+| S18c — the names and the numbers | `lines.md` §6 to §8, §11, §15: every string of the feature, the key and its sample, the Median fact, the sentence, the readout's caption, the plot's goldens |
+| S18d — the setup | `lines.md` §9: the Lines group, the days' field, ET's seed, the ids, the setup's golden, the flow `14_lines.txt` and the fixture |
+
+Four runs, not three: the kit's paint and its words are nine items against 150 turns. The `designer` once, beside S18a, in a worktree of its own. Each slice: one `implementer`, then one `reviewer` on its commit, in a worktree while the next slice builds. One `design-reviewer` after S18d, one fix pass, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+
+### 18.7 Deferred
+
+- A Median fact where no median line is drawn; a trend over weeks or months (EY); a moving median; low and high as two switches (FB); a computed line for one value only (EU).
+- The first charts build drops `averageDays` and `stats` on an edit or a rename there, as it drops lines (ED).
+- FA's cost, as §16.4's: `stats` is one unit, so two switches flipped on two phones while both setups stood open keep the later Save's set.
+- With several values the Values band still picks its table or its lines by the numbers' widths, so the card's height can move between loading and loaded and between ranges, as before this section; the medians now join that measure. One value keeps one height.
+- The sentence and the caption judge "on the trend" by days; the plot also joins a gap narrower than 4 dp, so over a window of years with a handful of values the sentence can stay silent about a short run the plot draws.
+- A chart whose only values lie after today names "Trend" in its key and draws none (the key follows the definition).
+- From the design review, left as they are: over bars an average's or a median's strip still takes 3 dp of every bar it crosses and a bar that ends just above one leaves a lid, and the low and the high show only between the bars another bar crosses (dense bars: at the plot's edges and in a gap); lines of two values can cover each other; a flat line can lie on a reference line of a line chart; a low or a high within 2 dp of a goal over bars is cut by the goal's casing. The facts give every number.
+- The setup sheet fails `androidTapTargetGuideline` on one node outside the Lines group (26 dp high at 1.0, by its place the name's field); untraced, and older than this section.
+- The flow `14_lines.txt` proves the switches after a reopen by its screenshot alone: no `qa` verb reads a switch's state. What TalkBack says after − or + on the days' stepper was not heard on a device (the kit's stepper, as everywhere).
+
+### 18.8 For the owner
+
+- **ET**: a new chart has no trend line until it is switched on; before, it was born with the 7-day average.
+- **ER** as it lands: every chart that had the 7-day average on changes its look on the first build with this.
+- **EU, EV, EW**: the lines are chosen once per chart and drawn for each value; a flat line follows the range chips and needs two values.
+- **EZ, FB**: 2 to 365 days; low and high under one switch.
+- The look's defaults not asked one by one (L78, L82, L86 to L89), the German and Romanian words, and the phone look.
+- What the lead changed in the look after the reviews, L79 to L81 that he had said yes to among it (`lines.md` §1, the three "Amended" blocks): when the trend's line rises above the values, its ground in every state, no band where it would only add noise, thinner strips over bars and none for the low and the high, a goal that shares a flat line's strip, the median's shifted dashes, the days' field left empty, and the captions' words.
