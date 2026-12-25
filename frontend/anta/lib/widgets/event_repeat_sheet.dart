@@ -395,12 +395,12 @@ class _DependentGroup extends StatelessWidget {
   Widget _buildWeekdayCaption(AppLocalizations l10n) {
     final readback = FormCaption(
       text: RecurrenceFormatter.formatWeekdays(draft.weekdays, l10n.localeName),
-      padding: FormWeekdayRow.captionPadding,
+      padding: FormMetrics.weekdayCaptionPadding,
     );
     final hint = FormCaption(
       text: l10n.weeklyDaysHint,
       error: true,
-      padding: FormWeekdayRow.captionPadding,
+      padding: FormMetrics.weekdayCaptionPadding,
     );
     if (template) return Stack(children: [readback, hint]);
     return draft.weekdays.isEmpty ? hint : readback;

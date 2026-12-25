@@ -15159,10 +15159,14 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get generatorLess => 'Weniger';
+  String generatorLess(String row) {
+    return 'Weniger, $row';
+  }
 
   @override
-  String get generatorMore => 'Mehr';
+  String generatorMore(String row) {
+    return 'Mehr, $row';
+  }
 
   @override
   String get generatorMoreOptions => 'Weitere Optionen';

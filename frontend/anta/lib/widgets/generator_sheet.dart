@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -21,6 +22,7 @@ import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'calendar_date_picker_sheet.dart';
 import 'form_rows.dart';
+import 'overlay_snackbar.dart';
 
 part 'generator_sheet/draft.dart';
 part 'generator_sheet/fields.dart';
@@ -168,8 +170,11 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
   void _leave([GeneratorRequest? request]) {
     if (_left) return;
     _left = true;
-    // Its Undo has nothing left to restore once the sheet is gone.
+    _commitNumbers();
+    // Its Undo has nothing left to restore once the sheet is gone. Not again
+    // in dispose, which would take down what the caller says next.
     if (_resetSaid) CustomSnackbar.hide(context);
+    _resetSaid = false;
     Navigator.of(context).pop(request);
   }
 
@@ -181,27 +186,36 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
     );
+    // What the header leaves of the sheet above the keyboard.
+    final room =
+        MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor -
+        _chromeHeight -
+        clearance;
     final typing = _focusedText;
+    // In landscape the strip would stand on the field it serves.
+    final strip =
+        typing != null &&
+            _hasLiveChip(typing) &&
+            room - _TokenStrip.height >= FormMetrics.generatorPinnedMinBody
+        ? typing
+        : null;
+    final pinned =
+        room -
+            (strip == null ? 0 : _TokenStrip.height) -
+            _GeneratorPreview.heightIn(context) -
+            _previewPadding.vertical >=
+        FormMetrics.generatorPinnedMinBody;
     final emptyReason = !_plan.isEmpty
         ? null
         : _config.weekdays.isEmpty
         ? l10n.weeklyDaysHint
         : l10n.generatorNoDates;
     final preview = _GeneratorPreview(
-      plan: _plan,
-      counterValues: _counterValues,
-      multiLine: _config.separator.contains('\n'),
+      content: _preview,
+      isCut: _preview.isCut || _countPast,
       maxLines: widget.maxLines,
       emptyReason: emptyReason,
     );
-    final roomPinned =
-        MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor -
-        _chromeHeight -
-        _GeneratorPreview.heightIn(context) -
-        _previewPadding.vertical -
-        (typing == null ? 0 : _TokenStrip.height) -
-        clearance;
-    final pinned = roomPinned >= FormMetrics.generatorPinnedMinBody;
     return FormSheetFrame(
       onLeave: () async => _leave(),
       isClean: () => true,
@@ -242,53 +256,36 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
       ),
       body: [
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _hairline.watch(
-                    child: SingleChildScrollView(
-                      controller: _reveal.controller,
-                      padding: EdgeInsets.fromLTRB(
-                        RowMetrics.groupInset,
-                        FormMetrics.bodyTop,
-                        RowMetrics.groupInset,
-                        FormMetrics.bodyBottom +
-                            (typing == null ? clearance : 0),
+          child: _hairline.watch(
+            child: SingleChildScrollView(
+              controller: _reveal.controller,
+              padding: EdgeInsets.fromLTRB(
+                RowMetrics.groupInset,
+                FormMetrics.bodyTop,
+                RowMetrics.groupInset,
+                FormMetrics.bodyBottom + (strip == null ? clearance : 0),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!pinned)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: RowMetrics.groupGap,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (!pinned)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: RowMetrics.groupGap,
-                              ),
-                              child: preview,
-                            ),
-                          ..._buildForm(l10n),
-                        ],
-                      ),
+                      child: preview,
                     ),
-                  ),
-                ),
-                if (typing != null)
-                  Padding(
-                    // A keyboard taller than the sheet's own body would push
-                    // the strip out of the column.
-                    padding: EdgeInsets.only(
-                      bottom: math.min(
-                        clearance,
-                        math.max(0, constraints.maxHeight - _TokenStrip.height),
-                      ),
-                    ),
-                    child: _buildStrip(l10n, typing),
-                  ),
-              ],
+                  ..._buildForm(l10n),
+                ],
+              ),
             ),
           ),
         ),
+        if (strip != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: clearance),
+            child: _buildStrip(l10n, strip),
+          ),
       ],
     );
   }
@@ -306,6 +303,7 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
       onLeading: _leave,
       title: l10n.generatorTitle,
       stackTitleAtLargeText: true,
+      titleIsHeading: true,
       trailing: AutomationId(
         identifier: SemanticsIds.generatorInsert,
         // A held Insert says why to a screen reader.

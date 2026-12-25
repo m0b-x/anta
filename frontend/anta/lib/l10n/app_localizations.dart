@@ -21880,17 +21880,17 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{once} other{{count} times}}'**
   String generatorEachTimes(int count);
 
-  /// Generator sheet: tooltip of a stepper minus button
+  /// Generator sheet: tooltip of a stepper minus button, with its row's name
   ///
   /// In en, this message translates to:
-  /// **'Less'**
-  String get generatorLess;
+  /// **'Less, {row}'**
+  String generatorLess(String row);
 
-  /// Generator sheet: tooltip of a stepper plus button
+  /// Generator sheet: tooltip of a stepper plus button, with its row's name
   ///
   /// In en, this message translates to:
-  /// **'More'**
-  String get generatorMore;
+  /// **'More, {row}'**
+  String generatorMore(String row);
 
   /// Generator sheet: the row that shows the settings used less often
   ///

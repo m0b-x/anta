@@ -24,7 +24,8 @@ class FormWeekdayRow extends FormDividedRow {
   /// says why the row is off.
   final bool enabled;
 
-  /// The line under the circles, a [FormCaption] on [captionPadding].
+  /// The line under the circles, a [FormCaption] on
+  /// [FormMetrics.weekdayCaptionPadding].
   final Widget? caption;
 
   /// A `SemanticsIds` value for each day, whose name changes with the locale.
@@ -40,16 +41,6 @@ class FormWeekdayRow extends FormDividedRow {
     this.identifierOf,
   });
 
-  static const double cellHeight = 64;
-  static const double circleSize = 40;
-  static const EdgeInsets rowPadding = EdgeInsets.symmetric(horizontal: 8);
-  static const EdgeInsets captionPadding = EdgeInsets.fromLTRB(
-    RowMetrics.groupInset,
-    0,
-    RowMetrics.groupInset,
-    12,
-  );
-
   @override
   double get dividerIndent => FormMetrics.dividerIndentPlain;
 
@@ -60,7 +51,7 @@ class FormWeekdayRow extends FormDividedRow {
     final monday = DateTime(2024, 1, 1);
     final toggle = enabled ? onToggle : null;
     Widget days = Padding(
-      padding: rowPadding,
+      padding: FormMetrics.weekdayRowPadding,
       child: Row(
         children: [
           for (var weekday = 1; weekday <= 7; weekday++)
@@ -118,11 +109,11 @@ class _WeekdayCell extends StatelessWidget {
         label: name,
         excludeSemantics: true,
         child: SizedBox(
-          height: FormWeekdayRow.cellHeight,
+          height: FormMetrics.weekdayCellHeight,
           child: Center(
             child: Container(
-              width: FormWeekdayRow.circleSize,
-              height: FormWeekdayRow.circleSize,
+              width: FormMetrics.weekdayCircleSize,
+              height: FormMetrics.weekdayCircleSize,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,

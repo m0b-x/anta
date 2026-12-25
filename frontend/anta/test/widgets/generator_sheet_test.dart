@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
+import 'package:anta/constants/form_metrics.dart';
+import 'package:anta/widgets/form_rows.dart'
+    show FormCaptionSlot, FormPickerRow, FormStepperRow;
 import 'package:anta/widgets/generator_sheet.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/generator_sheet_robot.dart';
@@ -163,6 +169,47 @@ void main() {
     });
   });
 
+  group('the count is refitted to the limit', () {
+    // Six values, three of them written while the 27th is pinned, and three
+    // copies of each: nine lines of ten.
+    Future<GeneratorOutcome> openPinned(GeneratorSheetRobot robot) async {
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(count: 6),
+        maxLines: 10,
+      );
+      await robot.pickDay(SemanticsIds.generatorUntil, 27);
+      await robot.stepUp(SemanticsIds.generatorEach);
+      await robot.stepUp(SemanticsIds.generatorEach);
+      expect(robot.previewCount, '9 lines');
+      return outcome;
+    }
+
+    final waysToUnpin = <String, Future<void> Function(GeneratorSheetRobot)>{
+      'its cross': (robot) => robot.tap(SemanticsIds.generatorUntilClear),
+      'the middle switch': (robot) => robot.pickMiddle(GeneratorMiddle.number),
+      'a start past it': (robot) =>
+          robot.pickDay(SemanticsIds.generatorStart, 29),
+      'Backwards': (robot) async {
+        await robot.toggleMore();
+        await robot.tap(SemanticsIds.generatorBackwards);
+      },
+    };
+    for (final MapEntry(key: name, value: unpin) in waysToUnpin.entries) {
+      testWidgets('when Until is left by $name', (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        final outcome = await openPinned(robot);
+        await unpin(robot);
+        expect(robot.untilPinned, isFalse);
+        expect(robot.stepperValue(SemanticsIds.generatorCount), '3');
+        expect(robot.previewCount, '9 lines');
+        await robot.insert();
+        final config = outcome.request!.config;
+        expect((config.count, config.repeatEach), (3, 3));
+        expect(outcome.drafts, [config]);
+      });
+    }
+  });
+
   group('typed numbers', () {
     for (final id in [
       SemanticsIds.generatorCount,
@@ -196,6 +243,82 @@ void main() {
       expect(robot.stepperValue(SemanticsIds.generatorCount), '12');
       await robot.insert();
       expect(outcome.request!.config.count, 12);
+    });
+
+    testWidgets('a paste keeps its digits, and no more than the field takes', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open();
+      await robot.type(SemanticsIds.generatorStep, '1a2 b');
+      expect(robot.stepperValue(SemanticsIds.generatorStep), '12');
+      await robot.type(SemanticsIds.generatorCount, '123456');
+      expect(robot.stepperValue(SemanticsIds.generatorCount), '1234');
+      expect(robot.previewCount, '100 lines · limit');
+      await robot.close();
+      expect(outcome.drafts, [const GeneratorConfig(count: 100, step: 12)]);
+    });
+
+    testWidgets('a count typed past the limit is clamped by Insert, and one '
+        'typed back under it is not cut', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(repeatEach: 3),
+      );
+      final scheme = Theme.of(tester.element(robot.sheet)).colorScheme;
+      expect(robot.previewCountColor, scheme.onSurfaceVariant);
+      await robot.type(SemanticsIds.generatorCount, '600');
+      expect(robot.previewCount, '99 lines · limit');
+      expect(robot.previewCountColor, scheme.error);
+      await robot.type(SemanticsIds.generatorCount, '33');
+      expect(robot.previewCount, '99 lines');
+      expect(robot.previewCountColor, scheme.onSurfaceVariant);
+      await robot.type(SemanticsIds.generatorCount, '600');
+      await robot.type(SemanticsIds.generatorCount, '');
+      expect(robot.previewCount, '99 lines');
+
+      await robot.type(SemanticsIds.generatorCount, '600');
+      await robot.activate(SemanticsIds.generatorInsert);
+      expect(outcome.request!.config.count, 33);
+      expect(outcome.drafts.single.count, 33);
+    });
+
+    group('are settled by an action that takes no focus:', () {
+      final actions = <String, (String, String)>{
+        'More': (SemanticsIds.generatorMore(SemanticsIds.generatorCount), '6'),
+        'Less': (SemanticsIds.generatorLess(SemanticsIds.generatorCount), '4'),
+        'another row': (
+          SemanticsIds.generatorMore(SemanticsIds.generatorEach),
+          '5',
+        ),
+        'the middle switch': (SemanticsIds.generatorMiddle('number'), '5'),
+        'Reset': (SemanticsIds.generatorReset, '7'),
+        'More options': (SemanticsIds.generatorMoreOptions, '5'),
+      };
+      for (final MapEntry(key: name, value: (id, count)) in actions.entries) {
+        testWidgets(name, (tester) async {
+          final robot = GeneratorSheetRobot(tester);
+          await robot.open(initial: const GeneratorConfig(count: 5));
+          await robot.type(SemanticsIds.generatorCount, '');
+          await robot.activate(id);
+          expect(robot.stepperValue(SemanticsIds.generatorCount), count);
+          await robot.close();
+        });
+      }
+
+      testWidgets('Undo', (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(initial: const GeneratorConfig(count: 5));
+        await robot.reset();
+        await robot.type(SemanticsIds.generatorCount, '');
+        final undo = tester.getSemantics(
+          find.bySemanticsIdentifier(SemanticsIds.snackbarUndo),
+        );
+        undo.owner!.performAction(undo.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(robot.stepperValue(SemanticsIds.generatorCount), '5');
+        await robot.close();
+      });
     });
 
     testWidgets('a number series may start at 0', (tester) async {
@@ -310,6 +433,34 @@ void main() {
       });
     }
 
+    for (final (id, from, to) in [
+      (
+        SemanticsIds.generatorNumberStart,
+        GeneratorMiddle.number,
+        GeneratorMiddle.date,
+      ),
+      (
+        SemanticsIds.generatorNumberStart,
+        GeneratorMiddle.number,
+        GeneratorMiddle.none,
+      ),
+      (SemanticsIds.generatorStep, GeneratorMiddle.date, GeneratorMiddle.none),
+    ]) {
+      testWidgets('takes the focus from $id as ${to.name} switches it off', (
+        tester,
+      ) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(initial: GeneratorConfig(middle: from));
+        // The field the focus used to fall back to.
+        await robot.focus(SemanticsIds.generatorBefore);
+        await robot.focus(id);
+        await robot.pickMiddle(to);
+        expect(robot.isTyping, isFalse);
+        expect(tester.testTextInput.isVisible, isFalse);
+        await robot.close();
+      });
+    }
+
     testWidgets('keeps the field and its keyboard', (tester) async {
       final robot = GeneratorSheetRobot(tester);
       await robot.open();
@@ -401,6 +552,21 @@ void main() {
       await robot.close();
     });
 
+    testWidgets('running backwards, a start before it unpins it', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(initial: const GeneratorConfig(backwards: true));
+      await robot.pickDay(SemanticsIds.generatorUntil, 21);
+      await robot.pickDay(SemanticsIds.generatorStart, 22);
+      expect(robot.untilPinned, isTrue);
+      expect(robot.stepperValue(SemanticsIds.generatorCount), '2');
+      await robot.pickDay(SemanticsIds.generatorStart, 18);
+      expect(robot.untilPinned, isFalse);
+      expect(robot.stepperValue(SemanticsIds.generatorCount), '7');
+      await robot.close();
+    });
+
     testWidgets('a pinned day is not part of a number series', (tester) async {
       final robot = GeneratorSheetRobot(tester);
       final outcome = await robot.open();
@@ -462,6 +628,35 @@ void main() {
       expect(outcome.drafts, [GeneratorConfig.fresh]);
     });
 
+    testWidgets('a sheet popped from outside takes its message along', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(beforeText: 'x'),
+      );
+      await robot.reset();
+      await robot.popFromOutside();
+      expect(find.text('Generator reset'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(outcome.drafts, [GeneratorConfig.fresh]);
+    });
+
+    testWidgets('a message raised as the sheet leaves outlives it', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(initial: const GeneratorConfig(beforeText: 'x'));
+      await robot.reset();
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.generatorClose));
+      await tester.pump();
+      OverlaySnackbar.show(tester.element(find.text('open')), 'next');
+      await tester.pumpAndSettle();
+      expect(robot.isOpen, isFalse);
+      expect(find.text('next'), findsOneWidget);
+      OverlaySnackbar.hide();
+    });
+
     testWidgets('is off on a fresh sheet and on after a start alone', (
       tester,
     ) async {
@@ -516,6 +711,27 @@ void main() {
       await robot.close();
       expect(outcome.drafts.single.weekdays, GeneratorConfig.everyWeekday);
     });
+
+    testWidgets('a unit that reads no weekday ends the wait for one', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(weekdays: {DateTime.friday}),
+      );
+      await robot.toggleMore();
+      await robot.tapWeekday(DateTime.friday);
+      expect(robot.canInsert, isFalse);
+      await robot.pick(
+        SemanticsIds.generatorUnit,
+        SemanticsIds.generatorUnitItem('weeks'),
+      );
+      expect(robot.canInsert, isTrue);
+      expect(robot.previewLines[1], '2027-01-01');
+      expect(robot.weekdaysCaption.text, 'Only with a step in days');
+      await robot.insert();
+      expect(outcome.request!.config.weekdays, GeneratorConfig.everyWeekday);
+    });
   });
 
   group('the preview', () {
@@ -557,6 +773,78 @@ void main() {
       await robot.close();
     });
 
+    testWidgets('a run is written with its texts, and no further than the '
+        'card can show', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(
+          beforeText: '{n}',
+          middle: GeneratorMiddle.none,
+          count: 3,
+          repeatEach: 2,
+          separator: ' ',
+          beforeSeriesText: '<',
+          afterSeriesText: '>',
+        ),
+      );
+      expect(robot.previewLines, ['<1 1 2 2 3 3>']);
+      await robot.close();
+
+      await robot.open(
+        initial: const GeneratorConfig(
+          middle: GeneratorMiddle.number,
+          numberStart: 1000,
+          count: 1000,
+          separator: ', ',
+        ),
+        maxLines: 1000,
+      );
+      expect(robot.previewCount, '1000 items');
+      expect(robot.previewLines.single.length, 1000);
+      expect(robot.previewLines.single, startsWith('1000, 1001, 1002'));
+      await robot.close();
+    });
+
+    final states = {
+      'a text before the series': const GeneratorConfig(
+        beforeSeriesText: '# Plan',
+      ),
+      'texts around it': const GeneratorConfig(
+        count: 1,
+        beforeSeriesText: 'a',
+        afterSeriesText: 'b',
+      ),
+      'empty lines': const GeneratorConfig(middle: GeneratorMiddle.none),
+      'an emoji': const GeneratorConfig(
+        middle: GeneratorMiddle.none,
+        beforeText: '\u{1F3CB}',
+        beforeSeriesText: 'x',
+      ),
+      'dates': GeneratorConfig.fresh,
+    };
+    for (final MapEntry(key: name, value: config) in states.entries) {
+      testWidgets('its rows are evenly spaced with $name', (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(initial: config);
+        final texts = robot.previewTexts;
+        expect(texts, hasLength(6));
+        for (final (i, text) in texts.indexed) {
+          // A number and its line each, 22 dp under the row above.
+          expect(
+            text.bottom - texts[i % 2].bottom,
+            moreOrLessEquals(i ~/ 2 * 22.0),
+            reason: 'text $i',
+          );
+          expect(
+            text.bottom,
+            moreOrLessEquals(texts[i ~/ 2 * 2].bottom),
+            reason: 'text $i against its row',
+          );
+        }
+        await robot.close();
+      });
+    }
+
     testWidgets('writes the dates in the app language, and picking the bar\'s '
         'own format keeps following it', (tester) async {
       final robot = GeneratorSheetRobot(tester);
@@ -585,14 +873,57 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 160);
       await tester.pumpAndSettle();
       expect(robot.previewPinned, isFalse);
+      expect(robot.stripShown, isFalse, reason: 'no room for it either');
       expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
 
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
       expect(robot.previewPinned, isTrue);
+      expect(robot.stripShown, isTrue);
       expect(tester.takeException(), isNull);
       await robot.close();
     });
+
+    testWidgets('a series text is whole above the keyboard without a strip', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open();
+      await robot.toggleMore();
+      await robot.focus(SemanticsIds.generatorBeforeSeries);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(robot.stripShown, isFalse);
+      final (row, view) = robot.rowAndView(SemanticsIds.generatorBeforeSeries);
+      expect(row.top, greaterThanOrEqualTo(view.top));
+      expect(row.bottom, lessThanOrEqualTo(view.bottom));
+      await robot.close();
+    });
+
+    for (final keyboard in [180.0, 200.0]) {
+      testWidgets('in landscape the field typed in is whole above a '
+          '$keyboard dp keyboard', (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(size: const Size(780, 360));
+        await robot.toggleMore();
+        for (final id in [
+          SemanticsIds.generatorBefore,
+          SemanticsIds.generatorAfter,
+          SemanticsIds.generatorCount,
+          SemanticsIds.generatorAfterSeries,
+        ]) {
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          await robot.focus(id);
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+          await tester.pumpAndSettle();
+          final (row, view) = robot.rowAndView(id);
+          expect(row.top, greaterThanOrEqualTo(view.top), reason: id);
+          expect(row.bottom, lessThanOrEqualTo(view.bottom), reason: id);
+        }
+        await robot.close();
+      });
+    }
   });
 
   group('the texts', () {
@@ -622,6 +953,87 @@ void main() {
       expect(robot.previewLines.first, '- [ ] 12026-12-25');
       await robot.close();
       expect(outcome.drafts.single.beforeText, '- [ ] {n}');
+    });
+
+    testWidgets('a chip replaces a selection made backwards, and writes at '
+        'the end when there is no caret', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(initial: const GeneratorConfig(beforeText: 'a bcd'));
+      await robot.focus(SemanticsIds.generatorBefore);
+      final controller = robot.controllerOf(SemanticsIds.generatorBefore);
+      controller.selection = const TextSelection(
+        baseOffset: 5,
+        extentOffset: 2,
+      );
+      await robot.tap(SemanticsIds.generatorToken('k'));
+      expect(controller.text, 'a {k}');
+
+      controller.selection = const TextSelection.collapsed(offset: -1);
+      await robot.tap(SemanticsIds.generatorToken('n'));
+      expect(controller.text, 'a {k}{n}');
+      expect(controller.selection, const TextSelection.collapsed(offset: 8));
+      await robot.close();
+    });
+
+    testWidgets('what a chip writes at the end of a long text is in sight', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: GeneratorConfig(beforeText: 'long words ' * 10),
+      );
+      await robot.focus(SemanticsIds.generatorBefore);
+      final controller = robot.controllerOf(SemanticsIds.generatorBefore);
+      for (final offset in [0, controller.text.length, 0]) {
+        controller.selection = TextSelection.collapsed(offset: offset);
+        await robot.tap(SemanticsIds.generatorToken('n'));
+        final (caret, field) = robot.caretIn(SemanticsIds.generatorBefore);
+        expect(caret.left, greaterThanOrEqualTo(0), reason: 'at $offset');
+        expect(caret.left, lessThanOrEqualTo(field.width));
+      }
+      await robot.close();
+    });
+
+    testWidgets('a field that is folded away gives up the focus', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open();
+      await robot.focus(SemanticsIds.generatorBefore);
+      await robot.toggleMore();
+      expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+      for (final id in [
+        SemanticsIds.generatorBeforeSeries,
+        SemanticsIds.generatorAfterSeries,
+      ]) {
+        await robot.focus(SemanticsIds.generatorBefore);
+        await robot.focus(id);
+        await robot.toggleMore();
+        expect(robot.isTyping, isFalse, reason: id);
+        expect(tester.testTextInput.isVisible, isFalse, reason: id);
+        await robot.toggleMore();
+      }
+      await robot.close();
+    });
+
+    testWidgets('a menu or a picker does not hand the focus back', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open();
+      await robot.toggleMore();
+      for (final id in [
+        SemanticsIds.generatorSeparator,
+        SemanticsIds.generatorStart,
+      ]) {
+        await robot.focus(SemanticsIds.generatorBefore);
+        await robot.tap(id);
+        await robot.systemBack();
+        expect(robot.isOpen, isTrue);
+        expect(robot.isTyping, isFalse, reason: id);
+        expect(tester.testTextInput.isVisible, isFalse, reason: id);
+      }
+      await robot.close();
     });
 
     testWidgets('the numbered marker writes the value\'s own number', (
@@ -687,11 +1099,65 @@ void main() {
         false,
       ]);
 
+      // The chips that are off there are scrolled past.
+      final live = tester.getRect(
+        robot.carrier(SemanticsIds.generatorToken('c1')),
+      );
+      expect(live.left, greaterThanOrEqualTo(0));
+      expect(live.right, lessThanOrEqualTo(360));
+      await robot.focus(SemanticsIds.generatorBefore);
+      expect(
+        tester
+            .getRect(robot.carrier(SemanticsIds.generatorMarker('task')))
+            .left,
+        16,
+      );
       await robot.focus(SemanticsIds.generatorAfterSeries);
+      expect(robot.stripShown, isTrue);
       await robot.done();
       expect(robot.stripShown, isFalse);
       await robot.focus(SemanticsIds.generatorCount);
       expect(robot.stripShown, isFalse, reason: 'a number takes no token');
+      await robot.close();
+    });
+
+    testWidgets('no strip where no chip is live', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(counters: const [pushups]);
+      await robot.toggleMore();
+      await robot.focus(SemanticsIds.generatorBeforeSeries);
+      expect(robot.stripShown, isFalse);
+      await robot.focus(SemanticsIds.generatorBefore);
+      expect(robot.stripShown, isTrue);
+      await robot.close();
+    });
+
+    testWidgets('every chip is a full target, and a long name is cut before '
+        'its token', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(
+          counters: [
+            CounterBinding(counterId: 'long'),
+            CounterBinding(counterId: 'a'),
+          ],
+        ),
+        counters: [
+          GeneratorCounterChoice(id: 'long', name: 'Bulgarian ' * 9, step: 1),
+          pushups,
+        ],
+      );
+      await robot.focus(SemanticsIds.generatorBefore);
+      for (final id in GeneratorSheetRobot.stripChips) {
+        final size = tester.getSize(robot.carrier(id));
+        expect(size.width, greaterThanOrEqualTo(48), reason: id);
+        expect(size.height, greaterThanOrEqualTo(48), reason: id);
+      }
+      final chip = tester.getRect(
+        robot.carrier(SemanticsIds.generatorToken('c1')),
+      );
+      expect(chip.width, FormMetrics.generatorCounterChipMaxWidth);
+      expect(tester.getRect(find.text(' {c1}')).right, lessThan(chip.right));
       await robot.close();
     });
 
@@ -728,6 +1194,52 @@ void main() {
       await robot.close();
       expect(outcome.drafts.single.afterText, ' b ');
       expect(outcome.drafts.single.afterText.contains('\u00A0'), isFalse);
+    });
+
+    testWidgets('what is composed keeps its own underline, and nothing is '
+        'cut at an emoji or in a field of spaces', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open();
+      await robot.focus(SemanticsIds.generatorBefore);
+      final controller = robot.controllerOf(SemanticsIds.generatorBefore);
+      final primary = Theme.of(tester.element(robot.sheet)).colorScheme.primary;
+      List<(String?, bool, bool)> parts(TextEditingValue value) {
+        controller.value = value;
+        final span = robot.drawnSpan(SemanticsIds.generatorBefore);
+        expect(
+          span.toPlainText(includeSemanticsLabels: false).length,
+          value.text.length,
+          reason: 'the caret counts in the drawn text',
+        );
+        return [
+          for (final part in span.children!.cast<TextSpan>())
+            (
+              part.text,
+              part.style?.decoration == TextDecoration.underline,
+              part.style?.decorationColor == primary,
+            ),
+        ];
+      }
+
+      expect(
+        parts(
+          const TextEditingValue(
+            text: 'ab cde ',
+            selection: TextSelection.collapsed(offset: 6),
+            composing: TextRange(start: 3, end: 6),
+          ),
+        ),
+        [('ab ', false, false), ('cde', true, false), ('\u00A0', true, true)],
+      );
+      expect(parts(const TextEditingValue(text: ' \u{1F3CB}')), [
+        ('\u00A0', true, true),
+        ('\u{1F3CB}', false, false),
+      ]);
+      expect(parts(const TextEditingValue(text: '   ')), [
+        ('\u00A0\u00A0\u00A0', true, true),
+      ]);
+      expect(parts(TextEditingValue.empty), isEmpty);
+      await robot.close();
     });
 
     testWidgets('the keyboard goes from Before to After, and closes there', (
@@ -805,6 +1317,79 @@ void main() {
       expect(outcome.drafts.single.counters, isEmpty);
     });
 
+    testWidgets('one picked over a counter that is gone starts from '
+        'Increment', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(
+          afterText: '{c1}',
+          counters: [
+            CounterBinding(counterId: 'gone', op: CounterOp.decrement),
+            CounterBinding(counterId: 'b', op: CounterOp.keep),
+          ],
+        ),
+        counters: const [pushups, squats],
+        counterValues: {'a': 4},
+      );
+      await robot.toggleMore();
+      expect(robot.menuValue(SemanticsIds.generatorCounter(1)), 'None');
+      expect(robot.menuValue(SemanticsIds.generatorCounter(2)), 'Squats');
+      await robot.pickLabel(SemanticsIds.generatorCounter(1), 'Push-ups');
+      expect(robot.menuValue(SemanticsIds.generatorCounterOp(1)), 'Increment');
+      expect(robot.previewLines.first, '2026-12-255');
+
+      // A live counter swapped for another keeps what its row shows.
+      await robot.pickLabel(SemanticsIds.generatorCounter(2), 'Push-ups');
+      await robot.close();
+      expect(outcome.drafts.single.counters, const [
+        CounterBinding(counterId: 'a'),
+        CounterBinding(counterId: 'a', op: CounterOp.keep),
+      ]);
+    });
+
+    testWidgets('the first can be taken away over a second that is gone, '
+        'which does not move up', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open(
+        initial: const GeneratorConfig(
+          counters: [
+            CounterBinding(counterId: 'a'),
+            CounterBinding(counterId: 'gone'),
+          ],
+        ),
+        counters: const [pushups],
+      );
+      await robot.toggleMore();
+      expect(robot.menuValue(SemanticsIds.generatorCounter(2)), 'None');
+      await robot.pickLabel(SemanticsIds.generatorCounter(1), 'None');
+      await robot.close();
+      expect(outcome.drafts.single.counters, isEmpty);
+    });
+
+    testWidgets('a value read late counts for its own counter only', (
+      tester,
+    ) async {
+      final late = Completer<int?>();
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(
+        initial: const GeneratorConfig(
+          middle: GeneratorMiddle.none,
+          afterText: '{c1}',
+          counters: [CounterBinding(counterId: 'a')],
+        ),
+        counters: const [pushups, squats],
+        readCounter: (id) => id == 'a' ? late.future : Future.value(50),
+      );
+      expect(robot.previewLines.first, '{c1}');
+      await robot.toggleMore();
+      await robot.pickLabel(SemanticsIds.generatorCounter(1), 'Squats');
+      expect(robot.previewLines.first, '60');
+      late.complete(4);
+      await tester.pumpAndSettle();
+      expect(robot.previewLines.first, '60');
+      await robot.close();
+    });
+
     testWidgets('are off without a counter, and a binding to one that is gone '
         'is kept as it stands', (tester) async {
       const stored = GeneratorConfig(
@@ -821,6 +1406,104 @@ void main() {
       expect(outcome.reads, isEmpty);
       expect(outcome.drafts, [stored]);
     });
+  });
+
+  group('popped from outside', () {
+    for (final (name, id) in [
+      ('the day picker', SemanticsIds.generatorStart),
+      ('a menu', SemanticsIds.generatorSeparator),
+    ]) {
+      testWidgets('with $name open, it hands the draft over once', (
+        tester,
+      ) async {
+        final robot = GeneratorSheetRobot(tester);
+        final outcome = await robot.open(
+          initial: const GeneratorConfig(count: 3),
+        );
+        await robot.toggleMore();
+        await robot.tap(id);
+        await robot.popFromOutside();
+        expect(robot.isOpen, isFalse);
+        expect(tester.takeException(), isNull);
+        expect(outcome.request, isNull);
+        expect(outcome.drafts, [const GeneratorConfig(count: 3)]);
+      });
+    }
+  });
+
+  testWidgets('Start and Step stand in the middle of the slot that is as '
+      'tall as their taller words', (tester) async {
+    final robot = GeneratorSheetRobot(tester);
+    await robot.open(locale: 'ro', textScale: 1.3);
+    for (final middle in GeneratorMiddle.values) {
+      await robot.pickMiddle(middle);
+      for (final live in [
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is FormPickerRow &&
+                  widget.identifier == SemanticsIds.generatorStart ||
+              widget is FormStepperRow &&
+                  widget.fieldIdentifier == SemanticsIds.generatorNumberStart,
+        ),
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is FormStepperRow &&
+              widget.fieldIdentifier == SemanticsIds.generatorStep,
+        ),
+      ]) {
+        final slot = find
+            .ancestor(of: live, matching: find.byType(FormCaptionSlot))
+            .first;
+        expect(
+          tester.getCenter(live).dy,
+          moreOrLessEquals(tester.getCenter(slot).dy),
+          reason: middle.name,
+        );
+      }
+    }
+    expect(robot.stepperValue(SemanticsIds.generatorEach), 'o singură dată');
+    await robot.toggleMore();
+    expect(find.text('În ordine inversă'), findsOneWidget);
+    await robot.close();
+  });
+
+  testWidgets('the title is a heading and every stepper button says whose it '
+      'is', (tester) async {
+    final robot = GeneratorSheetRobot(tester);
+    await robot.open(
+      initial: const GeneratorConfig(
+        middle: GeneratorMiddle.number,
+        repeatEach: 3,
+      ),
+    );
+    final title = tester
+        .getSemantics(find.text('Generator'))
+        .getSemanticsData();
+    expect(title.headingLevel, 1);
+    expect(
+      {
+        for (final id in [
+          SemanticsIds.generatorNumberStart,
+          SemanticsIds.generatorStep,
+          SemanticsIds.generatorCount,
+          SemanticsIds.generatorEach,
+        ])
+          robot.stepperTooltips(id),
+      },
+      {
+        ('Less, Start', 'More, Start'),
+        ('Less, Step', 'More, Step'),
+        ('Less, How many', 'More, How many'),
+        ('Less, Each value', 'More, Each value'),
+      },
+    );
+    expect(
+      tester
+          .getSemantics(find.bySemanticsIdentifier(SemanticsIds.generatorEach))
+          .label,
+      'Each value\n3 times',
+    );
+    await robot.close();
   });
 
   testWidgets('More options opens folded, counts what it hides, and stays '
@@ -854,6 +1537,20 @@ void main() {
     await robot.reset();
     await robot.toggleMore();
     expect(robot.moreLabel, 'More options');
+    await robot.close();
+  });
+
+  testWidgets('where nothing has to scroll the row stays put when the options '
+      'fold as well', (tester) async {
+    final robot = GeneratorSheetRobot(tester);
+    await robot.open(size: const Size(412, 1800));
+    double top() =>
+        tester.getTopLeft(robot.carrier(SemanticsIds.generatorMoreOptions)).dy;
+    final before = top();
+    await robot.toggleMore();
+    expect(top(), before);
+    await robot.toggleMore();
+    expect(top(), before);
     await robot.close();
   });
 
@@ -899,27 +1596,71 @@ void main() {
     });
   }
 
-  testWidgets('every control a finger aims at is 48 dp tall, named and one '
+  // The weekday circles are the recorded exception: seven full targets do
+  // not fit the phone, and their cells are taller instead.
+  testWidgets('every control a finger aims at is 48 by 48 dp, named and one '
       'node', (tester) async {
     final robot = GeneratorSheetRobot(tester);
-    await robot.open();
+    await robot.open(
+      initial: const GeneratorConfig(
+        counters: [CounterBinding(counterId: 'a')],
+      ),
+      counters: const [pushups, squats],
+    );
+    await robot.toggleMore();
+    await robot.pickDay(SemanticsIds.generatorUntil, 28);
+    await robot.focus(SemanticsIds.generatorBefore);
     for (final id in [
       SemanticsIds.generatorClose,
       SemanticsIds.generatorInsert,
+      SemanticsIds.generatorBefore,
       SemanticsIds.generatorMiddle('date'),
+      SemanticsIds.generatorMiddle('number'),
+      SemanticsIds.generatorMiddle('none'),
+      SemanticsIds.generatorAfter,
       SemanticsIds.generatorStart,
-      SemanticsIds.generatorLess(SemanticsIds.generatorCount),
-      SemanticsIds.generatorMore(SemanticsIds.generatorCount),
+      for (final stepper in [
+        SemanticsIds.generatorStep,
+        SemanticsIds.generatorCount,
+        SemanticsIds.generatorEach,
+      ]) ...[
+        SemanticsIds.generatorLess(stepper),
+        SemanticsIds.generatorMore(stepper),
+      ],
+      SemanticsIds.generatorStep,
+      SemanticsIds.generatorCount,
       SemanticsIds.generatorUntil,
+      SemanticsIds.generatorUntilClear,
       SemanticsIds.generatorReset,
       SemanticsIds.generatorMoreOptions,
+      SemanticsIds.generatorUnit,
+      SemanticsIds.generatorBackwards,
+      SemanticsIds.generatorFormat,
+      SemanticsIds.generatorSeparator,
+      SemanticsIds.generatorBeforeSeries,
+      SemanticsIds.generatorAfterSeries,
+      SemanticsIds.generatorCounter(1),
+      SemanticsIds.generatorCounterOp(1),
+      SemanticsIds.generatorCounter(2),
+      SemanticsIds.generatorCounterOp(2),
+      ...GeneratorSheetRobot.stripChips,
     ]) {
       await tester.ensureVisible(robot.carrier(id));
       await tester.pumpAndSettle();
       final node = tester.getSemantics(find.bySemanticsIdentifier(id));
       final SemanticsData data = node.getSemanticsData();
       expect(node.rect.height, greaterThanOrEqualTo(48), reason: id);
-      expect('${data.label}${data.tooltip}', isNotEmpty, reason: id);
+      expect(node.rect.width, greaterThanOrEqualTo(48), reason: id);
+      expect(
+        node.mergeAllDescendantsIntoThisNode || node.childrenCount == 0,
+        isTrue,
+        reason: '$id is one node',
+      );
+      expect(
+        '${data.label}${data.tooltip}${data.hint}',
+        isNotEmpty,
+        reason: id,
+      );
     }
     await robot.close();
   });

@@ -418,6 +418,21 @@ abstract final class FormMetrics {
   );
   static const double chipSpacing = 8;
 
+  /// The seven days of `FormWeekdayRow`: circles under the 48 dp target in
+  /// cells that share the row's width, since seven full targets do not fit a
+  /// 360 dp phone — so a cell is taller than the target instead.
+  static const double weekdayCellHeight = 64;
+  static const double weekdayCircleSize = 40;
+  static const EdgeInsets weekdayRowPadding = EdgeInsets.symmetric(
+    horizontal: 8,
+  );
+  static const EdgeInsets weekdayCaptionPadding = EdgeInsets.fromLTRB(
+    RowMetrics.groupInset,
+    0,
+    RowMetrics.groupInset,
+    12,
+  );
+
   /// The fewest saved-filter chips a run must hold: each chip is clamped to
   /// this share of the row, so a long name ellipsizes rather than taking a
   /// run to itself, and the runs the user set
@@ -627,4 +642,9 @@ abstract final class FormMetrics {
   /// preview — one row and the edge of the next. With less, in landscape with
   /// the keyboard up, the preview scrolls with the form instead.
   static const double generatorPinnedMinBody = 64;
+
+  /// The widest a chip that carries a counter's own name gets in the strip
+  /// over the keyboard: about twenty letters and the token, so the chips
+  /// after it stay within a swipe.
+  static const double generatorCounterChipMaxWidth = 200;
 }

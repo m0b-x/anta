@@ -1298,9 +1298,15 @@ void main() {
     expect(box.height, surface.height * 0.92);
     expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
 
-    // The strip carries the clearance then, and gives way with the body.
+    // No room for the strip: it stays away, and the scroll view keeps the
+    // clearance.
     await tester.showKeyboard(find.byType(TextField).first);
     await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.generatorMarker('task')),
+      findsNothing,
+    );
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
     expect(tester.takeException(), isNull);
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.generatorClose));
     await tester.pumpAndSettle();

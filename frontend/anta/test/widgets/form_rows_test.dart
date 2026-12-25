@@ -7777,6 +7777,104 @@ void main() {
     });
   });
 
+  group('what the Generator asked of the shared rows', () {
+    testWidgets('a chip cuts its label and never its suffix', (tester) async {
+      Future<double> pump(String label) async {
+        await tester.pumpWidget(
+          host(
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 160,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FormChip(
+                    label: label,
+                    labelSuffix: '{c1}',
+                    selected: false,
+                    singleLine: true,
+                    identifier: 'chip',
+                    onTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final chip = tester.getRect(find.byType(FormChip));
+        final suffix = tester.getRect(find.text(' {c1}'));
+        expect(suffix.right, lessThanOrEqualTo(chip.right));
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.text(' {c1}'),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .didExceedMaxLines,
+          isFalse,
+        );
+        return chip.width;
+      }
+
+      expect(await pump('A'), lessThan(160));
+      expect(await pump('A counter with a very long name'), 160);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('chip'))
+            .getSemanticsData()
+            .label,
+        'A counter with a very long name\n{c1}',
+      );
+    });
+
+    testWidgets('a section count can wear an ink of its own', (tester) async {
+      Color? inkOf(String text) =>
+          tester.widget<Text>(find.text(text)).style?.color;
+      for (final singleLine in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FormSectionLabel(
+                text: 'a',
+                trailing: 'b',
+                trailingColor: Colors.red,
+                singleLine: singleLine,
+              ),
+            ),
+          ),
+        );
+        expect(inkOf('B'), Colors.red);
+        expect(inkOf('A'), isNot(Colors.red));
+      }
+    });
+
+    testWidgets('a stepper whose label says the value carries its id there', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          FormStepperRow(
+            label: 'Each value',
+            value: '3 times',
+            valueInLabelNode: true,
+            fieldIdentifier: 'each',
+            decrementTooltip: 'Less',
+            incrementTooltip: 'More',
+            onDecrement: () {},
+            onIncrement: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('each')).label,
+        'Each value\n3 times',
+      );
+    });
+  });
+
   group('weekday row', () {
     Widget row({
       Set<int> weekdays = const {DateTime.monday, DateTime.friday},
@@ -7828,7 +7926,7 @@ void main() {
       expect(drawnAt(tester), 1);
       expect(
         tester.getSize(find.byType(FormWeekdayRow)).height,
-        FormWeekdayRow.cellHeight,
+        FormMetrics.weekdayCellHeight,
       );
     });
 
@@ -7836,7 +7934,7 @@ void main() {
         'the caption that says why stays whole', (tester) async {
       const caption = FormCaption(
         text: 'Only with a step in days',
-        padding: FormWeekdayRow.captionPadding,
+        padding: FormMetrics.weekdayCaptionPadding,
       );
       final tapped = <int>[];
       await tester.pumpWidget(row(onToggle: tapped.add, caption: caption));

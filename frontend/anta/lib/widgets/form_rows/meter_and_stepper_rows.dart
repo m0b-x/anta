@@ -610,7 +610,8 @@ class FormStepperRow extends FormDividedRow {
   final bool enabled;
 
   /// A `SemanticsIds` value for the field's own node, the one a script
-  /// types into.
+  /// types into; under [valueInLabelNode], for the node that says the label
+  /// and the value.
   final String? fieldIdentifier;
 
   /// The label's node says the value after it ("Days before", then "2")
@@ -811,6 +812,7 @@ class FormStepperRow extends FormDividedRow {
             final Widget name = valueInLabelNode
                 ? Semantics(
                     container: true,
+                    identifier: fieldIdentifier,
                     label: '$label\n$value',
                     enabled: enabled ? null : false,
                     child: ExcludeSemantics(

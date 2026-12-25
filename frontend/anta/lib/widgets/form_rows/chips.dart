@@ -31,6 +31,11 @@ class FormChip extends StatelessWidget {
   /// inside the chip, which grows with it.
   final bool singleLine;
 
+  /// What the label must not lose when it is cut — a counter's token behind
+  /// its name — drawn after it in the same ink and never ellipsized. For a
+  /// [singleLine] chip.
+  final String? labelSuffix;
+
   /// The least the chip's body is wide, its label centred in it — for a
   /// chip whose label is two or three letters (a chart's "1Y"), which would
   /// otherwise be narrower than the 48 dp its target is tall.
@@ -46,6 +51,7 @@ class FormChip extends StatelessWidget {
     this.glyph,
     this.glyphColor,
     this.singleLine = false,
+    this.labelSuffix,
     this.minWidth = 0,
   });
 
@@ -53,17 +59,19 @@ class FormChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final ink = selected ? colorScheme.onSurface : colorScheme.onSurfaceVariant;
+    final style = TextStyle(
+      fontSize: FormMetrics.chipFontSize,
+      fontWeight: FontWeight.w500,
+      color: ink,
+    );
     final Widget text = Text(
       label,
       maxLines: singleLine ? 1 : null,
       overflow: singleLine ? TextOverflow.ellipsis : null,
-      style: TextStyle(
-        fontSize: FormMetrics.chipFontSize,
-        fontWeight: FontWeight.w500,
-        color: ink,
-      ),
+      style: style,
     );
     final leading = glyph;
+    final suffix = labelSuffix;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(FormMetrics.chipRadius),
       side: BorderSide(
@@ -91,18 +99,27 @@ class FormChip extends StatelessWidget {
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
-              child: leading == null
+              child: leading == null && suffix == null
                   ? text
                   : Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          leading,
-                          size: FormMetrics.chipGlyphSize,
-                          color: glyphColor ?? ink,
-                        ),
-                        const SizedBox(width: FormMetrics.chipGlyphGap),
+                        if (leading != null) ...[
+                          Icon(
+                            leading,
+                            size: FormMetrics.chipGlyphSize,
+                            color: glyphColor ?? ink,
+                          ),
+                          const SizedBox(width: FormMetrics.chipGlyphGap),
+                        ],
                         Flexible(child: text),
+                        if (suffix != null)
+                          Text(
+                            ' $suffix',
+                            semanticsLabel: suffix,
+                            maxLines: 1,
+                            style: style,
+                          ),
                       ],
                     ),
             ),

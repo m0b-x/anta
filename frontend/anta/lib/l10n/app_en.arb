@@ -18531,13 +18531,25 @@
       }
     }
   },
-  "generatorLess": "Less",
+  "generatorLess": "Less, {row}",
   "@generatorLess": {
-    "description": "Generator sheet: tooltip of a stepper minus button"
+    "description": "Generator sheet: tooltip of a stepper minus button, with its row's name",
+    "placeholders": {
+      "row": {
+        "type": "String",
+        "example": "How many"
+      }
+    }
   },
-  "generatorMore": "More",
+  "generatorMore": "More, {row}",
   "@generatorMore": {
-    "description": "Generator sheet: tooltip of a stepper plus button"
+    "description": "Generator sheet: tooltip of a stepper plus button, with its row's name",
+    "placeholders": {
+      "row": {
+        "type": "String",
+        "example": "How many"
+      }
+    }
   },
   "generatorMoreOptions": "More options",
   "@generatorMoreOptions": {

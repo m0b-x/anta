@@ -65,7 +65,10 @@ final class GeneratorPlan {
     required String appDateFormat,
     String? locale,
   }) {
-    final config = request.config;
+    // The constructor only asserts it, and a release build divides by it.
+    final config = request.config.repeatEach < 1
+        ? request.config.copyWith(repeatEach: 1)
+        : request.config;
     final isDate = config.middle == GeneratorMiddle.date;
     final maxValues = maxLines ~/ config.repeatEach;
 

@@ -9,7 +9,24 @@ import 'package:anta/utils/generator_series.dart';
 
 /// The Generator's series (`docs/bar-generator-roadmap.md` §3.2). Every date
 /// is spelled out: nothing here may read the clock.
+/// What the constructor refuses only in a debug build.
+class _NoCopies extends GeneratorConfig {
+  const _NoCopies() : super(count: 2, middle: GeneratorMiddle.number);
+
+  @override
+  int get repeatEach => 0;
+}
+
 void main() {
+  test('a config that asks for no copies writes each value once', () {
+    final plan = GeneratorPlan.of(
+      GeneratorRequest(config: const _NoCopies(), start: DateTime(2026)),
+      maxLines: 10,
+      appDateFormat: 'yyyy',
+    );
+    expect(plan.render(const []), '1\n2');
+  });
+
   const iso = 'yyyy-MM-dd';
 
   GeneratorPlan planOf(

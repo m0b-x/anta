@@ -15506,16 +15506,20 @@ class AppLocalizationsRo extends AppLocalizations {
       locale: localeName,
       other: 'de $count de ori',
       few: 'de $count ori',
-      one: 'o dată',
+      one: 'o singură dată',
     );
     return '$_temp0';
   }
 
   @override
-  String get generatorLess => 'Mai puțin';
+  String generatorLess(String row) {
+    return 'Mai puțin, $row';
+  }
 
   @override
-  String get generatorMore => 'Mai mult';
+  String generatorMore(String row) {
+    return 'Mai mult, $row';
+  }
 
   @override
   String get generatorMoreOptions => 'Mai multe opțiuni';
@@ -15551,7 +15555,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get generatorUnitYears => 'Ani';
 
   @override
-  String get generatorBackwards => 'Înapoi';
+  String get generatorBackwards => 'În ordine inversă';
 
   @override
   String get generatorEveryDay => 'În fiecare zi';

@@ -4,8 +4,6 @@ part of '../generator_sheet.dart';
 /// through [_update], which plans the series once: the sheet is rebuilt on
 /// each keyboard frame, and the plan with it would be.
 abstract class _GeneratorDraft extends State<GeneratorSheet> {
-  static const int _maxStep = 9999;
-
   /// The config as edited. Its weekdays may be empty here and nowhere else:
   /// the last day can be turned off on the way to another ([_draft]).
   late GeneratorConfig _config;
@@ -17,7 +15,13 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   DateTime? _until;
 
   late GeneratorPlan _plan;
-  List<int?> _counterValues = const [];
+
+  /// What the preview draws of [_plan], built with it: a build only reads it.
+  late _PreviewContent _preview;
+
+  /// Whether the count being typed is past the limit. The config never holds
+  /// it: the field is the only place such a number stands, until it is left.
+  bool _countPast = false;
 
   /// The counters' values as last read, by id.
   final Map<String, int> _counterReads = {};
@@ -33,6 +37,12 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   late final Map<_TextSlot, _TokenTextController> _texts;
   final Map<_TextSlot, FocusNode> _textFocus = {
     for (final slot in _TextSlot.values) slot: FocusNode(),
+  };
+
+  /// The rows of the text fields. Where no strip stands over the keyboard the
+  /// form scrolls behind it, so a field does not see that it is covered.
+  final Map<_TextSlot, GlobalKey> _textRows = {
+    for (final slot in _TextSlot.values) slot: GlobalKey(),
   };
   final _NumberField _countField = _NumberField(min: 1);
   final _NumberField _stepField = _NumberField(min: 1);
@@ -105,7 +115,7 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       _wideDateKey = dateKey;
       _wideDate = _widestDate();
     }
-    GlobalKey? focused;
+    GlobalKey? focused = _textRows[_focusedText];
     for (final field in _numberFields) {
       if (field.focus.hasFocus) focused = field.row;
     }
@@ -124,16 +134,23 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       field.dispose();
     }
     _reveal.dispose();
+    // The messenger cannot be looked up any more, and the bar is the
+    // overlay's: a sheet popped from outside leaves no dead Undo behind.
+    if (_resetSaid) OverlaySnackbar.hide();
     super.dispose();
   }
 
   // --- The draft -----------------------------------------------------------
 
-  /// [config] brought under [maxLines], which may have been lowered in the
-  /// settings since it was left: a value's copies first, then the values, so
-  /// the sheet never opens on a series that is cut or empty.
+  /// [config] brought under [maxLines]: a value's copies first, then the
+  /// values. On opening, because the limit may have been lowered in the
+  /// settings since; after every change, because the count How many does not
+  /// show — behind a pinned Until — is held to it as well.
   static GeneratorConfig _fitted(GeneratorConfig config, int maxLines) {
     final each = math.min(config.repeatEach, maxLines);
+    if (each == config.repeatEach && config.count <= maxLines ~/ each) {
+      return config;
+    }
     return config.copyWith(
       repeatEach: each,
       count: math.min(config.count, maxLines ~/ each),
@@ -164,19 +181,37 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       appDateFormat: widget.appDateFormat,
       locale: _locale,
     );
-    _counterValues = _plan.simulateCounters({
-      for (final counter in widget.counters)
-        if (_counterReads[counter.id] case final value?)
-          counter.id: (value: value, step: counter.step),
-    });
+    _preview = _PreviewContent.of(
+      _plan,
+      separator: _config.separator,
+      counterValues: _plan.simulateCounters({
+        for (final counter in widget.counters)
+          if (_counterReads[counter.id] case final value?)
+            counter.id: (value: value, step: counter.step),
+      }),
+    );
   }
 
-  void _update(VoidCallback change) {
+  /// The one way the draft changes. Unless [typing] in a number's own field,
+  /// a half-typed number is settled with it: an action reached without a
+  /// touch — a screen reader's — takes no focus, and would leave the field
+  /// blank beside a number that moved.
+  void _update(VoidCallback change, {bool typing = false}) {
     setState(() {
       change();
+      _config = _fitted(_config, widget.maxLines);
+      _countPast =
+          typing && _countField.focus.hasFocus && _isPast(_countField.typed);
       _replan();
     });
-    _showNumbers();
+    // A field that is switched off with the focus in it hands that to the
+    // text typed in before it, and the keyboard comes back up.
+    if (_stepField.focus.hasFocus && _config.middle == GeneratorMiddle.none ||
+        _numberStartField.focus.hasFocus &&
+            _config.middle != GeneratorMiddle.number) {
+      _blur();
+    }
+    _showNumbers(force: !typing);
     widget.onChanged(_draft);
   }
 
@@ -216,11 +251,16 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
 
   /// The strip comes and goes with the focus.
   void _onTextFocus() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (_textRows[_focusedText] case final row?) {
+      _reveal.afterFrame(context, row);
+    }
   }
 
   /// A chip's tap: [text] over the selection of the field [slot], the caret
-  /// behind it.
+  /// behind it and in sight: the field scrolls to what is typed, not to what
+  /// its controller is handed.
   void _insertText(_TextSlot slot, String text) {
     final controller = _texts[slot]!;
     final TextEditingValue(text: before, :selection) = controller.value;
@@ -231,6 +271,12 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       text: before.replaceRange(at.start, at.end, text),
       selection: TextSelection.collapsed(offset: at.start + text.length),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _textFocus[slot]!.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.bringIntoView(controller.selection.extent);
+    });
   }
 
   // --- The numbers ---------------------------------------------------------
@@ -243,10 +289,18 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   int get _shownCount =>
       _activeUntil == null ? _config.count : _plan.valueCount;
 
-  void _showNumbers() {
-    _countField.show(_shownCount);
-    _stepField.show(_config.step);
-    _numberStartField.show(_config.numberStart);
+  bool _isPast(int? count) => count != null && count > _maxCount;
+
+  void _showNumbers({bool force = false}) {
+    _countField.show(_shownCount, force: force);
+    _stepField.show(_config.step, force: force);
+    _numberStartField.show(_config.numberStart, force: force);
+  }
+
+  /// Settles a half-typed number for an action that changes no draft.
+  void _commitNumbers() {
+    if (_countPast) setState(() => _countPast = false);
+    _showNumbers(force: true);
   }
 
   void _onNumberFocus() {
@@ -254,49 +308,54 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
     for (final field in _numberFields) {
       if (field.focus.hasFocus) _reveal.afterFrame(context, field.row);
     }
-    // A count typed past the limit is only cut in the preview until the
-    // field is left.
-    if (!_countField.focus.hasFocus && _config.count > _maxCount) {
-      _update(() => _config = _config.copyWith(count: _maxCount));
-    } else {
-      _showNumbers();
+    if (_countPast && !_countField.focus.hasFocus) {
+      setState(() => _countPast = false);
     }
+    _showNumbers();
   }
 
+  /// The controller also speaks when only the caret moves, so what is
+  /// already known is passed over: it would unpin Until.
   void _onCountTyped() {
     final typed = _countField.typed;
-    if (typed == null || typed == _shownCount) return;
-    _setCount(typed);
+    if (typed == null) {
+      if (_countPast) setState(() => _countPast = false);
+      return;
+    }
+    if (_isPast(typed) ? _countPast : !_countPast && typed == _shownCount) {
+      return;
+    }
+    _setCount(typed, typing: true);
   }
 
   /// Any count the user gives ends a pinned Until: the last word wins.
-  void _setCount(int count) => _update(() {
-    _config = _config.copyWith(count: math.max(1, count));
+  void _setCount(int count, {bool typing = false}) => _update(() {
+    _config = _config.copyWith(count: count);
     _until = null;
-  });
+  }, typing: typing);
 
   void _onStepTyped() {
     final typed = _stepField.typed;
     if (typed == null || typed == _config.step) return;
-    _setStep(typed);
+    _setStep(typed, typing: true);
   }
 
-  void _setStep(int step) =>
-      _update(() => _config = _config.copyWith(step: step.clamp(1, _maxStep)));
+  void _setStep(int step, {bool typing = false}) =>
+      _update(() => _config = _config.copyWith(step: step), typing: typing);
 
   void _onNumberStartTyped() {
     final typed = _numberStartField.typed;
     if (typed == null || typed == _config.numberStart) return;
-    _setNumberStart(typed);
+    _setNumberStart(typed, typing: true);
   }
 
-  void _setNumberStart(int number) =>
-      _update(() => _config = _config.copyWith(numberStart: number));
-
-  void _setEach(int each) => _update(
-    () =>
-        _config = _config.copyWith(repeatEach: each.clamp(1, widget.maxLines)),
+  void _setNumberStart(int number, {bool typing = false}) => _update(
+    () => _config = _config.copyWith(numberStart: number),
+    typing: typing,
   );
+
+  void _setEach(int each) =>
+      _update(() => _config = _config.copyWith(repeatEach: each));
 
   // --- The days ------------------------------------------------------------
 
@@ -398,18 +457,25 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
     return null;
   }
 
-  /// Binds [id] at [index], or with null takes the binding away. The rows
-  /// offer that for the last binding only: the config holds them as a list,
-  /// and one taken from its front would hand `{c1}` the counter of `{c2}`.
+  /// Binds [id] at [index], or with null takes the binding away, and with it
+  /// one behind it whose counter is gone: the config holds them as a list, and
+  /// what moved up would count for `{c1}`. The rows offer None to the first
+  /// only while the second shows none.
+  ///
+  /// A counter picked over one that is gone starts from Increment, which is
+  /// what the row beside it reads: the old operation was never shown.
   void _bindCounter(int index, String? id) {
-    if (id != null && _boundCounter(index)?.id == id) return;
+    final bound = _boundCounter(index);
+    if (bound?.id == id) return;
     final counters = List.of(_config.counters);
     if (id == null) {
-      if (index < counters.length) counters.removeAt(index);
-    } else if (index < counters.length) {
-      counters[index] = counters[index].copyWith(counterId: id);
-    } else {
+      counters.removeRange(index, counters.length);
+    } else if (index == counters.length) {
       counters.add(CounterBinding(counterId: id));
+    } else {
+      counters[index] = bound == null
+          ? CounterBinding(counterId: id)
+          : counters[index].copyWith(counterId: id);
     }
     _update(() => _config = _config.copyWith(counters: counters));
     if (id != null) unawaited(_readCounter(id));
@@ -434,6 +500,18 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       _counterReads[id] = value!;
       _replan();
     });
+  }
+
+  // --- More options -------------------------------------------------------
+
+  void _toggleMore() {
+    if (_moreOpen &&
+        (_focusedText == _TextSlot.beforeSeries ||
+            _focusedText == _TextSlot.afterSeries)) {
+      _blur();
+    }
+    _commitNumbers();
+    setState(() => _moreOpen = !_moreOpen);
   }
 
   // --- Reset ---------------------------------------------------------------
@@ -466,6 +544,7 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
       actionIdentifier: SemanticsIds.snackbarUndo,
       overSheet: true,
       onAction: () {
+        _resetSaid = false;
         if (mounted) _restore(config, start, until);
       },
     );

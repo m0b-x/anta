@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,6 +44,7 @@ class GeneratorSheetRobot {
     String appDateFormat = 'yyyy-MM-dd',
     List<GeneratorCounterChoice> counters = const [],
     Map<String, int> counterValues = const {},
+    Future<int?> Function(String id)? readCounter,
     String locale = 'en',
     double textScale = 1,
     Size size = const Size(360, 780),
@@ -78,6 +80,7 @@ class GeneratorSheetRobot {
                   counters: counters,
                   readCounter: (id) async {
                     outcome.reads.add(id);
+                    if (readCounter != null) return readCounter(id);
                     return counterValues[id];
                   },
                   onDraft: outcome.drafts.add,
@@ -133,6 +136,18 @@ class GeneratorSheetRobot {
     await tester.pumpAndSettle();
   }
 
+  /// The tap a screen reader performs: no pointer, so nothing that hangs on
+  /// a touch outside a field happens.
+  Future<void> activate(String id) async {
+    if (carrier(id).evaluate().isNotEmpty) {
+      await tester.ensureVisible(carrier(id));
+      await tester.pumpAndSettle();
+    }
+    final node = tester.getSemantics(find.bySemanticsIdentifier(id));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> _tapItem(Finder item) async {
     await tester.ensureVisible(item);
     await tester.pumpAndSettle();
@@ -165,6 +180,14 @@ class GeneratorSheetRobot {
     await tester.pumpAndSettle();
   }
 
+  /// The page pops everything over it — a sync that closes the note.
+  Future<void> popFromOutside() async {
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+  }
+
   bool get canInsert =>
       tester
           .widget<FilledButton>(
@@ -192,6 +215,36 @@ class GeneratorSheetRobot {
 
   /// The rows the card shows, or the reason it is empty.
   List<String> get previewLines => _preview.sublist(1);
+
+  /// The boxes of the texts in the card, the number and the line of each row
+  /// in turn.
+  List<Rect> get previewTexts => [
+    for (final element
+        in find
+            .descendant(
+              of: carrier(SemanticsIds.generatorPreview),
+              matching: find.byType(RichText),
+            )
+            .evaluate()
+            // The section label and its count.
+            .skip(2))
+      if (element.renderObject case final RenderBox box)
+        box.localToGlobal(Offset.zero) & box.size,
+  ];
+
+  /// The ink the count over the card is drawn in.
+  Color? get previewCountColor => tester
+      .widget<RichText>(
+        find
+            .descendant(
+              of: carrier(SemanticsIds.generatorPreview),
+              matching: find.byType(RichText),
+            )
+            .at(1),
+      )
+      .text
+      .style
+      ?.color;
 
   /// Whether the preview stands above the form instead of scrolling with it.
   bool get previewPinned => find
@@ -230,6 +283,50 @@ class GeneratorSheetRobot {
     await tester.pumpAndSettle();
   }
 
+  /// Whether any field has the focus.
+  bool get isTyping => tester
+      .widgetList<EditableText>(
+        find.descendant(of: sheet, matching: find.byType(EditableText)),
+      )
+      .any((field) => field.focusNode.hasFocus);
+
+  /// The caret of the field [id], in the field's own box.
+  (Rect caret, Size field) caretIn(String id) {
+    final editable = tester.state<EditableTextState>(_field(id)).renderEditable;
+    return (
+      editable.getLocalRectForCaret(controllerOf(id).selection.extent),
+      editable.size,
+    );
+  }
+
+  /// The row the field [id] stands in, and the part of the screen the form
+  /// scrolls in above the keyboard.
+  (Rect row, Rect view) rowAndView(String id) {
+    final row = find
+        .ancestor(
+          of: carrier(id),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is FormEntryRow || widget is FormStepperRow,
+          ),
+        )
+        .first;
+    final body = find
+        .descendant(of: sheet, matching: find.byType(SingleChildScrollView))
+        .first;
+    final view = tester.getRect(body);
+    final media = MediaQuery.of(tester.element(sheet));
+    final keyboard = media.size.height - media.viewInsets.bottom;
+    return (
+      tester.getRect(row),
+      Rect.fromLTRB(
+        view.left,
+        view.top,
+        view.right,
+        view.bottom < keyboard ? view.bottom : keyboard,
+      ),
+    );
+  }
+
   /// Takes the focus from whatever is typed in, as the keyboard's Done does.
   Future<void> done() async {
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -246,14 +343,27 @@ class GeneratorSheetRobot {
     );
   }
 
+  static final List<String> stripChips = [
+    SemanticsIds.generatorMarker('task'),
+    SemanticsIds.generatorMarker('bullet'),
+    SemanticsIds.generatorMarker('number'),
+    SemanticsIds.generatorToken('n'),
+    SemanticsIds.generatorToken('k'),
+    SemanticsIds.generatorToken('c1'),
+    SemanticsIds.generatorToken('c2'),
+  ];
+
   bool get stripShown =>
       carrier(SemanticsIds.generatorMarker('task')).evaluate().isNotEmpty;
 
   bool chipEnabled(String id) =>
       _row<FormChip>((chip) => chip.identifier == id).onTap != null;
 
-  String chipLabel(String id) =>
-      _row<FormChip>((chip) => chip.identifier == id).label;
+  /// The chip's words, the part that is never cut last.
+  String chipLabel(String id) {
+    final chip = _row<FormChip>((chip) => chip.identifier == id);
+    return [chip.label, ?chip.labelSuffix].join(' ');
+  }
 
   // --- The rows -------------------------------------------------------------
 
@@ -318,6 +428,10 @@ class GeneratorSheetRobot {
         (row) => row.identifier == SemanticsIds.generatorReset,
       ).onTap !=
       null;
+
+  /// The words of a stepper's two buttons.
+  (String less, String more) stepperTooltips(String id) =>
+      (_stepper(id).decrementTooltip, _stepper(id).incrementTooltip);
 
   Future<void> reset() => tap(SemanticsIds.generatorReset);
 

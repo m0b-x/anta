@@ -37,7 +37,7 @@ mixin _GeneratorRows on _GeneratorDraft {
           labelIndent: FormMetrics.dividerIndentGlyph,
           expanded: _moreOpen,
           identifier: SemanticsIds.generatorMoreOptions,
-          onTap: () => setState(() => _moreOpen = !_moreOpen),
+          onTap: _toggleMore,
         ),
       ],
     ),
@@ -110,6 +110,7 @@ mixin _GeneratorRows on _GeneratorDraft {
           if (_boundCounter(i) != null) _counterToken(i),
       };
     return FormEntryRow(
+      key: _textRows[slot],
       glyph: glyph,
       controller: controller,
       focusNode: _textFocus[slot],
@@ -142,7 +143,7 @@ mixin _GeneratorRows on _GeneratorDraft {
           identifier: SemanticsIds.generatorCount,
           widestValue: _widestNumber,
           onDecrement: _shownCount > 1
-              ? () => _setCount(math.min(_shownCount - 1, _maxCount))
+              ? () => _setCount(_shownCount - 1)
               : null,
           onIncrement: _shownCount < _maxCount
               ? () => _setCount(_shownCount + 1)
@@ -151,26 +152,24 @@ mixin _GeneratorRows on _GeneratorDraft {
         _buildUntil(l10n),
         FormIndentedRow(
           dividerIndent: FormMetrics.dividerIndentPlain,
-          child: Semantics(
-            identifier: SemanticsIds.generatorEach,
-            child: FormStepperRow(
-              label: l10n.generatorEach,
-              value: l10n.generatorEachTimes(each),
-              widestValue: l10n.generatorEachTimes(widget.maxLines),
-              valueInLabelNode: true,
-              decrementTooltip: l10n.generatorLess,
-              incrementTooltip: l10n.generatorMore,
-              decrementIdentifier: SemanticsIds.generatorLess(
-                SemanticsIds.generatorEach,
-              ),
-              incrementIdentifier: SemanticsIds.generatorMore(
-                SemanticsIds.generatorEach,
-              ),
-              onDecrement: each > 1 ? () => _setEach(each - 1) : null,
-              onIncrement: values * (each + 1) <= widget.maxLines
-                  ? () => _setEach(each + 1)
-                  : null,
+          child: FormStepperRow(
+            label: l10n.generatorEach,
+            value: l10n.generatorEachTimes(each),
+            widestValue: l10n.generatorEachTimes(widget.maxLines),
+            valueInLabelNode: true,
+            fieldIdentifier: SemanticsIds.generatorEach,
+            decrementTooltip: l10n.generatorLess(l10n.generatorEach),
+            incrementTooltip: l10n.generatorMore(l10n.generatorEach),
+            decrementIdentifier: SemanticsIds.generatorLess(
+              SemanticsIds.generatorEach,
             ),
+            incrementIdentifier: SemanticsIds.generatorMore(
+              SemanticsIds.generatorEach,
+            ),
+            onDecrement: each > 1 ? () => _setEach(each - 1) : null,
+            onIncrement: values * (each + 1) <= widget.maxLines
+                ? () => _setEach(each + 1)
+                : null,
           ),
         ),
       ],
@@ -201,8 +200,8 @@ mixin _GeneratorRows on _GeneratorDraft {
     maxDigits: widestValue.length,
     enabled: enabled,
     fieldIdentifier: live ? identifier : null,
-    decrementTooltip: l10n.generatorLess,
-    incrementTooltip: l10n.generatorMore,
+    decrementTooltip: l10n.generatorLess(label),
+    incrementTooltip: l10n.generatorMore(label),
     decrementIdentifier: live ? SemanticsIds.generatorLess(identifier) : null,
     incrementIdentifier: live ? SemanticsIds.generatorMore(identifier) : null,
     onDecrement: onDecrement,
@@ -244,6 +243,7 @@ mixin _GeneratorRows on _GeneratorDraft {
     return FormIndentedRow(
       dividerIndent: FormMetrics.dividerIndentPlain,
       child: FormCaptionSlot(
+        alignment: AlignmentDirectional.centerStart,
         candidates: [day(live: false), count(live: false)],
         child: _config.middle == GeneratorMiddle.number
             ? count(live: true)
@@ -271,13 +271,14 @@ mixin _GeneratorRows on _GeneratorDraft {
       live: live,
       enabled: enabled,
       onDecrement: step > 1 ? () => _setStep(step - 1) : null,
-      onIncrement: step < _GeneratorDraft._maxStep
+      onIncrement: step < GeneratorConfig.maxStep
           ? () => _setStep(step + 1)
           : null,
     );
     return FormIndentedRow(
       dividerIndent: FormMetrics.dividerIndentPlain,
       child: FormCaptionSlot(
+        alignment: AlignmentDirectional.centerStart,
         candidates: [for (final label in labels) row(label, live: false)],
         child: row(
           _isDate ? _stepLabel(l10n, _config.unit) : l10n.generatorStep,
@@ -404,7 +405,7 @@ mixin _GeneratorRows on _GeneratorDraft {
     FormCaption caption(String text, {bool error = false}) => FormCaption(
       text: text,
       error: error,
-      padding: FormWeekdayRow.captionPadding,
+      padding: FormMetrics.weekdayCaptionPadding,
     );
     return FormWeekdayRow(
       weekdays: days,
@@ -538,19 +539,15 @@ mixin _GeneratorRows on _GeneratorDraft {
   );
 
   /// The second counter waits for the first, and the first cannot be taken
-  /// away under the second ([_bindCounter]).
+  /// away under a second that counts ([_bindCounter]). A name the user wrote
+  /// may wrap: nothing is held open for the longest of them.
   Widget _buildCounter(AppLocalizations l10n, int index) {
     const none = '';
     final bound = _boundCounter(index);
-    final counters = _config.counters.length;
     return FormMenuRow<String>(
       glyph: Icons.exposure_plus_1_rounded,
       label: l10n.generatorCounter(_counterToken(index)),
       value: bound?.name ?? l10n.generatorCounterNone,
-      valueTemplates: [
-        l10n.generatorCounterNone,
-        for (final counter in widget.counters) counter.name,
-      ],
       selected: bound?.id ?? none,
       menuWidth: FormMetrics.menuWidth,
       identifier: SemanticsIds.generatorCounter(index + 1),
@@ -558,12 +555,12 @@ mixin _GeneratorRows on _GeneratorDraft {
         FormMenuItem(
           value: none,
           label: l10n.generatorCounterNone,
-          enabled: index + 1 >= counters,
+          enabled: _boundCounter(index + 1) == null,
         ),
         for (final counter in widget.counters)
           FormMenuItem(value: counter.id, label: counter.name),
       ],
-      onSelected: widget.counters.isEmpty || index > counters
+      onSelected: widget.counters.isEmpty || index > _config.counters.length
           ? null
           : (id) => _bindCounter(index, id == none ? null : id),
     );
@@ -595,23 +592,31 @@ mixin _GeneratorRows on _GeneratorDraft {
 
   // --- The strip -----------------------------------------------------------
 
+  /// Whether any chip means something in [slot]: the texts around the series
+  /// take a counter's token and nothing else.
+  bool _hasLiveChip(_TextSlot slot) =>
+      slot.onLine ||
+      [
+        for (var i = 0; i < GeneratorConfig.maxCounters; i++) _boundCounter(i),
+      ].nonNulls.isNotEmpty;
+
   /// The chips for the field [slot]: the line markers for Before, then the
   /// tokens; what means nothing in [slot] is off in its place.
   Widget _buildStrip(AppLocalizations l10n, _TextSlot slot) {
-    FormChip chip(
+    _StripChip chip(
       String label,
       String text, {
+      String? token,
       required String identifier,
       required bool enabled,
-      bool singleLine = false,
-    }) => FormChip(
+    }) => _StripChip(
       label: label,
-      selected: false,
-      singleLine: singleLine,
+      token: token,
       identifier: identifier,
       onTap: enabled ? () => _insertText(slot, text) : null,
     );
     return _TokenStrip(
+      slot: slot,
       chips: [
         for (final (name, label, text) in const [
           ('task', '- [ ]', '- [ ] '),
@@ -638,14 +643,12 @@ mixin _GeneratorRows on _GeneratorDraft {
         ),
         for (var i = 0; i < GeneratorConfig.maxCounters; i++)
           chip(
-            switch (_boundCounter(i)) {
-              null => l10n.generatorTokenCounter(i + 1, _counterToken(i)),
-              final counter => '${counter.name} ${_counterToken(i)}',
-            },
+            _boundCounter(i)?.name ??
+                l10n.generatorTokenCounter(i + 1, _counterToken(i)),
             _counterToken(i),
+            token: _boundCounter(i) == null ? null : _counterToken(i),
             identifier: SemanticsIds.generatorToken('c${i + 1}'),
             enabled: _boundCounter(i) != null,
-            singleLine: true,
           ),
       ],
     );
