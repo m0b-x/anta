@@ -2,8 +2,9 @@
 
 **Status: IN PROGRESS 2026-12-25 — issue #24, branch
 `feature/24-bar-generator`. The sheet is designed and the owner said yes to
-its direction (§3.6); G1 (model, series, settings) is being built; G2
-(sheet, button, insert) is next.**
+its direction (§3.6); G1 (model, series, settings) is committed at
+`bde99700`, its review pending; G2 (the sheet) is being built; G3 (button,
+insert, the limit's row) is next.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
@@ -71,8 +72,11 @@ The lead's readings, each reversible — the owner has not confirmed them:
   (text before the series, the lines, text after it), through the path a
   repeating shortcut uses today. The preview shows the same numbers and
   counts nothing.
-- **GQ** The date format defaults to the app's date format setting; the
-  sheet offers the shortcut editor's list.
+- **GQ** The date format defaults to what the bar's Date button writes —
+  the active bar's `default_date` format, else the applier's fallback
+  (`yyyy-MM-dd`); the sheet offers the shortcut editor's list. Not taken:
+  `SettingsKeys.dateFormat`, which nothing in the app writes and only the
+  unused `DateShortcutHandler` reads.
 - **GR** Only the note editor's bar draws the button. The bars over an
   event's description and in the guide's try-it editor leave it out.
 - **GS** GJ applies when the separator holds a line break; a one-line series
@@ -190,9 +194,9 @@ selection is the one it holds when the sheet closes.
 ### 3.5 The sheet — `lib/widgets/generator_sheet.dart`
 
 Grouped form rows on the form sheet's chrome (`FormSheetFrame`), opened by
-a static `show` that takes the stored config, the limit, the counters and a
-reader for a counter's current value, and returns a `GeneratorRequest` on
-Insert or null. It hands the draft to its caller on every way out (GD), and
+a static `show` that takes the stored config, the limit, the default date
+format (GQ), the counters and a reader for a counter's current value, and
+returns a `GeneratorRequest` on Insert or null. It hands the draft to its caller on every way out (GD), and
 has no leave guard. Reset returns every field to GT at once.
 
 It shows: Before, the middle switch, After; the start date, the format,
