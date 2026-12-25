@@ -162,10 +162,13 @@ class MacosDevice implements Device {
     }
   }
 
+  /// [phoneLayout] keeps the phone's layout on, or the Mac's when false;
+  /// null leaves it to the environment this process runs in.
   @override
   Future<AppLaunch> launchApp({
     required int vmServicePort,
     int? previousVmServicePort,
+    bool? phoneLayout,
   }) async {
     if (!await isInstalled()) {
       throw DeviceFailure(
@@ -182,7 +185,10 @@ class MacosDevice implements Device {
       executable: executablePath,
       arguments: const [],
       posixLogPath: paths.appLog,
-      environment: desktopEngineEnvironment(vmServicePort),
+      environment: {
+        ...desktopEngineEnvironment(vmServicePort),
+        ...phoneLayoutEnvironment(phoneLayout),
+      },
     );
     final pid = await startWrapperDetached(
       paths: paths,

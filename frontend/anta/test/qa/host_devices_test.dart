@@ -1,7 +1,11 @@
 import 'dart:io';
 
+import 'package:anta/core/mac_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/qa/qa.dart'
+    show PhoneLayoutOption, QaCommand, QaCommandRunner, QaContext;
+import '../../tool/qa/src/device.dart';
 import '../../tool/qa/src/errors.dart';
 import '../../tool/qa/src/ios_device.dart';
 import '../../tool/qa/src/macos_device.dart';
@@ -283,5 +287,147 @@ void main() {
       );
       expect(device.screencapPng, throwsA(isA<UnsupportedOnPlatform>()));
     });
+
+    group('the phone-layout switch', () {
+      test('is the variable the app reads, and only on asks for it', () {
+        expect(phoneLayoutVariable, MacLayout.phoneLayoutVariable);
+        bool requested(bool? phoneLayout) =>
+            MacLayout.phoneLayoutRequested(phoneLayoutEnvironment(phoneLayout));
+        expect(requested(true), isTrue);
+        expect(requested(false), isFalse);
+        expect(phoneLayoutEnvironment(false), isNotEmpty);
+        expect(phoneLayoutEnvironment(null), isEmpty);
+      });
+
+      test('reaches the process a launch starts', () async {
+        final device = MacosDevice(
+          paths: paths,
+          runner: FakeProcessRunner(),
+          productName: 'ANTA',
+        );
+        // Stands in for the app: it says what it was given and exits.
+        File(device.executablePath)
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '#!/bin/sh\necho "layout=[\$$phoneLayoutVariable]"\n',
+          );
+        Process.runSync('chmod', ['+x', device.executablePath]);
+
+        Future<String> said(bool? phoneLayout) async {
+          await device.launchApp(vmServicePort: 1, phoneLayout: phoneLayout);
+          final log = File(paths.appLog);
+          for (var i = 0; i < 100; i++) {
+            final text = log.readAsStringSync();
+            if (text.endsWith('\n')) return text.trim();
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          return 'nothing within 5 s';
+        }
+
+        expect(await said(true), 'layout=[1]');
+        expect(await said(false), 'layout=[0]');
+        final inherited = Platform.environment[phoneLayoutVariable] ?? '';
+        expect(await said(null), 'layout=[$inherited]');
+      }, skip: Platform.isWindows ? 'the app is started by /bin/sh' : false);
+
+      test('is exported to flutter by a run, which hands it on', () {
+        final script = writeLaunchWrapper(
+          paths: paths,
+          flutterExecutable: 'flutter',
+          arguments: const ['run'],
+          environment: phoneLayoutEnvironment(true),
+        ).readAsStringSync();
+        final export = script.indexOf(phoneLayoutVariable);
+        expect(export, isNonNegative);
+        expect(export, lessThan(script.indexOf('flutter')));
+      });
+
+      test('is a flag of run and relaunch, unset by default, and says it is '
+          'ignored on a phone', () async {
+        final said = <String>[];
+        Future<bool?> asked(Device device, List<String> flags) async {
+          said.clear();
+          final verb = _LayoutVerb();
+          final runner =
+              QaCommandRunner(
+                  contextFactory: (results) => _DeviceContext(results, device),
+                  commands: [verb],
+                )
+                ..lineSink = (line, {required prefix, required isError}) =>
+                    said.add(line);
+          await runner.run(['layout-test', ...flags]);
+          return verb.asked;
+        }
+
+        final mac = MacosDevice(
+          paths: paths,
+          runner: FakeProcessRunner(),
+          productName: 'ANTA',
+        );
+        expect(await asked(mac, const []), isNull);
+        expect(await asked(mac, const ['--phone-layout']), isTrue);
+        expect(await asked(mac, const ['--no-phone-layout']), isFalse);
+        expect(said, isEmpty);
+
+        for (final kind in [DeviceKind.android, DeviceKind.ios]) {
+          final phone = _PhoneDevice(kind);
+          expect(await asked(phone, const []), isNull);
+          expect(said, isEmpty);
+          expect(await asked(phone, const ['--phone-layout']), isNull);
+          expect(said.single, startsWith('note: --phone-layout ignored'));
+        }
+
+        final verbs = QaCommandRunner().commands;
+        for (final name in ['run', 'relaunch']) {
+          expect(
+            verbs[name]!.argParser.options.keys,
+            contains('phone-layout'),
+            reason: name,
+          );
+        }
+      });
+    });
   });
+}
+
+class _LayoutVerb extends QaCommand with PhoneLayoutOption {
+  _LayoutVerb() {
+    addPhoneLayoutOption(argParser);
+  }
+
+  bool? asked;
+
+  @override
+  String get name => 'layout-test';
+
+  @override
+  String get description => 'keeps what the layout flag asks of the device';
+
+  @override
+  Future<int> run() async {
+    asked = phoneLayoutFor(await context.device());
+    return 0;
+  }
+}
+
+class _DeviceContext extends QaContext {
+  _DeviceContext(super.globalResults, this.dev);
+
+  final Device dev;
+
+  @override
+  Future<Device> device() async => dev;
+}
+
+class _PhoneDevice implements Device {
+  _PhoneDevice(this.kind);
+
+  @override
+  final DeviceKind kind;
+
+  @override
+  String get label => kind.label;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

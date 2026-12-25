@@ -2019,6 +2019,7 @@ abstract class LaunchingCommand extends QaCommand {
   Future<int> launch(
     String command, {
     List<String> extraArgs = const [],
+    Map<String, String> environment = const {},
   }) async {
     final ctx = context;
     final device = await ctx.device();
@@ -2037,6 +2038,7 @@ abstract class LaunchingCommand extends QaCommand {
       paths: ctx.paths,
       flutterExecutable: findFlutter(),
       arguments: args,
+      environment: environment,
       onProgress: ctx.verbose ? (line) => warn('  $line') : null,
       onHeartbeat: (elapsed, lastLine) => warn(
         'still waiting for flutter $command (${elapsed.inSeconds} s)'
@@ -2259,19 +2261,53 @@ mixin QaMarkers on QaCommand {
   }
 }
 
+/// Shared by `run` and `relaunch`: the switch that keeps the phone's layout
+/// on the Mac build, which the app reads once as it starts.
+mixin PhoneLayoutOption on QaCommand {
+  void addPhoneLayoutOption(ArgParser parser) {
+    parser.addFlag(
+      'phone-layout',
+      defaultsTo: null,
+      help:
+          'macOS: start the app in the phone\'s layout instead of the Mac\'s '
+          '(--no-phone-layout: the Mac\'s). Holds for this launch only; '
+          'without the flag $phoneLayoutVariable decides, so '
+          '`$phoneLayoutVariable=1 qa pass …` keeps it for a whole pass. '
+          'Ignored on Android and iOS.',
+    );
+  }
+
+  /// What the flag asks of a launch on [device]; null when it was not given,
+  /// and on a phone, which has no other layout.
+  bool? phoneLayoutFor(Device device) {
+    final asked = argResults!['phone-layout'] as bool?;
+    if (asked == null || device.kind == DeviceKind.macos) return asked;
+    out(
+      'note: --${asked ? '' : 'no-'}phone-layout ignored — ${device.label} '
+      'has the phone\'s layout only',
+    );
+    return null;
+  }
+}
+
 /// Starts the installed build with a deterministic VM service port and waits
 /// until the agent answers, so the next verb has somewhere to talk to.
 mixin InstalledLaunch on QaCommand {
   Future<AgentClient?> launchInstalled(
     QaContext ctx, {
     Duration vmTimeout = const Duration(seconds: 45),
+    bool? phoneLayout,
   }) async {
     // Whatever ends this launch early — the launch itself throwing after the
     // force-stop included — must not leave the old app's closed client
     // cached as the agent or the driver for the next step.
     var adopted = false;
     try {
-      final agent = await _launchInstalled(ctx, vmTimeout: vmTimeout);
+      final agent = await _launchInstalled(
+        ctx,
+        vmTimeout: vmTimeout,
+        phoneLayout: phoneLayout,
+      );
       adopted = agent != null;
       return agent;
     } finally {
@@ -2282,16 +2318,22 @@ mixin InstalledLaunch on QaCommand {
   Future<AgentClient?> _launchInstalled(
     QaContext ctx, {
     required Duration vmTimeout,
+    required bool? phoneLayout,
   }) async {
     final device = await ctx.device();
     final port = await pickFreePort();
-    final previous = Uri.tryParse(await ctx.recordedVmUri() ?? '')?.port;
-    final launch = await device.launchApp(
-      vmServicePort: port,
-      previousVmServicePort: previous == null || previous == 0
-          ? null
-          : previous,
-    );
+    final recorded = Uri.tryParse(await ctx.recordedVmUri() ?? '')?.port;
+    final previous = recorded == 0 ? null : recorded;
+    final launch = device is MacosDevice
+        ? await device.launchApp(
+            vmServicePort: port,
+            previousVmServicePort: previous,
+            phoneLayout: phoneLayout,
+          )
+        : await device.launchApp(
+            vmServicePort: port,
+            previousVmServicePort: previous,
+          );
     if (device is AndroidDevice) {
       final warning = await recordLaunch(
         device.adb,
@@ -2424,9 +2466,10 @@ mixin InstalledLaunch on QaCommand {
   }
 }
 
-class RunAppCommand extends LaunchingCommand with QaMarkers {
+class RunAppCommand extends LaunchingCommand with QaMarkers, PhoneLayoutOption {
   RunAppCommand() {
     addMarkerOptions(argParser);
+    addPhoneLayoutOption(argParser);
   }
 
   @override
@@ -2445,7 +2488,10 @@ class RunAppCommand extends LaunchingCommand with QaMarkers {
     await applyMarkers(ctx, device);
     await device.forceStop();
     final started = DateTime.now();
-    final code = await launch('run');
+    final code = await launch(
+      'run',
+      environment: phoneLayoutEnvironment(phoneLayoutFor(device)),
+    );
     if (device is AndroidDevice) await _recordInstalled(ctx, device, started);
     await reportQaMarkers(
       ctx: ctx,
@@ -2477,9 +2523,10 @@ class RunAppCommand extends LaunchingCommand with QaMarkers {
 }
 
 class RelaunchCommand extends QaCommand
-    with PostActions, QaMarkers, InstalledLaunch {
+    with PostActions, QaMarkers, InstalledLaunch, PhoneLayoutOption {
   RelaunchCommand() {
     addMarkerOptions(argParser);
+    addPhoneLayoutOption(argParser);
     addPostActionOptions(argParser);
     argParser.addFlag(
       awaitQuietFlag.substring(2),
@@ -2507,7 +2554,7 @@ class RelaunchCommand extends QaCommand
     await applyMarkers(ctx, device);
     final stamp = logcatStamp(DateTime.now());
     await device.forceStop();
-    await launchInstalled(ctx);
+    await launchInstalled(ctx, phoneLayout: phoneLayoutFor(device));
     await reportQaMarkers(
       ctx: ctx,
       stamp: stamp,

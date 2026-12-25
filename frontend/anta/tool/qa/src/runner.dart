@@ -52,6 +52,20 @@ Map<String, String> desktopEngineEnvironment(int vmServicePort) {
   };
 }
 
+/// The variable the Mac app reads its layout from at start-up: the app's
+/// `MacLayout.phoneLayoutVariable`, named again here because the tool cannot
+/// import Flutter code. `test/qa/host_devices_test.dart` holds the two equal.
+const String phoneLayoutVariable = 'ANTA_PHONE_LAYOUT';
+
+/// What a launch of the Mac app adds to its environment for the layout.
+///
+/// Null adds nothing, so the app inherits whatever this process was given:
+/// one export then covers every relaunch of a `pass`. False therefore says
+/// `0` rather than nothing, or it could not undo that export.
+Map<String, String> phoneLayoutEnvironment(bool? phoneLayout) => {
+  if (phoneLayout != null) phoneLayoutVariable: phoneLayout ? '1' : '0',
+};
+
 /// Builds the `flutter run` / `flutter attach` argument vector.
 List<String> buildFlutterArgs({
   required String command,
@@ -118,6 +132,7 @@ File writeLaunchWrapper({
   required QaPaths paths,
   required String flutterExecutable,
   required List<String> arguments,
+  Map<String, String> environment = const {},
 }) => writeWrapperScript(
   paths: paths,
   baseName: 'run_cmd',
@@ -125,6 +140,7 @@ File writeLaunchWrapper({
   arguments: arguments,
   posixLogPath: paths.runLog,
   idleStdin: true,
+  environment: environment,
 );
 
 /// Writes one wrapper script that a detached start can own.
@@ -326,6 +342,7 @@ Future<LaunchResult> launchDetached({
   required QaPaths paths,
   required String flutterExecutable,
   required List<String> arguments,
+  Map<String, String> environment = const {},
   Duration timeout = const Duration(minutes: 8),
   void Function(String)? onProgress,
   void Function(Duration elapsed, String lastLine)? onHeartbeat,
@@ -348,6 +365,7 @@ Future<LaunchResult> launchDetached({
     paths: paths,
     flutterExecutable: flutterExecutable,
     arguments: arguments,
+    environment: environment,
   );
   final pid = await startWrapperDetached(
     paths: paths,

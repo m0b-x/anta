@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 import 'bloc/app_settings/app_settings_bloc.dart';
 import 'bloc/calendar/calendar_bloc.dart';
@@ -18,6 +19,7 @@ import 'constants/app_icon_sizes.dart';
 import 'constants/app_spacing.dart';
 import 'constants/app_theme.dart';
 import 'core/di/injection.dart';
+import 'core/mac_layout.dart';
 import 'core/qa/qa_bootstrap.dart';
 import 'core/qa/qa_mode.dart';
 import 'core/qa/qa_overrides.dart';
@@ -260,6 +262,11 @@ Future<void> openDatabaseForLaunch({
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // First, because the launch can show a frame of its own long before the
+  // app's: a migration's, or a failed open's.
+  MacLayout.resolve(
+    phoneLayout: MacLayout.phoneLayoutRequested(Platform.environment),
+  );
   // Before anything can open or reset a database: the app's isolate takes
   // its name, and a check still running from before this launch is asked to
   // close the database first. Nothing is awaited when none runs.
