@@ -559,8 +559,12 @@ void main() {
               ),
           ];
           final rects = [for (final b in buttons) tester.getRect(b)];
+          // A rect's height is the difference of two transformed corners: on
+          // a fractional offset it can come out a few ulps under the 48 the
+          // button was laid out at, and the code's width is random.
+          const slack = 1e-9;
           for (final rect in rects) {
-            expect(rect.height, greaterThanOrEqualTo(48));
+            expect(rect.height, greaterThanOrEqualTo(48 - slack));
             expect(rect.left, greaterThanOrEqualTo(0));
             expect(rect.right, lessThanOrEqualTo(360));
           }
