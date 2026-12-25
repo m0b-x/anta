@@ -60,6 +60,7 @@ import 'widgets/app_bootstrap.dart';
 import 'widgets/app_system_bars.dart';
 import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
+import 'widgets/mac_title_bar_area.dart';
 import 'widgets/permission_prompt_dialog.dart';
 import 'widgets/share_notice_listener.dart';
 
@@ -261,6 +262,14 @@ Future<void> openDatabaseForLaunch({
   }
 }
 
+/// What a close of the Mac's window waits for. Only what is unsaved, unlike a
+/// quit: the app runs on behind a hidden window, and with it every other
+/// debounced write. Before the services are up nothing can be unsaved.
+Future<void> _writeUnsaved() async {
+  if (!getIt.isRegistered<UnsavedWorkRegistry>()) return;
+  await getIt<UnsavedWorkRegistry>().flushAll();
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // First, because the launch can show a frame of its own long before the
@@ -268,6 +277,11 @@ void main() async {
   MacLayout.resolve(
     phoneLayout: MacLayout.phoneLayoutRequested(Platform.environment),
   );
+  // Here, so that those frames too are drawn clear of the window's buttons,
+  // and a close during them is answered.
+  if (MacLayout.active) {
+    await MacWindow.instance.attach(onClose: _writeUnsaved);
+  }
   // Before anything can open or reset a database: the app's isolate takes
   // its name, and a check still running from before this launch is asked to
   // close the database first. Nothing is awaited when none runs.
@@ -380,15 +394,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PendingNavigationQueue.instance.addListener(_scheduleNavigationDrain);
-    // Only what is unsaved, unlike a quit: the app runs on behind a hidden
-    // window, and with it every other debounced write.
-    if (MacLayout.active) {
-      unawaited(
-        MacWindow.instance.attach(
-          onClose: getIt<UnsavedWorkRegistry>().flushAll,
-        ),
-      );
-    }
     _listenForRings();
     _checkOnboarding();
     // Post-frame and unawaited: the launch reconcile reads the calendar's
@@ -936,13 +941,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // The share notices' listener goes innermost: it draws nothing,
             // only has to outlive every route, and there it moves no wrapper
             // and is never remounted with what it holds for the next resume.
+            // The title bar's area wraps all that is drawn, so that the Mac's
+            // window can be moved whatever covers the page.
             builder: (context, child) => KeyboardInsetGuard(
               onSettled: const WindowInsetsResync().request,
-              child: LockScreenCurtain(
-                child: AppSystemBars(
-                  child: ShareNoticeListener(
-                    alertInFront: _isAlertPending,
-                    child: QaMode.enabled ? QaTextScale(child: child!) : child!,
+              child: MacTitleBarArea(
+                child: LockScreenCurtain(
+                  child: AppSystemBars(
+                    child: ShareNoticeListener(
+                      alertInFront: _isAlertPending,
+                      child: QaMode.enabled
+                          ? QaTextScale(child: child!)
+                          : child!,
+                    ),
                   ),
                 ),
               ),

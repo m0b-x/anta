@@ -39,6 +39,9 @@ class MacWindow {
   /// Starts listening to the window. [onClose] writes what is unsaved when the
   /// close button is pressed; the window hides once it completes, or after a
   /// few seconds without it, so it can delay a hide but never refuse one.
+  ///
+  /// Awaited before the first frame, so that no toolbar is drawn under the
+  /// buttons and then moved. Until it is called a close hides at once.
   Future<void> attach({required UnsavedWorkFlush onClose}) async {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -57,8 +60,9 @@ class MacWindow {
   /// Brings the window back, as it was when it was hidden.
   Future<void> show() => _invoke<void>(showMethod);
 
-  /// Tells the window that the press it has just handed over landed on a
-  /// toolbar's empty area: it drags with it, or zooms on a double click.
+  /// Tells the window that nothing in the app wants the mouse press it handed
+  /// over last, in the title bar's place and still held: it drags with it, or
+  /// zooms on a double click.
   void titleBarPressed() => unawaited(_invoke<void>(titleBarPressedMethod));
 
   Future<T?> _invoke<T>(String method) async {

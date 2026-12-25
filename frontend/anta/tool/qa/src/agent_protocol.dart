@@ -181,7 +181,9 @@ abstract final class AgentWindowActions {
   static const String key = 'key';
 
   /// What the close button does, for full screen, where it lies in a window
-  /// of the system's that no [click] reaches.
+  /// of the system's that no [click] reaches. Answers once the window is
+  /// hidden, or fails after [agentWindowHideMs]; in the phone's layout the
+  /// close ends the app, and the answer with it.
   static const String close = 'close';
 
   /// `MacWindow.show`, the way back that is not the Dock's.
@@ -285,6 +287,11 @@ String? agentVersionMismatch(int installed) => installed >= agentProtocolVersion
 /// is waited out past the cap (the agent's `screenMoving`): without that a
 /// short cap left a flow's next target unbuilt.
 const int agentSettleCapMs = 150;
+
+/// How long [AgentWindowActions.close] waits for the window to be hidden. The
+/// runner gives an app that does not answer four seconds, and leaving full
+/// screen first takes under two more.
+const int agentWindowHideMs = 8000;
 
 const String driverExtensionMethod = 'ext.flutter.driver';
 

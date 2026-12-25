@@ -304,7 +304,10 @@ class QaAgent {
       );
     }
     const channel = MethodChannel(MacWindow.channelName);
-    final point = request.containsKey(AgentKeys.x) ? _point(request) : null;
+    final point =
+        request.containsKey(AgentKeys.x) || request.containsKey(AgentKeys.y)
+        ? _point(request)
+        : null;
     final at = {
       if (point != null) ...{'x': point.dx, 'y': point.dy},
     };
@@ -324,6 +327,7 @@ class QaAgent {
         });
       case AgentWindowActions.close:
         await channel.invokeMethod<void>('probeClose');
+        await _untilHidden(channel);
       case AgentWindowActions.show:
         await MacWindow.instance.show();
       case AgentWindowActions.cancelPanel:
@@ -337,6 +341,23 @@ class QaAgent {
     }
     return await channel.invokeMapMethod<String, Object?>('probe', at) ??
         const {};
+  }
+
+  /// Waits for a close to hide the window; one that a sheet of the system's
+  /// blocks never does, and must not read as done.
+  Future<void> _untilHidden(MethodChannel channel) async {
+    const patience = Duration(milliseconds: agentWindowHideMs);
+    final deadline = DateTime.now().add(patience);
+    while (true) {
+      final window = await channel.invokeMapMethod<String, Object?>('probe');
+      if (window?['visible'] == false) return;
+      if (!DateTime.now().isBefore(deadline)) {
+        throw QaAgentException(
+          'the window is still there ${patience.inSeconds} s after its close',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
   }
 
   /// Run-time overrides for the accessibility matrix. Each key is optional

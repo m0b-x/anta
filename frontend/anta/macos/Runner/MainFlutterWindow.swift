@@ -4,9 +4,9 @@ import FlutterMacOS
 /// ANTA's one window.
 ///
 /// On the Mac layout the app's own 52 pt toolbars take the title bar's place and
-/// closing only hides; with the phone-layout switch on it is the stock Flutter
-/// window of the xib. `MacWindow` in `lib/services/mac_window.dart` is the Dart
-/// side of the channel.
+/// closing only hides; with the phone-layout switch on it is in every respect the
+/// stock Flutter window of the xib. `MacWindow` in `lib/services/mac_window.dart`
+/// is the Dart side of the channel.
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// Whether this launch keeps the phone's layout: the variable and the rule of
   /// `MacLayout.phoneLayoutRequested`, where anything but `1` is the Mac's.
@@ -23,16 +23,27 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   private var channel: FlutterMethodChannel?
 
-  /// The press a drag starts from. A drag is asked for by Dart a moment after
-  /// AppKit handed the press out, and it must begin where the press was.
+  /// Whether Dart listens, known from its first call. Until then nothing can be
+  /// unsaved, and a close that waited for an answer would wait in vain.
+  private var dartAttached = false
+
+  /// The latest press, which a drag starts from. Dart asks for the drag after
+  /// AppKit handed the press out, for one that slipped off a control well after,
+  /// and it must begin where the press was.
   private var lastPress: NSEvent?
 
+  /// What Dart was last told.
   private var leadingInset: CGFloat = 0
+
+  /// Whether the three buttons are away, from the start of the way into full
+  /// screen to the end of the way out: `styleMask` changes somewhere between.
+  private var buttonsAway = false
+
   private var pendingHide: DispatchWorkItem?
   private var hidesAfterFullScreen = false
 
   #if DEBUG
-  /// What the last press on a toolbar's empty area came to, for the probe.
+  /// What the last press Dart handed back came to, for the probe.
   private var lastPressOutcome: String?
 
   /// Set while the probe makes a press: no real button is down then, which
@@ -69,14 +80,21 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// Gives the title bar's place to the app's toolbars and leaves the window
   /// its three buttons.
   private func takeTitleBar() {
+    // Here alone: without a delegate the phone layout's window gets none of the
+    // notifications below.
     delegate = self
     styleMask.insert(.fullSizeContentView)
     titlebarAppearsTransparent = true
     titleVisibility = .hidden
     titlebarSeparatorStyle = .none
+    // A tab bar would take a row between the buttons and the toolbars.
+    tabbingMode = .disallowed
     // Empty on purpose: a unified toolbar is what makes AppKit centre the three
     // buttons on a 52 pt line, and keep them there through every resize.
-    toolbar = NSToolbar(identifier: "main")
+    let toolbar = NSToolbar(identifier: "main")
+    // Its context menu could otherwise change the height of that line.
+    if #available(macOS 15, *) { toolbar.allowsDisplayModeCustomization = false }
+    self.toolbar = toolbar
     toolbarStyle = .unified
     // The window server drags a window by the whole title bar, whatever Flutter
     // draws and handles there. Taking the area out of its hands with a view, and
@@ -86,8 +104,6 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       cover.autoresizingMask = [.width, .height]
       titleBar.addSubview(cover, positioned: .below, relativeTo: nil)
     }
-    layoutIfNeeded()
-    leadingInset = buttonsEnd
   }
 
   /// The first launch's size, or the frame the last one left.
@@ -97,7 +113,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     isRestorable = false
     contentMinSize = Self.smallestContentSize
     if !setFrameUsingName(Self.frameName) {
-      let room = screen?.visibleFrame.size ?? Self.firstContentSize
+      // A window that is not on the screen yet may have no screen of its own.
+      let room = (screen ?? NSScreen.main)?.visibleFrame.size ?? Self.firstContentSize
       setContentSize(
         NSSize(
           width: min(Self.firstContentSize.width, room.width),
@@ -107,27 +124,37 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     setFrameAutosaveName(Self.frameName)
   }
 
-  /// Where the last of the three buttons ends, from the window's leading edge.
+  /// Where the last of the three buttons ends, from the window's leading edge;
+  /// zero while they are away, and under the standard title bar, which keeps
+  /// them out of the content.
   private var buttonsEnd: CGFloat {
-    guard let button = standardWindowButton(.zoomButton) else { return 0 }
+    guard !Self.phoneLayout, !buttonsAway,
+      let button = standardWindowButton(.zoomButton)
+    else { return 0 }
+    layoutIfNeeded()
     return button.convert(button.bounds, to: nil).maxX
   }
 
-  private func setLeadingInset(_ inset: CGFloat) {
-    guard inset != leadingInset else { return }
+  /// Tells Dart where the buttons end when that is news to it.
+  private func updateLeadingInset() {
+    let inset = buttonsEnd
+    guard dartAttached, inset != leadingInset else { return }
     leadingInset = inset
     channel?.invokeMethod("leadingInsetChanged", arguments: Double(inset))
   }
 
   override func sendEvent(_ event: NSEvent) {
-    if event.type == .leftMouseDown { lastPress = event }
+    if !Self.phoneLayout, event.type == .leftMouseDown { lastPress = event }
     super.sendEvent(event)
   }
 
-  /// Does what a title bar does with a press on its empty area.
+  /// Does what a title bar does with a press that no control wants.
   private func titleBarPressed() {
     guard let press = lastPress else { return }
     lastPress = nil
+    // There is nowhere to drag to, and a zoom is not what a window without a
+    // title bar does.
+    guard !styleMask.contains(.fullScreen) else { return note("fullScreen") }
     if press.clickCount == 2 {
       note("doubleClick")
       doubleClicked()
@@ -171,10 +198,16 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     #endif
   }
 
+  func windowDidBecomeKey(_ notification: Notification) {
+    // The system can move the buttons while the app is not looking.
+    updateLeadingInset()
+  }
+
   func windowWillEnterFullScreen(_ notification: Notification) {
     // In full screen the empty toolbar would stay as a bar over the content.
     toolbar?.isVisible = false
-    setLeadingInset(0)
+    buttonsAway = true
+    updateLeadingInset()
   }
 
   func windowDidFailToEnterFullScreen(_ window: NSWindow) {
@@ -183,6 +216,12 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   func windowWillExitFullScreen(_ notification: Notification) {
     toolbar?.isVisible = true
+  }
+
+  /// Still in full screen: a hide that waited for the way out is off.
+  func windowDidFailToExitFullScreen(_ window: NSWindow) {
+    hidesAfterFullScreen = false
+    toolbar?.isVisible = false
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
@@ -195,15 +234,27 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   private func leftFullScreen() {
     toolbar?.isVisible = true
-    layoutIfNeeded()
-    setLeadingInset(buttonsEnd)
+    buttonsAway = false
+    updateLeadingInset()
   }
 
   // MARK: Hiding and showing
 
+  /// Whether a close is still on its way to hiding the window: Dart is writing,
+  /// or the window is leaving full screen first.
+  var isHiding: Bool { pendingHide != nil || hidesAfterFullScreen }
+
   /// The close button hides the window, once Dart has written what is unsaved.
+  ///
+  /// AppKit asks the window itself when it has no delegate, so the phone layout
+  /// comes through here too.
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard pendingHide == nil else { return false }
+    guard !Self.phoneLayout else { return true }
+    guard !isHiding else { return false }
+    guard dartAttached else {
+      hide()
+      return false
+    }
     let hide = DispatchWorkItem { [weak self] in self?.hide() }
     pendingHide = hide
     channel?.invokeMethod("close", arguments: nil) { [weak self] _ in
@@ -241,11 +292,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   // MARK: The channel
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    dartAttached = true
     switch call.method {
     case "show":
       reveal()
       result(nil)
     case "leadingInset":
+      leadingInset = buttonsEnd
       result(Double(leadingInset))
     case "titleBarPressed":
       titleBarPressed()

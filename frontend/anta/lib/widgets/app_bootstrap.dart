@@ -9,6 +9,7 @@ import '../constants/row_metrics.dart';
 import '../l10n/app_localizations.dart';
 import 'app_system_bars.dart';
 import 'form_rows.dart';
+import 'mac_title_bar_area.dart';
 
 /// What launch draws before the app's own first frame, and only when there
 /// is something to say: the database is being upgraded, or it could not be
@@ -65,7 +66,8 @@ class AppBootstrap extends StatelessWidget {
       darkTheme: AppTheme.dark(),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      builder: (context, child) => AppSystemBars(child: child!),
+      builder: (context, child) =>
+          MacTitleBarArea(child: AppSystemBars(child: child!)),
       home: _AppBootstrapPage(
         error: error,
         onRetry: onRetry,

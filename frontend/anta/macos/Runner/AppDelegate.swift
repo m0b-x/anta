@@ -8,11 +8,15 @@ class AppDelegate: FlutterAppDelegate {
     return MainFlutterWindow.phoneLayout
   }
 
-  /// A click on the Dock icon brings a hidden window back.
+  /// A click on the Dock icon brings a hidden window back, and keeps one that is
+  /// still visible because its hide waits for Dart or for full screen to end.
   override func applicationShouldHandleReopen(
     _ sender: NSApplication, hasVisibleWindows flag: Bool
   ) -> Bool {
-    guard !flag, let window = mainFlutterWindow as? MainFlutterWindow else { return true }
+    guard !MainFlutterWindow.phoneLayout,
+      let window = mainFlutterWindow as? MainFlutterWindow,
+      !flag || window.isHiding
+    else { return true }
     window.reveal()
     return false
   }

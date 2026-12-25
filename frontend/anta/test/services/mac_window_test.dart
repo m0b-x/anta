@@ -115,6 +115,18 @@ void main() {
     final swift = File(
       'macos/Runner/MainFlutterWindow.swift',
     ).readAsStringSync();
+    final delegate = File('macos/Runner/AppDelegate.swift').readAsStringSync();
+
+    /// The method or property of [source] that [signature] opens, to the brace
+    /// that closes it at the same indent.
+    String body(String source, String signature) {
+      final found = RegExp(
+        '^( *)[^\\n]*${RegExp.escape(signature)}[\\s\\S]*?^\\1\\}\$',
+        multiLine: true,
+      ).stringMatch(source);
+      expect(found, isNotNull, reason: signature);
+      return found!;
+    }
 
     test('speaks the same channel', () {
       expect(swift, contains('name: "${MacWindow.channelName}"'));
@@ -150,6 +162,126 @@ void main() {
       );
     });
 
+    test('opens at 1280 × 800, is never under 700 × 480, and remembers its '
+        'frame under the name it always had', () {
+      expect(
+        swift,
+        contains('firstContentSize = NSSize(width: 1280, height: 800)'),
+      );
+      expect(
+        swift,
+        contains('smallestContentSize = NSSize(width: 700, height: 480)'),
+      );
+      expect(swift, contains('frameName = "MainFlutterWindow"'));
+      final placed = body(swift, 'func placeForLaunch()');
+      expect(placed, contains('contentMinSize = Self.smallestContentSize'));
+      expect(placed, contains('setFrameUsingName(Self.frameName)'));
+      expect(placed, contains('setFrameAutosaveName(Self.frameName)'));
+    });
+
+    test('leaves the phone layout the stock window, whose close ends the '
+        'app', () {
+      expect(
+        body(swift, 'override func awakeFromNib()'),
+        matches(
+          RegExp(
+            r'if !Self\.phoneLayout \{\s*takeTitleBar\(\)\s*'
+            r'placeForLaunch\(\)\s*\}',
+          ),
+        ),
+      );
+      // The delegate's notifications reach the Mac layout's window alone.
+      expect('delegate = self'.allMatches(swift), hasLength(1));
+      expect(body(swift, 'func takeTitleBar()'), contains('delegate = self'));
+
+      expect(
+        body(swift, 'func windowShouldClose('),
+        matches(
+          RegExp(
+            r'-> Bool \{\s*guard !Self\.phoneLayout else \{ return true \}',
+          ),
+        ),
+      );
+      expect(
+        body(swift, 'override func sendEvent('),
+        contains('if !Self.phoneLayout, event.type == .leftMouseDown'),
+      );
+      expect(
+        body(swift, 'var buttonsEnd: CGFloat'),
+        contains('guard !Self.phoneLayout,'),
+      );
+      expect(
+        body(delegate, 'func applicationShouldHandleReopen('),
+        contains('guard !MainFlutterWindow.phoneLayout,'),
+      );
+    });
+
+    test('does not end with its last window on the Mac layout, and a Dock '
+        'click brings the window back or calls its hide off', () {
+      expect(
+        body(delegate, 'func applicationShouldTerminateAfterLastWindowClosed('),
+        contains('return MainFlutterWindow.phoneLayout'),
+      );
+      final reopen = body(delegate, 'func applicationShouldHandleReopen(');
+      expect(reopen, contains('!flag || window.isHiding'));
+      expect(reopen, contains('window.reveal()'));
+      expect(
+        body(swift, 'func reveal()'),
+        allOf(
+          contains('pendingHide = nil'),
+          contains('hidesAfterFullScreen = false'),
+        ),
+      );
+    });
+
+    test('hides at once while Dart is not there to answer', () {
+      expect(
+        body(swift, 'func windowShouldClose('),
+        matches(RegExp(r'guard dartAttached else \{\s*hide\(\)')),
+      );
+      expect(body(swift, 'func handle('), contains('dartAttached = true'));
+    });
+
+    test('drops a hide that waited for a full screen it could not leave', () {
+      expect(
+        body(swift, 'func windowDidFailToExitFullScreen('),
+        allOf(
+          contains('hidesAfterFullScreen = false'),
+          contains('toolbar?.isVisible = false'),
+        ),
+      );
+    });
+
+    test('defines DEBUG in the Debug configuration alone', () {
+      final project = File(
+        'macos/Runner.xcodeproj/project.pbxproj',
+      ).readAsStringSync();
+      final configurations = RegExp(
+        r'isa = XCBuildConfiguration;[\s\S]*?\bname = (\w+);',
+      ).allMatches(project);
+      expect(
+        {for (final found in configurations) found.group(1)},
+        {'Debug', 'Profile', 'Release'},
+      );
+      expect(
+        {
+          for (final found in configurations)
+            if (RegExp(
+              r'SWIFT_ACTIVE_COMPILATION_CONDITIONS = [^;]*\bDEBUG\b|-D ?DEBUG',
+            ).hasMatch(found.group(0)!))
+              found.group(1),
+        },
+        {'Debug'},
+      );
+      for (final config in Directory('macos/Runner/Configs').listSync()) {
+        expect(
+          (config as File).readAsStringSync(),
+          isNot(contains('SWIFT_ACTIVE_COMPILATION_CONDITIONS')),
+          reason: config.path,
+        );
+      }
+    });
+
     test('keeps the probe out of a release build', () {
       final release = swift.replaceAll(
         RegExp(r'^ *#if DEBUG$[\s\S]*?^ *#endif$', multiLine: true),
@@ -163,14 +295,30 @@ void main() {
 
   // No test pumps the app root, so its wiring is pinned as text, as in
   // `app_exit_flush_test.dart`.
-  test('the app root attaches the window on the Mac layout alone, and a close '
-      'writes what is unsaved', () {
-    final attach = RegExp(
-      r'if \(MacLayout\.active\) \{[\s\S]*?^    \}',
-      multiLine: true,
-    ).stringMatch(File('lib/main.dart').readAsStringSync());
+  test('launch attaches the window on the Mac layout alone, before anything '
+      'is drawn, and a close writes what is unsaved once there is a registry '
+      'to ask', () {
+    final source = File('lib/main.dart').readAsStringSync();
+    final attaches = source.indexOf(
+      RegExp(
+        r'if \(MacLayout\.active\) \{\s*'
+        r'await MacWindow\.instance\.attach\(onClose: _writeUnsaved\);',
+      ),
+    );
+    expect(attaches, greaterThan(source.indexOf('void main() async {')));
+    expect(attaches, greaterThan(source.indexOf('MacLayout.resolve(')));
+    expect(attaches, lessThan(source.indexOf('await openDatabaseForLaunch(')));
+    expect('MacWindow.instance'.allMatches(source), hasLength(1));
 
-    expect(attach, contains('MacWindow.instance.attach('));
-    expect(attach, contains('getIt<UnsavedWorkRegistry>().flushAll'));
+    expect(
+      source,
+      matches(
+        RegExp(
+          r'Future<void> _writeUnsaved\(\) async \{\s*'
+          r'if \(!getIt\.isRegistered<UnsavedWorkRegistry>\(\)\) return;\s*'
+          r'await getIt<UnsavedWorkRegistry>\(\)\.flushAll\(\);',
+        ),
+      ),
+    );
   });
 }
