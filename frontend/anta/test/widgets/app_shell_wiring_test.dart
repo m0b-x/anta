@@ -68,6 +68,39 @@ void main() {
     );
   });
 
+  test("every AppBar keeps clear of the toolbar line's reserved ends", () {
+    final bars = <String, (int, int)>{};
+    for (final folder in ['lib/pages', 'lib/widgets']) {
+      for (final entity in Directory(folder).listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final source = entity.readAsStringSync();
+        final raw = RegExp(r'\b(Sliver)?AppBar(\.\w+)?\(').allMatches(source);
+        if (raw.isEmpty) continue;
+        bars[entity.path.replaceAll(r'\', '/')] = (
+          raw.length,
+          RegExp(r'\bToolbarEnds(Bar|Inset)\(').allMatches(source).length,
+        );
+      }
+    }
+    expect(
+      bars,
+      {
+        'lib/pages/calendar_page.dart': (1, 1),
+        'lib/pages/calendar_overview_page.dart': (1, 1),
+        'lib/pages/calendar_report_page.dart': (1, 1),
+        'lib/pages/calendar_checks_page.dart': (1, 1),
+        'lib/widgets/unified_app_bars.dart': (2, 2),
+        'lib/widgets/folder_sliver_app_bar.dart': (1, 1),
+        'lib/widgets/search_field_app_bar.dart': (1, 1),
+        'lib/widgets/calendar_guide_bar.dart': (1, 1),
+      },
+      reason:
+          "On the Mac a raw bar lies under the window's buttons, on a page "
+          'over the window and in a column while the sidebar is away. Take one '
+          'of unified_app_bars.dart, or wrap it in a ToolbarEndsBar.',
+    );
+  });
+
   test('every popUntil has been checked to find its route', () {
     final calls = <String, int>{};
     for (final folder in ['lib', 'packages']) {

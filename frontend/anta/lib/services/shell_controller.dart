@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../models/nav_destination.dart';
@@ -37,6 +38,7 @@ enum UnstampedPage {
 typedef PlaceRule = PagePlace Function(ShellColumn? from);
 
 PagePlace _section(ShellColumn? from) => PagePlace.section;
+PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
 
 /// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
 /// An absent one is a route over the window, as on the phone, so a surface
@@ -52,6 +54,7 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.recentNotes: _section,
   NavDestinationKind.counterManagement: _section,
   NavDestinationKind.charts: _section,
+  UnstampedPage.reportDetail: _deeper,
 };
 
 /// One page in a column.
@@ -63,6 +66,11 @@ class ColumnEntry {
   /// What can rebuild [page] at the next launch; null for the root browser
   /// and for a page nothing can rebuild.
   final NavDestination? destination;
+
+  /// What the page's bar calls it, for the way back of a page over it. Null
+  /// until the bar has said, and for a bar whose title is no text. Set after
+  /// a frame, never in a build: another bar is listening.
+  final ValueNotifier<String?> title = ValueNotifier<String?>(null);
 
   final Completer<Object?> _left = Completer<Object?>();
 
@@ -200,6 +208,21 @@ class ShellController extends ChangeNotifier {
   /// launch starts, is a choice too.
   int get revision => _revision;
 
+  /// Whether the user hid the sidebar: kept for the session, and never set
+  /// for them by a window too narrow for one. Not part of what this notifies
+  /// of, since no page moves by it.
+  final ValueNotifier<bool> isSidebarHidden = ValueNotifier<bool>(false);
+
+  final ValueNotifier<double> _contentStart = ValueNotifier<double>(0);
+
+  /// Where the pages start, from the window's leading edge: past the sidebar
+  /// and its hairline while they stand beside each other, else zero. For what
+  /// is drawn over the window and belongs to the pages, a message.
+  ValueListenable<double> get contentStart => _contentStart;
+
+  /// The shell's to call, after the frame that laid it out.
+  void contentStartsAt(double start) => _contentStart.value = start;
+
   ShellColumn? _landed;
 
   /// The column the last [place] seated its page in, or found it in already;
@@ -248,6 +271,8 @@ class ShellController extends ChangeNotifier {
   @override
   void dispose() {
     _endRound();
+    isSidebarHidden.dispose();
+    _contentStart.dispose();
     super.dispose();
   }
 
@@ -793,6 +818,19 @@ class ColumnSeat implements PageSeat {
 
   @override
   bool get isFrontmost => isShown && _controller.isInFront;
+
+  /// The page this one lies on in its column, which a way back shows again;
+  /// null for the column's first page. Whatever is over the window has no say
+  /// in it, unlike in `AppNavigator.canPop`, which a dialog turns to true.
+  ColumnEntry? get below {
+    final pages = _controller._stack(column);
+    final index = pages.indexOf(entry);
+    return index > 0 ? pages[index - 1] : null;
+  }
+
+  /// Tells of every move in the columns, after which [below] may be another
+  /// page: one covered can take itself away.
+  Listenable get moves => _controller;
 
   /// Whatever is over this page stays and does not keep it, in its column or
   /// over the window. Never the section's own page: another row leaves that

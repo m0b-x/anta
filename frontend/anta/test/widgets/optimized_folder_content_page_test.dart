@@ -71,6 +71,7 @@ import 'package:anta/widgets/user_avatar.dart';
 import '../services/support/body_index_support.dart';
 import '../support/fake_share_service.dart';
 import 'support/settings_platform_fakes.dart';
+import 'support/shell_harness.dart';
 
 /// The first page-level test for the browser.
 ///
@@ -264,7 +265,12 @@ void main() {
     List<NavigatorObserver> observers = const [],
     ThemeData? theme,
     TransitionBuilder? builder,
+    bool seated = false,
   }) async {
+    final page = OptimizedFolderContentPage(
+      folderId: folderId,
+      title: title ?? (folderId == null ? 'ANTA' : 'Training'),
+    );
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
@@ -278,10 +284,7 @@ void main() {
           navigatorObservers: [AppNavigator.routeObserver, ...observers],
           theme: theme,
           builder: builder,
-          home: OptimizedFolderContentPage(
-            folderId: folderId,
-            title: title ?? (folderId == null ? 'ANTA' : 'Training'),
-          ),
+          home: seated ? inAColumn(page) : page,
         ),
       ),
     );
@@ -476,6 +479,26 @@ void main() {
 
       await teardownPage(tester);
     });
+
+    for (final nested in [false, true]) {
+      final page = nested ? 'a folder' : 'the root';
+      testWidgets('in a column of the shell $page hosts no drawer and offers '
+          'no way to one', (tester) async {
+        await pumpPage(
+          tester,
+          folderId: nested ? folder.id : null,
+          seated: true,
+        );
+
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(scaffold.drawer, isNull);
+        expect(find.byType(LeadingNavPair), findsNothing);
+        expect(find.byIcon(Icons.menu_rounded), findsNothing);
+        expect(find.byType(FolderOverflowMenu), findsOneWidget);
+
+        await teardownPage(tester);
+      });
+    }
 
     testWidgets('the bar carries exactly search and the overflow menu', (
       tester,

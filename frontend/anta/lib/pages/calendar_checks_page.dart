@@ -38,6 +38,7 @@ import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/report_refold_dim.dart';
 import '../widgets/route_subscription.dart';
+import '../widgets/toolbar_ends.dart';
 import '../widgets/value_change_highlight.dart';
 
 /// The calendar's fourth view (`docs/calendar-checks-roadmap.md` Q): the
@@ -569,7 +570,10 @@ class _ChecksViewState extends State<_ChecksView>
           // The body pads itself by the larger of the keyboard and the
           // system inset, so it must see the keyboard's.
           resizeToAvoidBottomInset: false,
-          appBar: _buildBar(l10n, colorScheme, hasEvents),
+          appBar: ToolbarEndsBar(
+            title: l10n.calendarChecks,
+            child: _buildBar(l10n, colorScheme, hasEvents),
+          ),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

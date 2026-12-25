@@ -43,6 +43,7 @@ import '../services/move_history_service.dart';
 import '../services/note_storage_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../services/shell_controller.dart';
 import '../widgets/infinite_scroll_list.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
@@ -1425,7 +1426,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final scaffold = Scaffold(
       key: _scaffoldKey,
       backgroundColor: colorScheme.pageGround,
-      drawer: isSelecting || _searching ? null : const AppDrawer(),
+      // None in a column of the Mac's shell, where the sidebar is the drawer.
+      drawer: isSelecting || _searching || ShellSeat.of(context) != null
+          ? null
+          : const AppDrawer(),
       drawerEnableOpenDragGesture:
           !isSelecting && !_searching && _folderSwipeEnabled,
       appBar: isSelecting
@@ -1515,8 +1519,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                               onMoveHistory: () =>
                                   showMoveHistorySheet(context),
                               onImport: _pickAndImport,
-                              onSettings: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
+                              // Seated in the Mac's shell the page has no
+                              // drawer to list the settings: they open.
+                              onSettings: () {
+                                if (ShellSeat.of(context) == null) {
+                                  _scaffoldKey.currentState?.openDrawer();
+                                } else {
+                                  unawaited(
+                                    AppNavigator.toSettingsHub(context),
+                                  );
+                                }
+                              },
                               onRenameFolder: isRootPage
                                   ? null
                                   : _renameCurrentFolder,

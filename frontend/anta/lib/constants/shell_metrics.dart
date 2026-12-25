@@ -26,6 +26,11 @@ abstract final class ShellMetrics {
   static const double sidebarLabelSize = 13;
   static const double sidebarCountSize = 11;
 
+  /// The sidebar over the content, in a window too narrow for it: how long it
+  /// slides, each way, and the shadow that tells it from the page beneath.
+  static const Duration sidebarSlide = Duration(milliseconds: 150);
+  static const double sidebarOverElevation = 8;
+
   static const double sidebarSectionLabelSize = 11;
   static const FontWeight sidebarSectionLabelWeight = FontWeight.w600;
   static const EdgeInsets sidebarSectionLabelPadding = EdgeInsets.fromLTRB(
@@ -64,6 +69,38 @@ abstract final class ShellMetrics {
   static const double toolbarListGap = 2;
   static const double toolbarDetailGap = 4;
   static const double toolbarSubtitleSize = 11;
+
+  /// Between the window's own three buttons and the bar of a page over the
+  /// whole window.
+  static const double windowButtonsGap = 12;
+
+  /// The Show Sidebar button on the toolbar line: what lies between the
+  /// window's own three buttons and it, and between it and the bar's content.
+  static const double sidebarShowStart = windowButtonsGap;
+  static const double sidebarShowEnd = 8;
+
+  /// What the leading column's bar keeps clear of while the sidebar is away,
+  /// beyond the window's buttons (`MacWindow.leadingInset`).
+  static const double sidebarShowExtent =
+      sidebarShowStart + toolbarButtonSize + sidebarShowEnd;
+
+  /// The way back from a page stacked in a column: a chevron and the title of
+  /// the page beneath.
+  static const double backHeight = 28;
+  static const double backRadius = 6;
+  static const double backGlyphSize = 18;
+  static const double backGap = 4;
+  static const double backLabelSize = 13;
+  static const double backLabelMaxWidth = 140;
+  static const EdgeInsetsDirectional backPadding = EdgeInsetsDirectional.only(
+    start: 4,
+    end: 8,
+  );
+
+  /// Between the bar's start and the control, and between the control and the
+  /// bar's own title.
+  static const double backInset = 8;
+  static const double backTitleGap = 4;
 
   static const double searchFieldWidth = 200;
   static const double searchFieldHeight = 28;

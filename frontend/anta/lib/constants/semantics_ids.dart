@@ -205,12 +205,24 @@ abstract final class SemanticsIds {
   static const String sidebarRoot = 'sidebar-root';
   static const String sidebarSync = 'sidebar-sync';
 
+  /// The button that hides the sidebar, in its top strip. The one that brings
+  /// it back is the shell's, [shellSidebarShow].
+  static const String sidebarHide = 'sidebar-hide';
+
   /// The columns beside the sidebar, so a flow can look for a page's control
   /// inside one: [shellContent] where there is one, [shellList] and
   /// [shellDetail] where there are two.
   static const String shellContent = 'shell-content';
   static const String shellList = 'shell-list';
   static const String shellDetail = 'shell-detail';
+
+  /// On the toolbar line while the sidebar is away.
+  static const String shellSidebarShow = 'shell-sidebar-show';
+
+  /// The way back from a page stacked in a column, by its column: two pages
+  /// may each have one at once. [shellDetailBack] where there is one column.
+  static const String shellListBack = 'shell-list-back';
+  static const String shellDetailBack = 'shell-detail-back';
 
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.

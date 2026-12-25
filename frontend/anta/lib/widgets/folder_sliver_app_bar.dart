@@ -10,6 +10,8 @@ import '../services/app_navigator.dart';
 import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'leading_nav_pair.dart';
+import 'shell_back_button.dart';
+import 'toolbar_ends.dart';
 
 /// Opens the ancestor breadcrumb under [anchorContext]'s widget.
 ///
@@ -97,7 +99,8 @@ RelativeRect _anchorUnder(BuildContext context, BoxConstraints constraints) {
 ///
 /// The root draws the drawer button alone, having nowhere to go back to;
 /// every other folder draws a [LeadingNavPair], which is why [title] has
-/// [LeadingNavPair.width] less room there once the bar is collapsed.
+/// [LeadingNavPair.width] less room there once the bar is collapsed. In a
+/// column of the Mac's shell neither does: a [SeatedLeading] stands there.
 class FolderSliverAppBar extends StatelessWidget {
   const FolderSliverAppBar({
     super.key,
@@ -180,6 +183,14 @@ class FolderSliverAppBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SeatedBar(
+      title: title,
+      builder: (context, seated) =>
+          ToolbarEndsInset(child: _bar(context, seated)),
+    );
+  }
+
+  Widget _bar(BuildContext context, SeatedLeading? seated) {
     final colorScheme = Theme.of(context).colorScheme;
     return SliverAppBar.large(
       pinned: true,
@@ -198,8 +209,18 @@ class FolderSliverAppBar extends StatelessWidget {
         size: AppBarMetrics.glyphSize,
         color: colorScheme.onSurface,
       ),
-      leadingWidth: isRootPage ? null : LeadingNavPair.width,
-      leading: isRootPage ? _menuButton() : _leadingPair(),
+      leadingWidth: seated != null
+          ? seated.width
+          : isRootPage
+          ? null
+          : LeadingNavPair.width,
+      leading: seated != null
+          ? seated.control
+          : isRootPage
+          ? _menuButton()
+          : _leadingPair(),
+      titleSpacing: seated?.titleSpacing,
+      centerTitle: seated?.centerTitle,
       // The toolbar copy sits at opacity 0 until the bar collapses, and
       // `AppBar`'s own heading around it was then left with no label; each
       // copy is the level-1 heading while it is the one on screen, over the

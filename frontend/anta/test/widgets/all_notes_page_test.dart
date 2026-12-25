@@ -34,6 +34,7 @@ import 'package:anta/widgets/search_field_app_bar.dart';
 import 'package:anta/widgets/search_surface.dart';
 
 import '../services/support/body_index_support.dart';
+import 'support/shell_harness.dart';
 
 /// The flat note lists the root's two smart rows open.
 ///
@@ -177,7 +178,9 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     AllNotesMode mode = AllNotesMode.all,
+    bool seated = false,
   }) async {
+    final page = AllNotesPage(mode: mode);
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
@@ -188,7 +191,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           navigatorObservers: [AppNavigator.routeObserver],
-          home: AllNotesPage(mode: mode),
+          home: seated ? inAColumn(page) : page,
         ),
       ),
     );
@@ -224,6 +227,19 @@ void main() {
       expect(find.byType(LeadingNavPair), findsOneWidget);
       expect(find.byType(BackButtonIcon), findsOneWidget);
       expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.search), findsOneWidget);
+
+      await teardownPage(tester);
+    });
+
+    testWidgets('in a column of the shell it hosts no drawer and offers no '
+        'way to one', (tester) async {
+      await pumpPage(tester, seated: true);
+
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.drawer, isNull);
+      expect(find.byType(LeadingNavPair), findsNothing);
+      expect(find.byIcon(Icons.menu_rounded), findsNothing);
       expect(find.byIcon(Icons.search), findsOneWidget);
 
       await teardownPage(tester);

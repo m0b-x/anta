@@ -7,6 +7,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,6 +60,7 @@ class ShellHarness {
     Size surface = const Size(1280, 800),
     Locale locale = const Locale('en'),
     TransitionBuilder? builder,
+    ValueListenable<double>? leadingInset,
   }) async {
     useMacLayout(tester, surface: surface);
     addTearDown(() {
@@ -67,7 +69,7 @@ class ShellHarness {
     });
     await tester.pumpWidget(
       _app(
-        AppShell(controller: controller),
+        AppShell(controller: controller, leadingInset: leadingInset),
         locale: locale,
         builder: builder,
       ),
@@ -119,6 +121,18 @@ class ShellHarness {
     );
     return controller.stackOf(controller.landed!).last;
   }
+}
+
+/// [page] as a column seats it, for the suite of a page that asks only
+/// whether it is in one: no shell is mounted around it.
+Widget inAColumn(Widget page) {
+  final controller = ShellController(root: page);
+  addTearDown(controller.dispose);
+  final entry = controller.stackOf(ShellColumn.detail).single;
+  return ShellSeat(
+    seat: ColumnSeat(controller, ShellColumn.detail, entry),
+    child: page,
+  );
 }
 
 class StubPage extends StatelessWidget {

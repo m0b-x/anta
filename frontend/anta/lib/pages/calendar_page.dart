@@ -76,6 +76,7 @@ import '../widgets/quick_alarm_sheet.dart';
 import '../widgets/keyboard_coupled_size.dart';
 import '../widgets/legacy_material_scope.dart';
 import '../widgets/month_year_picker_sheet.dart';
+import '../widgets/toolbar_ends.dart';
 
 part 'calendar_page/state.dart';
 part 'calendar_page/resolvers.dart';
@@ -297,156 +298,159 @@ class _CalendarViewState extends _CalendarViewBase
 
     final scaffold = Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        titleSpacing: CalendarViewMenu.titleSpacing,
-        excludeHeaderSemantics: true,
-        title: BlocBuilder<CalendarBloc, CalendarPageState>(
-          buildWhen: (previous, current) =>
-              _isLoaded(previous) != _isLoaded(current) ||
-              _formatOf(previous) != _formatOf(current),
-          builder: (context, state) {
-            return CalendarViewMenu(
-              page: CalendarViewPage.calendar,
-              onPageSelected: (page) => switch (page) {
-                CalendarViewPage.report => AppNavigator.switchToCalendarReport(
-                  context,
-                ),
-                CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(
-                  context,
-                ),
-                _ => AppNavigator.switchToCalendarOverview(context),
-              },
-              links: () => CalendarLinks.links,
-              onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
-              format: _formatOf(state),
-              onFormatSelected: !_isLoaded(state)
-                  ? null
-                  : (format) => context.read<CalendarBloc>().add(
-                      ChangeCalendarFormat(format: format),
-                    ),
-            );
-          },
-        ),
-        // Flat like the browser bars. Material's scrolled-under state painted
-        // a band behind the title whenever the panel list scrolled — and in
-        // this Flutter it is a *colour* state (the default background resolves
-        // to `surfaceContainer` while scrolled under), so a pinned colour is
-        // what stops it; the zero elevation only drops the shadow.
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        scrolledUnderElevation: 0,
-        // The overview's bar geometry, so switching pages through the title
-        // menu moves nothing: the leading glyph and the actions take their
-        // size and colour from here, `onSurface` as the browser's bars draw
-        // them.
-        toolbarHeight: AppBarMetrics.toolbarHeight,
-        iconTheme: IconThemeData(
-          size: AppBarMetrics.glyphSize,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
-        actionsIconTheme: IconThemeData(
-          size: AppBarMetrics.glyphSize,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
-        actions: [
-          // Saved filters sit **left of** the filter button, in reading order:
-          // you reach for a filter you already have before you build a new
-          // one. It has no badge — a saved filter is not itself a restriction,
-          // and a second count beside the filter badge would only compete
-          // with it.
-          BlocBuilder<CalendarBloc, CalendarPageState>(
-            buildWhen: (previous, current) =>
-                _isLoaded(previous) != _isLoaded(current),
-            builder: (context, state) {
-              return AutomationId(
-                identifier: SemanticsIds.calendarSavedFiltersOpen,
-                child: IconButton(
-                  tooltip: l10n.filterPresetsTitle,
-                  iconSize: AppBarMetrics.glyphSize,
-                  icon: const Icon(Icons.bookmarks_outlined),
-                  onPressed: !_isLoaded(state)
-                      ? null
-                      : () {
-                          // Read at press time: this buildWhen tracks only
-                          // whether the page has loaded, so a captured state
-                          // would carry stale filters.
-                          final current = context.read<CalendarBloc>().state;
-                          if (current is! CalendarPageLoaded) return;
-                          _openPresetSheet(context, current);
-                        },
-                ),
-              );
-            },
-          ),
-          BlocBuilder<CalendarBloc, CalendarPageState>(
+      appBar: ToolbarEndsBar(
+        title: l10n.calendar,
+        child: AppBar(
+          titleSpacing: CalendarViewMenu.titleSpacing,
+          excludeHeaderSemantics: true,
+          title: BlocBuilder<CalendarBloc, CalendarPageState>(
             buildWhen: (previous, current) =>
                 _isLoaded(previous) != _isLoaded(current) ||
-                _activeFilterCount(previous) != _activeFilterCount(current),
+                _formatOf(previous) != _formatOf(current),
             builder: (context, state) {
-              final isLoaded = _isLoaded(state);
-              final active = _activeFilterCount(state);
-              return AutomationId(
-                identifier: SemanticsIds.calendarFilterOpen,
-                child: IconButton(
-                  tooltip: l10n.filterCalendar,
-                  isSelected: active > 0,
-                  iconSize: AppBarMetrics.glyphSize,
-                  // The badge rides the glyph, inside the button's 48 dp
-                  // box: around the button Material puts a labelled badge
-                  // 4 dp above its child, which a 48 dp bar's toolbar clip
-                  // cuts off (the overview's Filter button is built alike).
-                  // Its count stays out of the button's merged node: a
-                  // label there would replace the tooltip as what Android
-                  // 9+ announces, and the button would be read as a bare
-                  // number (a spoken count needs words of its own).
-                  icon: ExcludeSemantics(
-                    child: Badge.count(
-                      count: active,
-                      isLabelVisible: active > 0,
-                      child: Icon(
-                        active > 0
-                            ? Icons.filter_alt_rounded
-                            : Icons.filter_alt_outlined,
+              return CalendarViewMenu(
+                page: CalendarViewPage.calendar,
+                onPageSelected: (page) => switch (page) {
+                  CalendarViewPage.report =>
+                    AppNavigator.switchToCalendarReport(context),
+                  CalendarViewPage.checks =>
+                    AppNavigator.switchToCalendarChecks(context),
+                  _ => AppNavigator.switchToCalendarOverview(context),
+                },
+                links: () => CalendarLinks.links,
+                onLinkedViews: () =>
+                    AppNavigator.toCalendarLinkedViews(context),
+                format: _formatOf(state),
+                onFormatSelected: !_isLoaded(state)
+                    ? null
+                    : (format) => context.read<CalendarBloc>().add(
+                        ChangeCalendarFormat(format: format),
+                      ),
+              );
+            },
+          ),
+          // Flat like the browser bars. Material's scrolled-under state painted
+          // a band behind the title whenever the panel list scrolled — and in
+          // this Flutter it is a *colour* state (the default background
+          // resolves to `surfaceContainer` while scrolled under), so a pinned
+          // colour is what stops it; the zero elevation only drops the shadow.
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          scrolledUnderElevation: 0,
+          // The overview's bar geometry, so switching pages through the title
+          // menu moves nothing: the leading glyph and the actions take their
+          // size and colour from here, `onSurface` as the browser's bars draw
+          // them.
+          toolbarHeight: AppBarMetrics.toolbarHeight,
+          iconTheme: IconThemeData(
+            size: AppBarMetrics.glyphSize,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+          actionsIconTheme: IconThemeData(
+            size: AppBarMetrics.glyphSize,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+          actions: [
+            // Saved filters sit **left of** the filter button, in reading
+            // order: you reach for a filter you already have before you build
+            // a new one. It has no badge — a saved filter is not itself a
+            // restriction, and a second count beside the filter badge would
+            // only compete with it.
+            BlocBuilder<CalendarBloc, CalendarPageState>(
+              buildWhen: (previous, current) =>
+                  _isLoaded(previous) != _isLoaded(current),
+              builder: (context, state) {
+                return AutomationId(
+                  identifier: SemanticsIds.calendarSavedFiltersOpen,
+                  child: IconButton(
+                    tooltip: l10n.filterPresetsTitle,
+                    iconSize: AppBarMetrics.glyphSize,
+                    icon: const Icon(Icons.bookmarks_outlined),
+                    onPressed: !_isLoaded(state)
+                        ? null
+                        : () {
+                            // Read at press time: this buildWhen tracks only
+                            // whether the page has loaded, so a captured state
+                            // would carry stale filters.
+                            final current = context.read<CalendarBloc>().state;
+                            if (current is! CalendarPageLoaded) return;
+                            _openPresetSheet(context, current);
+                          },
+                  ),
+                );
+              },
+            ),
+            BlocBuilder<CalendarBloc, CalendarPageState>(
+              buildWhen: (previous, current) =>
+                  _isLoaded(previous) != _isLoaded(current) ||
+                  _activeFilterCount(previous) != _activeFilterCount(current),
+              builder: (context, state) {
+                final isLoaded = _isLoaded(state);
+                final active = _activeFilterCount(state);
+                return AutomationId(
+                  identifier: SemanticsIds.calendarFilterOpen,
+                  child: IconButton(
+                    tooltip: l10n.filterCalendar,
+                    isSelected: active > 0,
+                    iconSize: AppBarMetrics.glyphSize,
+                    // The badge rides the glyph, inside the button's 48 dp
+                    // box: around the button Material puts a labelled badge
+                    // 4 dp above its child, which a 48 dp bar's toolbar clip
+                    // cuts off (the overview's Filter button is built alike).
+                    // Its count stays out of the button's merged node: a
+                    // label there would replace the tooltip as what Android
+                    // 9+ announces, and the button would be read as a bare
+                    // number (a spoken count needs words of its own).
+                    icon: ExcludeSemantics(
+                      child: Badge.count(
+                        count: active,
+                        isLabelVisible: active > 0,
+                        child: Icon(
+                          active > 0
+                              ? Icons.filter_alt_rounded
+                              : Icons.filter_alt_outlined,
+                        ),
                       ),
                     ),
+                    onPressed: !isLoaded
+                        ? null
+                        : () {
+                            // Read at press time, not from the builder's
+                            // state: this buildWhen tracks only the count, so
+                            // a set swapped for another of the same size
+                            // would reach the sheet stale.
+                            final current = context.read<CalendarBloc>().state;
+                            if (current is! CalendarPageLoaded) return;
+                            _openFilterSheet(context, current);
+                          },
                   ),
-                  onPressed: !isLoaded
+                );
+              },
+            ),
+            BlocBuilder<CalendarBloc, CalendarPageState>(
+              buildWhen: (previous, current) =>
+                  _hasEvents(previous) != _hasEvents(current),
+              builder: (context, state) {
+                return CalendarOverflowMenu(
+                  onAlerts: () => AppNavigator.toAlertsFromCalendar(context),
+                  onCategories: () =>
+                      AppNavigator.toCalendarCategories(context),
+                  onExport: !_hasEvents(state)
                       ? null
                       : () {
-                          // Read at press time, not from the builder's
-                          // state: this buildWhen tracks only the count, so
-                          // a set swapped for another of the same size
-                          // would reach the sheet stale.
+                          // Read at selection time: this buildWhen only tracks
+                          // whether the list is empty, so a captured state
+                          // could carry a stale event list.
                           final current = context.read<CalendarBloc>().state;
                           if (current is! CalendarPageLoaded) return;
-                          _openFilterSheet(context, current);
+                          _export.start(context, current.allEvents);
                         },
-                ),
-              );
-            },
-          ),
-          BlocBuilder<CalendarBloc, CalendarPageState>(
-            buildWhen: (previous, current) =>
-                _hasEvents(previous) != _hasEvents(current),
-            builder: (context, state) {
-              return CalendarOverflowMenu(
-                onAlerts: () => AppNavigator.toAlertsFromCalendar(context),
-                onCategories: () => AppNavigator.toCalendarCategories(context),
-                onExport: !_hasEvents(state)
-                    ? null
-                    : () {
-                        // Read at selection time: this buildWhen only tracks
-                        // whether the list is empty, so a captured state
-                        // could carry a stale event list.
-                        final current = context.read<CalendarBloc>().state;
-                        if (current is! CalendarPageLoaded) return;
-                        _export.start(context, current.allEvents);
-                      },
-                onGuide: () => AppNavigator.toCalendarGuide(context),
-                onSettings: () => _openSettings(context),
-              );
-            },
-          ),
-        ],
+                  onGuide: () => AppNavigator.toCalendarGuide(context),
+                  onSettings: () => _openSettings(context),
+                );
+              },
+            ),
+          ],
+        ),
       ),
       // Three nested builders rather than one. The outer switches between
       // loading/error/loaded and so only rebuilds when that changes; the grid

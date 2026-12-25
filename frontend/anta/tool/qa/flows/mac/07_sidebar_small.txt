@@ -1,51 +1,60 @@
-# 00_sidebar again in the smallest window the app allows, 700 x 480: every
-# row but Calendar's still opens its page without a layout error, the lower
-# ones after a scroll of the sidebar, and a second click changes as little as
-# it does there, proven for the same three sections.
+# 00_sidebar again in the smallest window the app allows, 700 x 480. The
+# sidebar is away there and slides over for each pick: every row but
+# Calendar's still opens its page without a layout error, the lower ones
+# after a scroll of the sidebar, closes the sidebar over it, and a second
+# click changes as little as it does there, proven for the same three
+# sections.
 # - Calendar is left out: at this size the panel under its month grid
 #   overflows ("A RenderFlex overflowed by 35 pixels on the bottom"), and the
 #   closing `errors --strict` would be red for it. The Calendar workstream
 #   fixes that and puts the row back.
+# - The settle after each show is the slide: a row is tapped where it rests.
 window size 700x480
-expect id:sidebar-list id:shell-content id:drawer-recent
+wait id:shell-sidebar-show
+expect id:shell-content id:drawer-recent --absent id:sidebar-list
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
+wait id:sidebar-list --gone
 tap id:overview-search-open --wait id:overview-search
-tap id:sidebar-calendar-overview
-expect id:overview-search id:sidebar-calendar-overview
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar-overview --wait-gone id:sidebar-list
+expect id:overview-search
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-report --wait id:report-nav-title
+wait id:sidebar-list --gone
 tap id:report-nav-previous
 text id:report-nav-title --match "^.+" --capture month
-tap id:sidebar-calendar-report
-expect id:report-nav-title "{{var:month}}" id:sidebar-calendar-report
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar-report --wait-gone id:sidebar-list
+expect id:report-nav-title "{{var:month}}"
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-checks --wait id:checks-nav-title
-tap id:sidebar-calendar-checks
-expect id:checks-nav-title id:sidebar-calendar-checks
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-categories --wait id:category-section-in-use
-tap id:sidebar-calendar-categories
-expect id:category-section-in-use id:sidebar-calendar-categories
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-alerts --wait id:settings-bar-alerts
-tap id:sidebar-alerts
-expect id:settings-bar-alerts id:sidebar-alerts
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
-expect id:sidebar-all-notes "January"
-tap id:sidebar-recent
-wait "Recent" --nth 1
-tap id:sidebar-recent
-wait "Recent" --nth 1
-expect id:sidebar-recent "January"
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-all-notes --wait-gone id:sidebar-list
+expect "All notes" "January"
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-recent --wait-gone id:sidebar-list
+expect "Recent" "January"
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-counters --wait id:settings-bar-counters
-tap id:sidebar-counters
-expect id:settings-bar-counters id:sidebar-counters
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-charts --wait id:charts-title
-tap id:sidebar-charts
-expect id:charts-title id:sidebar-charts
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-root --wait id:drawer-recent
+wait id:sidebar-list --gone
 shot 07_root
 longpress "Money" --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
-tap id:sidebar-root
-expect id:selection-label "Money" id:sidebar-root
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-root --wait-gone id:sidebar-list
+expect id:selection-label "Money"
 errors --strict

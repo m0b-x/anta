@@ -14,75 +14,188 @@ import '../models/nav_destination.dart';
 import '../services/app_navigator.dart';
 import '../utils/sync_moment_format.dart';
 import 'app_places.dart';
+import 'automation_id.dart';
 import 'drawer_sync_status.dart';
 
 /// The Mac's sidebar: the drawer's places made permanent (P1 of
 /// `docs/macos-program.md`), the root browser under Folders, and the sync
 /// status pinned last.
 class AppSidebar extends StatelessWidget {
-  const AppSidebar({super.key, required this.section, required this.onRoot});
+  const AppSidebar({
+    super.key,
+    required this.section,
+    required this.onRoot,
+    required this.onHide,
+    this.onPick,
+    this.elevation = 0,
+  });
 
   /// The selected row; null is Root.
   final NavDestination? section;
 
   final VoidCallback onRoot;
+  final VoidCallback onHide;
+
+  /// Called when a row has opened what it stands for, the selected one and
+  /// the sync row included: a sidebar over the content closes then.
+  final VoidCallback? onPick;
+
+  /// The shadow of a sidebar that lies over the content; beside it, none.
+  final double elevation;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final padding = ShellMetrics.sidebarPadding;
+    final colors = Theme.of(context).colorScheme;
 
-    return Container(
-      margin: const EdgeInsets.all(ShellMetrics.sidebarInset),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.pageGround,
+    return Padding(
+      padding: const EdgeInsets.all(ShellMetrics.sidebarInset),
+      child: Material(
+        color: colors.pageGround,
         borderRadius: BorderRadius.circular(ShellMetrics.sidebarRadius),
-      ),
-      padding: padding.copyWith(top: 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The window's own three buttons stand here, on the toolbars' line.
-          // The strip drags through the window's one `MacTitleBarArea`: a
-          // second one here would leave neither alone in the gesture arena.
-          SizedBox(
-            height: AppBarMetrics.toolbarHeight - ShellMetrics.sidebarInset,
-          ),
-          Expanded(
-            child: Semantics(
-              identifier: SemanticsIds.sidebarList,
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  for (final group in AppPlaceGroup.values) ...[
-                    _SectionLabel(group.label(l10n)),
-                    for (final place in AppPlace.values)
-                      if (place.group == group)
-                        _SidebarRow(
-                          identifier: place.sidebarId,
-                          icon: place.icon,
-                          label: place.title(l10n),
-                          selected: place.kind == section?.kind,
-                          onTap: () => place.open(context),
-                        ),
-                  ],
-                  _SectionLabel(l10n.folders),
-                  _SidebarRow(
-                    identifier: SemanticsIds.sidebarRoot,
-                    icon: Icons.folder_rounded,
-                    label: l10n.rootFolder,
-                    selected: section == null,
-                    onTap: onRoot,
+        elevation: elevation,
+        shadowColor: colors.shadow,
+        child: Padding(
+          padding: ShellMetrics.sidebarPadding.copyWith(top: 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The window's own three buttons stand here, on the toolbars'
+              // line. The strip drags through the window's one
+              // `MacTitleBarArea`: a second one here would leave neither alone
+              // in the gesture arena.
+              SizedBox(
+                height: AppBarMetrics.toolbarHeight - ShellMetrics.sidebarInset,
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: ShellMetrics.sidebarInset,
                   ),
-                ],
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: SidebarToggleButton(
+                      identifier: SemanticsIds.sidebarHide,
+                      tooltip: l10n.menuHideSidebar,
+                      onPressed: onHide,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Expanded(
+                child: Semantics(
+                  identifier: SemanticsIds.sidebarList,
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final group in AppPlaceGroup.values) ...[
+                        _SectionLabel(group.label(l10n)),
+                        for (final place in AppPlace.values)
+                          if (place.group == group)
+                            _SidebarRow(
+                              identifier: place.sidebarId,
+                              icon: place.icon,
+                              label: place.title(l10n),
+                              selected: place.kind == section?.kind,
+                              onTap: () {
+                                place.open(context);
+                                onPick?.call();
+                              },
+                            ),
+                      ],
+                      _SectionLabel(l10n.folders),
+                      _SidebarRow(
+                        identifier: SemanticsIds.sidebarRoot,
+                        icon: Icons.folder_rounded,
+                        label: l10n.rootFolder,
+                        selected: section == null,
+                        onTap: () {
+                          onRoot();
+                          onPick?.call();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _SyncRow(onPick: onPick),
+            ],
           ),
-          const _SyncRow(),
-        ],
+        ),
       ),
     );
   }
+}
+
+/// Hide Sidebar in the sidebar's strip, Show Sidebar on the shell's toolbar
+/// line: one glyph for both, as in the system's own apps.
+class SidebarToggleButton extends StatelessWidget {
+  const SidebarToggleButton({
+    super.key,
+    required this.identifier,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String identifier;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AutomationId(
+    identifier: identifier,
+    child: IconButton(
+      tooltip: tooltip,
+      iconSize: AppBarMetrics.glyphSize,
+      onPressed: onPressed,
+      icon: Builder(
+        builder: (context) {
+          final theme = IconTheme.of(context);
+          return CustomPaint(
+            size: Size.square(theme.size!),
+            painter: _SidebarGlyph(theme.color!),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+/// A window with its sidebar, drawn on the 24 grid and with the 2 wide stroke
+/// of Material's rounded icons, which have no such glyph: a font of our own
+/// would be shipped to the phone too.
+class _SidebarGlyph extends CustomPainter {
+  const _SidebarGlyph(this.color);
+
+  final Color color;
+
+  static const double _grid = 24;
+  static const double _stroke = 2;
+  static final RRect _window = RRect.fromLTRBR(
+    3,
+    5,
+    21,
+    19,
+    const Radius.circular(3),
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _stroke;
+    final divider = _window.left + _window.width / 3;
+    canvas
+      ..scale(size.width / _grid)
+      ..drawRRect(_window, paint)
+      ..drawLine(
+        Offset(divider, _window.top),
+        Offset(divider, _window.bottom),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SidebarGlyph oldDelegate) => color != oldDelegate.color;
 }
 
 /// A heading, as the drawer's group labels are, in the Mac's sidebar size.
@@ -209,7 +322,9 @@ class _SidebarRow extends StatelessWidget {
 /// and the drawer's are new at every opening, so here they are said again when
 /// the app is back in front and when the day turns.
 class _SyncRow extends StatefulWidget {
-  const _SyncRow();
+  const _SyncRow({this.onPick});
+
+  final VoidCallback? onPick;
 
   @override
   State<_SyncRow> createState() => _SyncRowState();
@@ -276,7 +391,10 @@ class _SyncRowState extends State<_SyncRow> {
       // A status can be longer than the sidebar is wide, and none of them
       // names the page it opens.
       tooltip: status == null ? null : '$page\n${status.text}',
-      onTap: () => AppNavigator.toSyncSettings(context),
+      onTap: () {
+        AppNavigator.toSyncSettings(context);
+        widget.onPick?.call();
+      },
     );
   }
 }

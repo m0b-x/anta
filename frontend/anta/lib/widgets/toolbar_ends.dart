@@ -1,0 +1,117 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
+import '../services/mac_window.dart';
+import 'shell_back_button.dart';
+
+/// What the bars of one column of the Mac's shell keep clear of at each end of
+/// the toolbar line, in logical pixels along the text's direction.
+///
+/// The shell gives each column its own: the leading one has the window's three
+/// buttons and Show Sidebar over it while the sidebar is away. Nothing is
+/// reserved at a [trailing] end yet, and a bar reads both all the same, so
+/// that what comes to stand there moves no bar's code.
+///
+/// A page over the whole window is in no column and has the three buttons over
+/// it too. Its route says so ([of]) rather than one of these around the
+/// navigator, which would reach the panels as well.
+class ToolbarEnds extends InheritedWidget {
+  const ToolbarEnds({
+    super.key,
+    this.leading = 0,
+    this.trailing = 0,
+    required super.child,
+  });
+
+  final double leading;
+  final double trailing;
+
+  /// The ends reserved where [context] is: its column's, or on a page over the
+  /// whole window the room of the window's own buttons. None on the phone, nor
+  /// in a panel, a dialog or a menu, which stand in the middle of the window.
+  ///
+  /// Outside a column [context] is not told when the window enters or leaves
+  /// full screen; a [ToolbarEndsInset] is.
+  static ({double leading, double trailing}) of(BuildContext context) {
+    final ends = context.dependOnInheritedWidgetOfExactType<ToolbarEnds>();
+    if (ends != null) return (leading: ends.leading, trailing: ends.trailing);
+    final inset = _isOverWindow(context)
+        ? MacWindow.instance.leadingInset.value
+        : 0.0;
+    return (
+      leading: inset == 0 ? 0 : inset + ShellMetrics.windowButtonsGap,
+      trailing: 0,
+    );
+  }
+
+  /// Whether [context] is in a column at all, whatever is reserved there.
+  static bool _isInColumn(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ToolbarEnds>() != null;
+
+  /// Whether [context], in no column, is on a page of the Mac's whole window.
+  static bool _isOverWindow(BuildContext context) =>
+      MacLayout.active && ModalRoute.of(context) is PageRoute;
+
+  @override
+  bool updateShouldNotify(ToolbarEnds oldWidget) =>
+      leading != oldWidget.leading || trailing != oldWidget.trailing;
+}
+
+/// Hands [child], a Material bar or its sliver, the [ToolbarEnds] as
+/// horizontal padding, which an `AppBar` insets its toolbar by. Around the bar
+/// alone: the page beneath it starts at the column's edge, or the window's.
+///
+/// [child] itself where nothing is ever reserved: on the phone and in a panel.
+/// Elsewhere the padding is there at zero too, or the bar would be built anew,
+/// and a search field in it lose its caret, when the sidebar goes or the
+/// window enters full screen.
+class ToolbarEndsInset extends StatelessWidget {
+  const ToolbarEndsInset({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ToolbarEnds._isInColumn(context)) return _inset(context);
+    if (!ToolbarEnds._isOverWindow(context)) return child;
+    return ListenableBuilder(
+      listenable: MacWindow.instance.leadingInset,
+      builder: (context, _) => _inset(context),
+    );
+  }
+
+  Widget _inset(BuildContext context) {
+    final (:leading, :trailing) = ToolbarEnds.of(context);
+    final media = MediaQuery.of(context);
+    final ends = EdgeInsetsDirectional.only(start: leading, end: trailing);
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding + ends.resolve(Directionality.of(context)),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// A page's own `AppBar` made fit for a column: clear of the [ToolbarEnds],
+/// and its page named to the one stacked over it. For a bar that is none of
+/// `unified_app_bars.dart`; it draws no way back, which those do.
+class ToolbarEndsBar extends StatelessWidget implements PreferredSizeWidget {
+  const ToolbarEndsBar({super.key, this.title, required this.child});
+
+  /// The page's name, for a bar whose title is a widget ([ColumnEntry.title]
+  /// of `shell_controller.dart`).
+  final String? title;
+
+  final PreferredSizeWidget child;
+
+  @override
+  Size get preferredSize => child.preferredSize;
+
+  @override
+  Widget build(BuildContext context) => SeatedBar(
+    title: title,
+    builder: (context, _) => ToolbarEndsInset(child: child),
+  );
+}

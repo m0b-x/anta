@@ -40,6 +40,7 @@ import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/overview_view_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/event_agenda.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -47,6 +48,7 @@ import 'package:anta/widgets/report_detail_time_body.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/report_detail_robot.dart';
 import 'support/report_robot.dart';
 
@@ -186,6 +188,7 @@ void main() {
     Locale locale = const Locale('en'),
     double? textScale,
     Set<String> categoryIds = const {},
+    ShellController? shell,
   }) async {
     final report = ReportRobot(tester);
     await report.open(
@@ -197,7 +200,8 @@ void main() {
       look: (period: period, categoryIds: categoryIds),
       locale: locale,
       textScale: textScale,
-      surface: const Size(360, 780),
+      surface: shell == null ? const Size(360, 780) : null,
+      shell: shell,
     );
     expect(report.isReady, isTrue);
     return ReportDetailRobot(tester, report);
@@ -380,6 +384,62 @@ void main() {
       ),
     );
     expect(robot.state.effectiveMeasure, ReportBreakdownMeasure.hours);
+  });
+
+  testWidgets('on the Mac a detail lies over the report in its column, a part '
+      'over that, and each way back shows what was there as it was left', (
+    tester,
+  ) async {
+    useMacLayout(tester, surface: const Size(1280, 520));
+    final shell = ShellController(root: const SizedBox());
+    addTearDown(shell.dispose);
+    final robot = await open(tester, shell: shell);
+    final l10n = robot.report.l10n;
+    final reportBloc = robot.reportBloc;
+    final shown = robot.shownReport;
+    ScrollPosition reportScroll() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.bySemanticsIdentifier(
+                  SemanticsIds.reportBody,
+                  skipOffstage: false,
+                ),
+                matching: find.byType(Scrollable, skipOffstage: false),
+                skipOffstage: false,
+              )
+              .first,
+        )
+        .position;
+    reportScroll().jumpTo(120);
+    await tester.pump();
+
+    await robot.openSubject(const ReportTimeDetail(ReportScopeAll()));
+    final back = robot.byId(SemanticsIds.shellDetailBack);
+    expect(shell.stackOf(ShellColumn.detail), hasLength(2));
+    expect(robot.byId(SemanticsIds.sidebarList), findsOneWidget);
+    expect(
+      find.descendant(of: back, matching: find.text(l10n.reportTitle)),
+      findsOneWidget,
+    );
+    final part = robot.byId(SemanticsIds.reportDetailPart('gym'));
+    await robot.reveal(part);
+    await tester.tap(part);
+    await tester.pumpAndSettle();
+    expect(shell.stackOf(ShellColumn.detail), hasLength(3));
+
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(robot.pages, findsOneWidget);
+    expect(part, findsOneWidget);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+
+    expect(robot.pages, findsNothing);
+    expect(back, findsNothing);
+    expect(robot.reportBloc, same(reportBloc));
+    expect(robot.shownReport, same(shown));
+    expect(reportScroll().pixels, 120);
   });
 
   // The report page's rule (`RouteSubscription`): a route pushed over a

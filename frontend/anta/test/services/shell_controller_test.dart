@@ -40,9 +40,11 @@ void main() {
 
   Widget shown() => shell.stackOf(ShellColumn.detail).single.page;
 
-  test('the ten places of the sidebar are sections, and nothing else is '
-      'placed yet', () {
+  test('the ten places of the sidebar are sections, a report detail lies over '
+      'what opened it, and nothing else is placed yet', () {
+    const deeper = {UnstampedPage.reportDetail};
     expect(shellPlaces.keys, {
+      ...deeper,
       NavDestinationKind.calendar,
       NavDestinationKind.calendarOverview,
       NavDestinationKind.calendarReport,
@@ -54,9 +56,12 @@ void main() {
       NavDestinationKind.counterManagement,
       NavDestinationKind.charts,
     });
-    for (final rule in shellPlaces.values) {
+    for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
       for (final from in [null, ...ShellColumn.values]) {
-        expect(rule(from), PagePlace.section);
+        expect(
+          rule(from),
+          deeper.contains(page) ? PagePlace.deeper : PagePlace.section,
+        );
       }
     }
   });

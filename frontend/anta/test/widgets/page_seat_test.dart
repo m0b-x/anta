@@ -11,6 +11,7 @@ import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/app_sidebar.dart';
+import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 
 import 'support/shell_harness.dart';
@@ -1073,20 +1074,33 @@ void main() {
       return asked;
     }
 
-    testWidgets("a bar's back arrow closes what the page has open, and no "
-        'PopScope hears of it', (tester) async {
+    testWidgets("a bar's way back closes what the page has open, and no "
+        'PopScope hears of it; a first page has none for that either', (
+      tester,
+    ) async {
       final asked = await showLocal(tester);
-      expect(find.byType(BackButton), findsNothing, reason: 'nothing to close');
+      tester.state<_LocalState>(find.byType(_Local)).open();
+      await tester.pumpAndSettle();
+      expect(find.byType(BackButton), findsNothing);
+      expect(find.byType(ShellBackButton), findsNothing);
+      back();
+      await tester.pumpAndSettle();
 
+      shell.cover(
+        PopScope(
+          onPopInvokedWithResult: (didPop, _) => asked.add(didPop),
+          child: const _Local(),
+        ),
+      );
+      await tester.pumpAndSettle();
       tester.state<_LocalState>(find.byType(_Local)).open();
       await tester.pumpAndSettle();
       expect(find.text('open'), findsOneWidget);
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.byType(ShellBackButton));
       await tester.pumpAndSettle();
 
       expect(find.text('closed'), findsOneWidget);
-      expect(find.byType(BackButton), findsNothing);
-      expect(shell.controller.section, calendarPlace);
+      expect(shell.controller.stackOf(ShellColumn.detail), hasLength(2));
       expect(asked, isEmpty);
     });
 

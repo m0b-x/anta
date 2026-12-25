@@ -77,6 +77,7 @@ import '../widgets/list_scrubber.dart';
 import '../widgets/overview_mode_chips.dart';
 import '../widgets/overview_options_sheet.dart';
 import '../widgets/overview_view_sheet.dart';
+import '../widgets/toolbar_ends.dart';
 
 part 'calendar_overview_page/state.dart';
 part 'calendar_overview_page/queries.dart';
@@ -373,7 +374,10 @@ class _CalendarOverviewPageState extends _OverviewState
               // The language's ground, which the rows' groups are drawn
               // against.
               backgroundColor: colorScheme.pageGround,
-              appBar: appBar,
+              appBar: ToolbarEndsBar(
+                title: l10n.calendarOverview,
+                child: appBar,
+              ),
               body: SafeArea(
                 top: false,
                 child: Column(

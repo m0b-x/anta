@@ -195,7 +195,7 @@ void main() {
     );
     expect(
       read('View'),
-      'Hide Sidebar ⌃⌘s · Hide Day Column ⌥⌘i | '
+      '*Hide Sidebar ⌃⌘s · Hide Day Column ⌥⌘i | '
       'Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘p | '
       '*Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | <toggleFullScreen>',
     );

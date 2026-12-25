@@ -131,7 +131,13 @@ void main() {
 
     testWidgets("at the window's least height its rows scroll and the sync row "
         'stays', (tester) async {
-      await shell.pump(tester, surface: const Size(700, 480));
+      await shell.pump(
+        tester,
+        surface: const Size(
+          ShellMetrics.foldWidth,
+          ShellMetrics.windowMinHeight,
+        ),
+      );
       final sync = tester.getRect(row(SemanticsIds.sidebarSync));
       expect(sync.bottom, lessThanOrEqualTo(480 - ShellMetrics.sidebarInset));
 
@@ -322,11 +328,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // The nodes a screen reader meets: it never sees one merged into its
-      // parent.
+      // parent. The other tooltip is Hide Sidebar's.
       final said = <SemanticsNode>[];
       bool visit(SemanticsNode node) {
         if (node.isMergedIntoParent) return true;
-        if (node.getSemanticsData().tooltip.isNotEmpty) said.add(node);
+        final data = node.getSemanticsData();
+        if (data.tooltip.isNotEmpty &&
+            data.identifier != SemanticsIds.sidebarHide) {
+          said.add(node);
+        }
         node.visitChildren(visit);
         return true;
       }
@@ -372,9 +382,9 @@ void main() {
         ),
       );
 
-      tester.view.physicalSize = const Size(900, 600);
+      tester.view.physicalSize = const Size(1100, 600);
       await tester.pump();
-      expect(seen.width, 900 - ShellMetrics.sidebarZoneWidth - 1);
+      expect(seen.width, 1100 - ShellMetrics.sidebarZoneWidth - 1);
     });
 
     testWidgets('hands every other measure of the window through', (

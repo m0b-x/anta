@@ -1,16 +1,23 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart';
+import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
+import '../l10n/app_localizations.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
+import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
 import 'app_sidebar.dart';
 import 'route_subscription.dart';
+import 'toolbar_ends.dart';
 
 /// The route the Mac's shell is mounted in, which refuses to be popped while
 /// it is.
@@ -40,29 +47,98 @@ class ShellHomeRoute extends MaterialPageRoute<void> {
   }
 }
 
-/// The Mac's home: a sidebar that is always there and beside it one content
-/// column, or a list and its detail, drawn from [controller].
+/// The Mac's home: a sidebar and beside it one content column, or a list and
+/// its detail, drawn from [controller].
 ///
-/// Not a `Scaffold`: it would take every column's snackbar for itself. And
-/// the home route, so that a page pushed on the root covers the sidebar as it
-/// covers the browser on the phone.
+/// The sidebar stands beside the content in a window wide enough for it
+/// ([ShellMetrics.foldWidth]) until the user hides it. Else it is away, the
+/// content has the whole window, and Show Sidebar brings it back: beside the
+/// content where there is room, and over it where there is not.
+///
+/// What is beside the sidebar is the body of one `Scaffold`, which draws
+/// nothing. The `ScaffoldMessenger` shows a message in the outermost scaffold
+/// of a route, so one stands at the bottom of the content and not a copy in
+/// each column's page (D20 of `docs/macos-seam.md`).
+///
+/// It is the home route, so that a page pushed on the root covers the sidebar
+/// as it covers the browser on the phone.
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.controller});
+  const AppShell({super.key, required this.controller, this.leadingInset});
 
   final ShellController controller;
+
+  /// Where the window's own three buttons end, which a test gives; null reads
+  /// [MacWindow.leadingInset].
+  final ValueListenable<double>? leadingInset;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> with RouteAware {
+class _AppShellState extends State<AppShell>
+    with RouteAware, SingleTickerProviderStateMixin {
+  static const ValueKey<String> _contentKey = ValueKey('content');
+
   final _PageFocus _focus = _PageFocus();
   ModalRoute<dynamic>? _home;
+
+  /// Keeps the sidebar's scroll as it passes from over the content to beside
+  /// it, when a narrow window grows.
+  final GlobalKey _sidebarKey = GlobalKey();
+
+  /// Around the sidebar, and around Show Sidebar: whether the keys are in one
+  /// that is about to go. They take none themselves.
+  final FocusNode _sidebarKeys = FocusNode(debugLabel: 'Sidebar');
+  final FocusNode _showKeys = FocusNode(debugLabel: 'Show Sidebar');
+
+  /// The sidebar over the content, from away (0) to in place (1).
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: ShellMetrics.sidebarSlide,
+  );
+  late final Animation<Offset> _slideOffset =
+      Tween<Offset>(begin: const Offset(-1, 0), end: Offset.zero).animate(
+        CurvedAnimation(
+          parent: _slide,
+          curve: Curves.easeOut,
+          // Run backwards, so flipped: it leaves slowly and then faster.
+          reverseCurve: Curves.easeIn.flipped,
+        ),
+      );
+
+  late bool _isWide;
+
+  /// Whether the user asked for the sidebar in a window too narrow for it.
+  bool _isOver = false;
+
+  late final VoidCallback _withdrawCommands;
+
+  bool get _isInline => _isWide && !widget.controller.isSidebarHidden.value;
 
   @override
   void initState() {
     super.initState();
     AppNavigator.shell = widget.controller;
+    widget.controller.isSidebarHidden.addListener(_onChoice);
+    _withdrawCommands = AppCommands.instance.publish({
+      AppCommandId.hideSidebar: AppCommandBinding(
+        invoke: _toggleSidebar,
+        isEnabled: () => widget.controller.isInFront,
+        // The menu's item then reads Show Sidebar.
+        isChecked: () => !_isInline && !_isOver,
+      ),
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isWide = MediaQuery.sizeOf(context).width >= ShellMetrics.foldWidth;
+    if (_isWide) {
+      _shut();
+      _slide.value = 0;
+    }
+    _sidebarMoved();
   }
 
   @override
@@ -71,14 +147,87 @@ class _AppShellState extends State<AppShell> with RouteAware {
     if (identical(oldWidget.controller, widget.controller)) return;
     _leave(oldWidget.controller);
     AppNavigator.shell = widget.controller;
+    widget.controller.isSidebarHidden.addListener(_onChoice);
     if (_home case final home?) widget.controller.attach(this, home);
+    _sidebarMoved();
   }
 
   @override
   void dispose() {
+    _withdrawCommands();
+    _shut();
     _leave(widget.controller);
+    _slide.dispose();
+    _sidebarKeys.dispose();
+    _showKeys.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _onChoice() => setState(_sidebarMoved);
+
+  void _showSidebar() {
+    if (_isWide) {
+      widget.controller.isSidebarHidden.value = false;
+      return;
+    }
+    if (_isOver) return;
+    setState(() {
+      _isOver = true;
+      _slide.forward();
+      FocusManager.instance.addLateKeyEventHandler(_onKeyNobodyTook);
+      _sidebarMoved();
+    });
+  }
+
+  void _hideSidebar() => _isWide
+      ? widget.controller.isSidebarHidden.value = true
+      : _closeSidebar();
+
+  void _toggleSidebar() =>
+      _isInline || _isOver ? _hideSidebar() : _showSidebar();
+
+  /// Slides the sidebar out from over the content; the user's own choice is
+  /// for a window with room and stays as it is.
+  void _closeSidebar() {
+    if (!_isOver) return;
+    setState(() {
+      _shut();
+      _slide.reverse();
+      _sidebarMoved();
+    });
+  }
+
+  void _shut() {
+    _isOver = false;
+    FocusManager.instance.removeLateKeyEventHandler(_onKeyNobodyTook);
+  }
+
+  /// Esc, after the page that has the keys has declined it: its search or its
+  /// selection ends first. A dialog's Esc is the dialog's.
+  KeyEventResult _onKeyNobodyTook(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !widget.controller.isInFront) {
+      return KeyEventResult.ignored;
+    }
+    _closeSidebar();
+    return KeyEventResult.handled;
+  }
+
+  /// Tells the menu, and whoever draws over the content, that the sidebar
+  /// came or went. The place after the frame, for its listeners may be
+  /// building in this one.
+  void _sidebarMoved() {
+    AppCommands.instance.refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.controller.contentStartsAt(
+        _isInline
+            ? ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline
+            : 0,
+      );
+    });
   }
 
   void _attach(ModalRoute<dynamic> home) {
@@ -95,6 +244,7 @@ class _AppShellState extends State<AppShell> with RouteAware {
   /// Lets go of [controller], and of its place on [AppNavigator] unless a
   /// shell mounted since has taken it.
   void _leave(ShellController controller) {
+    controller.isSidebarHidden.removeListener(_onChoice);
     controller.detach(this);
     if (!controller.isAttached && identical(AppNavigator.shell, controller)) {
       AppNavigator.shell = null;
@@ -117,65 +267,201 @@ class _AppShellState extends State<AppShell> with RouteAware {
       child: RouteSubscription(
         observer: this,
         onRoute: _attach,
-        child: Material(
-          color: colors.rowGroup,
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              _focus.follow(
-                controller,
-                FocusScope.of(context, createDependency: false),
-              );
-              final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
-              // A traversal group each, or Tab would go from side to side
-              // wherever two controls stand on one line.
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: ShellMetrics.sidebarZoneWidth,
-                    child: FocusTraversalGroup(
-                      child: AppSidebar(
-                        section: controller.section,
-                        onRoot: controller.showRoot,
-                      ),
-                    ),
-                  ),
-                  hairline,
-                  if (hasList) ...[
-                    SizedBox(
-                      width: ShellMetrics.listWidth,
-                      child: FocusTraversalGroup(
-                        child: _Column(
-                          controller: controller,
-                          focus: _focus,
-                          column: ShellColumn.list,
-                          identifier: SemanticsIds.shellList,
+        child: _FrontWatch(
+          onChanged: AppCommands.instance.refresh,
+          child: Material(
+            color: colors.rowGroup,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final home = FocusScope.of(context, createDependency: false);
+                _focus.follow(controller, home);
+                if (!_isInline && !_isOver) {
+                  _focus.takeFrom(_sidebarKeys, controller, home);
+                } else if (_isInline) {
+                  _focus.takeFrom(_showKeys, controller, home);
+                }
+                final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
+                // A traversal group each, or Tab would go from side to side
+                // wherever two controls stand on one line.
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_isInline) ...[
+                          SizedBox(
+                            width: ShellMetrics.sidebarZoneWidth,
+                            child: _sidebar(),
+                          ),
+                          hairline,
+                        ],
+                        Expanded(
+                          // Its pages are the same ones beside the sidebar
+                          // and without it.
+                          key: _contentKey,
+                          child: Scaffold(
+                            backgroundColor: Colors.transparent,
+                            // Each page answers for its own insets, as on a
+                            // route.
+                            resizeToAvoidBottomInset: false,
+                            body: _withEnds(
+                              (leading, others) => Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (hasList) ...[
+                                    SizedBox(
+                                      width: ShellMetrics.listWidth,
+                                      child: _column(
+                                        ShellColumn.list,
+                                        SemanticsIds.shellList,
+                                        leading,
+                                      ),
+                                    ),
+                                    hairline,
+                                  ],
+                                  Expanded(
+                                    child: _column(
+                                      ShellColumn.detail,
+                                      hasList
+                                          ? SemanticsIds.shellDetail
+                                          : SemanticsIds.shellContent,
+                                      hasList ? others : leading,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                    hairline,
+                    if (!_isInline) ...[_showButton(context), _overContent()],
                   ],
-                  Expanded(
-                    child: FocusTraversalGroup(
-                      child: _Column(
-                        controller: controller,
-                        focus: _focus,
-                        column: ShellColumn.detail,
-                        identifier: hasList
-                            ? SemanticsIds.shellDetail
-                            : SemanticsIds.shellContent,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _column(ShellColumn column, String identifier, double leading) =>
+      FocusTraversalGroup(
+        child: ToolbarEnds(
+          leading: leading,
+          child: _Column(
+            controller: widget.controller,
+            focus: _focus,
+            column: column,
+            identifier: identifier,
+          ),
+        ),
+      );
+
+  /// Hands [builder] what the leading column's bar keeps clear of, and what
+  /// the others' do.
+  Widget _withEnds(Widget Function(double leading, double others) builder) =>
+      ValueListenableBuilder<double>(
+        valueListenable: _leadingInset,
+        builder: (context, inset, _) =>
+            builder(_isInline ? 0 : inset + ShellMetrics.sidebarShowExtent, 0),
+      );
+
+  ValueListenable<double> get _leadingInset =>
+      widget.leadingInset ?? MacWindow.instance.leadingInset;
+
+  /// Stays where it is while the sidebar lies over it, for nothing beneath is
+  /// to move.
+  Widget _showButton(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: _leadingInset,
+    builder: (context, inset, child) => PositionedDirectional(
+      start: inset + ShellMetrics.sidebarShowStart,
+      top: (AppBarMetrics.toolbarHeight - ShellMetrics.toolbarButtonSize) / 2,
+      child: child!,
+    ),
+    child: Focus(
+      focusNode: _showKeys,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: SidebarToggleButton(
+        identifier: SemanticsIds.shellSidebarShow,
+        tooltip: AppLocalizations.of(context)!.menuShowSidebar,
+        onPressed: _showSidebar,
+      ),
+    ),
+  );
+
+  /// The sidebar over the content, under it a barrier that closes it. The
+  /// barrier stays until the sidebar is out: the second click of a double one
+  /// would else fall on the page.
+  Widget _overContent() => AnimatedBuilder(
+    animation: _slide,
+    builder: (context, child) =>
+        _isOver || !_slide.isDismissed ? child! : const SizedBox.shrink(),
+    child: Stack(
+      children: [
+        ModalBarrier(
+          onDismiss: _closeSidebar,
+          barrierSemanticsDismissible: false,
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: ShellMetrics.sidebarZoneWidth,
+          child: SlideTransition(
+            position: _slideOffset,
+            textDirection: Directionality.of(context),
+            child: _sidebar(isOver: true),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _sidebar({bool isOver = false}) => Focus(
+    key: _sidebarKey,
+    focusNode: _sidebarKeys,
+    canRequestFocus: false,
+    skipTraversal: true,
+    child: FocusTraversalGroup(
+      child: AppSidebar(
+        section: widget.controller.section,
+        onRoot: widget.controller.showRoot,
+        onHide: _hideSidebar,
+        onPick: isOver ? _closeSidebar : null,
+        elevation: isOver ? ShellMetrics.sidebarOverElevation : 0,
+      ),
+    ),
+  );
+}
+
+/// Calls [onChanged] when its route comes to the front or stops being there,
+/// for a sheet, a dialog or a menu too, of which no `RouteAware` hears. A leaf
+/// of its own, so that nothing else is built again for it.
+class _FrontWatch extends StatefulWidget {
+  const _FrontWatch({required this.onChanged, required this.child});
+
+  final VoidCallback onChanged;
+  final Widget child;
+
+  @override
+  State<_FrontWatch> createState() => _FrontWatchState();
+}
+
+class _FrontWatchState extends State<_FrontWatch> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// One column showing the top page of [column], the others alive beneath it;
@@ -336,6 +622,21 @@ class _PageFocus {
         scope.dispose();
       }
     });
+  }
+
+  /// Hands what has the keys under [going], which this frame takes away, to
+  /// the leading column's top page; left to go with it they would be nobody's.
+  /// After [follow], which knows that page.
+  void takeFrom(
+    FocusNode going,
+    ShellController controller,
+    FocusScopeNode home,
+  ) {
+    if (!(home.focusedChild?.ancestors.contains(going) ?? false)) return;
+    final leading =
+        controller.stackOf(ShellColumn.list).lastOrNull ??
+        controller.stackOf(ShellColumn.detail).last;
+    home.setFirstFocus(_scopes[leading]!);
   }
 
   void dispose() {
