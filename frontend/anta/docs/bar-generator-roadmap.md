@@ -2,10 +2,11 @@
 
 **Status: IN PROGRESS 2026-12-25 — issue #24, branch
 `feature/24-bar-generator`. The sheet is designed and the owner said yes to
-its direction (§3.6); G1 (model, series, settings) is committed at
-`bde99700` and reviewed, its fixes in progress; G2 (the sheet) is committed
-at `3a5ccf36`, its code review and design review in progress; G3 (button,
-insert, the limit's row) is next. Nothing opens the sheet yet.**
+its direction (§3.6). G1 (model, series, settings) is `bde99700`, its
+review answered in `a262eecf`; G2 (the sheet) is `3a5ccf36`, its code and
+design reviews answered in `c910c914`; G3 (button, insert, the limit's
+row) is being built, and its review and the device pass follow. Nothing
+opens the sheet yet.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
