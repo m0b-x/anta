@@ -12,6 +12,7 @@ import '../models/custom_markdown_shortcut.dart';
 import '../widgets/markdown_bar.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../widgets/simple_markdown_preview.dart';
+import '../constants/markdown_constants.dart';
 import '../constants/settings_keys.dart';
 import '../services/settings_service.dart';
 import '../utils/editor_input_policy.dart';
@@ -84,21 +85,6 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   late String _repeatSeparator;
   late TextEditingController _beforeRepeatController;
   late TextEditingController _afterRepeatController;
-
-  static const List<String> _dateFormats = [
-    'MMMM d, yyyy',
-    'MMM d, yyyy',
-    'd MMMM yyyy',
-    'd MMM yyyy',
-    'yyyy-MM-dd',
-    'dd/MM/yyyy',
-    'MM/dd/yyyy',
-    'dd.MM.yyyy',
-    'EEEE d MMMM yyyy',
-    'EEEE, MMMM d, yyyy',
-    'EEE, MMM d, yyyy',
-    'd/M/yy',
-  ];
 
   @override
   void initState() {
@@ -1655,7 +1641,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                             color: Colors.transparent,
                             child: ListView.separated(
                               padding: EdgeInsets.zero,
-                              itemCount: _dateFormats.length,
+                              itemCount:
+                                  MarkdownConstants.dateFormatChoices.length,
                               separatorBuilder: (context, index) => Divider(
                                 height: 1,
                                 color: Theme.of(
@@ -1663,7 +1650,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                                 ).colorScheme.outlineVariant,
                               ),
                               itemBuilder: (context, index) {
-                                final format = _dateFormats[index];
+                                final format =
+                                    MarkdownConstants.dateFormatChoices[index];
                                 final isSelected =
                                     format == _selectedDateFormat;
                                 final formattedDate = DateFormat(

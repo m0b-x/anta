@@ -30,6 +30,23 @@ class MarkdownConstants {
   /// Default item extent for virtualized ListView
   static const double itemExtent = 32.0;
 
+  /// The `intl` patterns offered wherever a date is written into a note, so
+  /// a shortcut and the Generator can write the same ones.
+  static const List<String> dateFormatChoices = [
+    'MMMM d, yyyy',
+    'MMM d, yyyy',
+    'd MMMM yyyy',
+    'd MMM yyyy',
+    'yyyy-MM-dd',
+    'dd/MM/yyyy',
+    'MM/dd/yyyy',
+    'dd.MM.yyyy',
+    'EEEE d MMMM yyyy',
+    'EEEE, MMMM d, yyyy',
+    'EEE, MMM d, yyyy',
+    'd/M/yy',
+  ];
+
   // Heading scale factors
   //
   // Set against the 16 px body: h1 24, h2 20.8, h3 18.4, h4 16.8, h5 and
