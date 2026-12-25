@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
+import '../constants/shell_metrics.dart';
 import '../constants/snackbar_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 
 /// A message raised in the navigator's overlay rather than in a `Scaffold`:
@@ -204,72 +206,77 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
       right: 16,
       // A live region, as a `SnackBar` is: a screen reader announces the
       // message when it appears instead of needing to find it.
-      child: Semantics(
-        container: true,
-        liveRegion: true,
-        // Only the text and the close button take a tap; the rest of the
-        // box lets it through to what lies under. The box sits over whatever
-        // is near the bottom of the screen — a short sheet's header ✕ lay
-        // under its top edge on the device pass, dead for as long as it
-        // showed. Hence a transparency over a [PhysicalModel]: a coloured
-        // [Material] absorbs every hit inside its box.
-        //
-        // The hairline is the transparency's shape: it paints on a foreground
-        // layer that takes no hit, where a `DecoratedBox` would hit-test its
-        // whole box and absorb the strip again.
-        child: Material(
-          type: MaterialType.transparency,
-          shape: RoundedRectangleBorder(borderRadius: borderRadius, side: side),
-          child: PhysicalModel(
-            elevation: barTheme.elevation ?? AppTheme.menuElevation,
-            borderRadius: borderRadius,
-            color: barTheme.backgroundColor ?? colorScheme.menuSurface,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                top: widget.verticalPadding,
-                bottom: widget.verticalPadding,
-                right: widget.showCloseIcon ? 8 : 16,
-              ),
-              child: Row(
-                children: [
-                  // A replace, as `SnackBar` does with its content: a merge
-                  // into the Material's bodyMedium drew a taller line.
-                  Expanded(
-                    child: DefaultTextStyle(
-                      style: textStyle,
-                      child: widget.content,
-                    ),
-                  ),
-                  if (widget.showCloseIcon)
-                    // Its own ink layer, painted above the model's colour.
-                    Material(
-                      type: MaterialType.transparency,
-                      child: IconButton(
-                        icon: Icon(
-                          Icons.close,
-                          color:
-                              barTheme.closeIconColor ??
-                              colorScheme.onSurfaceVariant,
-                          size: 20,
-                        ),
-                        // The app always provides its localizations; a bare
-                        // MaterialApp (a host in a widget test) falls back to
-                        // Material's own close tooltip instead of throwing.
-                        tooltip:
-                            AppLocalizations.of(context)?.close ??
-                            MaterialLocalizations.of(
-                              context,
-                            ).closeButtonTooltip,
-                        onPressed: widget.onDismiss,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
-                        ),
+      child: _atItsWidth(
+        Semantics(
+          container: true,
+          liveRegion: true,
+          // Only the text and the close button take a tap; the rest of the
+          // box lets it through to what lies under. The box sits over whatever
+          // is near the bottom of the screen — a short sheet's header ✕ lay
+          // under its top edge on the device pass, dead for as long as it
+          // showed. Hence a transparency over a [PhysicalModel]: a coloured
+          // [Material] absorbs every hit inside its box.
+          //
+          // The hairline is the transparency's shape: it paints on a foreground
+          // layer that takes no hit, where a `DecoratedBox` would hit-test its
+          // whole box and absorb the strip again.
+          child: Material(
+            type: MaterialType.transparency,
+            shape: RoundedRectangleBorder(
+              borderRadius: borderRadius,
+              side: side,
+            ),
+            child: PhysicalModel(
+              elevation: barTheme.elevation ?? AppTheme.menuElevation,
+              borderRadius: borderRadius,
+              color: barTheme.backgroundColor ?? colorScheme.menuSurface,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  top: widget.verticalPadding,
+                  bottom: widget.verticalPadding,
+                  right: widget.showCloseIcon ? 8 : 16,
+                ),
+                child: Row(
+                  children: [
+                    // A replace, as `SnackBar` does with its content: a merge
+                    // into the Material's bodyMedium drew a taller line.
+                    Expanded(
+                      child: DefaultTextStyle(
+                        style: textStyle,
+                        child: widget.content,
                       ),
                     ),
-                ],
+                    if (widget.showCloseIcon)
+                      // Its own ink layer, painted above the model's colour.
+                      Material(
+                        type: MaterialType.transparency,
+                        child: IconButton(
+                          icon: Icon(
+                            Icons.close,
+                            color:
+                                barTheme.closeIconColor ??
+                                colorScheme.onSurfaceVariant,
+                            size: 20,
+                          ),
+                          // The app always provides its localizations; a bare
+                          // MaterialApp (a host in a widget test) falls back to
+                          // Material's own close tooltip instead of throwing.
+                          tooltip:
+                              AppLocalizations.of(context)?.close ??
+                              MaterialLocalizations.of(
+                                context,
+                              ).closeButtonTooltip,
+                          onPressed: widget.onDismiss,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -277,4 +284,17 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
       ),
     );
   }
+
+  /// On the Mac [bar] is no wider than the Scaffold road's and centred, as
+  /// that one is, in the overlay it was raised in.
+  Widget _atItsWidth(Widget bar) => MacLayout.active
+      ? Align(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: ShellMetrics.snackbarMaxWidth,
+            ),
+            child: bar,
+          ),
+        )
+      : bar;
 }

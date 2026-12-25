@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_colors.dart';
@@ -20,6 +22,8 @@ import 'package:anta/widgets/label_swatch_strip.dart';
 import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/selection_action_bar.dart';
+
+import '../support/mac_layout_variant.dart';
 
 /// The row anatomy the navigation mock fixes, measured rather than eyeballed.
 ///
@@ -1494,6 +1498,295 @@ void main() {
         ),
       );
       semantics.dispose();
+    });
+  });
+
+  group('a right-click on a row', () {
+    late List<Offset> clicks;
+    late int longPresses;
+    late int taps;
+
+    setUp(() {
+      clicks = [];
+      longPresses = 0;
+      taps = 0;
+    });
+
+    Widget row({bool isFlat = false}) => ContentRowShell(
+      position: RowGroupPosition.single,
+      isFlat: isFlat,
+      onSecondaryClick: clicks.add,
+      child: InkWell(
+        onTap: () => taps++,
+        onLongPress: () => longPresses++,
+        child: const SizedBox(height: 48, width: double.infinity),
+      ),
+    );
+
+    Future<void> clickAt(WidgetTester tester, Offset at) => tester.tapAt(
+      at,
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+
+    for (final isFlat in [false, true]) {
+      testWidgets('hands over the pointer\'s position on the Mac, and leaves '
+          'the tap and the long press to the row (flat: $isFlat)', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        await pump(tester, row(isFlat: isFlat));
+        final at =
+            tester.getTopLeft(find.byType(InkWell)) + const Offset(30, 12);
+
+        await clickAt(tester, at);
+        expect(clicks, [at]);
+        expect((taps, longPresses), (0, 0));
+
+        await tester.tap(find.byType(InkWell));
+        await tester.longPress(find.byType(InkWell));
+        await tester.pumpAndSettle();
+        expect((taps, longPresses), (1, 1));
+        expect(clicks, hasLength(1));
+      });
+    }
+
+    testWidgets('does nothing on the phone', (tester) async {
+      await pump(tester, row());
+
+      await clickAt(tester, tester.getCenter(find.byType(InkWell)));
+      expect(clicks, isEmpty);
+      expect((taps, longPresses), (0, 0));
+
+      await tester.longPress(find.byType(InkWell));
+      await tester.pumpAndSettle();
+      expect(longPresses, 1);
+    });
+  });
+
+  group('a selected row', () {
+    const rowKey = ValueKey('row');
+
+    Future<Material> surfaceOf(
+      WidgetTester tester, {
+      required bool isFlat,
+      bool isSelected = true,
+      RowGroupPosition position = RowGroupPosition.single,
+    }) async {
+      await pump(
+        tester,
+        ContentRowShell(
+          position: position,
+          isSelected: isSelected,
+          isFlat: isFlat,
+          child: const SizedBox(
+            key: rowKey,
+            height: 48,
+            width: double.infinity,
+          ),
+        ),
+      );
+      return tester.widget<Material>(
+        find
+            .ancestor(of: find.byKey(rowKey), matching: find.byType(Material))
+            .first,
+      );
+    }
+
+    final scheme = AppTheme.light().colorScheme;
+    final tint = scheme.primaryContainer.withValues(alpha: 0.5);
+
+    testWidgets('flat, on the Mac, is a rounded secondaryContainer 8 from '
+        'the sides, clear of the divider', (tester) async {
+      useMacLayout(tester);
+      final surface = await surfaceOf(
+        tester,
+        isFlat: true,
+        position: RowGroupPosition.first,
+      );
+
+      expect(surface.color, scheme.secondaryContainer);
+      expect(surface.borderRadius, BorderRadius.circular(8));
+      final row = tester.getRect(find.byKey(rowKey));
+      final shell = tester.getRect(find.byType(ContentRowShell));
+      expect(row.left - shell.left, 8);
+      expect(shell.right - row.right, 8);
+      expect(
+        tester.getRect(find.byType(Divider)).top,
+        greaterThanOrEqualTo(row.bottom),
+      );
+    });
+
+    testWidgets('flat, on the Mac, keeps its place and its state as the '
+        'selection comes and goes', (tester) async {
+      useMacLayout(tester);
+      final off = await surfaceOf(tester, isFlat: true, isSelected: false);
+      final element = tester.element(find.byKey(rowKey));
+      final rect = tester.getRect(find.byKey(rowKey));
+      expect(off.color, Colors.transparent);
+
+      await surfaceOf(tester, isFlat: true);
+      expect(tester.element(find.byKey(rowKey)), same(element));
+      expect(tester.getRect(find.byKey(rowKey)), rect);
+    });
+
+    testWidgets('as a card keeps the phone\'s tint on the Mac', (tester) async {
+      useMacLayout(tester);
+      final surface = await surfaceOf(tester, isFlat: false);
+
+      expect(surface.color, tint);
+      expect(
+        surface.borderRadius,
+        BorderRadius.vertical(
+          top: Radius.circular(RowMetrics.groupRadius),
+          bottom: Radius.circular(RowMetrics.groupRadius),
+        ),
+      );
+    });
+
+    testWidgets('is the tinted card on the phone, flat or not', (tester) async {
+      for (final isFlat in [false, true]) {
+        final surface = await surfaceOf(tester, isFlat: isFlat);
+        expect(surface.color, tint);
+        final row = tester.getRect(find.byKey(rowKey));
+        final shell = tester.getRect(find.byType(ContentRowShell));
+        expect(row.left - shell.left, RowMetrics.groupInset);
+      }
+    });
+  });
+
+  group('a row\'s actions at a pointer', () {
+    const at = Offset(300, 200);
+    late List<String> ran;
+
+    setUp(() => ran = []);
+
+    List<RowAction> actions({bool canRename = true}) => [
+      RowAction(
+        icon: Icons.edit_rounded,
+        label: l10n.rename,
+        enabled: canRename,
+        caption: canRename ? null : 'Read only',
+        onSelected: () => ran.add('rename'),
+      ),
+      RowAction(
+        icon: Icons.share_rounded,
+        label: l10n.shareNote,
+        caption: 'With Bo',
+        checked: true,
+        onSelected: () => ran.add('share'),
+      ),
+      RowAction(
+        icon: Icons.delete_rounded,
+        label: l10n.delete,
+        isDestructive: true,
+        onSelected: () => ran.add('delete'),
+      ),
+    ];
+
+    Future<void> open(
+      WidgetTester tester, {
+      required List<RowAction> actions,
+      Offset? at = at,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showRowActions(
+                  context,
+                  title: 'Leg day',
+                  actions: actions,
+                  at: at,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder items() => find.byType(PopupMenuItem<RowAction>);
+
+    testWidgets('open on the Mac as a menu of labels, the destructive one '
+        'in the error colour', (tester) async {
+      useMacLayout(tester);
+      await open(tester, actions: actions());
+
+      expect(items(), findsNWidgets(3));
+      expect(find.byType(ListTile), findsNothing);
+      expect(find.text('Leg day'), findsNothing);
+      expect(find.text('With Bo'), findsNothing);
+      expect(
+        find.descendant(of: items(), matching: find.byType(Icon)),
+        findsNothing,
+      );
+      expect(tester.getSize(items().first), const Size(208, 28));
+      expect(tester.getTopLeft(items().first), at + const Offset(0, 6));
+      Color? colorOf(String label) =>
+          tester.widget<Text>(find.text(label)).style?.color;
+      expect(colorOf(l10n.delete), AppTheme.light().colorScheme.error);
+      expect(colorOf(l10n.rename), isNull);
+    });
+
+    testWidgets('leave out on the Mac the one that is off', (tester) async {
+      useMacLayout(tester);
+      await open(tester, actions: actions(canRename: false));
+
+      expect(find.text(l10n.rename), findsNothing);
+      expect(items(), findsNWidgets(2));
+    });
+
+    testWidgets('open nothing on the Mac when all of them are off', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await open(tester, actions: [actions(canRename: false).first]);
+
+      expect(tester.takeException(), isNull);
+      expect(items(), findsNothing);
+      expect(find.text(l10n.rename), findsNothing);
+    });
+
+    testWidgets('run once when chosen, and not at all on Esc', (tester) async {
+      useMacLayout(tester);
+      await open(tester, actions: actions());
+      await tester.tap(find.text(l10n.delete));
+      await tester.pumpAndSettle();
+      expect(ran, ['delete']);
+      expect(items(), findsNothing);
+
+      await open(tester, actions: actions());
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(items(), findsNothing);
+      expect(ran, ['delete']);
+    });
+
+    testWidgets('are the sheet without a position on the Mac, and with one '
+        'on the phone', (tester) async {
+      await open(tester, actions: actions(canRename: false));
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text(l10n.rename), findsOneWidget);
+      expect(find.byType(ListTile), findsNWidgets(3));
+      expect(items(), findsNothing);
+      await tester.tap(find.text(l10n.delete));
+      await tester.pumpAndSettle();
+      expect(ran, ['delete']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      useMacLayout(tester);
+      await open(tester, actions: actions(), at: null);
+      expect(find.text('Leg day'), findsOneWidget);
+      expect(find.byType(ListTile), findsNWidgets(3));
+      expect(items(), findsNothing);
     });
   });
 }

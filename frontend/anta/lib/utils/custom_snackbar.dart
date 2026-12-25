@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
+import '../constants/shell_metrics.dart';
 import '../constants/snackbar_metrics.dart';
+import '../core/mac_layout.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/overlay_snackbar.dart';
 
@@ -191,21 +193,35 @@ class CustomSnackbar {
         duration: duration,
         showCloseIcon: showCloseIcon,
         verticalPadding: verticalPadding,
+        hostWidth: _hostWidth(context),
       ),
     );
   }
 
+  /// [hostWidth] is the width of the `Scaffold` the bar is raised in. On the
+  /// Mac the theme gives the bar a width, which a `Scaffold` centres; in a
+  /// column narrower than that the theme's width would take the whole of it,
+  /// so there the bar is given what the margin leaves, and the margin, which
+  /// a `SnackBar` refuses beside a width, comes from the theme.
   static SnackBar _scaffoldBar({
     required Widget content,
     required EdgeInsets margin,
     required Duration duration,
     required bool showCloseIcon,
+    required double? hostWidth,
     double? verticalPadding,
   }) {
+    final room = hostWidth == null ? null : hostWidth - margin.horizontal;
+    final isNarrow =
+        MacLayout.active &&
+        room != null &&
+        room > 0 &&
+        room < ShellMetrics.snackbarMaxWidth;
     return SnackBar(
       content: content,
       behavior: SnackBarBehavior.floating,
-      margin: margin,
+      width: isNarrow ? room : null,
+      margin: isNarrow ? null : margin,
       duration: duration,
       showCloseIcon: showCloseIcon,
       // A padding of our own also drops the 14 dp `SnackBar` keeps around
@@ -230,7 +246,13 @@ class CustomSnackbar {
     messenger: ScaffoldMessenger.maybeOf(context),
     overlayRoad:
         _hostScaffold(context)?.widget.resizeToAvoidBottomInset == false,
+    width: _hostWidth(context),
   );
+
+  static double? _hostWidth(BuildContext context) {
+    final box = _hostScaffold(context)?.context.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.size.width : null;
+  }
 
   /// The [Scaffold] that will lay this bar out, looked up in both directions.
   ///
@@ -270,14 +292,17 @@ final class SnackbarHost {
   final OverlayState? _overlay;
   final ScaffoldMessengerState? _messenger;
   final bool _overlayRoad;
+  final double? _width;
 
   const SnackbarHost._({
     required OverlayState? overlay,
     required ScaffoldMessengerState? messenger,
     required bool overlayRoad,
+    required double? width,
   }) : _overlay = overlay,
        _messenger = messenger,
-       _overlayRoad = overlayRoad;
+       _overlayRoad = overlayRoad,
+       _width = width;
 
   /// [CustomSnackbar.showError]'s bar, raised through what was taken;
   /// nothing once the app has gone.
@@ -307,6 +332,7 @@ final class SnackbarHost {
         margin: margin,
         duration: AppConstants.snackbarErrorDuration,
         showCloseIcon: true,
+        hostWidth: _width,
       ),
     );
   }

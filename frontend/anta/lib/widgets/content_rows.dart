@@ -3,11 +3,14 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import 'form_menu_item.dart';
 import 'form_sheet_presenter.dart';
 import 'user_avatar.dart';
 
@@ -56,6 +59,17 @@ class ContentRowShell extends StatelessWidget {
   /// carries so the two styles read identically to a screen reader.
   final String? edgeStripeSemantics;
 
+  /// Drawn with no card around it, on the ground of the Mac's list column,
+  /// where the selection is a rounded fill of its own. The page says so: a
+  /// full-width page draws the same row as a card, on the Mac too. The phone
+  /// has no such column and draws the card whatever this says.
+  final bool isFlat;
+
+  /// Called with the pointer's global position on a right-click, on the Mac
+  /// only: the phone's way to a row's actions is the long press, which stays
+  /// the child's own.
+  final ValueChanged<Offset>? onSecondaryClick;
+
   const ContentRowShell({
     super.key,
     required this.position,
@@ -65,6 +79,8 @@ class ContentRowShell extends StatelessWidget {
     this.isDropTarget = false,
     this.edgeStripe,
     this.edgeStripeSemantics,
+    this.isFlat = false,
+    this.onSecondaryClick,
   });
 
   @override
@@ -122,6 +138,8 @@ class ContentRowShell extends StatelessWidget {
             ),
           );
 
+    if (isFlat && MacLayout.active) return _flat(colorScheme, content);
+
     final body = Container(
       foregroundDecoration: isDropTarget
           ? BoxDecoration(
@@ -153,18 +171,82 @@ class ContentRowShell extends StatelessWidget {
         right: RowMetrics.groupInset,
         bottom: position.isLast ? RowMetrics.groupGap : 0,
       ),
-      child: hasCorners
-          ? Material(
+      child: _withSecondaryClick(
+        hasCorners
+            ? Material(
+                type: MaterialType.card,
+                clipBehavior: Clip.antiAlias,
+                color: color,
+                borderRadius: borderRadius,
+                child: body,
+              )
+            : ColoredBox(
+                color: color,
+                child: Material(type: MaterialType.transparency, child: body),
+              ),
+      ),
+    );
+  }
+
+  /// The row of the Mac's list column. Every one is clipped, selected or not:
+  /// the pointer's hover fills the same rounded rectangle the selection does.
+  /// The divider stays outside of it, so a selected row is not cut by one.
+  Widget _flat(ColorScheme colorScheme, Widget content) {
+    final borderRadius = BorderRadius.circular(ShellMetrics.listRowRadius);
+    return Padding(
+      padding: EdgeInsets.only(
+        left: ShellMetrics.listInset,
+        right: ShellMetrics.listInset,
+        bottom: position.isLast ? RowMetrics.groupGap : 0,
+      ),
+      child: _withSecondaryClick(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Material(
               type: MaterialType.card,
               clipBehavior: Clip.antiAlias,
-              color: color,
+              color: isSelected
+                  ? colorScheme.secondaryContainer
+                  : Colors.transparent,
               borderRadius: borderRadius,
-              child: body,
-            )
-          : ColoredBox(
-              color: color,
-              child: Material(type: MaterialType.transparency, child: body),
+              child: Container(
+                foregroundDecoration: isDropTarget
+                    ? BoxDecoration(
+                        border: Border.all(
+                          color: colorScheme.primary,
+                          width: 2,
+                        ),
+                        borderRadius: borderRadius,
+                      )
+                    : null,
+                child: content,
+              ),
             ),
+            if (!position.isLast)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: dividerIndent,
+                endIndent: 0,
+                color: colorScheme.rowDivider,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// On the press, as the Mac opens a context menu. Kept out of the semantics
+  /// tree, where a recogniser of any button reads as a tap action.
+  Widget _withSecondaryClick(Widget row) {
+    final onClick = onSecondaryClick;
+    if (onClick == null || !MacLayout.active) return row;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onSecondaryTapDown: (details) => onClick(details.globalPosition),
+      child: row,
     );
   }
 }
@@ -432,6 +514,65 @@ Future<void> showRowActionSheet(
     },
   );
 }
+
+/// Opens [actions] as a context menu with a corner at the global position
+/// [at]: the Mac's form of [showRowActionSheet], for a right-click.
+///
+/// Labels only, as the Mac's context menus are: no icon, caption or tick. An
+/// action that is off is left out, where the sheet dims it — the menu has no
+/// caption to say why it is off, and one with nothing left does not open. The
+/// chosen action runs once the menu is closing, as it does from the sheet.
+Future<void> showRowActionMenu(
+  BuildContext context, {
+  required Offset at,
+  required List<RowAction> actions,
+}) async {
+  final offered = [
+    for (final action in actions)
+      if (action.enabled) action,
+  ];
+  if (offered.isEmpty) return;
+  final error = Theme.of(context).colorScheme.error;
+  final chosen = await showFormMenu<RowAction>(
+    context,
+    at: at,
+    isChoice: false,
+    selected: null,
+    menuWidth: AppTheme.menuWidth,
+    items: [
+      for (final action in offered)
+        FormMenuItem(
+          value: action,
+          label: action.label,
+          identifier: action.identifier,
+          color: action.isDestructive ? error : null,
+        ),
+    ],
+  );
+  chosen?.onSelected();
+}
+
+/// This row's actions, on either layout, so that no surface asks which one it
+/// is on: the context menu at the pointer when the Mac hands over a position
+/// ([ContentRowShell.onSecondaryClick]'s), the sheet in every other case — on
+/// the phone, and for the Mac's long press, which has no [at].
+///
+/// The menu has no room for [headerBuilder]'s controls: what they do has to
+/// be reachable another way on the Mac.
+Future<void> showRowActions(
+  BuildContext context, {
+  required String title,
+  required List<RowAction> actions,
+  Widget Function(BuildContext sheetContext)? headerBuilder,
+  Offset? at,
+}) => at != null && MacLayout.active
+    ? showRowActionMenu(context, at: at, actions: actions)
+    : showRowActionSheet(
+        context,
+        title: title,
+        actions: actions,
+        headerBuilder: headerBuilder,
+      );
 
 /// An off action of [showRowActionSheet] as one node: a tile with no tap
 /// keeps a node of its own for its label, and the button and "off" flags

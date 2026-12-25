@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/utils/data_notice.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 
 /// `AppDialogs.textInput`, the one text prompt: what its callers have always
 /// had — a cancel that returns null, Enter and Save returning the text — and
@@ -643,5 +647,270 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
 
     semantics.dispose();
+  });
+
+  group('on the Mac', () {
+    final long = List.filled(20, 'a longer message').join(' ');
+    const enters = [LogicalKeyboardKey.enter, LogicalKeyboardKey.numpadEnter];
+
+    late List<Object?> given;
+
+    /// Opens what [ask] shows from a page of its own, over a home page, so an
+    /// answer popped twice would take that page down too.
+    Future<void> ask(
+      WidgetTester tester,
+      Future<Object?> Function(BuildContext context) ask,
+    ) async {
+      given = [];
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          initialRoute: '/page',
+          routes: {
+            '/': (_) => const Scaffold(body: Text('home')),
+            '/page': (_) => Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async => given.add(await ask(context)),
+                  child: const Text('ask'),
+                ),
+              ),
+            ),
+          },
+        ),
+      );
+      await tester.tap(find.text('ask'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    }
+
+    Future<bool> confirm(BuildContext context, {bool isDestructive = false}) =>
+        AppDialogs.confirm(
+          context,
+          title: 'Sure?',
+          content: 'Body',
+          confirmText: 'Do it',
+          isDestructive: isDestructive,
+        );
+
+    Future<int?> choose(BuildContext context, {int? currentValue}) =>
+        AppDialogs.choose<int>(
+          context,
+          title: 'Pick',
+          options: const [
+            (value: 1, label: 'One', icon: null),
+            (value: 2, label: 'Two', icon: null),
+          ],
+          currentValue: currentValue,
+        );
+
+    double cardWidth(WidgetTester tester) => tester
+        .getSize(
+          find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .width;
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final wide = <String, Future<Object?> Function(BuildContext)>{
+      'a message': (context) =>
+          AppDialogs.confirm(context, title: 'Sure?', content: long),
+      'a notice': (context) => AppDialogs.action(
+        context,
+        title: 'Done',
+        content: long,
+        actionText: 'Close',
+        onAction: () {},
+      ),
+      'a chooser': choose,
+      'a radio chooser': (context) => AppDialogs.radioSelect<int>(
+        context,
+        title: 'Pick',
+        options: const [(value: 1, label: 'One', subtitle: null)],
+        currentValue: 1,
+      ),
+      'a prompt': (context) =>
+          AppDialogs.textInput(context, title: 'A title longer than the line'),
+      'the counter form': AppDialogs.counterForm,
+    };
+    for (final MapEntry(key: name, value: show) in wide.entries) {
+      testWidgets('$name is at most 400 wide', (tester) async {
+        useMacLayout(tester);
+        await ask(tester, show);
+
+        expect(cardWidth(tester), lessThanOrEqualTo(400));
+        if (name != 'the counter form') expect(cardWidth(tester), 400);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a wide window without the Mac layout keeps its width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await ask(tester, choose);
+
+      expect(cardWidth(tester), 1280 - 2 * 40);
+    });
+
+    for (final key in enters) {
+      testWidgets('${key.debugName} answers a confirm yes, a destructive one '
+          'as Cancel does', (tester) async {
+        useMacLayout(tester);
+        await ask(tester, confirm);
+        await press(tester, key);
+        expect(given, [true]);
+
+        await ask(tester, (context) => confirm(context, isDestructive: true));
+        await press(tester, key);
+        expect(given, [false]);
+
+        await ask(tester, AppDialogs.confirmDiscard);
+        await press(tester, key);
+        expect(given, [false]);
+      });
+    }
+
+    testWidgets('a second Enter while the dialog closes leaves the page', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await ask(tester, confirm);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+
+      expect(given, [true]);
+      expect(find.text('ask'), findsOneWidget);
+    });
+
+    testWidgets('neither Enter with a modifier nor the repeat of a held one '
+        'answers', (tester) async {
+      useMacLayout(tester);
+      await ask(tester, confirm);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(given, isEmpty);
+
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(given, isEmpty);
+    });
+
+    testWidgets('Enter presses the button Tab has reached', (tester) async {
+      useMacLayout(tester);
+      await ask(tester, confirm);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.enter);
+
+      expect(given, [false]);
+    });
+
+    testWidgets('Esc cancels', (tester) async {
+      useMacLayout(tester);
+      await ask(tester, confirm);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(given, [false]);
+
+      await ask(tester, (context) => choose(context, currentValue: 2));
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(given, [null]);
+    });
+
+    testWidgets('Enter keeps the value a chooser opened on, and does nothing '
+        'in a bare list', (tester) async {
+      useMacLayout(tester);
+      await ask(tester, (context) => choose(context, currentValue: 2));
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, [2]);
+
+      await ask(
+        tester,
+        (context) => AppDialogs.radioSelect<int>(
+          context,
+          title: 'Pick',
+          options: const [
+            (value: 1, label: 'One', subtitle: null),
+            (value: 2, label: 'Two', subtitle: null),
+          ],
+          currentValue: 1,
+        ),
+      );
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, [1]);
+
+      await ask(tester, choose);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, isEmpty);
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('Enter presses a notice\'s one button', (tester) async {
+      useMacLayout(tester);
+      var presses = 0;
+      await ask(
+        tester,
+        (context) => AppDialogs.action(
+          context,
+          title: 'Done',
+          content: 'Body',
+          actionText: 'Close',
+          onAction: () => presses++,
+        ),
+      );
+      await press(tester, LogicalKeyboardKey.enter);
+
+      expect(presses, 1);
+    });
+
+    testWidgets('a prompt\'s field keeps its own Enter, and Enter saves once '
+        'the field has lost the focus', (tester) async {
+      useMacLayout(tester);
+      Future<String?> name(BuildContext context) =>
+          AppDialogs.textInput(context, title: 'Name it', initialValue: 'Mine');
+      await ask(tester, name);
+      final focus = tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .widget
+          .focusNode;
+      expect(focus.hasPrimaryFocus, isTrue);
+      // The key itself is the field's, as it was: the text input's action is
+      // what submits.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(given, ['Mine']);
+
+      await ask(tester, name);
+      await tester.tapAt(
+        tester.getCenter(inDialog('Name it')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, ['Mine']);
+    });
+
+    testWidgets('without the Mac layout Enter answers nothing', (tester) async {
+      await ask(tester, confirm);
+      await press(tester, LogicalKeyboardKey.enter);
+
+      expect(given, isEmpty);
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
   });
 }

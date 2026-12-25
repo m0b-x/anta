@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/mac_layout.dart';
 import 'app_colors.dart';
+import 'app_spacing.dart';
 import 'form_metrics.dart';
 import 'shell_metrics.dart';
 
@@ -199,6 +200,16 @@ abstract final class AppTheme {
       iconButtonTheme: MacLayout.active
           ? IconButtonThemeData(style: _macIconButton)
           : null,
+      // In the theme rather than in `AppDialogs`, so that a dialog built
+      // elsewhere — the counter form, the folder picker — has the width too.
+      dialogTheme: MacLayout.active
+          ? const DialogThemeData(
+              constraints: BoxConstraints(
+                minWidth: ShellMetrics.dialogMinWidth,
+                maxWidth: ShellMetrics.dialogMaxWidth,
+              ),
+            )
+          : null,
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         elevation: menuElevation,
@@ -232,6 +243,10 @@ abstract final class AppTheme {
           side: BorderSide(color: scheme.outlineVariant),
         ),
         behavior: SnackBarBehavior.floating,
+        // A bar with a width is centred in its `Scaffold` and keeps only the
+        // vertical half of its margin.
+        width: MacLayout.active ? ShellMetrics.snackbarMaxWidth : null,
+        insetPadding: MacLayout.active ? AppSpacing.snackbarMargin() : null,
       ),
     );
   }

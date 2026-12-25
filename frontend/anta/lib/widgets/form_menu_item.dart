@@ -227,25 +227,42 @@ RelativeRect formMenuPosition(
 /// 200 % in German. With [FormMenuAlignment.end] the right edge stays on the
 /// anchor's whatever the width; [FormMenuAlignment.center] centres the floor
 /// under the anchor.
+///
+/// [at], a global position, opens the menu there instead of against
+/// [anchor], for a right-click: a corner of the menu is at the point, and
+/// [alignment] has no say. The point is kept as it was at the click, so a
+/// row that scrolls away or leaves under the open menu does not move it.
+///
+/// Without [isChoice] the items are commands, announced as menu items rather
+/// than as the radio buttons of a group none of which is on.
 Future<T?> showFormMenu<T>(
   BuildContext anchor, {
   required List<FormMenuItem<T>> items,
   required T? selected,
   required double menuWidth,
   FormMenuAlignment alignment = FormMenuAlignment.end,
+  Offset? at,
+  bool isChoice = true,
 }) {
   final colorScheme = Theme.of(anchor).colorScheme;
   final side = FormMenuSide();
+  final menuHeight = _formMenuHeightOf(items);
+  final overlayBox = Navigator.of(anchor).overlay?.context.findRenderObject();
+  final point = at != null && overlayBox is RenderBox
+      ? overlayBox.globalToLocal(at)
+      : at;
   return showMenu<T>(
     context: anchor,
-    positionBuilder: (_, constraints) => formMenuPosition(
-      anchor,
-      constraints,
-      menuHeight: _formMenuHeightOf(items),
-      alignment: alignment,
-      menuWidth: menuWidth,
-      side: side,
-    ),
+    positionBuilder: (_, constraints) => point != null
+        ? _formMenuPositionAt(point, constraints.biggest, menuHeight)
+        : formMenuPosition(
+            anchor,
+            constraints,
+            menuHeight: menuHeight,
+            alignment: alignment,
+            menuWidth: menuWidth,
+            side: side,
+          ),
     color: colorScheme.menuSurface,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(FormMetrics.menuRadius),
@@ -259,22 +276,57 @@ Future<T?> showFormMenu<T>(
       for (final item in items) ...[
         if (item.dividerBefore)
           PopupMenuDivider(height: AppTheme.menuDividerHeight),
-        FormMenuChoiceItem<T>(
-          value: item.value,
-          checked: item.value == selected,
-          enabled: item.enabled,
-          child: FormMenuItemRow(
-            identifier: item.identifier,
-            icon: item.icon,
-            label: item.label,
-            caption: item.caption,
+        if (isChoice)
+          FormMenuChoiceItem<T>(
+            value: item.value,
             checked: item.value == selected,
             enabled: item.enabled,
-            color: item.enabled ? item.color : null,
+            child: _rowOf(item, checked: item.value == selected),
+          )
+        else
+          PopupMenuItem<T>(
+            value: item.value,
+            enabled: item.enabled,
+            height: FormMetrics.menuRowHeight,
+            child: _rowOf(item, checked: false),
           ),
-        ),
       ],
     ],
+  );
+}
+
+FormMenuItemRow _rowOf<T>(FormMenuItem<T> item, {required bool checked}) =>
+    FormMenuItemRow(
+      identifier: item.identifier,
+      icon: item.icon,
+      label: item.label,
+      caption: item.caption,
+      checked: checked,
+      enabled: item.enabled,
+      color: item.enabled ? item.color : null,
+    );
+
+/// Where a menu opened at [point] goes: down and to the right of it, and on
+/// the other side of it where the window ends, so that it is a corner of the
+/// menu that is at the pointer and never an item, which a second click would
+/// pick. Where neither side has the room the route moves it inside.
+///
+/// Its width is known only once it is laid out, so the room to the right is
+/// asked for the widest a menu grows.
+RelativeRect _formMenuPositionAt(Offset point, Size overlay, double height) {
+  final opensLeft =
+      point.dx + FormMetrics.menuMaxWidth > overlay.width - _routeScreenMargin;
+  final opensUp =
+      point.dy + height > overlay.height - _routeScreenMargin &&
+      point.dy - height >= _routeScreenMargin;
+  // The popup layout grows a menu away from the nearer side, so the side it
+  // is to hang from is given as the nearer one.
+  final right = overlay.width - point.dx;
+  return RelativeRect.fromLTRB(
+    opensLeft ? math.max(point.dx, right + 1) : point.dx,
+    opensUp ? point.dy - height : point.dy,
+    opensLeft ? right : math.max(right, point.dx + 1),
+    0,
   );
 }
 

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import 'automation_id.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
@@ -23,6 +24,10 @@ typedef ProgressDialogState = ({int step, double? fraction, bool canCancel});
 ///  - Consistent cancel/action button placement
 ///  - Destructive actions use `colorScheme.error`
 ///  - Loading dialogs are non-dismissible
+///  - On the Mac, Enter gives a dialog's default answer: the primary action
+///    of a confirm, a prompt or a notice, the value a chooser opened on, and
+///    the safe answer where the other one drops something. A dialog with no
+///    clear default — a bare list, the About, work in progress — ignores it
 ///
 /// Usage: `final result = await AppDialogs.confirm(context, ...);`
 class AppDialogs {
@@ -63,8 +68,9 @@ class AppDialogs {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    final result = await showDialog<bool>(
+    final result = await _show<bool>(
       context: context,
+      onEnter: (ctx) => AppNavigator.pop(ctx, !isDestructive),
       builder: (ctx) => AlertDialog(
         scrollable: true,
         icon: icon != null
@@ -119,8 +125,9 @@ class AppDialogs {
   /// question differently.
   static Future<bool> confirmDiscard(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final discard = await showDialog<bool>(
+    final discard = await _show<bool>(
       context: context,
+      onEnter: (ctx) => Navigator.of(ctx).pop(false),
       builder: (dialogContext) {
         return AlertDialog(
           // The title merges into the dialog's own title node, so the id
@@ -209,8 +216,9 @@ class AppDialogs {
       if (canConfirm()) AppNavigator.pop(ctx, controller.text);
     }
 
-    final result = await showDialog<String>(
+    final result = await _show<String>(
       context: context,
+      onEnter: confirm,
       builder: (ctx) => AlertDialog(
         title: _title(Text(title)),
         content: ListenableBuilder(
@@ -408,9 +416,10 @@ class AppDialogs {
       child: Text(actionText),
     );
 
-    return showDialog(
+    return _show<void>(
       context: context,
       barrierDismissible: barrierDismissible,
+      onEnter: (_) => onAction(),
       builder: (ctx) => PopScope(
         canPop: barrierDismissible,
         child: AlertDialog(
@@ -558,8 +567,11 @@ class AppDialogs {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return showDialog<T>(
+    return _show<T>(
       context: context,
+      onEnter: options.any((option) => option.value == currentValue)
+          ? (ctx) => AppNavigator.pop(ctx, currentValue)
+          : null,
       builder: (ctx) => AlertDialog(
         title: _identifiedTitle(title, identifier),
         contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
@@ -623,8 +635,11 @@ class AppDialogs {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return showDialog<T>(
+    return _show<T>(
       context: context,
+      onEnter: options.any((option) => option.value == currentValue)
+          ? (ctx) => AppNavigator.pop(ctx, currentValue)
+          : null,
       builder: (ctx) => AlertDialog(
         title: _identifiedTitle(title, identifier),
         contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
@@ -718,4 +733,60 @@ class AppDialogs {
       builder: (_) => IconPickerDialog(currentIcon: currentIcon),
     );
   }
+
+  /// `showDialog`, with [onEnter] as what Enter does on the Mac.
+  static Future<T?> _show<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    required void Function(BuildContext dialogContext)? onEnter,
+    bool barrierDismissible = true,
+  }) => showDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    builder: onEnter == null || !MacLayout.active
+        ? builder
+        : (ctx) =>
+              _EnterAnswers(onEnter: () => onEnter(ctx), child: builder(ctx)),
+  );
+}
+
+/// Calls [onEnter] on Enter, the numpad's too, for as long as nothing inside
+/// [child] holds the focus.
+///
+/// A focus scope rather than an autofocused button or a shortcut over the
+/// dialog: a field keeps its own Enter, a button reached with Tab is what
+/// Enter presses, and a field that loses the focus to a click beside it hands
+/// it back here instead of to nobody. Only a fresh press counts, never the
+/// repeat of the Enter that opened the dialog.
+class _EnterAnswers extends StatelessWidget {
+  const _EnterAnswers({required this.onEnter, required this.child});
+
+  final VoidCallback onEnter;
+  final Widget child;
+
+  static const _enter = SingleActivator(
+    LogicalKeyboardKey.enter,
+    includeRepeats: false,
+  );
+  static const _numpadEnter = SingleActivator(
+    LogicalKeyboardKey.numpadEnter,
+    includeRepeats: false,
+  );
+
+  @override
+  Widget build(BuildContext context) => FocusScope(
+    autofocus: true,
+    includeSemantics: false,
+    onKeyEvent: (node, event) {
+      final keyboard = HardwareKeyboard.instance;
+      if (!node.hasPrimaryFocus ||
+          !(_enter.accepts(event, keyboard) ||
+              _numpadEnter.accepts(event, keyboard))) {
+        return KeyEventResult.ignored;
+      }
+      onEnter();
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
 }

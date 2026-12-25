@@ -79,6 +79,15 @@ abstract final class ShellMetrics {
   static const double panelScrimOpacity = 0.32;
   static const Duration panelFade = Duration(milliseconds: 150);
 
+  /// The widest a dialog grows, whatever it asks: a chooser's list and a
+  /// message's lines are read at one width. [dialogMinWidth] is Material's
+  /// own floor, restated because a theme's constraints replace it whole.
+  static const double dialogMaxWidth = 400;
+  static const double dialogMinWidth = 280;
+
+  /// The widest a message grows, a panel's width.
+  static const double snackbarMaxWidth = panelWidth;
+
   static const double settingsPanelWidth = 760;
   static const double settingsPanelHeight = 560;
   static const double settingsColumnWidth = 220;
