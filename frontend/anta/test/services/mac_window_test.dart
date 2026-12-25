@@ -102,6 +102,28 @@ void main() {
     expect(calls, [MacWindow.showMethod, MacWindow.titleBarPressedMethod]);
   });
 
+  test('a close from the menu, the system\'s titles and the checks reach the '
+      'window', () async {
+    final heard = <String, Object?>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      heard[call.method] = call.arguments;
+      return null;
+    });
+    final mac = MacWindow();
+    await mac.closeWindow();
+    await mac.nameSystemItems({'hide:': 'ANTA ausblenden'});
+    await mac.checkMenuItems([
+      ['View', 'Month'],
+    ]);
+    expect(heard, {
+      MacWindow.closeWindowMethod: null,
+      MacWindow.systemTitlesMethod: {'hide:': 'ANTA ausblenden'},
+      MacWindow.checkMenuItemsMethod: [
+        ['View', 'Month'],
+      ],
+    });
+  });
+
   group('while a quit is answered', () {
     final told = <Object?>[];
     setUp(() {
@@ -205,6 +227,9 @@ void main() {
         MacWindow.leadingInsetMethod,
         MacWindow.titleBarPressedMethod,
         MacWindow.answeringQuitMethod,
+        MacWindow.closeWindowMethod,
+        MacWindow.systemTitlesMethod,
+        MacWindow.checkMenuItemsMethod,
       ]) {
         expect(swift, contains('case "$method":'));
       }
@@ -343,6 +368,47 @@ void main() {
           contains('pendingHide = nil'),
           contains('hidesAfterFullScreen = false'),
           contains('NSApp.unhide(nil)'),
+        ),
+      );
+    });
+
+    test('closes from the menu by the red button\'s own way, and never by '
+        'performClose:, which beeps', () {
+      expect(
+        swift,
+        matches(
+          RegExp(
+            r'case "closeWindow":\s*//[^\n]*\s*'
+            r'_ = windowShouldClose\(self\)\s*result\(nil\)',
+          ),
+        ),
+      );
+      final release = swift.replaceAll(
+        RegExp(r'^ *#if DEBUG$[\s\S]*?^ *#endif$', multiLine: true),
+        '',
+      );
+      expect(release, isNot(contains('performClose(')));
+    });
+
+    test('titles the system\'s items in the xib\'s menu, taken before Flutter '
+        'can replace it, and checks items in the menu that shows', () {
+      final awake = body(swift, 'override func awakeFromNib()');
+      final taken = awake.indexOf('systemMenu = NSApp.mainMenu');
+      expect(taken, isPositive);
+      expect(taken, lessThan(awake.indexOf('FlutterViewController()')));
+
+      expect(
+        body(swift, 'func nameSystemItems('),
+        allOf(
+          contains('titles[NSStringFromSelector(action)]'),
+          contains('name(systemMenu)'),
+        ),
+      );
+      expect(
+        body(swift, 'func checkMenuItems('),
+        allOf(
+          contains('var menu = NSApp.mainMenu'),
+          contains('found?.state = .on'),
         ),
       );
     });

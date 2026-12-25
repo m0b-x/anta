@@ -253,7 +253,8 @@ void main() {
   }, variant: mac);
 
   // No test pumps the app root, so its place there is pinned as text.
-  test('the app root wraps all it draws, inside the keyboard guard', () {
+  test('the app root wraps all it draws, inside the keyboard guard and the '
+      'menu bar, which draws nothing', () {
     final code = File(
       'lib/main.dart',
     ).readAsStringSync().replaceAll(RegExp(r'\s+'), '');
@@ -262,7 +263,7 @@ void main() {
       contains(
         'KeyboardInsetGuard('
         'onSettled:constWindowInsetsResync().request,'
-        'child:MacTitleBarArea(',
+        'child:AppMenuBar(child:MacTitleBarArea(',
       ),
     );
   });

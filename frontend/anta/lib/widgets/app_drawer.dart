@@ -7,7 +7,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../core/di/injection.dart';
 import '../l10n/app_localizations.dart';
-import 'app_dialogs.dart';
+import 'about_anta.dart';
 import '../models/app_user.dart';
 import '../models/dev_options.dart';
 import '../services/app_navigator.dart';
@@ -179,7 +179,7 @@ class _AppDrawerState extends State<AppDrawer> {
                       identifier: SemanticsIds.drawerAbout,
                       onTap: () {
                         AppNavigator.pop(context);
-                        _showAboutDialog(context);
+                        showAboutAnta(context);
                       },
                     ),
                   ],
@@ -533,17 +533,6 @@ class _AppDrawerState extends State<AppDrawer> {
       height: FormMetrics.captionLineHeight / RowMetrics.secondLineFontSize,
       fontWeight: FontWeight.w400,
       color: color ?? theme.colorScheme.onSurfaceVariant,
-    );
-  }
-
-  void _showAboutDialog(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    AppDialogs.about(
-      context,
-      icon: Image.asset(kAppIconAsset),
-      name: l10n.appTitle,
-      version: kAppVersion,
-      description: l10n.aboutDescription,
     );
   }
 }

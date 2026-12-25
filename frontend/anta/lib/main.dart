@@ -56,11 +56,14 @@ import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
 import 'services/shell_controller.dart';
+import 'services/text_zoom.dart';
 import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
 import 'widgets/app_bootstrap.dart';
+import 'widgets/app_menu_bar.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/app_system_bars.dart';
+import 'widgets/app_text_zoom.dart';
 import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
 import 'widgets/mac_title_bar_area.dart';
@@ -846,6 +849,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Future<void> _checkOnboarding() async {
     final settings = await SettingsService.getInstance();
     final completed = await settings.isOnboardingCompleted();
+    // Before the home shows, which would else be drawn once at another size.
+    if (MacLayout.active) {
+      TextZoom.instance.restore(await settings.getMacTextZoom());
+    }
     if (mounted) {
       setState(() => _showOnboarding = !completed);
     }
@@ -950,6 +957,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               AppNavigator.routeObserver,
               _navigationHistoryObserver,
               ShareNoticeListener.routes,
+              if (MacLayout.active) AppMenuBar.routes,
             ],
             title: 'ANTA',
             debugShowCheckedModeBanner: false,
@@ -971,17 +979,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // only has to outlive every route, and there it moves no wrapper
             // and is never remounted with what it holds for the next resume.
             // The title bar's area wraps all that is drawn, so that the Mac's
-            // window can be moved whatever covers the page.
+            // window can be moved whatever covers the page. The Mac's menu bar
+            // draws nothing and stands above it all, for as long as the app.
             builder: (context, child) => KeyboardInsetGuard(
               onSettled: const WindowInsetsResync().request,
-              child: MacTitleBarArea(
-                child: LockScreenCurtain(
-                  child: AppSystemBars(
-                    child: ShareNoticeListener(
-                      alertInFront: _isAlertPending,
-                      child: QaMode.enabled
-                          ? QaTextScale(child: child!)
-                          : child!,
+              child: AppMenuBar(
+                child: MacTitleBarArea(
+                  child: LockScreenCurtain(
+                    child: AppSystemBars(
+                      child: ShareNoticeListener(
+                        alertInFront: _isAlertPending,
+                        child: AppTextZoom(
+                          child: QaMode.enabled
+                              ? QaTextScale(child: child!)
+                              : child!,
+                        ),
+                      ),
                     ),
                   ),
                 ),

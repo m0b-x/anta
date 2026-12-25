@@ -49,6 +49,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// Whether Dart is asking about a quit or writing before one.
   private(set) var isAnsweringQuit = false
 
+  /// The xib's menu. Flutter replaces it with Dart's and copies the system's
+  /// items out of it each time, so a title set here is the one that shows.
+  private var systemMenu: NSMenu?
+
   #if DEBUG
   /// What the last press Dart handed back came to, for the probe.
   private var lastPressOutcome: String?
@@ -59,6 +63,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   #endif
 
   override func awakeFromNib() {
+    systemMenu = NSApp.mainMenu
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
@@ -331,6 +336,36 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  // MARK: The menu bar
+
+  /// Gives the system's items their titles, by selector, for the next menu
+  /// Flutter sets.
+  private func nameSystemItems(_ titles: [String: String]) {
+    func name(_ menu: NSMenu?) {
+      for item in menu?.items ?? [] {
+        if let action = item.action, let title = titles[NSStringFromSelector(action)] {
+          item.title = title
+        }
+        name(item.submenu)
+      }
+    }
+    name(systemMenu)
+  }
+
+  /// Checks the items at `paths`, titles from the menu bar down, in the menu
+  /// Flutter set last.
+  private func checkMenuItems(_ paths: [[String]]) {
+    for path in paths {
+      var menu = NSApp.mainMenu
+      var found: NSMenuItem?
+      for title in path {
+        found = menu?.item(withTitle: title)
+        menu = found?.submenu
+      }
+      found?.state = .on
+    }
+  }
+
   // MARK: The channel
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
@@ -347,6 +382,16 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       result(nil)
     case "answeringQuit":
       isAnsweringQuit = call.arguments as? Bool ?? false
+      result(nil)
+    case "closeWindow":
+      // The answer is for AppKit: on the Mac layout it is always no.
+      _ = windowShouldClose(self)
+      result(nil)
+    case "systemTitles":
+      nameSystemItems(call.arguments as? [String: String] ?? [:])
+      result(nil)
+    case "checkMenuItems":
+      checkMenuItems(call.arguments as? [[String]] ?? [])
       result(nil)
     default:
       #if DEBUG

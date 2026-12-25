@@ -14967,4 +14967,160 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkedViewsSaveFailed => 'Couldn\'t save the links';
+
+  @override
+  String get menuFile => 'File';
+
+  @override
+  String get menuEdit => 'Edit';
+
+  @override
+  String get menuFormat => 'Format';
+
+  @override
+  String get menuView => 'View';
+
+  @override
+  String get menuGo => 'Go';
+
+  @override
+  String get menuWindow => 'Window';
+
+  @override
+  String get menuHelp => 'Help';
+
+  @override
+  String get menuAboutAnta => 'About ANTA';
+
+  @override
+  String get menuSettings => 'Settings…';
+
+  @override
+  String get menuHideAnta => 'Hide ANTA';
+
+  @override
+  String get menuHideOthers => 'Hide Others';
+
+  @override
+  String get menuQuitAnta => 'Quit ANTA';
+
+  @override
+  String get menuNewNote => 'New Note';
+
+  @override
+  String get menuNewFolder => 'New Folder';
+
+  @override
+  String get menuNewEvent => 'New Event';
+
+  @override
+  String get menuNewEventFromTemplate => 'New Event from Template';
+
+  @override
+  String get menuCloseWindow => 'Close Window';
+
+  @override
+  String get menuSave => 'Save';
+
+  @override
+  String get menuImport => 'Import…';
+
+  @override
+  String get menuSendCopy => 'Send a Copy…';
+
+  @override
+  String get menuExportEvents => 'Export Events (.ics)…';
+
+  @override
+  String get menuUndo => 'Undo';
+
+  @override
+  String get menuRedo => 'Redo';
+
+  @override
+  String get menuCut => 'Cut';
+
+  @override
+  String get menuCopy => 'Copy';
+
+  @override
+  String get menuPaste => 'Paste';
+
+  @override
+  String get menuSelectAll => 'Select All';
+
+  @override
+  String get menuSearchAllNotes => 'Search All Notes…';
+
+  @override
+  String get menuFindInNote => 'Find in Note…';
+
+  @override
+  String get menuFindAndReplace => 'Find & Replace…';
+
+  @override
+  String get menuFindNext => 'Find Next';
+
+  @override
+  String get menuFindPrevious => 'Find Previous';
+
+  @override
+  String get menuBold => 'Bold';
+
+  @override
+  String get menuItalic => 'Italic';
+
+  @override
+  String get menuCheckbox => 'Checkbox';
+
+  @override
+  String get menuBulletedList => 'Bulleted List';
+
+  @override
+  String get menuNumberedList => 'Numbered List';
+
+  @override
+  String get menuYourShortcuts => 'Your Shortcuts';
+
+  @override
+  String get menuHideSidebar => 'Hide Sidebar';
+
+  @override
+  String get menuHideDayColumn => 'Hide Day Column';
+
+  @override
+  String get menuTwoWeeks => '2 Weeks';
+
+  @override
+  String get menuPreviewNote => 'Preview Note';
+
+  @override
+  String get menuZoomIn => 'Zoom In';
+
+  @override
+  String get menuZoomOut => 'Zoom Out';
+
+  @override
+  String get menuActualSize => 'Actual Size';
+
+  @override
+  String get menuForward => 'Forward';
+
+  @override
+  String get menuPrevious => 'Previous';
+
+  @override
+  String get menuNext => 'Next';
+
+  @override
+  String get menuGoToDate => 'Go to Date…';
+
+  @override
+  String get menuMinimize => 'Minimize';
+
+  @override
+  String get menuZoomWindow => 'Zoom';
+
+  @override
+  String get menuBringAllToFront => 'Bring All to Front';
 }

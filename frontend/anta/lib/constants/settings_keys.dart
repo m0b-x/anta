@@ -451,6 +451,12 @@ class SettingsKeys {
   static const String restoreLocationMode = 'restore_location_mode';
   static const String defaultRestoreLocationMode = 'everything';
 
+  /// The Mac app's text zoom (`TextZoom`), one of its steps. Of this machine's
+  /// window alone: a phone never reads it, and like [lastLocationStack] it is
+  /// left out of the backup.
+  static const String macTextZoom = 'mac_text_zoom';
+  static const double defaultMacTextZoom = 1.0;
+
   /// Retired in favour of [lastLocationStack], which can express a chain of
   /// any depth instead of one folder plus one note. Kept only so
   /// `SettingsService` can migrate an existing install's value on first read

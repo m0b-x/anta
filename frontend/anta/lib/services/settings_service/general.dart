@@ -194,6 +194,18 @@ mixin _GeneralSettings on _MoneyAndColourSettings {
     );
   }
 
+  Future<double> getMacTextZoom() async => _decodeDouble(
+    await _db.userSettingsDao.getValue(SettingsKeys.macTextZoom),
+    SettingsKeys.defaultMacTextZoom,
+  );
+
+  Future<void> setMacTextZoom(double value) async {
+    await _db.userSettingsDao.setValue(
+      SettingsKeys.macTextZoom,
+      value.toString(),
+    );
+  }
+
   Future<bool> isOnboardingCompleted() async {
     return _getBool(SettingsKeys.onboardingCompleted, false);
   }

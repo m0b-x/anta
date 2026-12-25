@@ -22,6 +22,9 @@ class MacWindow {
   static const String leadingInsetMethod = 'leadingInset';
   static const String titleBarPressedMethod = 'titleBarPressed';
   static const String answeringQuitMethod = 'answeringQuit';
+  static const String closeWindowMethod = 'closeWindow';
+  static const String systemTitlesMethod = 'systemTitles';
+  static const String checkMenuItemsMethod = 'checkMenuItems';
 
   /// The two calls that come from the window.
   static const String closeMethod = 'close';
@@ -65,6 +68,23 @@ class MacWindow {
 
   /// Brings the window back, as it was when it was hidden.
   Future<void> show() => _invoke<void>(showMethod);
+
+  /// Closes the window as its red button does: [attach]'s `onClose` writes,
+  /// then the window hides. Not AppKit's `performClose:`, which beeps when the
+  /// window answers that it stays open, as this one always does.
+  Future<void> closeWindow() => _invoke<void>(closeWindowMethod);
+
+  /// Names the menu items the system answers itself, by AppKit's selector.
+  /// Flutter copies them out of the xib's menu, whose titles are English, each
+  /// time a menu is set: so before the menu, and at every change of language.
+  Future<void> nameSystemItems(Map<String, String> titles) =>
+      _invoke<void>(systemTitlesMethod, titles);
+
+  /// Puts a check beside each of [items], a menu's title and an item's in it.
+  /// Flutter's own menu has no notion of one; every menu it sets starts with
+  /// none, so this follows each.
+  Future<void> checkMenuItems(List<List<String>> items) =>
+      _invoke<void>(checkMenuItemsMethod, items);
 
   /// Tells the window that nothing in the app wants the mouse press it handed
   /// over last, in the title bar's place and still held: it drags with it, or

@@ -18422,5 +18422,213 @@
   "linkedViewsSaveFailed": "Couldn't save the links",
   "@linkedViewsSaveFailed": {
     "description": "Snackbar on the Linked views page when storing or reading back the links fails"
+  },
+  "menuFile": "File",
+  "@menuFile": {
+    "description": "Mac menu bar: the File menu. Every menu… key takes the wording of Apple's own apps in its language"
+  },
+  "menuEdit": "Edit",
+  "@menuEdit": {
+    "description": "Mac menu bar: the Edit menu"
+  },
+  "menuFormat": "Format",
+  "@menuFormat": {
+    "description": "Mac menu bar: the Format menu, a note's text formatting"
+  },
+  "menuView": "View",
+  "@menuView": {
+    "description": "Mac menu bar: the View menu"
+  },
+  "menuGo": "Go",
+  "@menuGo": {
+    "description": "Mac menu bar: the Go menu, as in Finder"
+  },
+  "menuWindow": "Window",
+  "@menuWindow": {
+    "description": "Mac menu bar: the Window menu"
+  },
+  "menuHelp": "Help",
+  "@menuHelp": {
+    "description": "Mac menu bar: the Help menu"
+  },
+  "menuAboutAnta": "About ANTA",
+  "@menuAboutAnta": {
+    "description": "Mac menu bar, ANTA menu: opens the About dialog"
+  },
+  "menuSettings": "Settings…",
+  "@menuSettings": {
+    "description": "Mac menu bar, ANTA menu: opens the settings"
+  },
+  "menuHideAnta": "Hide ANTA",
+  "@menuHideAnta": {
+    "description": "Mac menu bar, ANTA menu: the system's Hide command"
+  },
+  "menuHideOthers": "Hide Others",
+  "@menuHideOthers": {
+    "description": "Mac menu bar, ANTA menu: the system's command that hides every other app"
+  },
+  "menuQuitAnta": "Quit ANTA",
+  "@menuQuitAnta": {
+    "description": "Mac menu bar, ANTA menu: the system's Quit command"
+  },
+  "menuNewNote": "New Note",
+  "@menuNewNote": {
+    "description": "Mac menu bar, File menu: creates a note"
+  },
+  "menuNewFolder": "New Folder",
+  "@menuNewFolder": {
+    "description": "Mac menu bar, File menu: creates a folder"
+  },
+  "menuNewEvent": "New Event",
+  "@menuNewEvent": {
+    "description": "Mac menu bar, File menu: creates a calendar event"
+  },
+  "menuNewEventFromTemplate": "New Event from Template",
+  "@menuNewEventFromTemplate": {
+    "description": "Mac menu bar, File menu: the submenu that lists the event templates"
+  },
+  "menuCloseWindow": "Close Window",
+  "@menuCloseWindow": {
+    "description": "Mac menu bar, File menu: hides the window, as its red button does"
+  },
+  "menuSave": "Save",
+  "@menuSave": {
+    "description": "Mac menu bar, File menu: writes the note at once"
+  },
+  "menuImport": "Import…",
+  "@menuImport": {
+    "description": "Mac menu bar, File menu: opens the import"
+  },
+  "menuSendCopy": "Send a Copy…",
+  "@menuSendCopy": {
+    "description": "Mac menu bar, File menu: exports what is selected or open to another app"
+  },
+  "menuExportEvents": "Export Events (.ics)…",
+  "@menuExportEvents": {
+    "description": "Mac menu bar, File menu: exports the calendar's events as an .ics file"
+  },
+  "menuUndo": "Undo",
+  "@menuUndo": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuRedo": "Redo",
+  "@menuRedo": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuCut": "Cut",
+  "@menuCut": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuCopy": "Copy",
+  "@menuCopy": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuPaste": "Paste",
+  "@menuPaste": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuSelectAll": "Select All",
+  "@menuSelectAll": {
+    "description": "Mac menu bar, Edit menu"
+  },
+  "menuSearchAllNotes": "Search All Notes…",
+  "@menuSearchAllNotes": {
+    "description": "Mac menu bar, Edit menu: opens the search over every note"
+  },
+  "menuFindInNote": "Find in Note…",
+  "@menuFindInNote": {
+    "description": "Mac menu bar, Edit menu: opens the search inside the open note"
+  },
+  "menuFindAndReplace": "Find & Replace…",
+  "@menuFindAndReplace": {
+    "description": "Mac menu bar, Edit menu: opens the search inside the open note with its replace field"
+  },
+  "menuFindNext": "Find Next",
+  "@menuFindNext": {
+    "description": "Mac menu bar, Edit menu: the next match in the open note"
+  },
+  "menuFindPrevious": "Find Previous",
+  "@menuFindPrevious": {
+    "description": "Mac menu bar, Edit menu: the match before in the open note"
+  },
+  "menuBold": "Bold",
+  "@menuBold": {
+    "description": "Mac menu bar, Format menu"
+  },
+  "menuItalic": "Italic",
+  "@menuItalic": {
+    "description": "Mac menu bar, Format menu"
+  },
+  "menuCheckbox": "Checkbox",
+  "@menuCheckbox": {
+    "description": "Mac menu bar, Format menu: makes the line a checkbox"
+  },
+  "menuBulletedList": "Bulleted List",
+  "@menuBulletedList": {
+    "description": "Mac menu bar, Format menu"
+  },
+  "menuNumberedList": "Numbered List",
+  "@menuNumberedList": {
+    "description": "Mac menu bar, Format menu"
+  },
+  "menuYourShortcuts": "Your Shortcuts",
+  "@menuYourShortcuts": {
+    "description": "Mac menu bar, Format menu: the submenu that lists the user's own markdown shortcuts"
+  },
+  "menuHideSidebar": "Hide Sidebar",
+  "@menuHideSidebar": {
+    "description": "Mac menu bar, View menu"
+  },
+  "menuHideDayColumn": "Hide Day Column",
+  "@menuHideDayColumn": {
+    "description": "Mac menu bar, View menu: hides the column that lists the picked day beside the calendar's grid"
+  },
+  "menuTwoWeeks": "2 Weeks",
+  "@menuTwoWeeks": {
+    "description": "Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week"
+  },
+  "menuPreviewNote": "Preview Note",
+  "@menuPreviewNote": {
+    "description": "Mac menu bar, View menu: shows the open note's preview"
+  },
+  "menuZoomIn": "Zoom In",
+  "@menuZoomIn": {
+    "description": "Mac menu bar, View menu: larger text"
+  },
+  "menuZoomOut": "Zoom Out",
+  "@menuZoomOut": {
+    "description": "Mac menu bar, View menu: smaller text"
+  },
+  "menuActualSize": "Actual Size",
+  "@menuActualSize": {
+    "description": "Mac menu bar, View menu: the text back at its own size"
+  },
+  "menuForward": "Forward",
+  "@menuForward": {
+    "description": "Mac menu bar, Go menu: the opposite of Back"
+  },
+  "menuPrevious": "Previous",
+  "@menuPrevious": {
+    "description": "Mac menu bar, Go menu: the month, fortnight or week before. Not the word used for Back, which is in the same menu"
+  },
+  "menuNext": "Next",
+  "@menuNext": {
+    "description": "Mac menu bar, Go menu: the month, fortnight or week after. Not the word used for Forward, which is in the same menu"
+  },
+  "menuGoToDate": "Go to Date…",
+  "@menuGoToDate": {
+    "description": "Mac menu bar, Go menu: asks for a day and shows it"
+  },
+  "menuMinimize": "Minimize",
+  "@menuMinimize": {
+    "description": "Mac menu bar, Window menu: the system's Minimize command"
+  },
+  "menuZoomWindow": "Zoom",
+  "@menuZoomWindow": {
+    "description": "Mac menu bar, Window menu: the system's Zoom command, which sizes the window"
+  },
+  "menuBringAllToFront": "Bring All to Front",
+  "@menuBringAllToFront": {
+    "description": "Mac menu bar, Window menu: the system's command"
   }
 }
