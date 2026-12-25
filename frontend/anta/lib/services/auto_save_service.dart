@@ -341,8 +341,13 @@ class AutoSaveService {
   Future<void> forceSave({String? title, String? content}) async {
     _debounceTimer?.cancel();
     // Wait for any in-progress save to finish before forcing our own,
-    // otherwise _performSave's _isSaving guard would silently drop this.
-    if (_isSaving) await _inFlightSave?.future;
+    // otherwise _performSave's _isSaving guard would silently drop this. Asked
+    // again after each wait: of two forced saves waiting on one write, the
+    // first starts the next one, and the second would be dropped over it —
+    // and tell a quit the text is stored while it is still being written.
+    while (_isSaving) {
+      await _inFlightSave?.future;
+    }
     // Both values are resolved *after* that wait: anything typed while the
     // earlier write was in flight has to land in this save, and reading
     // them first would stamp it as already saved and lose it.

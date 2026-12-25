@@ -30,6 +30,7 @@ import '../services/auto_save_service.dart';
 import '../services/dev_options_service.dart';
 import '../services/note_position_service.dart';
 import '../services/settings_service.dart';
+import '../services/unsaved_work_registry.dart';
 import '../factories/shortcut_handler_factory.dart';
 import '../widgets/bar_switcher_sheet.dart';
 
@@ -306,6 +307,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _counterBloc = context.read<CounterBloc>();
     _counterBloc.add(SetNoteContext(noteId: widget.noteId));
     ShareLeaveVoice.open(this, _leavesWithThisRun);
+    _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().register(
+      _flushUnsavedWork,
+    );
     if (_readOnly) {
       _saves.disableSaves();
     } else {
@@ -449,6 +453,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   @override
   void dispose() {
     ShareLeaveVoice.exit(this);
+    _unregisterUnsavedWork();
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
     AppNavigator.routeObserver.unsubscribe(this);

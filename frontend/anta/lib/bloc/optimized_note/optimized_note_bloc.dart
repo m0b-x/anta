@@ -338,8 +338,12 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
 
       emit(OptimizedNoteCreated(metadata: metadata));
       _scheduleRefresh(event.folderId);
+      // After the emit: the editor adopts the id from that state, and who
+      // waits here goes on to write under it.
+      event.completer?.complete();
     } catch (e, stackTrace) {
       _logError('Failed to create note', e, stackTrace);
+      event.completer?.completeError(e, stackTrace);
       emit(
         OptimizedNoteError(
           'Failed to create note: $e',

@@ -103,6 +103,9 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// sign on a note of mine ([_refreshSharedSign]).
   late final StreamSubscription<void> _shareFactsChanges;
 
+  /// Takes the page's flush back out of the [UnsavedWorkRegistry].
+  late final VoidCallback _unregisterUnsavedWork;
+
   /// Owns the markdown preview render pipeline (parse, chunk cache,
   /// scroll progress, search highlights). Created in [initState] and
   /// disposed in [dispose]. Provided to descendants via

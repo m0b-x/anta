@@ -42,6 +42,7 @@ import 'package:anta/services/pairing_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/sync/sync_binding_service.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/utils/markdown_color_syntax.dart';
 import 'package:anta/utils/sheet_guard.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
@@ -686,6 +687,9 @@ void main() {
           GetIt.I.registerSingleton<FolderStorageService>(
             FolderStorageService(repository: FolderRepository(database: db)),
           );
+          GetIt.I.registerSingleton<UnsavedWorkRegistry>(
+            UnsavedWorkRegistry(),
+          );
           noteBloc = OptimizedNoteBloc(storageService: notes);
           counterBloc = CounterBloc(
             counterService: await CounterService.getInstance(),
@@ -717,6 +721,7 @@ void main() {
             repository.shareCensus.forget();
             await GetIt.I.unregister<NoteStorageService>();
             await GetIt.I.unregister<FolderStorageService>();
+            await GetIt.I.unregister<UnsavedWorkRegistry>();
           });
         });
       }

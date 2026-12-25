@@ -59,6 +59,7 @@ import '../../services/sync/sync_engine.dart';
 import '../../services/sync/sync_gateway.dart';
 import '../../services/sync/sync_space_service.dart';
 import '../../services/sync/sync_status_service.dart';
+import '../../services/unsaved_work_registry.dart';
 import '../../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../../bloc/optimized_note/optimized_note_bloc.dart';
 import '../../bloc/import_export/import_export_bloc.dart';
@@ -186,6 +187,8 @@ Future<void> _registerServices() async {
     NavigationHistoryService(),
     dispose: (s) => s.dispose(),
   );
+
+  getIt.registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry());
 
   getIt.registerSingleton<FolderNameIndex>(
     FolderNameIndex(folderService: folderStorageService),

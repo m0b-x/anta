@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 import 'bloc/app_settings/app_settings_bloc.dart';
 import 'bloc/calendar/calendar_bloc.dart';
 import 'bloc/optimized_folder/optimized_folder_bloc.dart';
@@ -31,6 +32,7 @@ import 'services/alert_gateway.dart';
 import 'services/alert_removal_notice.dart';
 import 'services/alert_scheduler.dart';
 import 'services/alert_skip_notice.dart';
+import 'services/app_exit_flush.dart';
 import 'services/app_navigator.dart';
 import 'services/body_search_indexer.dart';
 import 'services/calendar_event_service.dart';
@@ -49,6 +51,7 @@ import 'services/permission_service.dart';
 import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
+import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
 import 'widgets/app_bootstrap.dart';
 import 'widgets/app_system_bars.dart';
@@ -727,6 +730,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       getIt<NoteRepository>().invalidateAll();
     }
   }
+
+  /// A quit on the desktop: no lifecycle state comes before it, so what the
+  /// states below flush is written here, and awaited.
+  @override
+  Future<AppExitResponse> didRequestAppExit() => flushBeforeAppExit(
+    unsavedWork: getIt<UnsavedWorkRegistry>(),
+    afterwards: [
+      // The live instance, as below.
+      () async => CounterService.instanceOrNull?.flush(),
+      getIt<NavigationHistoryService>().flush,
+    ],
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

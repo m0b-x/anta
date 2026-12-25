@@ -80,6 +80,7 @@ import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/services/body_search_indexer.dart';
 import 'package:anta/services/tag_catalog_service.dart';
 import 'package:anta/constants/tag_catalog.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 
 import '../services/support/body_index_support.dart';
@@ -219,6 +220,7 @@ void main() {
     // The drawer's avatar badge resolves this during its build, and the bar's
     // menu button can now open that drawer.
     GetIt.I.registerSingleton<AuthService>(NoOpAuthService());
+    GetIt.I.registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry());
   });
 
   tearDownAll(() async {
@@ -3070,6 +3072,63 @@ void main() {
       await tester.pumpAndSettle();
       await teardownPage(tester);
       await discardNotes(tester, created);
+    });
+
+    /// Runs the registry's flush off the fake clock and says when it is done.
+    Future<void> flushUnsavedWork(WidgetTester tester) async {
+      var done = false;
+      unawaited(
+        GetIt.I<UnsavedWorkRegistry>().flushAll().then((_) => done = true),
+      );
+      await settleUntil(tester, () => done);
+    }
+
+    testWidgets('a quit right after the first words finds the new note in the '
+        'database, with what was typed after its create went out', (
+      tester,
+    ) async {
+      await pushNewNoteEditor(tester);
+      final created = <String>[];
+      final sub = noteBloc.stream.listen((state) {
+        if (state is OptimizedNoteCreated) created.add(state.metadata.id);
+      });
+      addTearDown(sub.cancel);
+
+      final controller = editorOf(tester).controller;
+      controller.text = 'bench press';
+      controller.text = 'bench press 5x5';
+      await flushUnsavedWork(tester);
+
+      expect(
+        noteBloc.dispatched.whereType<CreateOptimizedNote>().single.content,
+        'bench press',
+      );
+      final stored = await tester.runAsync(
+        () => storageService.loadNoteWithContent(created.single),
+      );
+      expect(stored?.content, 'bench press 5x5');
+
+      await teardownPage(tester);
+      await discardNotes(tester, created);
+    });
+
+    testWidgets('a quit within the auto-save delay finds the edit in the '
+        'database; a page that is gone is asked no more', (tester) async {
+      await pushEditorOverFolder(tester);
+      final controller = editorOf(tester).controller;
+      controller.text = 'typed just before the quit';
+      noteBloc.clearDispatched();
+      await flushUnsavedWork(tester);
+
+      final stored = await tester.runAsync(
+        () => storageService.loadNoteWithContent(menuNote.id),
+      );
+      expect(stored?.content, 'typed just before the quit');
+
+      await teardownPage(tester);
+      noteBloc.clearDispatched();
+      await flushUnsavedWork(tester);
+      expect(noteBloc.dispatched, isEmpty);
     });
 
     testWidgets('U2.2 a rename to a taken title warns in the dialog, and the '
