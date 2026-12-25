@@ -14,7 +14,9 @@ PRODUCT_BUNDLE_IDENTIFIER = com.alexzamfir.anta
 PRODUCT_COPYRIGHT = Copyright © 2026 Alex Zamfir. All rights reserved.
 
 // The signing team is machine-local, because the repository is public: the ignored
-// Signing.local.xcconfig sets DEVELOPMENT_TEAM and CODE_SIGN_IDENTITY = Apple Development.
-// Without that file the app is signed to run locally, which is enough for anything but
-// the keychain group Google sign-in needs.
+// Signing.local.xcconfig sets DEVELOPMENT_TEAM, CODE_SIGN_IDENTITY = Apple Development and
+// ANTA_ENTITLEMENTS = Signed. The last picks the *Signed.entitlements, which add the keychain
+// group Google sign-in needs; Xcode refuses that group without a team, so a build without the
+// file takes the plain ones and runs local-only.
+ANTA_ENTITLEMENTS =
 #include? "Signing.local.xcconfig"

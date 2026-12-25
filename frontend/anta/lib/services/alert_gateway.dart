@@ -11,8 +11,8 @@ import 'pending_navigation.dart';
 
 /// Single gate deciding whether alerts can reach an operating system at all.
 ///
-/// The [SyncAvailability] shape verbatim, and for the same reason: the two
-/// alert plugins ship Android and iOS implementations only, so desktop and web
+/// The [SyncAvailability] shape, narrower by macOS: the two alert plugins
+/// are wired for Android and iOS only, so desktop and web
 /// stay plan-only in exactly one place rather than through a platform test per
 /// call site. Alert rows are still edited, saved, exported and synced there —
 /// they simply ring on the phone.

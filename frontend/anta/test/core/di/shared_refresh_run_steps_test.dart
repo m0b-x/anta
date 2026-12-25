@@ -25,6 +25,7 @@ import 'package:anta/services/shared_refresh/shared_refresh_message_gate.dart';
 import 'package:anta/services/shared_refresh/shared_refresh_trigger.dart';
 import 'package:anta/services/sync/sync_engine.dart';
 import 'package:anta/services/sync/sync_gateway.dart';
+import 'package:anta/services/sync_availability.dart';
 import 'package:anta/utils/pairing_error.dart';
 
 import '../../services/pairing_support.dart';
@@ -743,14 +744,14 @@ void main() {
       expect(await waits('pair-note'), isTrue);
     });
 
-    test('left alone it takes every real step to its end: on a host where '
-        'sync cannot run that is "not sharing" — the file read at this '
-        'build\'s schema, the run\'s own dependencies registered with the '
-        'isolate marked as a run, the database closed, the name given up, '
-        'and nothing asked for again', () async {
+    test('left alone it takes every real step to its end: "not sharing" on a '
+        'host where sync cannot run, and asked for again where it can but '
+        'Firebase is not up — the file read at this build\'s schema, the '
+        'run\'s own dependencies registered with the isolate marked as a '
+        'run, the database closed, the name given up', () async {
       final db = await AppDatabase.getInstance();
 
-      expect(await fireSharedRefresh(), isTrue);
+      expect(await fireSharedRefresh(), !SyncAvailability.isSupported);
 
       expect(runNameHeld(), isFalse);
       expect(getIt.isRegistered<AppDatabase>(), isTrue);

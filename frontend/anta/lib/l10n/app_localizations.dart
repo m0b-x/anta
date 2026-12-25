@@ -9112,10 +9112,10 @@ abstract class AppLocalizations {
   /// **'Not available on this platform'**
   String get syncUnavailablePlatform;
 
-  /// Explains that desktop remains local-only
+  /// Explains that Windows and Linux remain local-only
   ///
   /// In en, this message translates to:
-  /// **'Sharing works on Android and iOS. Your data stays on this device.'**
+  /// **'Sharing works on Android, iOS and macOS. Your data stays on this device.'**
   String get syncUnavailablePlatformDesc;
 
   /// Title of the note sync files when another device's newer edit replaced an unsynced local edit; the local text is kept under this title
