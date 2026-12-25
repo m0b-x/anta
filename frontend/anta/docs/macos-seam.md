@@ -104,6 +104,19 @@ static void unlisten(RouteAware page);
 
 A registry service, `AppCommands`: a page publishes a map of `AppCommandId` → binding while it is shown and withdraws it when hidden; listenable. The menu model is program §5.5's eight menus, the mock's fourth board item for item, with P16's shortcuts; titles in en / de / ro. Edit's Undo, Redo, Cut, Copy, Paste and Select All go to a published binding when there is one, else to the focused field through Flutter's own text intents. View ▸ Zoom scales text through `MediaQuery.textScaler`, beside `QaTextScale`. ANTA ▸ Settings… (⌘,), Help ▸ How to use ANTA and About open today's pages until W9 moves them. Window ▸ ANTA shows the window.
 
+The model, from the mock's fourth board (`MenuBar.dc.html`, transcribed 2026-12-25); `|` is a separator, `▸` a submenu whose items its page publishes:
+
+- **ANTA**: About ANTA | Settings… ⌘, | Hide ANTA ⌘H · Hide Others ⌥⌘H | Quit ANTA ⌘Q
+- **File**: New Note ⌘N · New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template ▸ | Close Window ⌘W · Save ⌘S | Import… · Send a Copy… · Export Events (.ics)…
+- **Edit**: Undo ⌘Z · Redo ⇧⌘Z | Cut ⌘X · Copy ⌘C · Paste ⌘V · Select All ⌘A | Search All Notes… ⌥⌘F · Find in Note… ⌘F · Find & Replace… · Find Next ⌘G · Find Previous ⇧⌘G
+- **Format**: Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts ▸
+- **View**: Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | Zoom In ⌘+ · Zoom Out ⌘− · Actual Size ⌘0 | Enter Full Screen ⌃⌘F
+- **Go**: Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | Calendar · Overview · Report · Checks · Categories · Alerts | All Notes · Recent · Counters · Charts
+- **Window**: Minimize ⌘M · Zoom | ANTA | Bring All to Front
+- **Help**: How to use ANTA
+
+The board draws no item disabled or checked, so these are the lead's: the system's own items (Hide, Hide Others, Quit, Minimize, Zoom, Bring All to Front, Enter Full Screen) are `PlatformProvidedMenuItem`s; Close Window goes to the window's hide path and never to `performClose:`, which beeps when `windowShouldClose` answers no; Hide Sidebar and Hide Day Column name what they will do, and the grid's format in use carries the check.
+
 ### 4.6 Sizes
 
 The mechanism is D11. The Mac set is `docs/macos-seam-sizes.md`, a `designer`'s spec from the approved mock: its §1 is every constant that takes a Mac value (program §5.3's roles and what must follow them), §2 the sums that prove the roles, §3 the new `ShellMetrics` and three new `FormMetrics` getters, §7 the call sites that need more than a number — literal line heights, the switch and the checkbox's boxes, the sheet header's ✕ — each fixed so that the phone does not change. Its lettered defaults A–S stand as the lead's. `FormMetrics.rowMinHeight`, `glyphSize` and `subRowInset` take their own Mac values and stop following `RowMetrics`. Floors: no text under 10 pt, no pointer target under 28. Nothing was rendered for that spec, so S10's design review measures the heights at both sets.
