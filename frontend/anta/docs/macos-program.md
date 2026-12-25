@@ -202,7 +202,7 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 
 | Id | Scope | Depends on | Issue | Branch | Record | Status | Last hash |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | building | |
+| M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | built; the fixes from its two reviews in flight | `f8a7a176` |
 | W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | next | |
 | W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | | | |
 | W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | | | |
@@ -228,6 +228,9 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 - **An event's details in place** on Alerts, Overview, Report and Checks (P19): each page would host the details without the calendar's bloc.
 - **Found, and outside a UI port** (survey, area 11): on the Mac a partner's changes arrive only on a resume, an own change or Sync now; the daily full pull is judged only at a start or a resume; push is a no-op, so a Mac edit to a shared row does not wake the partner's phone. Each is the owner's to schedule.
 - **Found on the way, on the phone too:** "Reset Counter" on a per-note counter, from the Counters page, resets a shared value no note shows (`counter_management_page.dart:554–570`; read, not run).
+- **Found by M0, for W3:** Escape does not close the editor's context menu, and any press in the text does. A quit from a note not yet created relaunches on the page beneath it: it is pushed with no destination (`app_navigator.dart:431–433`), on the phone too.
+- **Found by M0, for W7:** on a device that cannot ring, an event's details lose their "Next …" line, the add button's long press holds only "Blank event" when there is no template, and settled Missed and Recent rows stay until the 7-day sweep. "Test alarm" is still a search keyword (`settings_hub_page.dart`, `calendar_settings_page.dart`) and `calendarGuidePageAlertsCaption` still names the quick alarm. iOS now answers as the Mac does.
+- **Goldens, since they have a set per host** (`a5aedd86`): the Windows set's three `alerts_page_*` masters predate the settings gear of `8598a31a` and passed under the 0.1 % limit. They are redrawn on the Windows machine, where a redraw is first measured for being byte-identical before that limit goes to zero.
 - **Not reached.** What no audit reached closes each area of the survey file; a workstream reads its own before it plans.
 - **Not drawn:** the Overview's Month mode, a chart's setup, a check's editor, a counter's form, the Language and Theme panes, the find bar, Values per Note, a third folder level, and every empty, loading and error state. Each follows its page's board and §5.
 - **The options not taken:** Cancel and Save at the bottom right of a form (P5), real system glass (P7), a week with hours (P8).
