@@ -368,6 +368,30 @@ also `-less` / `-more`), `-until`, `-until-clear`; `-reset`, `-more`;
 on the settings page `markdown-generator-limit`,
 `markdown-generator-limit-<n>`.
 
+**After the sheet's two reviews** (2026-12-25; the lead's readings):
+
+- The strip is not shown when no chip is live for the focused field, nor
+  when the scroll area would stay under `generatorPinnedMinBody` with the
+  preview already unpinned (landscape: the typed field was half hidden). On
+  a focus change it scrolls to its first live chip. A chip is at least
+  `chipTapTarget` wide; a counter's name is cut at a maximum width and its
+  token kept.
+- The preview's three rows stay the first two and the last of what will be
+  written, series texts included. Not taken: generated lines only, which
+  shows the step better — the sheet remembers a series text from last time,
+  and the preview is where a stale one is seen before Insert.
+- A count the limit cut is drawn in `error`: with a pinned Until the row
+  still names the day asked for.
+- A stepper's buttons carry their row's name ("Less, How many"); the title
+  is a heading.
+- Every action first commits a half-typed number, and any change that can
+  move the bound refits count × K to the limit — not only a blur.
+- A field that is about to be folded away or disabled gives up the focus
+  first; otherwise the focus fell back to Before with the keyboard up.
+- Folding More options from a scrolled position moves its row, because the
+  content shrinks. Accepted.
+- Nothing as the middle with both texts empty inserts blank lines. Kept.
+
 **For the design review and the device.** Re-render: rest, the keyboard in
 Before and in After, the three middles, empty, cut, a pinned until, the
 options open, landscape with the keyboard, `ro` at 1.3, `de` at 2.0 dark.
@@ -450,3 +474,10 @@ TalkBack on the preview, the Reset message over the last rows.
   (GR).
 - Named presets; zero-padded numbers; an escape for a literal token.
 - A batch counter operation, unless the device pass shows a wait (GP).
+- From the sheet's reviews, each in a shared widget or needing a device
+  first: a minimum gap between a stacking header's title and its action (in
+  `de` at 2.0 "Generator" ends 5 dp from "Einfügen";
+  `_RenderStackingHeader._arrange`); the selected `FormChip`'s fill at
+  1.2:1 on the light card; a live region on the line count, once TalkBack
+  has been heard on it; a counter whose value cannot be read previews as
+  its token while Insert may still count it.
