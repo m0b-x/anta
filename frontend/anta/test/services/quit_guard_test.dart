@@ -17,8 +17,10 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  /// The window's calls and the forms' asks, in one order.
+  /// The window's calls, the system's sounds and the forms' asks, in one
+  /// order.
   final log = <String>[];
+  const alert = 'SystemSoundType.alert';
 
   setUp(() {
     log.clear();
@@ -27,19 +29,33 @@ void main() {
       log.add(call.method);
       return null;
     });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      log.add('${call.arguments}');
+      return null;
+    });
   });
   tearDown(() {
     MacLayout.debugActive = null;
     messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
   VoidCallback form(
     QuitGuard quit,
     String name, {
     bool clean = false,
+    bool gone = false,
+    bool Function()? isFrontmost,
+    VoidCallback? close,
     FutureOr<bool> Function()? ask,
   }) => quit.register(
+    isGone: () => gone,
     isClean: () => clean,
+    isFrontmost: isFrontmost ?? () => true,
+    close: () {
+      log.add('close $name');
+      close?.call();
+    },
     ask: () async {
       log.add(name);
       return ask == null ? true : ask();
@@ -98,25 +114,94 @@ void main() {
     final first = quit.mayQuit();
     await pumpEventQueue();
     expect(await quit.mayQuit(), isFalse);
-    expect(log, ['show', 'form', 'show']);
+    expect(log, ['show', 'form', 'show', alert]);
 
     answer.complete(true);
     expect(await first, isTrue);
   });
 
-  test('a form that throws stays, is reported, and is asked again by the next '
-      'quit', () async {
+  test('a form that is gone passes, and flashes no window', () async {
+    final quit = QuitGuard();
+    form(quit, 'leaving', gone: true);
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, isEmpty);
+  });
+
+  test('clean forms in front of a dirty one close, the topmost first, and it '
+      'is asked', () async {
+    final quit = QuitGuard();
+    final stack = ['dirty', 'lower', 'upper'];
+    bool Function() onTop(String name) =>
+        () => stack.last == name;
+    form(quit, 'dirty', isFrontmost: onTop('dirty'));
+    for (final name in ['lower', 'upper']) {
+      form(
+        quit,
+        name,
+        clean: true,
+        isFrontmost: onTop(name),
+        close: stack.removeLast,
+      );
+    }
+
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['show', 'close upper', 'close lower', 'dirty']);
+  });
+
+  test('under anything else a dirty form is not asked: the window comes and '
+      'the alert sounds', () async {
+    final quit = QuitGuard();
+    form(quit, 'dirty', isFrontmost: () => false);
+    form(quit, 'clean', clean: true, isFrontmost: () => false);
+
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', alert]);
+  });
+
+  test('a form that throws stays, is reported, and is passed by from then on, '
+      'while the others are still asked', () async {
     final reported = <Object>[];
     final report = FlutterError.onError;
     FlutterError.onError = (details) => reported.add(details.exception);
     addTearDown(() => FlutterError.onError = report);
     final quit = QuitGuard();
-    form(quit, 'form', ask: () => throw StateError('form'));
+    var stays = true;
+    form(quit, 'other', ask: () => !stays);
+    form(quit, 'broken', ask: () => throw StateError('ask'));
+    quit.register(
+      isGone: () => false,
+      isClean: () => throw StateError('isClean'),
+      isFrontmost: () => true,
+      close: () {},
+      ask: () async => false,
+    );
 
     expect(await quit.mayQuit(), isFalse);
     expect(await quit.mayQuit(), isFalse);
     expect(reported, [isStateError, isStateError]);
-    expect(log, ['show', 'form', 'show', 'form']);
+    expect(log, ['show', 'broken']);
+
+    log.clear();
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', 'other']);
+    stays = false;
+    expect(await quit.mayQuit(), isTrue);
+    expect(reported, hasLength(2));
+  });
+
+  test('a forced quit passes a dirty form, asked already or not', () async {
+    final quit = QuitGuard();
+    form(quit, 'form', ask: () => Completer<bool>().future);
+    final waiting = quit.mayQuit();
+    await pumpEventQueue();
+
+    quit
+      ..force()
+      ..force();
+    expect(await waiting, isTrue);
+    log.clear();
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, isEmpty);
   });
 
   test('off the Mac layout nothing is registered', () async {

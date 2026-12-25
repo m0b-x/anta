@@ -38,7 +38,8 @@ void main() {
   test('the shell is the home where there is a controller, and the root '
       'browser where there is none', () {
     // Off the Mac layout the app builds the route itself, as it always did; on
-    // it the route is the one that refuses a pop.
+    // it the route is the one that refuses a pop, and it is built for the
+    // default name alone: another name would mount a second shell.
     expect(
       source,
       matches(
@@ -46,9 +47,12 @@ void main() {
           r'\bhome: _shell == null \? _buildHome\(\) : null,\s*'
           r'onGenerateRoute: _shell == null\s*'
           r'\? null\s*'
-          r': \(settings\) => ShellHomeRoute\(\s*'
+          r': \(settings\) =>\s*settings\.name == Navigator\.defaultRouteName\s*'
+          r'\? ShellHomeRoute\(\s*'
           r'settings: settings,\s*'
-          r'builder: \(_\) => _buildHome\(\),',
+          r'builder: \(_\) => _buildHome\(\),\s*'
+          r'\)\s*'
+          r': null,',
         ),
       ),
     );
@@ -84,6 +88,7 @@ void main() {
         'lib/pages/chart_page.dart': 1,
         'lib/widgets/shared_event_sheet.dart': 1,
         'lib/widgets/shared_category_sheet.dart': 1,
+        'lib/widgets/form_sheet_frame.dart': 1,
       },
       reason:
           "On the Mac the home refuses to be popped, so a popUntil whose "

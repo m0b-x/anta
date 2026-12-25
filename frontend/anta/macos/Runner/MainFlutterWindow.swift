@@ -46,6 +46,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var pendingHide: DispatchWorkItem?
   private var hidesAfterFullScreen = false
 
+  /// Whether Dart is asking about a quit or writing before one.
+  private(set) var isAnsweringQuit = false
+
   #if DEBUG
   /// What the last press Dart handed back came to, for the probe.
   private var lastPressOutcome: String?
@@ -320,6 +323,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     pendingHide?.cancel()
     pendingHide = nil
     hidesAfterFullScreen = false
+    // Of a hidden app no window comes forward, and a quit from the Dock leaves
+    // it hidden.
+    NSApp.unhide(nil)
     if isMiniaturized { deminiaturize(nil) }
     makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -338,6 +344,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       result(Double(leadingInset))
     case "titleBarPressed":
       titleBarPressed()
+      result(nil)
+    case "answeringQuit":
+      isAnsweringQuit = call.arguments as? Bool ?? false
       result(nil)
     default:
       #if DEBUG

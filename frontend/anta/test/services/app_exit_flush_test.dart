@@ -3,9 +3,13 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:anta/constants/app_constants.dart';
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/services/app_exit_flush.dart';
+import 'package:anta/services/mac_window.dart';
+import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -120,6 +124,98 @@ void main() {
         expect(flushed, yes);
         expect(answer, yes ? AppExitResponse.exit : AppExitResponse.cancel);
       }
+    });
+  });
+
+  group('beside the platform', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel(MacWindow.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+
+    setUp(() {
+      calls.clear();
+      for (final heard in [channel, SystemChannels.platform]) {
+        messenger.setMockMethodCallHandler(heard, (call) async {
+          calls.add('${call.method} ${call.arguments}');
+          return null;
+        });
+      }
+    });
+    tearDown(() {
+      MacLayout.debugActive = null;
+      for (final heard in [channel, SystemChannels.platform]) {
+        messenger.setMockMethodCallHandler(heard, null);
+      }
+    });
+
+    test("the Mac's window is told of the question and the flush, and that "
+        'both are over before the answer', () async {
+      MacLayout.debugActive = true;
+      Future<AppExitResponse> request(bool yes) => answerExitRequest(
+        window: MacWindow(),
+        mayQuit: () async {
+          calls.add('ask');
+          return yes;
+        },
+        flush: () async {
+          calls.add('flush');
+          return AppExitResponse.exit;
+        },
+      );
+
+      expect(await request(true), AppExitResponse.exit);
+      expect(calls, [
+        'answeringQuit true',
+        'ask',
+        'flush',
+        'answeringQuit false',
+      ]);
+
+      calls.clear();
+      expect(await request(false), AppExitResponse.cancel);
+      expect(calls, ['answeringQuit true', 'ask', 'answeringQuit false']);
+    });
+
+    test('off the Mac layout no window hears of an exit request', () async {
+      MacLayout.debugActive = false;
+      await answerExitRequest(
+        mayQuit: () async => true,
+        flush: () async => AppExitResponse.exit,
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('a forced exit passes a dirty form on the Mac, and off it is the '
+        "platform's alone", () async {
+      for (final mac in [true, false]) {
+        MacLayout.debugActive = true;
+        final guard = QuitGuard(window: MacWindow())
+          ..register(
+            isGone: () => false,
+            isClean: () => false,
+            isFrontmost: () => false,
+            close: () {},
+            ask: () async => false,
+          );
+        MacLayout.debugActive = mac;
+        calls.clear();
+        await forceAppExit(guard: guard);
+        expect(calls, ['SystemNavigator.pop null']);
+        expect(await guard.mayQuit(), mac);
+      }
+    });
+
+    test('nothing in the app ends it past the helper', () {
+      final past = [
+        for (final file in Directory('lib').listSync(recursive: true))
+          if (file is File &&
+              file.path.endsWith('.dart') &&
+              file.readAsStringSync().contains('=> SystemNavigator.pop'))
+            file.path,
+      ];
+      expect(past, isEmpty);
     });
   });
 

@@ -10,6 +10,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../core/di/injection.dart';
 import '../database/database.dart';
+import '../services/app_exit_flush.dart';
 import '../services/body_search_indexer.dart';
 import '../services/database_manager.dart';
 import '../services/device_state.dart';
@@ -835,7 +836,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
           )!.restartRequiredAfterRename,
           actionText: AppLocalizations.of(this.context)!.exitApp,
           icon: Icons.restart_alt_rounded,
-          onAction: () => SystemNavigator.pop(),
+          onAction: forceAppExit,
         );
         return;
       }
@@ -938,7 +939,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
         content: AppLocalizations.of(this.context)!.restartRequiredNewDatabase,
         actionText: AppLocalizations.of(this.context)!.exitApp,
         icon: Icons.restart_alt_rounded,
-        onAction: () => SystemNavigator.pop(),
+        onAction: forceAppExit,
       );
     } catch (e, st) {
       debugPrint('[DatabaseSettings] switch failed: $e\n$st');
@@ -1294,7 +1295,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
         actionText: AppLocalizations.of(context)!.exitApp,
         icon: Icons.check_circle_rounded,
         iconColor: Theme.of(context).colorScheme.primary,
-        onAction: () => SystemNavigator.pop(),
+        onAction: forceAppExit,
       );
     } catch (e, st) {
       debugPrint('[DatabaseSettings] delete all data failed: $e\n$st');

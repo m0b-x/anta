@@ -116,7 +116,10 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   void initState() {
     super.initState();
     _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _leaving || !mounted,
       isClean: () => !_draft.isDirty.value && !_saving,
+      isFrontmost: () => PageSeat.of(context)?.isFrontmost ?? true,
+      close: _leave,
       ask: _askBeforeQuit,
     );
     _scroll.addListener(_onScroll);
@@ -562,23 +565,30 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   void _leave([Vocabulary? result]) {
     _leaving = true;
-    Navigator.of(context).pop(result);
+    // By the seat: in a column of the Mac's shell the route is the home's,
+    // which refuses the pop.
+    final seat = PageSeat.of(context);
+    if (seat == null) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    seat.leave(result);
+    // The only page of a section does not leave, and keeps its guard.
+    if (seat.isShown) _leaving = false;
   }
 
-  Future<void> _confirmLeave() async {
+  /// Asks, and leaves on a yes; whether it was one.
+  Future<bool> _confirmLeave() async {
     final discard = await AppDialogs.confirmDiscard(context);
-    if (discard && mounted) _leave();
+    if (!discard || !mounted) return false;
+    _leave();
+    return true;
   }
 
   /// Puts the same question to a quit. Refused outright while a save is in
-  /// flight, as a pop is, and with anything over the page: it may be the
-  /// question itself, already open.
-  Future<bool> _askBeforeQuit() async {
-    if (_leaving || !mounted) return true;
-    if (_saving || PageSeat.of(context)?.isFrontmost == false) return false;
-    await _confirmLeave();
-    return _leaving || !mounted;
-  }
+  /// flight, as a pop is. Only its answer is a yes, not the page gone:
+  /// something else may close both.
+  Future<bool> _askBeforeQuit() async => !_saving && await _confirmLeave();
 
   // ── Build ────────────────────────────────────────────────────────────
 

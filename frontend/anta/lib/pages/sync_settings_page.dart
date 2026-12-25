@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/pairing/pairing_bloc.dart';
@@ -15,6 +14,7 @@ import '../constants/sync_limits.dart';
 import '../core/di/injection.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
+import '../services/app_exit_flush.dart';
 import '../services/app_navigator.dart';
 import '../services/pairing_service.dart';
 import '../services/sync/sync_cadence.dart';
@@ -1813,7 +1813,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
           content: l10n.restartRequiredNewDatabase,
           actionText: l10n.exitApp,
           icon: Icons.restart_alt_rounded,
-          onAction: () => SystemNavigator.pop(),
+          onAction: forceAppExit,
           actionIdentifier: SemanticsIds.sharingSyncRestart,
         );
       default:

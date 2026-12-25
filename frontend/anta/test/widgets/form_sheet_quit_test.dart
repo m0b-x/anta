@@ -147,16 +147,51 @@ void main() {
     expect(form, findsNothing);
   });
 
-  testWidgets('with anything else over a dirty form the quit is refused and '
-      'nothing is closed', (tester) async {
+  testWidgets('a clean form over a dirty one closes, and the dirty one is '
+      'asked', (tester) async {
     await pump(tester);
     await openForm(tester);
     await openForm(tester, dirty: false);
 
+    final answers = await quit(tester);
+    expect(form, findsOneWidget);
+    expect(find.text('Week'), findsOneWidget);
+    expect(question, findsOneWidget);
+    await answer(tester, SemanticsIds.unsavedKeepEditing);
+    expect(answers, [false]);
+    expect(form, findsOneWidget);
+  });
+
+  testWidgets('with anything else over a dirty form the quit is refused and '
+      'nothing is closed', (tester) async {
+    await pump(tester);
+    await openForm(tester);
+    unawaited(
+      showDialog<void>(
+        context: navigatorKey.currentContext!,
+        builder: (_) => const Text('picker'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
     expect(await quit(tester), [false]);
     expect(question, findsNothing);
-    expect(form, findsNWidgets(2));
+    expect(find.text('picker'), findsOneWidget);
+    expect(form, findsOneWidget);
     expect(shown, [false]);
+  });
+
+  testWidgets('a form that a navigation closes under its question answers '
+      'no', (tester) async {
+    await pump(tester);
+    await openForm(tester);
+    final answers = await quit(tester);
+    expect(question, findsOneWidget);
+
+    navigatorKey.currentState!.popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+    expect(form, findsNothing);
+    expect(answers, [false]);
   });
 
   testWidgets('a form on its way out holds nothing', (tester) async {

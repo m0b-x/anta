@@ -988,14 +988,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ),
             ),
             // One of the two: with a `home`, the app builds the route itself,
-            // and the Mac's has to refuse a pop.
+            // and the Mac's has to refuse a pop. For the default name alone:
+            // any other would mount a second shell on the same controller,
+            // where the phone falls back to `/`.
             home: _shell == null ? _buildHome() : null,
             onGenerateRoute: _shell == null
                 ? null
-                : (settings) => ShellHomeRoute(
-                    settings: settings,
-                    builder: (_) => _buildHome(),
-                  ),
+                : (settings) => settings.name == Navigator.defaultRouteName
+                      ? ShellHomeRoute(
+                          settings: settings,
+                          builder: (_) => _buildHome(),
+                        )
+                      : null,
           );
         },
       ),

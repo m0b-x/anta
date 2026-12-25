@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/mac_layout.dart';
 import 'unsaved_work_registry.dart';
 
 /// The Mac app's native window, as Dart sees it: `MainFlutterWindow.swift` is
@@ -20,6 +21,7 @@ class MacWindow {
   static const String showMethod = 'show';
   static const String leadingInsetMethod = 'leadingInset';
   static const String titleBarPressedMethod = 'titleBarPressed';
+  static const String answeringQuitMethod = 'answeringQuit';
 
   /// The two calls that come from the window.
   static const String closeMethod = 'close';
@@ -30,6 +32,10 @@ class MacWindow {
 
   final MethodChannel _channel;
   final ValueNotifier<double> _leadingInset = ValueNotifier<double>(0);
+
+  /// Counted, for a second quit can still slip in before the window has heard
+  /// of the first, and the shorter answer must not end the longer one's hold.
+  int _quitsAnswered = 0;
 
   /// Where the window's three buttons end, from its leading edge: what a
   /// toolbar in that corner keeps clear of, before any gap of its own. Zero in
@@ -65,9 +71,30 @@ class MacWindow {
   /// zooms on a double click.
   void titleBarPressed() => unawaited(_invoke<void>(titleBarPressedMethod));
 
-  Future<T?> _invoke<T>(String method) async {
+  /// Runs [answer], which decides what becomes of a quit, with the window
+  /// refusing any other meanwhile: Flutter's own delegate lets a second one
+  /// end the app at once, unasked and with nothing written.
+  ///
+  /// The window has heard that it is over before this completes. An answer
+  /// that lets the app go is carried out as one more quit, which would be
+  /// refused as well.
+  Future<T> whileAnsweringQuit<T>(AsyncValueGetter<T> answer) async {
+    if (!MacLayout.active) return answer();
+    if (_quitsAnswered++ == 0) {
+      unawaited(_invoke<void>(answeringQuitMethod, true));
+    }
     try {
-      return await _channel.invokeMethod<T>(method);
+      return await answer();
+    } finally {
+      if (--_quitsAnswered == 0) {
+        await _invoke<void>(answeringQuitMethod, false);
+      }
+    }
+  }
+
+  Future<T?> _invoke<T>(String method, [Object? arguments]) async {
+    try {
+      return await _channel.invokeMethod<T>(method, arguments);
     } catch (e) {
       debugPrint('[MacWindow] $method failed: $e');
       return null;

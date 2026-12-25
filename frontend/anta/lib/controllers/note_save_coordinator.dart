@@ -342,8 +342,9 @@ class NoteSaveCoordinator {
     if (_savesDisabled || _disposed) return;
     if (_pauses++ == 0) _pauseFirstWrite = _writes + 1;
     // Its caller waits no longer than this ([UnsavedWorkRegistry.flushAll]).
-    // A window that only hid leaves the app running, and behind a write that
-    // stalls every later one would pass the holds as if it were the last.
+    // A window that only hid leaves the app running, and behind a create that
+    // stalls every later write would pass the holds as if it were the last.
+    // A stalled update needs no limit: auto-save starts none beside it.
     final waitedFor = Timer(
       AppConstants.unsavedWorkFlushLimit,
       () => _pauses--,

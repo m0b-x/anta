@@ -1,11 +1,12 @@
 import 'dart:async';
 
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const limit = Duration(seconds: 3);
+  const limit = AppConstants.unsavedWorkFlushLimit;
 
   /// Runs [registry]'s flush and says whether it has completed.
   bool Function() flushing(UnsavedWorkRegistry registry) {
@@ -21,7 +22,7 @@ void main() {
   test('every flush is started in the order it registered, and all are '
       'waited for', () {
     fakeAsync((async) {
-      final registry = UnsavedWorkRegistry(flushLimit: limit);
+      final registry = UnsavedWorkRegistry();
       final started = <String>[];
       final first = Completer<void>();
       final second = Completer<void>();
@@ -50,7 +51,7 @@ void main() {
 
   test('a flush that throws, before or after its first await, costs the '
       'others nothing', () async {
-    final registry = UnsavedWorkRegistry(flushLimit: limit);
+    final registry = UnsavedWorkRegistry();
     var flushed = false;
     registry
       ..register(() => throw StateError('at once'))
@@ -67,7 +68,7 @@ void main() {
 
   test('a flush that never ends is left behind at the limit', () {
     fakeAsync((async) {
-      final registry = UnsavedWorkRegistry(flushLimit: limit);
+      final registry = UnsavedWorkRegistry();
       var flushed = false;
       registry
         ..register(() => Completer<void>().future)
@@ -86,7 +87,7 @@ void main() {
 
   test('an owner that left is not asked, and takes no equal flush with '
       'it', () async {
-    final registry = UnsavedWorkRegistry(flushLimit: limit);
+    final registry = UnsavedWorkRegistry();
     var asked = 0;
     Future<void> flush() async => asked++;
     final leave = registry.register(flush);
@@ -100,7 +101,7 @@ void main() {
   });
 
   test('an owner may leave from within its own flush', () async {
-    final registry = UnsavedWorkRegistry(flushLimit: limit);
+    final registry = UnsavedWorkRegistry();
     var flushed = false;
     late final void Function() leave;
     leave = registry.register(() async => leave());

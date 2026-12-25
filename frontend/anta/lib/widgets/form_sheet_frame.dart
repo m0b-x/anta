@@ -95,7 +95,10 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   void initState() {
     super.initState();
     _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _isGone,
       isClean: () => widget.isClean(),
+      isFrontmost: () => ModalRoute.of(context)?.isCurrent ?? true,
+      close: () => widget.onDismiss(),
       ask: _askBeforeQuit,
     );
     _snapBack = AnimationController(
@@ -148,20 +151,35 @@ class _FormSheetFrameState extends State<FormSheetFrame>
     }
   }
 
-  /// Puts the form's own question to a quit; the form gone is the yes.
+  /// By the route and not by the mount alone, since a form that was popped
+  /// stays mounted while it plays out.
+  bool get _isGone => !mounted || ModalRoute.of(context)?.isActive == false;
+
+  /// Puts the form's own question to a quit; the form gone by it is the yes.
   ///
-  /// By the route and not by the mount, since a form that was popped stays
-  /// mounted while it plays out. With anything over the form nothing is
-  /// asked and the quit is refused: it may be this very question, and
-  /// [FormSheetFrame.onLeave] pops whatever lies on top.
+  /// [FormSheetFrame.onLeave] does not say how it went, and a navigation that
+  /// closes the question takes the form with it as a discard does. So the
+  /// question is read as well, off the navigator that it has just opened on.
   Future<bool> _askBeforeQuit() async {
-    if (!mounted) return true;
-    final route = ModalRoute.of(context);
-    bool gone() => !mounted || route?.isActive == false;
-    if (gone()) return true;
-    if (route?.isCurrent == false) return false;
-    await _leave();
-    return gone();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final before = _topOf(navigator);
+    final leaving = _leave();
+    // Already gone, it had nothing to ask, and what is on top now lay below.
+    final question = _isGone ? before : _topOf(navigator);
+    await leaving;
+    if (!identical(question, before) && await question?.popped != true) {
+      return false;
+    }
+    return _isGone;
+  }
+
+  static Route<dynamic>? _topOf(NavigatorState navigator) {
+    Route<dynamic>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top;
   }
 
   void _onDragStart(DragStartDetails details) {

@@ -102,6 +102,74 @@ void main() {
     expect(calls, [MacWindow.showMethod, MacWindow.titleBarPressedMethod]);
   });
 
+  group('while a quit is answered', () {
+    final told = <Object?>[];
+    setUp(() {
+      told.clear();
+      MacLayout.debugActive = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == MacWindow.answeringQuitMethod) {
+          told.add(call.arguments);
+        }
+        return null;
+      });
+    });
+    tearDown(() => MacLayout.debugActive = null);
+
+    test('the window is told, and has heard the end of it first', () async {
+      final answer = Completer<String>();
+      final heardEnd = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        told.add(call.arguments);
+        if (call.arguments == false) await heardEnd.future;
+        return null;
+      });
+      String? answered;
+      unawaited(
+        MacWindow()
+            .whileAnsweringQuit(() => answer.future)
+            .then((value) => answered = value),
+      );
+      await pumpEventQueue();
+      expect(told, [true]);
+
+      answer.complete('exit');
+      await pumpEventQueue();
+      expect(told, [true, false]);
+      expect(answered, isNull);
+
+      heardEnd.complete();
+      await pumpEventQueue();
+      expect(answered, 'exit');
+    });
+
+    test('an answer that throws ends it too', () async {
+      await expectLater(
+        MacWindow().whileAnsweringQuit<void>(() => throw StateError('flush')),
+        throwsStateError,
+      );
+      expect(told, [true, false]);
+    });
+
+    test('a second one that slipped in ends nothing for the first', () async {
+      final mac = MacWindow();
+      final first = Completer<void>();
+      final waiting = mac.whileAnsweringQuit(() => first.future);
+      await mac.whileAnsweringQuit(() async {});
+      expect(told, [true]);
+
+      first.complete();
+      await waiting;
+      expect(told, [true, false]);
+    });
+
+    test('off the Mac layout it is told nothing', () async {
+      MacLayout.debugActive = false;
+      expect(await MacWindow().whileAnsweringQuit(() async => 1), 1);
+      expect(told, isEmpty);
+    });
+  });
+
   test('a runner without the channel costs nothing', () async {
     final mac = MacWindow();
     await mac.attach(onClose: () async {});
@@ -136,6 +204,7 @@ void main() {
         MacWindow.showMethod,
         MacWindow.leadingInsetMethod,
         MacWindow.titleBarPressedMethod,
+        MacWindow.answeringQuitMethod,
       ]) {
         expect(swift, contains('case "$method":'));
       }
@@ -273,6 +342,24 @@ void main() {
         allOf(
           contains('pendingHide = nil'),
           contains('hidesAfterFullScreen = false'),
+          contains('NSApp.unhide(nil)'),
+        ),
+      );
+    });
+
+    test('refuses a quit while Dart answers one, and hands every other on', () {
+      expect(
+        body(swift, 'func handle('),
+        contains('isAnsweringQuit = call.arguments as? Bool ?? false'),
+      );
+      expect(
+        body(delegate, 'func applicationShouldTerminate('),
+        matches(
+          RegExp(
+            r'window\.isAnsweringQuit\s*'
+            r'else \{ return super\.applicationShouldTerminate\(sender\) \}\s*'
+            r'window\.reveal\(\)\s*return \.terminateCancel',
+          ),
         ),
       );
     });

@@ -32,6 +32,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
 import '../widgets/support/layout_errors.dart';
+import '../widgets/support/shell_harness.dart';
 
 /// The WCAG ratio of two opaque colours, as the contrast suite computes it.
 double contrastOf(Color a, Color b) {
@@ -916,13 +917,17 @@ void main() {
     }
 
     group('a quit of the Mac app', () {
-      Future<void> pumpOnMac(WidgetTester tester) async {
-        useMacLayout(tester);
-        // The window's end, which has to answer before a question is put.
+      /// The window's end, which has to answer before a question is put.
+      void answerForWindow(WidgetTester tester) {
         const channel = MethodChannel(MacWindow.channelName);
         final messenger = tester.binding.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(channel, (_) async => null);
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+
+      Future<void> pumpOnMac(WidgetTester tester) async {
+        useMacLayout(tester);
+        answerForWindow(tester);
         await pumpEditor(tester, initial: exercises);
       }
 
@@ -973,6 +978,46 @@ void main() {
         expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
         await tapId(tester, SemanticsIds.unsavedKeepEditing);
         expect(find.byType(VocabularyEditorPage), findsOneWidget);
+      });
+
+      testWidgets('is not let go by a navigation that closes the page under '
+          'the question', (tester) async {
+        await pumpOnMac(tester);
+        await rename(tester);
+        final answers = await quit(tester);
+        expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
+
+        Navigator.of(
+          tester.element(find.byType(VocabularyEditorPage)),
+        ).popUntil((route) => route.isFirst);
+        await tester.pumpAndSettle();
+        expect(find.byType(VocabularyEditorPage), findsNothing);
+        expect(answers, [false]);
+      });
+
+      testWidgets('asks again where the page could not leave on its yes', (
+        tester,
+      ) async {
+        // The only page of a section stays, as the shell's home does.
+        final shell = ShellHarness();
+        await shell.pump(tester);
+        answerForWindow(tester);
+        unawaited(
+          shell.open(
+            calendarPlace,
+            page: VocabularyEditorPage(initial: exercises),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await rename(tester);
+
+        for (var i = 0; i < 2; i++) {
+          final answers = await quit(tester);
+          expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
+          await tapId(tester, SemanticsIds.unsavedDiscard);
+          expect(answers, [true]);
+          expect(find.byType(VocabularyEditorPage), findsOneWidget);
+        }
       });
 
       testWidgets('off the Mac layout knows nothing of the page', (

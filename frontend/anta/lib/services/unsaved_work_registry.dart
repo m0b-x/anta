@@ -18,11 +18,6 @@ typedef UnsavedWorkFlush = Future<void> Function();
 ///
 /// Holds no database reference, so a database switch leaves it alone.
 class UnsavedWorkRegistry {
-  UnsavedWorkRegistry({this.flushLimit = AppConstants.unsavedWorkFlushLimit});
-
-  /// How long [flushAll] waits for any one flush.
-  final Duration flushLimit;
-
   /// Keyed by an identity of their own: two owners may hand in functions
   /// that compare equal, and one leaving must not take the other's out.
   final Map<Object, UnsavedWorkFlush> _flushes = {};
@@ -36,27 +31,26 @@ class UnsavedWorkRegistry {
   }
 
   /// Runs every registered flush, started in the order they registered, and
-  /// completes when each has finished, failed or run out of [flushLimit].
+  /// completes when each has finished, failed or run out of
+  /// [AppConstants.unsavedWorkFlushLimit].
   ///
   /// Never throws, and does not say what failed: an owner whose write failed
   /// still holds the work and reports it on its own surface.
-  Future<void> flushAll() => flushEach(_flushes.values, limit: flushLimit);
+  Future<void> flushAll() => flushEach(_flushes.values);
 }
 
-/// Runs [flushes] side by side, each given [limit], and completes when all
-/// are done with. One that throws or stalls is logged and left behind, so it
-/// costs neither the others nor the caller.
-Future<void> flushEach(
-  Iterable<UnsavedWorkFlush> flushes, {
-  required Duration limit,
-}) => Future.wait([
+/// Runs [flushes] side by side, each given
+/// [AppConstants.unsavedWorkFlushLimit], and completes when all are done with.
+/// One that throws or stalls is logged and left behind, so it costs neither
+/// the others nor the caller.
+Future<void> flushEach(Iterable<UnsavedWorkFlush> flushes) => Future.wait([
   // Copied: a flush may complete the work that unregisters its owner.
-  for (final flush in List.of(flushes)) _flushWithin(limit, flush),
+  for (final flush in List.of(flushes)) _flushWithinLimit(flush),
 ]);
 
-Future<void> _flushWithin(Duration limit, UnsavedWorkFlush flush) async {
+Future<void> _flushWithinLimit(UnsavedWorkFlush flush) async {
   try {
-    await flush().timeout(limit);
+    await flush().timeout(AppConstants.unsavedWorkFlushLimit);
   } catch (e, st) {
     debugPrint('[UnsavedWorkRegistry] flush not finished: $e\n$st');
   }
