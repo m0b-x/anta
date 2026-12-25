@@ -1,6 +1,6 @@
 # ANTA for macOS — program record (2026-12-25)
 
-**Status: PLAN.** The design is finished, all of it on 2026-12-25: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. No workstream exists and nothing is built: "design only" stands until the owner says build (§7).
+**Status: BUILD — M0, P17's four fixes, on `main`; then W1, the seam (#29).** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
 
 Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · §4 Survey · §5 Shared contracts (§5.1 the shell, §5.2 how a phone pattern arrives on the Mac, §5.3 sizes, §5.4 the calendar, §5.5 commands, §5.6 must not change, §5.7 hot files, §5.8 the other pages) · §6 Workstreams · §7 Open decisions · §8 Deferred
 
@@ -8,8 +8,8 @@ Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · �
 
 Load `program` and `delegation`, and `ui-language` for anything visual. This record is edited on `main` only, by the session that leads the program; that session builds nothing.
 
-- **Next: the owner's word to build** (§7). Nothing under `lib/`, `test/`, `macos/` or `packages/` changes before it.
-- **Then the split** into §6, from §4, §5.8 and the tables in `docs/macos-program-survey.md` (read one area at a time, by its `## Area` heading): P17's four fixes on `main`, the seam, then the surfaces, and "done" in §2 made final.
+- **Now: M0**, P17's four fixes on `main`, each built by an `implementer` and read by a `reviewer`. **Then W1, the seam**, alone on its branch from its own record; no surface branches before W1 is merged.
+- The lead keeps §6 after every merge, and writes each workstream's record when it starts: from its area's table in `docs/macos-program-survey.md` (read one area at a time, by its `## Area` heading), its row of §5.8 and its board.
 - A workstream session finds its row in §6, switches to its branch and reads its own record. Here it reads §5 only.
 
 ## 2. Goal, non-goals, done
@@ -18,7 +18,7 @@ The owner, 2026-12-25: "lay the foundations to UI design for this app on macos �
 
 - **Goal.** ANTA on the Mac as a Mac app — a sidebar, columns, a menu bar, pointer and keyboard — on the app's own palette, rows and wording.
 - **Non-goals.** A second design language; any change to the phone; new features (a week with hours, P8); real system glass (P7); Windows, which may inherit the wide layout later but is checked by nothing here.
-- **Done** (provisional until the split): the whole suite and the phone goldens unchanged; on the macOS build, at 1280 × 800 and at the window's minimum size, every sidebar destination opens and every action the phone offers from an app bar, an overflow menu, the bottom bar, the FAB, a long press or selection mode is reachable by pointer and from the menu bar; text typed just before ⌘Q is there at the next launch, and a closed window comes back from the Dock as it was left; light and dark, en / de / ro.
+- **Done** (W11 runs these as the Mac's saved suite and one device pass): the whole suite and the phone goldens unchanged; on the macOS build, at 1280 × 800 and at the window's minimum size, every sidebar destination opens and every action the phone offers from an app bar, an overflow menu, the bottom bar, the FAB, a long press or selection mode is reachable by pointer and from the menu bar; text typed just before ⌘Q is there at the next launch, and a closed window comes back from the Dock as it was left; light and dark, en / de / ro.
 
 ## 3. Decisions
 
@@ -198,14 +198,26 @@ For the build, from the boards: new strings in en / de / ro — the alerts notic
 
 ## 6. Workstreams
 
-None yet. The seam comes first, built alone and merged before any surface branches: the shell with its minimum size and folding sidebar, the phone-layout switch for QA, the shown signal, the command surface and the menu bar, the sheet presenter, the Mac sizes, the write on quit, and the Mac's levers in the goldens and the QA agent (§4.1–7, §4.12). The split decides whether that is one workstream or a few on files that do not meet. P17's four fixes land on `main` before it.
+The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1** is the seam, built alone and merged before any surface branches: the shell with its minimum size and folding sidebar, the phone-layout switch for QA, the shown signal, the command surface and the menu bar, the sheet presenter, the Mac sizes, the write on quit, and the Mac's levers in the goldens and the QA agent (§4.1–7, §4.12). It is one workstream and not a few: its parts meet in `lib/main.dart`, the layout's gate, the bars and `macos/Runner`, and one merge then frees every surface; inside it a second writer works only in a worktree, on the files its record names. **W2–W10** are the surfaces, one per survey area: each owns that area's paths (§4's table) less the hot files of §5.7, and once W1 is merged any two of them may run side by side. **W11** closes.
 
 | Id | Scope | Depends on | Issue | Branch | Record | Status | Last hash |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | building | |
+| W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | next | |
+| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | | | |
+| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | | | |
+| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | | | | | |
+| W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
+| W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
+| W7 | Alerts (area 8; P11) | W1 | | | | | |
+| W8 | Counters, Charts, Categories, templates, vocabularies (area 9) | W1 | | | | | |
+| W9 | Settings as a panel, the guides under Help, the wording (area 10; P14, P18) | W1 | | | | | |
+| W10 | Sync, sharing and files: Send a Copy and the save panel, Import as a command, the panes (area 11) | W1; W9 for the panes | | | | | |
+| W11 | Close: the Mac's QA suite, a wide golden per surface, the device pass, the review the owner names (area 12) | W2–W10 | | | | | |
 
 ## 7. Open decisions
 
-- **The owner's word to build.** "Let's only create the design, not the code itself" stands. With that word P17's four fixes land on `main`, the tracking issue opens and §6 is filled; until then nothing under `lib/`, `test/`, `macos/` or `packages/` changes.
+- **Who merges a workstream's pull request.** The owner, by the standing rule, and the lead on their word. Put to them on 2026-12-25 with the build's start, since W2–W10 wait on W1's merge.
 - **The owner's no to any of P9–P19.** Two differ from what the owner last read: a narrow window never turns into the phone layout (P9; the question had offered the Mac's sizes under 700), and closing the window hides it (P12; the default had been to quit).
 - **Per surface.** Each area's Unknowns in the survey file go to that surface's workstream and its `designer` pass; §5.8 and the boards answer the ones they draw.
 
