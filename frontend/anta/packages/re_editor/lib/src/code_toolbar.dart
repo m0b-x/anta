@@ -17,6 +17,10 @@ abstract class SelectionToolbarController {
   /// [onDismiss] is how a toolbar action that closes the toolbar (Copy)
   /// tells the editor, so a scroll's end does not bring it back; without
   /// it a dismiss only takes the toolbar down.
+  ///
+  /// [renderRect] is the field's global rect the toolbar then moves with.
+  /// It is null for a desktop context menu, which belongs to the pointer:
+  /// [anchors] alone place it.
   void show({
     required BuildContext context,
     required CodeLineEditingController controller,

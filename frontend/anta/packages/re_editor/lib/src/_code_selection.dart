@@ -410,6 +410,9 @@ class _CodeSelectionGestureDetectorState
         child: Listener(
           onPointerDown: (event) {
             _suppressEnsureInputOnTapUp = false;
+            // A press in the text closes the context menu, as anywhere on a
+            // desktop; a secondary one opens it again at the new pointer.
+            widget.selectionOverlayController.hideToolbar();
             // A mouse cannot hold two primary presses at once, so a live
             // claim from this same mouse lost its up or cancel (a capture
             // steal, a PointerRemovedEvent) and would refuse every later
@@ -1801,7 +1804,7 @@ class _MobileSelectionToolbarController
     _content = (_) => _SelectionToolbarWrapper(
         visibility: visibility,
         layerLink: layerLink,
-        offset: -renderRect!.topLeft,
+        offset: renderRect == null ? null : -renderRect.topLeft,
         child: builder(
           context: context,
           anchors: anchors,
@@ -1854,7 +1857,10 @@ class _SelectionToolbarWrapper extends StatefulWidget {
   });
 
   final Widget child;
-  final Offset offset;
+
+  /// Where the overlay's origin lies from the field [layerLink] leads;
+  /// null places [child] in the overlay itself, following nothing.
+  final Offset? offset;
   final LayerLink layerLink;
   final ValueListenable<bool>? visibility;
 
@@ -1909,17 +1915,20 @@ class _SelectionToolbarWrapperState extends State<_SelectionToolbarWrapper>
 
   @override
   Widget build(BuildContext context) {
+    final Offset? offset = widget.offset;
     return CodeEditorTapRegion(
       child: Directionality(
         textDirection: Directionality.of(this.context),
         child: FadeTransition(
           opacity: _opacity,
-          child: CompositedTransformFollower(
-            link: widget.layerLink,
-            showWhenUnlinked: false,
-            offset: widget.offset,
-            child: widget.child,
-          ),
+          child: offset == null
+              ? widget.child
+              : CompositedTransformFollower(
+                  link: widget.layerLink,
+                  showWhenUnlinked: false,
+                  offset: offset,
+                  child: widget.child,
+                ),
         ),
       ),
     );
