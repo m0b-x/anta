@@ -106,8 +106,15 @@ macOS:
 
 - **`shot` is the agent's render** (no window id is needed); there is no
   native capture without a window id, and `--via native` says so.
-- **The sandbox container appears on first launch**, so a brand-new machine
-  runs a plain `qa run -d macos` before any `--fresh`/`--seed`.
+- **The sandbox container is the app's alone**: the tool cannot write a
+  marker into it, so `--fresh`/`--seed` go through the agent of a running QA
+  app (`relaunch` starts one for that; `run` starts the app twice). A build
+  that is not a QA build is refused, never seeded.
+- **A covered or hidden window reports `lifecycle=hidden`** and stops
+  drawing: `qa window show -d macos` before a step that needs a frame.
+- **`key` and `tap` start inside Flutter**; what has to come through AppKit —
+  a menu shortcut, ⌘Q, a click the window itself translates — is
+  `window key` and `window click` (`verbs.md`, "The Mac's verbs").
 - **`app.log` is the app's stdout**, captured only for launches this tool
   made (`relaunch`/`launch`); a `qa run` launch logs into `run.log`.
 

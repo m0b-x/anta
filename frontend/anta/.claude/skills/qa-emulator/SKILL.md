@@ -85,7 +85,7 @@ $q -d emulator-5556 expect id:search-field "squat ăöü" --absent "No results f
 $q -d emulator-5556 errors                    # run log + platform log + the app's own error buffer
 ```
 
-`qa run --fresh --seed …` is still the path with a DTD for hot reload and the Dart MCP (`qa dtd`), and the only path on macOS and iOS; it builds and installs (≈ 1 min; minutes on Android) and holds the one `flutter run` slot. **First run on a fresh install**: markers need the app's documents directory, which `qa install` creates by launching once; on macOS/iOS do a plain `qa run` first.
+`qa run --fresh --seed …` is still the path with a DTD for hot reload and the Dart MCP (`qa dtd`), and the only path on macOS and iOS; it builds and installs (≈ 1 min; minutes on Android) and holds the one `flutter run` slot. **First run on a fresh install**: markers need the app's documents directory, which `qa install` creates by launching once; on iOS do a plain `qa run` first (on macOS the running app's agent leaves them, so `run --fresh --seed` is enough by itself).
 
 ## Two driving layers
 
@@ -125,6 +125,7 @@ Flags, an example and the real output of each: `references/verbs.md`. Every acti
 - `run [--fresh] [--seed F] [--setting K=V] [--define K=V] [--[no-]phone-layout]`, `relaunch [--fresh] [--seed F] [--setting K=V] [--[no-]phone-layout]` (the flag is the Mac build's alone: it starts it in the phone's layout, `ANTA_PHONE_LAYOUT=1`, for that launch; without it the app inherits the shell's variable, which is how a whole pass keeps one layout), `launch`, `attach`, `stop`, `kill-run`, `dtd`, `agent [info|<op>]`.
 - `shot`, `dump [--all] [--json] [--cached]`, `look`, `expect`, `wait [--gone] [--timeout S]`, `text`.
 - `tap`, `longpress`, `scroll-to [--in T] [--up] [--max N]`, `type [--enter] [--replace]`, `key`, `swipe`, `drag [--hold ms]`, `clear`.
+- On the Mac build alone (`-d macos` on every verb; `references/verbs.md`, "The Mac's verbs"): `click [--secondary] [--double] [--mod K+K]`, `hover`, `wheel [--dy N]`, `window` (its state), `window show|close`, `window size WxH`, `window key <chord> [--quits]` and `window click <target>` — the last two through AppKit, as a real key and click arrive — and `tap <target> --quits`. The suite is `pass mac -d macos`; every flow of it ends in `errors --strict`, which also stands before each relaunch and quit.
 - `flows <dir>[/<flow>] [--keep-going] [--prelude]` — the old runner without reseed or report (the prelude runs for a directory and for the first flow).
 - `steps`, `reload`, `restart`, `perf`, `set k=v…` (text-scale, locale, theme, and `account=<sub>:<email>` — who the next emulator sign-in is), `log`, `errors [--clear]`, `build-exe`, `wake`, `unphone`.
 - `share event|folder|category "<name>" [--off]` — shares a row of the QA database with the signed-in account's partner through the call the share switches make (the older flows' seam — flows 04g–04i use the surfaces themselves; a category by the name the calendar shows, a built-in's in the app's language); `text <target> --match <regex> --capture <name>` keeps a node's text for later steps, which write it as `{{var:<name>}}`; in a flow file a step may lead with `-d <serial>` and runs on that guest (`references/share-pass.md`).

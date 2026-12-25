@@ -2,7 +2,7 @@
 
 Reference, not rules — moved verbatim from the qa-emulator SKILL.md on 2026-10-11. Read only the part the task needs.
 
-Contents: Verbs (every verb's flags, an example and its real output) · Reading `doctor` · Targets · Reading a dump · Reading a screenshot.
+Contents: Verbs (every verb's flags, an example and its real output) · The Mac's verbs · Reading `doctor` · Targets · Reading a dump · Reading a screenshot.
 
 Two moved lines point outside this file: the `devices` row's "see above" is the `qa devices` output, now in `harness-notes.md`; the `AutomationId` link was written from SKILL.md's folder — the file is `lib/widgets/automation_id.dart`.
 
@@ -64,6 +64,26 @@ Every acting verb also takes `--wait T` / `--wait-gone T` / `--wait-timeout S`
 | `errors [--lines N] [--all] [--clear]` | `qa errors` | `no errors in …/run.log` / `no errors in simulator log` / `no errors in agent` — the last is the app's own `FlutterError.onError` buffer, which only the driver build has |
 | `build-exe` | `qa build-exe` | `…/build/qa/qa  (2327 ms)` |
 | `wake`, `unphone` | | Android only; `qa wake -d ios` exits 1 saying so |
+
+### The Mac's verbs (2026-12-25)
+
+For the desktop build alone (`-d macos` on every one): a phone has no pointer and no window, and answers these with exit 1 and "is not available on …". Each takes the acting verbs' flags, except beside `--quits`. The output column is the shape of the line the tool prints: the points are examples, and `…` stands for the target's dump line. The suite that uses them is `qa pass mac -d macos` (`tool/qa/flows/mac/`; two minutes at twelve flows).
+
+| Verb | Example | Output |
+| --- | --- | --- |
+| `click <target> [--secondary] [--double] [--mod K+K] [--nth N]` | `qa click id:sidebar-notes --secondary -d macos` | `secondary clicked 164,212  …` (`cmd+shift double clicked …` with all three) — a mouse pointer that starts inside Flutter; `--mod` holds `cmd`, `shift`, `alt`, `ctrl`. A plain click is what `tap` does on the Mac |
+| `hover <target>` | `qa hover id:sidebar-calendar -d macos` | `hovering 164,260  …` — the mouse is moved onto the target and left there |
+| `wheel <target> [--dy N] [--dx N]` | `qa wheel id:shell-content --dy=-300 -d macos` | `wheel dx=0 dy=-300 over 780,420  …` — points; a positive `--dy` scrolls down the content, 300 when neither is given |
+| `window` | `qa window -d macos` | `window: visible  1280x800  leadingInset=79.0` — `hidden` after a close, `, not key` when another window has the keys, `  full screen` there; the size is the content's, in points |
+| `window show`, `window close` | `qa window close -d macos` | the same line, and exit 2 when the window is still hidden after `show` or still visible after `close`. `close` is what the red button does: Dart writes, the window hides, the app stays up. `show` is the way back that is not the Dock's, and goes before any step that needs a frame: a hidden or covered window reports `lifecycle=hidden` and stops drawing |
+| `window size <WxH>` | `qa window size 700x480 -d macos` | the same line; exit 3 with `asked for 700x480 and got …` when the screen is too small or the size is under the window's least |
+| `window key <chord> [--quits]` | `qa window key cmd+w -d macos` | `sent cmd+w  window: hidden  1280x800  leadingInset=79.0` — through AppKit's event queue, as a real key arrives (a menu shortcut, Esc in a panel), where plain `key` starts inside Flutter and proves less. With `--quits` the key is meant to end the app: `sent cmd+q: the app has quit`, or exit 2 when it is still up 15 s later ("does it ask something?") |
+| `window click <target> [--mod K+K] [--nth N]` | `qa window click id:unsaved-keep-editing -d macos` | `clicked 640,512 through AppKit  …`, then the window's line (`control clicked …` with `--mod control`, the click the window turns into a secondary one) — what proves that the window lets a click through, and it refuses a hidden window |
+| `tap <target> --quits` | `qa tap id:unsaved-discard --quits -d macos` | `tapped 812,540  …: the app has quit`; exit 2 when it stays. Beside `--quits` no `--wait`, `--wait-gone`, `--wait-timeout`, `--settle`, `--shot` or `--dump`: nothing is left to ask |
+| `errors --strict` | `qa errors --strict -d macos` | as `errors`, and exit 2 when the app's own error buffer holds a line that is not known noise; the logs are printed and not judged. The buffer dies with the process, so it is asked before a relaunch or a quit — the `mac` suite's lint demands it there and at each flow's end. Any platform |
+| `run`, `relaunch`, `launch`, `pass` `--[no-]phone-layout` | `qa run --phone-layout -d macos` | the Mac build in the phone's layout for that launch (on `pass`, for every launch of it); without the flag `ANTA_PHONE_LAYOUT` decides, and on `pass` first the suite's `layout=mac\|phone`. A pass reads the layout in force from the agent and stops on the wrong one |
+
+In a suite's `_suite.txt`, `platform=macos` (or `platform=<flow>: android,ios` for one flow) says where it runs: a flow that is not for the device is recorded as not here (`summary.notHere` in the report), never as green.
 
 ### Reading `doctor`
 

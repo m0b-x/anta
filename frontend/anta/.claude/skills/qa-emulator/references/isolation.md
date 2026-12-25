@@ -40,7 +40,7 @@ after four QA runs) and on 2026-09-16 on the iOS simulator and macOS.
   | Platform | Documents directory | Delivery |
   | --- | --- | --- |
   | iOS simulator | `xcrun simctl get_app_container <udid> com.alexzamfir.anta data` + `/Documents` | a plain file write on the host |
-  | macOS | `~/Library/Containers/com.alexzamfir.anta/Data/Documents` (sandboxed; the agent's `info` confirms the path and `qa agent info` prints it) | a plain file write on the host |
+  | macOS | `~/Library/Containers/com.alexzamfir.anta/Data/Documents` (sandboxed; the agent's `info` confirms the path and `qa agent info` prints it) | the running QA app's own agent writes them for the next launch (since 2026-12-25: a write from the host fails with EPERM) |
   | Android | `/data/user/0/com.alexzamfir.anta/app_flutter` | `adb push` to `/data/local/tmp`, then `run-as … cp` (debug builds only) |
 
   `--fresh` drops an empty `qa_reset`; `--seed <file>` copies a full-backup
