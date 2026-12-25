@@ -1,0 +1,17 @@
+# Text typed into a note just before cmd+q is there after the next launch.
+# - The quit is the step right after the typing, inside the auto-save's
+#   wait, so only the flush on the way out can have saved it.
+# - The next launch lands in the note it left; the flow goes home and opens
+#   it again, so the text is read from the database.
+tap "Money" --wait "January"
+tap "January" --wait id:editor-body
+tap id:editor-body
+type "QA quit words"
+window key cmd+q --quits
+launch
+window show
+wait id:editor-body
+key back --wait-gone id:editor-body
+tap "January" --wait id:editor-body
+expect "QA quit words"
+errors

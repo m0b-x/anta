@@ -337,7 +337,21 @@ extension MainFlutterWindow {
       guard let point else { return false }
       click(at: point, count: arguments["count"] as? Int ?? 1) { result(nil) }
     case "probeKey":
-      press(arguments["key"] as? String ?? "", control: arguments["control"] as? Bool ?? false)
+      press(
+        arguments["key"] as? String ?? "",
+        holding: arguments["modifiers"] as? [String] ?? []
+      ) { result(nil) }
+    case "probeSize":
+      guard let width = arguments["width"] as? Double,
+        let height = arguments["height"] as? Double
+      else { return false }
+      // A pass's size is not where the person left the window: from here on
+      // this launch remembers no frame.
+      setFrameAutosaveName("")
+      setContentSize(
+        NSSize(
+          width: max(width, contentMinSize.width), height: max(height, contentMinSize.height)))
+      center()
       result(nil)
     case "probeClose":
       performClose(nil)
@@ -421,15 +435,69 @@ extension MainFlutterWindow {
     }
   }
 
-  /// Presses ⌘ and `key` — a menu item's shortcut — with or without ⌃.
-  private func press(_ key: String, control: Bool) {
+  /// Presses and lets go of `key` with `modifiers` held, all through the event
+  /// queue, and is `done` once Flutter has had its say: it answers a key late,
+  /// and only then does AppKit hand it on to text input.
+  private func press(
+    _ key: String, holding modifiers: [String], then done: @escaping () -> Void
+  ) {
+    let held = modifiers.compactMap { Self.modifierKeys[$0] }
+    var flags: NSEvent.ModifierFlags = []
+    for modifier in held {
+      flags.insert(modifier.flags)
+      post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
+    }
+    let named = Self.namedKeys[key]
+    let characters =
+      named?.characters ?? (flags.contains(.shift) ? key.uppercased() : key.lowercased())
+    let code = named?.code ?? Self.letterCodes[key.lowercased()] ?? 0
+    post(.keyDown, flags: flags, characters: characters, code: code)
+    post(.keyUp, flags: flags, characters: characters, code: code)
+    for modifier in held.reversed() {
+      flags.remove(modifier.flags)
+      post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
+  }
+
+  private func post(
+    _ type: NSEvent.EventType, flags: NSEvent.ModifierFlags, characters: String, code: UInt16
+  ) {
     guard
       let event = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: control ? [.command, .control] : .command,
+        with: type, location: .zero, modifierFlags: flags,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
-        characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+        keyCode: code)
     else { return }
     NSApp.postEvent(event, atStart: false)
   }
+
+  /// The left-hand modifiers by the agent's names. Each carries its side's own
+  /// bit (`NX_DEVICEL…KEYMASK`), by which Flutter tells which key is down.
+  private static let modifierKeys: [String: (flags: NSEvent.ModifierFlags, code: UInt16)] = [
+    "metaLeft": ([.command, NSEvent.ModifierFlags(rawValue: 0x08)], 55),
+    "shiftLeft": ([.shift, NSEvent.ModifierFlags(rawValue: 0x02)], 56),
+    "altLeft": ([.option, NSEvent.ModifierFlags(rawValue: 0x20)], 58),
+    "controlLeft": ([.control, NSEvent.ModifierFlags(rawValue: 0x01)], 59),
+  ]
+
+  /// The keys that type no letter, by the agent's names, with what AppKit puts
+  /// in such an event and the key's place on the board.
+  private static let namedKeys: [String: (characters: String, code: UInt16)] = [
+    "escape": ("\u{1B}", 53), "enter": ("\r", 36), "tab": ("\t", 48), "space": (" ", 49),
+    "backspace": ("\u{7F}", 51), "arrowLeft": ("\u{F702}", 123),
+    "arrowRight": ("\u{F703}", 124), "arrowDown": ("\u{F701}", 125),
+    "arrowUp": ("\u{F700}", 126), "pageUp": ("\u{F72C}", 116), "pageDown": ("\u{F72D}", 121),
+  ]
+
+  /// Where the letters and digits lie: Flutter names a key by its place, and
+  /// code 0 is an A.
+  private static let letterCodes: [String: UInt16] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
+    "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21,
+    "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35,
+    "l": 37, "j": 38, "k": 40, ",": 43, "n": 45, "m": 46, ".": 47,
+  ]
 }
 #endif

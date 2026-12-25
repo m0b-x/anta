@@ -1,0 +1,45 @@
+# 00_sidebar again in the smallest window the app allows, 700 x 480: every
+# row still opens its page, the lower ones after a scroll of the sidebar.
+# - `errors` lists what the app logged and does not turn a flow red: read its
+#   lines here, where a layout too tall for the window shows as an overflow.
+window size 700x480
+expect id:sidebar-list id:shell-content id:drawer-recent
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:sidebar-calendar
+expect id:calendar-month-title id:sidebar-calendar id:shell-content
+shot 07_calendar
+tap id:sidebar-calendar-overview --wait id:overview-view-list
+tap id:overview-view-list --wait id:overview-list
+tap id:sidebar-calendar-overview --settle 800
+expect id:overview-list id:sidebar-calendar-overview
+tap id:sidebar-calendar-report --wait id:report-nav-title
+tap id:sidebar-calendar-report
+expect id:report-nav-title id:sidebar-calendar-report
+tap id:sidebar-calendar-checks --wait id:checks-nav-title
+tap id:sidebar-calendar-checks
+expect id:checks-nav-title id:sidebar-calendar-checks
+tap id:sidebar-calendar-categories --wait id:category-section-in-use
+tap id:sidebar-calendar-categories
+expect id:category-section-in-use id:sidebar-calendar-categories
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+tap id:sidebar-alerts
+expect id:settings-bar-alerts id:sidebar-alerts
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap id:sidebar-recent
+wait "Recent" --nth 1
+tap id:sidebar-recent
+wait "Recent" --nth 1
+tap id:sidebar-counters --wait id:settings-bar-counters
+tap id:sidebar-counters
+expect id:settings-bar-counters id:sidebar-counters
+tap id:sidebar-charts --wait id:charts-title
+tap id:sidebar-charts
+expect id:charts-title id:sidebar-charts
+tap id:sidebar-root --wait id:drawer-recent
+tap id:sidebar-root
+expect id:drawer-recent id:sidebar-root "Money"
+shot 07_root
+errors

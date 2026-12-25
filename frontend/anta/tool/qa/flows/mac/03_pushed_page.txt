@@ -1,0 +1,15 @@
+# A page pushed from a section covers the sidebar, and back returns to the
+# section: once by the page's own arrow, once by `key back`.
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+tap id:alerts-settings-open --wait id:settings-bar-alert-settings
+wait id:sidebar-list --gone
+tap id:nav-back --wait-gone id:settings-bar-alert-settings
+expect id:settings-bar-alerts id:sidebar-list id:shell-content
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap "January" --wait id:editor-body
+wait id:sidebar-list --gone
+key back --wait-gone id:editor-body
+wait "All notes" --nth 1
+expect id:sidebar-list id:shell-content
+errors

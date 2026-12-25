@@ -142,6 +142,7 @@ class FlowRecord {
     this.steps = const [],
     this.failure,
     this.recovered = false,
+    this.notHere,
   });
 
   factory FlowRecord.fromJson(Map<String, dynamic> json) => FlowRecord(
@@ -160,6 +161,7 @@ class FlowRecord {
             (json['failure'] as Map).cast<String, dynamic>(),
           ),
     recovered: json['recovered'] as bool? ?? false,
+    notHere: json['notHere'] as String?,
   );
 
   final String name;
@@ -179,6 +181,11 @@ class FlowRecord {
   /// only when true.
   final bool recovered;
 
+  /// Why the suite's manifest keeps this flow off the pass's platform; such
+  /// a flow is `skipped` and counts neither for nor against the pass.
+  /// Written only when set.
+  final String? notHere;
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'status': status.name,
@@ -188,6 +195,7 @@ class FlowRecord {
     'steps': [for (final step in steps) step.toJson()],
     'failure': failure?.toJson(),
     if (recovered) 'recovered': true,
+    if (notHere != null) 'notHere': notHere,
   };
 }
 
@@ -518,9 +526,15 @@ class PassReport {
   int get recoveredCount =>
       flows.where((f) => f.recovered && f.status == FlowStatus.passed).length;
 
+  /// The flows the manifest keeps off this platform ([FlowRecord.notHere]).
+  int get notHereCount => flows.where((f) => f.notHere != null).length;
+
+  /// The flows this pass was there to run.
+  int get dueCount => flows.length - notHereCount;
+
   /// A partial report is never green: the flows it lacks did not pass.
   bool get allPassed =>
-      !partial && flows.isNotEmpty && count(FlowStatus.passed) == flows.length;
+      !partial && dueCount > 0 && count(FlowStatus.passed) == dueCount;
 
   Map<String, dynamic> toJson() => {
     'schema': schemaVersion,
@@ -763,6 +777,8 @@ List<String> summaryLines(PassReport report, {required String reportPath}) {
         ? '  step ${failure.step}: ${failure.line} — ${headline(failure.message)}'
         : recovery != null
         ? '  recovered: ${recovery.cause} (guest ${recovery.guest})'
+        : flow.notHere != null
+        ? '  ${flow.notHere}'
         : '';
     lines.add(
       '$mark  ${flow.name.padRight(width)}  ${ms.padLeft(9)}$tail'.trimRight(),
@@ -774,8 +790,10 @@ List<String> summaryLines(PassReport report, {required String reportPath}) {
   final seconds = (report.durationMs / 1000).toStringAsFixed(1);
   final recovered = report.recoveredCount;
   lines.add(
-    'pass: ${report.count(FlowStatus.passed)}/${report.flows.length} '
-    'green${recovered == 0 ? '' : ', $recovered recovered'} in $seconds s on '
+    'pass: ${report.count(FlowStatus.passed)}/${report.dueCount} '
+    'green${recovered == 0 ? '' : ', $recovered recovered'}'
+    '${report.notHereCount == 0 ? '' : ', ${report.notHereCount} not for '
+              'this platform'} in $seconds s on '
     '$ids — report $reportPath',
   );
   for (final entry in report.infra) {

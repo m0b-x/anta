@@ -7,3 +7,7 @@ shard=no
 # Its longest flows wait out real rings and peak around 260-300 s, which
 # leaves the 360 s default ceiling too little room on a worn guest.
 flow_ceiling=480
+# On the Mac app the flows need the phone's layout, and the test alarm runs
+# only where the app can ring one.
+layout=phone
+platform=00_test_alarm: android,ios

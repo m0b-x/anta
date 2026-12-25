@@ -1,0 +1,13 @@
+# A section survives a relaunch: the app comes back on Checks, beside its
+# sidebar, and Root still leads home.
+# - `relaunch` ends the process without asking, and the place is written
+#   400 ms after the last move: the settle lets that write happen (it is a
+#   step of its own, since `--wait` replaces a settle).
+tap id:sidebar-calendar-checks --settle 1500
+wait id:checks-nav-title
+relaunch
+window show
+wait id:checks-nav-title
+expect id:sidebar-calendar-checks id:shell-content
+tap id:sidebar-root --wait id:drawer-recent
+errors

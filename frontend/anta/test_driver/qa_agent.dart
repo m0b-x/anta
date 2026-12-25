@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show ProcessInfo;
+import 'dart:io' show File, ProcessInfo;
 import 'dart:ui' as ui;
 
 import 'package:anta/core/mac_layout.dart';
@@ -29,6 +29,7 @@ import 'package:anta/services/sync/sync_engine.dart';
 import 'package:anta/services/sync/sync_gateway.dart';
 import 'package:anta/services/sync_availability.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -201,6 +202,30 @@ class QaAgent {
         return _drain();
       case AgentOps.window:
         return _window(request);
+      case AgentOps.click:
+        return _click(
+          _point(request),
+          secondary: request[AgentKeys.secondary] == true,
+          count: _int(request, AgentKeys.count, 1),
+          modifiers: _modifiers(request),
+        );
+      case AgentOps.hover:
+        return _hover(_point(request));
+      case AgentOps.wheel:
+        return _wheel(
+          _point(request),
+          Offset(
+            _int(request, AgentKeys.dx, 0).toDouble(),
+            _int(request, AgentKeys.dy, 0).toDouble(),
+          ),
+        );
+      case AgentOps.markers:
+        return _markers(
+          reset: request[AgentKeys.reset] == true,
+          seed: request.containsKey(AgentKeys.seed)
+              ? _string(request, AgentKeys.seed)
+              : null,
+        );
       case AgentOps.reveal:
         return _reveal(_int(request, AgentNodeKeys.semanticsId, -1));
       case AgentOps.platformAlerts:
@@ -295,15 +320,50 @@ class QaAgent {
     };
   }
 
-  /// The native window's probe ([AgentOps.window]), over the app's own channel:
-  /// its handler lives in the runner and is compiled into debug builds alone.
-  Future<Map<String, Object?>> _window(Map<String, dynamic> request) async {
-    if (defaultTargetPlatform != TargetPlatform.macOS) {
+  /// Leaves the markers `QaBootstrap` reads at the next launch, in the
+  /// directory it reads them from. A build that is not a QA one never reads
+  /// them, and its next QA launch would apply them late: refused.
+  Future<Map<String, Object?>> _markers({
+    required bool reset,
+    required String? seed,
+  }) async {
+    if (!QaMode.enabled) {
       throw QaAgentException(
-        'only the Mac app has a window to probe',
+        'this build is not a QA build: it would never read a marker',
         kind: AgentErrorKinds.usage,
       );
     }
+    final documents = (await getApplicationDocumentsDirectory()).path;
+    File marker(String name) => File('$documents/$name');
+    final resetFile = marker(QaMode.resetMarker);
+    final seedFile = marker(QaMode.seedMarker);
+    final stale = reset && seed == null && seedFile.existsSync();
+    if (reset) await resetFile.writeAsBytes(const [], flush: true);
+    if (stale) await seedFile.delete();
+    if (seed != null) await seedFile.writeAsString(seed, flush: true);
+    return {
+      AgentKeys.pending: [
+        if (resetFile.existsSync()) QaMode.resetMarker,
+        if (seedFile.existsSync()) QaMode.seedMarker,
+      ],
+      AgentKeys.discarded: stale,
+    };
+  }
+
+  static bool get _onMac => defaultTargetPlatform == TargetPlatform.macOS;
+
+  void _requireMac(String what) {
+    if (_onMac) return;
+    throw QaAgentException(
+      'only the Mac app has $what',
+      kind: AgentErrorKinds.usage,
+    );
+  }
+
+  /// The native window's probe ([AgentOps.window]), over the app's own channel:
+  /// its handler lives in the runner and is compiled into debug builds alone.
+  Future<Map<String, Object?>> _window(Map<String, dynamic> request) async {
+    _requireMac('a window to probe');
     const channel = MethodChannel(MacWindow.channelName);
     final point =
         request.containsKey(AgentKeys.x) || request.containsKey(AgentKeys.y)
@@ -322,15 +382,32 @@ class QaAgent {
           'count': _int(request, AgentKeys.count, 1),
         });
       case AgentWindowActions.key:
-        await channel.invokeMethod<void>('probeKey', {
-          'key': _string(request, AgentKeys.name),
-          'control': request[AgentKeys.control] == true,
+        final modifiers = request.containsKey(AgentKeys.modifiers)
+            ? _modifiers(request)
+            : [
+                'metaLeft',
+                if (request[AgentKeys.control] == true) 'controlLeft',
+              ];
+        final name = _string(request, AgentKeys.name);
+        await _onNativeTextInput(
+          () => channel.invokeMethod<void>('probeKey', {
+            'key': agentKeyAliases[name.toLowerCase()] ?? name,
+            'modifiers': modifiers,
+          }),
+        );
+        await _settle();
+      case AgentWindowActions.size:
+        await channel.invokeMethod<void>('probeSize', {
+          AgentKeys.width: _int(request, AgentKeys.width, 0).toDouble(),
+          AgentKeys.height: _int(request, AgentKeys.height, 0).toDouble(),
         });
+        await _untilLaidOut(channel);
       case AgentWindowActions.close:
         await channel.invokeMethod<void>('probeClose');
         await _untilHidden(channel);
       case AgentWindowActions.show:
         await MacWindow.instance.show();
+        await _untilDrawing();
       case AgentWindowActions.cancelPanel:
         await channel.invokeMethod<int>('probeCancelPanel');
       default:
@@ -359,6 +436,97 @@ class QaAgent {
       }
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+  }
+
+  static const Duration _windowPatience = Duration(seconds: 3);
+
+  /// Waits for Flutter to have the size AppKit gave the window: the new
+  /// metrics reach it a moment later, and the next dump would still be of the
+  /// old layout. One that never comes is left to the next step to show.
+  Future<void> _untilLaidOut(MethodChannel channel) async {
+    final window = await channel.invokeMapMethod<String, Object?>('probe');
+    final content = (window?['content'] as List).cast<double>();
+    final deadline = DateTime.now().add(_windowPatience);
+    bool arrived() {
+      final view = _flutterView;
+      final size = view.physicalSize / view.devicePixelRatio;
+      return (size.width - content[0]).abs() < 1 &&
+          (size.height - content[1]).abs() < 1;
+    }
+
+    while (!arrived() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await _settle();
+  }
+
+  /// Waits for a window just shown to draw again: until the system has said it
+  /// is no longer covered no frame comes, and a dump would be the old one.
+  Future<void> _untilDrawing() async {
+    final deadline = DateTime.now().add(_windowPatience);
+    while (!SchedulerBinding.instance.framesEnabled &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await _settle();
+  }
+
+  /// Gives the focused field to the platform's own text input while [press]
+  /// runs, then takes it back.
+  ///
+  /// The agent types through [TestTextInput], which stands in front of the
+  /// platform's: AppKit does not know that a field has focus, and would hand
+  /// an Escape or a Return on without the detour through text input that a
+  /// person's takes (its `cancelOperation:` among it).
+  Future<void> _onNativeTextInput(Future<void> Function() press) async {
+    if (!_textInput.hasAnyClients) return press();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final channel = SystemChannels.textInput;
+    Future<void> tell(String method, [Object? arguments]) async {
+      await messenger.delegate.send(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, arguments)),
+      );
+    }
+
+    final client =
+        (_textInput.log
+                    .lastWhere((call) => call.method == 'TextInput.setClient')
+                    .arguments
+                as List)
+            .first;
+    await tell('TextInput.setClient', [client, _textInput.setClientArgs]);
+    final state = _textInput.editingState;
+    if (state != null) await tell('TextInput.setEditingState', state);
+    await tell('TextInput.show');
+    // What the app says to the text input meanwhile, both sides must hear: a
+    // field that closes on the key has let go of both.
+    messenger.allMessagesHandler = (name, handler, message) {
+      if (handler == null) return messenger.delegate.send(name, message);
+      if (name == channel.name) messenger.delegate.send(name, message);
+      return handler(message);
+    };
+    try {
+      await press();
+    } finally {
+      messenger.allMessagesHandler = null;
+      if (_textInput.hasAnyClients) {
+        await tell('TextInput.hide');
+        await tell('TextInput.clearClient');
+        _adoptFieldValue();
+      }
+    }
+  }
+
+  /// Reads the focused field's own value back: a key the platform typed went
+  /// past [_textInput], whose stale state the next `type` would build on. An
+  /// editor that is no `EditableText` publishes its value by itself.
+  void _adoptFieldValue() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    final field = context?.findAncestorStateOfType<EditableTextState>();
+    if (field == null) return;
+    _textInput.editingState = field.textEditingValue.toJSON();
   }
 
   /// Run-time overrides for the accessibility matrix. Each key is optional
@@ -805,10 +973,89 @@ class QaAgent {
   }
 
   Future<Map<String, Object?>> _tap(Offset at) async {
-    await _controller.tapAt(at);
+    if (_onMac) await _mouseTo(at);
+    await _controller.tapAt(at, kind: _pressKind);
     await _settle();
     return const {};
   }
+
+  /// What presses on this platform: with a finger's kind the Mac app would
+  /// scroll where a mouse drags, and never see a pointer arrive.
+  static PointerDeviceKind get _pressKind =>
+      _onMac ? PointerDeviceKind.mouse : PointerDeviceKind.touch;
+
+  /// The mouse, which stays where the last op left it, as a real one does.
+  TestPointer? _mouse;
+
+  Future<TestPointer> _mouseTo(Offset at) async {
+    var mouse = _mouse;
+    if (mouse == null) {
+      mouse = _mouse = TestPointer(0, PointerDeviceKind.mouse);
+      await _controller.sendEventToBinding(mouse.addPointer(location: at));
+    }
+    await _controller.sendEventToBinding(mouse.hover(at));
+    return mouse;
+  }
+
+  Future<Map<String, Object?>> _hover(Offset at) async {
+    _requireMac('a pointer to hover with');
+    await _mouseTo(at);
+    await _settle();
+    return const {};
+  }
+
+  Future<Map<String, Object?>> _wheel(Offset at, Offset by) async {
+    _requireMac('a wheel');
+    final mouse = await _mouseTo(at);
+    await _controller.sendEventToBinding(mouse.scroll(by));
+    await _settle();
+    return const {};
+  }
+
+  /// Between the clicks of a double click: past the framework's shortest
+  /// (40 ms, or it takes the second for a bounce) and well under its longest.
+  static const Duration _betweenClicks = Duration(milliseconds: 80);
+
+  Future<Map<String, Object?>> _click(
+    Offset at, {
+    required bool secondary,
+    required int count,
+    required List<String> modifiers,
+  }) async {
+    _requireMac('a mouse to click with');
+    await _mouseTo(at);
+    final held = [for (final modifier in modifiers) _modifierKeys[modifier]!];
+    for (final key in held) {
+      await simulateKeyDownEvent(key);
+    }
+    try {
+      for (var i = 0; i < count.clamp(1, 3); i++) {
+        if (i > 0) await Future<void>.delayed(_betweenClicks);
+        await _controller.tapAt(
+          at,
+          kind: PointerDeviceKind.mouse,
+          buttons: secondary ? kSecondaryButton : kPrimaryButton,
+        );
+      }
+    } finally {
+      for (final key in held.reversed) {
+        await simulateKeyUpEvent(key);
+      }
+    }
+    await _settle();
+    return const {};
+  }
+
+  /// The request's modifiers by the names of [_modifierKeys].
+  List<String> _modifiers(Map<String, dynamic> request) => [
+    for (final raw in request[AgentKeys.modifiers] as List? ?? const [])
+      agentModifierKeys['$raw'.toLowerCase()] ??
+          (throw QaAgentException(
+            '"$raw" is not a modifier; use '
+            '${agentModifierKeys.keys.join(', ')}',
+            kind: AgentErrorKinds.usage,
+          )),
+  ];
 
   Future<Map<String, Object?>> _longPress(Offset at, int ms) async {
     final gesture = await _controller.startGesture(at);
@@ -824,7 +1071,8 @@ class QaAgent {
     required int holdMs,
     required int moveMs,
   }) async {
-    final gesture = await _controller.startGesture(from);
+    if (_onMac) await _mouseTo(from);
+    final gesture = await _controller.startGesture(from, kind: _pressKind);
     final hold = Duration(milliseconds: holdMs.clamp(0, 10000));
     await Future<void>.delayed(hold);
     final travel = Duration(milliseconds: moveMs.clamp(50, 10000));
@@ -835,6 +1083,7 @@ class QaAgent {
       await Future<void>.delayed(travel ~/ steps);
     }
     await gesture.up(timeStamp: hold + travel);
+    if (_onMac) await _mouseTo(to);
     await _settle();
     return const {};
   }
@@ -1279,12 +1528,17 @@ class QaAgent {
     final view = _renderView;
     final flutterView = view.flutterView;
     final size = flutterView.physicalSize;
-    final image = await _InspectorShots().capture(
-      view,
-      width: size.width,
-      height: size.height,
-      pixelRatio: flutterView.devicePixelRatio,
-    );
+    // The inspector walks every render object for its bounds, and the Mac's
+    // shell keeps some that were never laid out. What the last frame drew
+    // needs no walk; its root layer already scales to physical pixels.
+    final image = _onMac
+        ? await (view.debugLayer! as OffsetLayer).toImage(Offset.zero & size)
+        : await _InspectorShots().capture(
+            view,
+            width: size.width,
+            height: size.height,
+            pixelRatio: flutterView.devicePixelRatio,
+          );
     if (image == null) {
       throw QaAgentException('the inspector produced no image');
     }

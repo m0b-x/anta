@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/qa.dart' show FlowsCommand;
+import '../../tool/qa/src/device_select.dart';
 import '../../tool/qa/src/errors.dart';
 import '../../tool/qa/src/suite.dart';
 
@@ -56,7 +57,7 @@ void main() {
             SuiteManifest.parse('fixture=a.json\nreseeds=flow\n', suite: 'cal'),
         usage(
           '_suite.txt of "cal", line 2: unknown key "reseeds" (known: fixture, '
-          'reseed, shard, settings, prelude, flow_ceiling)',
+          'reseed, shard, settings, prelude, flow_ceiling, layout, platform)',
         ),
       );
     });
@@ -78,6 +79,67 @@ void main() {
           reason: bad,
         );
       }
+    });
+
+    test('without platform= every flow runs everywhere', () {
+      final manifest = SuiteManifest.parse('fixture=f.json', suite: 's');
+      for (final kind in DeviceKind.values) {
+        expect(manifest.refusal(kind), isNull);
+        expect(manifest.skipReason('00_open', kind), isNull);
+      }
+    });
+
+    test('platform= says where the suite runs, or one flow of it', () {
+      final manifest = SuiteManifest.parse(
+        'platform=macos, android\n'
+        'platform=11_tier1_sheets: android,ios\n'
+        'platform=14_quick_alarm.txt: android\n',
+        suite: 's',
+      );
+      expect(manifest.refusal(DeviceKind.macos), isNull);
+      expect(manifest.refusal(DeviceKind.ios), 'runs on macos, android only');
+      expect(manifest.skipReason('00_open', DeviceKind.macos), isNull);
+      expect(
+        manifest.skipReason('11_tier1_sheets', DeviceKind.macos),
+        'runs on android, ios only',
+      );
+      expect(manifest.skipReason('11_tier1_sheets', DeviceKind.ios), isNull);
+      expect(
+        manifest.skipReason('14_quick_alarm', DeviceKind.ios),
+        'runs on android only',
+      );
+    });
+
+    test('platform= refuses a name that is no platform and a second word on '
+        'the same flow', () {
+      for (final bad in ['mac', 'android,', '00_open:', '00_open: windows']) {
+        expect(
+          () => SuiteManifest.parse('platform=$bad', suite: 's'),
+          usage('platform takes android, ios, macos'),
+          reason: bad,
+        );
+      }
+      expect(
+        () => SuiteManifest.parse('platform=ios\nplatform=ios', suite: 's'),
+        usage('"platform" is set twice for the suite'),
+      );
+      expect(
+        () =>
+            SuiteManifest.parse('platform=a: ios\nplatform=a: ios', suite: 's'),
+        usage('"platform" is set twice for a'),
+      );
+    });
+
+    test('layout= names one of the Mac app\'s two', () {
+      SuiteLayout? layout(String text) =>
+          SuiteManifest.parse(text, suite: 's').layout;
+      expect(layout(''), isNull);
+      expect(layout('layout=mac'), SuiteLayout.mac);
+      expect(layout('layout=phone'), SuiteLayout.phone);
+      expect(
+        () => layout('layout=tablet'),
+        usage('layout must be mac or phone (got "tablet")'),
+      );
     });
 
     test('bad values are refused', () {
@@ -230,6 +292,26 @@ void main() {
         ),
       );
     });
+  });
+
+  test('layoutMismatch names the layout in force, the one needed and the way '
+      'there', () {
+    String? mismatch(SuiteLayout needed, {bool? macLayout}) =>
+        layoutMismatch(needed: needed, macLayout: macLayout);
+    expect(mismatch(SuiteLayout.mac, macLayout: true), isNull);
+    expect(mismatch(SuiteLayout.phone, macLayout: false), isNull);
+    expect(
+      mismatch(SuiteLayout.mac, macLayout: false),
+      allOf(
+        contains("in the phone's layout and these flows need the Mac's"),
+        contains('--no-phone-layout'),
+      ),
+    );
+    expect(
+      mismatch(SuiteLayout.phone, macLayout: true),
+      contains('relaunch --phone-layout -d macos'),
+    );
+    expect(mismatch(SuiteLayout.mac), contains('does not say which layout'));
   });
 
   group('suite files are not flows', () {

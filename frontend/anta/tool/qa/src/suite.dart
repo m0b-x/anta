@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'device_select.dart';
 import 'errors.dart';
 import 'paths.dart';
 import 'seed.dart';
@@ -17,6 +18,23 @@ enum ReseedMode {
   none,
 }
 
+/// The layout a suite's flows are written for. The Mac app alone has two; on
+/// a phone the key asks for nothing.
+enum SuiteLayout {
+  mac("the Mac's"),
+  phone("the phone's");
+
+  const SuiteLayout(this.words);
+
+  /// How a message names it, before "layout".
+  final String words;
+
+  static SuiteLayout of({required bool phoneLayout}) =>
+      phoneLayout ? phone : mac;
+
+  bool get isPhone => this == phone;
+}
+
 /// A flow directory's `_suite.txt`: what `qa pass` needs to make every
 /// flow start from a known state.
 class SuiteManifest {
@@ -28,6 +46,9 @@ class SuiteManifest {
     this.settings = const [],
     this.prelude,
     this.flowCeiling,
+    this.layout,
+    this.platforms,
+    this.flowPlatforms = const {},
   });
 
   /// The manifest's file name inside a flow directory.
@@ -40,7 +61,12 @@ class SuiteManifest {
     'settings',
     'prelude',
     'flow_ceiling',
+    'layout',
+    'platform',
   ];
+
+  /// The keys that may appear more than once.
+  static const Set<String> _repeatable = {'settings', 'platform'};
 
   final String suite;
 
@@ -62,15 +88,55 @@ class SuiteManifest {
   /// failure; null keeps the harness default.
   final Duration? flowCeiling;
 
+  /// `layout=mac|phone`: what a pass on the Mac app starts it in and checks
+  /// it is in; null leaves both to the flag and the environment.
+  final SuiteLayout? layout;
+
+  /// `platform=android,ios`: where the suite runs; null is everywhere.
+  final Set<DeviceKind>? platforms;
+
+  /// `platform=<flow>: android,ios`: where one flow runs, when that is not
+  /// everywhere its suite does.
+  final Map<String, Set<DeviceKind>> flowPlatforms;
+
+  /// Why [flow] does not run on [kind] — `runs on android, ios only` — or
+  /// null when it does.
+  String? skipReason(String flow, DeviceKind kind) {
+    final on = flowPlatforms[flow];
+    return on == null || on.contains(kind) ? null : _runsOnly(on);
+  }
+
+  /// The same for the suite as a whole.
+  String? refusal(DeviceKind kind) {
+    final on = platforms;
+    return on == null || on.contains(kind) ? null : _runsOnly(on);
+  }
+
+  static String _runsOnly(Set<DeviceKind> on) =>
+      'runs on ${on.map((kind) => kind.label).join(', ')} only';
+
+  static Set<DeviceKind> _parsePlatforms(String value, String where) => {
+    for (final word in value.split(','))
+      DeviceKind.values.where((k) => k.label == word.trim()).firstOrNull ??
+          (throw UsageFailure(
+            '$where: platform takes '
+            '${DeviceKind.values.map((k) => k.label).join(', ')}, or '
+            '<flow>: and those (got "$value")',
+          )),
+  };
+
   /// Parses `key=value` lines; `#` starts a comment line. Every key but
-  /// `settings` may appear once, and an unknown key is refused so a typo
-  /// cannot silently fall back to a default.
+  /// `settings` and `platform` may appear once, and an unknown key is refused
+  /// so a typo cannot silently fall back to a default.
   factory SuiteManifest.parse(String text, {required String suite}) {
     String? fixture;
     ReseedMode? reseed;
     bool? shard;
     String? prelude;
     Duration? flowCeiling;
+    SuiteLayout? layout;
+    Set<DeviceKind>? platforms;
+    final flowPlatforms = <String, Set<DeviceKind>>{};
     final settings = <String>[];
     final seen = <String>{};
     final lines = text.split('\n');
@@ -89,7 +155,7 @@ class SuiteManifest {
           '$where: unknown key "$key" (known: ${knownKeys.join(', ')})',
         );
       }
-      if (key != 'settings' && !seen.add(key)) {
+      if (!_repeatable.contains(key) && !seen.add(key)) {
         throw UsageFailure('$where: "$key" is set twice');
       }
       if (value.isEmpty) {
@@ -128,6 +194,28 @@ class SuiteManifest {
                 '$where: flow_ceiling takes a number of seconds above 0 '
                 '(got "$value")',
               ));
+        case 'layout':
+          layout =
+              SuiteLayout.values.where((l) => l.name == value).firstOrNull ??
+              (throw UsageFailure(
+                '$where: layout must be mac or phone (got "$value")',
+              ));
+        case 'platform':
+          final colon = value.indexOf(':');
+          final flow = colon < 0
+              ? null
+              : flowNameOf(value.substring(0, colon).trim());
+          final on = _parsePlatforms(value.substring(colon + 1), where);
+          if (flow == null ? platforms != null : flowPlatforms[flow] != null) {
+            throw UsageFailure(
+              '$where: "platform" is set twice for ${flow ?? 'the suite'}',
+            );
+          }
+          if (flow == null) {
+            platforms = on;
+          } else {
+            flowPlatforms[flow] = on;
+          }
       }
     }
     return SuiteManifest(
@@ -138,6 +226,9 @@ class SuiteManifest {
       settings: settings,
       prelude: prelude,
       flowCeiling: flowCeiling,
+      layout: layout,
+      platforms: platforms,
+      flowPlatforms: flowPlatforms,
     );
   }
 
@@ -153,6 +244,22 @@ class SuiteManifest {
     }
     return SuiteManifest.parse(file.readAsStringSync(), suite: suite);
   }
+}
+
+/// Why a pass of flows written for [needed] cannot run on the Mac app as it
+/// is now, or null when it can: [macLayout] is what its agent says it draws.
+/// Its flows would fail one by one on controls that are not there, each
+/// looking like a fault of the app.
+String? layoutMismatch({required SuiteLayout needed, required bool? macLayout}) {
+  if (macLayout == null) {
+    return 'the running build does not say which layout it draws — '
+        '`qa run -d macos` builds one that does';
+  }
+  final inForce = SuiteLayout.of(phoneLayout: !macLayout);
+  if (inForce == needed) return null;
+  return 'the app is in ${inForce.words} layout and these flows need '
+      '${needed.words} — `qa relaunch --${needed.isPhone ? '' : 'no-'}'
+      'phone-layout -d macos`';
 }
 
 /// `360` or `2.5` as a ceiling, or null for anything that is not a number

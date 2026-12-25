@@ -274,7 +274,70 @@ class AgentClient implements UiDriver {
     }, const Duration(seconds: 60));
   }
 
-  @override
+  /// The Mac's pointer and window, the ops no phone has. An agent that
+  /// predates one answers a usage error, which would read as a fault of the
+  /// flow; here it says what to do.
+  Future<Map<String, dynamic>> _macOp(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    try {
+      return await op(name, args);
+    } on UsageFailure catch (e) {
+      if (!e.message.startsWith('unknown op')) rethrow;
+      throw DeviceFailure(
+        'the running build\'s agent has no `$name` op yet — `qa run -d macos` '
+        'builds and starts this tree\'s',
+      );
+    }
+  }
+
+  Future<void> click(
+    int x,
+    int y, {
+    bool secondary = false,
+    int count = 1,
+    List<String> modifiers = const [],
+  }) async {
+    await _macOp(AgentOps.click, {
+      AgentKeys.x: x,
+      AgentKeys.y: y,
+      AgentKeys.secondary: secondary,
+      AgentKeys.count: count,
+      AgentKeys.modifiers: modifiers,
+    });
+  }
+
+  Future<void> hover(int x, int y) async {
+    await _macOp(AgentOps.hover, {AgentKeys.x: x, AgentKeys.y: y});
+  }
+
+  Future<void> wheel(int x, int y, {required int dx, required int dy}) async {
+    await _macOp(AgentOps.wheel, {
+      AgentKeys.x: x,
+      AgentKeys.y: y,
+      AgentKeys.dx: dx,
+      AgentKeys.dy: dy,
+    });
+  }
+
+  /// One [AgentWindowActions] and the window's report after it, or the report
+  /// alone.
+  Future<Map<String, dynamic>> window([
+    String? action,
+    Map<String, Object?> args = const {},
+  ]) => _macOp(AgentOps.window, {AgentKeys.action: ?action, ...args});
+
+  /// Has the app itself leave the QA markers for its next launch; true when
+  /// a seed no launch had consumed was taken back.
+  Future<bool> leaveMarkers({required bool reset, String? seed}) async {
+    final result = await _macOp(AgentOps.markers, {
+      AgentKeys.reset: reset,
+      AgentKeys.seed: ?seed,
+    });
+    return result[AgentKeys.discarded] == true;
+  }
+
   @override
   Future<TypeOutcome> typeText(String text, {bool replace = false}) async {
     final result = await op(AgentOps.type, {

@@ -1,0 +1,357 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../tool/qa/qa.dart'
+    show
+        ClickCommand,
+        HoverCommand,
+        QaCommand,
+        QaCommandRunner,
+        QaContext,
+        QaMarkers,
+        WheelCommand,
+        WindowCommand,
+        parseWindowSize;
+import '../../tool/qa/src/agent_client.dart';
+import '../../tool/qa/src/agent_protocol.dart';
+import '../../tool/qa/src/device.dart';
+import '../../tool/qa/src/errors.dart';
+import '../../tool/qa/src/paths.dart';
+import '../../tool/qa/src/ui_tree.dart';
+import '../../tool/qa/src/vm_service_client.dart';
+
+/// The Mac app's levers as they are typed: what each verb sends its agent,
+/// what it refuses before it asks anything, and that a phone is told so.
+void main() {
+  group('a chord', () {
+    Never refuse(String message) => throw UsageFailure(message);
+
+    test('is its modifiers and its last key', () {
+      final (:modifiers, :key) = parseChord('cmd+Shift+k', refuse: refuse);
+      expect(modifiers, ['cmd', 'shift']);
+      expect(key, 'k');
+      expect(parseChord('escape', refuse: refuse).modifiers, isEmpty);
+    });
+
+    test('refuses a key held as a modifier, and nothing at all', () {
+      for (final bad in ['q+cmd', '', '+']) {
+        expect(
+          () => parseChord(bad, refuse: refuse),
+          throwsA(isA<UsageFailure>()),
+          reason: bad,
+        );
+      }
+    });
+  });
+
+  test('a window size is two whole numbers of points', () {
+    expect(parseWindowSize('1280x800'), (1280, 800));
+    expect(parseWindowSize('700×480'), (700, 480));
+    for (final bad in ['1280', '1280x', 'x800', '12.5x800', '-1280x800', '']) {
+      expect(
+        () => parseWindowSize(bad),
+        throwsA(isA<UsageFailure>()),
+        reason: bad,
+      );
+    }
+  });
+
+  group('the verbs', () {
+    test('click sends the button, the count and the keys held', () async {
+      final mac = _Mac();
+      expect(await mac.run(['click', '10,20']), 0);
+      expect(mac.sent.last, containsPair(AgentKeys.op, AgentOps.click));
+      expect(mac.sent.last, containsPair(AgentKeys.x, 10));
+      expect(mac.sent.last, containsPair(AgentKeys.y, 20));
+      expect(mac.sent.last, containsPair(AgentKeys.secondary, false));
+      expect(mac.sent.last, containsPair(AgentKeys.count, 1));
+      expect(mac.sent.last, containsPair(AgentKeys.modifiers, isEmpty));
+
+      await mac.run(['click', '10,20', '--secondary']);
+      expect(mac.sent.last, containsPair(AgentKeys.secondary, true));
+
+      await mac.run(['click', '10,20', '--double', '--mod', 'cmd+shift']);
+      expect(mac.sent.last, containsPair(AgentKeys.count, 2));
+      expect(
+        mac.sent.last,
+        containsPair(AgentKeys.modifiers, ['cmd', 'shift']),
+      );
+    });
+
+    test('click refuses a key that is no modifier', () async {
+      final mac = _Mac();
+      expect(await mac.run(['click', '10,20', '--mod', 'q']), exitUsage);
+      expect(mac.sent, isEmpty);
+    });
+
+    test('hover sends the point', () async {
+      final mac = _Mac();
+      await mac.run(['hover', '10,20']);
+      expect(mac.sent.last, containsPair(AgentKeys.op, AgentOps.hover));
+      expect(mac.sent.last, containsPair(AgentKeys.x, 10));
+    });
+
+    test(
+      'wheel scrolls down by default, and only the way it is told',
+      () async {
+        final mac = _Mac();
+        (Object?, Object?) turned() =>
+            (mac.sent.last[AgentKeys.dx], mac.sent.last[AgentKeys.dy]);
+        await mac.run(['wheel', '10,20']);
+        expect(turned(), (0, 300));
+        await mac.run(['wheel', '10,20', '--dy=-120']);
+        expect(turned(), (0, -120));
+        await mac.run(['wheel', '10,20', '--dx', '40']);
+        expect(turned(), (40, 0));
+      },
+    );
+
+    test('window size asks for the size and fails on any other', () async {
+      final mac = _Mac()..content = [1280, 800];
+      expect(await mac.run(['window', 'size', '1280x800']), 0);
+      expect(mac.sent.last, containsPair(AgentKeys.action, 'size'));
+      expect(mac.sent.last, containsPair(AgentKeys.width, 1280));
+      expect(mac.sent.last, containsPair(AgentKeys.height, 800));
+      expect(mac.said.single, contains('1280x800'));
+
+      expect(await mac.run(['window', 'size', '300x200']), exitDevice);
+      expect(mac.said.last, contains('asked for 300x200 and got 1280x800'));
+    });
+
+    test('window key sends a plain key and one with keys held', () async {
+      final mac = _Mac();
+      await mac.run(['window', 'key', 'escape']);
+      expect(mac.sent.last, containsPair(AgentKeys.name, 'escape'));
+      expect(mac.sent.last, containsPair(AgentKeys.modifiers, isEmpty));
+      await mac.run(['window', 'key', 'cmd+shift+z']);
+      expect(mac.sent.last, containsPair(AgentKeys.name, 'z'));
+      expect(
+        mac.sent.last,
+        containsPair(AgentKeys.modifiers, ['cmd', 'shift']),
+      );
+    });
+
+    test(
+      'window close and show fail when the window stays as it was',
+      () async {
+        final mac = _Mac()..visible = true;
+        expect(await mac.run(['window', 'show']), 0);
+        expect(await mac.run(['window', 'close']), exitTarget);
+        mac.visible = false;
+        expect(await mac.run(['window', 'close']), 0);
+        expect(await mac.run(['window', 'show']), exitTarget);
+      },
+    );
+
+    test(
+      'window refuses what it does not know before it asks the app',
+      () async {
+        final mac = _Mac();
+        for (final bad in [
+          ['window', 'hide'],
+          ['window', 'show', 'now'],
+          ['window', 'size'],
+          ['window', 'size', 'big'],
+          ['window', 'key'],
+          ['window', 'key', 'q+cmd'],
+          ['window', 'show', '--quits'],
+        ]) {
+          expect(await mac.run(bad), exitUsage, reason: bad.join(' '));
+        }
+        expect(mac.sent, isEmpty);
+      },
+    );
+
+    test('an agent that predates an op is named as the reason', () async {
+      final mac = _Mac()..unknownOps = true;
+      expect(await mac.run(['hover', '10,20']), exitDevice);
+      expect(mac.said.last, contains('`qa run -d macos`'));
+    });
+
+    test('a phone has none of them', () async {
+      for (final kind in [DeviceKind.android, DeviceKind.ios]) {
+        final phone = _Mac(kind);
+        for (final words in [
+          ['click', '10,20'],
+          ['hover', '10,20'],
+          ['wheel', '10,20'],
+          ['window', 'show'],
+          ['window', 'key', 'escape'],
+        ]) {
+          final reason = '${kind.label}: ${words.join(' ')}';
+          expect(await phone.run(words), isNot(0), reason: reason);
+          expect(phone.said.last, contains(words.first), reason: reason);
+        }
+        expect(phone.sent, isEmpty);
+      }
+    });
+  });
+
+  group('markers left by the running app', () {
+    late Directory temp;
+    late String seed;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('anta_qa_mac_');
+      seed = '${temp.path}/seed.json';
+      File(seed).writeAsStringSync('{"version": 1, "at": "{{day+1}}"}');
+    });
+
+    tearDown(() => temp.deleteSync(recursive: true));
+
+    test(
+      'a reset and a seed go in one op, the placeholders resolved',
+      () async {
+        final mac = _Mac(DeviceKind.macos, QaPaths(temp.path));
+        expect(await mac.run(['mark', '--fresh', '--seed', seed]), 0);
+        expect(mac.sent.last, containsPair(AgentKeys.op, AgentOps.markers));
+        expect(mac.sent.last, containsPair(AgentKeys.reset, true));
+        final sent = '${mac.sent.last[AgentKeys.seed]}';
+        expect(jsonDecode(sent), containsPair('version', 1));
+        expect(sent, isNot(contains('{{')));
+      },
+    );
+
+    test('nothing asked for sends nothing', () async {
+      final mac = _Mac(DeviceKind.macos, QaPaths(temp.path));
+      expect(await mac.run(['mark']), 0);
+      expect(mac.sent, isEmpty);
+    });
+
+    test('an app that is not a QA build is never seeded', () async {
+      final mac = _Mac(DeviceKind.macos, QaPaths(temp.path))..qaMode = false;
+      expect(await mac.run(['mark', '--fresh']), exitDevice);
+      expect(mac.said.last, contains('not a QA build'));
+      expect(
+        mac.sent.map((m) => m[AgentKeys.op]),
+        isNot(contains(AgentOps.markers)),
+      );
+    });
+  });
+}
+
+/// The verbs against an app that writes down what it is sent.
+class _Mac implements VmServiceClient {
+  _Mac([this.kind = DeviceKind.macos, this.paths]);
+
+  final DeviceKind kind;
+  final QaPaths? paths;
+  final List<Map<String, dynamic>> sent = [];
+  final List<String> said = [];
+
+  bool visible = true;
+  List<num> content = const [1280, 800];
+  bool qaMode = true;
+
+  /// Answers every op the way an agent does that never heard of it.
+  bool unknownOps = false;
+
+  /// The exit code [words] end with; a refusal's message is the last of [said].
+  Future<int?> run(List<String> words) async {
+    said.clear();
+    final runner = QaCommandRunner(
+      contextFactory: (results) => _MacContext(results, this, paths: paths),
+      commands: [
+        ClickCommand(),
+        HoverCommand(),
+        WheelCommand(),
+        WindowCommand(),
+        _MarkVerb(),
+      ],
+    )..lineSink = (line, {required prefix, required isError}) => said.add(line);
+    try {
+      return await runner.run(words);
+    } on QaException catch (e) {
+      said.add(e.message);
+      return e.code;
+    }
+  }
+
+  @override
+  Future<String> requestData(
+    String message, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final request = jsonDecode(message) as Map<String, dynamic>;
+    sent.add(request);
+    if (unknownOps) {
+      return jsonEncode({
+        AgentKeys.ok: false,
+        AgentKeys.error: 'unknown op "${request[AgentKeys.op]}"',
+        AgentKeys.errorKind: AgentErrorKinds.usage,
+      });
+    }
+    return jsonEncode({
+      AgentKeys.ok: true,
+      AgentKeys.qaMode: qaMode,
+      'visible': visible,
+      'content': content,
+      'leadingInset': 79,
+    });
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MacContext extends QaContext {
+  _MacContext(super.globalResults, this.app, {super.paths});
+
+  final _Mac app;
+
+  @override
+  Future<Device> device() async => _Device(app.kind);
+
+  @override
+  Future<AgentClient> agent() async =>
+      AgentClient(app, appPackage: 'com.alexzamfir.anta');
+
+  @override
+  Future<UiTree> dump({bool cache = true}) async => const UiTree([]);
+
+  // A verb's closing settle asks the driver, which has nothing to wait for.
+  @override
+  Future<UiDriver> driver() async =>
+      AgentClient(app, appPackage: 'com.alexzamfir.anta');
+}
+
+class _Device implements Device {
+  _Device(this.kind);
+
+  @override
+  final DeviceKind kind;
+
+  @override
+  String get id => kind.label;
+
+  @override
+  String get label => kind.label;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The markers' half of `run` and `relaunch`, with no app to start after it.
+class _MarkVerb extends QaCommand with QaMarkers {
+  _MarkVerb() {
+    addMarkerOptions(argParser);
+  }
+
+  @override
+  String get name => 'mark';
+
+  @override
+  String get description => 'leaves the markers and starts nothing';
+
+  @override
+  Future<int> run() async {
+    await applyMarkersFromInside(
+      context,
+      await context.device(),
+      await context.agent(),
+    );
+    return 0;
+  }
+}

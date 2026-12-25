@@ -47,6 +47,12 @@ void main() {
           expect(file.existsSync(), isTrue, reason: file.path);
         }
         expect(flows, isNotEmpty);
+        // A renamed flow would leave its `platform=` behind and run again
+        // where it cannot pass.
+        expect(
+          flows.map((f) => flowNameOf(_nameOf(f))),
+          containsAll(manifest.flowPlatforms.keys),
+        );
       });
 
       test('every flow ends with errors', () {
@@ -171,6 +177,20 @@ void main() {
       expect(isAllowedTarget('Sheet', const {}), isFalse);
     });
 
+    test("the pointer's verbs are linted, past their bare flags", () {
+      expect(
+        actingTargets(
+          splitShellWords('click --secondary --mod cmd "Row" --wait id:x'),
+        ),
+        ['Row', 'id:x'],
+      );
+      expect(actingTargets(splitShellWords('wheel "List" --dy 300')), ['List']);
+      expect(
+        actingTargets(splitShellWords('window key cmd+q --quits --wait "Row"')),
+        ['Row'],
+      );
+    });
+
     test('a leading global option does not hide the verb', () {
       expect(
         actingTargets(splitShellWords('--via native tap "Day" --wait id:x')),
@@ -227,6 +247,9 @@ const Set<String> _actingVerbs = {
   'scroll-to',
   'text',
   'drag',
+  'click',
+  'hover',
+  'wheel',
 };
 
 final RegExp _idForm = RegExp(r'^id:[A-Za-z0-9_+{}-]+\*?$');
@@ -316,6 +339,11 @@ const Set<String> _bareFlags = {
   '--ordered',
   '--enter',
   '--replace',
+  '--secondary',
+  '--double',
+  '--quits',
+  '--phone-layout',
+  '--no-phone-layout',
 };
 
 /// The values of [_targetOptions] in [step], `--wait=X` and `--wait X` alike.

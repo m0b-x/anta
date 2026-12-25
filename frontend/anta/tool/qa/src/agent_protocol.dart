@@ -56,6 +56,28 @@ abstract final class AgentOps {
   /// the runner has it in debug builds only.
   static const String window = 'window';
 
+  /// A mouse's click at a point: [AgentKeys.secondary], [AgentKeys.count] and
+  /// [AgentKeys.modifiers] say which. An op of its own rather than fields of
+  /// [tap], which an older driver build would drop and tap plainly; like
+  /// [hover] and [wheel] it answers "unknown op" there, and a usage error on
+  /// a phone, which has no pointer.
+  static const String click = 'click';
+
+  /// Moves the mouse onto a point and leaves it there.
+  static const String hover = 'hover';
+
+  /// Turns the mouse's wheel over a point by [AgentKeys.dx] and
+  /// [AgentKeys.dy], in logical pixels as the framework counts a scroll.
+  static const String wheel = 'wheel';
+
+  /// Leaves the QA markers for the next launch from inside the app: on macOS
+  /// the system lets no other process write its container. With
+  /// [AgentKeys.reset] the reset marker, with [AgentKeys.seed] the seed's
+  /// JSON; a reset without a seed takes back one no launch consumed. Answers
+  /// the markers now waiting ([AgentKeys.pending]) and whether it took one
+  /// back ([AgentKeys.discarded]).
+  static const String markers = 'markers';
+
   /// Scrolls the semantics node [AgentNodeKeys.semanticsId] names into view
   /// with `SemanticsAction.showOnScreen`, the action TalkBack uses, so a row
   /// a sheet has scrolled past is reached without a flow-authored swipe.
@@ -123,9 +145,30 @@ abstract final class AgentKeys {
   /// `info`: whether the app draws the Mac layout (`MacLayout.active`).
   static const String macLayout = 'macLayout';
 
-  /// `window`: how many clicks, and whether ⌃ joins the key.
+  /// `window` and `click`: how many clicks.
   static const String count = 'count';
+
+  /// `window`: whether ⌃ joins the key; read only without [modifiers].
   static const String control = 'control';
+
+  /// `click`, and `window`'s key: the keys held down, as
+  /// [agentModifierKeys] names them. Absent from a `window` key it means ⌘,
+  /// the one form the action had at first; an empty list means none.
+  static const String modifiers = 'modifiers';
+
+  /// `click`: the other mouse button.
+  static const String secondary = 'secondary';
+
+  /// `wheel`: how far, positive towards the end of the content.
+  static const String dx = 'dx';
+  static const String dy = 'dy';
+
+  /// `markers`: what to leave for the next launch, and in the answer what
+  /// waits now and whether a stale seed was taken back.
+  static const String reset = 'reset';
+  static const String seed = 'seed';
+  static const String pending = 'pending';
+  static const String discarded = 'discarded';
 
   static const String platform = 'platform';
   static const String dpr = 'dpr';
@@ -176,9 +219,14 @@ abstract final class AgentWindowActions {
   /// about what the window lets through.
   static const String click = 'click';
 
-  /// ⌘ and the key [AgentKeys.name], with ⌃ under [AgentKeys.control]: a menu
-  /// item's shortcut, ⌘Q among them.
+  /// The key [AgentKeys.name] under [AgentKeys.modifiers], through AppKit's
+  /// event queue and with the focused field on the platform's own text input:
+  /// the way a menu's shortcut (⌘Q among them), an Escape and a Return go.
   static const String key = 'key';
+
+  /// Makes the content [AgentKeys.width] by [AgentKeys.height] points; the
+  /// report's `content` is the size it got. The window does not remember it.
+  static const String size = 'size';
 
   /// What the close button does, for full screen, where it lies in a window
   /// of the system's that no [click] reaches. Answers once the window is
@@ -193,13 +241,46 @@ abstract final class AgentWindowActions {
   /// other op reaches it.
   static const String cancelPanel = 'cancel-panel';
 
-  static const List<String> all = [click, key, close, show, cancelPanel];
+  static const List<String> all = [
+    click,
+    key,
+    size,
+    close,
+    show,
+    cancelPanel,
+  ];
 }
 
 abstract final class AgentPerfActions {
   static const String start = 'start';
   static const String stop = 'stop';
   static const String read = 'read';
+}
+
+/// Splits `cmd+shift+s` into the modifiers it holds and its last key;
+/// [refuse] says what is wrong with one that is not such a spec.
+({List<String> modifiers, String key}) parseChord(
+  String spec, {
+  required Never Function(String message) refuse,
+}) {
+  final parts = [
+    for (final part in spec.split('+'))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (parts.isEmpty) refuse('a key is needed, got "$spec"');
+  final modifiers = parts.sublist(0, parts.length - 1);
+  for (final modifier in modifiers) {
+    if (!agentModifierKeys.containsKey(modifier.toLowerCase())) {
+      refuse(
+        '"$modifier" is not a modifier; use '
+        '${agentModifierKeys.keys.join(', ')}',
+      );
+    }
+  }
+  return (
+    modifiers: [for (final modifier in modifiers) modifier.toLowerCase()],
+    key: parts.last,
+  );
 }
 
 const Map<String, String> agentModifierKeys = {

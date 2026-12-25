@@ -1,0 +1,9 @@
+# The labels the Mac flows may target, one per line (the rule is in
+# browser/_labels.txt). basic.json's ledger folder and its one note: an
+# import gives both a fresh id, so they are named by their titles.
+Money
+January
+# The titles of the two note lists, which have no id of their own: each is
+# read as the second match (--nth 1), after the sidebar row of that name.
+All notes
+Recent

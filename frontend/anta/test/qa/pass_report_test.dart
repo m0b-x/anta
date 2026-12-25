@@ -291,6 +291,35 @@ void main() {
       expect(lines.length, 9);
     });
 
+    test('a flow the manifest keeps off the platform is said and not counted, '
+        'and survives the file', () {
+      const away = FlowRecord(
+        name: '14_quick_alarm',
+        status: FlowStatus.skipped,
+        notHere: 'runs on android, ios only',
+      );
+      final report = PassReport.decode(
+        _report(
+          device: 'macos',
+          flows: [_report().flows.first, away],
+        ).encode(),
+      );
+      expect(report.flows.last.notHere, 'runs on android, ios only');
+      expect(report.allPassed, isTrue);
+      final lines = summaryLines(report, reportPath: 'r.json');
+      expect(lines[1], startsWith('skip  14_quick_alarm '));
+      expect(lines[1], endsWith('  runs on android, ios only'));
+      expect(
+        lines[2],
+        startsWith('pass: 1/1 green, 1 not for this platform in '),
+      );
+      expect(
+        _report(flows: const [away]).allPassed,
+        isFalse,
+        reason: 'nothing ran, so nothing is proven',
+      );
+    });
+
     test(
       'the quiet line follows the verdict: armed count, failure, or nothing',
       () {

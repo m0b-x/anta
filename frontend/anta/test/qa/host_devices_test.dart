@@ -294,6 +294,21 @@ void main() {
       expect(device.screencapPng, throwsA(isA<UnsupportedOnPlatform>()));
     });
 
+    test('takes no marker from outside, where the system refuses it', () async {
+      final device = MacosDevice(
+        paths: paths,
+        runner: FakeProcessRunner(),
+        productName: 'ANTA',
+      );
+      for (final write in [
+        device.dropResetMarker,
+        () => device.pushSeed('seed.json'),
+        device.discardPendingSeed,
+      ]) {
+        await expectLater(write(), throwsA(isA<UnsupportedOnPlatform>()));
+      }
+    });
+
     group('the phone-layout switch', () {
       test('is the variable the app reads, and only on asks for it', () {
         expect(phoneLayoutVariable, MacLayout.phoneLayoutVariable);
@@ -428,8 +443,41 @@ void main() {
         expect(File(paths.runLog).readAsStringSync(), contains('layout=[1]'));
       }, skip: Platform.isWindows ? 'flutter is a shell script here' : false);
 
-      test('is a flag of run and relaunch, unset by default, and says it is '
-          'ignored on a phone', () async {
+      test('goes with a bringToFront by name, since `open` hands on no '
+          'variable: what is asked, else what the shell says', () async {
+        Future<List<String>> opened(
+          bool? phoneLayout, {
+          Map<String, String> environment = const {},
+        }) async {
+          final runner = FakeProcessRunner();
+          final device = MacosDevice(
+            paths: paths,
+            runner: runner,
+            productName: 'ANTA',
+            environment: environment,
+          );
+          await device.bringToFront(phoneLayout: phoneLayout);
+          final call = runner.calls.single;
+          expect(call.executable, '/usr/bin/open');
+          expect(call.arguments.last, device.bundlePath);
+          return call.arguments.sublist(0, call.arguments.length - 1);
+        }
+
+        const shell = {phoneLayoutVariable: '1'};
+        expect(await opened(null), isEmpty);
+        expect(await opened(true), ['--env', '$phoneLayoutVariable=1']);
+        expect(await opened(null, environment: shell), [
+          '--env',
+          '$phoneLayoutVariable=1',
+        ]);
+        expect(await opened(false, environment: shell), [
+          '--env',
+          '$phoneLayoutVariable=0',
+        ]);
+      });
+
+      test('is a flag of every verb that starts the app, unset by default, '
+          'and says it is ignored on a phone', () async {
         final said = <String>[];
         Future<bool?> asked(Device device, List<String> flags) async {
           said.clear();
@@ -464,7 +512,7 @@ void main() {
         }
 
         final verbs = QaCommandRunner().commands;
-        for (final name in ['run', 'relaunch']) {
+        for (final name in ['run', 'relaunch', 'launch', 'pass']) {
           expect(
             verbs[name]!.argParser.options.keys,
             contains('phone-layout'),
