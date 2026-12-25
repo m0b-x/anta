@@ -6,7 +6,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
 import '../bloc/share/share_bloc.dart';
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
@@ -80,30 +79,15 @@ class SharedCategorySheet extends StatefulWidget {
     required String categoryId,
     required PartnerLook partner,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        // An alert added or removed through the alert sheet resizes it.
-        child: FormSheetSemanticsRefresh(
-          child: SharedCategorySheet(
-            bloc: bloc,
-            categoryId: categoryId,
-            partner: partner,
-          ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      // An alert added or removed through the alert sheet resizes it.
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: SharedCategorySheet(
+          bloc: bloc,
+          categoryId: categoryId,
+          partner: partner,
         ),
       ),
     );

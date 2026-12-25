@@ -36,22 +36,10 @@ class SyncSpacePickerSheet extends StatefulWidget {
     BuildContext context, {
     required SyncBindPicking picking,
   }) {
-    return showModalBottomSheet<SyncEvent>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      // The frame owns the drag and paints the ground and the radius.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: SyncSpacePickerSheet(picking: picking),
-      ),
+    return showFormSheet<SyncEvent>(
+      context,
+      kind: FormSheetKind.contentForm,
+      builder: (_) => SyncSpacePickerSheet(picking: picking),
     );
   }
 

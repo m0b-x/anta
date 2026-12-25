@@ -288,36 +288,24 @@ class CalendarDatePickerSheet extends StatefulWidget {
     DateRange? initialRange,
     bool offersSeveral = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<T>(
+      context,
       // The form sheet's fixed box rather than a content-tall sub-sheet: the
       // body fills (a month grid, a year of tiles, a list), and a sheet that
       // changed height between Month, Year and List would move under the
       // finger.
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: CalendarDatePickerSheet(
-          mode: mode,
-          initialSelection: initialSelection,
-          firstDate: firstDate,
-          lastDate: lastDate,
-          appearance: appearance,
-          dayLoad: dayLoad,
-          allowEmpty: allowEmpty,
-          initialView: initialView,
-          initialRange: initialRange,
-          offersSeveral: offersSeveral,
-        ),
+      kind: FormSheetKind.filler,
+      builder: (_) => CalendarDatePickerSheet(
+        mode: mode,
+        initialSelection: initialSelection,
+        firstDate: firstDate,
+        lastDate: lastDate,
+        appearance: appearance,
+        dayLoad: dayLoad,
+        allowEmpty: allowEmpty,
+        initialView: initialView,
+        initialRange: initialRange,
+        offersSeveral: offersSeveral,
       ),
     );
   }

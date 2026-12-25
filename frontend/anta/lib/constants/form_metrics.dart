@@ -11,6 +11,10 @@ import 'row_metrics.dart';
 abstract final class FormMetrics {
   static const double sheetRadius = 28;
 
+  /// The radius of the sheets from before the language
+  /// (`FormSheetKind.olderRounded`).
+  static const double olderSheetRadius = 16;
+
   /// The tallest any calendar sheet gets: the form sheets' fixed height, the
   /// box of both fillers and the clamp on every sub-sheet. One number, so the
   /// sheets in the detail loop never disagree about where the top edge sits.

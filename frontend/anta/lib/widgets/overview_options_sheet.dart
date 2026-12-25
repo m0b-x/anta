@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -47,29 +46,14 @@ class OverviewOptionsSheet extends StatefulWidget {
     required ValueChanged<OverviewListOptions> onChanged,
     bool missedOnly = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: OverviewOptionsSheet(
-          initial: initial,
-          mode: mode,
-          onChanged: onChanged,
-          missedOnly: missedOnly,
-        ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => OverviewOptionsSheet(
+        initial: initial,
+        mode: mode,
+        onChanged: onChanged,
+        missedOnly: missedOnly,
       ),
     );
   }

@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../models/markdown_bar_profile.dart';
 import '../services/app_navigator.dart';
 import '../services/markdown_bar_service.dart';
+import 'form_sheet_presenter.dart';
 
 /// A bottom sheet that lets the user search and pick a markdown bar profile.
 ///
@@ -31,13 +32,9 @@ class BarSwitcherSheet extends StatefulWidget {
     required String currentProfileId,
     String? noteId,
   }) {
-    return showModalBottomSheet<BarSwitcherResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+    return showFormSheet<BarSwitcherResult>(
+      context,
+      kind: FormSheetKind.olderRounded,
       builder: (context) =>
           BarSwitcherSheet(currentProfileId: currentProfileId, noteId: noteId),
     );
@@ -115,11 +112,10 @@ class _BarSwitcherSheetState extends State<BarSwitcherSheet> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return DraggableScrollableSheet(
+    return FormSheetDraggableBody(
       initialChildSize: 0.5,
       minChildSize: 0.3,
       maxChildSize: 0.85,
-      expand: false,
       builder: (context, scrollController) {
         // The sheet clears the larger of the keyboard and the system inset,
         // like every other one — but split in two, because the search field

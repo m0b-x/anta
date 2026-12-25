@@ -70,28 +70,12 @@ class FilterPresetSheet extends StatefulWidget {
     required CalendarGridFilters current,
     CalendarFilterScope scope = CalendarFilterScope.calendar,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CalendarGridFilters>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<CalendarGridFilters>(
+      context,
+      kind: FormSheetKind.subSheet,
       // Every save and delete resizes the sheet on a dialog's answer.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: FilterPresetSheet(current: current, scope: scope),
-        ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: FilterPresetSheet(current: current, scope: scope),
       ),
     );
   }

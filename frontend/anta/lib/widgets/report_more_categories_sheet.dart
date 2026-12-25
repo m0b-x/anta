@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
@@ -126,32 +125,20 @@ class ReportMoreCategoriesSheet extends StatefulWidget {
     Map<String, ReportMeasures> measures = const {},
     bool showOverTime = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<ReportSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: ReportMoreCategoriesSheet(
-          groups: groups,
-          events: events,
-          labels: labels,
-          today: today,
-          spansMonths: spansMonths,
-          use24Hour: use24Hour,
-          largest: largest,
-          folds: folds,
-          measures: measures,
-          showOverTime: showOverTime,
-        ),
+    return showFormSheet<ReportSheetResult>(
+      context,
+      kind: FormSheetKind.filler,
+      builder: (_) => ReportMoreCategoriesSheet(
+        groups: groups,
+        events: events,
+        labels: labels,
+        today: today,
+        spansMonths: spansMonths,
+        use24Hour: use24Hour,
+        largest: largest,
+        folds: folds,
+        measures: measures,
+        showOverTime: showOverTime,
       ),
     );
   }

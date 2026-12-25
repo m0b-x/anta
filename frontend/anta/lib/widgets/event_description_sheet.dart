@@ -114,27 +114,18 @@ class EventDescriptionSheet extends StatefulWidget {
     String? scopeCaption,
     MarkdownColorPalette colorPalette = MarkdownColorPalette.presets,
   }) {
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The editor's route: the frame owns the drag (the route's own would
-      // pop past the guard) and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      builder: (_) => FractionallySizedBox(
-        // Matches the editor sheet rather than the detail sheet's clamp: room
-        // is the entire point of this surface.
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: EventDescriptionSheet(
-          initialText: initialText,
-          heading: heading,
-          limit: limit,
-          grandfatheredLength: grandfatheredLength,
-          scopeCaption: scopeCaption,
-          colorPalette: colorPalette,
-        ),
+    return showFormSheet<String>(
+      context,
+      // Matches the editor sheet rather than the detail sheet's clamp: room
+      // is the entire point of this surface.
+      kind: FormSheetKind.form,
+      builder: (_) => EventDescriptionSheet(
+        initialText: initialText,
+        heading: heading,
+        limit: limit,
+        grandfatheredLength: grandfatheredLength,
+        scopeCaption: scopeCaption,
+        colorPalette: colorPalette,
       ),
     );
   }
@@ -472,6 +463,7 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _withinLimit(_length) ? _confirm : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

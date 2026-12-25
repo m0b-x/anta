@@ -309,30 +309,23 @@ class EventEditorSheet extends StatefulWidget {
     rereadShare,
     Future<CategorySuggester> Function()? categorySuggester,
   }) {
-    return showModalBottomSheet<EventEditorResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: EventEditorSheet(
-          defaultDate: defaultDate,
-          initialEvent: initialEvent,
-          occurrenceDay: occurrenceDay,
-          pendingOccurrenceDescription: pendingOccurrenceDescription,
-          dayLoad: dayLoad,
-          appearance: appearance,
-          showBack: showBack,
-          sandbox: sandbox,
-          initialSkippedDays: initialSkippedDays,
-          initialAlerts: initialAlerts,
-          shareAvailability: shareAvailability,
-          rereadShare: rereadShare,
-          categorySuggester: categorySuggester,
-        ),
+    return showFormSheet<EventEditorResult>(
+      context,
+      kind: FormSheetKind.form,
+      builder: (_) => EventEditorSheet(
+        defaultDate: defaultDate,
+        initialEvent: initialEvent,
+        occurrenceDay: occurrenceDay,
+        pendingOccurrenceDescription: pendingOccurrenceDescription,
+        dayLoad: dayLoad,
+        appearance: appearance,
+        showBack: showBack,
+        sandbox: sandbox,
+        initialSkippedDays: initialSkippedDays,
+        initialAlerts: initialAlerts,
+        shareAvailability: shareAvailability,
+        rereadShare: rereadShare,
+        categorySuggester: categorySuggester,
       ),
     );
   }
@@ -570,6 +563,7 @@ class _EventEditorSheetState extends _EventEditorState
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: _popDiscarding,
+      primaryAction: () => _canSave ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

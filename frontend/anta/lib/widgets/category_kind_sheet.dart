@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/category_kinds.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -29,25 +28,10 @@ class CategoryKindSheet extends StatefulWidget {
     BuildContext context, {
     required CategoryKind selected,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CategoryKind>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: CategoryKindSheet(selected: selected),
-      ),
+    return showFormSheet<CategoryKind>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => CategoryKindSheet(selected: selected),
     );
   }
 

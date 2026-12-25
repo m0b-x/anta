@@ -50,6 +50,7 @@ import '../widgets/content_rows.dart';
 import '../widgets/folder_overflow_menu.dart';
 import '../widgets/folder_row.dart';
 import '../widgets/folder_sliver_app_bar.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/label_swatch_strip.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
@@ -1898,8 +1899,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _showQuickSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1939,14 +1941,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// The two sort sheets are twins and scroll for the same reason: seven
   /// note orders plus a header come to roughly 450 dp, which is over
-  /// [showModalBottomSheet]'s 9/16 cap on a 360x800 phone and well over it on
-  /// a 360x640 one. Scrolling is how every other tall sheet in the app copes
+  /// [FormSheetKind.olderPlain]'s 9/16 cap on a 360x800 phone and well over it
+  /// on a 360x640 one. Scrolling is how every other tall sheet in the app copes
   /// (see `showRowActionSheet`); a fixed [Column] simply overflows.
   void _showFolderSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -2027,8 +2030,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _showNoteSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(

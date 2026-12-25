@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
@@ -69,29 +68,14 @@ class TimePadSheet extends StatefulWidget {
     TimePadCaption? caption,
     int? periodAfter,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: TimePadSheet(
-          initialMinute: initialMinute,
-          title: title,
-          caption: caption,
-          periodAfter: periodAfter,
-        ),
+    return showFormSheet<int>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => TimePadSheet(
+        initialMinute: initialMinute,
+        title: title,
+        caption: caption,
+        periodAfter: periodAfter,
       ),
     );
   }

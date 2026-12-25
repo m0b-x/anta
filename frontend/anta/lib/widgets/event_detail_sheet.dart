@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_alerts.dart';
 import '../constants/event_presence.dart';
@@ -196,37 +195,22 @@ class EventDetailSheet extends StatefulWidget {
     bool Function(CalendarEvent event, DateTime dayUtc)? isMissed,
     EffectiveProfile Function(CalendarEvent event)? profileOf,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<EventDetailAction>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: EventDetailSheet(
-          event: event,
-          day: day,
-          colorPalette: colorPalette,
-          pendingOccurrenceDescription: pendingOccurrenceDescription,
-          onEventChanged: onEventChanged,
-          onOccurrenceChanged: onOccurrenceChanged,
-          onPresenceChanged: onPresenceChanged,
-          onCancelChanged: onCancelChanged,
-          onOpenWikiLink: onOpenWikiLink,
-          resolveNoteTitle: resolveNoteTitle,
-          isMissed: isMissed,
-          profileOf: profileOf,
-        ),
+    return showFormSheet<EventDetailAction>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => EventDetailSheet(
+        event: event,
+        day: day,
+        colorPalette: colorPalette,
+        pendingOccurrenceDescription: pendingOccurrenceDescription,
+        onEventChanged: onEventChanged,
+        onOccurrenceChanged: onOccurrenceChanged,
+        onPresenceChanged: onPresenceChanged,
+        onCancelChanged: onCancelChanged,
+        onOpenWikiLink: onOpenWikiLink,
+        resolveNoteTitle: resolveNoteTitle,
+        isMissed: isMissed,
+        profileOf: profileOf,
       ),
     );
   }

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/public_holidays.dart';
 import '../constants/row_metrics.dart';
@@ -32,25 +31,10 @@ class RemovedHolidaysSheet extends StatefulWidget {
     BuildContext context,
     PublicHolidayService holidayService,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: RemovedHolidaysSheet(holidayService: holidayService),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => RemovedHolidaysSheet(holidayService: holidayService),
     );
   }
 

@@ -75,6 +75,10 @@ abstract final class ShellMetrics {
   static const double panelTop = 56;
   static const double panelWindowMargin = 80;
 
+  /// The dim behind a panel, as strong as the one behind the phone's sheets.
+  static const double panelScrimOpacity = 0.32;
+  static const Duration panelFade = Duration(milliseconds: 150);
+
   static const double settingsPanelWidth = 760;
   static const double settingsPanelHeight = 560;
   static const double settingsColumnWidth = 220;

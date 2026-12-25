@@ -22,12 +22,11 @@ import 'pairing_sheet_parts.dart';
 /// the Sharing page keeps one scannable row: a countdown, copy/share/cancel and
 /// a validating code field do not belong in a settings list.
 Future<void> showPairingSheet(BuildContext context, PairingBloc bloc) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
+  return showFormSheet<void>(
+    context,
     // The body scrolls, so the sheet can grow to the screen's height: its
     // handle and header stay below the status bar.
-    useSafeArea: true,
+    kind: FormSheetKind.olderSafe,
     // The guide's page on pairing opens over the sheet from its header: the
     // sheet's nodes are read again once that page has gone, or a screen
     // reader aims at where its controls stood while the page slid away.

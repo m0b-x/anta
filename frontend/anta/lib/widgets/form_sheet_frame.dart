@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
+import '../core/mac_layout.dart';
+
+export 'form_sheet_presenter.dart';
 
 /// The form sheet's shell — the event editor's, and every form sheet after
 /// it (`docs/calendar-language-tier-1-roadmap.md`, D15): the ground and the
@@ -11,16 +15,18 @@ import '../constants/form_metrics.dart';
 /// Hoisted out of the editor so the next sheet with typed text does not grow
 /// a copy of this chrome.
 ///
-/// A form sheet owns its drag because `showModalBottomSheet`'s own drag pops
+/// A form sheet owns its drag because a bottom sheet route's own drag pops
 /// the route without consulting `PopScope`: the route opens with
-/// `enableDrag: false` and the handle and header ([chrome]) are the drag
-/// surface here. The sheet follows the finger; a fling past
+/// `enableDrag: false` (`FormSheetKind.form`) and the handle and header
+/// ([chrome]) are the drag surface here. The sheet follows the finger; a fling past
 /// [FormMetrics.sheetDismissVelocity] or a drag past
 /// [FormMetrics.sheetDismissFraction] of the sheet's height dismisses —
 /// straight through [onDismiss] while [isClean], else
 /// after a snap back through [onLeave], the same guard that ✕, back, the
 /// system back gesture and the barrier reach through the `PopScope` — and
 /// anything shorter snaps back over [FormMetrics.sheetSnapBackDuration].
+///
+/// In the Mac's panel there is no drag, and ⌘↩ invokes [primaryAction].
 class FormSheetFrame extends StatefulWidget {
   /// The drag surface: a `FormSheetHandle` over a `FormSheetHeader`.
   final Widget chrome;
@@ -43,6 +49,12 @@ class FormSheetFrame extends StatefulWidget {
   /// Pops the route with its "cancelled" result — the clean drag's exit.
   final VoidCallback onDismiss;
 
+  /// The action the header's Save calls, or null while Save is held — asked
+  /// for at the keystroke rather than handed over, because most forms let
+  /// Save follow the name's controller without a rebuild of the frame. A
+  /// frame whose header confirms nothing leaves it out.
+  final ValueGetter<VoidCallback?>? primaryAction;
+
   /// [MainAxisSize.min] makes the sheet as tall as its content under the box
   /// the route gives it, with a `Flexible` scroll view in [body]: a guarded
   /// form of a handful of rows (the category editor) still needs the drag
@@ -58,6 +70,7 @@ class FormSheetFrame extends StatefulWidget {
     required this.onLeave,
     required this.isClean,
     required this.onDismiss,
+    this.primaryAction,
     this.mainAxisSize = MainAxisSize.max,
   });
 
@@ -82,13 +95,35 @@ class _FormSheetFrameState extends State<FormSheetFrame>
       vsync: this,
       duration: FormMetrics.sheetSnapBackDuration,
     )..addListener(_onSnapBackTick);
+    if (MacLayout.active) {
+      FocusManager.instance.addLateKeyEventHandler(_onKeyEvent);
+    }
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_onKeyEvent);
     _snapBack.dispose();
     _dragOffset.dispose();
     super.dispose();
+  }
+
+  static const SingleActivator _primaryKey = SingleActivator(
+    LogicalKeyboardKey.enter,
+    meta: true,
+    includeRepeats: false,
+  );
+
+  /// A handler of the focus manager and not a `Shortcuts` in the frame: with
+  /// no field focused the keyboard belongs to the route, which sits above
+  /// everything the frame could wrap.
+  KeyEventResult _onKeyEvent(KeyEvent event) {
+    if (!_primaryKey.accepts(event, HardwareKeyboard.instance) ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return KeyEventResult.ignored;
+    }
+    widget.primaryAction?.call()?.call();
+    return KeyEventResult.handled;
   }
 
   Future<void> _leave() async {
@@ -188,15 +223,18 @@ class _FormSheetFrameState extends State<FormSheetFrame>
               // device — the title lost its own node, and the sheet claimed
               // to scroll. The drag is a pointer-only gesture; ✕ and back
               // are the accessible ways out.
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onVerticalDragStart: _onDragStart,
-                onVerticalDragUpdate: _onDragUpdate,
-                onVerticalDragEnd: _onDragEnd,
-                onVerticalDragCancel: _onDragCancel,
-                child: widget.chrome,
-              ),
+              if (MacLayout.active)
+                widget.chrome
+              else
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: _onDragStart,
+                  onVerticalDragUpdate: _onDragUpdate,
+                  onVerticalDragEnd: _onDragEnd,
+                  onVerticalDragCancel: _onDragCancel,
+                  child: widget.chrome,
+                ),
               ...widget.body,
             ],
           ),

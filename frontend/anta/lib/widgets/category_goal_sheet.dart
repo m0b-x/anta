@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/category_kinds.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -64,28 +63,13 @@ class CategoryGoalSheet extends StatefulWidget {
     required ReportMeasure? primary,
     required List<TargetPreset> presets,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CategoryGoalResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: CategoryGoalSheet(
-          initial: initial,
-          primary: primary,
-          presets: presets,
-        ),
+    return showFormSheet<CategoryGoalResult>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => CategoryGoalSheet(
+        initial: initial,
+        primary: primary,
+        presets: presets,
       ),
     );
   }

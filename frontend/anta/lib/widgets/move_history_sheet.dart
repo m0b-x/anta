@@ -7,11 +7,12 @@ import '../services/move_coordinator.dart';
 import '../services/move_history_service.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
+import 'form_sheet_presenter.dart';
 
 void showMoveHistorySheet(BuildContext context) {
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
+  showFormSheet<void>(
+    context,
+    kind: FormSheetKind.olderTall,
     builder: (_) => const _MoveHistorySheet(),
   );
 }
@@ -66,11 +67,10 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final history = _historyService.history;
 
-    return DraggableScrollableSheet(
+    return FormSheetDraggableBody(
       initialChildSize: 0.45,
       minChildSize: 0.3,
       maxChildSize: 0.75,
-      expand: false,
       builder: (context, scrollController) => Semantics(
         container: true,
         // Without it the title and the empty line would merge into the

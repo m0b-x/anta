@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/item_label.dart';
+import 'form_sheet_presenter.dart';
 import 'label_dot.dart';
 
 /// The one sheet every "assign a colour" entry point opens: a handle, the
@@ -21,8 +23,9 @@ Future<ItemLabel?> showLabelPickerSheet(
   BuildContext context, {
   required ItemLabel value,
 }) {
-  return showModalBottomSheet<ItemLabel>(
-    context: context,
+  return showFormSheet<ItemLabel>(
+    context,
+    kind: FormSheetKind.olderPlain,
     builder: (sheetContext) {
       // Read from the sheet's own context: it is the one under the route
       // that carries the sheet's insets, and a pick has to pop it.
@@ -41,15 +44,16 @@ Future<ItemLabel?> showLabelPickerSheet(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: colorScheme.onSurfaceVariant,
-                  borderRadius: BorderRadius.circular(2),
+              if (!MacLayout.active)
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: colorScheme.onSurfaceVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,

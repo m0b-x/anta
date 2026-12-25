@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/share/share_bloc.dart';
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
 import '../constants/row_metrics.dart';
@@ -124,27 +123,13 @@ void sayShareFailuresPastSheet({
 /// the shared folders, mine and the partner's: the editor's fixed height,
 /// the route's own drag, nothing to guard — every ✕ writes at once.
 Future<void> showShareListSheet(BuildContext context, Widget sheet) {
-  final colorScheme = Theme.of(context).colorScheme;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: false,
-    backgroundColor: colorScheme.pageGround,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(FormMetrics.sheetRadius),
-      ),
-    ),
+  return showFormSheet<void>(
+    context,
+    kind: FormSheetKind.filler,
     // A row opens its event, or the folder picker, above the list, and may
     // do so while the list is still sliding in: its nodes are read again
     // once that route has gone.
-    builder: (_) => FormSheetSemanticsRefresh(
-      child: FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: sheet,
-      ),
-    ),
+    builder: (_) => FormSheetSemanticsRefresh(child: sheet),
   );
 }
 

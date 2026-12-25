@@ -84,26 +84,17 @@ class CalendarLinkSheet extends StatefulWidget {
     CalendarViewLink? initial,
     Future<void> Function() categoriesReady = awaitCategories,
   }) {
-    return showModalBottomSheet<CalendarLinkSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<CalendarLinkSheetResult>(
+      context,
+      kind: FormSheetKind.form,
       // Start with comes and goes with the draft, and Remove asks in a
       // dialog.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: CalendarLinkSheet(
-            links: links,
-            filters: filters,
-            initial: initial,
-            categoriesReady: categoriesReady,
-          ),
+        child: CalendarLinkSheet(
+          links: links,
+          filters: filters,
+          initial: initial,
+          categoriesReady: categoriesReady,
         ),
       ),
     );
@@ -651,6 +642,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _canSave && _settled ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

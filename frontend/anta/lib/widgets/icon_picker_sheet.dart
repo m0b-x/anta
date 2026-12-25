@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -58,29 +57,14 @@ class IconPickerSheet extends StatefulWidget {
     String? initialKey,
     bool sandbox = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<String>(
+      context,
       // The form sheet's fixed box rather than a content-tall sub-sheet: a
       // grid of hundreds of icons under a live search would change height
       // on every keystroke (D10).
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: IconPickerSheet(
-          initialKey: initialKey,
-          tint: tint,
-          sandbox: sandbox,
-        ),
-      ),
+      kind: FormSheetKind.filler,
+      builder: (_) =>
+          IconPickerSheet(initialKey: initialKey, tint: tint, sandbox: sandbox),
     );
   }
 

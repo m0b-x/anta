@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_templates.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -47,25 +46,10 @@ class EventTemplatePickerSheet extends StatefulWidget {
   const EventTemplatePickerSheet({super.key});
 
   static Future<EventTemplateChoice?> show(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<EventTemplateChoice>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: const EventTemplatePickerSheet(),
-      ),
+    return showFormSheet<EventTemplateChoice>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => const EventTemplatePickerSheet(),
     );
   }
 

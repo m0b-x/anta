@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
 import '../constants/row_metrics.dart';
@@ -95,35 +94,20 @@ class CalendarCheckLengthSheet extends StatefulWidget {
     required int weekStart,
     bool once = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<(int, TargetPeriod)>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<(int, TargetPeriod)>(
+      context,
+      kind: FormSheetKind.subSheet,
       // It opens only a sized menu over itself (the look's P).
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: CalendarCheckLengthSheet(
-          form: form,
-          count: count,
-          unit: unit,
-          from: from,
-          fromOf: fromOf,
-          fromIsFirstDay: fromIsFirstDay,
-          today: today,
-          weekStart: weekStart,
-          once: once,
-        ),
+      builder: (_) => CalendarCheckLengthSheet(
+        form: form,
+        count: count,
+        unit: unit,
+        from: from,
+        fromOf: fromOf,
+        fromIsFirstDay: fromIsFirstDay,
+        today: today,
+        weekStart: weekStart,
+        once: once,
       ),
     );
   }

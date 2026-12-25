@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 import 'package:uuid/uuid.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/event_alerts.dart';
 import '../constants/row_metrics.dart';
@@ -143,33 +142,18 @@ class AlertEditorSheet extends StatefulWidget {
     bool forCategory = false,
     String? removeLabel,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<AlertEditorResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: AlertEditorSheet(
-          alert: alert,
-          event: event,
-          canRemove: canRemove,
-          showSound: showSound,
-          showRemoveAfter: showRemoveAfter,
-          removeAfterAlert: removeAfterAlert,
-          forCategory: forCategory,
-          removeLabel: removeLabel,
-        ),
+    return showFormSheet<AlertEditorResult>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => AlertEditorSheet(
+        alert: alert,
+        event: event,
+        canRemove: canRemove,
+        showSound: showSound,
+        showRemoveAfter: showRemoveAfter,
+        removeAfterAlert: removeAfterAlert,
+        forCategory: forCategory,
+        removeLabel: removeLabel,
       ),
     );
   }

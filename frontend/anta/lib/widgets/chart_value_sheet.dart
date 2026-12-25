@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
@@ -68,30 +67,15 @@ class ChartValueSheet extends StatefulWidget {
     required ChartPreviewReader readPreview,
     ChartBucket bucket = ChartBucket.day,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<ChartSeries>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: ChartValueSheet(
-          initial: initial,
-          takenSlots: takenSlots,
-          source: source,
-          readPreview: readPreview,
-          bucket: bucket,
-        ),
+    return showFormSheet<ChartSeries>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => ChartValueSheet(
+        initial: initial,
+        takenSlots: takenSlots,
+        source: source,
+        readPreview: readPreview,
+        bucket: bucket,
       ),
     );
   }

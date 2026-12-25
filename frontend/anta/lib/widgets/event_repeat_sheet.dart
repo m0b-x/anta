@@ -4,7 +4,6 @@ import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -116,30 +115,15 @@ class EventRepeatSheet extends StatefulWidget {
     PickerDayLoad? dayLoad,
     bool forTemplate = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<EventRepeatDraft>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: EventRepeatSheet(
-          draft: draft,
-          startDate: startDate,
-          appearance: appearance,
-          dayLoad: dayLoad,
-          forTemplate: forTemplate,
-        ),
+    return showFormSheet<EventRepeatDraft>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => EventRepeatSheet(
+        draft: draft,
+        startDate: startDate,
+        appearance: appearance,
+        dayLoad: dayLoad,
+        forTemplate: forTemplate,
       ),
     );
   }

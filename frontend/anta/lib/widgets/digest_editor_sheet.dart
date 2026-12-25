@@ -99,26 +99,17 @@ class DigestEditorSheet extends StatefulWidget {
     DateTime Function() now = DateTime.now,
     PartnerLook partnerLook = const PartnerLook(),
   }) {
-    return showModalBottomSheet<DigestEditorResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<DigestEditorResult>(
+      context,
+      kind: FormSheetKind.form,
       // The On row comes and goes on the Shows and Every menus' answers.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: DigestEditorSheet(
-            initial: initial,
-            events: events,
-            weekStart: weekStart,
-            now: now,
-            partnerLook: partnerLook,
-          ),
+        child: DigestEditorSheet(
+          initial: initial,
+          events: events,
+          weekStart: weekStart,
+          now: now,
+          partnerLook: partnerLook,
         ),
       ),
     );
@@ -771,6 +762,7 @@ class _DigestEditorSheetState extends State<DigestEditorSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _onSave,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

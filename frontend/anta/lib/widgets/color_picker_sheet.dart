@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -85,25 +84,11 @@ class ColorPickerSheet extends StatefulWidget {
       _opening = false;
     }
     if (!context.mounted) return null;
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: ColorPickerSheet(initialColor: initialColor, initialMode: mode),
-      ),
+    return showFormSheet<int>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) =>
+          ColorPickerSheet(initialColor: initialColor, initialMode: mode),
     );
   }
 

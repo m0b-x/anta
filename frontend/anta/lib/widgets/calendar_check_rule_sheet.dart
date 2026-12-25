@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
@@ -75,32 +74,16 @@ class CalendarCheckRuleSheet extends StatefulWidget {
     required bool canRemove,
     required CheckReportInput input,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CheckRuleSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<CheckRuleSheetResult>(
+      context,
+      kind: FormSheetKind.subSheet,
       // It opens the category picker and the number sheet over itself.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CalendarCheckRuleSheet(
-            initial: initial,
-            period: period,
-            canRemove: canRemove,
-            input: input,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: CalendarCheckRuleSheet(
+          initial: initial,
+          period: period,
+          canRemove: canRemove,
+          input: input,
         ),
       ),
     );

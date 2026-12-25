@@ -17,6 +17,11 @@ abstract final class SemanticsIds {
   static const String navBack = 'nav-back';
   static const String navMenu = 'nav-menu';
 
+  /// The Mac's stand-in for a bottom sheet, whichever sheet it holds, and the
+  /// dimmed window behind it, which closes it.
+  static const String panel = 'panel-card';
+  static const String panelBarrier = 'panel-barrier';
+
   /// The browser's create bar. `createNote` only exists below the root — a
   /// note cannot live at the database root, where that half is the importer.
   static const String createNote = 'create-note';

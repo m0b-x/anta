@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/vocabulary_limits.dart';
@@ -64,29 +63,13 @@ class VocabularyTermSheet extends StatefulWidget {
     required int termKey,
   }) {
     FocusManager.instance.primaryFocus?.unfocus();
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<VocabularyTermEdit>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<VocabularyTermEdit>(
+      context,
+      kind: FormSheetKind.subSheet,
       // The Section menu can change the row it answers to while its route is
       // still leaving.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: VocabularyTermSheet(draft: draft, termKey: termKey),
-        ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: VocabularyTermSheet(draft: draft, termKey: termKey),
       ),
     );
   }

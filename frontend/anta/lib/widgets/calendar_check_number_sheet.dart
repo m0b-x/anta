@@ -5,7 +5,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -70,31 +69,16 @@ class CalendarCheckNumberSheet extends StatefulWidget {
     CalendarCheckReportService? service,
     Duration Function()? sliceClock,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CheckNumber>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: CalendarCheckNumberSheet(
-          initial: initial,
-          categoryIds: categoryIds,
-          contains: contains,
-          input: input,
-          service: service,
-          sliceClock: sliceClock,
-        ),
+    return showFormSheet<CheckNumber>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => CalendarCheckNumberSheet(
+        initial: initial,
+        categoryIds: categoryIds,
+        contains: contains,
+        input: input,
+        service: service,
+        sliceClock: sliceClock,
       ),
     );
   }

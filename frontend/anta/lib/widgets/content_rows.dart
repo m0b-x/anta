@@ -6,7 +6,9 @@ import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import 'form_sheet_presenter.dart';
 import 'user_avatar.dart';
 
 /// Where a row sits inside its rounded group, which is what decides its
@@ -315,9 +317,9 @@ Future<void> showRowActionSheet(
   Widget Function(BuildContext sheetContext)? headerBuilder,
 }) {
   final colorScheme = Theme.of(context).colorScheme;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
+  return showFormSheet<void>(
+    context,
+    kind: FormSheetKind.olderTall,
     builder: (sheetContext) {
       final media = MediaQuery.of(sheetContext);
       final bottomInset = math.max(
@@ -333,15 +335,16 @@ Future<void> showRowActionSheet(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: colorScheme.onSurfaceVariant,
-                  borderRadius: BorderRadius.circular(2),
+              if (!MacLayout.active)
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: colorScheme.onSurfaceVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,

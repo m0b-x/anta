@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
@@ -180,37 +179,21 @@ class CategoryPickerSheet extends StatefulWidget {
     List<CalendarCategory> partner = const [],
     PartnerLook? partnerLook,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) {
-        final sheet = ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CategoryPickerSheet(
-            mode: mode,
-            initialSelection: initialSelection,
-            sandbox: sandbox,
-            exclude: exclude,
-            title: title,
-            caption: caption,
-            counts: counts,
-            tickCreated: tickCreated,
-            partner: partner,
-            partnerLook: partnerLook,
-          ),
+    return showFormSheet<Set<String>>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) {
+        final sheet = CategoryPickerSheet(
+          mode: mode,
+          initialSelection: initialSelection,
+          sandbox: sandbox,
+          exclude: exclude,
+          title: title,
+          caption: caption,
+          counts: counts,
+          tickCreated: tickCreated,
+          partner: partner,
+          partnerLook: partnerLook,
         );
         return identifier == null
             ? sheet
