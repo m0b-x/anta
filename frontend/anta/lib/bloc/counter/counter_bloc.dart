@@ -290,17 +290,34 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
   /// Called in the turn the editor adopts the id, so no press runs between
   /// the two: one made before is in [unfiled] and counted here, one made
   /// after adds its event behind these, and none is counted twice.
-  void fileShortcutPresses(String noteId, Map<String, int> unfiled) {
+  ///
+  /// Completes once the service holds them all: a count reads the note's
+  /// values first, and a quit that flushed the counters before that would
+  /// find nothing to write. Never an error — [_fail] carries a press that
+  /// failed in the state.
+  Future<void> fileShortcutPresses(String noteId, Map<String, int> unfiled) {
+    final counted = <Future<void>>[];
     for (final MapEntry(key: counterId, value: kept) in unfiled.entries) {
       for (var i = 0; i < kept.abs(); i++) {
+        final value = Completer<int?>();
+        counted.add(value.future.catchError((Object _) => null));
         add(
           kept > 0
-              ? IncrementCounter(counterId: counterId, noteId: noteId)
-              : DecrementCounter(counterId: counterId, noteId: noteId),
+              ? IncrementCounter(
+                  counterId: counterId,
+                  noteId: noteId,
+                  value: value,
+                )
+              : DecrementCounter(
+                  counterId: counterId,
+                  noteId: noteId,
+                  value: value,
+                ),
         );
       }
     }
     unfiled.clear();
+    return Future.wait(counted);
   }
 
   // ---------------------------------------------------------------------------

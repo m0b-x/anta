@@ -36,6 +36,9 @@ class _FakeNoteStorage extends NoteStorageService {
   /// Set to make every label write throw, for the error path.
   bool failLabels = false;
 
+  /// Set to make every create throw, for the error path.
+  bool failCreates = false;
+
   /// Parks the next read, so a test can land another event while it is out.
   Completer<void>? loadGate;
 
@@ -102,6 +105,19 @@ class _FakeNoteStorage extends NoteStorageService {
         if (noteIds.contains(note.id)) note.copyWith(label: label) else note,
     ];
     return noteIds.length;
+  }
+
+  @override
+  Future<NoteMetadata> createNote({
+    required String folderId,
+    required String title,
+    required String content,
+    ItemLabel label = ItemLabel.none,
+  }) async {
+    if (failCreates) throw StateError('storage unavailable');
+    final note = _note(all.length);
+    all = [...all, note];
+    return note;
   }
 
   @override
@@ -477,6 +493,41 @@ void main() {
       expect(bloc.state, same(before));
       await sub.cancel();
       await bloc.close();
+    });
+  });
+
+  group('a create someone waits for', () {
+    CreateOptimizedNote create(Completer<void> done) => CreateOptimizedNote(
+      folderId: 'f1',
+      title: '',
+      content: 'draft',
+      completer: done,
+    );
+
+    test('completes once the state announcing the note is out', () async {
+      final bloc = buildBloc();
+      addTearDown(bloc.close);
+      final heard = <OptimizedNoteState>[];
+      final sub = bloc.stream.listen(heard.add);
+      addTearDown(sub.cancel);
+
+      final done = Completer<void>();
+      bloc.add(create(done));
+      await done.future;
+
+      expect(heard.single, isA<OptimizedNoteCreated>());
+    });
+
+    test('is handed the error when storage throws', () async {
+      storage.failCreates = true;
+      final bloc = buildBloc();
+      addTearDown(bloc.close);
+
+      final done = Completer<void>();
+      bloc.add(create(done));
+
+      await expectLater(done.future, throwsStateError);
+      expect(bloc.state, isA<OptimizedNoteError>());
     });
   });
 

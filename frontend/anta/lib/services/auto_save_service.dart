@@ -338,24 +338,32 @@ class AutoSaveService {
     });
   }
 
+  /// Writes now, after any write in flight. [title] and [content] are what
+  /// the caller read at its call; a save that had to wait writes the text as
+  /// it stands after the wait instead, since the older one would land over
+  /// what another save wrote meanwhile.
   Future<void> forceSave({String? title, String? content}) async {
     _debounceTimer?.cancel();
+    // Taken before the wait, so a title edited during it replaces this one.
+    if (title != null) _latestTitle = title;
+    var waited = false;
     // Wait for any in-progress save to finish before forcing our own,
     // otherwise _performSave's _isSaving guard would silently drop this. Asked
     // again after each wait: of two forced saves waiting on one write, the
     // first starts the next one, and the second would be dropped over it —
     // and tell a quit the text is stored while it is still being written.
     while (_isSaving) {
+      waited = true;
       await _inFlightSave?.future;
     }
     // Both values are resolved *after* that wait: anything typed while the
     // earlier write was in flight has to land in this save, and reading
     // them first would stamp it as already saved and lose it.
-    final saveTitle = title ?? _latestTitle;
-    final saveContent = content ?? _contentProvider?.call();
+    final saveContent = waited || content == null
+        ? _contentProvider?.call() ?? content
+        : content;
     if (saveContent == null) return;
-    _latestTitle = saveTitle;
-    await _performSave(saveTitle, saveContent);
+    await _performSave(_latestTitle, saveContent);
   }
 
   bool get hasPendingChanges => _hasPendingChanges;

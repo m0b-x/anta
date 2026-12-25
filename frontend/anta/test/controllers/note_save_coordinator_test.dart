@@ -187,6 +187,32 @@ void main() {
       });
     });
 
+    test('a create that failed is started again by the next keystroke, and '
+        'a title already reported as taken is not reported twice', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.taken.add('taken');
+        h.title = 'Taken';
+        h.type('a');
+        async.flushMicrotasks();
+        h.createGate!.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+        expect(h.coordinator.isCreatingNewNote, isFalse);
+
+        h.createGate = Completer<void>()..complete();
+        h.type('ab');
+        async.flushMicrotasks();
+
+        expect(h.creates.map((c) => c.content), ['a', 'ab']);
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+        expect(h.warnings, ['Taken']);
+
+        h.dispose();
+      });
+    });
+
     test('a lifecycle pause mid-create does not release the pop early', () {
       fakeAsync((async) {
         final gate = Completer<void>();
@@ -978,6 +1004,142 @@ void main() {
       });
     });
 
+    test('a create that failed before the flush is started again, and its '
+        'note adopted', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+        h.createGate!.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+        expect(h.creates, hasLength(1));
+
+        h.createGate = Completer<void>()..complete();
+        final done = flushing(h);
+        async.flushMicrotasks();
+
+        expect(done(), isTrue);
+        expect(h.creates, hasLength(2));
+        expect(h.creates.last.content, 'draft');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create it joined and that fails is tried once more by the same '
+        'flush', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+
+        final done = flushing(h);
+        final first = h.createGate!;
+        h.createGate = Completer<void>()..complete();
+        first.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+
+        expect(done(), isTrue);
+        expect(h.creates, hasLength(2));
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create whose title lookup threw is started again', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..failLookups = 1
+          ..createGate = (Completer<void>()..complete())
+          ..coordinator.start();
+        h
+          ..title = 'Named'
+          ..content = 'draft';
+
+        Object? error;
+        unawaited(
+          h.coordinator.flushToStorage().catchError((Object e) {
+            error = e;
+          }),
+        );
+        async.flushMicrotasks();
+        expect(error, isStateError);
+        expect(h.creates, isEmpty);
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.creates.single.title, 'Named');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create that landed is not started again', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = (Completer<void>()..complete())
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.events, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('text typed while its own write is in flight is written too', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+        final done = flushing(h);
+        async.flushMicrotasks();
+
+        h.type('v2');
+        final first = h.updateGate!;
+        h.updateGate = null;
+        first.complete();
+        async.flushMicrotasks();
+
+        expect(h.updates.map((u) => u.content), ['v1', 'v2']);
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('someone who never stops typing does not keep it', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        // Every write is met by another keystroke.
+        var stroke = 0;
+        h.gate = (_) {
+          h.type('v${++stroke}');
+          return true;
+        };
+        h.type('v0 edited');
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
     test('an empty new note leaves nothing behind', () {
       fakeAsync((async) {
         final h = _Harness()..coordinator.start();
@@ -1489,6 +1651,10 @@ class _Harness {
         lookups.add((title: title, excludeId: excludeId));
         final gate = lookupGate;
         if (gate != null) await gate.future;
+        if (failLookups > 0) {
+          failLookups--;
+          throw StateError('lookup failed');
+        }
         return taken.contains(title.trim().toLowerCase());
       },
       dispatch: _dispatch,
@@ -1535,6 +1701,9 @@ class _Harness {
   /// test can hold a create inside its round trip and drive what happens
   /// while it is parked there.
   Completer<void>? lookupGate;
+
+  /// How many of the next `titleExists` lookups throw.
+  int failLookups = 0;
 
   final List<OptimizedNoteEvent> events = <OptimizedNoteEvent>[];
   final List<_Lookup> lookups = <_Lookup>[];

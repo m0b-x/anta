@@ -427,6 +427,37 @@ void main() {
       });
     });
 
+    test('of two waiting on one write, the one holding older text and title '
+        'does not write them over what the other wrote', () {
+      fakeAsync((async) {
+        final h = _Harness()..track(title: 'Title', initial: 'v0');
+        final gate = Completer<void>();
+        h.saver.gate = gate;
+
+        h.type('v0 and more');
+        async.elapse(h.service.debounceDelay);
+        expect(h.saver.callCount, 1);
+
+        h.type('v1');
+        // A quit's flush, then the preview toggle: it hands over the text it
+        // read at its own call.
+        unawaited(h.service.forceSave(title: 'Title'));
+        unawaited(h.service.forceSave(title: 'Title', content: 'v1'));
+        async.flushMicrotasks();
+        h.type('v2', title: 'Renamed');
+
+        gate.complete();
+        async.flushMicrotasks();
+        async.elapse(h.service.debounceDelay);
+
+        expect(h.saver.calls.map((c) => c.content), ['v0 and more', 'v2']);
+        expect(h.saver.last.title, 'Renamed');
+        expect(h.service.hasPendingChanges, isFalse);
+
+        h.dispose();
+      });
+    });
+
     test('it is dropped, not queued, when the content did not move', () {
       fakeAsync((async) {
         final h = _Harness()..track(initial: 'v0');

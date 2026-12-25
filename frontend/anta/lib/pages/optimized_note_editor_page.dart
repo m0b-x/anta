@@ -514,7 +514,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 // In the turn the id is adopted: a press from here on counts
                 // on the note itself, behind the presses made without it,
                 // which are counted there now.
-                _counterBloc.fileShortcutPresses(id, _unfiledCounterPresses);
+                _pressesFiled = _counterBloc.fileShortcutPresses(
+                  id,
+                  _unfiledCounterPresses,
+                );
                 _saves.noteCreated(id);
                 // From here on the note has an id, so its reading
                 // position can start being persisted.

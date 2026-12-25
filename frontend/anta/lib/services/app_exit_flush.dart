@@ -12,8 +12,10 @@ import 'unsaved_work_registry.dart';
 /// Always [AppExitResponse.exit], and within [limit] whatever the writes do:
 /// a quit the user asked for must not turn into an app that stays.
 ///
-/// [afterwards] runs once [unsavedWork] is done with — the counters and the
-/// remembered location, which saving a new note can still add to.
+/// [afterwards] runs once [unsavedWork] is done with, for the counters: a new
+/// note's create releases the presses made before the note had an id, and
+/// only then are they there to flush. The remembered location depends on
+/// neither and simply goes with them.
 Future<AppExitResponse> flushBeforeAppExit({
   required UnsavedWorkRegistry unsavedWork,
   required List<UnsavedWorkFlush> afterwards,

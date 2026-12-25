@@ -331,12 +331,25 @@ class NoteSaveCoordinator {
   /// lets go at its dispatch.
   ///
   /// Its writes pass the holds a pause's pass, for the same reason: there
-  /// may be no later write. A write that fails leaves the text unsaved and
-  /// [saveStatus] saying so, as every forced save does.
+  /// may be no later write. A write that fails leaves the text unsaved:
+  /// [hasChanges] stays up, and for a note that exists [saveStatus] says so
+  /// too. A note whose create failed has no status yet — auto-save tracks
+  /// nothing before there is a row — and is created by the next keystroke,
+  /// pause or flush.
   Future<void> flushToStorage() async {
     if (_savesDisabled || _disposed) return;
     if (_pauses++ == 0) _pauseFirstWrite = _writes + 1;
     try {
+      if (_effectiveNoteId == null && _isCreatingNewNote) {
+        // One that was already running and fails is not this flush's attempt:
+        // the one below is.
+        try {
+          await _pendingCreate;
+        } catch (e) {
+          debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
+        }
+        await _createStored;
+      }
       if (_effectiveNoteId == null) {
         _startCreateNewNoteEarly();
         await _pendingCreate;
@@ -344,12 +357,22 @@ class NoteSaveCoordinator {
         // completes this, so the forced save below runs under it.
         await _createStored;
       }
-      if (_disposed) return;
-      await forceSave();
+      for (var round = 0; round < _flushRounds; round++) {
+        if (_disposed) return;
+        final title = _title();
+        final content = _content();
+        await forceSave();
+        if (_disposed || (_title() == title && _content() == content)) return;
+      }
     } finally {
       _pauses--;
     }
   }
+
+  /// How often [flushToStorage] writes again because someone typed while its
+  /// write was in flight. Bounded: a quit must not wait for a pause in the
+  /// typing.
+  static const int _flushRounds = 3;
 
   /// The user is leaving the page: [flush], with the write marked as the
   /// exit's own (see [_beforeWrite]) until the page is gone or
@@ -537,17 +560,29 @@ class NoteSaveCoordinator {
     // that round trip is in flight re-enters this method, and a flag set
     // afterwards would let each of them dispatch its own create — one
     // editor, several notes. The disposed early-returns below leave it
-    // raised on purpose; the coordinator is dead and nothing reads it.
+    // raised on purpose; the coordinator is dead and nothing reads it. A
+    // lookup or a create that failed lowers it, so the next attempt creates
+    // the note instead of leaving it unwritten for the rest of the session.
     _isCreatingNewNote = true;
 
     var titleToCreate = title;
     if (title.isNotEmpty) {
-      final exists = await _titleExists(title: title);
+      final bool exists;
+      try {
+        exists = await _titleExists(title: title);
+      } catch (_) {
+        _isCreatingNewNote = false;
+        _pendingCreate = null;
+        rethrow;
+      }
       if (_disposed) return;
       if (exists) {
         titleToCreate = '';
-        _warnedDuplicateTitle = true;
-        _onDuplicateTitle(title);
+        // Said once, however many attempts the create takes.
+        if (!_warnedDuplicateTitle) {
+          _warnedDuplicateTitle = true;
+          _onDuplicateTitle(title);
+        }
       }
     }
 
@@ -555,7 +590,11 @@ class NoteSaveCoordinator {
     _createdTitle = titleToCreate;
     _createdContent = content;
     final stored = Completer<void>();
-    _createStored = stored.future.catchError((Object _) {});
+    // Only a failure lowers the flag here. A create that landed is lowered by
+    // [noteCreated], with the id: lowering it first would let a second one in.
+    _createStored = stored.future.catchError((Object _) {
+      _isCreatingNewNote = false;
+    });
     _dispatch(
       CreateOptimizedNote(
         folderId: folderId,

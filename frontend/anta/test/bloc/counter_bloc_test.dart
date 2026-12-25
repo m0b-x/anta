@@ -392,6 +392,39 @@ void main() {
     expect(await counters.getValueForNote(laps, 'n1'), 5);
   });
 
+  test('filing presses completes only once a flush would write them, however '
+      'long the note\'s values take to read', () async {
+    final hold = _HoldNoteRead();
+    final heldDb = await openTestDatabase(interceptor: hold);
+    addTearDown(heldDb.close);
+    final counters = await CounterService.forTesting(heldDb);
+    final held = CounterBloc(counterService: counters);
+    addTearDown(held.close);
+    final laps = await counters.addCounter(
+      name: 'Laps',
+      scope: CounterScope.perNote,
+      startValue: 1,
+    );
+    held.add(const LoadCounters());
+    await pumpEventQueue();
+    // The note the presses go to, as the create just wrote it.
+    final note = await heldDb.noteDao.createNote(folderId: 'f1', title: '');
+
+    hold.noteId = note.id;
+    var filed = false;
+    final filing = held
+        .fileShortcutPresses(note.id, {laps: 2})
+        .then((_) => filed = true);
+    await hold.reached.future;
+    await pumpEventQueue();
+    expect(filed, isFalse);
+
+    hold.release.complete();
+    await filing;
+    await counters.flush();
+    expect(await heldDb.counterDao.getValue(laps, note.id), 3);
+  });
+
   group('a shortcut in a note that has no id yet', () {
     late String laps;
     late String sets;

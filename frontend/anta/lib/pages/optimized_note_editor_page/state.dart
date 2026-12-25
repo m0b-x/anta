@@ -95,6 +95,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// [CounterBloc.shortcutValue].
   final Map<String, int> _unfiledCounterPresses = {};
 
+  /// Completes once the counter service holds the presses the create filed;
+  /// null until there were any. A quit waits for it: the counters are flushed
+  /// right after the page.
+  Future<void>? _pressesFiled;
+
   /// The storage service's change events, for the merges a sync pull brings
   /// into this note ([_onStorageChange]).
   late final StreamSubscription<NoteChange> _storageChanges;
