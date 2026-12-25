@@ -369,11 +369,12 @@ final class GeneratorPlan {
   /// When [separator] breaks lines, or the [series] holds a line break of
   /// its own, it wants lines of its own, so text around the selection —
   /// [textBefore] and [textAfter] on its first and its last line — is pushed
-  /// off them. Blanks are not text, and an indent in front is replaced.
-  /// Neither is the marker of an empty list item: a series that brings its
-  /// own replaces it, so no empty checkbox is left above, and any other
-  /// continues the item. A one-line series goes in where the caret is. Either
-  /// way the caret ends behind the series' last character.
+  /// off them, by the break the series brings itself where it has one.
+  /// Blanks are not text, and an indent in front is replaced. Neither is the
+  /// marker of an empty list item: a series that brings its own replaces it,
+  /// so no empty checkbox is left above, and any other continues the item. A
+  /// one-line series goes in where the caret is. Either way the caret ends
+  /// behind the series' last character.
   static GeneratorInsertion place({
     required String series,
     required String separator,
@@ -391,11 +392,14 @@ final class GeneratorPlan {
         if (MarkdownListSyntax.isListLine(series.split('\n').first)) {
           replaceBefore = textBefore.length;
         }
-      } else {
+      } else if (!series.startsWith(lineBreak)) {
         lead = '\n';
       }
     }
-    final tail = ownLines && textAfter.trim().isNotEmpty ? '\n' : '';
+    final tail =
+        ownLines && !series.endsWith('\n') && textAfter.trim().isNotEmpty
+        ? '\n'
+        : '';
     return (
       text: '$lead$series$tail',
       caretOffset: lead.length + series.length,

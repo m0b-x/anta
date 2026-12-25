@@ -99,6 +99,45 @@ void main() {
     expect(tester.getSize(find.byType(MarkdownBar)).height, 55);
   });
 
+  testWidgets('a bar in one row draws a divider only ahead of buttons of its '
+      'own', (tester) async {
+    const shortcut = CustomMarkdownShortcut(
+      id: 'x',
+      label: 'x',
+      iconCodePoint: 0xe145,
+      iconFontFamily: 'MaterialIcons',
+      beforeText: '- ',
+      afterText: '',
+    );
+    Future<double> widthWith(List<UtilityButtonConfig> utilities) async {
+      await tester.pumpWidget(
+        _bar(
+          shortcuts: const [shortcut],
+          utilityConfigs: utilities,
+          splitEnabled: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester
+          .getSize(
+            find
+                .descendant(
+                  of: find.byType(MarkdownBarEdgeFade),
+                  matching: find.byType(Row),
+                )
+                .first,
+          )
+          .width;
+    }
+
+    final alone = await widthWith(const []);
+    expect(find.byType(MarkdownBarDivider), findsNothing);
+    expect(alone, MarkdownBar.rowHeight, reason: 'the button alone');
+
+    await widthWith(const [UtilityButtonConfig(id: UtilityButtonId.settings)]);
+    expect(find.byType(MarkdownBarDivider), findsOneWidget);
+  });
+
   group('indent and outdent (E9)', () {
     const configs = [
       UtilityButtonConfig(id: UtilityButtonId.indent),

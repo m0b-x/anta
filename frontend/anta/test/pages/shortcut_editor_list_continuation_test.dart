@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
@@ -84,6 +85,39 @@ void main() {
     final field = find.byType(TextField).at(1);
     expect(field, findsOneWidget);
     return tester.widget<TextField>(field).controller!;
+  }
+
+  for (final (name, index) in [('Before', 1), ('After', 2)]) {
+    testWidgets('a tap on the bar writes into $name and keeps the focus', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      final field = find.byType(TextField).at(index);
+      final TextField(:controller!, :focusNode!) = tester.widget(field);
+      await tester.ensureVisible(field);
+      await tester.showKeyboard(field);
+      await tester.enterText(field, 'one two');
+      controller.selection = const TextSelection(
+        baseOffset: 4,
+        extentOffset: 7,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MarkdownBar),
+          matching: find.bySemanticsIdentifier(
+            SemanticsIds.markdownBarShortcut('default_bold'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.text, 'one **two**');
+      expect(controller.selection, const TextSelection.collapsed(offset: 11));
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    });
   }
 
   /// Rewrites the field the way typing would: the text grows and the

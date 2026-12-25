@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -222,27 +223,18 @@ class GeneratorSheetRobot {
 
   /// The line-break marks the card draws, each with its ink.
   List<Color?> get previewMarks {
-    final marks = <Color?>[];
-    final glyph = String.fromCharCode(Icons.keyboard_return_rounded.codePoint);
-    for (final text in tester.widgetList<RichText>(
-      find.descendant(
-        of: carrier(SemanticsIds.generatorPreview),
-        matching: find.byType(RichText),
-      ),
-    )) {
-      text.text.visitChildren((span) {
-        if (span is TextSpan && span.text == glyph) {
-          expect(
-            span.style!.fontFamily,
-            Icons.keyboard_return_rounded.fontFamily,
-          );
-          marks.add(span.style!.color);
-        }
-        return true;
-      });
+    for (final mark in tester.widgetList<Icon>(_previewMark)) {
+      expect(mark.icon, Icons.keyboard_return_rounded);
     }
-    return marks;
+    return [
+      for (final mark in tester.widgetList<Icon>(_previewMark)) mark.color,
+    ];
   }
+
+  Finder get _previewMark => find.descendant(
+    of: carrier(SemanticsIds.generatorPreview),
+    matching: find.byType(Icon),
+  );
 
   /// The boxes of the texts in the card, the number and the line of each row
   /// in turn.
@@ -251,7 +243,18 @@ class GeneratorSheetRobot {
         in find
             .descendant(
               of: carrier(SemanticsIds.generatorPreview),
-              matching: find.byType(RichText),
+              // The texts, and not the marks inside them.
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is RichText &&
+                    find
+                        .descendant(
+                          of: _previewMark,
+                          matching: find.byWidget(widget),
+                        )
+                        .evaluate()
+                        .isEmpty,
+              ),
             )
             .evaluate()
             // The section label and its count.
@@ -401,13 +404,25 @@ class GeneratorSheetRobot {
 
   Rect get bar => tester.getRect(carrier(SemanticsIds.generatorBar));
 
+  /// The strip and the bar, with the line they stand under.
+  Finder get dock => find.descendant(
+    of: sheet,
+    matching: find.byWidgetPredicate(
+      (widget) => widget is TextFieldTapRegion && widget.child is Column,
+    ),
+  );
+
   /// Taps the bar's button of the shortcut [id].
-  Future<void> tapShortcut(String id) async {
+  Future<void> tapShortcut(
+    String id, {
+    PointerDeviceKind kind = PointerDeviceKind.touch,
+  }) async {
     await tester.tap(
       find.descendant(
         of: carrier(SemanticsIds.generatorBar),
         matching: carrier(SemanticsIds.markdownBarShortcut(id)),
       ),
+      kind: kind,
     );
     await tester.pumpAndSettle();
   }

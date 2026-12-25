@@ -18,6 +18,28 @@ enum _TextSlot {
 class _TokenTextController extends TextEditingController {
   _TokenTextController({super.text});
 
+  static final RegExp _foreignBreak = RegExp(r'\r\n?');
+
+  /// Reads every line break as Enter's own. A paste from Windows brings two
+  /// characters for one, which the field would keep and the note would not.
+  @override
+  set value(TextEditingValue typed) {
+    if (!typed.text.contains('\r')) {
+      super.value = typed;
+      return;
+    }
+    String plain(String text) => text.replaceAll(_foreignBreak, '\n');
+    int at(int offset) =>
+        offset < 0 ? offset : plain(typed.text.substring(0, offset)).length;
+    super.value = TextEditingValue(
+      text: plain(typed.text),
+      selection: typed.selection.copyWith(
+        baseOffset: at(typed.selection.baseOffset),
+        extentOffset: at(typed.selection.extentOffset),
+      ),
+    );
+  }
+
   /// The tokens an insert would replace in this field.
   Set<String> liveTokens = const {};
 
@@ -195,16 +217,19 @@ class _TokenStripState extends State<_TokenStrip> {
   @override
   Widget build(BuildContext context) {
     final live = widget.chips.indexWhere((chip) => chip.enabled);
-    return SingleChildScrollView(
-      controller: _scroll,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: RowMetrics.groupInset),
-      child: Row(
-        spacing: FormMetrics.chipSpacing,
-        children: [
-          for (final (i, chip) in widget.chips.indexed)
-            KeyedSubtree(key: i == live ? _live : null, child: chip),
-        ],
+    return MarkdownBarEdgeFade(
+      ground: Theme.of(context).colorScheme.pageGround,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: RowMetrics.groupInset),
+        child: Row(
+          spacing: FormMetrics.chipSpacing,
+          children: [
+            for (final (i, chip) in widget.chips.indexed)
+              KeyedSubtree(key: i == live ? _live : null, child: chip),
+          ],
+        ),
       ),
     );
   }

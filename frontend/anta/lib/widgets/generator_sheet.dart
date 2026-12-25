@@ -219,7 +219,7 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
             dockHeight -
             _GeneratorPreview.heightIn(context) -
             _previewPadding.vertical >=
-        FormMetrics.generatorPinnedMinBody;
+        FormMetrics.generatorPinnedMinBody(MediaQuery.textScalerOf(context));
     final emptyReason = !_plan.isEmpty
         ? null
         : _config.weekdays.isEmpty

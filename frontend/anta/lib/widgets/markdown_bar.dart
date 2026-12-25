@@ -434,14 +434,16 @@ class _MarkdownBarState extends State<MarkdownBar> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ...shortcutButtons,
-                      const SizedBox(
-                        width: MarkdownBarMetrics.singleRowDividerGap,
-                      ),
-                      const MarkdownBarDivider(),
-                      const SizedBox(
-                        width: MarkdownBarMetrics.singleRowDividerGap,
-                      ),
-                      ...utilityButtons,
+                      if (utilityButtons.isNotEmpty) ...[
+                        const SizedBox(
+                          width: MarkdownBarMetrics.singleRowDividerGap,
+                        ),
+                        const MarkdownBarDivider(),
+                        const SizedBox(
+                          width: MarkdownBarMetrics.singleRowDividerGap,
+                        ),
+                        ...utilityButtons,
+                      ],
                     ],
                   ),
                 ),

@@ -185,11 +185,8 @@ class FormEntryRow extends FormDividedRow {
         : reserveTrailingSlot
         ? const SizedBox.square(dimension: FormMetrics.trailingButtonSize)
         : const SizedBox(width: FormMetrics.rowEndPadding);
-    final firstLine = math.max(
-      FormMetrics.rowMinHeight,
-      MediaQuery.textScalerOf(context).scale(FormMetrics.labelSize) *
-              textStyle.height! +
-          FormMetrics.searchFieldPadding.vertical,
+    final firstLine = FormMetrics.entryRowHeight(
+      MediaQuery.textScalerOf(context),
     );
     Widget onFirstLine(Widget child) => grows
         ? SizedBox(

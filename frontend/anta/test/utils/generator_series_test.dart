@@ -597,6 +597,23 @@ void main() {
       );
     });
 
+    test('a counter on a value\'s second line counts once a value, in '
+        'order', () {
+      final plan = planOf(
+        const GeneratorConfig(
+          beforeText: '- [ ] set\n  no. {c1}',
+          middle: GeneratorMiddle.none,
+          count: 3,
+          counters: [CounterBinding(counterId: 'a')],
+        ),
+      );
+      expect(plan.counterTokens, [0, 0, 0]);
+      expect(
+        plan.render(const [5, 6, 7]),
+        '- [ ] set\n  no. 5\n- [ ] set\n  no. 6\n- [ ] set\n  no. 7',
+      );
+    });
+
     test('a null counter value leaves its token as typed', () {
       expect(
         planOf(counting).render(const [10, null, 12, 13, 14, null, 16, null]),
@@ -971,6 +988,25 @@ void main() {
         place('- [ ] ', '', separator: ', ', series: '- a\nb').replaceBefore,
         6,
       );
+    });
+
+    test('a break the series brings at an edge is not doubled', () {
+      for (final (before, after, series, text, caret) in [
+        ('', 'tail', 'a\n', 'a\n', 2),
+        ('', 'tail', 'a\n\n', 'a\n\n', 3),
+        ('head', '', '\na', '\na', 2),
+        ('head', 'tail', '\na\n', '\na\n', 3),
+        ('head', 'tail', '\n', '\n', 1),
+        // The edge without one still takes its break.
+        ('head', 'tail', 'a\n', '\na\n', 3),
+        ('head', 'tail', '\na', '\na\n', 2),
+      ]) {
+        expect(place(before, after, separator: '', series: series), (
+          text: text,
+          caretOffset: caret,
+          replaceBefore: 0,
+        ), reason: '"$before", "$series", "$after"');
+      }
     });
 
     test('an empty series adds no line of its own', () {

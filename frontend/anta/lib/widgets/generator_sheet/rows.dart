@@ -610,12 +610,13 @@ mixin _GeneratorRows on _GeneratorDraft {
   /// would stand on the field it serves: the bar goes first, then the strip.
   _Dock _dockFor(_TextSlot? slot, double room) {
     if (slot != null) {
+      final least = FormMetrics.generatorPinnedMinBody(
+        MediaQuery.textScalerOf(context),
+      );
       final strip = _hasLiveChip(slot);
       for (final bar in {widget.barShortcuts.isNotEmpty, false}) {
         final _Dock dock = (strip: strip, bar: bar);
-        if (room - _dockHeight(dock) >= FormMetrics.generatorPinnedMinBody) {
-          return dock;
-        }
+        if (room - _dockHeight(dock) >= least) return dock;
       }
     }
     return (strip: false, bar: false);
@@ -697,7 +698,7 @@ mixin _GeneratorRows on _GeneratorDraft {
         for (final (name, label, text) in const [
           ('task', '- [ ]', '- [ ] '),
           ('bullet', '-', '- '),
-          ('number', '1.', '$_ordinalToken. '),
+          ('number', '$_ordinalToken.', '$_ordinalToken. '),
         ])
           chip(
             label,

@@ -121,6 +121,13 @@ void main() {
       ', ',
       'on \na\nb, a\nb|\n, then',
     ),
+    (
+      'breaks of the series\' own at both edges, none added to them',
+      'head|tail',
+      '\na\n',
+      '',
+      'head\na\n|tail',
+    ),
     ('the first line of the note', '|', 'a\nb', '\n', 'a\nb|'),
     ('the last line of the note', 'x\n|', 'a\nb', '\n', 'x\na\nb|'),
   ]) {

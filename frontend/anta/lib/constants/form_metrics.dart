@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -109,6 +111,13 @@ abstract final class FormMetrics {
   static const EdgeInsets searchFieldPadding = EdgeInsets.symmetric(
     vertical: (rowMinHeight - labelLineHeight) / 2,
   );
+
+  /// How tall a row to type into stands on one line of text.
+  static double entryRowHeight(TextScaler scaler) =>
+      math.max(rowMinHeight, _labelLine(scaler) + searchFieldPadding.vertical);
+
+  static double _labelLine(TextScaler scaler) =>
+      scaler.scale(labelSize) * (labelLineHeight / labelSize);
 
   /// The room a text field keeps around its caret when it scrolls itself
   /// into view — `TextField`'s own default, named so a row can hand it on.
@@ -638,10 +647,17 @@ abstract final class FormMetrics {
   /// Between a preview line's number and its text.
   static const double generatorPreviewGutterGap = 10;
 
-  /// The least of the Generator's form that must show under the pinned
-  /// preview — one row and the edge of the next. With less, in landscape with
-  /// the keyboard up, the preview scrolls with the form instead.
-  static const double generatorPinnedMinBody = 64;
+  /// The least of the Generator's form that must show between the pinned
+  /// preview and what stands over the keyboard: a text row, a second line of
+  /// it, and [generatorPinnedEdge] of what follows. With less the preview
+  /// scrolls with the form, and the rows over the keyboard give way. It grows
+  /// with the text scale and never with what is typed, or the preview would
+  /// leave under the hand.
+  static double generatorPinnedMinBody(TextScaler scaler) =>
+      entryRowHeight(scaler) + _labelLine(scaler) + generatorPinnedEdge;
+
+  /// How much of the next row says that the form goes on.
+  static const double generatorPinnedEdge = 16;
 
   /// The widest a chip that carries a counter's own name gets in the strip
   /// over the keyboard: about twenty letters and the token, so the chips

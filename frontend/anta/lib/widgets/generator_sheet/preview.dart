@@ -39,17 +39,14 @@ class _PreviewContent {
     );
   }
 
-  /// Stands for a line break in a value, which is drawn on one line. A glyph
-  /// of the icon font: a "↵" is the system font's to draw or not.
-  static const IconData _lineBreakGlyph = Icons.keyboard_return_rounded;
-
-  /// [text] as the preview draws it, each line break its mark.
+  /// [text] as the preview draws it, on one line, each line break its mark:
+  /// an icon, since a "↵" is the system font's to draw or not.
   static TextSpan drawn(String text, ColorScheme colorScheme) {
-    final mark = TextSpan(
-      text: String.fromCharCode(_lineBreakGlyph.codePoint),
-      style: TextStyle(
-        fontFamily: _lineBreakGlyph.fontFamily,
-        package: _lineBreakGlyph.fontPackage,
+    final mark = WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Icon(
+        Icons.keyboard_return_rounded,
+        size: FormMetrics.descriptionFontSize,
         color: colorScheme.onSurfaceVariant,
       ),
     );

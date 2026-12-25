@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/config/default_markdown_shortcuts.dart';
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
@@ -12,6 +15,7 @@ import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/widgets/form_rows.dart'
     show FormCaptionSlot, FormPickerRow, FormStepperRow;
 import 'package:anta/widgets/generator_sheet.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -1086,12 +1090,64 @@ void main() {
       await robot.close();
     });
 
-    testWidgets('the numbered marker writes the value\'s own number', (
-      tester,
-    ) async {
+    testWidgets('a paste from Windows brings plain line breaks, the caret '
+        'behind it', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      final outcome = await robot.open();
+      await robot.toggleMore();
+      const pasted = 'foo\r\nbar\rbaz';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {'text': pasted},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      for (final id in [
+        SemanticsIds.generatorBefore,
+        SemanticsIds.generatorAfter,
+        SemanticsIds.generatorBeforeSeries,
+        SemanticsIds.generatorAfterSeries,
+      ]) {
+        await robot.type(id, 'x|y');
+        final controller = robot.controllerOf(id);
+        controller.selection = const TextSelection(
+          baseOffset: 1,
+          extentOffset: 2,
+        );
+        await tester
+            .state<EditableTextState>(
+              find.descendant(
+                of: robot.carrier(id),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .pasteText(SelectionChangedCause.keyboard);
+        await tester.pumpAndSettle();
+        expect(controller.text, 'xfoo\nbar\nbazy', reason: id);
+        expect(
+          controller.selection,
+          const TextSelection.collapsed(offset: 12),
+          reason: id,
+        );
+      }
+      await robot.close();
+      expect(outcome.drafts.single.beforeText, 'xfoo\nbar\nbazy');
+    });
+
+    testWidgets('the numbered marker writes the value\'s own number, and '
+        'reads as what it writes', (tester) async {
       final robot = GeneratorSheetRobot(tester);
       await robot.open();
       await robot.focus(SemanticsIds.generatorBefore);
+      expect(robot.chipLabel(SemanticsIds.generatorMarker('number')), '{n}.');
       await robot.tap(SemanticsIds.generatorMarker('number'));
       expect(robot.textIn(SemanticsIds.generatorBefore), '{n}. ');
       expect(robot.previewLines, [
@@ -1392,6 +1448,114 @@ void main() {
   });
 
   group('the markdown bar', () {
+    testWidgets('and the strip stand under one hairline, with none between', (
+      tester,
+    ) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(barShortcuts: barShortcuts);
+      await robot.focus(SemanticsIds.generatorBefore);
+      final ground = Theme.of(tester.element(robot.sheet)).colorScheme;
+      final line = find.descendant(
+        of: robot.dock,
+        matching: find.byType(Divider),
+      );
+      expect(line, findsOneWidget);
+      expect(tester.widget<Divider>(line).color, ground.rowDivider);
+      expect(tester.getRect(line).height, 1);
+      expect(tester.getTopLeft(line), tester.getTopLeft(robot.dock));
+      expect(
+        find.descendant(
+          of: robot.dock,
+          matching: find.byType(MarkdownBarDivider),
+        ),
+        findsNothing,
+      );
+      // The bar's own line is part of the background it is drawn without.
+      expect(
+        tester
+            .widget<Container>(
+              find
+                  .descendant(
+                    of: robot.carrier(SemanticsIds.generatorBar),
+                    matching: find.byType(Container),
+                  )
+                  .first,
+            )
+            .decoration,
+        isNull,
+      );
+      // Both rows fade at their edges into the sheet's ground.
+      expect(
+        [
+          for (final fade in tester.widgetList<MarkdownBarEdgeFade>(
+            find.descendant(
+              of: robot.dock,
+              matching: find.byType(MarkdownBarEdgeFade),
+            ),
+          ))
+            fade.ground,
+        ],
+        [ground.pageGround, ground.pageGround],
+      );
+      await robot.close();
+    });
+
+    // On a desktop a press outside a text field takes its focus; the dock is
+    // no outside.
+    testWidgets(
+      'a mouse on a chip or a button leaves the focus in the field',
+      (tester) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(barShortcuts: barShortcuts);
+        await robot.focus(SemanticsIds.generatorBefore);
+        await tester.tap(
+          robot.carrier(SemanticsIds.generatorMarker('task')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(robot.textIn(SemanticsIds.generatorBefore), '- [ ] ');
+        expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+
+        await robot.tapShortcut('default_bold', kind: PointerDeviceKind.mouse);
+        expect(robot.textIn(SemanticsIds.generatorBefore), '- [ ] ****');
+        expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+        await robot.close();
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+      }),
+    );
+
+    for (final id in [
+      SemanticsIds.generatorBeforeSeries,
+      SemanticsIds.generatorAfterSeries,
+    ]) {
+      testWidgets('a tap writes into $id, on its caret\'s line', (
+        tester,
+      ) async {
+        final robot = GeneratorSheetRobot(tester);
+        final outcome = await robot.open(barShortcuts: barShortcuts);
+        await robot.toggleMore();
+        await robot.type(id, 'Plan\n');
+        await robot.tapShortcut('default_bold');
+        expect(robot.textIn(id), 'Plan\n****');
+        expect(
+          robot.controllerOf(id).selection,
+          const TextSelection.collapsed(offset: 7),
+        );
+        expect(robot.hasFocus(id), isTrue);
+        await robot.close();
+        final draft = outcome.drafts.single;
+        expect(
+          id == SemanticsIds.generatorBeforeSeries
+              ? draft.beforeSeriesText
+              : draft.afterSeriesText,
+          'Plan\n****',
+        );
+      });
+    }
+
     testWidgets('stands under the strip while a text is typed, and nowhere '
         'else', (tester) async {
       final robot = GeneratorSheetRobot(tester);
@@ -1530,19 +1694,25 @@ void main() {
 
     // On a desktop the menu takes the focus while it is open.
     testWidgets(
-      'the heading menu\'s pick lands in the field',
+      'the heading menu\'s pick lands in the field, at the level picked',
       (tester) async {
         final robot = GeneratorSheetRobot(tester);
         await robot.open(barShortcuts: barShortcuts);
         await robot.type(SemanticsIds.generatorBefore, 'Day');
-        await robot.tapShortcut('default_header');
-        expect(robot.barShown, isTrue);
-        await tester.tap(
-          find.bySemanticsIdentifier(SemanticsIds.editorHeadingLevel(1)),
-        );
-        await tester.pumpAndSettle();
-        expect(robot.textIn(SemanticsIds.generatorBefore), '# Day');
-        expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+        for (final (level, text) in [
+          (3, '### Day'),
+          (2, '## Day'),
+          (2, 'Day'),
+        ]) {
+          await robot.tapShortcut('default_header');
+          expect(robot.barShown, isTrue);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.editorHeadingLevel(level)),
+          );
+          await tester.pumpAndSettle();
+          expect(robot.textIn(SemanticsIds.generatorBefore), text);
+          expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+        }
         await robot.close();
       },
       variant: const TargetPlatformVariant({
@@ -1567,7 +1737,7 @@ void main() {
           (120.0, true, false),
           (160.0, false, false),
           (120.0, true, false),
-          (90.0, true, true),
+          (70.0, true, true),
           (160.0, false, false),
           (0.0, true, true),
         ]) {
@@ -1575,7 +1745,7 @@ void main() {
           await tester.pumpAndSettle();
           expect((robot.stripShown, robot.barShown), (strip, bar));
           final (_, view) = robot.rowAndView(id);
-          expect(view.height, greaterThanOrEqualTo(64));
+          if (strip) expect(view.height, greaterThanOrEqualTo(84));
           final caret = robot.caretOnScreen(id);
           expect(caret.top, greaterThanOrEqualTo(view.top), reason: id);
           expect(caret.bottom, lessThanOrEqualTo(view.bottom), reason: id);
@@ -1623,6 +1793,30 @@ void main() {
         expect(top(), before, reason: 'at $keyboard');
       }
       expect(robot.barShown, isTrue);
+      await robot.close();
+    });
+
+    testWidgets('the preview stands or scrolls by the room there is, whatever '
+        'is typed', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(barShortcuts: barShortcuts);
+      for (final (keyboard, pinned) in [(300.0, true), (340.0, false)]) {
+        await robot.focus(SemanticsIds.generatorBefore);
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        for (final text in ['', 'a', 'a\nb', 'a\nb\nc\nd\ne', 'a']) {
+          await tester.enterText(
+            find.descendant(
+              of: robot.carrier(SemanticsIds.generatorBefore),
+              matching: find.byType(EditableText),
+            ),
+            text,
+          );
+          await tester.pumpAndSettle();
+          expect(robot.previewPinned, pinned, reason: '"$text" at $keyboard');
+          expect((robot.stripShown, robot.barShown), (true, true));
+        }
+      }
       await robot.close();
     });
 
@@ -1959,10 +2153,10 @@ void main() {
     await robot.close();
   });
 
-  // In Romanian at 2.0 the title takes a line of its own, and the preview
-  // then gives its place to the two rows over the keyboard.
+  // At 2.0 a text row and a second line of it no longer fit between the
+  // preview and the two rows over the keyboard, so the preview scrolls away.
   for (final (locale, scale, dark, pinned) in [
-    ('de', 2.0, false, true),
+    ('de', 2.0, false, false),
     ('ro', 2.0, true, false),
     ('en', 1.0, false, true),
   ]) {
