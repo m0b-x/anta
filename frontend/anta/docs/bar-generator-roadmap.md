@@ -1,21 +1,21 @@
 # Markdown bar — the Generator (2026-12-25)
 
-**Status: IN PROGRESS 2026-12-25 — G4 (line breaks in the text fields and
-the markdown bar in the sheet, HA–HH, §3.6 "Line breaks and the bar") is
-being built on the owner's first look; then its review and, on the owner's
-word, the merge. Before it: issue #24, branch
-`feature/24-bar-generator`, pull request #27. G1 (model, series, settings)
-is `bde99700`, its review answered in `a262eecf`; G2 (the sheet) is
-`3a5ccf36`, its code and design reviews answered in `c910c914`; G3 (button,
-insert, the limit's row) is `7bb6d54b`, its review answered in `ceb9b9bb`.
-The gate is green on that tree (`dart analyze lib test` clean, the whole
-suite `+25957 ~21`). The device pass is green on `2400c78b`: `browser` 9/9
-with the new `08_generator`, the flow again in dark, `de` and text 2.0,
-and 100 lines counting a counter left the sheet 0.37 s after Insert
-(0.32 s for seven), `qa errors` clean. The owner's: the merge, the lead's
-readings GK–GZ, GJ inside a word (§8), the ro/de words, and the phone
-look — the driver build shows no soft keyboard, so §3.6's device-only
-list and TalkBack never ran.**
+**Status: BUILT 2026-12-25 — issue #24, branch
+`feature/24-bar-generator`, pull request #27, merged on the owner's word
+after G4's review. G1 (model, series, settings) is `bde99700`, its review
+answered in `a262eecf`; G2 (the sheet) is `3a5ccf36`, its code and design
+reviews answered in `c910c914`; G3 (button, insert, the limit's row) is
+`7bb6d54b`, its review answered in `ceb9b9bb`; G4 (line breaks in the texts
+and the markdown bar in the sheet, HA–HK, on the owner's first look) is
+`289d291b`, its code and design reviews answered in `3b96311b`. The gate is
+green on the branch with `main` merged in (`dart analyze lib test` clean,
+the whole suite `+26003 ~21`). Device: `browser` 10/10 on `3b96311b` with
+`08_generator` and `09_generator_text`, the second again in dark, `de` and
+text 2.0, `qa errors` clean; on `2400c78b`, 100 lines counting a counter
+left the sheet 0.37 s after Insert (0.32 s for seven). The owner's: the
+lead's readings GK–GZ and HD–HK, GJ inside a word (§8), the ro/de words,
+and the phone look — the driver build shows no soft keyboard, so §3.6's
+device-only list and TalkBack never ran.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
@@ -149,6 +149,18 @@ The lead's readings on those three:
   the shortcut editor's bar writes into a text field. Undo, redo and the
   bar's settings are off there too. A custom shortcut's `{c1}` arrives as
   typed and is then the Generator's own token (GU).
+- **HI** (from G4's review) In a text field the heading menu writes the
+  level picked and a date shortcut keeps its offset, as in the note. The
+  shortcut editor's bar added one hash whatever was picked and wrote today;
+  the shared function corrects both places. Not taken: the letter of "the
+  shortcut editor's bar, unchanged", which would have shown that to everyone
+  who opens the menu in the sheet.
+- **HJ** (from G4's review) Placement adds no line break where the series
+  brings its own: none in front of a series that starts with one, none
+  behind one that ends with one — DA's rule at the series' two edges.
+- **HK** (from G4's design review) The numbered marker's chip reads `{n}.`,
+  not GX's `1.`: it stands above the bar's numbered-list button, which
+  writes a literal `1. `.
 
 The designer's defaults, taken by the lead on those renders — the owner saw
 the renders, not each letter:
@@ -347,7 +359,8 @@ scale is clamped at 1.4 (DJ). The header draws no hairline;
 `FormHeaderHairline` goes under the preview. One semantics node: "Preview,
 7 lines", then the lines shown. New `FormMetrics`: `generatorPreviewLines`
 3, `generatorPreviewMaxTextScale` 1.4, `generatorPreviewGutterGap` 10,
-`generatorPinnedMinBody` 64. **Unpin rule:** when pinning would leave the
+`generatorPinnedMinBody` (64 flat until G4; since then a function of the
+text scale, 84 dp at 1.0 and 124 at 2.0). **Unpin rule:** when pinning would leave the
 scroll area under `generatorPinnedMinBody` (landscape with the keyboard
 up), the preview becomes the first scrolling child.
 
@@ -362,7 +375,7 @@ unbound one stays plain.
 **The strip above the keyboard** (DI, GX). Shown only while one of the four
 text fields has the focus, inside a `TextFieldTapRegion` so a tap keeps it:
 a `rowDivider` hairline over a horizontal scroller of `FormChip`s — the
-markers `- [ ]`, `-`, `1.` (they write `- [ ] `, `- ` and `{n}. `; enabled
+markers `- [ ]`, `-`, `{n}.` (`1.` until HK; they write `- [ ] `, `- ` and `{n}. `; enabled
 in Before only), then `No. {n}` · `Copy {k}` · `Counter 1 {c1}` ·
 `Counter 2 {c2}` (a bound counter shows its own name, `singleLine`). A tap
 replaces the selection at the caret. `{n}` and `{k}` are off in the series
@@ -468,6 +481,12 @@ on the settings page `markdown-generator-limit`,
   focused field, which keeps the focus.
 - The host hands the sheet the shortcuts its own bar shows; the sheet reads
   no bloc.
+- After its two reviews: the floor under which the preview unpins follows
+  the text scale (a one-line text row, one more line and the edge), never
+  the typed line count — at 64 dp flat a four-line field showed two lines
+  on 360 × 780; the strip fades at its edges as the bar does; a bar without
+  utility buttons draws no trailing divider; a pasted `\r\n` or `\r`
+  arrives as `\n`.
 
 **For the design review and the device.** Re-render: rest, the keyboard in
 Before and in After, the three middles, empty, cut, a pinned until, the
@@ -493,8 +512,10 @@ TalkBack on the preview, the Reset message over the last rows.
 - The bars in `event_description_sheet.dart`, `event_editor_sheet/` and
   `guide_try_editor.dart` behave as today (GR).
 - What the shortcut editor's bar writes into its own Before and After
-  fields: G4 moves that code into one shared function and changes nothing
-  it does. `MarkdownBar`'s constructor takes no new parameter.
+  fields: G4 moves that code into one shared function and changes three
+  things on purpose — the heading level picked, a date's offset (HI), and a
+  heading at offset 0, which threw. `MarkdownBar`'s constructor takes no new
+  parameter.
 
 ## 5. Facts from the tree (HEAD `be223d2a`, re-grep before editing)
 
@@ -562,6 +583,12 @@ TalkBack on the preview, the Reset message over the last rows.
   visible buttons reappear in a restored bar, which is the owner's call.
 - Counters that finish loading while the sheet is open: the preview showed
   the tokens and the insert writes numbers.
+- From G4's reviews: Enter continuing a list in the sheet's fields, as the
+  shortcut editor's do; the strip's markers in After, which can now start a
+  line (the bar's buttons work there); a preview row cut ahead of the value
+  that changes, not at its end — a long or many-line Before makes the three
+  rows read alike; the line-break mark's height and TalkBack's reading of
+  the `-` chip, on a device.
 - GJ with the caret inside a word: the line is split there (`Σ 827.50 ba`,
   the series, then `lance` — the device pass at text 2.0, where the tap
   landed mid-word). It is the letter of the owner's choice and one undo
