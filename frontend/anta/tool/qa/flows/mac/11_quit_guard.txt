@@ -1,0 +1,70 @@
+# cmd+q over an open Add event form: a clean one lets the app go, a half made
+# one holds it with its own question, once, whatever state the window and the
+# form are in. Keep editing keeps the text, Discard ends the app.
+# - A `window key cmd+q` that ends the app is red, as nothing is left to
+#   answer the step: so each of them also says that the app is still up.
+# - The settle after a quit that is refused gives the app the time to go: one
+#   that ends would answer the key first.
+# - "One question" is `wait … --nth 1 --gone`: there is no second node.
+# - `window click` refuses a hidden window, so it is what shows that the quit
+#   brought it back.
+# - Every launch lands on the calendar, the place the last one left.
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:calendar-add-event --wait id:event-title
+errors --strict
+window key cmd+q --quits
+launch
+window show
+window size 1280x800
+wait id:calendar-month-title
+
+tap id:calendar-add-event --wait id:event-title
+tap id:event-title
+type "QA unsaved"
+window key cmd+q --wait id:unsaved-dialog
+tap id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA unsaved"
+
+# A second quit under the question of the first.
+window key cmd+q --wait id:unsaved-dialog
+window key cmd+q --settle 1500
+wait id:unsaved-dialog --nth 1 --gone
+expect id:unsaved-dialog
+tap id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA unsaved"
+
+# The form's own question first, from its close button.
+tap id:event-close --wait id:unsaved-dialog
+window key cmd+q --settle 1500
+wait id:unsaved-dialog --nth 1 --gone
+expect id:unsaved-dialog
+tap id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+
+# The window closed, which only hides it.
+window close
+window key cmd+q --wait id:unsaved-dialog
+window click id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA unsaved"
+
+# The whole app hidden, as a quit from the Dock finds it.
+window key cmd+h
+window key cmd+q --wait id:unsaved-dialog
+window click id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA unsaved"
+
+# A clean sheet over the form closes, and the form is asked.
+tap id:event-description-expand --wait id:description-done
+window key cmd+q --wait id:unsaved-dialog
+expect id:unsaved-dialog --absent id:description-done
+tap id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA unsaved"
+
+window key cmd+q --wait id:unsaved-dialog
+errors --strict
+tap id:unsaved-discard --quits
+launch
+window show
+window size 1280x800
+wait id:calendar-month-title
+expect id:calendar-add-event --absent id:mac-panel --absent "QA unsaved"
+errors --strict

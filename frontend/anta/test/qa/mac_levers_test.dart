@@ -12,6 +12,7 @@ import '../../tool/qa/qa.dart'
         QaCommandRunner,
         QaContext,
         QaMarkers,
+        TapCommand,
         TargetLookup,
         WheelCommand,
         WindowCommand,
@@ -254,6 +255,27 @@ void main() {
         }
         expect(mac.sent, isEmpty);
       });
+
+      test('goes with a tap as well, on the Mac alone', () async {
+        const tap = ['tap', 'id:near-row', '--quits'];
+
+        final quitting = _Mac()..onRequest = (mac) => mac.lose();
+        expect(await quitting.run(tap), 0);
+        expect(quitting.said.last, contains('the app has quit'));
+
+        final staying = _Mac();
+        expect(await staying.run(tap), exitTarget);
+        expect(staying.said.last, contains('still up'));
+
+        final asked = _Mac();
+        expect(await asked.run([...tap, '--dump']), exitUsage);
+        expect(asked.sent, isEmpty);
+
+        final phone = _Mac(DeviceKind.android);
+        expect(await phone.run(tap), exitUsage);
+        expect(phone.said.last, startsWith('`tap --quits` is not available'));
+        expect(phone.sent, isEmpty);
+      });
     });
 
     test('an agent that predates an op is named as the reason', () async {
@@ -408,6 +430,7 @@ class _Mac implements VmServiceClient {
         HoverCommand(),
         WheelCommand(),
         WindowCommand(quitPatience: Duration.zero),
+        TapCommand(quitPatience: Duration.zero),
         ErrorsCommand(),
         _MarkVerb(),
       ],

@@ -3160,10 +3160,78 @@ abstract class TargetCommand extends QaCommand {
   }
 }
 
-class TapCommand extends TargetCommand with PostActions {
-  TapCommand() {
+/// `--quits`, for an action that ends the Mac app: the app takes its answer
+/// with it, so the step waits for the process to go instead.
+mixin EndsApp on QaCommand {
+  /// How long `--quits` waits for the app to be gone.
+  Duration get quitPatience;
+
+  void addQuitsFlag(ArgParser parser, String what) => parser.addFlag(
+    'quits',
+    negatable: false,
+    help:
+        '$what Waits for the process to go and fails when it stays; takes no '
+        '--wait, --shot or --dump, which would ask an app that is gone.',
+  );
+
+  /// The options of [addPostActionOptions], all of which need a living app.
+  static const List<String> _afterActing = [
+    'wait',
+    'wait-gone',
+    'wait-timeout',
+    'settle',
+    'shot',
+    'dump',
+  ];
+
+  /// Whether `--quits` was given, once nothing beside it speaks against it.
+  bool readQuits() {
+    if (!(argResults!['quits'] as bool)) return false;
+    for (final after in _afterActing) {
+      if (!argResults!.wasParsed(after)) continue;
+      throw UsageFailure(
+        '--$after asks the app, which --quits has ended: put it in a step '
+        'of its own, before the quit or after the next `launch`',
+      );
+    }
+    return true;
+  }
+
+  /// Runs [act] and waits for the app to be gone; [did] is what it was, as
+  /// the verb reports it.
+  Future<int> endApp(Future<void> Function() act, {required String did}) async {
+    final ctx = context;
+    final device = await ctx.device();
+    try {
+      await act();
+    } on ConnectionLost {
+      // Expected. Any other failure is of an action that never happened.
+    }
+    final gone = await pollUntil<bool>(
+      timeout: quitPatience,
+      interval: const Duration(milliseconds: 100),
+      probe: () async => await device.appPid() == null ? true : null,
+    );
+    if (gone == null) {
+      throw TargetFailure(
+        '$did: the app is still up ${quitPatience.inSeconds} s later (does it '
+        'ask something?)',
+      );
+    }
+    await ctx.forgetAgent();
+    out('$did: the app has quit');
+    return 0;
+  }
+}
+
+class TapCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
+  TapCommand({this.quitPatience = const Duration(seconds: 15)}) {
+    addQuitsFlag(argParser, 'macOS: the tap ends the app.');
     addPostActionOptions(argParser);
   }
+
+  @override
+  final Duration quitPatience;
 
   @override
   String get name => 'tap';
@@ -3174,11 +3242,17 @@ class TapCommand extends TargetCommand with PostActions {
   @override
   Future<int> run() async {
     final ctx = context;
+    final quits = readQuits();
+    // Elsewhere the process outlives the app's screen.
+    if (quits) await macAgent('tap --quits');
     final lookup = await target();
     warnIfForeign(lookup.tree);
     final (x, y, description) = pressPoint(lookup);
-    await (await ctx.driver()).tap(x, y);
-    out('tapped $x,$y  $description');
+    final driver = await ctx.driver();
+    final did = 'tapped $x,$y  $description';
+    if (quits) return endApp(() => driver.tap(x, y), did: did);
+    await driver.tap(x, y);
+    out(did);
     await runPostActions();
     return 0;
   }
@@ -3186,11 +3260,13 @@ class TapCommand extends TargetCommand with PostActions {
 
 /// The verbs only the Mac app takes: a phone has no pointer and no window.
 mixin MacVerb on QaCommand {
-  Future<AgentClient> macAgent() async {
+  /// The Mac app's agent, for this verb or for the one [form] of it that no
+  /// phone has.
+  Future<AgentClient> macAgent([String? form]) async {
     final device = await context.device();
     if (device.kind != DeviceKind.macos) {
       throw UnsupportedOnPlatform(
-        '`$name`',
+        '`${form ?? name}`',
         device.label,
         instead: 'it drives the Mac app\'s pointer and window (-d macos)',
       );
@@ -3340,21 +3416,14 @@ class WheelCommand extends TargetCommand with PostActions, MacVerb {
 
 /// The native window, by the agent's `window` op: what a flow can ask of it
 /// without writing JSON.
-class WindowCommand extends TargetCommand with PostActions, MacVerb {
+class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
   WindowCommand({this.quitPatience = const Duration(seconds: 15)}) {
-    argParser.addFlag(
-      'quits',
-      negatable: false,
-      help:
-          'With `key`: the key ends the app (cmd+q). Waits for the process to '
-          'go and fails when it stays; takes no --wait, --shot or --dump, '
-          'which would ask an app that is gone.',
-    );
+    addQuitsFlag(argParser, 'With `key`: the key ends the app (cmd+q).');
     addHeldKeysOption(argParser);
     addPostActionOptions(argParser);
   }
 
-  /// How long `--quits` waits for the app to be gone.
+  @override
   final Duration quitPatience;
 
   @override
@@ -3372,18 +3441,9 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb {
   Future<int> run() async {
     final rest = argResults!.rest;
     final action = rest.firstOrNull;
-    final quits = argResults!['quits'] as bool;
+    final quits = readQuits();
     if (quits && action != AgentWindowActions.key) {
       throw UsageFailure('--quits goes with `window key <chord>`');
-    }
-    if (quits) {
-      for (final after in _afterActing) {
-        if (!argResults!.wasParsed(after)) continue;
-        throw UsageFailure(
-          '--$after asks the app, which --quits has ended: put it in a step '
-          'of its own, before the quit or after the next `launch`',
-        );
-      }
     }
     final clicks = action == AgentWindowActions.click;
     if (!clicks) {
@@ -3418,7 +3478,12 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb {
       }
     }
     final agent = await macAgent();
-    if (quits) return _quit(agent, chord!);
+    if (quits) {
+      return endApp(
+        () => agent.window(action, _keyArguments(chord!)),
+        did: 'sent ${rest.last}',
+      );
+    }
     final point = clicked == null
         ? null
         : pressPoint(await target(named: clicked));
@@ -3470,50 +3535,12 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb {
     return 0;
   }
 
-  /// The options of [addPostActionOptions], all of which need a living app.
-  static const List<String> _afterActing = [
-    'wait',
-    'wait-gone',
-    'wait-timeout',
-    'settle',
-    'shot',
-    'dump',
-  ];
-
   static Never _refuseKey(String message) =>
       throw UsageFailure('window key: $message');
 
   static Map<String, Object?> _keyArguments(
     ({List<String> modifiers, String key}) chord,
   ) => {AgentKeys.name: chord.key, AgentKeys.modifiers: chord.modifiers};
-
-  Future<int> _quit(
-    AgentClient agent,
-    ({List<String> modifiers, String key}) chord,
-  ) async {
-    final ctx = context;
-    final device = await ctx.device();
-    try {
-      await agent.window(AgentWindowActions.key, _keyArguments(chord));
-    } on ConnectionLost {
-      // The app that ends takes its answer with it. Any other failure is of a
-      // key that was never pressed.
-    }
-    final gone = await pollUntil<bool>(
-      timeout: quitPatience,
-      interval: const Duration(milliseconds: 100),
-      probe: () async => await device.appPid() == null ? true : null,
-    );
-    if (gone == null) {
-      throw TargetFailure(
-        'the app is still up ${quitPatience.inSeconds} s after '
-        '${argResults!.rest.last} (does it ask something?)',
-      );
-    }
-    await ctx.forgetAgent();
-    out('sent ${argResults!.rest.last}: the app has quit');
-    return 0;
-  }
 }
 
 class LongPressCommand extends TargetCommand with PostActions {
