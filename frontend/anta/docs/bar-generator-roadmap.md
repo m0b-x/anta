@@ -87,6 +87,17 @@ The lead's readings, each reversible — the owner has not confirmed them:
   `{c2}` work in all four text fields. An unknown or unbound token stays as
   typed. There is no escape for a literal `{n}`.
 
+- **GY** From G1's review: a caret line that holds only an empty list item
+  (`- [ ] ` left by Enter in a task list) or only an indent is not "text".
+  A multi-line series whose first line brings its own list marker replaces
+  that marker or indent, so no empty checkbox is left above it; one without
+  a marker is written after it. Not taken: the letter of GJ, which put the
+  series on the next line and left the orphan.
+- **GZ** From G1's review: month and weekday names in the series follow the
+  app's language. The bar's Date button does not — it formats with `Intl`'s
+  default, which the app never sets, so it writes English names; that is
+  left as it is.
+
 The owner's, on the designer's renders (2026-12-25):
 
 - **GV** The preview is pinned under the title and shows the first two
@@ -138,8 +149,10 @@ Pure and synchronous; no `BuildContext`, no I/O, no clock (the caller hands
 it `start`).
 
 - **Values.** Candidate *i* is `start` moved by `i × step` units, backwards
-  when set, by calendar fields (`DateTime(y, m, d)`), never by a `Duration`
-  — a local day is not always 24 hours. Months and years clamp per GO. With
+  when set, by calendar fields in UTC (`DateTime.utc(y, m, d)`, the
+  recurrence code's own rule), never by a `Duration` and never as a local
+  `DateTime` — a local day is not always 24 hours, and the local constructor
+  made a 1000-line plan cost 160 ms where the UTC one costs 1. Months and years clamp per GO. With
   a weekday filter (unit days) a candidate on an unselected weekday is
   skipped and does not count; a step that is a multiple of 7 from an
   unselected start yields an empty series, otherwise seven candidates always
@@ -161,10 +174,13 @@ it `start`).
   moved by its own step per occurrence, two bindings on one counter sharing
   the running value); Insert feeds it what `CounterBloc.shortcutValue`
   returned, awaited one by one before the document is touched.
-- **Placement** (GJ, GS), a pure function beside the series: when the
+- **Placement** (GJ, GS, GY), a pure function beside the series: when the
   separator holds a line break, a non-blank text before the selection on its
   line puts a line break in front of the series and a non-blank text after
-  it one behind. The caret ends after the series' last character.
+  it one behind. An empty list item's marker (as `MarkdownListSyntax` reads
+  it) and an indent are not text: the function says how many characters
+  before the selection the series replaces. The caret ends after the
+  series' last character.
 
 ### 3.3 Settings
 
