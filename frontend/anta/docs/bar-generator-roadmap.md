@@ -1,14 +1,18 @@
 # Markdown bar — the Generator (2026-12-25)
 
-**Status: IN PROGRESS 2026-12-25 — issue #24, branch
-`feature/24-bar-generator`. The sheet is designed and the owner said yes to
-its direction (§3.6). G1 (model, series, settings) is `bde99700`, its
-review answered in `a262eecf`; G2 (the sheet) is `3a5ccf36`, its code and
-design reviews answered in `c910c914`; G3 (button, insert, the limit's
-row) is `7bb6d54b`, its review answered in `ceb9b9bb`. The gate is green
-on that tree (`dart analyze lib test` clean, the whole suite `+25957 ~21`).
-The device pass (§7) is next; the owner's: the lead's readings GK–GZ, the
-ro/de words, the phone look.**
+**Status: BUILT 2026-12-25 — issue #24, branch
+`feature/24-bar-generator`, pull request #27. G1 (model, series, settings)
+is `bde99700`, its review answered in `a262eecf`; G2 (the sheet) is
+`3a5ccf36`, its code and design reviews answered in `c910c914`; G3 (button,
+insert, the limit's row) is `7bb6d54b`, its review answered in `ceb9b9bb`.
+The gate is green on that tree (`dart analyze lib test` clean, the whole
+suite `+25957 ~21`). The device pass is green on `2400c78b`: `browser` 9/9
+with the new `08_generator`, the flow again in dark, `de` and text 2.0,
+and 100 lines counting a counter left the sheet 0.37 s after Insert
+(0.32 s for seven), `qa errors` clean. The owner's: the merge, the lead's
+readings GK–GZ, GJ inside a word (§8), the ro/de words, and the phone
+look — the driver build shows no soft keyboard, so §3.6's device-only
+list and TalkBack never ran.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
@@ -494,6 +498,11 @@ TalkBack on the preview, the Reset message over the last rows.
   visible buttons reappear in a restored bar, which is the owner's call.
 - Counters that finish loading while the sheet is open: the preview showed
   the tokens and the insert writes numbers.
+- GJ with the caret inside a word: the line is split there (`Σ 827.50 ba`,
+  the series, then `lance` — the device pass at text 2.0, where the tap
+  landed mid-word). It is the letter of the owner's choice and one undo
+  away; the other reading, the series after the caret's whole line, is the
+  owner's call.
 - From the sheet's reviews, each in a shared widget or needing a device
   first: a minimum gap between a stacking header's title and its action (in
   `de` at 2.0 "Generator" ends 5 dp from "Einfügen";
