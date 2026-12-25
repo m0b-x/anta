@@ -1981,6 +1981,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Deschide meniul de titluri (text normal, H1-H6)';
 
   @override
+  String get opensGenerator =>
+      'Deschide Generatorul, care scrie o serie de rânduri';
+
+  @override
   String beforeAfterText(String before, String after) {
     return 'Înainte: \"$before\" | După: \"$after\"';
   }

@@ -4,6 +4,7 @@ import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../config/default_markdown_shortcuts.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
@@ -17,6 +18,7 @@ import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart' show FormChevron;
 import '../widgets/markdown_bar.dart';
 import '../widgets/route_subscription.dart';
@@ -67,6 +69,8 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
   bool _moneySuffix = false;
   bool _vocabularyExpanded = true;
   bool _vocabularyEnabled = SettingsKeys.defaultVocabularySuggestionsEnabled;
+  bool _generatorExpanded = true;
+  int _generatorMaxLines = SettingsKeys.defaultGeneratorMaxLines;
   SettingsService? _settingsService;
 
   List<MarkdownBarProfile> _profiles = [];
@@ -89,6 +93,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
   static const String _sectionMoney = 'money';
   static const String _sectionVocabulary = 'vocabulary';
   static const String _sectionUtility = 'utility';
+  static const String _sectionGenerator = 'generator';
   static const String _sectionShortcuts = 'shortcuts';
 
   @override
@@ -125,6 +130,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       _moneyExpanded ||
       _vocabularyExpanded ||
       _utilityExpanded ||
+      _generatorExpanded ||
       _shortcutsExpanded;
 
   Set<String> get _collapsedSections => {
@@ -134,6 +140,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     if (!_moneyExpanded) _sectionMoney,
     if (!_vocabularyExpanded) _sectionVocabulary,
     if (!_utilityExpanded) _sectionUtility,
+    if (!_generatorExpanded) _sectionGenerator,
     if (!_shortcutsExpanded) _sectionShortcuts,
   };
 
@@ -146,6 +153,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     _moneyExpanded = !collapsed.contains(_sectionMoney);
     _vocabularyExpanded = !collapsed.contains(_sectionVocabulary);
     _utilityExpanded = !collapsed.contains(_sectionUtility);
+    _generatorExpanded = !collapsed.contains(_sectionGenerator);
     _shortcutsExpanded = !collapsed.contains(_sectionShortcuts);
 
     if (_shortcutsExpanded) {
@@ -197,6 +205,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 _sectionColors,
                 _sectionMoney,
                 _sectionUtility,
+                _sectionGenerator,
                 _sectionShortcuts,
               },
       );
@@ -297,6 +306,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     final utilityConfigs = await settings.getToolbarUtilityConfig();
     final moneyConfig = await settings.getMoneyConfig();
     final vocabularyEnabled = await settings.getVocabularySuggestionsEnabled();
+    final generatorMaxLines = await settings.getGeneratorMaxLines();
     final collapsedSections = await settings.getCollapsedMarkdownSections();
     if (mounted) {
       setState(() {
@@ -309,6 +319,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         _moneySymbol = moneyConfig.symbol;
         _moneySuffix = moneyConfig.suffix;
         _vocabularyEnabled = vocabularyEnabled;
+        _generatorMaxLines = generatorMaxLines;
         _applyCollapsedSections(collapsedSections, animated: false);
       });
       // Arming `animate` has to land in its own frame. `_FoldableContent`
@@ -1109,6 +1120,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     onIncreaseFontSize: () {},
                     onSettings: () {},
                     onShortcutPressed: (_) {},
+                    onGenerator: () {},
                     onReorderComplete: (_) {},
                   ),
                 ),
@@ -1451,7 +1463,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _moneyValueRow(
+                        _valueRow(
                           context,
                           identifier: SemanticsIds.markdownMoneyStart,
                           title: l10n.moneyStartBalance,
@@ -1459,7 +1471,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                           value: _formatMoneyCents(_moneyStartCents),
                           onTap: _editMoneyStartBalance,
                         ),
-                        _moneyValueRow(
+                        _valueRow(
                           context,
                           identifier: SemanticsIds.markdownMoneySymbol,
                           title: l10n.moneyCurrencySymbolLabel,
@@ -1518,11 +1530,11 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     );
   }
 
-  /// A money row whose value yields to its title: beside it while both fit,
+  /// A row whose value yields to its title: beside it while both fit,
   /// under the description once the value would squeeze the title to a
   /// word a line (S5 — German at 2.0). The theme hands the tile the value's
   /// style, so the tile measures the value as it draws it.
-  Widget _moneyValueRow(
+  Widget _valueRow(
     BuildContext context, {
     required String identifier,
     required String title,
@@ -1756,6 +1768,82 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         ],
       ),
     );
+  }
+
+  Widget _buildGeneratorSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () =>
+                _toggleSection(() => _generatorExpanded = !_generatorExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Row(
+              children: [
+                Icon(Icons.bolt, size: 26, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.generatorTitle,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                    ),
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: _generatorExpanded ? 0.0 : 0.5,
+                  duration: const Duration(milliseconds: 200),
+                  child: const Icon(Icons.expand_more),
+                ),
+              ],
+            ),
+          ),
+          _FoldableContent(
+            expanded: _generatorExpanded,
+            animate: _foldAnimationsEnabled,
+            // The menu hangs from the row, so it needs the row's context.
+            builder: (context) => Builder(
+              builder: (rowContext) => _valueRow(
+                context,
+                identifier: SemanticsIds.markdownGeneratorLimit,
+                title: l10n.generatorLimit,
+                description: l10n.generatorLimitDescription,
+                value: l10n.generatorLines(_generatorMaxLines),
+                onTap: () => _pickGeneratorLimit(rowContext),
+              ),
+            ),
+          ),
+          Divider(color: theme.colorScheme.outline.withValues(alpha: 0.2)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickGeneratorLimit(BuildContext anchor) async {
+    final l10n = AppLocalizations.of(context)!;
+    final picked = await showFormMenu<int>(
+      anchor,
+      menuWidth: FormMetrics.menuWidth,
+      selected: _generatorMaxLines,
+      items: [
+        for (final lines in SettingsKeys.generatorMaxLinesChoices)
+          FormMenuItem(
+            value: lines,
+            label: l10n.generatorLines(lines),
+            identifier: SemanticsIds.markdownGeneratorLimitItem(lines),
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _generatorMaxLines = picked);
+    final settings = await _getSettingsService();
+    await settings.setGeneratorMaxLines(picked);
   }
 
   /// The shortcuts section as slivers. Unlike the other sections it cannot be
@@ -2376,6 +2464,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 SliverToBoxAdapter(child: _buildMoneySection(context)),
                 SliverToBoxAdapter(child: _buildVocabularySection(context)),
                 SliverToBoxAdapter(child: _buildUtilityButtonsSection(context)),
+                SliverToBoxAdapter(child: _buildGeneratorSection(context)),
                 ..._buildShortcutSlivers(context),
               ],
             ),

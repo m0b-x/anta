@@ -136,6 +136,12 @@ class GeneratorSheet extends StatefulWidget {
     return request;
   }
 
+  /// The language a series writes its month and weekday names in: the app's.
+  /// The preview and the caller that inserts the request both read it here,
+  /// so the note gets what the sheet showed.
+  static String seriesLocaleOf(BuildContext context) =>
+      Localizations.localeOf(context).toLanguageTag();
+
   @override
   State<GeneratorSheet> createState() => _GeneratorSheetState();
 }

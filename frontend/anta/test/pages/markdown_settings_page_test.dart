@@ -220,7 +220,7 @@ void main() {
         widget is Semantics && widget.properties.identifier == identifier,
   );
 
-  testWidgets('at 360 dp and text scale 2.0 each money row stacks its value '
+  testWidgets('at 360 dp and text scale 2.0 each value row stacks its value '
       'under its description', (tester) async {
     await pumpPage(tester, size: const Size(360, 780), textScale: 2.0);
     final page = find
@@ -234,6 +234,7 @@ void main() {
     for (final identifier in [
       SemanticsIds.markdownMoneyStart,
       SemanticsIds.markdownMoneySymbol,
+      SemanticsIds.markdownGeneratorLimit,
     ]) {
       final row = idRow(identifier);
       await tester.scrollUntilVisible(row, 100, scrollable: page);
@@ -290,6 +291,7 @@ void main() {
       SemanticsIds.markdownMoneyStart,
       SemanticsIds.markdownMoneySymbol,
       SemanticsIds.markdownPerNoteCurrency,
+      SemanticsIds.markdownGeneratorLimit,
       for (final utility in UtilityButtonDefinition.all)
         SemanticsIds.markdownUtility(utility.id),
       for (final shortcut in DefaultMarkdownShortcuts.shortcuts) ...[
@@ -315,6 +317,37 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     handle.dispose();
+  });
+
+  testWidgets('the Generator limit shows what is stored, and a choice of its '
+      'menu stores it', (tester) async {
+    final settings = await SettingsService.getInstance();
+    await tester.runAsync(() => settings.setGeneratorMaxLines(250));
+    await pumpPage(tester);
+    final de = lookupAppLocalizations(const Locale('de'));
+    final row = idRow(SemanticsIds.markdownGeneratorLimit);
+    Finder value(int lines) =>
+        find.descendant(of: row, matching: find.text(de.generatorLines(lines)));
+    expect(value(250), findsOneWidget);
+
+    await tester.ensureVisible(row);
+    await tester.pump();
+    await tester.tap(row);
+    await settle(tester);
+    for (final lines in SettingsKeys.generatorMaxLinesChoices) {
+      final item = idRow(SemanticsIds.markdownGeneratorLimitItem(lines));
+      expect(item, findsOneWidget, reason: '$lines');
+    }
+    await tester.tap(idRow(SemanticsIds.markdownGeneratorLimitItem(500)));
+    await settle(tester);
+
+    expect(value(500), findsOneWidget);
+    expect(await tester.runAsync(settings.getGeneratorMaxLines), 500);
+    await tester.runAsync(
+      () =>
+          settings.setGeneratorMaxLines(SettingsKeys.defaultGeneratorMaxLines),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('the Autocomplete fold', () {

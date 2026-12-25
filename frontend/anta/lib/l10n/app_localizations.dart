@@ -3319,6 +3319,12 @@ abstract class AppLocalizations {
   /// **'Opens the heading menu (body text, H1-H6)'**
   String get opensHeaderMenu;
 
+  /// Markdown settings: description of the Generator button in the shortcut list
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the Generator, which writes a series of lines'**
+  String get opensGenerator;
+
   /// Description showing before and after text
   ///
   /// In en, this message translates to:

@@ -1949,6 +1949,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opensHeaderMenu => 'Opens the heading menu (body text, H1-H6)';
 
   @override
+  String get opensGenerator =>
+      'Opens the Generator, which writes a series of lines';
+
+  @override
   String beforeAfterText(String before, String after) {
     return 'Before: \"$before\" | After: \"$after\"';
   }

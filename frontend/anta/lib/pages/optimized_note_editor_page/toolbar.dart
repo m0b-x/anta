@@ -1,10 +1,16 @@
 part of '../optimized_note_editor_page.dart';
 
-/// The markdown bar's work: a shortcut and its counters, ghost text, the
-/// format keys, paste and indent, the bar switcher, and a dragged order.
+/// The markdown bar's work: a shortcut and its counters, the Generator, ghost
+/// text, the format keys, paste and indent, the bar switcher, and a dragged
+/// order.
 mixin _NoteEditorToolbar on _NoteEditorTaps {
   /// Whether the counter button is waiting for a load in flight.
   bool _counterLoadAwaited = false;
+
+  /// Whether a tap on the Generator is still being served, from the settings
+  /// it reads to the series it writes: a second one meanwhile would open a
+  /// sheet over the first's, or behind its counting.
+  bool _generatorRunning = false;
 
   /// Adopts a dragged shortcut order locally before the bloc answers, so
   /// the row does not snap back for the length of the write.
@@ -301,6 +307,106 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
         _contentController.makeCursorVisible();
       }
     });
+  }
+
+  /// Opens the Generator's sheet and writes the series it hands back.
+  ///
+  /// The counters are awaited one by one with the document untouched, for
+  /// the reason [_handleShortcut] gives, and where the series lands is read
+  /// only then: a keystroke or a merge that arrived meanwhile has moved the
+  /// selection with it.
+  Future<void> _showGenerator() async {
+    if (_generatorRunning) return;
+    _generatorRunning = true;
+    try {
+      await _runGenerator();
+    } finally {
+      _generatorRunning = false;
+    }
+  }
+
+  Future<void> _runGenerator() async {
+    final settings = await SettingsService.getInstance();
+    final config = await settings.getGeneratorConfig();
+    final maxLines = await settings.getGeneratorMaxLines();
+    final appearance = await settings.getCalendarAppearance();
+    // A link tapped during the reads has its own page in front by now.
+    if (!mounted || !_isCurrentRoute) return;
+
+    final counterState = context.read<CounterBloc>().state;
+    final dateFormat = _barDateFormat;
+    final request = await GeneratorSheet.show(
+      context,
+      initial: config,
+      maxLines: maxLines,
+      appDateFormat: dateFormat,
+      counters: [
+        if (counterState is CounterLoaded)
+          for (final counter in counterState.counters)
+            GeneratorCounterChoice(
+              id: counter.id,
+              name: counter.name,
+              step: counter.step,
+            ),
+      ],
+      readCounter: (id) => _mutateShortcutCounter(id, CounterOp.keep),
+      onDraft: (draft) => unawaited(_keepGeneratorDraft(settings, draft)),
+      appearance: appearance,
+    );
+    if (request == null || !mounted) return;
+
+    final plan = GeneratorPlan.of(
+      request,
+      maxLines: maxLines,
+      appDateFormat: dateFormat,
+      locale: GeneratorSheet.seriesLocaleOf(context),
+    );
+    if (plan.isEmpty) return;
+    final counted = <int?>[];
+    for (final index in plan.counterTokens) {
+      final binding = request.config.counters[index];
+      counted.add(await _mutateShortcutCounter(binding.counterId, binding.op));
+      if (!mounted) return;
+    }
+    final series = plan.render(counted);
+
+    _focusContentFirst();
+    final beforeLength = _contentController.textLength;
+    _edits.runGuarded(
+      () => GeneratorInserter.insert(
+        _contentController,
+        series: series,
+        separator: request.config.separator,
+      ),
+    );
+    _onTextChanged();
+    _edits.reformatInserted(beforeLength: beforeLength);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _contentController.makeCursorVisible();
+    });
+  }
+
+  /// The pattern the active bar's Date button writes, which a Generator that
+  /// names no format of its own follows.
+  String get _barDateFormat {
+    for (final shortcut in _shortcuts) {
+      if (shortcut.id != 'default_date') continue;
+      return shortcut.dateFormat ?? ShortcutApplier.fallbackDateFormat;
+    }
+    return ShortcutApplier.fallbackDateFormat;
+  }
+
+  /// Keeps the Generator as it was left. A write that fails costs only that,
+  /// so it is logged and the insert goes on without it.
+  Future<void> _keepGeneratorDraft(
+    SettingsService settings,
+    GeneratorConfig draft,
+  ) async {
+    try {
+      await settings.setGeneratorConfig(draft);
+    } catch (e) {
+      debugPrint('[NoteEditor] Generator config save error: $e');
+    }
   }
 
   /// Resolves one `{cN}` binding for [ShortcutApplier.resolve] — see

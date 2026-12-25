@@ -2004,6 +2004,9 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                     onIncreaseFontSize: () {},
                     onSettings: () {},
                     onShortcutPressed: _handleShortcut,
+                    // Drawn as in the note's bar, inert here: a series has
+                    // no place in a shortcut's own text.
+                    onGenerator: () {},
                     showSettings: false,
                     showBackground: false,
                     fadeGround: Theme.of(

@@ -39,6 +39,7 @@ class MarkdownBarService extends ChangeNotifier {
   static const String _moneyDiffSeedKey = 'money_diff_shortcut_seeded';
   static const String _moneySpanSeedKey = 'money_span_shortcut_seeded';
   static const String _colorSeedKey = 'color_shortcuts_seeded';
+  static const String _generatorSeedKey = 'generator_shortcut_seeded';
 
   /// In-memory cache of all profiles.
   List<MarkdownBarProfile> _profiles = [];
@@ -470,6 +471,7 @@ class MarkdownBarService extends ChangeNotifier {
       'default_color_text',
       'default_color_highlight',
     ], _colorSeedKey);
+    await _seedDefaultShortcutIfNeeded('default_generator', _generatorSeedKey);
   }
 
   /// Batch counterpart of [_seedDefaultShortcutIfNeeded]: appends every

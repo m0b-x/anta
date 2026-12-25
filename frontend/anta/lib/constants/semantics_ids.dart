@@ -136,6 +136,9 @@ abstract final class SemanticsIds {
   /// A level in the markdown bar's heading menu, 1 to 6.
   static String editorHeadingLevel(int level) => 'editor-heading-$level';
 
+  /// The markdown bar's Generator button.
+  static const String editorGenerator = 'editor-generator';
+
   /// The drawer's account row, above the places while signed in and absent
   /// signed out; it opens Sync & sharing (§12 of
   /// `docs/cloud-sync-phase-02-own-space.md`).
@@ -278,6 +281,12 @@ abstract final class SemanticsIds {
   static const String markdownMoneySymbol = 'markdown-money-symbol';
   static const String markdownPerNoteCurrency = 'markdown-per-note-currency';
   static const String markdownVocabularyTrigger = 'markdown-vocabulary-trigger';
+
+  /// The Generator's line limit and one choice of its menu, by its number of
+  /// lines.
+  static const String markdownGeneratorLimit = 'markdown-generator-limit';
+  static String markdownGeneratorLimitItem(int lines) =>
+      'markdown-generator-limit-$lines';
 
   /// One utility-button row, by its `UtilityButtonDefinition` id.
   static String markdownUtility(String id) => 'markdown-utility-$id';

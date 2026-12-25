@@ -567,6 +567,7 @@
   "defaultLabel": "IMPLICIT",
   "insertsCurrentDate": "Inserează data curentă",
   "opensHeaderMenu": "Deschide meniul de titluri (text normal, H1-H6)",
+  "opensGenerator": "Deschide Generatorul, care scrie o serie de rânduri",
   "beforeAfterText": "Înainte: \"{before}\" | După: \"{after}\"",
   "hide": "Ascunde",
   "show": "Arată",

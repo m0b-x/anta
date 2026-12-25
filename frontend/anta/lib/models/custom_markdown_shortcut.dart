@@ -189,6 +189,12 @@ class CustomMarkdownShortcut extends Equatable {
   /// reads the value as a plain insert, so persisting it is additive.
   static const String linePrefixType = 'linePrefix';
 
+  /// The [insertType] of the button that opens the Generator's sheet, whose
+  /// texts are empty: what it writes is configured at each use. A build that
+  /// predates it reads the value as a plain insert of nothing, so persisting
+  /// it is additive.
+  static const String generatorType = 'generator';
+
   final String id;
   final String label;
   final int iconCodePoint;
@@ -276,6 +282,7 @@ class CustomMarkdownShortcut extends Equatable {
     'default_horizontal_rule' => l10n.shortcutHorizontalRule,
     'default_image' => l10n.shortcutImage,
     'default_date' => l10n.currentDate,
+    'default_generator' => l10n.generatorTitle,
     'default_ghost' => l10n.shortcutGhostText,
     'default_color_text' => l10n.shortcutColorText,
     'default_color_highlight' => l10n.shortcutColorHighlight,

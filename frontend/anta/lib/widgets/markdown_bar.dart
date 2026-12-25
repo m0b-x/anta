@@ -18,6 +18,7 @@ import '../models/utility_button_config.dart';
 import '../models/utility_button_definition.dart';
 import '../utils/icon_utils.dart';
 import '../utils/markdown_color_syntax.dart';
+import 'automation_id.dart';
 import 'form_menu_item.dart';
 import 'vocabulary_suggestion_bar.dart';
 
@@ -46,6 +47,11 @@ class MarkdownBar extends StatefulWidget {
 
   /// Shift-Tab's outdent, as [onIndent]. Null hides the button.
   final VoidCallback? onOutdent;
+
+  /// Opens the Generator, for a shortcut of its type. Null leaves that
+  /// shortcut out of the bar and of its reorder mode, as [onIndent] does: a
+  /// host without the sheet has nothing for the button to do.
+  final VoidCallback? onGenerator;
 
   /// The caret line's heading level (1–6), or null on a plain line, read
   /// when the heading menu opens so that level shows checked — picking it
@@ -120,6 +126,7 @@ class MarkdownBar extends StatefulWidget {
     this.onCounter,
     this.onIndent,
     this.onOutdent,
+    this.onGenerator,
     this.currentHeadingLevel,
     this.hapticsEnabled = true,
     this.onReorderComplete,
@@ -246,6 +253,13 @@ class _MarkdownBarState extends State<MarkdownBar> {
     });
   }
 
+  /// Whether the bar draws [shortcut]. One left out stays in the list a
+  /// reorder hands back, so a host without the Generator never drops it.
+  bool _isShown(CustomMarkdownShortcut shortcut) =>
+      shortcut.isVisible &&
+      (widget.onGenerator != null ||
+          shortcut.insertType != CustomMarkdownShortcut.generatorType);
+
   /// The ground under the strips' edge fades: the bar's own when it draws
   /// one, the host's when it stands on the host's.
   Color? get _fadeGround => widget.showBackground ? null : widget.fadeGround;
@@ -317,9 +331,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
       MarkdownBar.debugNormalModeBuildCount++;
       return true;
     }());
-    final visibleShortcuts = widget.shortcuts
-        .where((s) => s.isVisible)
-        .toList();
+    final visibleShortcuts = widget.shortcuts.where(_isShown).toList();
 
     // Build the utility buttons driven by config (order + visibility). Undo
     // and redo pin in every mode while the setting keeps them pinned, and
@@ -368,23 +380,31 @@ class _MarkdownBarState extends State<MarkdownBar> {
     }
 
     // Build shortcut buttons
-    final shortcutButtons = visibleShortcuts
-        .map(
-          (shortcut) => shortcut.id == 'default_header'
-              // The heading menu hangs from its own button, so it needs
-              // that button's context rather than the whole bar's.
-              ? Builder(
-                  builder: (buttonContext) => _ShortcutButton(
-                    shortcut: shortcut,
-                    onTap: () => _showHeaderMenu(buttonContext),
-                  ),
-                )
-              : _ShortcutButton(
-                  shortcut: shortcut,
-                  onTap: () => widget.onShortcutPressed(shortcut),
-                ),
-        )
-        .toList();
+    final shortcutButtons = visibleShortcuts.map((shortcut) {
+      if (shortcut.id == 'default_header') {
+        // The heading menu hangs from its own button, so it needs that
+        // button's context rather than the whole bar's.
+        return Builder(
+          builder: (buttonContext) => _ShortcutButton(
+            shortcut: shortcut,
+            onTap: () => _showHeaderMenu(buttonContext),
+          ),
+        );
+      }
+      if (shortcut.insertType == CustomMarkdownShortcut.generatorType) {
+        return AutomationId(
+          identifier: SemanticsIds.editorGenerator,
+          child: _ShortcutButton(
+            shortcut: shortcut,
+            onTap: widget.onGenerator!,
+          ),
+        );
+      }
+      return _ShortcutButton(
+        shortcut: shortcut,
+        onTap: () => widget.onShortcutPressed(shortcut),
+      );
+    }).toList();
 
     // Classic mode: one horizontally scrollable row with every button but
     // pinned undo and redo, which hold the trailing edge past a divider.
@@ -693,9 +713,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
   Widget _buildReorderMode(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final visibleShortcuts = _reorderableShortcuts
-        .where((s) => s.isVisible)
-        .toList();
+    final visibleShortcuts = _reorderableShortcuts.where(_isShown).toList();
     final visibleUtilities = _reorderableUtilities
         .where((u) => u.isVisible)
         .toList();

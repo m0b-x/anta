@@ -1960,6 +1960,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Öffnet das Überschriftenmenü (Fließtext, H1-H6)';
 
   @override
+  String get opensGenerator =>
+      'Öffnet den Generator, der eine Reihe von Zeilen schreibt';
+
+  @override
   String beforeAfterText(String before, String after) {
     return 'Vorher: \"$before\" | Nachher: \"$after\"';
   }

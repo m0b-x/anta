@@ -39,8 +39,9 @@ class DefaultMarkdownShortcuts {
   /// first handful beside the utility buttons, so the list markers and the
   /// two emphases lead; only one bullet button shows by default
   /// (`default_point_list` stays in the list, hidden, for anyone who
-  /// prefers the `•` glyph), and the money shortcuts stay hidden until the
-  /// ledger is on ([moneyIds]). Stored profiles keep their own order.
+  /// prefers the `•` glyph), the money shortcuts stay hidden until the
+  /// ledger is on ([moneyIds]), and so does the Generator, an advanced tool
+  /// its user turns on. Stored profiles keep their own order.
   static List<CustomMarkdownShortcut> get shortcuts => [
     CustomMarkdownShortcut(
       id: 'default_checkbox',
@@ -224,6 +225,17 @@ class DefaultMarkdownShortcuts {
       afterText: '',
       isDefault: true,
       insertType: 'date',
+    ),
+    CustomMarkdownShortcut(
+      id: 'default_generator',
+      label: 'Generator',
+      iconCodePoint: Icons.bolt.codePoint,
+      iconFontFamily: 'MaterialIcons',
+      beforeText: '',
+      afterText: '',
+      isDefault: true,
+      isVisible: false,
+      insertType: CustomMarkdownShortcut.generatorType,
     ),
     CustomMarkdownShortcut(
       id: 'default_ghost',

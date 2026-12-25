@@ -214,6 +214,84 @@ void main() {
     });
   });
 
+  group('the Generator (GR)', () {
+    const generator = CustomMarkdownShortcut(
+      id: 'default_generator',
+      label: 'Generator',
+      iconCodePoint: 0xe0ee,
+      iconFontFamily: 'MaterialIcons',
+      beforeText: '',
+      afterText: '',
+      isDefault: true,
+      insertType: CustomMarkdownShortcut.generatorType,
+    );
+    const reorder = [UtilityButtonConfig(id: UtilityButtonId.reorder)];
+
+    testWidgets('a tap opens it and is no shortcut of the host\'s', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      var opened = 0;
+      final pressed = <CustomMarkdownShortcut>[];
+      await tester.pumpWidget(
+        _bar(
+          shortcuts: [_bold, generator],
+          onGenerator: () => opened++,
+          onShortcutPressed: pressed.add,
+        ),
+      );
+
+      final button = find.bySemanticsIdentifier(SemanticsIds.editorGenerator);
+      expect(
+        tester.getSemantics(button),
+        isSemantics(isButton: true, isEnabled: true, tooltip: 'Generator'),
+      );
+      await tester.tap(button);
+
+      expect(opened, 1);
+      expect(pressed, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('a hidden one is not drawn', (tester) async {
+      await tester.pumpWidget(
+        _bar(
+          shortcuts: [_bold, generator.copyWith(isVisible: false)],
+          onGenerator: () {},
+        ),
+      );
+
+      expect(find.byTooltip('Bold'), findsOneWidget);
+      expect(find.byTooltip('Generator'), findsNothing);
+    });
+
+    for (final wired in [true, false]) {
+      testWidgets('a host ${wired ? 'with' : 'without'} it: the bar and its '
+          'reorder mode, which keeps it in the list', (tester) async {
+        List<CustomMarkdownShortcut>? handedBack;
+        await tester.pumpWidget(
+          _bar(
+            shortcuts: [_bold, generator],
+            utilityConfigs: reorder,
+            onGenerator: wired ? () {} : null,
+            onReorderComplete: (shortcuts) => handedBack = shortcuts,
+          ),
+        );
+        final drawn = wired ? findsOneWidget : findsNothing;
+        expect(find.byTooltip('Generator'), drawn);
+
+        await tester.tap(find.byIcon(Icons.swap_horiz));
+        await tester.pumpAndSettle();
+        expect(find.text('Bold'), findsOneWidget);
+        expect(find.text('Generator'), drawn);
+
+        await tester.tap(find.byType(FilledButton));
+        await tester.pumpAndSettle();
+        expect(handedBack, [_bold, generator]);
+      });
+    }
+  });
+
   group('the heading menu (E12)', () {
     testWidgets('lists body text and the six levels with their markers and '
         'ids (U1.5)', (tester) async {
@@ -1930,6 +2008,7 @@ Widget _bar({
   VoidCallback? onIndent,
   VoidCallback? onOutdent,
   VoidCallback? onPaste,
+  VoidCallback? onGenerator,
   int? Function()? currentHeadingLevel,
   ValueChanged<CustomMarkdownShortcut>? onShortcutPressed,
   ValueChanged<List<CustomMarkdownShortcut>>? onReorderComplete,
@@ -1969,6 +2048,7 @@ Widget _bar({
         onIndent: onIndent,
         onOutdent: onOutdent,
         onPaste: onPaste,
+        onGenerator: onGenerator,
         currentHeadingLevel: currentHeadingLevel,
         hapticsEnabled: hapticsEnabled,
         onShortcutPressed: onShortcutPressed ?? (_) {},

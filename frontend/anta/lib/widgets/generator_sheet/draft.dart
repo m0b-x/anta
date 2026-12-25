@@ -101,7 +101,7 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = GeneratorSheet.seriesLocaleOf(context);
     if (locale != _locale) {
       _locale = locale;
       _replan();

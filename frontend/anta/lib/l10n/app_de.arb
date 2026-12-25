@@ -782,6 +782,7 @@
   "@opensHeaderMenu": {
     "description": "Description for header shortcut"
   },
+  "opensGenerator": "Öffnet den Generator, der eine Reihe von Zeilen schreibt",
   "beforeAfterText": "Vorher: \"{before}\" | Nachher: \"{after}\"",
   "@beforeAfterText": {
     "description": "Description showing before and after text",

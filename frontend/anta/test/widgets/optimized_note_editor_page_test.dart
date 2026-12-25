@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
@@ -34,6 +35,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/counter.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/export_format.dart';
+import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_metadata.dart';
@@ -60,6 +62,7 @@ import 'package:anta/services/sync/app_sync_apply_hooks.dart';
 import 'package:anta/services/sync/sync_apply_hooks.dart';
 import 'package:anta/utils/markdown_editor_paint_spans.dart';
 import 'package:anta/utils/share_leave_voice.dart';
+import 'package:anta/widgets/generator_sheet.dart';
 import 'package:anta/widgets/label_swatch_strip.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
 import 'package:anta/widgets/markdown_bar.dart';
@@ -3958,45 +3961,43 @@ void main() {
       await teardownPage(tester);
     });
 
-    testWidgets(
-      'Y13: Ctrl+B runs under the page\'s guard as one undo step',
-      (tester) async {
-        final controller = await loadText(tester, 'do squat now');
-        expect(editorOf(tester).onFormatShortcut, isNotNull);
-        await focusEditor(tester);
-        controller.selection = const CodeLineSelection.collapsed(
-          index: 0,
-          offset: 'do squat now'.length,
-        );
-        controller.replaceSelection(' typed');
-        await tester.pump();
-        controller.selection = const CodeLineSelection(
-          baseIndex: 0,
-          baseOffset: 3,
-          extentIndex: 0,
-          extentOffset: 8,
-        );
-        await tester.pump();
+    testWidgets('Y13: Ctrl+B runs under the page\'s guard as one undo step', (
+      tester,
+    ) async {
+      final controller = await loadText(tester, 'do squat now');
+      expect(editorOf(tester).onFormatShortcut, isNotNull);
+      await focusEditor(tester);
+      controller.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 'do squat now'.length,
+      );
+      controller.replaceSelection(' typed');
+      await tester.pump();
+      controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 3,
+        extentIndex: 0,
+        extentOffset: 8,
+      );
+      await tester.pump();
 
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await settle(tester, rounds: 3);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await settle(tester, rounds: 3);
 
-        expect(controller.codeLines[0].text, 'do **squat** now typed');
-        expect(controller.selectedText, 'squat');
+      expect(controller.codeLines[0].text, 'do **squat** now typed');
+      expect(controller.selectedText, 'squat');
 
-        controller.undo();
-        await tester.pump();
-        expect(
-          controller.codeLines[0].text,
-          'do squat now typed',
-          reason: 'one undo reverts the toggle, not the typing before it',
-        );
-        await teardownPage(tester);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
-    );
+      controller.undo();
+      await tester.pump();
+      expect(
+        controller.codeLines[0].text,
+        'do squat now typed',
+        reason: 'one undo reverts the toggle, not the typing before it',
+      );
+      await teardownPage(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('E25: an unfocused editor is not scrolled by a font-size '
         'step', (tester) async {
@@ -7569,6 +7570,161 @@ void main() {
       // Said, not silent: the person picked a counter and sees no number.
       expect(find.text('Not counted — nothing inserted'), findsOneWidget);
       await teardownPage(tester);
+    });
+
+    group('the Generator', () {
+      tearDown(
+        () => db.userSettingsDao.deleteValue(SettingsKeys.generatorConfig),
+      );
+
+      Finder control(String id) => find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.identifier == id,
+      );
+
+      /// Taps the bar's bolt over a sheet last left as [config].
+      Future<void> open(WidgetTester tester, GeneratorConfig config) async {
+        await tester.runAsync(() => settings.setGeneratorConfig(config));
+        barOf(tester).onGenerator!();
+        await settleUntil(
+          tester,
+          () => find.byType(GeneratorSheet).evaluate().isNotEmpty,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      Future<void> leave(WidgetTester tester, String id) async {
+        await tester.tap(control(id));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(GeneratorSheet), findsNothing);
+      }
+
+      List<String> linesOf(CodeLineEditingController controller) =>
+          controller.text.split('\n');
+
+      testWidgets('Insert writes the series below the caret\'s line in one '
+          'undo step, and gives the editor its focus', (tester) async {
+        final controller = await mount(tester);
+        controller.selection = const CodeLineSelection.collapsed(
+          index: 0,
+          offset: 'first line'.length,
+        );
+        await open(
+          tester,
+          const GeneratorConfig(
+            beforeText: '- [ ] {n}',
+            middle: GeneratorMiddle.none,
+            count: 3,
+          ),
+        );
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(linesOf(controller).take(5), [
+          'first line',
+          '- [ ] 1',
+          '- [ ] 2',
+          '- [ ] 3',
+          'second line',
+        ]);
+        expect(
+          controller.selection,
+          const CodeLineSelection.collapsed(index: 3, offset: 7),
+        );
+        expect(editorOf(tester).focusNode.hasFocus, isTrue);
+
+        controller.undo();
+        await tester.pump();
+        expect(controller.text, content);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the counters count once per token in the order the text '
+          'shows them; one that is gone leaves its token', (tester) async {
+        final controller = await mount(tester);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeSeriesText: 'From {c1}',
+            beforeText: '{c1} {c2} ',
+            middle: GeneratorMiddle.none,
+            count: 2,
+            counters: [
+              CounterBinding(counterId: sets),
+              const CounterBinding(counterId: 'gone'),
+            ],
+          ),
+        );
+        expect(held(sets, ''), 0, reason: 'the preview only reads');
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(linesOf(controller).take(4), [
+          'From 1',
+          '2 {c2} ',
+          '3 {c2} ',
+          'first line',
+        ]);
+        expect(held(sets, ''), 3);
+        expect(await stored(tester, sets, ''), 3);
+        await teardownPage(tester);
+      });
+
+      testWidgets('leaving it writes nothing, counts nothing and keeps what '
+          'was configured', (tester) async {
+        final controller = await mount(tester);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeText: '{c1} ',
+            count: 2,
+            counters: [CounterBinding(counterId: sets)],
+          ),
+        );
+        await tester.enterText(
+          find.descendant(
+            of: control(SemanticsIds.generatorBefore),
+            matching: find.byType(EditableText),
+          ),
+          'Day {c1} ',
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+
+        expect(controller.text, content);
+        expect(controller.canUndo, isFalse);
+        expect(held(sets, ''), 0);
+        final kept = await tester.runAsync(settings.getGeneratorConfig);
+        expect(kept!.beforeText, 'Day {c1} ');
+        expect(kept.count, 2);
+        await teardownPage(tester);
+      });
+
+      testWidgets('two quick taps open one sheet', (tester) async {
+        await mount(tester);
+        barOf(tester).onGenerator!();
+        await open(tester, GeneratorConfig.fresh);
+
+        expect(
+          find.byType(GeneratorSheet, skipOffstage: false),
+          findsOneWidget,
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the note gets the month in the app\'s language, as the '
+          'preview showed it', (tester) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('ro')];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        final controller = await mount(tester);
+        await open(
+          tester,
+          const GeneratorConfig(count: 1, dateFormat: 'd MMMM yyyy'),
+        );
+        final today = DateFormat('d MMMM yyyy', 'ro').format(DateTime.now());
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(controller.codeLines[0].text, today);
+        await teardownPage(tester);
+      });
     });
 
     group('with the counters not loaded', () {

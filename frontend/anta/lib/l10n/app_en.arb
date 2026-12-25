@@ -2383,6 +2383,10 @@
   "@opensHeaderMenu": {
     "description": "Description for header shortcut"
   },
+  "opensGenerator": "Opens the Generator, which writes a series of lines",
+  "@opensGenerator": {
+    "description": "Markdown settings: description of the Generator button in the shortcut list"
+  },
   "beforeAfterText": "Before: \"{before}\" | After: \"{after}\"",
   "@beforeAfterText": {
     "description": "Description showing before and after text",
