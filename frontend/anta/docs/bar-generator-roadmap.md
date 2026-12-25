@@ -1,9 +1,9 @@
 # Markdown bar — the Generator (2026-12-25)
 
-**Status: PLANNED 2026-12-25 — issue #24, branch `feature/24-bar-generator`;
-nothing built. G1 (model, series, settings) and the sheet's design run first;
-G2 (sheet, button, insert) waits for the owner's yes on the designer's
-letters.**
+**Status: IN PROGRESS 2026-12-25 — issue #24, branch
+`feature/24-bar-generator`. The sheet is designed and the owner said yes to
+its direction (§3.6); G1 (model, series, settings) is being built; G2
+(sheet, button, insert) is next.**
 
 Contents: §0 How to run this · §1 Why · §2 Decisions · §3 The spec ·
 §4 Must not change · §5 Facts from the tree · §6 Slices · §7 Done means ·
@@ -83,6 +83,33 @@ The lead's readings, each reversible — the owner has not confirmed them:
   `{c2}` work in all four text fields. An unknown or unbound token stays as
   typed. There is no escape for a literal `{n}`.
 
+The owner's, on the designer's renders (2026-12-25):
+
+- **GV** The preview is pinned under the title and shows the first two
+  lines and the last, numbered.
+- **GW** In front: Before, the switch, After, Start, Step, How many, Until,
+  Each value, Reset. The step's unit, Backwards, the weekdays, the format,
+  the separator, the series texts and the counters fold under More options,
+  which always opens folded and says how many of its settings differ.
+- **GX** While Before has the focus, the strip above the keyboard also
+  offers the line markers `- [ ] `, `- ` and `{n}. `.
+
+The designer's defaults, taken by the lead on those renders — the owner saw
+the renders, not each letter:
+
+- **DA** With a separator that breaks lines, a series text stands on its own
+  line. Not taken: typing the line break by hand.
+- **DD** A space at either edge of a text field is underlined. Not taken: a
+  dot, which reads as a typed "·".
+- **DE** Until and How many are both live, with no mode switch: Until shows
+  where the series ends, and picking a day there pins the end.
+- **DF** Reset is a row with an Undo on its message, and asks nothing.
+- **DI** The token chips show only while a text field has the focus.
+- **DJ** The preview stops growing at a text scale of 1.4.
+- **DK** A number series starts at 0 or more (it may run below backwards).
+- **DL** The limit has its own Generator section on the Markdown settings
+  page.
+
 ## 3. The spec
 
 ### 3.1 Model — `lib/models/generator_config.dart`
@@ -92,7 +119,8 @@ between visits: `beforeText`, `afterText`, `middle` (`date` / `number` /
 `none`), `count` (values, ≥ 1), `repeatEach` (K, ≥ 1), `step` (≥ 1), `unit`
 (`days` / `weeks` / `months` / `years`), `backwards`, `weekdays` (a set of
 `DateTime.monday` … `sunday`; all seven is no filter; never empty),
-`dateFormat` (null is the app's), `numberStart` (1), `separator` (`'\n'`),
+`dateFormat` (null is the app's), `numberStart` (1; 0 … 999999),
+`separator` (`'\n'`),
 `beforeSeriesText`, `afterSeriesText`, `counters` (up to two
 `CounterBinding`s). `fromJson` reads a missing or unknown field as its
 default and clamps numbers, so a blob from a newer build still opens.
@@ -120,7 +148,8 @@ it `start`).
   `maxLines`, and the plan says it was cut.
 - **Lines.** Each value gives K lines `Before + middle + After`; `{n}` is
   the value's ordinal from 1, `{k}` the copy's. Lines are joined by the
-  separator; the series texts go around the whole, with no separator added.
+  separator; the series texts go around the whole — on a line of their own
+  when the separator holds a line break (DA), touching the series otherwise.
 - **Counters.** The series is planned first and rendered second: the plan
   lists the counter tokens in document order (GP) as binding indexes, and
   `render` takes one value per occurrence, a null leaving the token as
@@ -172,8 +201,158 @@ many or until when; each K times; the two counters with their operation;
 the separator and the two series texts; a preview of the first lines with
 the line count; Reset. What does not apply to the chosen middle is disabled
 in place. The count and K steppers stop where `count × K` meets the limit.
-Insert is disabled on an empty series. **The layout, the order, what folds
-away and every metric are the designer's spec (§6), not this section.**
+Insert is disabled on an empty series. The layout is §3.6.
+
+### 3.6 The sheet's design (the `designer`'s spec, 2026-12-25)
+
+Proved in a scratch render built from the real primitives: en and de,
+360 × 780 and 412 × 915, text 1.0 / 1.3 / 2.0, no overflow, and no row top
+moves across nine configurations. Not rendered: `ro`, the open menus, the
+Reset message, the unpinned preview.
+
+**Shell.** `FormSheetFrame` at `sheetHeightFactor`, `isClean` always true,
+inside `FormSheetSemanticsRefresh` (it opens a date picker). ✕, back, the
+barrier and the drag all hand the draft back. No autofocus: it opens with
+the keyboard down.
+
+| Row | Primitive | Text | States |
+| --- | --- | --- | --- |
+| Header | `FormSheetHeader(stackTitleAtLargeText: true)`, ✕, `FilledButton` | Generator · Insert | Insert off on an empty series, the reason as its semantics hint |
+| Preview | pinned in `chrome`, below | Preview · 7 lines | fixed height |
+| *group 1* | | | |
+| Before | `FormEntryRow`, `align_horizontal_left_rounded` | hint "Before" | `autocorrect: false`; Next moves to After |
+| Middle | `FormChipRow(indented: false)` | Date · Number · Nothing | a tap keeps focus and keyboard |
+| After | `FormEntryRow`, `align_horizontal_right_rounded` | hint "After" | Done |
+| *group 2, no glyphs, `dividerIndentPlain`* | | | |
+| Start | `FormPickerRow` (Date) or a typeable `FormStepperRow` (Number), one slot | Start · Today, else `yMMMEd` | off for Nothing |
+| Step | typeable `FormStepperRow` in a slot | "Step in days / weeks / months / years"; "Step" for Number and Nothing | off for Nothing; min 1; `maxDigits` 4 |
+| How many | typeable `FormStepperRow` | How many · 7 | `+` stops when (count + 1) × K passes the limit |
+| Until | `FormPickerRow` | Until · Thu, Dec 31, 2026 | Date only, otherwise off with "–" |
+| Each value | `FormStepperRow(valueInLabelNode: true)` | once / 3 times | `+` stops at the limit |
+| *group 3* | | | |
+| Reset | `FormActionRow`, `restart_alt_rounded` | Reset | off when all is at GT, the start is today and no until is set |
+| More options | `FormActionRow.disclosure` | More options · More options · 3 changed · Fewer options | opens folded (GW); stays put, the groups appear below it |
+| *"Step"* | | | |
+| Step unit | `FormMenuRow`, `date_range_rounded` | Days / Weeks / Months / Years | Date only |
+| Backwards | `FormSwitchRow`, `history_rounded` | Backwards | off for Nothing |
+| Weekdays | `FormWeekdayRow` | caption below | on for Date with unit days only |
+| *"Text"* | | | |
+| Date format | `FormMenuRow`, `text_format_rounded` | value = the start day in that format | Date only; `valueTemplates` = every sample |
+| Separator | `FormMenuRow`, `wrap_text_rounded` | the shortcut editor's seven choices | |
+| Before / After the series | `FormEntryRow`, `vertical_align_top_rounded` / `_bottom_rounded` | as hints | |
+| *"Counters"* | | | |
+| Counter {c1}, {c2} | `FormMenuRow`, `exposure_plus_1_rounded` | None or the counter's name | off when the user has no counters |
+| Operation {c1}, {c2} | `FormMenuRow`, `swap_vert_rounded` | Increment / Keep / Decrement | off while its counter is None |
+
+**Heights that must not change.** Start and Step sit in a `FormCaptionSlot`
+with every variant as a candidate (Start inside `FormIndentedRow`; Step with
+all five labels and `widestLabel` = every unit label — without it the row
+jumped 64 → 48 in de at 1.3 when the middle flipped). `widestValue`: `0000`
+for Step and How many, `000000` for the number's Start, the limit's plural
+for Each value. Until takes `valueTemplates` with a wide date.
+
+**Until and How many.** With no day pinned, Until reads back the last
+value's date. Picking a day pins it: How many shows the derived count and
+Until's chevron becomes ✕ (`FormTrailingButton`). ✕, or How many's − or +,
+returns to a count. The picker is bounded by Start; moving Start past Until,
+or flipping Backwards, clears Until.
+
+**Typed numbers.** An empty or 0 field keeps the last valid value and
+restores it on blur; a count over the limit is cut in the preview and
+clamped on blur.
+
+**Preview.** Under the header, so it never moves. Outer padding 16 / 8;
+`FormSectionLabel(text: Preview, trailing: count, singleLine: true)`; a card
+of `rowGroup` fill, `groupRadius`, `groupInset` sides,
+`descriptionCellPadding` above and below. Three lines at
+`descriptionFontSize` / `descriptionLineHeight`, ink `onSurface` at
+`MarkdownConstants.hintTextAlpha`: the first two lines and the last (GV),
+one line each with an end ellipsis. A gutter holds the line's number —
+`counterSize`, tabular, right-aligned, `onSurfaceVariant`, as wide as the
+limit's digits; a series text's line has none. A separator without a line
+break shows the joined text over three lines, no gutter, and "60 items" for
+"lines". "100 lines · limit" only when the series was really cut. Empty: a
+centred `FormCaption` of at most two lines, Insert off. The preview's text
+scale is clamped at 1.4 (DJ). The header draws no hairline;
+`FormHeaderHairline` goes under the preview. One semantics node: "Preview,
+7 lines", then the lines shown. New `FormMetrics`: `generatorPreviewLines`
+3, `generatorPreviewMaxTextScale` 1.4, `generatorPreviewGutterGap` 10,
+`generatorPinnedMinBody` 64. **Unpin rule:** when pinning would leave the
+scroll area under `generatorPinnedMinBody` (landscape with the keyboard
+up), the preview becomes the first scrolling child.
+
+**Edge spaces and tokens in the four text fields** (DD). Leading and
+trailing spaces are underlined in `primary`, thickness 2, from the
+controller's `buildTextSpan`. Flutter paints no decoration on a trailing
+ordinary space: the span draws `\u00A0` of the same length with
+`semanticsLabel: ' '`, and the field's value keeps ordinary spaces. The IME's
+composing underline stays. A token that will resolve wears `primary`; an
+unbound one stays plain.
+
+**The strip above the keyboard** (DI, GX). Shown only while one of the four
+text fields has the focus, inside a `TextFieldTapRegion` so a tap keeps it:
+a `rowDivider` hairline over a horizontal scroller of `FormChip`s — the
+markers `- [ ]`, `-`, `1.` (they write `- [ ] `, `- ` and `{n}. `; enabled
+in Before only), then `No. {n}` · `Copy {k}` · `Counter 1 {c1}` ·
+`Counter 2 {c2}` (a bound counter shows its own name, `singleLine`). A tap
+replaces the selection at the caret. `{n}` and `{k}` are off in the series
+fields, an unbound counter is off. While shown, the strip carries the
+bottom clearance; otherwise the scroll padding does.
+
+**Weekdays.** `_WeekdayRow` / `_WeekdayCell` move from
+`event_repeat_sheet.dart` into `form_rows/` as `FormWeekdayRow`, gaining a
+disabled state and a caption; geometry unchanged (40 dp circles in 64 dp
+cells — seven 48 dp-wide targets do not fit 360). Caption in a
+`FormCaptionSlot`: "Every day", the list of days, or "Only with a step in
+days" when off. Turning the last day off is allowed as on the Repeat sheet:
+the error caption `weeklyDaysHint`, Insert off; the sheet keeps its own set
+and writes back all seven if it closes empty.
+
+**More options.** `FormActionRow.disclosure` gains `labelIndent`
+(default `dividerIndentTitle`); the sheet passes `dividerIndentGlyph` so the
+label lines up under Reset's.
+
+**Reset** (DF). Drops focus, returns everything to GT with the start and
+until, then `CustomSnackbar.showWithAction(overSheet: true)` "Generator
+reset" with Undo, which restores the whole draft.
+
+**The limit's row** (DL). A foldable Generator section with the bolt
+between Utility buttons and Shortcuts on the Markdown settings page, in
+that page's section shape with its own fold key; one row in
+`_moneyValueRow`'s shape (renamed, it is no longer money's alone): "Generator
+limit", "The most lines one insert writes", "100 lines"; a tap opens
+`showFormMenu` with the six choices.
+
+**Strings** (new, en): Generator · Insert · Preview · {count} lines ·
+{count} items · {count} · limit · Before · After · Date · Number · Nothing ·
+Start · Step · Step in days / weeks / months / years · How many · Until ·
+Back to a count · Each value · once / {count} times · Less / More · More
+options · More options · {count} changed · Fewer options · Step unit · Days /
+Weeks / Months / Years · Backwards · Every day · Only with a step in days ·
+Date format · Before the series · After the series · Counter {token} ·
+Operation {token} · None · Text · No. {token} · Copy {token} · Counter 1 / 2
+{token} · No date falls on the chosen weekdays · Generator reset · Generator
+limit · The most lines one insert writes. Reused: `today`, `reset`, `undo`,
+`cancel`, `counters`, `separator` and its choices, `counterOp*`,
+`weeklyDaysHint`. A token reaches an ARB string as a parameter, never as
+literal braces.
+
+**Semantics ids.** `generator-close`, `-insert`, `-preview`; `-before`,
+`-after`, `-before-series`, `-after-series`; `-middle-date` / `-number` /
+`-none`; `-start`, `-number-start`, `-step`, `-count`, `-each` (each stepper
+also `-less` / `-more`), `-until`, `-until-clear`; `-reset`, `-more`;
+`-unit`, `-unit-<name>`, `-backwards`, `-weekday-<1..7>`, `-format`,
+`-format-<i>`, `-separator`, `-separator-<name>`; `-counter-<1|2>`,
+`-counter-op-<1|2>`; `-token-<n|k|c1|c2>`, `-marker-<task|bullet|number>`;
+on the settings page `markdown-generator-limit`,
+`markdown-generator-limit-<n>`.
+
+**For the design review and the device.** Re-render: rest, the keyboard in
+Before and in After, the three middles, empty, cut, a pinned until, the
+options open, landscape with the keyboard, `ro` at 1.3, `de` at 2.0 dark.
+Device only: a keyboard taller than 300 dp, the composing underline beside
+the space marks, the strip leaving when the keyboard turns to digits,
+TalkBack on the preview, the Reset message over the last rows.
 
 ## 4. Must not change
 
@@ -225,8 +404,9 @@ away and every metric are the designer's spec (§6), not this section.**
 | Slice | Holds | Visible |
 | --- | --- | --- |
 | G1 | §3.1 the model, §3.2 the series and the placement, §3.3 the two settings without their row, the shared date-format list; their suites | nothing |
-| design | the `designer`'s exact spec for §3.5 and one mock | — |
-| G2 | §3.4 the button, the seeding and the route; §3.5 the sheet; the limit's row; strings in en/de/ro; semantics ids; the suites and a device flow | the feature |
+| design | the `designer`'s exact spec, §3.6 | — |
+| G2 | §3.5 and §3.6 the sheet, with `FormWeekdayRow`, the disclosure's indent, the metrics, the strings in en/de/ro, the semantics ids and the sheet's suite | nothing (no door yet) |
+| G3 | §3.4 the button, the seeding and the route; the insert; the limit's row; their suites and a device flow | the feature |
 
 ## 7. Done means
 
