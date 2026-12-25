@@ -51,6 +51,7 @@ import 'services/mac_window.dart';
 import 'services/navigation_history_service.dart';
 import 'services/pending_navigation.dart';
 import 'services/permission_service.dart';
+import 'services/quit_guard.dart';
 import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
@@ -264,9 +265,10 @@ Future<void> openDatabaseForLaunch({
   }
 }
 
-/// What a close of the Mac's window waits for. Only what is unsaved, unlike a
-/// quit: the app runs on behind a hidden window, and with it every other
-/// debounced write. Before the services are up nothing can be unsaved.
+/// What a close of the Mac's window waits for, and any other way it is hidden
+/// starts. Only what is unsaved, unlike a quit: the app runs on behind a
+/// hidden window, and with it every other debounced write. Before the services
+/// are up nothing can be unsaved.
 Future<void> _writeUnsaved() async {
   if (!getIt.isRegistered<UnsavedWorkRegistry>()) return;
   await getIt<UnsavedWorkRegistry>().flushAll();
@@ -774,13 +776,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// A quit on the desktop: no lifecycle state comes before it, so what the
   /// states below flush is written here, and awaited.
   @override
-  Future<AppExitResponse> didRequestAppExit() => flushBeforeAppExit(
-    unsavedWork: getIt<UnsavedWorkRegistry>(),
-    afterwards: [
-      // The live instance, as below.
-      () async => CounterService.instanceOrNull?.flush(),
-      getIt<NavigationHistoryService>().flush,
-    ],
+  Future<AppExitResponse> didRequestAppExit() => answerExitRequest(
+    mayQuit: QuitGuard.instance.mayQuit,
+    flush: () => flushBeforeAppExit(
+      unsavedWork: getIt<UnsavedWorkRegistry>(),
+      afterwards: [
+        // The live instance, as below.
+        () async => CounterService.instanceOrNull?.flush(),
+        getIt<NavigationHistoryService>().flush,
+      ],
+    ),
   );
 
   @override
@@ -796,6 +801,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       // moment the whole feature exists for: Android kills paused processes,
       // so a pending stack has to reach SQLite before the window goes away.
       getIt<NavigationHistoryService>().flush();
+    }
+    // ⌘H, a minimised window and one closed or covered whole: `hidden` is the
+    // last state macOS reports, for the engine never sends `paused` there. A
+    // phone passes it too, and flushes at the states around it.
+    if (MacLayout.active && state == AppLifecycleState.hidden) {
+      unawaited(_writeUnsaved());
     }
     // Close the input connection before the OS suspends us. Android can
     // pause the activity mid keyboard inset-animation, and the bottom

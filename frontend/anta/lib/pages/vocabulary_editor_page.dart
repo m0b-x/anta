@@ -16,6 +16,8 @@ import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../models/vocabulary_editor_mode.dart';
 import '../models/vocabulary_line.dart';
+import '../services/page_seat.dart';
+import '../services/quit_guard.dart';
 import '../services/settings_service.dart';
 import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
@@ -106,17 +108,24 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   /// the leave guard lets that pop through.
   bool _leaving = false;
 
+  late final VoidCallback _releaseQuit;
+
   bool get _isEditing => widget.initial != null;
 
   @override
   void initState() {
     super.initState();
+    _releaseQuit = QuitGuard.instance.register(
+      isClean: () => !_draft.isDirty.value && !_saving,
+      ask: _askBeforeQuit,
+    );
     _scroll.addListener(_onScroll);
     unawaited(_loadMode());
   }
 
   @override
   void dispose() {
+    _releaseQuit();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _name.dispose();
@@ -559,6 +568,16 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   Future<void> _confirmLeave() async {
     final discard = await AppDialogs.confirmDiscard(context);
     if (discard && mounted) _leave();
+  }
+
+  /// Puts the same question to a quit. Refused outright while a save is in
+  /// flight, as a pop is, and with anything over the page: it may be the
+  /// question itself, already open.
+  Future<bool> _askBeforeQuit() async {
+    if (_leaving || !mounted) return true;
+    if (_saving || PageSeat.of(context)?.isFrontmost == false) return false;
+    await _confirmLeave();
+    return _leaving || !mounted;
   }
 
   // ── Build ────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart'
     show NoteWriteRefusedException;
 import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/controllers/note_save_coordinator.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/services/auto_save_service.dart';
@@ -1168,6 +1169,64 @@ void main() {
         async.elapse(_Harness.debounce);
         expect(h.leavingAsked, [true, false]);
         expect(h.updates, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('a write that never completes counts as leaving only as long as its '
+        'caller waits', () {
+      fakeAsync((async) {
+        final h = _Harness()..coordinator.start();
+        h.content = 'draft';
+        final done = flushing(h);
+        async.flushMicrotasks();
+        // The page adopts the id, and the create itself is never answered.
+        h.coordinator.noteCreated('new-id');
+        h.mayWrite = false;
+
+        h.type('v1');
+        async.elapse(_Harness.debounce);
+        expect(h.leavingAsked, [true]);
+        expect(h.updates.single.content, 'v1');
+
+        async.elapse(AppConstants.unsavedWorkFlushLimit);
+        h.type('v2');
+        async.elapse(_Harness.debounce);
+        expect(done(), isFalse);
+        expect(h.leavingAsked, [true, false]);
+        expect(h.updates, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('a slow one still lands after the limit, and gives its privilege '
+        'back once', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+        final done = flushing(h);
+        async.elapse(AppConstants.unsavedWorkFlushLimit * 2);
+        expect(done(), isFalse);
+
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.coordinator.hasChanges.value, isFalse);
+
+        // A flush after it has the privilege, and no later write does.
+        h
+          ..updateGate = null
+          ..mayWrite = false
+          ..type('v2');
+        flushing(h);
+        async.flushMicrotasks();
+        h.type('v3');
+        async.elapse(_Harness.debounce);
+        expect(h.leavingAsked, [true, true, false]);
 
         h.dispose();
       });

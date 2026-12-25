@@ -3,6 +3,22 @@ import 'package:flutter/widgets.dart';
 import 'app_navigator.dart';
 import 'shell_controller.dart';
 
+/// Why a page is asked whether it may be disposed.
+enum LeaveReason {
+  /// Another page takes its place in its column, under the same section.
+  replaced,
+
+  /// Another section, or Root, was picked.
+  section,
+
+  /// The way back to the page below it.
+  back,
+}
+
+/// Answers true once what the page holds is written or given up, so that it
+/// may be disposed; false keeps it, and what is selected with it.
+typedef LeaveAsk = Future<bool> Function(LeaveReason reason);
+
 /// Where a page sits — on a route of its own, or in a column of the Mac's
 /// shell, where all of them share the home route and a route's own answers
 /// are about the window and not about the page.
@@ -33,6 +49,15 @@ abstract interface class PageSeat {
   /// Takes the page away, wherever it sits, handing [result] to whoever
   /// opened it.
   void leave([Object? result]);
+
+  /// Has [ask] answered before a column disposes the page, until the returned
+  /// function is called — from the page's `dispose`, and safe to call twice.
+  ///
+  /// For a page that holds what `dispose` does not write: a click in the
+  /// sidebar passes no `PopScope`. The answer may take as long as it needs,
+  /// for a limit would make a slow write a lost one; one that throws counts
+  /// as a refusal.
+  VoidCallback guard(LeaveAsk ask);
 }
 
 /// The seat of a page on [route]: every page on the phone, and on the Mac
@@ -86,4 +111,9 @@ class RouteSeat implements PageSeat {
       navigator.removeRoute(route, result);
     }
   }
+
+  /// Registers nothing: a route's guard is the page's own `PopScope`, on both
+  /// platforms.
+  @override
+  VoidCallback guard(LeaveAsk ask) => () {};
 }

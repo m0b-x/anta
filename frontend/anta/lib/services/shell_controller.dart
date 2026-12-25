@@ -67,6 +67,27 @@ class ColumnEntry {
   /// Completes when the entry leaves its column, as a push completes when its
   /// route is popped: callers await one to refresh what they show.
   Future<Object?> get left => _left.future;
+
+  /// What [PageSeat.guard] registered, oldest first. Keyed by an identity of
+  /// their own: two tear-offs may compare equal, and one leaving must not take
+  /// the other's out.
+  final Map<Object, LeaveAsk> _guards = {};
+}
+
+/// A change to the columns that disposes [going], bottom first, and may have
+/// to wait for their guards. It ends in one of the two calls.
+class _Move {
+  const _Move(
+    this.reason,
+    this.going, {
+    required this.carryOut,
+    required this.drop,
+  });
+
+  final LeaveReason reason;
+  final List<ColumnEntry> going;
+  final VoidCallback carryOut;
+  final VoidCallback drop;
 }
 
 /// What the Mac's shell shows: the sidebar's selection and each column's
@@ -94,6 +115,11 @@ class ShellController extends ChangeNotifier {
   ModalRoute<dynamic>? _home;
   int _revision = 0;
 
+  /// What happens once the guards have let the pages go: the newest target
+  /// asked for while [_asking].
+  _Move? _pending;
+  bool _asking = false;
+
   /// The selected sidebar row; null is Root, the phone's "at home".
   NavDestination? get section => _content.first.destination;
 
@@ -111,9 +137,10 @@ class ShellController extends ChangeNotifier {
       ? const []
       : [for (final entry in _content) entry.destination];
 
-  /// Moves on every pick, one that changes nothing included: the launch replay
-  /// reads it to tell that the user chose a place while it was reading, and
-  /// Root, where every launch starts, is a choice too.
+  /// Moves on every pick, one that changes nothing or that a guard refuses
+  /// included: the launch replay reads it to tell that the user chose a place
+  /// while it was reading, and Root, where every launch starts, is a choice
+  /// too.
   int get revision => _revision;
 
   /// Whether the shell is the page the user is on: mounted, with no page,
@@ -147,6 +174,14 @@ class ShellController extends ChangeNotifier {
     // Its pages go with it, and one may let go only after another controller
     // has taken this one's place.
     _listeners.clear();
+    _dropPending();
+  }
+
+  @override
+  void dispose() {
+    // An answer that comes later finds nothing to carry out.
+    _dropPending();
+    super.dispose();
   }
 
   /// Tells [page], seated in [seat], what the route observer tells a page on
@@ -195,7 +230,9 @@ class ShellController extends ChangeNotifier {
   ///
   /// Null while anything is over the shell (D4 of `docs/macos-seam.md`), or a
   /// page asked for from a dialog or a full-window page would open behind it.
-  /// The future completes with null when the page is replaced.
+  /// The future completes with null when the page is replaced, and when it is
+  /// never shown: a guard kept what is there ([PageSeat.guard]), or a newer
+  /// pick overtook this one while the guard was asked.
   Future<T?>? place<T>(
     BuildContext? from,
     Widget page,
@@ -211,9 +248,12 @@ class ShellController extends ChangeNotifier {
         // the next launch.
         if (to == null) return null;
         _revision++;
-        if (to == section) return Future<T?>.value();
+        if (to == section) {
+          _dropPending();
+          return Future<T?>.value();
+        }
         final entry = ColumnEntry(page, destination: to);
-        _show(entry);
+        _select(entry);
         return entry.left.then((result) => result as T?);
       // No column draws these three yet, and over the window a page still
       // works.
@@ -229,14 +269,138 @@ class ShellController extends ChangeNotifier {
   /// the phone never pushes it.
   void showRoot() {
     _revision++;
-    if (section != null) _show(ColumnEntry(_root));
+    if (section == null) {
+      _dropPending();
+    } else {
+      _select(ColumnEntry(_root));
+    }
   }
 
-  /// Goes back one page in [column] and answers whether it did.
+  /// Goes back one page in [column], handing [result] to whoever opened it,
+  /// and answers whether it did.
   ///
   /// Never from a section's only page: another row leaves that one, not a way
-  /// back. No rule seats a second page above it yet, so nothing is left here.
-  Future<bool> leaveTop(ShellColumn column, [Object? result]) async => false;
+  /// back. No rule seats a second page above it yet.
+  Future<bool> leaveTop(ShellColumn column, [Object? result]) {
+    final pages = stackOf(column);
+    if (pages.length < 2) return Future<bool>.value(false);
+    final top = pages.last;
+    final left = Completer<bool>();
+    _move(
+      _Move(
+        LeaveReason.back,
+        [top],
+        carryOut: () {
+          _uncover(top, result);
+          left.complete(true);
+        },
+        drop: () => left.complete(false),
+      ),
+    );
+    return left.future;
+  }
+
+  /// Seats [entry] above what the detail column shows, as no rule does yet.
+  @visibleForTesting
+  void debugCover(ColumnEntry entry) {
+    _content = [..._content, entry];
+    tellShown();
+    notifyListeners();
+  }
+
+  /// Has [ask] answered before [entry] is disposed; returns its unregister.
+  VoidCallback _guard(ColumnEntry entry, LeaveAsk ask) {
+    final key = Object();
+    entry._guards[key] = ask;
+    return () => entry._guards.remove(key);
+  }
+
+  void _select(ColumnEntry entry) => _move(
+    _Move(
+      LeaveReason.section,
+      _content,
+      carryOut: () => _show(entry),
+      drop: () => entry._left.complete(),
+    ),
+  );
+
+  /// Carries [move] out in this call when nobody guards what it disposes,
+  /// else once the guards have let go. One that arrives while they are asked
+  /// takes the place of the one waiting.
+  void _move(_Move move) {
+    _dropPending();
+    if (!_asking && _nextGuard(move, const {}) == null) {
+      move.carryOut();
+      return;
+    }
+    _pending = move;
+    if (!_asking) unawaited(_askGuards());
+  }
+
+  void _dropPending() {
+    final dropped = _pending;
+    _pending = null;
+    dropped?.drop();
+  }
+
+  /// Asks one guard at a time and reads what is pending again after each, so
+  /// a guard asked for one target is not asked twice for the next, and one
+  /// registered or taken back meanwhile counts as it stands.
+  Future<void> _askGuards() async {
+    _asking = true;
+    final passed = <Object>{};
+    for (var move = _pending; move != null; move = _pending) {
+      final guard = _nextGuard(move, passed);
+      if (guard == null) {
+        _pending = null;
+        // Before the move: its listeners may ask for another.
+        _asking = false;
+        move.carryOut();
+        return;
+      }
+      if (await _mayLeave(guard.value, move.reason)) {
+        passed.add(guard.key);
+      } else {
+        _dropPending();
+      }
+    }
+    _asking = false;
+  }
+
+  /// The guard to ask next for [move], the top page's newest first, or null
+  /// when all of them are among [passed].
+  MapEntry<Object, LeaveAsk>? _nextGuard(_Move move, Set<Object> passed) {
+    for (final entry in move.going.reversed) {
+      for (final guard in entry._guards.entries.toList().reversed) {
+        if (!passed.contains(guard.key)) return guard;
+      }
+    }
+    return null;
+  }
+
+  Future<bool> _mayLeave(LeaveAsk ask, LeaveReason reason) async {
+    try {
+      return await ask(reason);
+    } catch (e, st) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: e,
+          stack: st,
+          library: 'anta shell',
+          context: ErrorDescription('while asking a page whether it may go'),
+        ),
+      );
+      return false;
+    }
+  }
+
+  void _uncover(ColumnEntry top, Object? result) {
+    _content = _content.sublist(0, _content.length - 1);
+    _tellGone(top);
+    tellShown();
+    notifyListeners();
+    top._left.complete(result);
+  }
 
   void _show(ColumnEntry entry) {
     final gone = _content;
@@ -285,6 +449,9 @@ class ColumnSeat implements PageSeat {
   @override
   void leave([Object? result]) =>
       unawaited(_controller.leaveTop(column, result));
+
+  @override
+  VoidCallback guard(LeaveAsk ask) => _controller._guard(entry, ask);
 }
 
 /// Marks its subtree as the page in [seat], which is how a context tells it

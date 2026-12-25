@@ -7,7 +7,17 @@ import '../constants/app_constants.dart';
 import 'unsaved_work_registry.dart';
 
 /// The answer to the platform's exit request (⌘Q, the last window closed):
-/// writes what is still unsaved, then lets the app go.
+/// [flush]'s, once [mayQuit] has passed, else the app stays and nothing is
+/// written.
+///
+/// Two steps, because only the second has a limit: a question waits for its
+/// user as long as it takes.
+Future<AppExitResponse> answerExitRequest({
+  required AsyncValueGetter<bool> mayQuit,
+  required AsyncValueGetter<AppExitResponse> flush,
+}) async => await mayQuit() ? flush() : AppExitResponse.cancel;
+
+/// Writes what is still unsaved, then lets the app go.
 ///
 /// Always [AppExitResponse.exit], and within [limit] whatever the writes do:
 /// a quit the user asked for must not turn into an app that stays.

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../core/mac_layout.dart';
+import '../services/quit_guard.dart';
 
 export 'form_sheet_presenter.dart';
 
@@ -26,7 +27,8 @@ export 'form_sheet_presenter.dart';
 /// system back gesture and the barrier reach through the `PopScope` — and
 /// anything shorter snaps back over [FormMetrics.sheetSnapBackDuration].
 ///
-/// In the Mac's panel there is no drag, and ⌘↩ invokes [primaryAction].
+/// In the Mac's panel there is no drag, ⌘↩ invokes [primaryAction], and ⌘Q
+/// waits for [onLeave] unless the form [isClean].
 class FormSheetFrame extends StatefulWidget {
   /// The drag surface: a `FormSheetHandle` over a `FormSheetHeader`.
   final Widget chrome;
@@ -87,10 +89,15 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   late final AnimationController _snapBack;
   double _snapFrom = 0;
   bool _leaving = false;
+  late final VoidCallback _releaseQuit;
 
   @override
   void initState() {
     super.initState();
+    _releaseQuit = QuitGuard.instance.register(
+      isClean: () => widget.isClean(),
+      ask: _askBeforeQuit,
+    );
     _snapBack = AnimationController(
       vsync: this,
       duration: FormMetrics.sheetSnapBackDuration,
@@ -102,6 +109,7 @@ class _FormSheetFrameState extends State<FormSheetFrame>
 
   @override
   void dispose() {
+    _releaseQuit();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
     _snapBack.dispose();
     _dragOffset.dispose();
@@ -138,6 +146,22 @@ class _FormSheetFrameState extends State<FormSheetFrame>
     } finally {
       _leaving = false;
     }
+  }
+
+  /// Puts the form's own question to a quit; the form gone is the yes.
+  ///
+  /// By the route and not by the mount, since a form that was popped stays
+  /// mounted while it plays out. With anything over the form nothing is
+  /// asked and the quit is refused: it may be this very question, and
+  /// [FormSheetFrame.onLeave] pops whatever lies on top.
+  Future<bool> _askBeforeQuit() async {
+    if (!mounted) return true;
+    final route = ModalRoute.of(context);
+    bool gone() => !mounted || route?.isActive == false;
+    if (gone()) return true;
+    if (route?.isCurrent == false) return false;
+    await _leave();
+    return gone();
   }
 
   void _onDragStart(DragStartDetails details) {

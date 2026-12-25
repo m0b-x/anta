@@ -96,6 +96,52 @@ void main() {
     });
   });
 
+  test('the flush waits for the question without a limit, and a no keeps the '
+      'app and writes nothing', () {
+    fakeAsync((async) {
+      for (final yes in [true, false]) {
+        final question = Completer<bool>();
+        var flushed = false;
+        AppExitResponse? answer;
+        unawaited(
+          answerExitRequest(
+            mayQuit: () => question.future,
+            flush: () async {
+              flushed = true;
+              return AppExitResponse.exit;
+            },
+          ).then((response) => answer = response),
+        );
+        async.elapse(const Duration(hours: 1));
+        expect((flushed, answer), (false, null));
+
+        question.complete(yes);
+        async.flushMicrotasks();
+        expect(flushed, yes);
+        expect(answer, yes ? AppExitResponse.exit : AppExitResponse.cancel);
+      }
+    });
+  });
+
+  test('on the Mac, and there alone, a hidden window writes the unsaved '
+      'work', () {
+    final method = RegExp(
+      r'void didChangeAppLifecycleState\([\s\S]*?^  }',
+      multiLine: true,
+    ).stringMatch(File('lib/main.dart').readAsStringSync());
+
+    expect(
+      method,
+      matches(
+        RegExp(
+          r'if \(MacLayout\.active && state == AppLifecycleState\.hidden\) \{'
+          r'\s*unawaited\(_writeUnsaved\(\)\);',
+        ),
+      ),
+    );
+    expect('_writeUnsaved()'.allMatches(method!), hasLength(1));
+  });
+
   // No test pumps the app root, so its wiring is pinned as text, as in
   // `counter_service_instance_test.dart`.
   test('the app root answers an exit request with the flush, over the live '
@@ -105,6 +151,7 @@ void main() {
       multiLine: true,
     ).stringMatch(File('lib/main.dart').readAsStringSync());
 
+    expect(method, contains('mayQuit: QuitGuard.instance.mayQuit'));
     expect(method, contains('flushBeforeAppExit('));
     expect(method, contains('getIt<UnsavedWorkRegistry>()'));
     expect(method, contains('CounterService.instanceOrNull?.flush()'));

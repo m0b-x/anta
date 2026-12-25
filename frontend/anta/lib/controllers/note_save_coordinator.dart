@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart'
     show NoteWriteRefusedException;
 import '../bloc/optimized_note/optimized_note_event.dart';
+import '../constants/app_constants.dart';
 import '../constants/settings_keys.dart';
 import '../models/note_metadata.dart';
 import '../services/auto_save_service.dart';
@@ -331,14 +332,22 @@ class NoteSaveCoordinator {
   /// lets go at its dispatch.
   ///
   /// Its writes pass the holds a pause's pass, for the same reason: there
-  /// may be no later write. A write that fails leaves the text unsaved:
-  /// [hasChanges] stays up, and for a note that exists [saveStatus] says so
-  /// too. A note whose create failed has no status yet — auto-save tracks
-  /// nothing before there is a row — and is created by the next keystroke,
-  /// pause or flush.
+  /// may be no later write. Those it starts after
+  /// [AppConstants.unsavedWorkFlushLimit] are ordinary ones again. A write
+  /// that fails leaves the text unsaved: [hasChanges] stays up, and for a
+  /// note that exists [saveStatus] says so too. A note whose create failed has
+  /// no status yet — auto-save tracks nothing before there is a row — and is
+  /// created by the next keystroke, pause or flush.
   Future<void> flushToStorage() async {
     if (_savesDisabled || _disposed) return;
     if (_pauses++ == 0) _pauseFirstWrite = _writes + 1;
+    // Its caller waits no longer than this ([UnsavedWorkRegistry.flushAll]).
+    // A window that only hid leaves the app running, and behind a write that
+    // stalls every later one would pass the holds as if it were the last.
+    final waitedFor = Timer(
+      AppConstants.unsavedWorkFlushLimit,
+      () => _pauses--,
+    );
     try {
       if (_effectiveNoteId == null && _isCreatingNewNote) {
         // One that was already running and fails is not this flush's attempt:
@@ -365,7 +374,10 @@ class NoteSaveCoordinator {
         if (_disposed || (_title() == title && _content() == content)) return;
       }
     } finally {
-      _pauses--;
+      if (waitedFor.isActive) {
+        waitedFor.cancel();
+        _pauses--;
+      }
     }
   }
 
