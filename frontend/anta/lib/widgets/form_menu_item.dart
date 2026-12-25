@@ -229,9 +229,10 @@ RelativeRect formMenuPosition(
 /// under the anchor.
 ///
 /// [at], a global position, opens the menu there instead of against
-/// [anchor], for a right-click: a corner of the menu is at the point, and
-/// [alignment] has no say. The point is kept as it was at the click, so a
-/// row that scrolls away or leaves under the open menu does not move it.
+/// [anchor], for a right-click: a corner of the menu is at the point, by the
+/// size it really has, and [alignment] has no say. The point is kept as it
+/// was at the click, so a row that scrolls away or leaves under the open menu
+/// does not move it. The overlay is asked where it is for this road alone.
 ///
 /// Without [isChoice] the items are commands, announced as menu items rather
 /// than as the radio buttons of a group none of which is on.
@@ -244,25 +245,39 @@ Future<T?> showFormMenu<T>(
   Offset? at,
   bool isChoice = true,
 }) {
+  final entries = <PopupMenuEntry<T>>[
+    for (final item in items) ...[
+      if (item.dividerBefore)
+        PopupMenuDivider(height: AppTheme.menuDividerHeight),
+      if (isChoice)
+        FormMenuChoiceItem<T>(
+          value: item.value,
+          checked: item.value == selected,
+          enabled: item.enabled,
+          child: _rowOf(item, checked: item.value == selected),
+        )
+      else
+        PopupMenuItem<T>(
+          value: item.value,
+          enabled: item.enabled,
+          height: FormMetrics.menuRowHeight,
+          child: _rowOf(item, checked: false),
+        ),
+    ],
+  ];
+  if (at != null) return _showFormMenuAt(anchor, at, entries, menuWidth);
   final colorScheme = Theme.of(anchor).colorScheme;
   final side = FormMenuSide();
-  final menuHeight = _formMenuHeightOf(items);
-  final overlayBox = Navigator.of(anchor).overlay?.context.findRenderObject();
-  final point = at != null && overlayBox is RenderBox
-      ? overlayBox.globalToLocal(at)
-      : at;
   return showMenu<T>(
     context: anchor,
-    positionBuilder: (_, constraints) => point != null
-        ? _formMenuPositionAt(point, constraints.biggest, menuHeight)
-        : formMenuPosition(
-            anchor,
-            constraints,
-            menuHeight: menuHeight,
-            alignment: alignment,
-            menuWidth: menuWidth,
-            side: side,
-          ),
+    positionBuilder: (_, constraints) => formMenuPosition(
+      anchor,
+      constraints,
+      menuHeight: _formMenuHeightOf(items),
+      alignment: alignment,
+      menuWidth: menuWidth,
+      side: side,
+    ),
     color: colorScheme.menuSurface,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(FormMetrics.menuRadius),
@@ -272,26 +287,7 @@ Future<T?> showFormMenu<T>(
       minWidth: menuWidth,
       maxWidth: FormMetrics.menuMaxWidth,
     ),
-    items: [
-      for (final item in items) ...[
-        if (item.dividerBefore)
-          PopupMenuDivider(height: AppTheme.menuDividerHeight),
-        if (isChoice)
-          FormMenuChoiceItem<T>(
-            value: item.value,
-            checked: item.value == selected,
-            enabled: item.enabled,
-            child: _rowOf(item, checked: item.value == selected),
-          )
-        else
-          PopupMenuItem<T>(
-            value: item.value,
-            enabled: item.enabled,
-            height: FormMetrics.menuRowHeight,
-            child: _rowOf(item, checked: false),
-          ),
-      ],
-    ],
+    items: entries,
   );
 }
 
@@ -306,29 +302,39 @@ FormMenuItemRow _rowOf<T>(FormMenuItem<T> item, {required bool checked}) =>
       color: item.enabled ? item.color : null,
     );
 
-/// Where a menu opened at [point] goes: down and to the right of it, and on
-/// the other side of it where the window ends, so that it is a corner of the
-/// menu that is at the pointer and never an item, which a second click would
-/// pick. Where neither side has the room the route moves it inside.
-///
-/// Its width is known only once it is laid out, so the room to the right is
-/// asked for the widest a menu grows.
-RelativeRect _formMenuPositionAt(Offset point, Size overlay, double height) {
-  final opensLeft =
-      point.dx + FormMetrics.menuMaxWidth > overlay.width - _routeScreenMargin;
-  final opensUp =
-      point.dy + height > overlay.height - _routeScreenMargin &&
-      point.dy - height >= _routeScreenMargin;
-  // The popup layout grows a menu away from the nearer side, so the side it
-  // is to hang from is given as the nearer one.
-  final right = overlay.width - point.dx;
-  return RelativeRect.fromLTRB(
-    opensLeft ? math.max(point.dx, right + 1) : point.dx,
-    opensUp ? point.dy - height : point.dy,
-    opensLeft ? right : math.max(right, point.dx + 1),
-    0,
+Future<T?> _showFormMenuAt<T>(
+  BuildContext anchor,
+  Offset at,
+  List<PopupMenuEntry<T>> items,
+  double menuWidth,
+) {
+  final navigator = Navigator.of(anchor);
+  final localizations = MaterialLocalizations.of(anchor);
+  final overlayBox = navigator.overlay?.context.findRenderObject();
+  return navigator.push(
+    _FormMenuAtRoute<T>(
+      point: overlayBox is RenderBox ? overlayBox.globalToLocal(at) : at,
+      items: items,
+      menuWidth: menuWidth,
+      barrierLabel: localizations.menuDismissLabel,
+      menuLabel: _menuLabelOf(localizations),
+      capturedThemes: InheritedTheme.capture(
+        from: anchor,
+        to: navigator.context,
+      ),
+    ),
   );
 }
+
+/// As `showMenu`: VoiceOver names a menu by its role alone.
+String? _menuLabelOf(MaterialLocalizations localizations) =>
+    switch (defaultTargetPlatform) {
+      TargetPlatform.iOS || TargetPlatform.macOS => null,
+      TargetPlatform.android ||
+      TargetPlatform.fuchsia ||
+      TargetPlatform.linux ||
+      TargetPlatform.windows => localizations.popupMenuLabel,
+    };
 
 /// [formMenuHeight] counting a captioned item at its two-line estimate and
 /// each divider before an item, so a menu flips above its anchor when it
@@ -389,14 +395,7 @@ Future<T?> showFormMenuAbove<T>(
       menuWidth: menuWidth,
       gap: gap,
       barrierLabel: localizations.menuDismissLabel,
-      // As `showMenu`: VoiceOver names a menu by its role alone.
-      menuLabel: switch (defaultTargetPlatform) {
-        TargetPlatform.iOS || TargetPlatform.macOS => null,
-        TargetPlatform.android ||
-        TargetPlatform.fuchsia ||
-        TargetPlatform.linux ||
-        TargetPlatform.windows => localizations.popupMenuLabel,
-      },
+      menuLabel: _menuLabelOf(localizations),
       capturedThemes: InheritedTheme.capture(
         from: anchor,
         to: navigator.context,
@@ -414,24 +413,197 @@ const Curve _menuFadeCurve = Interval(0, 1 / 3);
 const Curve _menuGrowCurve = Interval(0, 2 / 3);
 const Curve _menuCloseCurve = Interval(0, 2 / 3);
 
-class _FormMenuAboveRoute<T> extends PopupRoute<T> {
-  _FormMenuAboveRoute({
-    required this.anchor,
+/// What the language's own menu routes share: the popup route's barrier, pace
+/// and focus loop around a menu whose real size the layout knows.
+abstract class _FormMenuRoute<T> extends PopupRoute<T> {
+  _FormMenuRoute({
     required this.items,
     required this.menuWidth,
-    required this.gap,
     required this.barrierLabel,
     required this.menuLabel,
     required this.capturedThemes,
-    required super.requestFocus,
+    super.requestFocus,
   }) : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
 
-  final BuildContext anchor;
   final List<PopupMenuEntry<T>> items;
   final double menuWidth;
-  final double gap;
   final String? menuLabel;
   final CapturedThemes capturedThemes;
+
+  CurvedAnimation? _animation;
+
+  @override
+  Animation<double> createAnimation() => _animation ??= CurvedAnimation(
+    parent: super.createAnimation(),
+    curve: Curves.linear,
+    reverseCurve: _menuCloseCurve,
+  );
+
+  @override
+  Duration get transitionDuration => FormMetrics.menuTransition;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  final String barrierLabel;
+
+  @override
+  void dispose() {
+    _animation?.dispose();
+    super.dispose();
+  }
+}
+
+/// A menu with a corner at [point], which is in the overlay's coordinates.
+///
+/// Not `showMenu`'s route: that one is told where to put a menu before it has
+/// a size, and an estimate that a scaled or wrapped label outgrows leaves an
+/// item under the pointer, for the next click to pick.
+class _FormMenuAtRoute<T> extends _FormMenuRoute<T> {
+  _FormMenuAtRoute({
+    required this.point,
+    required super.items,
+    required super.menuWidth,
+    required super.barrierLabel,
+    required super.menuLabel,
+    required super.capturedThemes,
+  });
+
+  final Offset point;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final media = MediaQuery.of(context);
+    final bounds =
+        const EdgeInsets.all(_routeScreenMargin) +
+        media.padding.copyWith(
+          bottom: math.max(media.viewInsets.bottom, media.viewPadding.bottom),
+        );
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      removeBottom: true,
+      removeLeft: true,
+      removeRight: true,
+      child: CustomSingleChildLayout(
+        delegate: _FormMenuAtLayout(
+          point: point,
+          bounds: bounds,
+          menuWidth: menuWidth,
+          textDirection: Directionality.of(context),
+        ),
+        child: capturedThemes.wrap(_FormMenuSurface<T>(route: this)),
+      ),
+    );
+  }
+}
+
+/// Down from the point and on along the reading direction, on the other side
+/// of the point on an axis where that side has no room, and against the far
+/// edge of the window where neither has.
+class _FormMenuAtLayout extends SingleChildLayoutDelegate {
+  _FormMenuAtLayout({
+    required this.point,
+    required this.bounds,
+    required this.menuWidth,
+    required this.textDirection,
+  });
+
+  final Offset point;
+
+  /// How far the menu keeps from each edge of the overlay.
+  final EdgeInsets bounds;
+
+  final double menuWidth;
+  final TextDirection textDirection;
+
+  /// What a menu that has to pass the pointer's height keeps beside it: with
+  /// its edge on the pointer, the row at that height would take the click.
+  static const double _clearOfPointer = 1;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final room = constraints.loosen().deflate(bounds);
+    final maxWidth = math.min(FormMetrics.menuMaxWidth, room.maxWidth);
+    return BoxConstraints(
+      minWidth: math.min(menuWidth, maxWidth),
+      maxWidth: maxWidth,
+      maxHeight: room.maxHeight,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final inside = bounds.deflateRect(Offset.zero & size);
+    final top = _startOf(
+      point.dy,
+      childSize.height,
+      inside.top,
+      inside.bottom,
+      forward: true,
+    );
+    final left = _startOf(
+      point.dx,
+      childSize.width,
+      inside.left,
+      inside.right,
+      forward: textDirection == TextDirection.ltr,
+      gap: top == null ? _clearOfPointer : 0,
+    );
+    return Offset(
+      left ?? inside.right - childSize.width,
+      top ?? inside.bottom - childSize.height,
+    );
+  }
+
+  /// Where [extent] starts between [min] and [max] with an end [gap] from
+  /// [at], [forward] of it while that fits and else behind it; null when
+  /// neither does. A point past an edge counts as on it.
+  static double? _startOf(
+    double at,
+    double extent,
+    double min,
+    double max, {
+    required bool forward,
+    double gap = 0,
+  }) {
+    final ahead = math.max(at + gap, min);
+    final behind = math.min(at - gap, max) - extent;
+    final double? fitsAhead = ahead + extent <= max ? ahead : null;
+    final double? fitsBehind = behind >= min ? behind : null;
+    return forward ? fitsAhead ?? fitsBehind : fitsBehind ?? fitsAhead;
+  }
+
+  @override
+  bool shouldRelayout(_FormMenuAtLayout oldDelegate) =>
+      point != oldDelegate.point ||
+      bounds != oldDelegate.bounds ||
+      menuWidth != oldDelegate.menuWidth ||
+      textDirection != oldDelegate.textDirection;
+}
+
+class _FormMenuAboveRoute<T> extends _FormMenuRoute<T> {
+  _FormMenuAboveRoute({
+    required this.anchor,
+    required super.items,
+    required super.menuWidth,
+    required this.gap,
+    required super.barrierLabel,
+    required super.menuLabel,
+    required super.capturedThemes,
+    required super.requestFocus,
+  });
+
+  final BuildContext anchor;
+  final double gap;
 
   /// The anchor's rect in the overlay at the last read that could reach
   /// it, kept for the frames after the anchor leaves the tree.
@@ -454,27 +626,6 @@ class _FormMenuAboveRoute<T> extends PopupRoute<T> {
   /// route builds is cached by its scope, so neither `setState` nor
   /// `changedInternalState` reaches the layout; a listenable inside it does.
   final ValueNotifier<int> _relayout = ValueNotifier<int>(0);
-
-  CurvedAnimation? _animation;
-
-  @override
-  Animation<double> createAnimation() => _animation ??= CurvedAnimation(
-    parent: super.createAnimation(),
-    curve: Curves.linear,
-    reverseCurve: _menuCloseCurve,
-  );
-
-  @override
-  Duration get transitionDuration => FormMetrics.menuTransition;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  Color? get barrierColor => null;
-
-  @override
-  final String barrierLabel;
 
   Rect? _readAnchorRect() {
     if (anchor.mounted) {
@@ -563,7 +714,12 @@ class _FormMenuAboveRoute<T> extends PopupRoute<T> {
                 menuWidth: menuWidth,
               ),
               child: capturedThemes.wrap(
-                _FormMenuAbove<T>(route: this, below: below),
+                _FormMenuSurface<T>(
+                  route: this,
+                  growsFrom: below
+                      ? Alignment.topCenter
+                      : Alignment.bottomCenter,
+                ),
               ),
             );
           },
@@ -575,7 +731,6 @@ class _FormMenuAboveRoute<T> extends PopupRoute<T> {
   @override
   void dispose() {
     _relayout.dispose();
-    _animation?.dispose();
     super.dispose();
   }
 }
@@ -646,15 +801,26 @@ class _FormMenuAboveLayout extends SingleChildLayoutDelegate {
 /// The menu's surface and the reveal: the rows sit where they will settle
 /// and the surface's far edge moves away from the anchor over them, so
 /// nothing slides under a finger on its way to an item.
-class _FormMenuAbove<T> extends StatelessWidget {
-  const _FormMenuAbove({required this.route, required this.below});
+///
+/// Without [growsFrom] it only fades in, at its full size from the first
+/// frame: a menu at a point picks its side by that size.
+class _FormMenuSurface<T> extends StatelessWidget {
+  const _FormMenuSurface({required this.route, this.growsFrom});
 
-  final _FormMenuAboveRoute<T> route;
-  final bool below;
+  final _FormMenuRoute<T> route;
+  final Alignment? growsFrom;
 
   @override
   Widget build(BuildContext context) {
     final animation = route.animation!;
+    final rows = SingleChildScrollView(
+      padding: FormMetrics.menuPadding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: route.items,
+      ),
+    );
     return FadeTransition(
       opacity: animation.drive(CurveTween(curve: _menuFadeCurve)),
       child: IntrinsicWidth(
@@ -672,22 +838,18 @@ class _FormMenuAbove<T> extends StatelessWidget {
               borderRadius: BorderRadius.circular(FormMetrics.menuRadius),
             ),
             clipBehavior: Clip.antiAlias,
-            child: AnimatedBuilder(
-              animation: animation,
-              builder: (context, rows) => Align(
-                alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
-                heightFactor: _menuGrowCurve.transform(animation.value),
+            child: switch (growsFrom) {
+              null => rows,
+              final edge => AnimatedBuilder(
+                animation: animation,
+                builder: (context, rows) => Align(
+                  alignment: edge,
+                  heightFactor: _menuGrowCurve.transform(animation.value),
+                  child: rows,
+                ),
                 child: rows,
               ),
-              child: SingleChildScrollView(
-                padding: FormMetrics.menuPadding,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: route.items,
-                ),
-              ),
-            ),
+            },
           ),
         ),
       ),

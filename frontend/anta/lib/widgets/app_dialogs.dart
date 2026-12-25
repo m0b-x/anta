@@ -24,10 +24,10 @@ typedef ProgressDialogState = ({int step, double? fraction, bool canCancel});
 ///  - Consistent cancel/action button placement
 ///  - Destructive actions use `colorScheme.error`
 ///  - Loading dialogs are non-dismissible
-///  - On the Mac, Enter gives a dialog's default answer: the primary action
-///    of a confirm, a prompt or a notice, the value a chooser opened on, and
-///    the safe answer where the other one drops something. A dialog with no
-///    clear default — a bare list, the About, work in progress — ignores it
+///  - On the Mac, Enter gives a dialog's default answer: a confirm's safe one
+///    (see [confirm]), a prompt's text, the value a chooser opened on. A
+///    dialog without one — a bare list, a notice, the About, work in
+///    progress — ignores it
 ///
 /// Usage: `final result = await AppDialogs.confirm(context, ...);`
 class AppDialogs {
@@ -43,6 +43,10 @@ class AppDialogs {
   /// An optional [icon] is displayed above the title when provided.
   /// [confirmIdentifier] replaces the shared [SemanticsIds.sheetConfirm] for
   /// a confirm a device flow must not mistake for another dialog's.
+  ///
+  /// On the Mac Enter cancels, whatever the button's colour: a confirm is
+  /// asked because its action costs something, so the default answer is the
+  /// safe one. [enterConfirms] is for the rare one that costs nothing.
   ///
   /// Scrollable: at 200 % in German or Romanian a two-sentence body is taller
   /// than the dialog may grow, and a fixed dialog cut its last line off with
@@ -60,17 +64,22 @@ class AppDialogs {
     bool isDestructive = false,
     IconData? icon,
     String? confirmIdentifier,
+    bool enterConfirms = false,
   }) async {
     assert(
       content != null || contentWidget != null,
       'Provide either content or contentWidget',
+    );
+    assert(
+      !(isDestructive && enterConfirms),
+      'Enter never confirms a destructive action',
     );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
     final result = await _show<bool>(
       context: context,
-      onEnter: (ctx) => AppNavigator.pop(ctx, !isDestructive),
+      onEnter: (ctx) => AppNavigator.pop(ctx, enterConfirms),
       builder: (ctx) => AlertDialog(
         scrollable: true,
         icon: icon != null
@@ -390,8 +399,10 @@ class AppDialogs {
   /// A non-dismissible dialog with an icon, message and a single action button.
   ///
   /// Useful for "restart required" / "data deleted" screens where the user must
-  /// take an explicit action. [actionIdentifier] puts a `SemanticsIds` value
-  /// on the button, for a flow that must answer this dialog and no other.
+  /// take an explicit action. Enter does not give it: such a dialog can appear
+  /// by itself when a job ends, and its action can quit the app.
+  /// [actionIdentifier] puts a `SemanticsIds` value on the button, for a flow
+  /// that must answer this dialog and no other.
   /// [barrierDismissible] makes it a notice that a tap outside or back also
   /// closes — something to read, not to answer.
   ///
@@ -416,10 +427,9 @@ class AppDialogs {
       child: Text(actionText),
     );
 
-    return _show<void>(
+    return showDialog(
       context: context,
       barrierDismissible: barrierDismissible,
-      onEnter: (_) => onAction(),
       builder: (ctx) => PopScope(
         canPop: barrierDismissible,
         child: AlertDialog(
@@ -739,10 +749,8 @@ class AppDialogs {
     required BuildContext context,
     required WidgetBuilder builder,
     required void Function(BuildContext dialogContext)? onEnter,
-    bool barrierDismissible = true,
   }) => showDialog<T>(
     context: context,
-    barrierDismissible: barrierDismissible,
     builder: onEnter == null || !MacLayout.active
         ? builder
         : (ctx) =>

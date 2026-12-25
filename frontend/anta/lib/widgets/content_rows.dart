@@ -521,7 +521,9 @@ Future<void> showRowActionSheet(
 /// Labels only, as the Mac's context menus are: no icon, caption or tick. An
 /// action that is off is left out, where the sheet dims it — the menu has no
 /// caption to say why it is off, and one with nothing left does not open. The
-/// chosen action runs once the menu is closing, as it does from the sheet.
+/// chosen action runs once the menu is closing, as it does from the sheet,
+/// and not at all when the row of [context] has left under the open menu (a
+/// sync took its note): its callbacks speak for a row that is gone.
 Future<void> showRowActionMenu(
   BuildContext context, {
   required Offset at,
@@ -549,6 +551,7 @@ Future<void> showRowActionMenu(
         ),
     ],
   );
+  if (!context.mounted) return;
   chosen?.onSelected();
 }
 

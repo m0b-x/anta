@@ -1562,6 +1562,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(longPresses, 1);
     });
+
+    testWidgets('adds nothing to what a screen reader is offered', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final semantics = tester.ensureSemantics();
+      Future<SemanticsData> read(ValueChanged<Offset>? onSecondaryClick) async {
+        await pump(
+          tester,
+          ContentRowShell(
+            position: RowGroupPosition.single,
+            onSecondaryClick: onSecondaryClick,
+            child: const Text('Leg day'),
+          ),
+        );
+        return tester.getSemantics(find.text('Leg day')).getSemanticsData();
+      }
+
+      final plain = await read(null);
+      final hearing = await read(clicks.add);
+      expect(hearing.hasAction(SemanticsAction.tap), isFalse);
+      expect(hearing.actions, plain.actions);
+      expect(hearing.flagsCollection, plain.flagsCollection);
+      semantics.dispose();
+    });
+
+    testWidgets('is heard inside a row that a long press drags, and drags '
+        'nothing', (tester) async {
+      useMacLayout(tester);
+      var drags = 0;
+      await pump(
+        tester,
+        LongPressDraggable<int>(
+          data: 1,
+          onDragStarted: () => drags++,
+          feedback: const SizedBox(height: 10, width: 10),
+          child: ContentRowShell(
+            position: RowGroupPosition.single,
+            onSecondaryClick: clicks.add,
+            child: InkWell(
+              onTap: () => taps++,
+              child: const SizedBox(height: 48, width: double.infinity),
+            ),
+          ),
+        ),
+      );
+      final at = tester.getCenter(find.byType(InkWell));
+
+      final held = await tester.startGesture(
+        at,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await held.moveBy(const Offset(0, 60));
+      await held.up();
+      await tester.pump();
+      expect(clicks, [at]);
+      expect((drags, taps), (0, 0));
+
+      final dragged = await tester.startGesture(at);
+      await tester.pump(const Duration(seconds: 1));
+      expect(drags, 1);
+      await dragged.up();
+      await tester.pumpAndSettle();
+      expect(clicks, hasLength(1));
+    });
   });
 
   group('a selected row', () {
@@ -1628,6 +1695,46 @@ void main() {
       await surfaceOf(tester, isFlat: true);
       expect(tester.element(find.byKey(rowKey)), same(element));
       expect(tester.getRect(find.byKey(rowKey)), rect);
+    });
+
+    testWidgets('flat, on the Mac, is ringed as a drop target in the shape of '
+        'its selection', (tester) async {
+      useMacLayout(tester);
+      BoxDecoration? ring() =>
+          tester
+                  .widget<Container>(
+                    find
+                        .ancestor(
+                          of: find.byKey(rowKey),
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .foregroundDecoration
+              as BoxDecoration?;
+      Future<Rect> show({required bool isDropTarget}) async {
+        await pump(
+          tester,
+          ContentRowShell(
+            position: RowGroupPosition.first,
+            isFlat: true,
+            isDropTarget: isDropTarget,
+            child: const SizedBox(
+              key: rowKey,
+              height: 48,
+              width: double.infinity,
+            ),
+          ),
+        );
+        return tester.getRect(find.byKey(rowKey));
+      }
+
+      final rect = await show(isDropTarget: false);
+      expect(ring(), isNull);
+
+      expect(await show(isDropTarget: true), rect);
+      expect(ring()?.border, Border.all(color: scheme.primary, width: 2));
+      expect(ring()?.borderRadius, BorderRadius.circular(8));
     });
 
     testWidgets('as a card keeps the phone\'s tint on the Mac', (tester) async {
@@ -1744,15 +1851,100 @@ void main() {
       expect(items(), findsNWidgets(2));
     });
 
-    testWidgets('open nothing on the Mac when all of them are off', (
+    testWidgets('open nothing on the Mac when there are none, or all of them '
+        'are off', (tester) async {
+      useMacLayout(tester);
+      for (final none in [
+        <RowAction>[],
+        [actions(canRename: false).first],
+      ]) {
+        await open(tester, actions: none);
+
+        expect(tester.takeException(), isNull);
+        expect(items(), findsNothing);
+        expect(find.text(l10n.rename), findsNothing);
+        expect(
+          ModalRoute.of(tester.element(find.text('open')))!.isCurrent,
+          isTrue,
+          reason: 'an empty menu\'s barrier would take the next click',
+        );
+      }
+    });
+
+    testWidgets('keep on the Mac the id a script takes them by', (
       tester,
     ) async {
       useMacLayout(tester);
-      await open(tester, actions: [actions(canRename: false).first]);
+      final semantics = tester.ensureSemantics();
+      await open(
+        tester,
+        actions: [
+          RowAction(
+            icon: Icons.edit_rounded,
+            label: l10n.rename,
+            identifier: 'row-rename',
+            onSelected: () => ran.add('rename'),
+          ),
+        ],
+      );
 
-      expect(tester.takeException(), isNull);
-      expect(items(), findsNothing);
-      expect(find.text(l10n.rename), findsNothing);
+      final node = tester
+          .getSemantics(find.bySemanticsIdentifier('row-rename'))
+          .getSemanticsData();
+      expect(node.label, l10n.rename);
+      expect(node.hasAction(SemanticsAction.tap), isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('run nothing on the Mac once their row has left under the '
+        'open menu', (tester) async {
+      useMacLayout(tester);
+      final hasRow = ValueNotifier<bool>(true);
+      addTearDown(hasRow.dispose);
+      await pump(
+        tester,
+        ValueListenableBuilder<bool>(
+          valueListenable: hasRow,
+          builder: (context, hasRow, _) => hasRow
+              ? Builder(
+                  builder: (context) => ContentRowShell(
+                    position: RowGroupPosition.single,
+                    onSecondaryClick: (at) => showRowActions(
+                      context,
+                      title: 'Leg day',
+                      actions: actions(),
+                      at: at,
+                    ),
+                    child: const SizedBox(height: 48, width: double.infinity),
+                  ),
+                )
+              : const Text('gone'),
+        ),
+      );
+      Future<void> choose({required bool rowLeaves}) async {
+        await tester.tapAt(
+          tester.getCenter(find.byType(ContentRowShell)),
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        if (rowLeaves) {
+          hasRow.value = false;
+          await tester.pumpAndSettle();
+          expect(find.text('gone'), findsOneWidget);
+        }
+        await tester.tap(find.text(l10n.delete));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(items(), findsNothing);
+      }
+
+      await choose(rowLeaves: false);
+      expect(ran, ['delete']);
+
+      ran.clear();
+      await choose(rowLeaves: true);
+      expect(ran, isEmpty);
     });
 
     testWidgets('run once when chosen, and not at all on Esc', (tester) async {

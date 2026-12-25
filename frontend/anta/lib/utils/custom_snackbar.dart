@@ -249,7 +249,10 @@ class CustomSnackbar {
     width: _hostWidth(context),
   );
 
+  /// Null without the Mac layout, which alone asks for it, before the tree is
+  /// walked for it.
   static double? _hostWidth(BuildContext context) {
+    if (!MacLayout.active) return null;
     final box = _hostScaffold(context)?.context.findRenderObject();
     return box is RenderBox && box.hasSize ? box.size.width : null;
   }
