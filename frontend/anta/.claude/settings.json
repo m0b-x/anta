@@ -3,6 +3,8 @@
     "CLAUDE_CODE_SUBAGENT_MODEL": "opus"
   },
   "workflowSizeGuideline": "small",
+  "disableClaudeAiConnectors": true,
+  "subagentPromptCacheTtl": "1h",
   "attribution": {
     "commit": "",
     "pr": "",
