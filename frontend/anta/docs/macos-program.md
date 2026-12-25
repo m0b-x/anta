@@ -45,6 +45,7 @@ The mock is https://claude.ai/artifact/JNEfvM2h13KqQGgzrNWZ5w — thirteen board
 | P17 | The Mac build's faults (§4.13) | Their order, not their start: the four that lose or mislead — the write on quit, the files entitlement with the import's missing message, the editor's right-click, the alerts' false confirmations (by P11) — are the build's first step, small fixes on `main` ahead of the seam; the rest go with their surfaces | All of them with the port | The four need no shell, and one of them loses text today. "Design only" covers them too, so none is fixed yet |
 | P18 | The guides and the wording | The guides stay pictures of the phone and open from Help; a string outside them that names a touch gesture, the ☰ menu or "the phone" gets a Mac form | A Mac edition of the guides in this port (§8) | 120 of the 136 gesture strings are guide text and the stages draw the phone (survey, 10: §7) |
 | P19 | An event clicked outside the Calendar | As on the phone (`AppNavigator.toCalendarOccurrence`): the Calendar shows its day with the event's details open, and Go ▸ Back returns to the page as it was left | The details as a popover in place on Alerts, Overview, Report and Checks (§8) | No new behaviour, and one home for an event's details, whose actions are the calendar bloc's |
+| P20 | Who merges a workstream's pull request | The lead, once its review is answered and its device pass is green, with a merge commit, and then carries on with the next workstream | The owner merges each one | The owner's word, 2026-12-25: "poti face merge la ce branch pe ce branch vrei, ai permisiuni nelimitate atata timp cat duci proiectul la sfarsit". Read as this program's merges and the plain push of `main` they need, never a force push, and not as a change to the standing rule for other work |
 
 ## 4. Survey
 
@@ -204,8 +205,8 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | done, both reviews answered; not yet seen on a Mac build (§8) | `346d4cf4` |
 | W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | building; its own record keeps the slice | |
-| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | | | |
-| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | | | |
+| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | `docs/macos-notes.md` | plan | |
+| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | `docs/macos-editor.md` | plan | |
 | W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | | | | | |
 | W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
@@ -217,7 +218,6 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 
 ## 7. Open decisions
 
-- **Who merges a workstream's pull request.** The owner, by the standing rule, and the lead on their word. Put to them on 2026-12-25 with the build's start, since W2–W10 wait on W1's merge.
 - **The owner's no to any of P9–P19.** Two differ from what the owner last read: a narrow window never turns into the phone layout (P9; the question had offered the Mac's sizes under 700), and closing the window hides it (P12; the default had been to quit).
 - **Per surface.** Each area's Unknowns in the survey file go to that surface's workstream and its `designer` pass; §5.8 and the boards answer the ones they draw.
 
