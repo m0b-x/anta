@@ -123,6 +123,7 @@ import 'package:anta/widgets/shared_category_sheet.dart';
 import '../database/support/db_test_support.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/calendar_check_period_robot.dart' show CheckPeriodStates;
 
 /// `showModalBottomSheet(useSafeArea: true)` guards the **status bar** only —
@@ -2439,6 +2440,30 @@ void main() {
     // under the bar without it (found 2026-10-01, the fifth round).
     expect(listBottomPadding(tester), greaterThanOrEqualTo(navBar));
   });
+
+  testWidgets('on the Mac the bar switcher has no handle bar', (tester) async {
+    GetIt.I.registerSingleton<MarkdownBarService>(
+      await MarkdownBarService.getInstance(),
+    );
+    addTearDown(GetIt.I.unregister<MarkdownBarService>);
+    await openFrom(
+      tester,
+      (context) => BarSwitcherSheet.show(
+        context,
+        currentProfileId: MarkdownBarProfile.defaultProfileId,
+      ),
+    );
+
+    // The handle's strip is 20 tall; without it the title stands on its own
+    // 8 of padding.
+    expect(
+      tester.getTopLeft(find.text('Select Markdown Bar')).dy -
+          tester
+              .getTopLeft(find.bySemanticsIdentifier(SemanticsIds.panel))
+              .dy,
+      inInclusiveRange(8, 16),
+    );
+  }, variant: const MacLayoutVariant());
 
   testWidgets('the bar switcher does not count the navigation bar twice once '
       'the keyboard covers it', (tester) async {

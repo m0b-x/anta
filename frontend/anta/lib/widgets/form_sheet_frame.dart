@@ -18,8 +18,8 @@ export 'form_sheet_presenter.dart';
 /// A form sheet owns its drag because a bottom sheet route's own drag pops
 /// the route without consulting `PopScope`: the route opens with
 /// `enableDrag: false` (`FormSheetKind.form`) and the handle and header
-/// ([chrome]) are the drag surface here. The sheet follows the finger; a fling past
-/// [FormMetrics.sheetDismissVelocity] or a drag past
+/// ([chrome]) are the drag surface here. The sheet follows the finger; a
+/// fling past [FormMetrics.sheetDismissVelocity] or a drag past
 /// [FormMetrics.sheetDismissFraction] of the sheet's height dismisses —
 /// straight through [onDismiss] while [isClean], else
 /// after a snap back through [onLeave], the same guard that ✕, back, the
@@ -96,33 +96,38 @@ class _FormSheetFrameState extends State<FormSheetFrame>
       duration: FormMetrics.sheetSnapBackDuration,
     )..addListener(_onSnapBackTick);
     if (MacLayout.active) {
-      FocusManager.instance.addLateKeyEventHandler(_onKeyEvent);
+      FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
     }
   }
 
   @override
   void dispose() {
-    FocusManager.instance.removeLateKeyEventHandler(_onKeyEvent);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
     _snapBack.dispose();
     _dragOffset.dispose();
     super.dispose();
   }
 
-  static const SingleActivator _primaryKey = SingleActivator(
-    LogicalKeyboardKey.enter,
-    meta: true,
-    includeRepeats: false,
-  );
+  static const List<SingleActivator> _primaryKeys = [
+    SingleActivator(LogicalKeyboardKey.enter, meta: true),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
+  ];
 
   /// A handler of the focus manager and not a `Shortcuts` in the frame: with
   /// no field focused the keyboard belongs to the route, which sits above
   /// everything the frame could wrap.
+  ///
+  /// An early one, ahead of the focused field: the markdown editor binds ⌘↩
+  /// to a new line and would keep it. For the same reason the key is taken
+  /// also while Save is held, and so are its repeats, which never save.
   KeyEventResult _onKeyEvent(KeyEvent event) {
-    if (!_primaryKey.accepts(event, HardwareKeyboard.instance) ||
-        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+    final pressed = _primaryKeys.any(
+      (key) => key.accepts(event, HardwareKeyboard.instance),
+    );
+    if (!pressed || !(ModalRoute.of(context)?.isCurrent ?? false)) {
       return KeyEventResult.ignored;
     }
-    widget.primaryAction?.call()?.call();
+    if (event is KeyDownEvent) widget.primaryAction?.call()?.call();
     return KeyEventResult.handled;
   }
 

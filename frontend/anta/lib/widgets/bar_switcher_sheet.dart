@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/markdown_bar_profile.dart';
 import '../services/app_navigator.dart';
@@ -136,17 +137,18 @@ class _BarSwitcherSheetState extends State<BarSwitcherSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Handle bar
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
+              if (!MacLayout.active)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
               // Title
               Padding(
                 padding: const EdgeInsets.symmetric(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -80,15 +81,47 @@ void main() {
     ),
   );
 
+  /// [key] with ⌘ held. Returns whether the app took it.
+  Future<bool> pressCommand(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    final handled = await tester.sendKeyEvent(key);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pumpAndSettle();
+    return handled;
+  }
+
   test('no file but the presenter opens a bottom sheet', () {
     final callers = [
       for (final entity in Directory('lib').listSync(recursive: true))
         if (entity is File &&
             entity.path.endsWith('.dart') &&
             entity.readAsStringSync().contains('showModalBottomSheet'))
-          entity.path,
+          entity.path.replaceAll(r'\', '/'),
     ];
     expect(callers, ['lib/widgets/form_sheet_presenter.dart']);
+  });
+
+  // A call's kind is its phone flags: one that changes shows here, and a new
+  // sheet adds itself to its kind.
+  test('how many calls open each kind', () {
+    final kinds = {for (final kind in FormSheetKind.values) kind.name: 0};
+    final call = RegExp(r'\bkind:\s*FormSheetKind\.(\w+)');
+    for (final entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      for (final match in call.allMatches(entity.readAsStringSync())) {
+        kinds.update(match.group(1)!, (count) => count + 1);
+      }
+    }
+    expect(kinds, {
+      'subSheet': 36,
+      'filler': 7,
+      'form': 7,
+      'contentForm': 2,
+      'olderRounded': 3,
+      'olderSafe': 1,
+      'olderTall': 2,
+      'olderPlain': 4,
+    });
   });
 
   group('on the phone', () {
@@ -242,6 +275,14 @@ void main() {
         );
       });
     }
+
+    testWidgets('a hardware keyboard\'s ⌘↩ saves nothing', (tester) async {
+      final opened = await open(tester, DigestEditorSheet.show);
+      await pressCommand(tester, LogicalKeyboardKey.enter);
+
+      expect(find.byType(DigestEditorSheet), findsOneWidget);
+      expect(opened.outcome.returned, isFalse);
+    });
   });
 
   group('on the Mac', () {
@@ -275,6 +316,40 @@ void main() {
         expect(material.clipBehavior, Clip.antiAlias);
       }, variant: const MacLayoutVariant());
     }
+
+    testWidgets('the card has the ground of the theme it was opened under', (
+      tester,
+    ) async {
+      final dark = AppTheme.dark();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Theme(
+            data: dark,
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showFormSheet<void>(
+                  context,
+                  kind: FormSheetKind.subSheet,
+                  builder: (_) => const SizedBox(key: _content, height: 120),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final material = tester.widget<Material>(
+        find
+            .ancestor(of: find.byKey(_content), matching: find.byType(Material))
+            .first,
+      );
+      expect(material.color, dark.colorScheme.pageGround);
+      expect(material.color, isNot(AppTheme.light().colorScheme.pageGround));
+    }, variant: const MacLayoutVariant());
 
     testWidgets('the smallest window still holds a full panel', (tester) async {
       await openKind(tester, FormSheetKind.subSheet, contentHeight: 5000);
@@ -397,10 +472,31 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> pressCommandEnter(WidgetTester tester) async {
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      Future<bool> pressCommandEnter(WidgetTester tester) =>
+          pressCommand(tester, LogicalKeyboardKey.enter);
+
+      /// Opens a bare frame over whatever is in front; [onSave] is its
+      /// Save.
+      Future<void> pushFrame(WidgetTester tester, VoidCallback onSave) async {
+        unawaited(
+          showFormSheet<void>(
+            tester.element(find.text('open')),
+            kind: FormSheetKind.form,
+            builder: (_) => FormSheetFrame(
+              chrome: const FormSheetHandle(),
+              body: const [],
+              onLeave: () async {},
+              isClean: () => true,
+              onDismiss: () {},
+              primaryAction: () => onSave,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> popFront(WidgetTester tester) async {
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
         await tester.pumpAndSettle();
       }
 
@@ -433,6 +529,7 @@ void main() {
 
       testWidgets('clean, Esc leaves without a question', (tester) async {
         final outcome = await openForm(tester);
+        expect(card, findsOneWidget);
         await press(tester, LogicalKeyboardKey.escape);
 
         expect(byId(SemanticsIds.unsavedDialog), findsNothing);
@@ -468,11 +565,54 @@ void main() {
       testWidgets('dirty, a click beside the panel asks too', (tester) async {
         final outcome = await openForm(tester);
         await typeName(tester);
+        // Beside the panel, and inside a bottom sheet as tall as the form.
+        expect(tester.getRect(card).left, greaterThan(20));
         await tester.tapAt(const Offset(20, 400));
         await tester.pumpAndSettle();
 
         expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
         expect(outcome.returned, isFalse);
+      }, variant: const MacLayoutVariant());
+
+      testWidgets('⌘ with the numpad\'s Enter saves too', (tester) async {
+        final outcome = await openForm(tester);
+        await pressCommand(tester, LogicalKeyboardKey.numpadEnter);
+
+        expect(card, findsNothing);
+        expect(outcome.result, isA<DigestEditorResult>());
+      }, variant: const MacLayoutVariant());
+
+      testWidgets('of two stacked forms ⌘↩ saves the front one', (
+        tester,
+      ) async {
+        var back = 0;
+        var front = 0;
+        await openKind(tester, FormSheetKind.subSheet);
+        await popFront(tester);
+        await pushFrame(tester, () => back++);
+        await pushFrame(tester, () => front++);
+
+        await pressCommandEnter(tester);
+        expect((back, front), (0, 1));
+        await popFront(tester);
+        await pressCommandEnter(tester);
+        expect((back, front), (1, 1));
+      }, variant: const MacLayoutVariant());
+
+      testWidgets('⌘↩ is nobody\'s again once the form has gone', (
+        tester,
+      ) async {
+        var saved = 0;
+        await openKind(tester, FormSheetKind.subSheet);
+        await popFront(tester);
+        await pushFrame(tester, () => saved++);
+        expect(await pressCommandEnter(tester), isTrue);
+        expect(saved, 1);
+
+        await popFront(tester);
+        expect(find.byType(FormSheetFrame), findsNothing);
+        expect(await pressCommandEnter(tester), isFalse);
+        expect(saved, 1);
       }, variant: const MacLayoutVariant());
 
       testWidgets('⌘↩ saves, with no field focused', (tester) async {
@@ -503,6 +643,12 @@ void main() {
 
         expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
         expect(outcome.returned, isFalse);
+
+        // The form still listens: only the question held it back.
+        await tester.tap(byId(SemanticsIds.unsavedKeepEditing));
+        await tester.pumpAndSettle();
+        await pressCommandEnter(tester);
+        expect(outcome.result, isA<DigestEditorResult>());
       }, variant: const MacLayoutVariant());
 
       testWidgets('⌘↩ does nothing while Save is held', (tester) async {

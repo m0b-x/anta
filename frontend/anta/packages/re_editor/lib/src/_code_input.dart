@@ -342,8 +342,18 @@ class _CodeInputController extends ChangeNotifier
   void didChangeInputControl(
       TextInputControl? oldControl, TextInputControl? newControl) {}
 
+  /// macOS alone sends these, for a key the shortcuts left unhandled. Only
+  /// Esc's is answered, the way Flutter's own text field answers it, so that
+  /// a dialog around the editor closes. It arrives only when the editor had
+  /// nothing of its own to close: [CodeShortcutEscIntent] keeps the key
+  /// otherwise. The shortcut table covers what the other selectors name.
   @override
-  void performSelector(String selectorName) {}
+  void performSelector(String selectorName) {
+    final BuildContext? context = _focusNode.context;
+    if (selectorName == 'cancelOperation:' && context != null) {
+      Actions.maybeInvoke(context, const DismissIntent());
+    }
+  }
 
   @override
   void insertContent(KeyboardInsertedContent content) {}

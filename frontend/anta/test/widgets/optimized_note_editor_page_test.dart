@@ -86,6 +86,7 @@ import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 
 import '../services/support/body_index_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The first page-level test in the app.
 ///
@@ -2921,6 +2922,26 @@ void main() {
 
       await teardownPage(tester);
     });
+
+    // The editor answers the Mac's Esc with a dismissal, which a page, unlike
+    // a panel, must not follow. The test binding sends AppKit's selector for
+    // a key the app left unhandled, as this one is.
+    testWidgets('on the Mac Esc in the text leaves the note open', (
+      tester,
+    ) async {
+      await pushEditorOverFolder(tester);
+      final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+      editor.focusNode!.requestFocus();
+      await settle(tester);
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      await settle(tester);
+      expect(editorFinder.hitTestable(), findsOneWidget);
+      expect(editor.focusNode!.hasFocus, isTrue);
+
+      await teardownPage(tester);
+    }, variant: const MacLayoutVariant());
 
     testWidgets('the drawer half opens the editor drawer', (tester) async {
       await pushEditorOverFolder(tester);

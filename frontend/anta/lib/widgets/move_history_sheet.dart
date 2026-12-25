@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/move_coordinator.dart';
 import '../services/move_history_service.dart';
@@ -80,15 +81,19 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
         identifier: SemanticsIds.moveHistorySheet,
         child: Column(
           children: [
-            Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
+            if (MacLayout.active)
+              // The title row has no top padding of its own.
+              const SizedBox(height: 12)
+            else
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(

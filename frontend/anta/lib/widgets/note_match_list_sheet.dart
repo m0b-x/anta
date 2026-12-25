@@ -7,6 +7,7 @@ import '../constants/app_spacing.dart';
 import '../constants/app_icon_sizes.dart';
 import '../constants/font_constants.dart';
 import '../constants/note_search_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/re_editor_search_controller.dart';
 import 'form_sheet_presenter.dart';
@@ -155,7 +156,11 @@ class _NoteMatchListSheetState extends State<NoteMatchListSheet> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _Grabber(color: colors.outlineVariant),
+                if (MacLayout.active)
+                  // The header has no top padding of its own.
+                  const SizedBox(height: AppSpacing.md)
+                else
+                  _Grabber(color: colors.outlineVariant),
                 _Header(
                   title: l10n.matchesForQuery(widget.searchController.query),
                   count: l10n.matchCountLabel(count),

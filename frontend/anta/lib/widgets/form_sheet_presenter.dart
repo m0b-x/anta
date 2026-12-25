@@ -227,11 +227,15 @@ class FormPanelRoute<T> extends PopupRoute<T> {
             identifier: SemanticsIds.panel,
             scopesRoute: true,
             explicitChildNodes: true,
-            child: Material(
-              color: Theme.of(context).colorScheme.pageGround,
-              clipBehavior: Clip.antiAlias,
-              borderRadius: BorderRadius.circular(ShellMetrics.panelRadius),
-              child: Builder(builder: builder),
+            // The ground is the opener's theme's, as the content is, and this
+            // method's context sits above the captured themes.
+            child: Builder(
+              builder: (context) => Material(
+                color: Theme.of(context).colorScheme.pageGround,
+                clipBehavior: Clip.antiAlias,
+                borderRadius: BorderRadius.circular(ShellMetrics.panelRadius),
+                child: Builder(builder: builder),
+              ),
             ),
           ),
         ),
@@ -282,20 +286,23 @@ class FormSheetDraggableBody extends StatefulWidget {
 
 class _FormSheetDraggableBodyState extends State<FormSheetDraggableBody> {
   /// The panel's; the phone's sheet brings its own.
-  final ScrollController _controller = ScrollController();
+  final ScrollController? _controller = MacLayout.active
+      ? ScrollController()
+      : null;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (MacLayout.active) {
+    final controller = _controller;
+    if (controller != null) {
       return FractionallySizedBox(
         heightFactor: widget.maxChildSize,
-        child: widget.builder(context, _controller),
+        child: widget.builder(context, controller),
       );
     }
     return DraggableScrollableSheet(

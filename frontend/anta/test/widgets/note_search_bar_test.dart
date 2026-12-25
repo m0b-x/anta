@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/note_search_metrics.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/services/settings_service.dart';
@@ -10,6 +11,7 @@ import 'package:anta/widgets/note_match_list_sheet.dart';
 import 'package:anta/widgets/note_search_bar.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
 
 const _note = '''
 warmup squat 2x5
@@ -71,6 +73,26 @@ void main() {
     expect(find.text('Line 3'), findsOneWidget);
     expect(find.text('Line 5'), findsOneWidget);
   });
+
+  testWidgets('on the Mac the list\'s panel has no grabber', (tester) async {
+    await tester.pumpWidget(_wrap(_searchFor('squat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1/3'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(NoteMatchListSheet);
+    final title = find
+        .descendant(of: sheet, matching: find.byType(Text))
+        .first;
+    // The grabber's strip is 28 tall; without it the header stands 12 down.
+    expect(
+      tester.getTopLeft(title).dy -
+          tester
+              .getTopLeft(find.bySemanticsIdentifier(SemanticsIds.panel))
+              .dy,
+      inInclusiveRange(12, 20),
+    );
+  }, variant: const MacLayoutVariant());
 
   testWidgets('picking a row jumps to that match and reveals it', (
     tester,
