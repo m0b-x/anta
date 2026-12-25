@@ -5,6 +5,9 @@
   "workflowSizeGuideline": "small",
   "disableClaudeAiConnectors": true,
   "subagentPromptCacheTtl": "1h",
+  "worktree": {
+    "baseRef": "head"
+  },
   "attribution": {
     "commit": "",
     "pr": "",
@@ -45,6 +48,16 @@
       }
     ],
     "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v node >/dev/null 2>&1; then node \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/session-context.js\"; fi",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "matcher": "compact",
         "hooks": [

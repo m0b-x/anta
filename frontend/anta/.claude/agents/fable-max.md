@@ -1,6 +1,6 @@
 ---
 name: fable-max
-description: Fable 5.2 at xhigh effort, reserved for the work the owner names as highest-stakes - the final review of a large rework, or a design decision that must be excellent. It costs twice an Opus agent per token and thinks far longer at this effort, so the lead never picks it on its own; the default review is the reviewer agent. Give it a complete brief; it follows the brief exactly and reports what it verified.
+description: Fable at xhigh effort, reserved for the work the owner names as highest-stakes - the final review of a large rework, or a design decision that must be excellent. It costs twice an Opus agent per token and thinks far longer at this effort, so the lead never picks it on its own; the default review is the reviewer agent. Give it a complete brief; it follows the brief exactly and reports what it verified.
 model: fable
 effort: xhigh
 color: orange

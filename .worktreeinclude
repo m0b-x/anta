@@ -1,0 +1,9 @@
+# Gitignored files that Claude Code copies into a worktree it creates
+# (`claude --worktree`, an agent with `isolation: worktree`), in .gitignore
+# syntax. Without the first one a fresh worktree does not compile.
+#
+# The signing material (key.properties, the keystore) is left out on purpose:
+# a release is never built from a worktree.
+frontend/anta/lib/firebase_options.dart
+frontend/anta/android/app/google-services.json
+frontend/anta/**/GoogleService-Info*.plist

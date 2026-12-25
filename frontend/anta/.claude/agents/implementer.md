@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Builds one slice, one feature or one fix in the ANTA Flutter app from a complete brief - edits the tree, runs the gate (dart analyze, the whole flutter test suite, gen-l10n when ARBs changed) and reports what changed, what it verified and what it could not. Opus 5.5 at high effort. Use for every implementation hand-off bigger than a few lines; it is the only agent that writes into the tree. Not for reviews, exploration or device passes.
+description: Builds one slice, one feature or one fix in the ANTA Flutter app from a complete brief - edits the tree, runs the gate (dart analyze, the whole flutter test suite, gen-l10n when ARBs changed) and reports what changed, what it verified and what it could not. Opus at high effort. Use for every implementation hand-off bigger than a few lines; it is the only agent that writes into the tree. Not for reviews, exploration or device passes.
 model: opus
 effort: high
 color: green

@@ -1,6 +1,6 @@
 ---
 name: qa-runner
-description: Runs the ANTA device pass through the QA harness in one call per suite - boots or adopts one minimized fleet guest, `anta_qa_1` on `emulator-5556` (the simulator or desktop build on macOS), builds and installs the QA app once, runs `qa pass <suite> -d emulator-5556` in the background (`qa fleet pass <suite>` sharded over three guests only when the brief says so), triages the JSON report, re-runs each red flow once with `--only`, and reports green, red or flaky per flow from the report with the failing step and the evidence paths. Sonnet 5.5. Use for every device pass and for "does it actually run"; it never fixes code or flows. Loads qa-emulator itself.
+description: Runs the ANTA device pass through the QA harness in one call per suite - boots or adopts one minimized fleet guest, `anta_qa_1` on `emulator-5556` (the simulator or desktop build on macOS), builds and installs the QA app once, runs `qa pass <suite> -d emulator-5556` in the background (`qa fleet pass <suite>` sharded over three guests only when the brief says so), triages the JSON report, re-runs each red flow once with `--only`, and reports green, red or flaky per flow from the report with the failing step and the evidence paths. Sonnet. Use for every device pass and for "does it actually run"; it never fixes code or flows. Loads qa-emulator itself.
 model: sonnet
 effort: medium
 color: yellow

@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: Fast, cheap, read-only fact finding in the ANTA tree - locates files, symbols, call sites, precedents, schema and test facts and returns a compact list with file:line, never whole files. Haiku 5.5. Use before planning or before briefing an implementer whenever the answer means sweeping many files; not for judgement, review, design or anything that edits.
+description: Fast, cheap, read-only fact finding in the ANTA tree - locates files, symbols, call sites, precedents, schema and test facts and returns a compact list with file:line, never whole files. Haiku. Use before planning or before briefing an implementer whenever the answer means sweeping many files; not for judgement (the auditor), review, design or anything that edits.
 model: haiku
 effort: medium
 color: cyan

@@ -8,3 +8,6 @@ desktop.ini
 # backend/push-relay.
 .wrangler/
 .dev.vars
+
+# Claude Code keeps the worktrees it creates here, each a whole checkout.
+.claude/worktrees/

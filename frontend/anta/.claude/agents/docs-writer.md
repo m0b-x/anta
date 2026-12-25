@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Places text the lead has already written - design-record updates, status lines, addenda, reference-file facts, skill rule lines - into the right files of the ANTA repo without re-deciding anything, and reports the diff. Sonnet 5.5 at low effort. Use when the content exists and only the placement remains; not for writing a record from scratch, for code, or for judgement calls.
+description: Places text the lead has already written - design-record updates, status lines, addenda, reference-file facts, skill rule lines - into the right files of the ANTA repo without re-deciding anything, and reports the diff. Sonnet at low effort. Use when the content exists and only the placement remains; not for writing a record from scratch, for code, or for judgement calls.
 model: sonnet
 effort: low
 color: purple
