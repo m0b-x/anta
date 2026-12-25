@@ -2,17 +2,24 @@
 # on the barrier closes a clean one, and so does Escape while the panel's
 # text field has the focus.
 # - The barrier spans the window, so its centre lies under the panel: the
-#   flow clicks a point of it instead, over the sidebar's All notes row. The
+#   flow clicks a point of it instead, over a sidebar row — Report's on a
+#   display of two pixels to the point, All notes' on one of one. The
 #   calendar still being there afterwards is what says the barrier covers
 #   the sidebar.
+# - The text typed and cleared before the Escape is the focus: `type` and
+#   `clear` refuse without it. Cleared, the form is clean again.
 tap id:sidebar-calendar --wait id:calendar-month-title
 tap id:calendar-add-event --wait id:mac-panel
 expect id:mac-panel id:mac-panel-barrier id:event-title
 shot 01_panel
-click 240,596 --wait-gone id:mac-panel
+click 200,300 --wait-gone id:mac-panel
 expect id:calendar-month-title --absent id:mac-panel-barrier
 tap id:calendar-add-event --wait id:event-title
 tap id:event-title
+type "Focused"
+expect id:event-title "Focused"
+clear
+expect id:event-title --absent "Focused"
 window key escape --wait-gone id:mac-panel
 expect id:calendar-month-title --absent id:unsaved-dialog
-errors
+errors --strict

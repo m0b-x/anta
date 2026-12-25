@@ -568,7 +568,8 @@ class PassReport {
       'flows': flows.length,
       'passed': count(FlowStatus.passed),
       'failed': count(FlowStatus.failed),
-      'skipped': count(FlowStatus.skipped),
+      'skipped': count(FlowStatus.skipped) - notHereCount,
+      'notHere': notHereCount,
     },
     'flows': [for (final flow in flows) flow.toJson()],
     'verbStats': {
@@ -595,12 +596,13 @@ class PassReport {
 
 /// Flow names that more than one of [reports] carries, in name order:
 /// shards that overlap, or a red flow re-run with `--only` and merged in.
+/// [FlowRecord.notHere] records do not count: nothing was replaced.
 List<String> duplicateFlowNames(List<PassReport> reports) {
   final seen = <String>{};
   final repeated = <String>{};
   for (final report in reports) {
     for (final flow in report.flows) {
-      if (!seen.add(flow.name)) repeated.add(flow.name);
+      if (flow.notHere == null && !seen.add(flow.name)) repeated.add(flow.name);
     }
   }
   return repeated.toList()..sort();
@@ -609,7 +611,9 @@ List<String> duplicateFlowNames(List<PassReport> reports) {
 /// The shards of one suite as one report: flows in name order, the
 /// earliest start and the latest finish, every device that took part. A
 /// flow several reports carry is kept once, from the report given last,
-/// so a re-run merged after its shard replaces it.
+/// so a re-run merged after its shard replaces it. A report whose platform
+/// the flow is not for says nothing about it ([FlowRecord.notHere]): its
+/// record gives way to any other, or it would hide another platform's red.
 PassReport mergeReports(List<PassReport> reports) {
   if (reports.isEmpty) throw UsageFailure('--merge needs at least one report');
   final suites = reports.map((r) => r.suite).toSet();
@@ -625,10 +629,16 @@ PassReport mergeReports(List<PassReport> reports) {
     }
   }
   final first = reports.first;
-  final byName = <String, FlowRecord>{
-    for (final report in reports)
-      for (final flow in report.flows) flow.name: flow,
-  };
+  final byName = <String, FlowRecord>{};
+  for (final report in reports) {
+    for (final flow in report.flows) {
+      if (flow.notHere == null) {
+        byName[flow.name] = flow;
+      } else {
+        byName.putIfAbsent(flow.name, () => flow);
+      }
+    }
+  }
   final quietFailures = reports.map((r) => r.quietFailure).nonNulls.toList();
   final skipped = reports.map((r) => r.quietSkipped).nonNulls.toSet();
   // A device's quiet ran when it has a time and no failure; one whose

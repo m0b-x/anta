@@ -321,6 +321,9 @@ class _World {
   /// in the order the pass made them.
   final List<String> events = [];
 
+  /// The layout each relaunch of the pass would start the app in.
+  final Set<bool?> layouts = {};
+
   FleetHost? fleet;
   _GuestRunner? guest;
 
@@ -458,6 +461,7 @@ class _World {
         'relaunch',
         (verb, _) async {
           events.add('relaunch');
+          layouts.add(context!.phoneLayout);
           if ((verb.argResults!['seed'] as List<String>).isEmpty) {
             quiets++;
             if (interruptOnQuiet) {
@@ -1252,7 +1256,60 @@ void main() {
       expect(report.flows.first.notHere, 'runs on android, ios only');
       expect(world.reseeds, 1);
       expect(world.taps, isNot(contains('A')));
-      expect(world.context!.phoneLayout, isFalse);
+      expect(world.layouts, {false});
+      expect(
+        world.context!.phoneLayout,
+        isNull,
+        reason: 'the choice was the pass\'s own, and it is over',
+      );
+    });
+
+    test('flows that are all kept off the Mac are refused by name', () async {
+      final world = macWorld('platform=01_ring: android\n', macLayout: true);
+      await expectLater(
+        world.runner().run([
+          '-d',
+          'macos',
+          'pass',
+          'demo',
+          '--only',
+          '01_ring',
+        ]),
+        throwsA(
+          isA<UsageFailure>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              startsWith('nothing to run on '),
+              contains('01_ring runs on android only'),
+            ),
+          ),
+        ),
+      );
+      expect(world.reseeds, 0);
+    });
+
+    test('fleet pass refuses a suite of the Mac before it reads the '
+        'fleet', () async {
+      final world = _World(manifest: 'platform=macos\n', flows: twoFlows)
+        ..upGuest();
+      addTearDown(world.dispose);
+      final fleet = QaCommandRunner(
+        contextFactory: (ArgResults globals) =>
+            _FakeContext(globals, paths: world.paths)..fleet = world.fleet,
+        commands: [FleetCommand()],
+      );
+      await expectLater(
+        fleet.run(['fleet', 'pass', 'demo']),
+        throwsA(
+          isA<UsageFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('runs on macos only'),
+          ),
+        ),
+      );
+      expect(world.events, isEmpty);
     });
 
     test('a reseed=suite suite is seeded before the first flow that runs '
@@ -1282,7 +1339,7 @@ void main() {
         FlowStatus.passed,
         FlowStatus.passed,
       ]);
-      expect(world.context!.phoneLayout, isNull);
+      expect(world.layouts, {null});
     });
 
     test('a suite kept off the device is refused before anything '
@@ -1320,7 +1377,7 @@ void main() {
       final free = macWorld('', macLayout: false);
       final (code, _) = await free.pass(['--phone-layout']);
       expect(code, 0);
-      expect(free.context!.phoneLayout, isTrue);
+      expect(free.layouts, {true});
 
       final bound = macWorld('layout=mac\n', macLayout: true);
       await expectLater(

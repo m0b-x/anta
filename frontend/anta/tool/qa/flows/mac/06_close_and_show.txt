@@ -6,4 +6,4 @@ window close
 window show
 expect id:settings-bar-counters id:sidebar-counters
 tap id:sidebar-root --wait id:drawer-recent
-errors
+errors --strict

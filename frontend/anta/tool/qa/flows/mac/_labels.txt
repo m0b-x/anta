@@ -3,6 +3,11 @@
 # import gives both a fresh id, so they are named by their titles.
 Money
 January
+# Its folder with a folder in it.
+Training
+# All notes' search button, which has no id: 09_pointer says why it is the
+# one to hover over.
+Search all notes
 # The titles of the two note lists, which have no id of their own: each is
 # read as the second match (--nth 1), after the sidebar row of that name.
 All notes

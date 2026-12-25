@@ -335,16 +335,34 @@ extension MainFlutterWindow {
       result(numbers(at: point))
     case "probeClick":
       guard let point else { return false }
-      click(at: point, count: arguments["count"] as? Int ?? 1) { result(nil) }
-    case "probeKey":
-      press(
-        arguments["key"] as? String ?? "",
+      // Ordered out, the window still takes a posted click, which nobody could
+      // have made.
+      guard isVisible else { return refuse(result, "device", "the window is hidden") }
+      click(
+        at: point, count: arguments["count"] as? Int ?? 1,
         holding: arguments["modifiers"] as? [String] ?? []
       ) { result(nil) }
+    case "probeKey":
+      let key = arguments["key"] as? String ?? ""
+      let modifiers = arguments["modifiers"] as? [String] ?? []
+      guard let stroke = Self.stroke(key) else {
+        return refuse(result, "usage", "the probe has no code for the key \"\(key)\"")
+      }
+      // The menu bar takes its chords for the app, whichever window is key.
+      guard isKeyWindow || modifiers.contains("metaLeft") else {
+        return refuse(
+          result, "device",
+          "the window is not key, so no keyboard types into it: it is hidden, or another "
+            + "window or app has the focus")
+      }
+      press(stroke, holding: modifiers) { result(nil) }
     case "probeSize":
-      guard let width = arguments["width"] as? Double,
-        let height = arguments["height"] as? Double
-      else { return false }
+      guard let width = arguments["width"] as? Double, width > 0,
+        let height = arguments["height"] as? Double, height > 0
+      else { return refuse(result, "usage", "a size needs a width and a height above 0") }
+      guard !styleMask.contains(.fullScreen) else {
+        return refuse(result, "device", "a window in full screen has the screen's size")
+      }
       // A pass's size is not where the person left the window: from here on
       // this launch remembers no frame.
       setFrameAutosaveName("")
@@ -366,6 +384,13 @@ extension MainFlutterWindow {
     return true
   }
 
+  /// Answers with an error whose code is the agent's kind for it
+  /// (`AgentErrorKinds`); true, as the call is handled.
+  private func refuse(_ result: FlutterResult, _ kind: String, _ message: String) -> Bool {
+    result(FlutterError(code: kind, message: message, details: nil))
+    return true
+  }
+
   private var contentHeight: CGFloat { contentView?.bounds.height ?? 0 }
 
   private func inWindow(x: Double, y: Double) -> NSPoint {
@@ -384,6 +409,7 @@ extension MainFlutterWindow {
       "content": [contentView?.bounds.width ?? 0, contentHeight].map(Double.init),
       "contentMin": [contentMinSize.width, contentMinSize.height].map(Double.init),
       "visible": isVisible,
+      "key": isKeyWindow,
       "fullScreen": styleMask.contains(.fullScreen),
       "movable": isMovable,
       "leadingInset": Double(leadingInset),
@@ -414,18 +440,22 @@ extension MainFlutterWindow {
 
   /// Clicks through the event queue, as the mouse does; a control that tracks
   /// the mouse itself, such as the close button, waits for its release there.
-  private func click(at point: NSPoint, count: Int, then done: @escaping () -> Void) {
+  private func click(
+    at point: NSPoint, count: Int, holding modifiers: [String], then done: @escaping () -> Void
+  ) {
     probePresses = true
-    for click in 1...max(1, count) {
-      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        guard
-          let event = NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
-            context: nil, eventNumber: 0, clickCount: click,
-            pressure: type == .leftMouseDown ? 1 : 0)
-        else { continue }
-        NSApp.postEvent(event, atStart: false)
+    hold(modifiers) { flags in
+      for click in 1...max(1, count) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+          guard
+            let event = NSEvent.mouseEvent(
+              with: type, location: point, modifierFlags: flags,
+              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+              context: nil, eventNumber: 0, clickCount: click,
+              pressure: type == .leftMouseDown ? 1 : 0)
+          else { continue }
+          NSApp.postEvent(event, atStart: false)
+        }
       }
     }
     // Long enough for Dart to have answered a press.
@@ -439,25 +469,39 @@ extension MainFlutterWindow {
   /// queue, and is `done` once Flutter has had its say: it answers a key late,
   /// and only then does AppKit hand it on to text input.
   private func press(
-    _ key: String, holding modifiers: [String], then done: @escaping () -> Void
+    _ key: (characters: String, code: UInt16), holding modifiers: [String],
+    then done: @escaping () -> Void
   ) {
+    hold(modifiers) { flags in
+      let characters = flags.contains(.shift) ? key.characters.uppercased() : key.characters
+      post(.keyDown, flags: flags, characters: characters, code: key.code)
+      post(.keyUp, flags: flags, characters: characters, code: key.code)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
+  }
+
+  /// Posts `modifiers` going down, what `act` posts under their flags, and
+  /// their way up.
+  private func hold(_ modifiers: [String], while act: (NSEvent.ModifierFlags) -> Void) {
     let held = modifiers.compactMap { Self.modifierKeys[$0] }
     var flags: NSEvent.ModifierFlags = []
     for modifier in held {
       flags.insert(modifier.flags)
       post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
     }
-    let named = Self.namedKeys[key]
-    let characters =
-      named?.characters ?? (flags.contains(.shift) ? key.uppercased() : key.lowercased())
-    let code = named?.code ?? Self.letterCodes[key.lowercased()] ?? 0
-    post(.keyDown, flags: flags, characters: characters, code: code)
-    post(.keyUp, flags: flags, characters: characters, code: code)
+    act(flags)
     for modifier in held.reversed() {
       flags.remove(modifier.flags)
       post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
+  }
+
+  /// What AppKit puts in the event of `key`, or nil for one neither table
+  /// holds: any code made up for it would type another key.
+  private static func stroke(_ key: String) -> (characters: String, code: UInt16)? {
+    if let named = namedKeys[key] { return named }
+    let letter = key.lowercased()
+    return letterCodes[letter].map { (letter, $0) }
   }
 
   private func post(

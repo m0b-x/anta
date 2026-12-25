@@ -5,12 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/qa.dart'
     show
+        LaunchCommand,
         PhoneLayoutOption,
         QaCommand,
         QaCommandRunner,
         QaContext,
         RelaunchCommand,
         RunAppCommand;
+import '../../tool/qa/src/agent_client.dart';
+import '../../tool/qa/src/agent_protocol.dart';
 import '../../tool/qa/src/device.dart';
 import '../../tool/qa/src/errors.dart';
 import '../../tool/qa/src/ios_device.dart';
@@ -383,6 +386,44 @@ void main() {
         expect(await launched(const []), isNull);
       });
 
+      test('starts again an app that is up in the other layout, and only '
+          'that one', () async {
+        Future<List<String>> launched(
+          List<String> flags, {
+          required bool macLayout,
+        }) async {
+          final mac = _LaunchedMac(paths)..pid = 7;
+          final runner = QaCommandRunner(
+            contextFactory: (results) => _DeviceContext(
+              results,
+              mac,
+              paths: paths,
+              macLayout: macLayout,
+            ),
+            commands: [LaunchCommand()],
+          )..lineSink = (line, {required prefix, required isError}) {};
+          await expectLater(
+            runner.run(['-d', 'macos', 'launch', ...flags]),
+            throwsA(isA<_Launched>()),
+          );
+          return mac.events;
+        }
+
+        const phone = ['--phone-layout'];
+        const mac = ['--no-phone-layout'];
+        expect(await launched(phone, macLayout: true), [
+          'stopped',
+          'launched, phone=true',
+        ]);
+        expect(await launched(mac, macLayout: false), [
+          'stopped',
+          'launched, phone=false',
+        ]);
+        expect(await launched(phone, macLayout: false), ['to the front']);
+        expect(await launched(mac, macLayout: true), ['to the front']);
+        expect(await launched(const [], macLayout: true), ['to the front']);
+      });
+
       test('reaches the launch through a run', () async {
         Future<Map<String, String>?> launched(List<String> flags) async {
           final verb = _LaunchedRun();
@@ -545,9 +586,18 @@ class _LayoutVerb extends QaCommand with PhoneLayoutOption {
 }
 
 class _DeviceContext extends QaContext {
-  _DeviceContext(super.globalResults, this.dev, {super.paths});
+  _DeviceContext(super.globalResults, this.dev, {super.paths, this.macLayout});
 
   final Device dev;
+
+  /// What the running app's agent says it draws; null is no agent.
+  final bool? macLayout;
+
+  @override
+  Future<AgentInfo?> agentInfoOrNull({bool refresh = false}) async =>
+      macLayout == null
+      ? null
+      : AgentInfo.fromJson({AgentKeys.macLayout: macLayout});
 
   @override
   Future<Device> device() async => dev;
@@ -562,11 +612,24 @@ class _LaunchedMac extends MacosDevice {
 
   bool? phoneLayout;
 
+  /// The running process, if any, and what was done to it.
+  int? pid;
+  final List<String> events = [];
+
   @override
   Future<bool> isInstalled() async => true;
 
   @override
-  Future<void> forceStop() async {}
+  Future<int?> appPid() async => pid;
+
+  @override
+  Future<void> forceStop() async => events.add('stopped');
+
+  @override
+  Future<void> bringToFront({bool? phoneLayout}) async {
+    events.add('to the front');
+    throw _Launched();
+  }
 
   @override
   Future<AppLaunch> launchApp({
@@ -575,6 +638,7 @@ class _LaunchedMac extends MacosDevice {
     bool? phoneLayout,
   }) async {
     this.phoneLayout = phoneLayout;
+    events.add('launched, phone=$phoneLayout');
     throw _Launched();
   }
 }

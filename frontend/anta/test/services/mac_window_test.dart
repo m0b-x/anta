@@ -7,6 +7,8 @@ import 'package:anta/services/mac_window.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/qa/src/agent_protocol.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -280,6 +282,56 @@ void main() {
           reason: config.path,
         );
       }
+    });
+
+    test("holds in the probe's tables the keys the harness offers, each at a "
+        'place of its own', () {
+      final tables = [
+        for (final table in ['namedKeys', 'letterCodes'])
+          RegExp(
+            '$table: [^=]*= \\[([\\s\\S]*?)\\n  \\]',
+          ).firstMatch(swift)![1]!,
+      ];
+      final codes = <String, String>{
+        for (final entry in RegExp(
+          r'"(\w+)": \("[^"]+", (\d+)\)',
+        ).allMatches(tables.first))
+          entry[1]!: entry[2]!,
+        for (final entry in RegExp(
+          r'"([a-z0-9,.])": (\d+)',
+        ).allMatches(tables.last))
+          entry[1]!: entry[2]!,
+      };
+      expect(codes.keys, unorderedEquals(agentWindowKeys));
+      expect(codes.values.toSet(), hasLength(codes.length));
+    });
+
+    test('refuses what the probe could only pretend to do', () {
+      final probe = body(swift, 'func probe(');
+      String part(String from, String to) => probe.substring(
+        probe.indexOf('case "$from":'),
+        probe.indexOf('case "$to":'),
+      );
+      expect(
+        part('probeClick', 'probeKey'),
+        contains('guard isVisible else { return refuse(result, "device"'),
+      );
+      final key = part('probeKey', 'probeSize');
+      expect(
+        key,
+        contains(
+          'guard let stroke = Self.stroke(key) else {\n'
+          '        return refuse(result, "usage"',
+        ),
+      );
+      expect(
+        key,
+        contains('guard isKeyWindow || modifiers.contains("metaLeft") else'),
+      );
+      final size = part('probeSize', 'probeClose');
+      expect(size, contains('else { return refuse(result, "usage"'));
+      expect(size, contains('guard !styleMask.contains(.fullScreen) else'));
+      expect(swift, contains('"${AgentKeys.isKey}": isKeyWindow,'));
     });
 
     test('keeps the probe out of a release build', () {

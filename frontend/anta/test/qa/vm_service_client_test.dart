@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -42,6 +43,9 @@ class _FakeVmService {
   final List<Map<String, dynamic>> requests = [];
   final Map<String, String> agentReplies = {};
 
+  /// The op the app ends on instead of answering it.
+  String? diesOn;
+
   String get httpUri => 'http://127.0.0.1:${server.port}/token=/';
 
   void _handle(WebSocket socket, Map request) {
@@ -72,6 +76,10 @@ class _FakeVmService {
       case driverExtensionMethod:
         final message = params['message'] as String? ?? '';
         final op = (jsonDecode(message) as Map)[AgentKeys.op];
+        if (op == diesOn) {
+          unawaited(socket.close());
+          return;
+        }
         result = {
           'isError': false,
           'response': {
@@ -244,6 +252,21 @@ void main() {
         ),
       );
       await client.close();
+    });
+
+    test('an app that ends under a request is a lost connection, and a '
+        'request after that is an ordinary failure', () async {
+      service.diesOn = AgentOps.window;
+      final client = await VmServiceClient.connect(service.httpUri);
+      final agent = AgentClient(client, appPackage: 'x');
+      await expectLater(
+        () => agent.op(AgentOps.window),
+        throwsA(isA<ConnectionLost>()),
+      );
+      await expectLater(
+        () => agent.op(AgentOps.window),
+        throwsA(allOf(isA<DeviceFailure>(), isNot(isA<ConnectionLost>()))),
+      );
     });
 
     test('a JSON-RPC error surfaces as a device failure', () async {

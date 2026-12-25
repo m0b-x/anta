@@ -3,7 +3,10 @@
 # AppKit, the window that hides and quits. Every flow starts from a fresh
 # basic.json seed in a 1280 x 800 window (the prelude), so none sees what an
 # earlier one left open; there is one Mac, so nothing shards.
-# - A point is in physical pixels, two to the dp on the Mac's screen.
+# - A point is in physical pixels, two to the dp on the Mac's own screen and
+#   one on most others: a flow that needs one picks it right for both.
+# - `errors --strict` ends every flow and stands before each relaunch and
+#   quit: the errors it reads die with the process.
 # - `window key` goes through AppKit's event queue, as a real key does;
 #   plain `key` starts inside Flutter and proves less.
 fixture=tool/qa/fixtures/basic.json

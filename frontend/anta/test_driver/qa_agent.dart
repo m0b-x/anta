@@ -321,33 +321,20 @@ class QaAgent {
   }
 
   /// Leaves the markers `QaBootstrap` reads at the next launch, in the
-  /// directory it reads them from. A build that is not a QA one never reads
-  /// them, and its next QA launch would apply them late: refused.
+  /// directory it reads them from, unless [markersRefusal].
   Future<Map<String, Object?>> _markers({
     required bool reset,
     required String? seed,
   }) async {
-    if (!QaMode.enabled) {
-      throw QaAgentException(
-        'this build is not a QA build: it would never read a marker',
-        kind: AgentErrorKinds.usage,
-      );
+    final refusal = markersRefusal(
+      qaBuild: QaMode.enabled,
+      databaseName: QaMode.databaseName,
+    );
+    if (refusal != null) {
+      throw QaAgentException(refusal, kind: AgentErrorKinds.usage);
     }
     final documents = (await getApplicationDocumentsDirectory()).path;
-    File marker(String name) => File('$documents/$name');
-    final resetFile = marker(QaMode.resetMarker);
-    final seedFile = marker(QaMode.seedMarker);
-    final stale = reset && seed == null && seedFile.existsSync();
-    if (reset) await resetFile.writeAsBytes(const [], flush: true);
-    if (stale) await seedFile.delete();
-    if (seed != null) await seedFile.writeAsString(seed, flush: true);
-    return {
-      AgentKeys.pending: [
-        if (resetFile.existsSync()) QaMode.resetMarker,
-        if (seedFile.existsSync()) QaMode.seedMarker,
-      ],
-      AgentKeys.discarded: stale,
-    };
+    return leaveMarkerFiles(documents, reset: reset, seed: seed);
   }
 
   static bool get _onMac => defaultTargetPlatform == TargetPlatform.macOS;
@@ -377,9 +364,10 @@ class QaAgent {
       case null:
         break;
       case AgentWindowActions.click when point != null:
-        await channel.invokeMethod<void>('probeClick', {
+        await _probe(channel, 'probeClick', {
           ...at,
           'count': _int(request, AgentKeys.count, 1),
+          'modifiers': _modifiers(request),
         });
       case AgentWindowActions.key:
         final modifiers = request.containsKey(AgentKeys.modifiers)
@@ -388,18 +376,21 @@ class QaAgent {
                 'metaLeft',
                 if (request[AgentKeys.control] == true) 'controlLeft',
               ];
-        final name = _string(request, AgentKeys.name);
+        final key = agentWindowKey(
+          _string(request, AgentKeys.name),
+          refuse: (message) =>
+              throw QaAgentException(message, kind: AgentErrorKinds.usage),
+        );
         await _onNativeTextInput(
-          () => channel.invokeMethod<void>('probeKey', {
-            'key': agentKeyAliases[name.toLowerCase()] ?? name,
-            'modifiers': modifiers,
-          }),
+          () =>
+              _probe(channel, 'probeKey', {'key': key, 'modifiers': modifiers}),
         );
         await _settle();
       case AgentWindowActions.size:
-        await channel.invokeMethod<void>('probeSize', {
-          AgentKeys.width: _int(request, AgentKeys.width, 0).toDouble(),
-          AgentKeys.height: _int(request, AgentKeys.height, 0).toDouble(),
+        // The probe refuses one that is missing.
+        await _probe(channel, 'probeSize', {
+          for (final side in [AgentKeys.width, AgentKeys.height])
+            if (request[side] case final num points) side: points.toDouble(),
         });
         await _untilLaidOut(channel);
       case AgentWindowActions.close:
@@ -419,6 +410,20 @@ class QaAgent {
     }
     return await channel.invokeMapMethod<String, Object?>('probe', at) ??
         const {};
+  }
+
+  /// One of the probe's actions. What it refuses keeps its own words and the
+  /// kind it gave them, which is the error's code.
+  Future<void> _probe(
+    MethodChannel channel,
+    String action,
+    Map<String, Object?> arguments,
+  ) async {
+    try {
+      await channel.invokeMethod<void>(action, arguments);
+    } on PlatformException catch (e) {
+      throw QaAgentException('window: ${e.message}', kind: e.code);
+    }
   }
 
   /// Waits for a close to hide the window; one that a sheet of the system's
@@ -1025,10 +1030,7 @@ class QaAgent {
     _requireMac('a mouse to click with');
     await _mouseTo(at);
     final held = [for (final modifier in modifiers) _modifierKeys[modifier]!];
-    for (final key in held) {
-      await simulateKeyDownEvent(key);
-    }
-    try {
+    await _holding(held, () async {
       for (var i = 0; i < count.clamp(1, 3); i++) {
         if (i > 0) await Future<void>.delayed(_betweenClicks);
         await _controller.tapAt(
@@ -1037,13 +1039,30 @@ class QaAgent {
           buttons: secondary ? kSecondaryButton : kPrimaryButton,
         );
       }
-    } finally {
-      for (final key in held.reversed) {
-        await simulateKeyUpEvent(key);
-      }
-    }
+    });
     await _settle();
     return const {};
+  }
+
+  /// Runs [act] with [keys] held. However it ends, a press of one of them
+  /// included, none is left down: it would modify every later click and key
+  /// of the process.
+  Future<T> _holding<T>(
+    List<LogicalKeyboardKey> keys,
+    Future<T> Function() act,
+  ) async {
+    try {
+      for (final key in keys) {
+        await simulateKeyDownEvent(key);
+      }
+      return await act();
+    } finally {
+      for (final key in keys.reversed) {
+        if (HardwareKeyboard.instance.isLogicalKeyPressed(key)) {
+          await simulateKeyUpEvent(key);
+        }
+      }
+    }
   }
 
   /// The request's modifiers by the names of [_modifierKeys].
@@ -1486,14 +1505,11 @@ class QaAgent {
       modifiers.add(_modifierKeys[modifier]!);
     }
     final key = _lookupKey(parts.last);
-    for (final modifier in modifiers) {
-      await simulateKeyDownEvent(modifier);
-    }
-    final handled = await simulateKeyDownEvent(key);
-    await simulateKeyUpEvent(key);
-    for (final modifier in modifiers.reversed) {
-      await simulateKeyUpEvent(modifier);
-    }
+    final handled = await _holding(modifiers, () async {
+      final handled = await simulateKeyDownEvent(key);
+      await simulateKeyUpEvent(key);
+      return handled;
+    });
     await _settle();
     return {AgentKeys.name: spec, 'handled': handled};
   }
@@ -1619,6 +1635,52 @@ class QaAgent {
       }
     }
   }
+}
+
+/// Why this build takes no markers, or null when it does. One that is not a
+/// QA build never reads them, and the next QA launch would apply them late;
+/// one pointed at the owner's database would import the seed into it, though
+/// its reset is refused.
+String? markersRefusal({required bool qaBuild, required String databaseName}) {
+  if (!qaBuild) {
+    return 'this build is not a QA build: it would never read a marker';
+  }
+  if (QaBootstrap.isOwnerDatabase(databaseName)) {
+    return 'ANTA_QA_DB is "$databaseName", which is the owner database: '
+        'nothing resets or seeds it';
+  }
+  return null;
+}
+
+/// Writes the markers into [documents] and answers as [AgentOps.markers]
+/// does.
+///
+/// The seed first, under a name no launch reads until it is whole, and the
+/// reset last: whatever fails on the way, no launch wipes the database and
+/// then has no seed, or half of one, to import.
+Future<Map<String, Object?>> leaveMarkerFiles(
+  String documents, {
+  required bool reset,
+  required String? seed,
+}) async {
+  File marker(String name) => File('$documents/$name');
+  final resetFile = marker(QaMode.resetMarker);
+  final seedFile = marker(QaMode.seedMarker);
+  final stale = reset && seed == null && seedFile.existsSync();
+  if (seed != null) {
+    final part = marker('${QaMode.seedMarker}.part');
+    await part.writeAsString(seed, flush: true);
+    await part.rename(seedFile.path);
+  }
+  if (stale) await seedFile.delete();
+  if (reset) await resetFile.writeAsBytes(const [], flush: true);
+  return {
+    AgentKeys.pending: [
+      if (resetFile.existsSync()) QaMode.resetMarker,
+      if (seedFile.existsSync()) QaMode.seedMarker,
+    ],
+    AgentKeys.discarded: stale,
+  };
 }
 
 /// Whether Enter writes a line break into the text client that was set with

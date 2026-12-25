@@ -25,6 +25,12 @@ class DeviceFailure extends QaException {
   DeviceFailure(String message) : super(message, exitDevice);
 }
 
+/// The app's end of the connection went away with a request under way: for a
+/// key meant to end the app the answer, for anything else a crash.
+class ConnectionLost extends DeviceFailure {
+  ConnectionLost() : super('the VM service connection closed (app gone?)');
+}
+
 class TargetFailure extends QaException {
   TargetFailure(String message) : super(message, exitTarget);
 }

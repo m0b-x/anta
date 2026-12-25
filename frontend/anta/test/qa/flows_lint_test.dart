@@ -127,6 +127,32 @@ void main() {
     });
   }
 
+  // The app's error buffer dies with its process, so a flow that asks only at
+  // its end is green over whatever came before a relaunch.
+  test('every flow of the mac suite judges the errors at its end and before '
+      'each end of the app', () {
+    const strict = 'errors --strict';
+    final flows = Directory(
+      '$flowsDir/mac',
+    ).listSync().whereType<File>().where((f) => isFlowFileName(_nameOf(f)));
+    expect(flows, isNotEmpty);
+    for (final flow in flows) {
+      final steps = parseStepLines(flow.readAsStringSync());
+      expect(steps.last, strict, reason: _nameOf(flow));
+      for (final (i, step) in steps.indexed) {
+        final words = splitShellWords(step);
+        if (stepVerb(words) != 'relaunch' && !words.contains('--quits')) {
+          continue;
+        }
+        expect(
+          i == 0 ? null : steps[i - 1],
+          strict,
+          reason: '${_nameOf(flow)}: the step before `$step`',
+        );
+      }
+    }
+  });
+
   group('target rules', () {
     test('ids, indexes, points and placeholders need no listing', () {
       for (final target in [
@@ -188,6 +214,12 @@ void main() {
       expect(
         actingTargets(splitShellWords('window key cmd+q --quits --wait "Row"')),
         ['Row'],
+      );
+      expect(
+        actingTargets(
+          splitShellWords('window click --mod control "Row" --wait id:x'),
+        ),
+        ['Row', 'id:x'],
       );
     });
 
@@ -298,15 +330,18 @@ String? stepVerb(List<String> words) => _withoutGlobals(words).firstOrNull;
 /// afterwards, and the container `scroll-to` swipes in.
 const Set<String> _targetOptions = {'--wait', '--wait-gone', '--in'};
 
-/// The first positional word after the verb — both for `drag` — then the
-/// targets of `--wait`, `--wait-gone` and `--in`, which any verb with
-/// post-actions takes (`key back --wait-gone …` included).
+/// The first positional word after the verb — both for `drag`, the second for
+/// `window click` — then the targets of `--wait`, `--wait-gone` and `--in`,
+/// which any verb with post-actions takes (`key back --wait-gone …` included).
 List<String> actingTargets(List<String> words) {
   final step = _withoutGlobals(words);
   if (step.isEmpty) return const [];
   final options = _targetOptionValues(step);
-  if (!_actingVerbs.contains(step.first)) return options;
   final positional = _positional(step);
+  if (step.first == 'window' && positional.firstOrNull == 'click') {
+    return [...positional.skip(1).take(1), ...options];
+  }
+  if (!_actingVerbs.contains(step.first)) return options;
   return [
     ...(step.first == 'drag' ? positional.take(2) : positional.take(1)),
     ...options,
@@ -342,6 +377,7 @@ const Set<String> _bareFlags = {
   '--secondary',
   '--double',
   '--quits',
+  '--strict',
   '--phone-layout',
   '--no-phone-layout',
 };

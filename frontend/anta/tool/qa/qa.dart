@@ -3115,9 +3115,11 @@ abstract class TargetCommand extends QaCommand {
     );
   }
 
-  Future<TargetLookup> target({bool reveal = true}) async {
+  /// The target of the verb's own words, or [named] where they say more than
+  /// one.
+  Future<TargetLookup> target({bool reveal = true, String? named}) async {
     final lookup = await context.lookup(
-      requireRest('a target'),
+      named ?? requireRest('a target'),
       nth: intOption('nth'),
       reveal: reveal,
     );
@@ -3127,16 +3129,23 @@ abstract class TargetCommand extends QaCommand {
     return lookup;
   }
 
-  /// Where a press on [lookup] lands, and what to call it: a node that takes
-  /// no click is pressed through the ancestor that does.
-  (int, int, String) pressPoint(TargetLookup lookup) {
+  /// The target of [lookup], once it is somewhere a pointer reaches: acted on
+  /// where it lies off screen, a verb would report what never happened.
+  ResolvedTarget onScreen(TargetLookup lookup) {
     final node = lookup.resolved.node;
-    final tree = lookup.tree;
     if (node != null && node.outOfView) {
       throw TargetFailure(
         '${node.describe()} is off screen — `scroll-to` it first',
       );
     }
+    return lookup.resolved;
+  }
+
+  /// Where a press on [lookup] lands, and what to call it: a node that takes
+  /// no click is pressed through the ancestor that does.
+  (int, int, String) pressPoint(TargetLookup lookup) {
+    final node = onScreen(lookup).node;
+    final tree = lookup.tree;
     if (tree != null && node != null && !node.clickable) {
       final clickable = tree.clickableSelfOrAncestor(node);
       if (clickable != null && clickable.index != node.index) {
@@ -3188,6 +3197,24 @@ mixin MacVerb on QaCommand {
     }
     return context.agent();
   }
+
+  void addHeldKeysOption(ArgParser parser) => parser.addOption(
+    'mod',
+    help:
+        'Keys held during the click, joined by +: cmd, shift, alt, ctrl '
+        '(--mod cmd+shift).',
+  );
+
+  /// What `--mod` holds, read as a chord whose key is the click, so one list
+  /// says what a modifier is.
+  List<String> heldKeys() {
+    final mod = argResults!['mod'] as String?;
+    if (mod == null || mod.isEmpty) return const [];
+    return parseChord(
+      '$mod+click',
+      refuse: (message) => throw UsageFailure('--mod: $message'),
+    ).modifiers;
+  }
 }
 
 class ClickCommand extends TargetCommand with PostActions, MacVerb {
@@ -3198,13 +3225,12 @@ class ClickCommand extends TargetCommand with PostActions, MacVerb {
         negatable: false,
         help: 'The other mouse button: a context menu.',
       )
-      ..addFlag('double', negatable: false, help: 'Two clicks, as one gesture.')
-      ..addOption(
-        'mod',
-        help:
-            'Keys held meanwhile, joined by +: cmd, shift, alt, ctrl '
-            '(--mod cmd+shift).',
+      ..addFlag(
+        'double',
+        negatable: false,
+        help: 'Two clicks, as one gesture.',
       );
+    addHeldKeysOption(argParser);
     addPostActionOptions(argParser);
   }
 
@@ -3221,15 +3247,7 @@ class ClickCommand extends TargetCommand with PostActions, MacVerb {
     final agent = await macAgent();
     final secondary = argResults!['secondary'] as bool;
     final twice = argResults!['double'] as bool;
-    final mod = argResults!['mod'] as String?;
-    // Read as a chord whose key is the click, so one list says what a
-    // modifier is.
-    final modifiers = mod == null || mod.isEmpty
-        ? const <String>[]
-        : parseChord(
-            '$mod+click',
-            refuse: (message) => throw UsageFailure('--mod: $message'),
-          ).modifiers;
+    final modifiers = heldKeys();
     final (x, y, description) = pressPoint(await target());
     await agent.click(
       x,
@@ -3266,7 +3284,7 @@ class HoverCommand extends TargetCommand with PostActions, MacVerb {
   @override
   Future<int> run() async {
     final agent = await macAgent();
-    final resolved = (await target()).resolved;
+    final resolved = onScreen(await target());
     await agent.hover(resolved.x, resolved.y);
     out('hovering ${resolved.x},${resolved.y}  ${resolved.description}');
     await runPostActions();
@@ -3298,7 +3316,7 @@ class WheelCommand extends TargetCommand with PostActions, MacVerb {
     final agent = await macAgent();
     final dx = intOption('dx') ?? 0;
     final dy = intOption('dy') ?? (dx == 0 ? 300 : 0);
-    final resolved = (await target()).resolved;
+    final resolved = onScreen(await target());
     await agent.wheel(resolved.x, resolved.y, dx: dx, dy: dy);
     out(
       'wheel dx=$dx dy=$dy over ${resolved.x},${resolved.y}  '
@@ -3322,19 +3340,22 @@ class WheelCommand extends TargetCommand with PostActions, MacVerb {
 
 /// The native window, by the agent's `window` op: what a flow can ask of it
 /// without writing JSON.
-class WindowCommand extends QaCommand with PostActions, MacVerb {
-  WindowCommand() {
+class WindowCommand extends TargetCommand with PostActions, MacVerb {
+  WindowCommand({this.quitPatience = const Duration(seconds: 15)}) {
     argParser.addFlag(
       'quits',
       negatable: false,
       help:
           'With `key`: the key ends the app (cmd+q). Waits for the process to '
-          'go and fails when it stays.',
+          'go and fails when it stays; takes no --wait, --shot or --dump, '
+          'which would ask an app that is gone.',
     );
+    addHeldKeysOption(argParser);
     addPostActionOptions(argParser);
   }
 
-  static const Duration _quitPatience = Duration(seconds: 15);
+  /// How long `--quits` waits for the app to be gone.
+  final Duration quitPatience;
 
   @override
   String get name => 'window';
@@ -3343,8 +3364,9 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
   String get description =>
       'macOS: the native window — `window` (its state), `window show`, '
       '`window close` (what the close button does: the window hides), '
-      '`window size 1280x800`, `window key escape|cmd+q|…` (through AppKit, '
-      'where `key` starts inside Flutter).';
+      '`window size 1280x800`, `window key escape|cmd+q|…` and '
+      '`window click <target>` (through AppKit, where `key` and `click` start '
+      'inside Flutter).';
 
   @override
   Future<int> run() async {
@@ -3354,9 +3376,27 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
     if (quits && action != AgentWindowActions.key) {
       throw UsageFailure('--quits goes with `window key <chord>`');
     }
+    if (quits) {
+      for (final after in _afterActing) {
+        if (!argResults!.wasParsed(after)) continue;
+        throw UsageFailure(
+          '--$after asks the app, which --quits has ended: put it in a step '
+          'of its own, before the quit or after the next `launch`',
+        );
+      }
+    }
+    final clicks = action == AgentWindowActions.click;
+    if (!clicks) {
+      for (final option in const ['mod', 'nth']) {
+        if (!argResults!.wasParsed(option)) continue;
+        throw UsageFailure('--$option goes with `window click <target>`');
+      }
+    }
     String argument(String what) => rest.length == 2
         ? rest.last
         : throw UsageFailure('window $action needs $what');
+    final clicked = clicks ? argument('one target, e.g. id:nav-back') : null;
+    final held = clicks ? heldKeys() : const <String>[];
     // Read before the device is asked for anything, like any usage error.
     final (int, int)? size = action == AgentWindowActions.size
         ? parseWindowSize(argument('a size, e.g. 1280x800'))
@@ -3364,21 +3404,30 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
     final chord = action == AgentWindowActions.key
         ? parseChord(
             argument('a key, e.g. escape or cmd+q'),
-            refuse: (message) => throw UsageFailure('window key: $message'),
+            refuse: _refuseKey,
           )
         : null;
-    if (size == null && chord == null) {
+    if (chord != null) agentWindowKey(chord.key, refuse: _refuseKey);
+    if (size == null && chord == null && !clicks) {
       const plain = [AgentWindowActions.show, AgentWindowActions.close];
       if (rest.length > 1 || (action != null && !plain.contains(action))) {
         throw UsageFailure(
-          'window takes nothing, show, close, size <WxH> or key <chord> '
-          '(got "${rest.join(' ')}")',
+          'window takes nothing, show, close, size <WxH>, key <chord> or '
+          'click <target> (got "${rest.join(' ')}")',
         );
       }
     }
     final agent = await macAgent();
     if (quits) return _quit(agent, chord!);
+    final point = clicked == null
+        ? null
+        : pressPoint(await target(named: clicked));
     final report = await agent.window(action, {
+      if (point case (final x, final y, _)) ...{
+        AgentKeys.x: x,
+        AgentKeys.y: y,
+        AgentKeys.modifiers: held,
+      },
       if (size != null) ...{
         AgentKeys.width: size.$1,
         AgentKeys.height: size.$2,
@@ -3387,9 +3436,16 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
     });
     final content = (report['content'] as List).cast<num>();
     final got = '${content[0].round()}x${content[1].round()}';
+    if (point case (final x, final y, final description)) {
+      out(
+        '${held.isEmpty ? '' : '${held.join('+')} '}clicked $x,$y through '
+        'AppKit  $description',
+      );
+    }
     out(
       '${chord != null ? 'sent ${rest.last}  ' : ''}'
-      'window: ${report['visible'] == true ? 'visible' : 'hidden'}  $got'
+      'window: ${report['visible'] == true ? 'visible' : 'hidden'}'
+      '${report[AgentKeys.isKey] == false ? ', not key' : ''}  $got'
       '${report['fullScreen'] == true ? '  full screen' : ''}'
       '  leadingInset=${report['leadingInset']}',
     );
@@ -3414,6 +3470,19 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
     return 0;
   }
 
+  /// The options of [addPostActionOptions], all of which need a living app.
+  static const List<String> _afterActing = [
+    'wait',
+    'wait-gone',
+    'wait-timeout',
+    'settle',
+    'shot',
+    'dump',
+  ];
+
+  static Never _refuseKey(String message) =>
+      throw UsageFailure('window key: $message');
+
   static Map<String, Object?> _keyArguments(
     ({List<String> modifiers, String key}) chord,
   ) => {AgentKeys.name: chord.key, AgentKeys.modifiers: chord.modifiers};
@@ -3426,18 +3495,18 @@ class WindowCommand extends QaCommand with PostActions, MacVerb {
     final device = await ctx.device();
     try {
       await agent.window(AgentWindowActions.key, _keyArguments(chord));
-    } on DeviceFailure catch (e) {
-      // The app that ends takes its answer with it.
-      if (e is Cancelled) rethrow;
+    } on ConnectionLost {
+      // The app that ends takes its answer with it. Any other failure is of a
+      // key that was never pressed.
     }
     final gone = await pollUntil<bool>(
-      timeout: _quitPatience,
+      timeout: quitPatience,
       interval: const Duration(milliseconds: 100),
       probe: () async => await device.appPid() == null ? true : null,
     );
     if (gone == null) {
       throw TargetFailure(
-        'the app is still up ${_quitPatience.inSeconds} s after '
+        'the app is still up ${quitPatience.inSeconds} s after '
         '${argResults!.rest.last} (does it ask something?)',
       );
     }
@@ -5414,6 +5483,7 @@ class PassCommand extends QaCommand
       qaRunner.lineSink = null;
       ctx.shotsDirOverride = null;
       ctx.shotScaleOverride = null;
+      ctx.phoneLayout = null;
       await log.flush();
       await log.close();
     }
@@ -8127,6 +8197,15 @@ class ErrorsCommand extends QaCommand {
         'clear',
         negatable: false,
         help: "Clear the agent's in-app error buffer after printing it.",
+      )
+      ..addFlag(
+        'strict',
+        negatable: false,
+        help:
+            "Exit 2 when the agent's in-app error buffer holds a line that is "
+            'not known noise. The logs are printed and not judged: they match '
+            '[qa] lines too, and run.log outlives a flow. The buffer dies with '
+            'the process, so ask before a relaunch or a quit.',
       );
   }
 
@@ -8176,16 +8255,21 @@ class ErrorsCommand extends QaCommand {
         ? await device.qaLogText(since: since)
         : await device.readLog();
     sources[device.logName] = errorLines(platformLog, limit: limit);
-    final agent = await ctx.agentOrNull();
+    // Strict, a buffer nobody could read is no clean one: the failure stands.
+    final strict = argResults!['strict'] as bool;
+    var judged = const <String>[];
+    final agent = strict ? await ctx.agent() : await ctx.agentOrNull();
     if (agent != null) {
       try {
         final captured = await agent.errors(
           clear: argResults!['clear'] as bool,
         );
+        judged = partitionKnownNoise(captured).$1;
         sources['agent'] = captured.length > limit
             ? captured.sublist(captured.length - limit)
             : captured;
       } on QaException catch (e) {
+        if (strict) rethrow;
         warn('agent: ${e.message}');
       }
     }
@@ -8213,6 +8297,12 @@ class ErrorsCommand extends QaCommand {
         );
       }
     });
+    if (strict && judged.isNotEmpty) {
+      throw TargetFailure(
+        'the app reported ${judged.length} error(s): '
+        '${redactSecrets(judged.first)}',
+      );
+    }
     return 0;
   }
 }

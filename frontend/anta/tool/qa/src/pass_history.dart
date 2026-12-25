@@ -83,11 +83,13 @@ List<FlowHistory> flowHistories(List<PassReport> reports) {
   final byName = <String, FlowHistory>{};
   for (final report in reports) {
     for (final flow in report.flows) {
+      // Before it has a row: one that never ran would count as green in
+      // every run.
+      if (flow.status == FlowStatus.skipped) continue;
       final history = byName.putIfAbsent(
         flow.name,
         () => FlowHistory(flow.name),
       );
-      if (flow.status == FlowStatus.skipped) continue;
       history.runs++;
       if (flow.status == FlowStatus.failed) {
         history.reds++;

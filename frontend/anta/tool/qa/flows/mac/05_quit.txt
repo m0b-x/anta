@@ -1,17 +1,24 @@
-# Text typed into a note just before cmd+q is there after the next launch.
-# - The quit is the step right after the typing, inside the auto-save's
-#   wait, so only the flush on the way out can have saved it.
+# Text typed into a note just before cmd+q is there after the next launch:
+# the flush on the way out saved it.
+# - Two other writers could, and the flow would pass with that flush broken:
+#   the auto-save, 5 s after the last letter, and the save an app makes when
+#   it goes out of focus. So between the typing and the quit stands only
+#   `errors`, which reads and is over in milliseconds: no wait, no settle, no
+#   `window show` or `close`. With a `relaunch` in the quit's place, which
+#   kills the app as quickly, the words are gone.
 # - The next launch lands in the note it left; the flow goes home and opens
 #   it again, so the text is read from the database.
 tap "Money" --wait "January"
 tap "January" --wait id:editor-body
 tap id:editor-body
 type "QA quit words"
+errors --strict
 window key cmd+q --quits
 launch
 window show
+window size 1280x800
 wait id:editor-body
 key back --wait-gone id:editor-body
 tap "January" --wait id:editor-body
 expect "QA quit words"
-errors
+errors --strict

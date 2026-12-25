@@ -144,9 +144,7 @@ class VmServiceClient {
     _closed = true;
     for (final completer in _pending.values) {
       if (!completer.isCompleted) {
-        completer.completeError(
-          DeviceFailure('the VM service connection closed (app gone?)'),
-        );
+        completer.completeError(ConnectionLost());
       }
     }
     _pending.clear();

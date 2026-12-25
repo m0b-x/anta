@@ -6,11 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/qa/qa.dart'
     show
         ClickCommand,
+        ErrorsCommand,
         HoverCommand,
         QaCommand,
         QaCommandRunner,
         QaContext,
         QaMarkers,
+        TargetLookup,
         WheelCommand,
         WindowCommand,
         parseWindowSize;
@@ -19,6 +21,7 @@ import '../../tool/qa/src/agent_protocol.dart';
 import '../../tool/qa/src/device.dart';
 import '../../tool/qa/src/errors.dart';
 import '../../tool/qa/src/paths.dart';
+import '../../tool/qa/src/target.dart';
 import '../../tool/qa/src/ui_tree.dart';
 import '../../tool/qa/src/vm_service_client.dart';
 
@@ -108,6 +111,45 @@ void main() {
       },
     );
 
+    test('hover and wheel refuse what lies off screen, as tap does', () async {
+      final mac = _Mac();
+      for (final verb in ['hover', 'wheel', 'click']) {
+        expect(await mac.run([verb, 'id:far-row']), exitTarget, reason: verb);
+        expect(mac.said.last, contains('is off screen'), reason: verb);
+      }
+      expect(mac.sent, isEmpty);
+      expect(await mac.run(['hover', 'id:near-row']), 0);
+    });
+
+    test('window click goes through the window with its keys held', () async {
+      final mac = _Mac();
+      expect(
+        await mac.run(['window', 'click', 'id:near-row', '--mod', 'control']),
+        0,
+      );
+      expect(mac.sent.last, containsPair(AgentKeys.op, AgentOps.window));
+      expect(
+        mac.sent.last,
+        containsPair(AgentKeys.action, AgentWindowActions.click),
+      );
+      expect(mac.sent.last, containsPair(AgentKeys.x, 50));
+      expect(mac.sent.last, containsPair(AgentKeys.y, 25));
+      expect(mac.sent.last, containsPair(AgentKeys.modifiers, ['control']));
+      expect(mac.said.first, startsWith('control clicked 50,25'));
+
+      await mac.run(['window', 'click', '10,20']);
+      expect(mac.sent.last, containsPair(AgentKeys.modifiers, isEmpty));
+    });
+
+    test('window says when no keyboard types into it', () async {
+      final mac = _Mac();
+      await mac.run(['window']);
+      expect(mac.said.single, startsWith('window: visible  1280x800'));
+      mac.key = false;
+      await mac.run(['window']);
+      expect(mac.said.single, startsWith('window: visible, not key  1280x800'));
+    });
+
     test('window size asks for the size and fails on any other', () async {
       final mac = _Mac()..content = [1280, 800];
       expect(await mac.run(['window', 'size', '1280x800']), 0);
@@ -156,13 +198,63 @@ void main() {
           ['window', 'size', 'big'],
           ['window', 'key'],
           ['window', 'key', 'q+cmd'],
+          ['window', 'key', 'f5'],
           ['window', 'show', '--quits'],
+          ['window', 'click'],
+          ['window', 'click', '10,20', '--mod', 'q'],
+          ['window', 'show', '--mod', 'cmd'],
+          ['window', 'key', 'a', '--nth', '1'],
         ]) {
           expect(await mac.run(bad), exitUsage, reason: bad.join(' '));
         }
         expect(mac.sent, isEmpty);
       },
     );
+
+    test('an unknown key is named, with the ones there are', () async {
+      final mac = _Mac();
+      expect(await mac.run(['window', 'key', 'cmd+f5']), exitUsage);
+      expect(mac.said.last, allOf(contains('"f5"'), contains('escape')));
+      expect(mac.sent, isEmpty);
+    });
+
+    group('--quits', () {
+      const quit = ['window', 'key', 'cmd+q', '--quits'];
+
+      test('is done when the app has taken its answer with it', () async {
+        final mac = _Mac()..onRequest = (mac) => mac.lose();
+        expect(await mac.run(quit), 0);
+        expect(mac.said.last, contains('the app has quit'));
+      });
+
+      test('fails on an app that stays up', () async {
+        final mac = _Mac();
+        expect(await mac.run(quit), exitTarget);
+        expect(mac.said.last, contains('still up'));
+      });
+
+      test('fails on a key that was never pressed, whatever became of the '
+          'app', () async {
+        final mac = _Mac()..onRequest = (mac) => mac.running = false;
+        mac.unknownOps = true;
+        expect(await mac.run(quit), exitDevice);
+        expect(mac.said.last, contains('`qa run -d macos`'));
+      });
+
+      test('refuses what would ask an app that is gone', () async {
+        final mac = _Mac();
+        for (final after in [
+          ['--wait', 'id:near-row'],
+          ['--wait-gone', 'id:near-row'],
+          ['--shot', 'gone'],
+          ['--dump'],
+        ]) {
+          expect(await mac.run([...quit, ...after]), exitUsage);
+          expect(mac.said.last, contains(after.first));
+        }
+        expect(mac.sent, isEmpty);
+      });
+    });
 
     test('an agent that predates an op is named as the reason', () async {
       final mac = _Mac()..unknownOps = true;
@@ -179,13 +271,54 @@ void main() {
           ['wheel', '10,20'],
           ['window', 'show'],
           ['window', 'key', 'escape'],
+          ['window', 'click', '10,20'],
         ]) {
           final reason = '${kind.label}: ${words.join(' ')}';
-          expect(await phone.run(words), isNot(0), reason: reason);
-          expect(phone.said.last, contains(words.first), reason: reason);
+          expect(await phone.run(words), exitUsage, reason: reason);
+          expect(
+            phone.said.last,
+            startsWith('`${words.first}` is not available on ${kind.label}'),
+            reason: reason,
+          );
         }
         expect(phone.sent, isEmpty);
       }
+    });
+  });
+
+  group('errors --strict', () {
+    const noise = 'I FirebearStorageCryptoHelper: ready';
+
+    // Away from the host's own run.log, which the verb reads too.
+    late Directory temp;
+    setUp(() => temp = Directory.systemTemp.createTempSync('anta_qa_mac_'));
+    tearDown(() => temp.deleteSync(recursive: true));
+    _Mac app() => _Mac(DeviceKind.macos, QaPaths(temp.path));
+
+    test('judges what the app itself reported', () async {
+      final mac = app()..errors = [noise, 'boom', 'and again'];
+      expect(await mac.run(['errors']), 0);
+      expect(await mac.run(['errors', '--strict']), exitTarget);
+      expect(mac.said.last, 'the app reported 2 error(s): boom');
+    });
+
+    test('passes known noise, and what only the logs hold', () async {
+      final mac = app()
+        ..errors = [noise]
+        ..log = 'flutter: [anta] Exception: an earlier flow';
+      expect(await mac.run(['errors', '--strict']), 0);
+      expect(mac.said.join('\n'), contains('an earlier flow'));
+    });
+
+    test('counts a line beyond the ones it prints', () async {
+      final mac = app()..errors = ['boom', for (var i = 0; i < 3; i++) noise];
+      expect(await mac.run(['errors', '--strict', '--lines', '2']), exitTarget);
+    });
+
+    test('is no verdict of an app that cannot be asked', () async {
+      final mac = app()..unknownOps = true;
+      expect(await mac.run(['errors']), 0);
+      expect(await mac.run(['errors', '--strict']), isNot(0));
     });
   });
 
@@ -244,6 +377,23 @@ class _Mac implements VmServiceClient {
   bool visible = true;
   List<num> content = const [1280, 800];
   bool qaMode = true;
+  bool key = true;
+
+  /// The process, as the device sees it.
+  bool running = true;
+
+  /// The app's own error buffer, and its log.
+  List<String> errors = const [];
+  String log = '';
+
+  /// What a request does to the app before it answers.
+  void Function(_Mac mac)? onRequest;
+
+  /// The app ends with a request under way.
+  void lose() {
+    running = false;
+    throw ConnectionLost();
+  }
 
   /// Answers every op the way an agent does that never heard of it.
   bool unknownOps = false;
@@ -257,7 +407,8 @@ class _Mac implements VmServiceClient {
         ClickCommand(),
         HoverCommand(),
         WheelCommand(),
-        WindowCommand(),
+        WindowCommand(quitPatience: Duration.zero),
+        ErrorsCommand(),
         _MarkVerb(),
       ],
     )..lineSink = (line, {required prefix, required isError}) => said.add(line);
@@ -276,6 +427,7 @@ class _Mac implements VmServiceClient {
   }) async {
     final request = jsonDecode(message) as Map<String, dynamic>;
     sent.add(request);
+    onRequest?.call(this);
     if (unknownOps) {
       return jsonEncode({
         AgentKeys.ok: false,
@@ -286,6 +438,8 @@ class _Mac implements VmServiceClient {
     return jsonEncode({
       AgentKeys.ok: true,
       AgentKeys.qaMode: qaMode,
+      AgentKeys.isKey: key,
+      AgentKeys.list: errors,
       'visible': visible,
       'content': content,
       'leadingInset': 79,
@@ -302,14 +456,34 @@ class _MacContext extends QaContext {
   final _Mac app;
 
   @override
-  Future<Device> device() async => _Device(app.kind);
+  Future<Device> device() async => _Device(app);
 
   @override
   Future<AgentClient> agent() async =>
       AgentClient(app, appPackage: 'com.alexzamfir.anta');
 
   @override
-  Future<UiTree> dump({bool cache = true}) async => const UiTree([]);
+  Future<AgentClient?> agentOrNull() => agent();
+
+  static final UiTree _tree = UiTree([
+    _row(0, 'near-row', top: 0),
+    _row(1, 'far-row', top: 9000, offscreen: true),
+  ]);
+
+  @override
+  Future<UiTree> dump({bool cache = true}) async => _tree;
+
+  // Nothing is scrolled into view here, as it is not for a `#N` whose dump
+  // names no semantics id.
+  @override
+  Future<TargetLookup> lookup(
+    String target, {
+    int? nth,
+    bool reveal = true,
+  }) async => TargetLookup(
+    resolved: TargetResolver(_tree).resolve(target, nth: nth),
+    tree: _tree,
+  );
 
   // A verb's closing settle asks the driver, which has nothing to wait for.
   @override
@@ -317,11 +491,46 @@ class _MacContext extends QaContext {
       AgentClient(app, appPackage: 'com.alexzamfir.anta');
 }
 
+/// A row of 100 × 50 pixels at [top], tappable, under the semantics id [id].
+UiNode _row(int index, String id, {required int top, bool offscreen = false}) =>
+    UiNode(
+      index: index,
+      parentIndex: -1,
+      depth: 0,
+      className: 'android.view.View',
+      text: '',
+      contentDesc: id,
+      resourceId: id,
+      packageName: 'com.alexzamfir.anta',
+      bounds: UiRect(0, top, 100, top + 50),
+      clickable: true,
+      longClickable: false,
+      enabled: true,
+      focused: false,
+      focusable: false,
+      checked: false,
+      checkable: false,
+      selected: false,
+      scrollable: false,
+      offscreen: offscreen,
+    );
+
 class _Device implements Device {
-  _Device(this.kind);
+  _Device(this.app);
+
+  final _Mac app;
 
   @override
-  final DeviceKind kind;
+  DeviceKind get kind => app.kind;
+
+  @override
+  Future<int?> appPid() async => app.running ? 1 : null;
+
+  @override
+  String get logName => 'app.log';
+
+  @override
+  Future<String> readLog({String? sinceStamp}) async => app.log;
 
   @override
   String get id => kind.label;

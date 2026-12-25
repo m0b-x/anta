@@ -110,6 +110,10 @@ abstract final class AgentKeys {
   static const String pair = 'pair';
   static const String rowId = 'rowId';
 
+  /// `window`'s report: whether the window is the one the keyboard types
+  /// into. Absent from a build that predates it.
+  static const String isKey = 'key';
+
   /// `move-event`: how far to move the start, and in the answer the minute
   /// of the day it starts at now.
   static const String minutes = 'minutes';
@@ -151,7 +155,7 @@ abstract final class AgentKeys {
   /// `window`: whether ⌃ joins the key; read only without [modifiers].
   static const String control = 'control';
 
-  /// `click`, and `window`'s key: the keys held down, as
+  /// `click`, and `window`'s click and key: the keys held down, as
   /// [agentModifierKeys] names them. Absent from a `window` key it means ⌘,
   /// the one form the action had at first; an empty list means none.
   static const String modifiers = 'modifiers';
@@ -215,17 +219,21 @@ abstract final class AgentShareKinds {
 /// What [AgentOps.window] can do before it reports.
 abstract final class AgentWindowActions {
   /// A click at the point through AppKit's event queue, [AgentKeys.count]
-  /// times: the agent's own `tap` starts in Flutter and so proves nothing
-  /// about what the window lets through.
+  /// times and under [AgentKeys.modifiers]: the agent's own `tap` starts in
+  /// Flutter and so proves nothing about what the window lets through.
+  /// Refused while the window is hidden.
   static const String click = 'click';
 
-  /// The key [AgentKeys.name] under [AgentKeys.modifiers], through AppKit's
-  /// event queue and with the focused field on the platform's own text input:
-  /// the way a menu's shortcut (⌘Q among them), an Escape and a Return go.
+  /// The key [AgentKeys.name], one of [agentWindowKeys], under
+  /// [AgentKeys.modifiers], through AppKit's event queue and with the focused
+  /// field on the platform's own text input: the way a menu's shortcut (⌘Q
+  /// among them), an Escape and a Return go. Refused while the window is not
+  /// key, unless ⌘ is held: the menu bar takes those for the app.
   static const String key = 'key';
 
-  /// Makes the content [AgentKeys.width] by [AgentKeys.height] points; the
-  /// report's `content` is the size it got. The window does not remember it.
+  /// Makes the content [AgentKeys.width] by [AgentKeys.height] points, both
+  /// needed; the report's `content` is the size it got. The window does not
+  /// remember it, and refuses in full screen.
   static const String size = 'size';
 
   /// What the close button does, for full screen, where it lies in a window
@@ -406,6 +414,33 @@ const Map<String, String> agentKeyAliases = {
   'pagedown': 'pageDown',
   'space': 'space',
 };
+
+/// Every key [AgentWindowActions.key] can press, by the names of the tables in
+/// `MainFlutterWindow.swift`: AppKit takes a key by its place on the board,
+/// and a name without one has none to send.
+const Set<String> agentWindowKeys = {
+  'escape', 'enter', 'tab', 'space', 'backspace', //
+  'arrowUp', 'arrowDown', 'arrowLeft', 'arrowRight', 'pageUp', 'pageDown',
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', //
+  'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '.',
+};
+
+/// The name [agentWindowKeys] has for the key a person wrote; [refuse] says
+/// that it has none.
+String agentWindowKey(
+  String name, {
+  required Never Function(String message) refuse,
+}) {
+  final key = agentKeyAliases[name.toLowerCase()] ?? name;
+  for (final known in [key, key.toLowerCase()]) {
+    if (agentWindowKeys.contains(known)) return known;
+  }
+  refuse(
+    'no key "$name" to press through AppKit; one of '
+    '${agentWindowKeys.join(' ')}',
+  );
+}
 
 const Set<String> androidOnlyKeys = {
   'home',

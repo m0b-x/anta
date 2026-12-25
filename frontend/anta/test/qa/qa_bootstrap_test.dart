@@ -171,6 +171,20 @@ void main() {
       );
     });
 
+    test('is not imported into the owner database when misconfigured, in '
+        'whichever case it is written', () async {
+      for (final name in ['gym_notes', 'GYM_Notes']) {
+        QaBootstrap.log.clear();
+        await marker('qa_seed.json').writeAsString('{"folders":[]}');
+
+        await build(databaseName: name).applySeedMarker();
+
+        expect(importedSeeds, isEmpty, reason: name);
+        expect(await marker('qa_seed.json').exists(), isFalse, reason: name);
+        expect(QaBootstrap.log.single, startsWith('seed refused'));
+      }
+    });
+
     test('does nothing without the marker', () async {
       await build().applySeedMarker();
       expect(importedSeeds, isEmpty);

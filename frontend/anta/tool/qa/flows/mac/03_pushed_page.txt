@@ -12,4 +12,4 @@ wait id:sidebar-list --gone
 key back --wait-gone id:editor-body
 wait "All notes" --nth 1
 expect id:sidebar-list id:shell-content
-errors
+errors --strict
