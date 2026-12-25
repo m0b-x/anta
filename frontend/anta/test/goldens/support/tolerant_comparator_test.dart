@@ -98,6 +98,43 @@ void main() {
     expect(result.passes, isFalse);
   });
 
+  group('hostGoldenUri', () {
+    final golden = Uri.parse('images/alarm_page_light_en_1.0_360x780.png');
+
+    test('a Mac keeps its own set under the same names', () {
+      expect(
+        hostGoldenUri(golden, isMacOS: true),
+        Uri.parse('images_macos/alarm_page_light_en_1.0_360x780.png'),
+      );
+    });
+
+    test('every other host keeps the name the test gave', () {
+      expect(hostGoldenUri(golden, isMacOS: false), golden);
+    });
+  });
+
+  group('hostGoldenLimits', () {
+    test('a Mac fails on one pixel that moved by one shade', () {
+      final shaded = block()..setPixelRgba(50, 50, 241, 240, 240, 255);
+
+      final result = TolerantGoldenComparator.diff(
+        png(block()),
+        png(shaded),
+        limits: hostGoldenLimits(isMacOS: true),
+      );
+
+      expect(result.changedPixels, 1);
+      expect(result.passes, isFalse);
+    });
+
+    test('every other host keeps the tolerances', () {
+      expect(hostGoldenLimits(isMacOS: false), (
+        channelTolerance: 16,
+        maxChangedFraction: 0.001,
+      ));
+    });
+  });
+
   group('compare', () {
     late Directory dir;
     late TolerantGoldenComparator comparator;

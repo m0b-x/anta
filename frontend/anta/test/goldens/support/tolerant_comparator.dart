@@ -11,6 +11,7 @@ class GoldenDiff {
     required this.sizeMatches,
     required this.changedPixels,
     required this.totalPixels,
+    required this.limits,
     this.diffPng,
   });
 
@@ -21,6 +22,9 @@ class GoldenDiff {
   final int changedPixels;
   final int totalPixels;
 
+  /// What the two images were compared under.
+  final GoldenLimits limits;
+
   /// The master in grey with every changed pixel in red, or null when
   /// nothing changed or the sizes differ.
   final Uint8List? diffPng;
@@ -29,22 +33,61 @@ class GoldenDiff {
       totalPixels == 0 ? 0 : changedPixels / totalPixels;
 
   bool get passes =>
-      sizeMatches &&
-      changedFraction <= TolerantGoldenComparator.maxChangedFraction;
+      sizeMatches && changedFraction <= limits.maxChangedFraction;
 }
 
-/// A [LocalFileComparator] that forgives anti-aliasing noise.
+/// How far one channel may move before its pixel counts as changed, and the
+/// share of changed pixels a golden still passes with.
+typedef GoldenLimits = ({int channelTolerance, double maxChangedFraction});
+
+/// The file a golden named [golden] is kept in on a host that [isMacOS] or
+/// not: `images_macos/` beside `images/` on a Mac, the name as the test gave
+/// it on every other host.
+Uri hostGoldenUri(Uri golden, {required bool isMacOS}) {
+  const shared = 'images/';
+  final path = golden.path;
+  if (!isMacOS || !path.startsWith(shared)) return golden;
+  return golden.replace(path: 'images_macos/${path.substring(shared.length)}');
+}
+
+/// The limits a golden is compared under on a host that [isMacOS] or not: no
+/// difference at all on a Mac, the comparator's tolerances on every other
+/// host.
+GoldenLimits hostGoldenLimits({required bool isMacOS}) => isMacOS
+    ? (channelTolerance: 0, maxChangedFraction: 0)
+    : TolerantGoldenComparator.tolerantLimits;
+
+/// A [LocalFileComparator] that keeps one set of masters per host, and
+/// forgives anti-aliasing noise where a host's own noise is unmeasured.
 ///
-/// The goldens are drawn on Windows and on the Mac with the same Flutter
-/// version and the same fonts, but the rasterizer still lands an edge pixel
-/// a shade differently from one host to the other; a byte-exact compare
-/// would fail every golden on the machine that did not write it. A layout
-/// regression moves whole glyphs and rows, so it changes far more pixels,
-/// by far more than a shade, than that noise ever does. If the Mac's noise
-/// ever exceeds [maxChangedFraction], the fallback is per-OS master images,
-/// not a looser limit.
+/// The Mac rasterizes the same Roboto bolder than Windows does: with the same
+/// Flutter version and the same fonts, every one of the 119 Windows masters
+/// failed on the Mac on 2026-12-25, by 0.43 % to 5.90 % of their pixels. A
+/// limit loose enough to pass that would pass a layout regression too, so the
+/// Mac compares against its own masters ([hostGoldenUri]).
+///
+/// The Mac's compare is exact ([hostGoldenLimits]): its masters are its own
+/// and a redraw is byte-identical, so a tolerance would only hide things — an
+/// icon of 246 px came and went under the 0.1 %. Windows keeps its limits
+/// until a redraw is measured there too.
+///
+/// A visual change redraws, with `--update-goldens`, the set of the host it
+/// is made on; the other set is then stale and is redrawn on its own host
+/// from the same commit.
 class TolerantGoldenComparator extends LocalFileComparator {
   TolerantGoldenComparator(super.testFile);
+
+  /// The matcher asks this for the file it then compares against or, with
+  /// `--update-goldens`, writes, so the two can never disagree.
+  ///
+  /// The host decides, on purpose, not `defaultTargetPlatform`: that is
+  /// Android under `flutter test` on every machine, while the glyph edges
+  /// come from the machine that draws them.
+  @override
+  Uri getTestUri(Uri key, int? version) => hostGoldenUri(
+    super.getTestUri(key, version),
+    isMacOS: Platform.isMacOS,
+  );
 
   /// A pixel counts as changed only when one of its channels moved by more
   /// than this, out of 255.
@@ -55,10 +98,16 @@ class TolerantGoldenComparator extends LocalFileComparator {
   /// could let an ellipsized word through.
   static const double maxChangedFraction = 0.001;
 
+  static const GoldenLimits tolerantLimits = (
+    channelTolerance: channelTolerance,
+    maxChangedFraction: maxChangedFraction,
+  );
+
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {
     final master = Uint8List.fromList(await getGoldenBytes(golden));
-    final result = diff(master, imageBytes);
+    final limits = hostGoldenLimits(isMacOS: Platform.isMacOS);
+    final result = diff(master, imageBytes, limits: limits);
     if (result.passes) return true;
 
     final name = golden.pathSegments.last.replaceAll('.png', '');
@@ -73,7 +122,8 @@ class TolerantGoldenComparator extends LocalFileComparator {
     final what = result.sizeMatches
         ? '${(result.changedFraction * 100).toStringAsFixed(2)} % of pixels '
               'changed (${result.changedPixels} of ${result.totalPixels}; '
-              'the limit is ${(maxChangedFraction * 100).toStringAsFixed(2)} %)'
+              'the limit is '
+              '${(limits.maxChangedFraction * 100).toStringAsFixed(2)} %)'
         : 'the image size changed';
     throw FlutterError(
       'Golden "$golden": $what. The master, the test image and the diff '
@@ -81,15 +131,21 @@ class TolerantGoldenComparator extends LocalFileComparator {
     );
   }
 
-  /// Compares two PNGs pixel by pixel under [channelTolerance].
-  static GoldenDiff diff(Uint8List masterPng, Uint8List testPng) {
+  /// Compares two PNGs pixel by pixel under [limits].
+  static GoldenDiff diff(
+    Uint8List masterPng,
+    Uint8List testPng, {
+    GoldenLimits limits = tolerantLimits,
+  }) {
+    final channelTolerance = limits.channelTolerance;
     final master = _decode(masterPng);
     final test = _decode(testPng);
     if (master.width != test.width || master.height != test.height) {
-      return const GoldenDiff._(
+      return GoldenDiff._(
         sizeMatches: false,
         changedPixels: 0,
         totalPixels: 0,
+        limits: limits,
       );
     }
     final a = _rgba(master);
@@ -121,6 +177,7 @@ class TolerantGoldenComparator extends LocalFileComparator {
       sizeMatches: true,
       changedPixels: changed,
       totalPixels: master.width * master.height,
+      limits: limits,
       diffPng: changed == 0
           ? null
           : img.encodePng(
