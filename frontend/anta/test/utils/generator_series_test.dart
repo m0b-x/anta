@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 
+import 'package:anta/constants/markdown_constants.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/utils/generator_series.dart';
@@ -129,6 +131,69 @@ void main() {
       );
     });
 
+    test('weeks run backwards', () {
+      const config = GeneratorConfig(
+        count: 3,
+        unit: GeneratorUnit.weeks,
+        backwards: true,
+      );
+      expect(linesOf(planOf(config, start: DateTime(2027, 1, 8))), [
+        '2027-01-08',
+        '2027-01-01',
+        '2026-12-25',
+      ]);
+    });
+
+    test('years run backwards from 29 February and find it again', () {
+      const config = GeneratorConfig(
+        count: 5,
+        unit: GeneratorUnit.years,
+        backwards: true,
+      );
+      expect(linesOf(planOf(config, start: DateTime(2028, 2, 29))), [
+        '2028-02-29',
+        '2027-02-28',
+        '2026-02-28',
+        '2025-02-28',
+        '2024-02-29',
+      ]);
+    });
+
+    test('every format writes the day a local date of it would', () {
+      // Both clock changes of a European zone lie in the range.
+      const config = GeneratorConfig(count: 300);
+      for (final format in MarkdownConstants.dateFormatChoices) {
+        expect(
+          linesOf(
+            planOf(
+              config.copyWith(dateFormat: format),
+              start: DateTime(2026, 2, 1),
+              maxLines: 1000,
+            ),
+          ),
+          [
+            for (var i = 0; i < 300; i++)
+              DateFormat(format).format(DateTime(2026, 2, 1 + i)),
+          ],
+          reason: format,
+        );
+      }
+    });
+
+    test('a UTC start and end give what local ones give', () {
+      const config = GeneratorConfig();
+      expect(
+        linesOf(
+          planOf(
+            config,
+            start: DateTime.utc(2026, 3, 28, 23, 30),
+            until: DateTime.utc(2026, 3, 30, 1),
+          ),
+        ),
+        ['2026-03-28', '2026-03-29', '2026-03-30'],
+      );
+    });
+
     test('the config\'s own format wins over the app\'s', () {
       const config = GeneratorConfig(count: 1, dateFormat: 'dd.MM.yyyy');
       expect(linesOf(planOf(config)), ['25.12.2026']);
@@ -146,10 +211,10 @@ void main() {
   });
 
   test('the last value\'s day is there for a date series that has one', () {
-    expect(planOf(GeneratorConfig.fresh).lastDate, DateTime(2026, 12, 31));
+    expect(planOf(GeneratorConfig.fresh).lastDate, DateTime.utc(2026, 12, 31));
     expect(
       planOf(const GeneratorConfig(repeatEach: 3), maxLines: 10).lastDate,
-      DateTime(2026, 12, 27),
+      DateTime.utc(2026, 12, 27),
       reason: 'the last one written, not the last one asked for',
     );
     for (final middle in [GeneratorMiddle.number, GeneratorMiddle.none]) {
@@ -226,6 +291,69 @@ void main() {
       }
     });
 
+    test('runs backwards', () {
+      const config = GeneratorConfig(
+        count: 4,
+        backwards: true,
+        weekdays: monWedFri,
+      );
+      expect(linesOf(planOf(config)), [
+        '2026-12-25',
+        '2026-12-23',
+        '2026-12-21',
+        '2026-12-18',
+      ]);
+      expect(linesOf(planOf(config, until: DateTime(2026, 12, 20))), [
+        '2026-12-25',
+        '2026-12-23',
+        '2026-12-21',
+      ]);
+    });
+
+    test('stops at an end date, on a kept day or between two', () {
+      const config = GeneratorConfig(count: 1, weekdays: monWedFri);
+      expect(linesOf(planOf(config, until: DateTime(2026, 12, 30))), [
+        '2026-12-25',
+        '2026-12-28',
+        '2026-12-30',
+      ]);
+      expect(linesOf(planOf(config, until: DateTime(2026, 12, 29))), [
+        '2026-12-25',
+        '2026-12-28',
+      ]);
+    });
+
+    test('the line limit counts the days kept', () {
+      const config = GeneratorConfig(count: 4, weekdays: monWedFri);
+      final cut = planOf(config, maxLines: 3);
+      expect(linesOf(cut), ['2026-12-25', '2026-12-28', '2026-12-30']);
+      expect(cut.isCut, isTrue);
+      expect(planOf(config, maxLines: 4).isCut, isFalse);
+      // The two days up to this end are none the filter keeps.
+      final whole = planOf(config, until: DateTime(2026, 12, 27), maxLines: 1);
+      expect(linesOf(whole), ['2026-12-25']);
+      expect(whole.isCut, isFalse);
+    });
+
+    test('a step past a week that is no whole number of them', () {
+      const config = GeneratorConfig(
+        count: 2,
+        step: 9,
+        weekdays: {DateTime.monday},
+      );
+      // Two weekdays on at each step: from a Friday, Monday is the fifth.
+      expect(linesOf(planOf(config)), ['2027-02-08', '2027-04-12']);
+    });
+
+    test('no weekday at all is an empty series', () {
+      const config = GeneratorConfig(weekdays: {});
+      for (final until in [null, DateTime(2030)]) {
+        final plan = planOf(config, until: until);
+        expect(plan.isEmpty, isTrue);
+        expect(plan.isCut, isFalse);
+      }
+    });
+
     test('other units and other middles do not read it', () {
       const weekly = GeneratorConfig(
         count: 2,
@@ -271,6 +399,59 @@ void main() {
       final behind = planOf(config, until: DateTime(2026, 12, 24));
       expect(behind.isEmpty, isTrue);
       expect(behind.isCut, isFalse);
+    });
+
+    test('ends weeks, months and years on it or before it', () {
+      for (final (unit, start, until, lines) in [
+        (
+          GeneratorUnit.weeks,
+          DateTime(2026, 12, 25),
+          DateTime(2027, 1, 8),
+          ['2026-12-25', '2027-01-01', '2027-01-08'],
+        ),
+        (
+          GeneratorUnit.weeks,
+          DateTime(2026, 12, 25),
+          DateTime(2027, 1, 7),
+          ['2026-12-25', '2027-01-01'],
+        ),
+        (
+          GeneratorUnit.months,
+          DateTime(2026, 1, 31),
+          DateTime(2026, 3, 31),
+          ['2026-01-31', '2026-02-28', '2026-03-31'],
+        ),
+        (
+          GeneratorUnit.months,
+          DateTime(2026, 1, 31),
+          DateTime(2026, 3, 30),
+          ['2026-01-31', '2026-02-28'],
+        ),
+        (
+          GeneratorUnit.years,
+          DateTime(2028, 2, 29),
+          DateTime(2030, 2, 28),
+          ['2028-02-29', '2029-02-28', '2030-02-28'],
+        ),
+        (
+          GeneratorUnit.years,
+          DateTime(2028, 2, 29),
+          DateTime(2030, 2, 27),
+          ['2028-02-29', '2029-02-28'],
+        ),
+      ]) {
+        expect(
+          linesOf(
+            planOf(
+              GeneratorConfig(unit: unit),
+              start: start,
+              until: until,
+            ),
+          ),
+          lines,
+          reason: '$unit until $until',
+        );
+      }
     });
 
     test('is ignored for numbers and for nothing', () {
@@ -405,6 +586,48 @@ void main() {
         'from 10\n{c2}-12 1 13\n14-{c1} 2 16\nto {c2}',
       );
     });
+
+    test('values that run out leave the tokens left, and spare ones are not '
+        'read', () {
+      final plan = planOf(counting);
+      expect(
+        plan.render(const []),
+        'from {c1}\n{c2}-{c1} 1 {c1}\n{c2}-{c1} 2 {c1}\nto {c2}',
+      );
+      expect(
+        plan.render(<int>[10, 11]),
+        'from 10\n11-{c1} 1 {c1}\n{c2}-{c1} 2 {c1}\nto {c2}',
+      );
+      expect(
+        plan.render(const [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
+        'from 10\n11-12 1 13\n14-15 2 16\nto 17',
+      );
+    });
+
+    test('every copy of a value counts', () {
+      const config = GeneratorConfig(
+        beforeText: '{c1}: ',
+        afterText: ' {k}',
+        middle: GeneratorMiddle.number,
+        count: 2,
+        repeatEach: 2,
+        counters: [CounterBinding(counterId: 'a')],
+      );
+      final plan = planOf(config);
+      expect(plan.counterTokens, [0, 0, 0, 0]);
+      expect(
+        plan.render(const [5, 6, null, 8]),
+        '5: 1 1\n6: 1 2\n{c1}: 2 1\n8: 2 2',
+      );
+    });
+
+    test('the pattern finds every token, bound or not', () {
+      final found = GeneratorPlan.tokenPattern.allMatches(
+        '{n}{k} {c1} {c12} {c} {N} {x}',
+      );
+      expect([for (final m in found) m[0]], ['{n}', '{k}', '{c1}', '{c12}']);
+      expect([for (final m in found) m[1]], [null, null, '1', '12']);
+    });
   });
 
   group('simulated counters', () {
@@ -468,6 +691,30 @@ void main() {
         planOf(both.copyWith(separator: ';\n\n')).render(const []),
         '## Plan\n1;\n\n2\n---',
       );
+    });
+
+    test('get no second line break where they bring their own', () {
+      for (final br in ['\n', '\r\n']) {
+        final both = numbers.copyWith(
+          beforeSeriesText: '## Plan$br',
+          afterSeriesText: '$br---',
+        );
+        expect(planOf(both).render(const []), '## Plan${br}1\n2$br---');
+      }
+      final inner = numbers.copyWith(
+        beforeSeriesText: '\n## Plan',
+        afterSeriesText: '---\n',
+      );
+      expect(planOf(inner).render(const []), '\n## Plan\n1\n2\n---\n');
+    });
+
+    test('stand on their own lines around a \\r\\n separator', () {
+      final both = numbers.copyWith(
+        separator: '\r\n',
+        beforeSeriesText: '## Plan',
+        afterSeriesText: '---',
+      );
+      expect(planOf(both).render(const []), '## Plan\n1\r\n2\n---');
     });
 
     test('join a one-line series with nothing added', () {
@@ -535,6 +782,22 @@ void main() {
       }
     });
 
+    test('a missing counter value leaves its token, as an insert does', () {
+      final plan = planOf(config);
+      expect(plan.rowAt(1, const [1, null, 3]).text, '{c1}. 2026-12-25 1/1 3');
+      expect(plan.rowAt(1, const [1, 2]).text, '2. 2026-12-25 1/1 {c1}');
+      expect(plan.rowAt(0, const []).text, '# Plan {c1}');
+      expect(plan.rowAt(5, const []).text, 'end {c1}');
+    });
+
+    test('a one-line separator stands in none of them', () {
+      final plan = planOf(config.copyWith(separator: ', '));
+      final values = plan.simulateCounters({'a': (value: 0, step: 1)});
+      expect(plan.rowAt(0, values), (number: null, text: '# Plan 1'));
+      expect(plan.rowAt(1, values), (number: 1, text: '2. 2026-12-25 1/1 3'));
+      expect(plan.rowAt(5, values), (number: null, text: 'end 10'));
+    });
+
     test('an empty series has none, its texts included', () {
       final plan = planOf(config, until: DateTime(2026, 12, 24));
       expect(plan.rowCount, 0);
@@ -556,38 +819,107 @@ void main() {
     );
 
     test('a blank line takes the series as it is', () {
-      expect(place('', ''), (text: 'a\nb', caretOffset: 3));
-      expect(place('  \t', '  '), (text: 'a\nb', caretOffset: 3));
+      expect(place('', ''), (text: 'a\nb', caretOffset: 3, replaceBefore: 0));
+    });
+
+    test('an indent is replaced', () {
+      expect(place('  \t', '  '), (
+        text: 'a\nb',
+        caretOffset: 3,
+        replaceBefore: 3,
+      ));
+    });
+
+    test('an empty list item is replaced by a series with its own marker', () {
+      for (final item in ['- ', '- [ ] ', '1. ', '    - [ ] ', '\t* ']) {
+        for (final series in ['- [ ] a\n- [ ] b', '1. a\n2. b']) {
+          expect(place(item, '', series: series), (
+            text: series,
+            caretOffset: series.length,
+            replaceBefore: item.length,
+          ), reason: '"$item" under "$series"');
+        }
+      }
+    });
+
+    test('an empty list item takes a series without one behind it', () {
+      for (final item in ['- ', '- [ ] ', '1. ', '  - ']) {
+        for (final series in ['a\nb', '## Plan\n- a']) {
+          expect(place(item, 'tail', series: series), (
+            text: '$series\n',
+            caretOffset: series.length,
+            replaceBefore: 0,
+          ), reason: '"$item" under "$series"');
+        }
+      }
+    });
+
+    test('an item with content, and what is no item, are text', () {
+      for (final before in ['- [ ] milk', '- a', '- - -', '-', '> - ']) {
+        expect(place(before, '', series: '- a\n- b'), (
+          text: '\n- a\n- b',
+          caretOffset: 8,
+          replaceBefore: 0,
+        ), reason: before);
+      }
     });
 
     test('text before pushes it to a new line', () {
-      expect(place('## Week', ''), (text: '\na\nb', caretOffset: 4));
+      expect(place('## Week', ''), (
+        text: '\na\nb',
+        caretOffset: 4,
+        replaceBefore: 0,
+      ));
     });
 
     test('text after goes below it, the caret stays on the series', () {
-      expect(place('', 'tail'), (text: 'a\nb\n', caretOffset: 3));
+      expect(place('', 'tail'), (
+        text: 'a\nb\n',
+        caretOffset: 3,
+        replaceBefore: 0,
+      ));
     });
 
     test('text on both sides breaks on both', () {
-      expect(place('head', 'tail'), (text: '\na\nb\n', caretOffset: 4));
+      expect(place('head', 'tail'), (
+        text: '\na\nb\n',
+        caretOffset: 4,
+        replaceBefore: 0,
+      ));
     });
 
     test('a one-line separator inserts at the caret', () {
       expect(place('head ', ' tail', separator: ', ', series: 'a, b'), (
         text: 'a, b',
         caretOffset: 4,
+        replaceBefore: 0,
       ));
+      for (final before in ['  ', '- [ ] ']) {
+        expect(
+          place(before, '', separator: ', ', series: '- a, - b').replaceBefore,
+          0,
+        );
+      }
     });
 
     test('a separator with a break among other characters still counts', () {
-      expect(place('head', '', separator: ';\n'), (
-        text: '\na\nb',
-        caretOffset: 4,
-      ));
+      for (final separator in [';\n', '\r\n']) {
+        expect(place('head', '', separator: separator), (
+          text: '\na\nb',
+          caretOffset: 4,
+          replaceBefore: 0,
+        ));
+      }
     });
 
     test('an empty series adds no line of its own', () {
-      expect(place('head', 'tail', series: ''), (text: '', caretOffset: 0));
+      for (final before in ['head', '  ', '- ']) {
+        expect(place(before, 'tail', series: ''), (
+          text: '',
+          caretOffset: 0,
+          replaceBefore: 0,
+        ));
+      }
     });
   });
 }

@@ -2,14 +2,20 @@ import 'package:intl/intl.dart';
 
 import '../models/custom_markdown_shortcut.dart';
 import '../models/generator_config.dart';
+import 'markdown_list_syntax.dart';
 
 /// Where a counter stands before a preview counts with it: its current
 /// value and its own step.
 typedef GeneratorCounterState = ({int value, int step});
 
-/// What an insert writes over the selection, and where in [text] the caret
-/// belongs afterwards.
-typedef GeneratorInsertion = ({String text, int caretOffset});
+/// What an insert writes over the selection and the [replaceBefore]
+/// characters in front of it, and where in [text] the caret belongs
+/// afterwards.
+typedef GeneratorInsertion = ({
+  String text,
+  int caretOffset,
+  int replaceBefore,
+});
 
 /// One row of a preview: a line of the series under its [number], counted
 /// from 1, or a text around the series, which has none.
@@ -43,6 +49,11 @@ final class GeneratorPlan {
        _before = before,
        _after = after,
        _afterSeries = afterSeries;
+
+  /// Every token a text can hold, known to its config or not: the one
+  /// pattern for the series and for a field that colours them. A counter
+  /// token's number is group 1.
+  static final RegExp tokenPattern = RegExp(r'\{(?:n|k|c(\d+))\}');
 
   /// Plans [request], writing at most [maxLines] lines and never part of a
   /// value's copies. [appDateFormat] is the pattern for a config that names
@@ -107,7 +118,8 @@ final class GeneratorPlan {
   final int valueCount;
 
   /// The calendar day of the last value: null for a series without dates, and
-  /// for an empty one.
+  /// for an empty one. A date without a time, in UTC: compare it with another
+  /// day by its fields.
   DateTime? get lastDate => _dates.isEmpty ? null : _dates.last;
 
   /// Whether the line limit ended the series before its count or its end
@@ -138,20 +150,23 @@ final class GeneratorPlan {
   /// them gets a line of its own.
   static bool _breaksLines(String separator) => separator.contains('\n');
 
+  static final RegExp _lineBreak = RegExp(r'\r?\n');
+
   /// The text to insert, with one entry of [counterValues] for each of
-  /// [counterTokens]; a null entry leaves its token as typed.
+  /// [counterTokens]; a null or missing entry leaves its token as typed, and
+  /// entries past the last token are not read.
   ///
   /// The texts around the series join it with no separator, on a line of
-  /// their own when the separator breaks lines.
+  /// their own when the separator breaks lines — by the break they bring
+  /// themselves, where they have one.
   String render(List<int?> counterValues) {
-    _checkValues(counterValues);
     if (isEmpty) return '';
-    final edge = _breaksLines(_config.separator) ? '\n' : '';
+    final ownLines = _breaksLines(_config.separator);
     final values = counterValues.iterator;
     final out = StringBuffer();
     if (_config.beforeSeriesText.isNotEmpty) {
       _beforeSeries.write(out, values);
-      out.write(edge);
+      if (ownLines && !_config.beforeSeriesText.endsWith('\n')) out.write('\n');
     }
     var middle = '';
     for (var line = 0; line < lineCount; line++) {
@@ -160,7 +175,9 @@ final class GeneratorPlan {
       _writeLine(out, values, line, middle);
     }
     if (_config.afterSeriesText.isNotEmpty) {
-      out.write(edge);
+      if (ownLines && !_config.afterSeriesText.startsWith(_lineBreak)) {
+        out.write('\n');
+      }
       _afterSeries.write(out, values);
     }
     return out.toString();
@@ -176,10 +193,10 @@ final class GeneratorPlan {
 
   /// Row [index] of the series in the order it is written, for a preview
   /// that shows the first ones and the last without building what lies
-  /// between. [counterValues] are [render]'s, all of them.
+  /// between. [counterValues] are [render]'s, all of them, and read as it
+  /// reads them.
   GeneratorRow rowAt(int index, List<int?> counterValues) {
     RangeError.checkValidIndex(index, this, 'index', rowCount);
-    _checkValues(counterValues);
     final line = _config.beforeSeriesText.isEmpty ? index : index - 1;
     final out = StringBuffer();
     if (line < 0) {
@@ -197,13 +214,6 @@ final class GeneratorPlan {
     }
     _writeLine(out, values, line, _middleOf(line));
     return (number: line + 1, text: out.toString());
-  }
-
-  void _checkValues(List<int?> counterValues) {
-    assert(
-      counterValues.length == counterTokens.length,
-      '${counterValues.length} values for ${counterTokens.length} tokens',
-    );
   }
 
   /// Writes [line], counted from 0, around the [middle] its value gives.
@@ -269,7 +279,7 @@ final class GeneratorPlan {
   static Iterable<DateTime> _datesOf(GeneratorRequest request) sync* {
     final config = request.config;
     final until = switch (request.until) {
-      final day? => DateTime(day.year, day.month, day.day),
+      final day? => DateTime.utc(day.year, day.month, day.day),
       null => null,
     };
     final filtered =
@@ -304,21 +314,22 @@ final class GeneratorPlan {
   /// [start] moved by [index] steps of [config], or null where the years
   /// leave 1–9999.
   ///
-  /// By calendar fields, never by a [Duration]: a day on which the clocks
-  /// change is not 24 hours long. Months and years are counted from [start]
-  /// every time and clamped to the month's end, so 31 January gives 28
-  /// February and then 31 March again.
+  /// By calendar fields and in UTC: a local day is not always 24 hours long,
+  /// and a local [DateTime] asks for its time zone each time, which a plan
+  /// made on every keystroke cannot afford. Months and years are counted
+  /// from [start] every time and clamped to the month's end, so 31 January
+  /// gives 28 February and then 31 March again.
   static DateTime? _dateAt(DateTime start, int index, GeneratorConfig config) {
     final distance = index * config.step;
     if (distance > _furthestMove) return null;
     final moved = config.backwards ? -distance : distance;
     final day = switch (config.unit) {
-      GeneratorUnit.days => DateTime(
+      GeneratorUnit.days => DateTime.utc(
         start.year,
         start.month,
         start.day + moved,
       ),
-      GeneratorUnit.weeks => DateTime(
+      GeneratorUnit.weeks => DateTime.utc(
         start.year,
         start.month,
         start.day + moved * DateTime.daysPerWeek,
@@ -343,17 +354,20 @@ final class GeneratorPlan {
     if (year.abs() > 9999 || month.abs() > 9999 * DateTime.monthsPerYear) {
       return null;
     }
-    final last = DateTime(year, month + 1, 0).day;
-    return DateTime(year, month, day < last ? day : last);
+    final last = DateTime.utc(year, month + 1, 0).day;
+    return DateTime.utc(year, month, day < last ? day : last);
   }
 
   /// Fits [series] to the line it lands on.
   ///
   /// When [separator] breaks lines the series wants lines of its own, so
   /// text around the selection — [textBefore] and [textAfter] on its first
-  /// and its last line — is pushed off them; blanks are not text. A
-  /// one-line series goes in where the caret is. Either way the caret ends
-  /// behind the series' last character.
+  /// and its last line — is pushed off them. Blanks are not text, and an
+  /// indent in front is replaced. Neither is the marker of an empty list
+  /// item: a series that brings its own replaces it, so no empty checkbox is
+  /// left above, and any other continues the item. A one-line series goes in
+  /// where the caret is. Either way the caret ends behind the series' last
+  /// character.
   static GeneratorInsertion place({
     required String series,
     required String separator,
@@ -361,11 +375,24 @@ final class GeneratorPlan {
     required String textAfter,
   }) {
     final ownLines = series.isNotEmpty && _breaksLines(separator);
-    final lead = ownLines && textBefore.trim().isNotEmpty ? '\n' : '';
+    var lead = '';
+    var replaceBefore = 0;
+    if (ownLines) {
+      if (textBefore.trim().isEmpty) {
+        replaceBefore = textBefore.length;
+      } else if (MarkdownListSyntax.parse(textBefore)?.isEmpty ?? false) {
+        if (MarkdownListSyntax.isListLine(series.split('\n').first)) {
+          replaceBefore = textBefore.length;
+        }
+      } else {
+        lead = '\n';
+      }
+    }
     final tail = ownLines && textAfter.trim().isNotEmpty ? '\n' : '';
     return (
       text: '$lead$series$tail',
       caretOffset: lead.length + series.length,
+      replaceBefore: replaceBefore,
     );
   }
 }
@@ -382,7 +409,7 @@ final class _Template {
     final parts = <({String text, _Token? token})>[];
     final counters = <int>[];
     var from = 0;
-    for (final match in _pattern.allMatches(text)) {
+    for (final match in GeneratorPlan.tokenPattern.allMatches(text)) {
       final _Token token;
       if (match[1] case final number?) {
         final index = (int.tryParse(number) ?? 0) - 1;
@@ -403,15 +430,13 @@ final class _Template {
 
   const _Template._(this._parts, this.counters);
 
-  static final RegExp _pattern = RegExp(r'\{(?:n|k|c(\d+))\}');
-
   final List<({String text, _Token? token})> _parts;
 
   /// The binding index of each counter token, in the text's order.
   final List<int> counters;
 
   /// Writes the text to [out], taking the next of [values] for each counter
-  /// token.
+  /// token; where they have run out, the token stays.
   void write(
     StringBuffer out,
     Iterator<int?> values, {
@@ -423,7 +448,8 @@ final class _Template {
         null => part.text,
         _Token.ordinal => ordinal,
         _Token.copy => copy,
-        _Token.counter => (values..moveNext()).current ?? part.text,
+        _Token.counter =>
+          (values.moveNext() ? values.current : null) ?? part.text,
       });
     }
   }

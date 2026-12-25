@@ -210,7 +210,9 @@ mixin _GeneratorRows on _GeneratorDraft {
   );
 
   String _dayLabel(AppLocalizations l10n, DateTime day) =>
-      day == _today ? l10n.today : DateFormat.yMMMEd(_locale).format(day);
+      DateUtils.isSameDay(day, _today)
+      ? l10n.today
+      : DateFormat.yMMMEd(_locale).format(day);
 
   /// The first day, or the first number: two rows in one slot as tall as
   /// either.

@@ -53,6 +53,20 @@ void main() {
   });
 
   group('the line limit', () {
+    test('offers its default, and nothing the bounds would change', () {
+      const choices = SettingsKeys.generatorMaxLinesChoices;
+      expect(choices, contains(SettingsKeys.defaultGeneratorMaxLines));
+      expect(
+        choices,
+        everyElement(
+          inInclusiveRange(
+            SettingsKeys.minGeneratorMaxLines,
+            SettingsKeys.maxGeneratorMaxLines,
+          ),
+        ),
+      );
+    });
+
     test('is 100 until chosen, then what was chosen', () async {
       expect(await settings.getGeneratorMaxLines(), 100);
       for (final choice in SettingsKeys.generatorMaxLinesChoices) {

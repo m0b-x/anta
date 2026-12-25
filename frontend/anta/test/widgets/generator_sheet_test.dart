@@ -353,6 +353,14 @@ void main() {
       expect(outcome.request!.config.count, 6, reason: 'the count is kept');
     });
 
+    testWidgets('a series that ends today says so', (tester) async {
+      final robot = GeneratorSheetRobot(tester);
+      await robot.open(initial: const GeneratorConfig(count: 1));
+      expect(robot.untilValue, 'Today');
+      expect(robot.untilPinned, isFalse);
+      await robot.close();
+    });
+
     testWidgets('a start past it unpins it, one before it does not', (
       tester,
     ) async {

@@ -21,8 +21,6 @@ class _TokenTextController extends TextEditingController {
   /// The tokens an insert would replace in this field.
   Set<String> liveTokens = const {};
 
-  static final RegExp _token = RegExp(r'\{(?:n|k|c\d+)\}');
-
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -34,7 +32,7 @@ class _TokenTextController extends TextEditingController {
         ? value.composing
         : TextRange.empty;
     final tokens = [
-      for (final match in _token.allMatches(text))
+      for (final match in GeneratorPlan.tokenPattern.allMatches(text))
         if (liveTokens.contains(match[0]))
           TextRange(start: match.start, end: match.end),
     ];

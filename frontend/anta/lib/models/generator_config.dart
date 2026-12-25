@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:equatable/equatable.dart';
 
 import '../constants/json_keys.dart';
+import '../constants/markdown_constants.dart';
+import '../constants/settings_keys.dart';
 import 'custom_markdown_shortcut.dart';
 
 /// What stands between Before and After on a generated line.
@@ -31,6 +33,14 @@ class GeneratorConfig extends Equatable {
   static const int minNumberStart = 0;
   static const int maxNumberStart = 999999;
 
+  /// No series is longer than the line limit's own ceiling, so neither a
+  /// count nor a value's copies mean anything past it.
+  static const int maxCount = SettingsKeys.maxGeneratorMaxLines;
+  static const int maxRepeatEach = SettingsKeys.maxGeneratorMaxLines;
+
+  /// As many digits as the step's field takes.
+  static const int maxStep = 9999;
+
   /// The tokens are `{c1}` and `{c2}`, as on a shortcut.
   static const int maxCounters = 2;
 
@@ -57,7 +67,10 @@ class GeneratorConfig extends Equatable {
   final bool backwards;
 
   /// The weekdays a date may fall on, as [DateTime.monday] … `sunday`. Read
-  /// only while [unit] is days, and never empty.
+  /// only while [unit] is days.
+  ///
+  /// Empty in memory only — a sheet on which no day is chosen yet — where it
+  /// plans no date at all; [toJson] writes all seven for it.
   final Set<int> weekdays;
 
   /// The date's `intl` pattern, or null for the app's own.
@@ -107,7 +120,8 @@ class GeneratorConfig extends Equatable {
     JsonKeys.generatorStep: step,
     JsonKeys.generatorUnit: unit.name,
     JsonKeys.generatorBackwards: backwards,
-    JsonKeys.generatorWeekdays: weekdays.toList()..sort(),
+    JsonKeys.generatorWeekdays:
+        (weekdays.isEmpty ? everyWeekday : weekdays).toList()..sort(),
     if (dateFormat != null) JsonKeys.dateFormat: dateFormat,
     JsonKeys.generatorNumberStart: numberStart,
     JsonKeys.generatorSeparator: separator,
@@ -124,26 +138,24 @@ class GeneratorConfig extends Equatable {
       return value is T ? value : fallback;
     }
 
-    int atLeastOne(String key, int fallback) {
-      final value = read(key, fallback);
-      return value < 1 ? 1 : value;
-    }
-
     return GeneratorConfig(
       beforeText: read(JsonKeys.beforeText, fresh.beforeText),
       afterText: read(JsonKeys.afterText, fresh.afterText),
       middle:
           GeneratorMiddle.values.asNameMap()[json[JsonKeys.generatorMiddle]] ??
           fresh.middle,
-      count: atLeastOne(JsonKeys.generatorCount, fresh.count),
-      repeatEach: atLeastOne(JsonKeys.generatorRepeatEach, fresh.repeatEach),
-      step: atLeastOne(JsonKeys.generatorStep, fresh.step),
+      count: read(JsonKeys.generatorCount, fresh.count).clamp(1, maxCount),
+      repeatEach: read(
+        JsonKeys.generatorRepeatEach,
+        fresh.repeatEach,
+      ).clamp(1, maxRepeatEach),
+      step: read(JsonKeys.generatorStep, fresh.step).clamp(1, maxStep),
       unit:
           GeneratorUnit.values.asNameMap()[json[JsonKeys.generatorUnit]] ??
           fresh.unit,
       backwards: read(JsonKeys.generatorBackwards, fresh.backwards),
       weekdays: _weekdaysFrom(json[JsonKeys.generatorWeekdays]),
-      dateFormat: read<String?>(JsonKeys.dateFormat, null),
+      dateFormat: _dateFormatFrom(json[JsonKeys.dateFormat]),
       numberStart: read(
         JsonKeys.generatorNumberStart,
         fresh.numberStart,
@@ -164,22 +176,36 @@ class GeneratorConfig extends Equatable {
   static Set<int> _weekdaysFrom(Object? value) {
     if (value is! List) return everyWeekday;
     final kept = value.whereType<int>().where(everyWeekday.contains).toSet();
-    return kept.isEmpty ? everyWeekday : kept;
+    return kept.isEmpty ? everyWeekday : Set.unmodifiable(kept);
   }
 
+  /// Only a pattern the sheet offers: `intl` writes any other string too,
+  /// as whatever its letters happen to mean.
+  static String? _dateFormatFrom(Object? value) =>
+      value is String && MarkdownConstants.dateFormatChoices.contains(value)
+      ? value
+      : null;
+
   /// Stops at the first entry it cannot read: skipping it would move the
-  /// next one up, and `{c1}` would count `{c2}`'s counter.
+  /// next one up, and `{c1}` would count `{c2}`'s counter. An operation
+  /// this build does not know is one of those, though [CounterOp.fromJson]
+  /// reads it as an increment: an insert would count what was never asked
+  /// for.
   static List<CounterBinding> _countersFrom(Object? value) {
     if (value is! List) return const [];
     final bindings = <CounterBinding>[];
     for (final entry in value.take(maxCounters)) {
-      if (entry is! Map<String, dynamic> ||
-          entry[JsonKeys.counterId] is! String) {
+      if (entry is! Map<String, dynamic>) break;
+      final id = entry[JsonKeys.counterId];
+      final op = entry[JsonKeys.counterOp];
+      if (id is! String ||
+          id.isEmpty ||
+          (op != null && !CounterOp.values.asNameMap().containsKey(op))) {
         break;
       }
       bindings.add(CounterBinding.fromJson(entry));
     }
-    return bindings;
+    return List.unmodifiable(bindings);
   }
 
   /// Serializes the config to a JSON string for database storage.
@@ -190,8 +216,9 @@ class GeneratorConfig extends Equatable {
   static GeneratorConfig decode(String jsonStr) =>
       GeneratorConfig.fromJson(jsonDecode(jsonStr) as Map<String, dynamic>);
 
-  /// A [numberStart] outside its range is clamped to it, so a field hands
-  /// over what was typed.
+  /// A number outside its range is clamped to it, so a field hands over what
+  /// was typed, and of [counters] the first [maxCounters] are kept. The
+  /// collections are copied: one changed later does not change the config.
   GeneratorConfig copyWith({
     String? beforeText,
     String? afterText,
@@ -214,12 +241,12 @@ class GeneratorConfig extends Equatable {
       beforeText: beforeText ?? this.beforeText,
       afterText: afterText ?? this.afterText,
       middle: middle ?? this.middle,
-      count: count ?? this.count,
-      repeatEach: repeatEach ?? this.repeatEach,
-      step: step ?? this.step,
+      count: (count ?? this.count).clamp(1, maxCount),
+      repeatEach: (repeatEach ?? this.repeatEach).clamp(1, maxRepeatEach),
+      step: (step ?? this.step).clamp(1, maxStep),
       unit: unit ?? this.unit,
       backwards: backwards ?? this.backwards,
-      weekdays: weekdays ?? this.weekdays,
+      weekdays: Set.unmodifiable(weekdays ?? this.weekdays),
       dateFormat: clearDateFormat ? null : (dateFormat ?? this.dateFormat),
       numberStart: (numberStart ?? this.numberStart).clamp(
         minNumberStart,
@@ -228,7 +255,9 @@ class GeneratorConfig extends Equatable {
       separator: separator ?? this.separator,
       beforeSeriesText: beforeSeriesText ?? this.beforeSeriesText,
       afterSeriesText: afterSeriesText ?? this.afterSeriesText,
-      counters: counters ?? this.counters,
+      counters: List.unmodifiable(
+        (counters ?? this.counters).take(maxCounters),
+      ),
     );
   }
 
@@ -253,7 +282,7 @@ class GeneratorConfig extends Equatable {
 }
 
 /// One use of the Generator: the [config] and the days it runs between.
-/// Only the calendar day of [start] and [until] is read.
+/// Only the calendar day of [start] and [until] is read, and compared.
 class GeneratorRequest extends Equatable {
   final GeneratorConfig config;
   final DateTime start;
@@ -282,5 +311,9 @@ class GeneratorRequest extends Equatable {
   }
 
   @override
-  List<Object?> get props => [config, start, until];
+  List<Object?> get props => [config, _dayOf(start), _dayOf(until)];
+
+  static DateTime? _dayOf(DateTime? moment) => moment == null
+      ? null
+      : DateTime.utc(moment.year, moment.month, moment.day);
 }
