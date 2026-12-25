@@ -269,7 +269,7 @@ void main() {
               pageBuilder: (context, animation, secondaryAnimation) {
                 outside = context;
                 return ShellSeat(
-                  column: ShellColumn.list,
+                  seat: ColumnSeat(shell, ShellColumn.list, ColumnEntry(root)),
                   child: Builder(
                     builder: (context) {
                       seated = context;

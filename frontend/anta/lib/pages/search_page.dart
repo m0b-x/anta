@@ -95,7 +95,7 @@ class _SearchViewState extends State<_SearchView> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -131,7 +131,7 @@ class _SearchViewState extends State<_SearchView> with RouteAware {
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _searchController.dispose();
     _focusNode.dispose();
     super.dispose();

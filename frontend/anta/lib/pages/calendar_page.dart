@@ -219,14 +219,14 @@ class _CalendarViewState extends _CalendarViewBase
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
     _reloadIfStale();
   }
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     DevOptions.instance.removeListener(_handleDevOptions);
     _fabExtended.dispose();
     _fabTrace.dispose();

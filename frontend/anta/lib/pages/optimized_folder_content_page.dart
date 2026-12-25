@@ -909,7 +909,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final route = ModalRoute.of(context);
     _route = route;
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -976,7 +976,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _selectionSub?.cancel();
     _folderChangesSub?.cancel();
     _noteChangesSub?.cancel();

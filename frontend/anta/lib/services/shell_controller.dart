@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../models/nav_destination.dart';
+import 'page_seat.dart';
 
 /// Where a page opened on the Mac lands.
 ///
@@ -88,6 +89,7 @@ class ShellController extends ChangeNotifier {
   final Widget _root;
   final Map<Enum, PlaceRule> _places;
   List<ColumnEntry> _content;
+  final Map<RouteAware, _Heard> _listeners = {};
   Object? _shell;
   ModalRoute<dynamic>? _home;
   int _revision = 0;
@@ -142,6 +144,50 @@ class ShellController extends ChangeNotifier {
     if (!identical(shell, _shell)) return;
     _shell = null;
     _home = null;
+    // Its pages go with it, and one may let go only after another controller
+    // has taken this one's place.
+    _listeners.clear();
+  }
+
+  /// Tells [page], seated in [seat], what the route observer tells a page on
+  /// a route: `didPush` at once, `didPushNext` when it is covered,
+  /// `didPopNext` when it is shown again, `didPop` when its entry leaves the
+  /// column. One built while it is covered hears only the way back, as on the
+  /// phone, and reads [PageSeat.isShown] until then.
+  void listen(RouteAware page, ColumnSeat seat) {
+    if (identical(_listeners[page]?.seat.entry, seat.entry)) return;
+    // Gone already: a page may be built once more after its `didPop`, and
+    // asks again then.
+    if (!stackOf(seat.column).contains(seat.entry)) return;
+    _listeners[page] = _Heard(seat);
+    page.didPush();
+  }
+
+  /// Tells [page] nothing more, in a delivery under way included.
+  void unlisten(RouteAware page) => _listeners.remove(page);
+
+  /// Tells each page that listens that it was covered or uncovered since it
+  /// was last told, by [PageSeat.isShown] alone. Asked for by the shell, when
+  /// a page route comes or goes over it.
+  void tellShown() {
+    for (final MapEntry(key: page, value: heard)
+        in _listeners.entries.toList()) {
+      if (!identical(_listeners[page], heard)) continue;
+      final covered = !heard.seat.isShown;
+      if (covered == heard.covered) continue;
+      heard.covered = covered;
+      covered ? page.didPushNext() : page.didPopNext();
+    }
+  }
+
+  void _tellGone(ColumnEntry entry) {
+    for (final MapEntry(key: page, value: heard)
+        in _listeners.entries.toList()) {
+      if (!identical(heard.seat.entry, entry)) continue;
+      if (!identical(_listeners[page], heard)) continue;
+      _listeners.remove(page);
+      page.didPop();
+    }
   }
 
   /// Seats [page], stamped [to] or named by [kind], or answers null: push it
@@ -158,7 +204,7 @@ class ShellController extends ChangeNotifier {
   ) {
     final rule = _places[to?.kind ?? kind];
     if (rule == null || !isInFront) return null;
-    final column = from == null ? null : ShellSeat.of(from)?.column;
+    final column = from == null ? null : ShellSeat.of(from)?.seat.column;
     switch (rule(column)) {
       case PagePlace.section:
         // A section is found again by its destination: in the sidebar, and at
@@ -195,6 +241,9 @@ class ShellController extends ChangeNotifier {
   void _show(ColumnEntry entry) {
     final gone = _content;
     _content = [entry];
+    // Before the listeners: they take the pages down, and one hears that it
+    // goes while it is still mounted.
+    gone.reversed.forEach(_tellGone);
     notifyListeners();
     for (final left in gone.reversed) {
       left._left.complete();
@@ -202,23 +251,59 @@ class ShellController extends ChangeNotifier {
   }
 }
 
-/// Marks its subtree as a page seated in [column], which is how a context
-/// tells it from a page on a route of its own.
-class ShellSeat extends StatelessWidget {
-  const ShellSeat({super.key, required this.column, required this.child});
+/// What one page that listens was last told.
+class _Heard {
+  _Heard(this.seat) : covered = !seat.isShown;
 
+  final ColumnSeat seat;
+  bool covered;
+}
+
+/// The seat of [entry], a page in [column] of the Mac's shell.
+class ColumnSeat implements PageSeat {
+  const ColumnSeat(this._controller, this.column, this.entry);
+
+  final ShellController _controller;
   final ShellColumn column;
+  final ColumnEntry entry;
+
+  /// The columns hold the selected section's pages alone, so the top of one
+  /// is what is selected; whether a page is over them is the home route's to
+  /// answer.
+  @override
+  bool get isShown {
+    final home = _controller._home;
+    return home != null &&
+        identical(_controller.stackOf(column).lastOrNull, entry) &&
+        RouteSeat(home).isShown;
+  }
+
+  @override
+  bool get isFrontmost => isShown && _controller.isInFront;
+
+  /// A section's only page is not left this way ([ShellController.leaveTop]).
+  @override
+  void leave([Object? result]) =>
+      unawaited(_controller.leaveTop(column, result));
+}
+
+/// Marks its subtree as the page in [seat], which is how a context tells it
+/// from a page on a route of its own.
+class ShellSeat extends StatelessWidget {
+  const ShellSeat({super.key, required this.seat, required this.child});
+
+  final ColumnSeat seat;
   final Widget child;
 
   /// The seat [context] is in, itself included, or null outside the columns.
   ///
   /// Walked for and not inherited: it is asked on a tap, and a dependency
   /// would rebuild the asking page for an answer that never changes.
-  static ({ShellColumn column, Element element})? of(BuildContext context) {
-    ({ShellColumn column, Element element})? found;
+  static ({ColumnSeat seat, Element element})? of(BuildContext context) {
+    ({ColumnSeat seat, Element element})? found;
     bool visit(Element element) {
-      if (element.widget case ShellSeat(:final column)) {
-        found = (column: column, element: element);
+      if (element.widget case ShellSeat(:final seat)) {
+        found = (seat: seat, element: element);
       }
       return found == null;
     }

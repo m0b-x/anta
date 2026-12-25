@@ -341,7 +341,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
 
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
     // The route's scope notifies when a route above it comes or goes — a
     // dialog included, which [didPopNext] never hears of.
@@ -456,7 +456,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _unregisterUnsavedWork();
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _counterBloc.add(const SetNoteContext());
     ShortcutHandlerFactory.counterHandler.setActiveNoteId(null);
     WidgetsBinding.instance.removeObserver(this);

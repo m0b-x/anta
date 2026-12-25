@@ -26,6 +26,7 @@ import '../services/counter_service.dart';
 import '../services/dev_options_service.dart';
 import '../services/folder_storage_service.dart';
 import '../services/navigation_history_service.dart';
+import '../services/page_seat.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
@@ -102,6 +103,35 @@ abstract final class AppNavigator {
   /// so one left set cannot reach a phone.
   static ShellController? get shell => MacLayout.active ? _shell : null;
   static set shell(ShellController? value) => _shell = value;
+
+  /// Tells [page] when it is covered, shown again and left, through its
+  /// `RouteAware` callbacks. On a page route that is [routeObserver]'s own
+  /// `subscribe`, `didPush` from inside it included; in a column of the Mac's
+  /// shell, where the route is every column's home, it is
+  /// [ShellController.listen]. A page in a popup hears nothing.
+  ///
+  /// [context] comes to depend on its route, so it is asked where that is
+  /// already so: in the `didChangeDependencies` of a page that reads its
+  /// route, or of `RouteSubscription`'s leaf. Asked again there it does
+  /// nothing.
+  static void listen(RouteAware page, BuildContext context) {
+    final shell = AppNavigator.shell;
+    final seat = shell == null ? null : ShellSeat.of(context)?.seat;
+    if (shell != null && seat != null) {
+      shell.listen(page, seat);
+      return;
+    }
+    if (ModalRoute.of(context) case final PageRoute<dynamic> route) {
+      routeObserver.subscribe(page, route);
+    }
+  }
+
+  /// Ends [listen], wherever [page] sat. The shell's gate is not asked: a
+  /// page is let go of in its `dispose`, whatever has changed by then.
+  static void unlisten(RouteAware page) {
+    _shell?.unlisten(page);
+    routeObserver.unsubscribe(page);
+  }
 
   static NavigatorState get _navigator => navigatorKey.currentState!;
 
@@ -184,16 +214,20 @@ abstract final class AppNavigator {
   static bool get _shellInFront => shell?.isInFront ?? false;
 
   /// Closes what [context] is in. From a column of the Mac's shell that is
-  /// the drawer open over it, else the column's top page.
+  /// the drawer open over it, else its page, by [PageSeat.leave].
+  ///
+  /// This and [maybePop] are the only ways back from a column: a raw
+  /// `maybePop` there asks the home route, so every column's `PopScope` hears
+  /// that it holds a page nobody was leaving, and a raw `pop` takes the home.
   static void pop<T>(BuildContext context, [T? result]) {
     final shell = AppNavigator.shell;
     if (shell == null || !shell.isInFront || shell.hasLocalHistory) {
       Navigator.pop(context, result);
       return;
     }
-    final seat = ShellSeat.of(context);
+    final seat = ShellSeat.of(context)?.seat;
     assert(seat != null, 'the home route is never popped');
-    if (seat != null) unawaited(shell.leaveTop(seat.column, result));
+    seat?.leave(result);
   }
 
   /// [pop] that asks the page's `PopScope`s first. In a column they are asked
@@ -209,10 +243,11 @@ abstract final class AppNavigator {
       Navigator.pop(context);
       return true;
     }
-    final seat = ShellSeat.of(context);
-    if (seat == null) return false;
-    if (_heldByPage(seat.element, result)) return true;
-    return shell.leaveTop(seat.column, result);
+    final seated = ShellSeat.of(context);
+    if (seated == null) return false;
+    if (_heldByPage(seated.element, result)) return true;
+    // `PageSeat.leave`, for its answer.
+    return shell.leaveTop(seated.seat.column, result);
   }
 
   /// Whether a `PopScope` under [seat] holds its page, having told them all,
@@ -244,7 +279,7 @@ abstract final class AppNavigator {
       Navigator.of(context).popUntil((route) => route.isFirst);
       return;
     }
-    final seat = ShellSeat.of(context);
+    final seat = ShellSeat.of(context)?.seat;
     if (seat != null) unawaited(_leaveToFirst(shell, seat.column));
   }
 
@@ -258,7 +293,7 @@ abstract final class AppNavigator {
   static bool canPop(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell != null && shell.isInFront && !shell.hasLocalHistory) {
-      final seat = ShellSeat.of(context);
+      final seat = ShellSeat.of(context)?.seat;
       return seat != null && shell.stackOf(seat.column).length > 1;
     }
     return Navigator.canPop(context);
@@ -445,16 +480,8 @@ abstract final class AppNavigator {
     return Future<void>.value();
   }
 
-  /// The page routes [routeObserver] recorded that are still live on
-  /// [navigator], bottom-first. A navigator torn down without popping leaves
-  /// its routes in the observer, so both checks are load-bearing.
-  static List<Route<dynamic>> _livePageRoutes(NavigatorState navigator) {
-    return routeObserver.pageRoutes
-        .where(
-          (route) => route.isActive && identical(route.navigator, navigator),
-        )
-        .toList();
-  }
+  static List<Route<dynamic>> _livePageRoutes(NavigatorState navigator) =>
+      routeObserver.livePages(navigator);
 
   static bool _isStamped(Route<dynamic> route, NavDestinationKind kind) {
     final destination = route.settings.arguments;
@@ -465,6 +492,9 @@ abstract final class AppNavigator {
   /// page asks, so that the Mac's section counts as the bottom one. A section
   /// is no route of its own; its page sits in the home, below all the others,
   /// and is gone back to and served there like a stamped route.
+  ///
+  /// Live and not shown, which is the seat's to say ([PageSeat.isShown]).
+  /// Both read the shell's one stack, so they cannot name different pages.
   ///
   /// [_isOnTop] keeps to [_isStamped]: a section picked again is the shell's
   /// to answer, by its arguments and not by its kind alone.
@@ -623,26 +653,20 @@ abstract final class AppNavigator {
     return routes.isNotEmpty && _isStamped(routes.last, kind);
   }
 
-  /// Whether [context]'s route is the top live page of its navigator — a
+  /// Whether [context]'s page is the one on screen ([PageSeat.isShown]) — a
   /// sheet or a dialog over it does not count, another page does. What a
   /// page asks before it pushes on its own, unasked, over whatever the
   /// person went on to open. With no page known it answers yes, as
   /// [servesSharingRequest] does.
-  static bool isTopPage(BuildContext context) {
-    final routes = _livePageRoutes(Navigator.of(context));
-    return routes.isEmpty || identical(routes.last, ModalRoute.of(context));
-  }
+  static bool isTopPage(BuildContext context) =>
+      PageSeat.of(context)?.isShown ??
+      _livePageRoutes(Navigator.of(context)).isEmpty;
 
   /// [isTopPage] for a page that holds its [route] (`RouteSubscription`'s
   /// `onRoute`) and must not read `ModalRoute.of` itself. Answers from the
   /// stack, so it holds for a page built with a page already above it — a
   /// launch restore pushes the whole chain before the first frame.
-  static bool isTopPageRoute(Route<dynamic> route) {
-    final navigator = route.navigator;
-    if (navigator == null) return true;
-    final routes = _livePageRoutes(navigator);
-    return routes.isEmpty || identical(routes.last, route);
-  }
+  static bool isTopPageRoute(Route<dynamic> route) => RouteSeat(route).isShown;
 
   static Future<void> toDatabaseSettings(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.databaseSettings)) {
@@ -2051,6 +2075,29 @@ class _RestoredEntry {
 /// sheets and dialogs are `PopupRoute`s and never enter the list.
 class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   final List<Route<dynamic>> _pageRoutes = [];
+  final Set<ModalRoute<dynamic>> _mountedRoutes = {};
+
+  /// Every route whose content may still be on screen, popups and one still
+  /// playing its exit included, in no order: what [PageSeat.of] finds a
+  /// context's own route among.
+  Iterable<ModalRoute<dynamic>> get mountedRoutes =>
+      _mountedRoutes.where((route) => route.navigator != null);
+
+  /// Keeps [route] until its navigator has let go of it, which no observer is
+  /// told of: a later route sheds it.
+  void _keepMounted(Route<dynamic>? route) {
+    if (route is! ModalRoute<dynamic>) return;
+    _mountedRoutes
+      ..removeWhere((known) => known.navigator == null)
+      ..add(route);
+  }
+
+  /// The page routes still live on [navigator], bottom-first. A navigator
+  /// torn down without popping leaves its routes behind, so both checks are
+  /// load-bearing.
+  List<Route<dynamic>> livePages(NavigatorState navigator) => pageRoutes
+      .where((route) => route.isActive && identical(route.navigator, navigator))
+      .toList();
 
   /// The page routes currently on the navigator, bottom-first.
   ///
@@ -2069,11 +2116,18 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PageRoute) _pageRoutes.add(route);
+    _keepMounted(route);
     super.didPush(route, previousRoute);
   }
 
+  /// The Mac's home is never popped, by a raw `Navigator.pop` in a column
+  /// either: no `PopScope` can refuse one, so a debug build says it here.
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    assert(
+      !(AppNavigator.shell?.isHome(route) ?? false),
+      'the home route is never popped',
+    );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
   }
@@ -2094,6 +2148,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
         _pageRoutes.removeAt(index);
       }
     }
+    _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
   }
 }

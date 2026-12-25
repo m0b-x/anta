@@ -98,13 +98,13 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _searchController.dispose();
     super.dispose();
   }

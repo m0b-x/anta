@@ -31,8 +31,9 @@ class RouteSubscription extends StatefulWidget {
   /// The aware object told of the route's pushes and pops.
   final RouteAware observer;
 
-  /// The route observer [observer] subscribes to; the app's
-  /// `AppNavigator.routeObserver` when null.
+  /// The route observer [observer] subscribes to; null for the app's own way,
+  /// `AppNavigator.listen`, which also hears for a page in a column of the
+  /// Mac's shell.
   final RouteObserver<PageRoute<dynamic>>? routeObserver;
 
   /// The route the page sits in, whenever it changes; for a page that needs
@@ -47,9 +48,6 @@ class RouteSubscription extends StatefulWidget {
 
 class _RouteSubscriptionState extends State<RouteSubscription> {
   ModalRoute<dynamic>? _route;
-
-  RouteObserver<PageRoute<dynamic>> _observerOf(RouteSubscription widget) =>
-      widget.routeObserver ?? AppNavigator.routeObserver;
 
   @override
   void didChangeDependencies() {
@@ -66,7 +64,7 @@ class _RouteSubscriptionState extends State<RouteSubscription> {
   void didUpdateWidget(RouteSubscription oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.observer, widget.observer) &&
-        identical(_observerOf(oldWidget), _observerOf(widget))) {
+        identical(oldWidget.routeObserver, widget.routeObserver)) {
       return;
     }
     _unsubscribe(oldWidget);
@@ -81,13 +79,22 @@ class _RouteSubscriptionState extends State<RouteSubscription> {
 
   void _subscribe() {
     if (_route case final PageRoute<dynamic> route) {
-      _observerOf(widget).subscribe(widget.observer, route);
+      if (widget.routeObserver case final routeObserver?) {
+        routeObserver.subscribe(widget.observer, route);
+      } else {
+        AppNavigator.listen(widget.observer, context);
+      }
     }
   }
 
   /// Unsubscribes the aware object [from] held, from the observer it held.
   void _unsubscribe(RouteSubscription from) {
-    if (_route is PageRoute) _observerOf(from).unsubscribe(from.observer);
+    if (_route is! PageRoute) return;
+    if (from.routeObserver case final routeObserver?) {
+      routeObserver.unsubscribe(from.observer);
+    } else {
+      AppNavigator.unlisten(from.observer);
+    }
   }
 
   @override

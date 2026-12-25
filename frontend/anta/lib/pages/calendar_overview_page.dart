@@ -207,9 +207,9 @@ class _CalendarOverviewPageState extends _OverviewState
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute && !identical(route, _route)) {
-      if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
+      if (_route != null) AppNavigator.unlisten(this);
       _route = route;
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
     final l10n = AppLocalizations.of(context)!;
     final localeChanged = _l10n?.localeName != l10n.localeName;
@@ -234,7 +234,7 @@ class _CalendarOverviewPageState extends _OverviewState
     AlertKeepNotice.instance.removeListener(_serveKeepNotice);
     AppNavigator.pendingOverviewLook.removeListener(_serveOverviewLook);
     WidgetsBinding.instance.removeObserver(this);
-    if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
+    if (_route != null) AppNavigator.unlisten(this);
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();

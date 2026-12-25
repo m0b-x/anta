@@ -3,13 +3,20 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/services/app_navigator.dart';
 import 'package:anta/widgets/route_subscription.dart';
+
+import 'support/shell_harness.dart';
 
 /// An aware object that counts what its route observer tells it.
 class _Aware with RouteAware {
   var pushes = 0;
   var pushedNext = 0;
   var poppedNext = 0;
+  var pops = 0;
+
+  @override
+  void didPop() => pops++;
 
   @override
   void didPush() => pushes++;
@@ -200,6 +207,58 @@ void main() {
     pushOver(tester);
     await tester.pumpAndSettle();
     expect(aware.pushedNext, 2, reason: 'the top route is covered now');
+  });
+
+  group('given no observer it listens through the navigator', () {
+    Widget listening() => Scaffold(
+      body: RouteSubscription(
+        observer: aware,
+        onRoute: routes.add,
+        child: const SizedBox.square(dimension: 10),
+      ),
+    );
+
+    testWidgets("on a route, to the app's observer", (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: [AppNavigator.routeObserver],
+          home: listening(),
+        ),
+      );
+      final route = routes.single as PageRoute<dynamic>;
+      expect(AppNavigator.routeObserver.debugObservingRoute(route), isTrue);
+      pushOver(tester);
+      await tester.pumpAndSettle();
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect((aware.pushes, aware.pushedNext, aware.poppedNext), (1, 1, 1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(AppNavigator.routeObserver.debugObservingRoute(route), isFalse);
+      expect(aware.pops, 0);
+    });
+
+    testWidgets("in a column of the Mac's shell, to the column, and is still "
+        'handed the route', (tester) async {
+      final shell = ShellHarness();
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace, page: listening()));
+      await tester.pump();
+      expect(aware.pushes, 1);
+      expect(shell.controller.isHome(routes.single), isTrue);
+
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      shell.navigator.pop();
+      await tester.pumpAndSettle();
+      expect((aware.pushedNext, aware.poppedNext), (1, 1));
+
+      shell.controller.showRoot();
+      expect(aware.pops, 1, reason: 'which the home route never tells');
+      await tester.pumpAndSettle();
+      expect((aware.pushes, aware.pushedNext, aware.pops), (1, 1, 1));
+    });
   });
 
   testWidgets('a route pushed over it rebuilds the leaf and not its child', (

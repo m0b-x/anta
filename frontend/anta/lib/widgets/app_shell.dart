@@ -52,6 +52,12 @@ class _AppShellState extends State<AppShell> with RouteAware {
     widget.controller.attach(this, home);
   }
 
+  @override
+  void didPushNext() => widget.controller.tellShown();
+
+  @override
+  void didPopNext() => widget.controller.tellShown();
+
   /// Lets go of [controller], and of its place on [AppNavigator] unless a
   /// shell mounted since has taken it.
   void _leave(ShellController controller) {
@@ -93,8 +99,11 @@ class _AppShellState extends State<AppShell> with RouteAware {
                 ),
                 Expanded(
                   child: _Column(
-                    column: ShellColumn.detail,
-                    entry: controller.stackOf(ShellColumn.detail).last,
+                    seat: ColumnSeat(
+                      controller,
+                      ShellColumn.detail,
+                      controller.stackOf(ShellColumn.detail).last,
+                    ),
                   ),
                 ),
               ],
@@ -106,12 +115,11 @@ class _AppShellState extends State<AppShell> with RouteAware {
   }
 }
 
-/// One column showing [entry].
+/// One column showing the page of [seat].
 class _Column extends StatelessWidget {
-  const _Column({required this.column, required this.entry});
+  const _Column({required this.seat});
 
-  final ShellColumn column;
-  final ColumnEntry entry;
+  final ColumnSeat seat;
 
   @override
   Widget build(BuildContext context) {
@@ -130,9 +138,9 @@ class _Column extends StatelessWidget {
             child: ShellSeat(
               // By entry: All notes and Recent are one widget, and a row must
               // not hand its page's state to the next.
-              key: ObjectKey(entry),
-              column: column,
-              child: entry.page,
+              key: ObjectKey(seat.entry),
+              seat: seat,
+              child: seat.entry.page,
             ),
           ),
         ),

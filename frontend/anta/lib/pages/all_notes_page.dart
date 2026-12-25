@@ -145,7 +145,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -169,7 +169,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _noteChangesSub?.cancel();
     _reloadDebounce?.cancel();
     _partnerLook.dispose();

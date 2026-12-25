@@ -479,15 +479,17 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// here so it carries [SemanticsIds.navBack] — a device script then leaves
   /// every settings page by one id. Only where `AppBar` would draw a back
   /// arrow (a drawer implies its menu button, a full-screen dialog its close
-  /// button, and both stay `AppBar`'s); it pops `null`, as that arrow does.
+  /// button, and both stay `AppBar`'s); it pops `null`, as that arrow does,
+  /// but through [AppNavigator]: a raw pop from a column of the Mac's shell is
+  /// asked of the home route and of every column's `PopScope`.
   static Widget? _impliedBack(BuildContext context, ScaffoldState? scaffold) {
     if (scaffold?.hasDrawer ?? false) return null;
     final route = ModalRoute.of(context);
     if (!(route?.impliesAppBarDismissal ?? false)) return null;
     if (route is PageRoute && route.fullscreenDialog) return null;
-    return const AutomationId(
+    return AutomationId(
       identifier: SemanticsIds.navBack,
-      child: BackButton(),
+      child: BackButton(onPressed: () => AppNavigator.maybePop(context)),
     );
   }
 }
