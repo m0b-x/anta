@@ -21988,11 +21988,23 @@ abstract class AppLocalizations {
   /// **'Hide Sidebar'**
   String get menuHideSidebar;
 
+  /// Mac menu bar, View menu, and the tooltip of the toolbar button: what Hide Sidebar reads while the sidebar is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show Sidebar'**
+  String get menuShowSidebar;
+
   /// Mac menu bar, View menu: hides the column that lists the picked day beside the calendar's grid
   ///
   /// In en, this message translates to:
   /// **'Hide Day Column'**
   String get menuHideDayColumn;
+
+  /// Mac menu bar, View menu: what Hide Day Column reads while the day column is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show Day Column'**
+  String get menuShowDayColumn;
 
   /// Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week
   ///

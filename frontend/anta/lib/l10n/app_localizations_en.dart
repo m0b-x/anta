@@ -15086,7 +15086,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuHideSidebar => 'Hide Sidebar';
 
   @override
+  String get menuShowSidebar => 'Show Sidebar';
+
+  @override
   String get menuHideDayColumn => 'Hide Day Column';
+
+  @override
+  String get menuShowDayColumn => 'Show Day Column';
 
   @override
   String get menuTwoWeeks => '2 Weeks';

@@ -15537,7 +15537,13 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuHideSidebar => 'Ascundeți bara laterală';
 
   @override
+  String get menuShowSidebar => 'Afișați bara laterală';
+
+  @override
   String get menuHideDayColumn => 'Ascundeți coloana zilei';
+
+  @override
+  String get menuShowDayColumn => 'Afișați coloana zilei';
 
   @override
   String get menuTwoWeeks => '2 săptămâni';

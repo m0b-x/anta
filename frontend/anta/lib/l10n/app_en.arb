@@ -18579,9 +18579,17 @@
   "@menuHideSidebar": {
     "description": "Mac menu bar, View menu"
   },
+  "menuShowSidebar": "Show Sidebar",
+  "@menuShowSidebar": {
+    "description": "Mac menu bar, View menu, and the tooltip of the toolbar button: what Hide Sidebar reads while the sidebar is hidden"
+  },
   "menuHideDayColumn": "Hide Day Column",
   "@menuHideDayColumn": {
     "description": "Mac menu bar, View menu: hides the column that lists the picked day beside the calendar's grid"
+  },
+  "menuShowDayColumn": "Show Day Column",
+  "@menuShowDayColumn": {
+    "description": "Mac menu bar, View menu: what Hide Day Column reads while the day column is hidden"
   },
   "menuTwoWeeks": "2 Weeks",
   "@menuTwoWeeks": {

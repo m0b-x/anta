@@ -15187,7 +15187,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuHideSidebar => 'Seitenleiste ausblenden';
 
   @override
+  String get menuShowSidebar => 'Seitenleiste einblenden';
+
+  @override
   String get menuHideDayColumn => 'Tagesspalte ausblenden';
+
+  @override
+  String get menuShowDayColumn => 'Tagesspalte einblenden';
 
   @override
   String get menuTwoWeeks => '2 Wochen';
