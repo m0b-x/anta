@@ -24,6 +24,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with RouteAware {
+  ModalRoute<dynamic>? _home;
+
   @override
   void initState() {
     super.initState();
@@ -31,12 +33,32 @@ class _AppShellState extends State<AppShell> with RouteAware {
   }
 
   @override
+  void didUpdateWidget(AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, widget.controller)) return;
+    _leave(oldWidget.controller);
+    AppNavigator.shell = widget.controller;
+    if (_home case final home?) widget.controller.attach(this, home);
+  }
+
+  @override
   void dispose() {
-    widget.controller.detach();
-    if (identical(AppNavigator.shell, widget.controller)) {
+    _leave(widget.controller);
+    super.dispose();
+  }
+
+  void _attach(ModalRoute<dynamic> home) {
+    _home = home;
+    widget.controller.attach(this, home);
+  }
+
+  /// Lets go of [controller], and of its place on [AppNavigator] unless a
+  /// shell mounted since has taken it.
+  void _leave(ShellController controller) {
+    controller.detach(this);
+    if (!controller.isAttached && identical(AppNavigator.shell, controller)) {
       AppNavigator.shell = null;
     }
-    super.dispose();
   }
 
   @override
@@ -50,7 +72,7 @@ class _AppShellState extends State<AppShell> with RouteAware {
       canPop: false,
       child: RouteSubscription(
         observer: this,
-        onRoute: controller.attach,
+        onRoute: _attach,
         child: Material(
           color: colors.rowGroup,
           child: ListenableBuilder(

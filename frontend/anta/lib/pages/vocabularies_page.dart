@@ -11,6 +11,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../services/app_navigator.dart';
+import '../services/shell_controller.dart' show UnstampedPage;
 import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
@@ -95,6 +96,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
     final created = await AppNavigator.push<Vocabulary>(
       context,
       const VocabularyEditorPage(),
+      kind: UnstampedPage.vocabularyEditor,
     );
     if (created == null || !mounted) return;
     _refresh();
@@ -104,6 +106,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
     final updated = await AppNavigator.push<Vocabulary>(
       context,
       VocabularyEditorPage(initial: vocabulary),
+      kind: UnstampedPage.vocabularyEditor,
     );
     if (updated == null || !mounted) return;
     _refresh();

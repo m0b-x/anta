@@ -37,6 +37,11 @@ class ShellHarness {
   final ShellController controller;
   final NavigationHistoryService history;
   final PageRouteRecorder routes = PageRouteRecorder();
+  late final List<NavigatorObserver> _observers = [
+    AppNavigator.routeObserver,
+    NavigationHistoryObserver(history, shell: controller),
+    routes,
+  ];
 
   NavigatorState get navigator => AppNavigator.navigatorKey.currentState!;
 
@@ -52,20 +57,32 @@ class ShellHarness {
       controller.dispose();
     });
     await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: AppNavigator.navigatorKey,
-        navigatorObservers: [
-          AppNavigator.routeObserver,
-          NavigationHistoryObserver(history, shell: controller),
-          routes,
-        ],
-        theme: AppTheme.light(),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+      _app(
+        AppShell(controller: controller),
         locale: locale,
         builder: builder,
-        home: AppShell(controller: controller),
       ),
+    );
+  }
+
+  /// Mounts [home] in the route the shell is already in.
+  Future<void> remount(WidgetTester tester, AppShell home) =>
+      tester.pumpWidget(_app(home));
+
+  Widget _app(
+    AppShell home, {
+    Locale locale = const Locale('en'),
+    TransitionBuilder? builder,
+  }) {
+    return MaterialApp(
+      navigatorKey: AppNavigator.navigatorKey,
+      navigatorObservers: _observers,
+      theme: AppTheme.light(),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: locale,
+      builder: builder,
+      home: home,
     );
   }
 

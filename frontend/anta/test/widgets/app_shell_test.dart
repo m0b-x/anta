@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/sync_status.dart';
 import 'package:anta/widgets/app_places.dart';
+import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/app_sidebar.dart';
 
 import '../services/pairing_support.dart';
@@ -40,6 +43,30 @@ void main() {
           .isSelected
           .toBoolOrNull() ??
       false;
+
+  Finder syncLine(String text) => find.descendant(
+    of: row(SemanticsIds.sidebarSync),
+    matching: find.text(text),
+  );
+
+  /// Signs the app in, its sync saying [status].
+  void signIn(SyncStatus status) {
+    final auth = FakeAuthService(user: userA);
+    final engine = FakeSyncEngine();
+    final reader = _StatusReader(status);
+    GetIt.I.registerFactory<SyncBloc>(
+      () => SyncBloc(
+        authService: auth,
+        statusReader: () => reader,
+        engine: () async => engine,
+      ),
+    );
+    addTearDown(() async {
+      await engine.statuses.close();
+      await auth.dispose();
+      await GetIt.I.reset();
+    });
+  }
 
   Finder scrim() => find.byWidgetPredicate(
     (widget) => widget is ModalBarrier && widget.dismissible == true,
@@ -184,7 +211,7 @@ void main() {
             reason: place.name,
           );
         }
-        expect(shell.controller.revision, AppPlace.values.length);
+        expect(shell.controller.revision, AppPlace.values.length * 2);
         expect(shell.routes.pushed, hasLength(1), reason: 'the home alone');
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -208,42 +235,114 @@ void main() {
     testWidgets("the sync row says the drawer's status line once it is read", (
       tester,
     ) async {
-      const binding = SyncBinding(
-        spaceId: 'space-1',
-        ownerUid: 'uid-a',
-        accountUid: 'uid-a',
-      );
-      final auth = FakeAuthService(user: userA);
-      final engine = FakeSyncEngine();
-      final reader = _StatusReader(
+      signIn(
         SyncStatus(
-          binding: binding,
+          binding: _binding,
           lastPullAt: DateTime.utc(2026, 12, 25),
           pendingCount: 3,
         ),
       );
-      GetIt.I.registerFactory<SyncBloc>(
-        () => SyncBloc(
-          authService: auth,
-          statusReader: () => reader,
-          engine: () async => engine,
-        ),
-      );
-      addTearDown(() async {
-        await engine.statuses.close();
-        await auth.dispose();
-        await GetIt.I.reset();
-      });
       await shell.pump(tester);
       await tester.pumpAndSettle();
 
-      expect(
-        find.descendant(
-          of: row(SemanticsIds.sidebarSync),
-          matching: find.text(l10n.syncPendingCount(3)),
-        ),
-        findsOneWidget,
+      expect(syncLine(l10n.syncPendingCount(3)), findsOneWidget);
+    });
+
+    testWidgets("the sync row's words are said again when the app comes back "
+        'and when the day turns', (tester) async {
+      final status = _PausedStatus();
+      final waiting = find.textContaining(
+        l10n.drawerSyncPausedQuotaUntil('').trim(),
       );
+      signIn(status);
+      await shell.pump(tester);
+      await tester.pumpAndSettle();
+      expect(syncLine(l10n.drawerSyncPausedQuota), findsNothing);
+      expect(waiting, findsOneWidget);
+
+      status.reset = null;
+      await tester.pump();
+      expect(waiting, findsOneWidget, reason: 'nothing has said it again');
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(syncLine(l10n.drawerSyncPausedQuota), findsOneWidget);
+
+      status.reset = DateTime(2026, 12, 25, 9);
+      for (var day = 0; day < 2; day++) {
+        // Past midnight whatever the hour, the night the clocks go back too.
+        await tester.pump(const Duration(hours: 25));
+        expect(
+          syncLine(l10n.drawerSyncPausedQuota),
+          day.isEven ? findsNothing : findsOneWidget,
+          reason: 'day $day',
+        );
+        status.reset = null;
+      }
+    });
+
+    testWidgets('each row is one node, a button that says whether it is '
+        'selected', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace));
+      await tester.pump();
+
+      for (final (id, label) in [
+        for (final place in AppPlace.values)
+          (place.sidebarId, place.title(l10n)),
+        (SemanticsIds.sidebarRoot, l10n.rootFolder),
+        (SemanticsIds.sidebarSync, l10n.sharingSettings),
+      ]) {
+        final node = tester.getSemantics(row(id));
+        final data = node.getSemanticsData();
+        expect(
+          node.mergeAllDescendantsIntoThisNode && !node.isMergedIntoParent,
+          isTrue,
+          reason: id,
+        );
+        expect(data.identifier, id);
+        expect(data.label, label, reason: id);
+        expect(data.flagsCollection.isButton, isTrue, reason: id);
+        expect(data.hasAction(SemanticsAction.tap), isTrue, reason: id);
+        expect(
+          data.flagsCollection.isSelected,
+          id == SemanticsIds.sidebarCalendar
+              ? Tristate.isTrue
+              : Tristate.isFalse,
+          reason: id,
+        );
+      }
+    });
+
+    testWidgets("the sync row's tooltip is on its one node", (tester) async {
+      signIn(const SyncStatus(binding: _binding, pendingCount: 3));
+      await shell.pump(tester);
+      await tester.pumpAndSettle();
+
+      // The nodes a screen reader meets: it never sees one merged into its
+      // parent.
+      final said = <SemanticsNode>[];
+      bool visit(SemanticsNode node) {
+        if (node.isMergedIntoParent) return true;
+        if (node.getSemanticsData().tooltip.isNotEmpty) said.add(node);
+        node.visitChildren(visit);
+        return true;
+      }
+
+      tester
+          .getSemantics(find.byType(AppSidebar))
+          .owner!
+          .rootSemanticsNode!
+          .visitChildren(visit);
+
+      final data = said.single.getSemanticsData();
+      expect(data.identifier, SemanticsIds.sidebarSync);
+      expect(
+        data.tooltip,
+        '${l10n.sharingSettings}\n${l10n.syncPendingCount(3)}',
+      );
+      expect(data.flagsCollection.isButton, isTrue);
     });
   });
 
@@ -275,6 +374,40 @@ void main() {
       tester.view.physicalSize = const Size(900, 600);
       await tester.pump();
       expect(seen.width, 900 - ShellMetrics.sidebarZoneWidth - 1);
+    });
+
+    testWidgets('hands every other measure of the window through', (
+      tester,
+    ) async {
+      late MediaQueryData window;
+      late MediaQueryData seen;
+      await shell.pump(
+        tester,
+        builder: (context, child) {
+          window = MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.3),
+            padding: const EdgeInsets.only(top: 7),
+            viewPadding: const EdgeInsets.only(top: 9),
+            viewInsets: const EdgeInsets.only(bottom: 120),
+          );
+          return MediaQuery(data: window, child: child!);
+        },
+      );
+      unawaited(
+        shell.open(
+          calendarPlace,
+          page: Builder(
+            builder: (context) {
+              seen = MediaQuery.of(context);
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(seen.size, isNot(window.size));
+      expect(seen, window.copyWith(size: seen.size));
     });
 
     testWidgets('a section is disposed when it is left, and the next of the '
@@ -363,6 +496,22 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AppSidebar), findsOneWidget, reason: name);
       }
+    });
+
+    testWidgets('pushReplacement refuses a result nothing would hear', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+
+      expect(
+        () => AppNavigator.pushReplacement<void, bool>(
+          tester.element(find.text('page root')),
+          const StubPage('settings'),
+          result: true,
+          destination: settingsPlace,
+        ),
+        throwsAssertionError,
+      );
     });
 
     testWidgets('with a route over the shell a sidebar page is pushed over it '
@@ -469,6 +618,35 @@ void main() {
       expect(shell.controller.section, allNotesPlace);
     });
 
+    testWidgets("a sidebar click while the page's own drawer is open leaves "
+        'the page and the drawer with it', (tester) async {
+      await shell.pump(tester);
+      unawaited(
+        shell.open(
+          allNotesPlace,
+          page: const Scaffold(
+            drawer: Drawer(child: Text('drawer')),
+            body: Text('under the drawer'),
+          ),
+        ),
+      );
+      await tester.pump();
+      Scaffold.of(tester.element(find.text('under the drawer'))).openDrawer();
+      await tester.pumpAndSettle();
+      expect(shell.controller.hasLocalHistory, isTrue);
+
+      await tester.tap(row(SemanticsIds.sidebarRoot));
+      await tester.pumpAndSettle();
+
+      expect(find.text('drawer'), findsNothing);
+      expect(find.text('page root'), findsOneWidget);
+      expect(shell.controller.hasLocalHistory, isFalse);
+      expect(
+        AppNavigator.canPop(tester.element(find.text('page root'))),
+        isFalse,
+      );
+    });
+
     testWidgets("a pop asked with a page's context closes the dialog over it", (
       tester,
     ) async {
@@ -491,7 +669,284 @@ void main() {
     });
   });
 
+  group('Go to Root', () {
+    for (final (name, go) in [
+      ('popToAncestor', AppNavigator.popToAncestor),
+      ('popUntilFirst', AppNavigator.popUntilFirst),
+    ]) {
+      testWidgets('$name from a page over a section lands on Root', (
+        tester,
+      ) async {
+        await shell.pump(tester);
+        unawaited(shell.open(allNotesPlace));
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+
+        go(tester.element(find.text('page settings')));
+        await tester.pumpAndSettle();
+
+        expect(shell.controller.section, isNull);
+        expect(find.text('page root'), findsOneWidget);
+        expect(find.byType(AppSidebar), findsOneWidget);
+      });
+    }
+
+    testWidgets('popToAncestor from the section itself lands on Root', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      await tester.pump();
+
+      unawaited(
+        AppNavigator.popToAncestor(tester.element(find.text('page allNotes'))),
+      );
+      await tester.pump();
+
+      expect(find.text('page root'), findsOneWidget);
+    });
+  });
+
+  // The helpers that look for a live page of a kind: a section is one, below
+  // every page over the shell.
+  group('a section is found as a live page', () {
+    const overview = NavDestination(NavDestinationKind.calendarOverview);
+    const report = NavDestination(NavDestinationKind.calendarReport);
+    final day = DateTime.utc(2026, 12, 25);
+    final weekEnd = DateTime.utc(2026, 12, 31);
+
+    tearDown(() {
+      AppNavigator.pendingCalendarOccurrence.value = null;
+      AppNavigator.pendingOverviewLook.value = null;
+      AppNavigator.pendingReportLook.value = null;
+    });
+
+    /// Shows [place] served through [notifier] and, when [covered], a page
+    /// over it. Answers what the section takes.
+    Future<List<T>> show<T extends Object>(
+      WidgetTester tester,
+      NavDestination place, {
+      required ValueNotifier<T?> notifier,
+      required bool Function(Route<dynamic> route) serves,
+      required bool covered,
+    }) async {
+      final taken = <T>[];
+      await shell.pump(tester);
+      unawaited(
+        shell.open(
+          place,
+          page: _Serving<T>(notifier: notifier, serves: serves, taken: taken),
+        ),
+      );
+      if (covered) unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      shell.routes.pushed.clear();
+      return taken;
+    }
+
+    void expectServedInPlace(NavDestination place) {
+      expect(shell.routes.pushed, isEmpty, reason: 'nothing is stacked');
+      expect(shell.controller.section, place);
+      expect(shell.controller.isInFront, isTrue);
+    }
+
+    for (final covered in [false, true]) {
+      final where = covered ? 'with a page over it' : 'shown';
+
+      testWidgets('toCalendarOccurrence, the calendar $where', (tester) async {
+        final taken = await show(
+          tester,
+          calendarPlace,
+          notifier: AppNavigator.pendingCalendarOccurrence,
+          serves: AppNavigator.servesCalendarOccurrence,
+          covered: covered,
+        );
+
+        unawaited(AppNavigator.toCalendarOccurrence(day: day, eventId: 'e1'));
+        await tester.pumpAndSettle();
+
+        expect(taken, [(day: day, eventId: 'e1')]);
+        expectServedInPlace(calendarPlace);
+      });
+
+      testWidgets('toCalendarOccurrenceFromList, the calendar $where and the '
+          "list's sheet open", (tester) async {
+        final taken = await show(
+          tester,
+          calendarPlace,
+          notifier: AppNavigator.pendingCalendarOccurrence,
+          serves: AppNavigator.servesCalendarOccurrence,
+          covered: covered,
+        );
+        unawaited(
+          showDialog<void>(
+            context: shell.navigator.context,
+            builder: (_) => const AlertDialog(content: Text('list')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        unawaited(
+          AppNavigator.toCalendarOccurrenceFromList(day: day, eventId: 'e1'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(taken, [(day: day, eventId: 'e1')]);
+        expect(find.text('list'), findsNothing);
+        expectServedInPlace(calendarPlace);
+      });
+
+      testWidgets('toCalendarOverviewLook, the overview $where', (
+        tester,
+      ) async {
+        final taken = await show(
+          tester,
+          overview,
+          notifier: AppNavigator.pendingOverviewLook,
+          serves: AppNavigator.servesOverviewLook,
+          covered: covered,
+        );
+
+        unawaited(
+          AppNavigator.toCalendarOverviewLook(
+            start: day,
+            end: weekEnd,
+            categoryIds: const {'gym'},
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(taken.single.start, day);
+        expectServedInPlace(overview);
+      });
+
+      testWidgets('toCalendarReportLook, the report $where', (tester) async {
+        final taken = await show(
+          tester,
+          report,
+          notifier: AppNavigator.pendingReportLook,
+          serves: AppNavigator.servesReportLook,
+          covered: covered,
+        );
+
+        unawaited(
+          AppNavigator.toCalendarReportLook(
+            start: day,
+            end: weekEnd,
+            categoryIds: const {'gym'},
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(taken.single.categoryIds, {'gym'});
+        expectServedInPlace(report);
+      });
+    }
+
+    testWidgets('toCalendarReport with a look, the report shown', (
+      tester,
+    ) async {
+      final taken = await show(
+        tester,
+        report,
+        notifier: AppNavigator.pendingReportLook,
+        serves: AppNavigator.servesReportLook,
+        covered: false,
+      );
+      final look = (
+        period: AppNavigator.reportPeriodOf(start: day, end: weekEnd),
+        categoryIds: const {'gym'},
+      );
+
+      unawaited(
+        AppNavigator.toCalendarReport(
+          tester.element(find.byType(AppSidebar)),
+          look: look,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(taken, [look]);
+      expectServedInPlace(report);
+    });
+
+    testWidgets('toCalendarOccurrence with the overview shown selects the '
+        'calendar', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(overview));
+      await tester.pump();
+      shell.routes.pushed.clear();
+
+      // No frame after it: the page placed is the app's own.
+      unawaited(AppNavigator.toCalendarOccurrence(day: day, eventId: 'e1'));
+
+      expectServedInPlace(calendarPlace);
+      expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the helpers with nothing to hand over go back to it', (
+      tester,
+    ) async {
+      const alerts = NavDestination(NavDestinationKind.alerts);
+      const checks = NavDestination(NavDestinationKind.calendarChecks);
+      await shell.pump(tester);
+      BuildContext over() => tester.element(find.text('page settings'));
+      Future<void> neverPush() async => fail('stacked a second one');
+
+      for (final (place, go) in <(NavDestination, Future<void> Function())>[
+        (alerts, AppNavigator.toAlertsFromPlatform),
+        (
+          alerts,
+          () => AppNavigator.returnOrPush(over(), alerts.kind, neverPush),
+        ),
+        (checks, AppNavigator.toCalendarChecksFromPlatform),
+        (
+          calendarPlace,
+          () => AppNavigator.switchCalendarView(
+            over(),
+            calendarPlace.kind,
+            neverPush,
+          ),
+        ),
+        (
+          overview,
+          () =>
+              AppNavigator.switchCalendarView(over(), overview.kind, neverPush),
+        ),
+      ]) {
+        unawaited(shell.open(place));
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+        shell.routes.pushed.clear();
+
+        unawaited(go());
+        await tester.pumpAndSettle();
+
+        expectServedInPlace(place);
+        expect(find.text('page ${place.kind.name}'), findsOneWidget);
+      }
+    });
+  });
+
   group('recording', () {
+    testWidgets('a page nothing can rebuild cuts the stack over a section', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      unawaited(
+        AppNavigator.rootPush<void>(
+          const StubPage('search'),
+          kind: UnstampedPage.search,
+        ),
+      );
+      unawaited(shell.open(settingsPlace));
+
+      expect(shell.history.stack, [allNotesPlace]);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a section is recorded beneath the routes over it', (
       tester,
     ) async {
@@ -523,6 +978,45 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     expect(AppNavigator.shell, isNull);
+  });
+
+  testWidgets('a shell mounted anew in the same route keeps its place', (
+    tester,
+  ) async {
+    await shell.pump(tester);
+    unawaited(shell.open(allNotesPlace));
+    await tester.pump();
+
+    await shell.remount(
+      tester,
+      AppShell(key: const ValueKey('anew'), controller: shell.controller),
+    );
+
+    expect(AppNavigator.shell, same(shell.controller));
+    expect(shell.controller.isInFront, isTrue);
+    expect(find.text('page allNotes'), findsOneWidget);
+    unawaited(shell.open(recentPlace));
+    expect(shell.controller.section, recentPlace);
+    await tester.pump();
+  });
+
+  testWidgets('a shell handed another controller lets go of the first', (
+    tester,
+  ) async {
+    await shell.pump(tester);
+    final other = ShellController(root: const StubPage('other'));
+    addTearDown(other.dispose);
+
+    await shell.remount(tester, AppShell(controller: other));
+
+    expect(find.text('page other'), findsOneWidget);
+    expect(AppNavigator.shell, same(other));
+    expect(other.isInFront, isTrue);
+    expect(shell.controller.isAttached, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(AppNavigator.shell, isNull);
+    expect(other.isAttached, isFalse);
   });
 
   testWidgets('off the Mac layout a shell left set is not asked', (
@@ -560,6 +1054,65 @@ class _StatusReader implements SyncStatusReader {
 
   @override
   Future<SyncStatus> read({AppUser? user}) async => status;
+}
+
+const _binding = SyncBinding(
+  spaceId: 'space-1',
+  ownerUid: 'uid-a',
+  accountUid: 'uid-a',
+);
+
+/// Paused for the quota until [reset], whatever the clock says; null is a
+/// reset gone by.
+// ignore: must_be_immutable
+class _PausedStatus extends SyncStatus {
+  _PausedStatus() : super(binding: _binding, pause: SyncPause.quotaExhausted);
+
+  DateTime? reset = DateTime(2026, 12, 25, 9);
+
+  @override
+  DateTime? quotaResetAfter(DateTime now) => reset;
+}
+
+/// Takes from [notifier] as the calendar's pages do: while it is told, and
+/// only where the navigator says its route serves.
+class _Serving<T extends Object> extends StatefulWidget {
+  const _Serving({
+    required this.notifier,
+    required this.serves,
+    required this.taken,
+  });
+
+  final ValueNotifier<T?> notifier;
+  final bool Function(Route<dynamic> route) serves;
+  final List<T> taken;
+
+  @override
+  State<_Serving<T>> createState() => _ServingState<T>();
+}
+
+class _ServingState<T extends Object> extends State<_Serving<T>> {
+  @override
+  void initState() {
+    super.initState();
+    widget.notifier.addListener(_take);
+  }
+
+  @override
+  void dispose() {
+    widget.notifier.removeListener(_take);
+    super.dispose();
+  }
+
+  void _take() {
+    final asked = widget.notifier.value;
+    if (asked == null || !widget.serves(ModalRoute.of(context)!)) return;
+    widget.notifier.value = null;
+    widget.taken.add(asked);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }
 
 /// Writes when it comes and goes, by the name its state was made with.

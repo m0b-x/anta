@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +122,7 @@ class _SidebarRow extends StatelessWidget {
     required this.label,
     this.labelColor,
     this.selected = false,
+    this.tooltip,
     required this.onTap,
   });
 
@@ -128,6 +131,7 @@ class _SidebarRow extends StatelessWidget {
   final String label;
   final Color? labelColor;
   final bool selected;
+  final String? tooltip;
   final VoidCallback onTap;
 
   @override
@@ -136,56 +140,61 @@ class _SidebarRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final radius = BorderRadius.circular(ShellMetrics.sidebarRowRadius);
 
+    final surface = Material(
+      color: selected ? colors.secondaryContainer : Colors.transparent,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: ShellMetrics.sidebarRowHeight,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ShellMetrics.sidebarRowPadding,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: ShellMetrics.sidebarGlyphSize,
+                  color: selected
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: ShellMetrics.sidebarRowGap),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: ShellMetrics.sidebarLabelSize,
+                      color:
+                          labelColor ??
+                          (selected
+                              ? colors.onSecondaryContainer
+                              : colors.onSurface),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
     return MergeSemantics(
       child: Semantics(
         identifier: identifier,
         button: true,
         selected: selected,
-        child: Material(
-          color: selected ? colors.secondaryContainer : Colors.transparent,
-          borderRadius: radius,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: ShellMetrics.sidebarRowHeight,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: ShellMetrics.sidebarRowPadding,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      icon,
-                      size: ShellMetrics.sidebarGlyphSize,
-                      color: selected
-                          ? colors.onSecondaryContainer
-                          : colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: ShellMetrics.sidebarRowGap),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: ShellMetrics.sidebarLabelSize,
-                          color:
-                              labelColor ??
-                              (selected
-                                  ? colors.onSecondaryContainer
-                                  : colors.onSurface),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        // Inside the merge, or the tooltip is a second node beside the row.
+        child: tooltip == null
+            ? surface
+            : Tooltip(message: tooltip, child: surface),
       ),
     );
   }
@@ -196,8 +205,42 @@ class _SidebarRow extends StatelessWidget {
 /// included.
 ///
 /// Its bloc lives as long as the window and, like the drawer's, only loads.
-class _SyncRow extends StatelessWidget {
+/// Its words are worked out from the clock — "14:05" is said of today alone —
+/// and the drawer's are new at every opening, so here they are said again when
+/// the app is back in front and when the day turns.
+class _SyncRow extends StatefulWidget {
   const _SyncRow();
+
+  @override
+  State<_SyncRow> createState() => _SyncRowState();
+}
+
+class _SyncRowState extends State<_SyncRow> {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _dayTurn;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _sayAgain);
+    _awaitDayTurn();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _dayTurn?.cancel();
+    super.dispose();
+  }
+
+  void _sayAgain() => setState(_awaitDayTurn);
+
+  void _awaitDayTurn() {
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _dayTurn?.cancel();
+    _dayTurn = Timer(tomorrow.difference(now), _sayAgain);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -223,18 +266,17 @@ class _SyncRow extends StatelessWidget {
 
   Widget _row(BuildContext context, ({String text, bool isError})? status) {
     final page = AppLocalizations.of(context)!.sharingSettings;
-    final row = _SidebarRow(
+    return _SidebarRow(
       identifier: SemanticsIds.sidebarSync,
       icon: Icons.sync_rounded,
       label: status?.text ?? page,
       labelColor: status != null && status.isError
           ? Theme.of(context).colorScheme.error
           : null,
+      // A status can be longer than the sidebar is wide, and none of them
+      // names the page it opens.
+      tooltip: status == null ? null : '$page\n${status.text}',
       onTap: () => AppNavigator.toSyncSettings(context),
     );
-    if (status == null) return row;
-    // A status can be longer than the sidebar is wide, and none of them names
-    // the page it opens.
-    return Tooltip(message: '$page\n${status.text}', child: row);
   }
 }

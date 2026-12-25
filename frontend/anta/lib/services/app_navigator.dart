@@ -154,7 +154,9 @@ abstract final class AppNavigator {
   }
 
   /// With the Mac's shell in front the route to replace is the home itself,
-  /// and the sidebar and every column with it: the page goes over it instead.
+  /// and the sidebar and every column with it: the page goes over it instead,
+  /// or into its section. No route ends there, so there is nobody to hand
+  /// [result] to, and none may be given.
   static Future<T?> pushReplacement<T, TO>(
     BuildContext context,
     Widget page, {
@@ -162,6 +164,10 @@ abstract final class AppNavigator {
     NavDestination? destination,
     UnstampedPage? kind,
   }) {
+    assert(
+      !_shellInFront || result == null,
+      'nothing over the shell is replaced, so the result would be lost',
+    );
     final placed = shell?.place<T>(context, page, destination, kind);
     if (placed != null) return placed;
     final route = MaterialPageRoute<T>(
@@ -228,9 +234,13 @@ abstract final class AppNavigator {
     return true;
   }
 
+  /// Back to the root browser. From a page over the Mac's shell that is Root
+  /// too, whatever section the page was opened from; in a column in front it
+  /// is the column's first page.
   static void popUntilFirst(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell == null || !shell.isInFront) {
+      shell?.showRoot();
       Navigator.of(context).popUntil((route) => route.isFirst);
       return;
     }
@@ -405,6 +415,9 @@ abstract final class AppNavigator {
   /// The root case is deliberately not `popUntilFirst`: `popUntil` pops one
   /// route at a time, each with its own transition (flutter#59990), so five
   /// levels up would play five of them.
+  ///
+  /// On the Mac `home` is the shell, which shows the root browser only while
+  /// Root is selected, so Root is selected too.
   static Future<void> popToAncestor(
     BuildContext context, {
     String? folderId,
@@ -427,6 +440,7 @@ abstract final class AppNavigator {
       popUntilFirst(context);
       return Future<void>.value();
     }
+    shell?.showRoot();
     _collapseOnto(navigator, routes, index);
     return Future<void>.value();
   }
@@ -447,13 +461,27 @@ abstract final class AppNavigator {
     return destination is NavDestination && destination.kind == kind;
   }
 
+  /// Whether [route] shows the page of [kind]: what every lookup for a live
+  /// page asks, so that the Mac's section counts as the bottom one. A section
+  /// is no route of its own; its page sits in the home, below all the others,
+  /// and is gone back to and served there like a stamped route.
+  ///
+  /// [_isOnTop] keeps to [_isStamped]: a section picked again is the shell's
+  /// to answer, by its arguments and not by its kind alone.
+  static bool _shows(Route<dynamic> route, NavDestinationKind kind) {
+    final shell = AppNavigator.shell;
+    return shell != null && shell.isHome(route)
+        ? shell.section?.kind == kind
+        : _isStamped(route, kind);
+  }
+
   /// The route name of a calendar [toCalendarOccurrence] pushed over the
   /// overview. A name and never a `NavDestination`, so launch restore does
   /// not record it.
   static const String occurrenceCalendarRouteName = 'calendar-occurrence';
 
   static bool _isCalendar(Route<dynamic> route) =>
-      _isStamped(route, NavDestinationKind.calendar) ||
+      _shows(route, NavDestinationKind.calendar) ||
       route.settings.name == occurrenceCalendarRouteName;
 
   /// Whether the calendar page on [route] is the one a published
@@ -844,6 +872,9 @@ abstract final class AppNavigator {
   /// launch reopens the overview it came from rather than replaying a
   /// calendar over it, while the name lets the next warm tap find it and
   /// serve it in place instead of stacking a third.
+  ///
+  /// Such a view as the Mac's section is not above anything: the calendar
+  /// takes its place in the content column, as its sidebar row would.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -896,13 +927,7 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere(
-        (route) =>
-            _isCalendar(route) ||
-            _isStamped(route, NavDestinationKind.calendarOverview) ||
-            _isStamped(route, NavDestinationKind.calendarReport) ||
-            _isStamped(route, NavDestinationKind.calendarChecks),
-      );
+      final index = routes.lastIndexWhere(_isCalendarView);
       if (index >= 0) {
         final target = routes[index];
         navigator.popUntil((route) => identical(route, target));
@@ -925,11 +950,9 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere((route) {
-        final destination = route.settings.arguments;
-        return destination is NavDestination &&
-            destination.kind == NavDestinationKind.calendar;
-      });
+      final index = routes.lastIndexWhere(
+        (route) => _shows(route, NavDestinationKind.calendar),
+      );
       if (index >= 0) {
         _collapseOnto(navigator, routes, index);
         QuickAlarmRequest.instance.publish();
@@ -1113,11 +1136,17 @@ abstract final class AppNavigator {
 
   /// The report page (D35): a feature beside the calendar and the overview,
   /// stamped so a relaunch restores it — without [look], which is for this
-  /// visit only, so a restored report reads its own settings.
+  /// visit only, so a restored report reads its own settings. A report that is
+  /// the Mac's section in front stays, and hears [look] as a live one does.
   static Future<void> toCalendarReport(
     BuildContext context, {
     ReportLook? look,
   }) {
+    if (look != null &&
+        _shellInFront &&
+        shell?.section?.kind == NavDestinationKind.calendarReport) {
+      pendingReportLook.value = look;
+    }
     return push(
       context,
       CalendarReportPage(look: look),
@@ -1215,9 +1244,9 @@ abstract final class AppNavigator {
 
   static bool _isCalendarView(Route<dynamic> route) =>
       _isCalendar(route) ||
-      _isStamped(route, NavDestinationKind.calendarOverview) ||
-      _isStamped(route, NavDestinationKind.calendarReport) ||
-      _isStamped(route, NavDestinationKind.calendarChecks);
+      _shows(route, NavDestinationKind.calendarOverview) ||
+      _shows(route, NavDestinationKind.calendarReport) ||
+      _shows(route, NavDestinationKind.calendarChecks);
 
   /// Returns to the [target] view when it sits beneath the page [context]
   /// belongs to with only calendar views above it (D36.1), playing one
@@ -1241,7 +1270,7 @@ abstract final class AppNavigator {
       final route = routes[i];
       final isTarget = target == NavDestinationKind.calendar
           ? _isCalendar(route)
-          : _isStamped(route, target);
+          : _shows(route, target);
       if (isTarget) {
         _collapseOnto(navigator, routes, i);
         return Future<void>.value();
@@ -1278,12 +1307,9 @@ abstract final class AppNavigator {
     final routes = _livePageRoutes(navigator);
     final current = ModalRoute.of(context);
     final index = routes.indexWhere((route) => identical(route, current));
-    if (index > 0) {
-      final beneath = routes[index - 1].settings.arguments;
-      if (beneath is NavDestination && beneath.kind == kind) {
-        _collapseOnto(navigator, routes, index - 1);
-        return Future<void>.value();
-      }
+    if (index > 0 && _shows(routes[index - 1], kind)) {
+      _collapseOnto(navigator, routes, index - 1);
+      return Future<void>.value();
     }
     return push();
   }
@@ -1302,11 +1328,9 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere((route) {
-        final destination = route.settings.arguments;
-        return destination is NavDestination &&
-            destination.kind == NavDestinationKind.alerts;
-      });
+      final index = routes.lastIndexWhere(
+        (route) => _shows(route, NavDestinationKind.alerts),
+      );
       if (index >= 0) {
         _collapseOnto(navigator, routes, index);
         return Future<void>.value();
@@ -1339,7 +1363,7 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarChecks),
+        (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
         if (routes.last.isCurrent) _collapseOnto(navigator, routes, index);
@@ -1366,7 +1390,7 @@ abstract final class AppNavigator {
     if (!route.isActive) return false;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarChecks),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarChecks),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1399,7 +1423,7 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarOverview),
+        (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
       if (index >= 0) {
         _collapseOnto(navigator, routes, index);
@@ -1421,7 +1445,7 @@ abstract final class AppNavigator {
     if (navigator == null) return true;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarOverview),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarOverview),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1473,7 +1497,7 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarReport),
+        (route) => _shows(route, NavDestinationKind.calendarReport),
       );
       if (index >= 0) {
         pendingReportLook.value = look;
@@ -1513,7 +1537,7 @@ abstract final class AppNavigator {
     if (navigator == null) return true;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarReport),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarReport),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1804,6 +1828,12 @@ abstract final class AppNavigator {
     // still unsealed by the caller's `finally`, so what they navigated to is
     // what gets remembered.
     if (_navigationFingerprint() != before) return;
+
+    // A dialog or a menu over the Mac's shell is no page route, so nothing
+    // above saw it; but nothing is placed under one either, and a remembered
+    // section would open over it as a full-window page.
+    final shell = AppNavigator.shell;
+    if (shell != null && !shell.isInFront) return;
 
     // On the Mac a sidebar page is placed, not pushed, and one more replaces
     // it: a phone's calendar with the overview over it opens the overview.

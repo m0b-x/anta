@@ -14,6 +14,9 @@ void main() {
 
   late ShellController shell;
 
+  /// Stands for the mounted widget's state.
+  const mounted = 'mounted';
+
   setUp(() => shell = ShellController(root: root));
   tearDown(() => shell.dispose());
 
@@ -31,7 +34,7 @@ void main() {
         child: Navigator(onGenerateRoute: (_) => home),
       ),
     );
-    shell.attach(home);
+    shell.attach(mounted, home);
     return tester.state<NavigatorState>(find.byType(Navigator));
   }
 
@@ -91,6 +94,7 @@ void main() {
 
     shell.showRoot();
     expect(heard, 2, reason: 'Root was already shown');
+    expect(shell.revision, 3, reason: 'and was picked all the same');
   });
 
   testWidgets('a page with no rule, an unstamped one, and one a rule sends to '
@@ -131,9 +135,73 @@ void main() {
     navigator.pop();
     expect(shell.place<void>(null, page, calendar, null), isNotNull);
 
-    shell.detach();
+    shell.detach(mounted);
     expect(shell.place<void>(null, page, alerts, null), isNull);
     expect(shell.section, calendar);
+  });
+
+  testWidgets('places nothing under a popup, which is no page route (D4)', (
+    tester,
+  ) async {
+    final navigator = await mount(tester);
+    navigator.push(
+      RawDialogRoute<void>(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const SizedBox.shrink(),
+      ),
+    );
+
+    expect(shell.isInFront, isFalse);
+    expect(shell.place<void>(null, page, calendar, null), isNull);
+    expect((shell.section, shell.revision), (null, 0));
+
+    navigator.pop();
+    expect(shell.place<void>(null, page, calendar, null), isNotNull);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a shell that is gone does not detach the one mounted since', (
+    tester,
+  ) async {
+    await mount(tester);
+    final home = ModalRoute.of(tester.element(find.byType(SizedBox)))!;
+    shell.attach('remounted', home);
+
+    shell.detach(mounted);
+    expect(shell.isInFront, isTrue);
+    expect(shell.isHome(home), isTrue);
+
+    shell.detach('remounted');
+    expect(shell.isAttached, isFalse);
+    expect(shell.isHome(home), isFalse);
+  });
+
+  testWidgets('a listener may place while it is told of a place', (
+    tester,
+  ) async {
+    await mount(tester);
+    final left = <String>[];
+    var redirected = false;
+    shell.addListener(() {
+      if (redirected) return;
+      redirected = true;
+      shell
+          .place<void>(null, root, alerts, null)!
+          .then((_) => left.add('alerts'));
+    });
+
+    shell
+        .place<void>(null, page, calendar, null)!
+        .then((_) => left.add('calendar'));
+    await tester.pump();
+
+    expect(shell.section, alerts);
+    expect(shell.stackOf(ShellColumn.detail), hasLength(1));
+    expect(left, ['calendar']);
+
+    shell.showRoot();
+    await tester.pump();
+    expect(left, ['calendar', 'alerts'], reason: 'each is told once');
   });
 
   testWidgets('the future completes with null once the page is replaced, and '
@@ -163,7 +231,7 @@ void main() {
 
     expect(answered, isTrue, reason: 'nobody waits for a page not opened');
     expect(shown(), same(page));
-    expect(shell.revision, 1);
+    expect(shell.revision, 2, reason: 'picked twice, shown once');
 
     shell.place<void>(null, root, ofNote, null);
 
@@ -218,7 +286,7 @@ void main() {
         child: Navigator(onGenerateRoute: (_) => home),
       ),
     );
-    shell.attach(home);
+    shell.attach(mounted, home);
 
     shell.place<void>(seated, page, alerts, null);
     shell.place<void>(outside, page, alerts, null);

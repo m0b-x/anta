@@ -8,6 +8,7 @@ import 'package:get_it/get_it.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -634,6 +635,51 @@ void main() {
 
       expect(shell.controller.section, isNull);
       expect(pushedOver(shell), isEmpty);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
+
+    // Root is what the launch shows already, so the click changes nothing on
+    // the screen and is a choice all the same.
+    testWidgets('Root pressed during resolution cancels the replay', (
+      tester,
+    ) async {
+      await settings.saveLastLocationStack(const [allNotesPlace]);
+      final shell = await launch(tester);
+
+      await tester.runAsync(() async {
+        final replay = AppNavigator.restoreLastLocation();
+        await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sidebarRoot));
+        await replay;
+      });
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), isEmpty);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a dialog open when the replay lands cancels it', (
+      tester,
+    ) async {
+      await settings.saveLastLocationStack(const [allNotesPlace]);
+      final shell = await launch(tester);
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.text('page root')),
+          builder: (_) => const AlertDialog(content: Text('dialog')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pushed = shell.routes.pushed.length;
+
+      await restore(tester);
+
+      expect(shell.controller.section, isNull);
+      expect(shell.routes.pushed, hasLength(pushed));
+      expect(find.text('dialog'), findsOneWidget);
       expect(history.isRecording, isTrue);
 
       await teardownApp(tester);

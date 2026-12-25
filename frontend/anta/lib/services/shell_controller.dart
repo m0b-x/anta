@@ -88,6 +88,7 @@ class ShellController extends ChangeNotifier {
   final Widget _root;
   final Map<Enum, PlaceRule> _places;
   List<ColumnEntry> _content;
+  Object? _shell;
   ModalRoute<dynamic>? _home;
   int _revision = 0;
 
@@ -108,8 +109,9 @@ class ShellController extends ChangeNotifier {
       ? const []
       : [for (final entry in _content) entry.destination];
 
-  /// Moves on every change, so the launch replay can tell that the user went
-  /// somewhere while it was reading.
+  /// Moves on every pick, one that changes nothing included: the launch replay
+  /// reads it to tell that the user chose a place while it was reading, and
+  /// Root, where every launch starts, is a choice too.
   int get revision => _revision;
 
   /// Whether the shell is the page the user is on: mounted, with no page,
@@ -120,11 +122,27 @@ class ShellController extends ChangeNotifier {
   /// in a column is left — an open drawer.
   bool get hasLocalHistory => _home?.willHandlePopInternally ?? false;
 
-  /// The shell is mounted, in [home].
-  void attach(ModalRoute<dynamic> home) => _home = home;
+  /// Whether a shell is mounted.
+  bool get isAttached => _home != null;
 
-  /// The shell is gone; until the next [attach] nothing is placed.
-  void detach() => _home = null;
+  /// Whether [route] is the one the shell is mounted in.
+  bool isHome(Route<dynamic> route) => identical(route, _home);
+
+  /// [shell], the mounted widget's own state, is in [home] now.
+  void attach(Object shell, ModalRoute<dynamic> home) {
+    _shell = shell;
+    _home = home;
+  }
+
+  /// [shell] is gone; until the next [attach] nothing is placed.
+  ///
+  /// By the mount and not by its route: a shell remounted in the same route
+  /// attaches before the old one is disposed, and must keep what it has.
+  void detach(Object shell) {
+    if (!identical(shell, _shell)) return;
+    _shell = null;
+    _home = null;
+  }
 
   /// Seats [page], stamped [to] or named by [kind], or answers null: push it
   /// on the root.
@@ -146,6 +164,7 @@ class ShellController extends ChangeNotifier {
         // A section is found again by its destination: in the sidebar, and at
         // the next launch.
         if (to == null) return null;
+        _revision++;
         if (to == section) return Future<T?>.value();
         final entry = ColumnEntry(page, destination: to);
         _show(entry);
@@ -163,6 +182,7 @@ class ShellController extends ChangeNotifier {
   /// Selects Root. Not a [place]: the root browser has no destination, since
   /// the phone never pushes it.
   void showRoot() {
+    _revision++;
     if (section != null) _show(ColumnEntry(_root));
   }
 
@@ -175,7 +195,6 @@ class ShellController extends ChangeNotifier {
   void _show(ColumnEntry entry) {
     final gone = _content;
     _content = [entry];
-    _revision++;
     notifyListeners();
     for (final left in gone.reversed) {
       left._left.complete();
