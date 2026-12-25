@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/core/mac_layout.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
@@ -16,6 +19,7 @@ import 'support/shell_harness.dart';
 /// (`AppNavigator.listen`), and how it is left — in a column of the Mac's
 /// shell, and on a route, where all of it is the navigator's own.
 void main() {
+  const alertsPlace = NavDestination(NavDestinationKind.alerts);
   late ShellHarness shell;
 
   setUp(() => shell = ShellHarness());
@@ -121,6 +125,40 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('finds a page that took the place of another, and a route is '
+        'held no longer than it plays out', (tester) async {
+      await pumpPhone(tester);
+      final kept = AppNavigator.routeObserver.mountedRoutes;
+      final before = kept.toList();
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      final settings = ModalRoute.of(at(tester, 'settings'))!;
+      expect(kept, contains(settings));
+
+      unawaited(
+        AppNavigator.pushReplacement<void, void>(
+          at(tester, 'settings'),
+          const StubPage('replacing'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final replacing = ModalRoute.of(at(tester, 'replacing'))!;
+      expect(
+        PageSeat.of(at(tester, 'replacing')),
+        isA<RouteSeat>().having((seat) => seat.route, 'route', same(replacing)),
+      );
+      expect(kept, isNot(contains(settings)));
+
+      openDialog();
+      await tester.pumpAndSettle();
+      shell.navigator.removeRoute(replacing);
+      back();
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(kept, hasLength(greaterThan(before.length)), reason: 'playing');
+      await tester.pumpAndSettle();
+      expect(kept, before, reason: 'and no push has come since');
+    });
+
     testWidgets('answers null with no route at all', (tester) async {
       await tester.pumpWidget(const SizedBox(key: ValueKey('bare')));
 
@@ -217,6 +255,54 @@ void main() {
       expect(PageSeat.of(at(tester, 'allNotes'))!.isShown, isTrue);
     });
 
+    testWidgets('a popup is no page: neither, on top or under another', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      openSheet();
+      await tester.pumpAndSettle();
+      final seat = PageSeat.of(tester.element(find.text('sheet')))!;
+      expect((seat.isShown, seat.isFrontmost), (false, false));
+
+      openDialog();
+      await tester.pumpAndSettle();
+      expect((seat.isShown, seat.isFrontmost), (false, false));
+    });
+
+    testWidgets('a route that is gone is not shown to a seat held since, and '
+        'isTopPageRoute keeps its yes', (tester) async {
+      await pumpPhone(tester);
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      final context = at(tester, 'settings');
+      final seat = PageSeat.of(context)!;
+      final route = ModalRoute.of(context)!;
+      expect(seat.isShown, isTrue);
+
+      back();
+      await tester.pumpAndSettle();
+
+      expect(route.navigator, isNull);
+      expect((seat.isShown, seat.isFrontmost), (false, false));
+      expect(AppNavigator.isTopPageRoute(route), isTrue);
+    });
+
+    testWidgets('an overlay in no route has no seat, and is no top page', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      final overlay = OverlayEntry(builder: (_) => const Text('overlay'));
+      addTearDown(overlay.dispose);
+      AppNavigator.navigatorKey.currentState!.overlay!.insert(overlay);
+      await tester.pump();
+
+      final context = tester.element(find.text('overlay'));
+      expect(PageSeat.of(context), isNull);
+      expect(AppNavigator.isTopPage(context), isFalse);
+      overlay.remove();
+      await tester.pump();
+    });
+
     testWidgets('a column whose shell is gone shows nothing', (tester) async {
       await shell.pump(tester);
       final seat = PageSeat.of(at(tester, 'root'))!;
@@ -246,7 +332,7 @@ void main() {
       expect(find.text('page phone'), findsOneWidget);
     });
 
-    testWidgets('takes a route from under what is over it, which stays', (
+    testWidgets('takes a route from under another page, which stays', (
       tester,
     ) async {
       await pumpPhone(tester);
@@ -254,7 +340,7 @@ void main() {
       unawaited(shell.open(settingsPlace).then((value) => answer = value));
       await tester.pumpAndSettle();
       final seat = PageSeat.of(at(tester, 'settings'))!;
-      openDialog();
+      unawaited(shell.open(alertsPlace));
       await tester.pumpAndSettle();
 
       seat.leave('done');
@@ -262,10 +348,59 @@ void main() {
 
       expect(answer, 'done');
       expect(find.text('page settings', skipOffstage: false), findsNothing);
-      expect(find.text('dialog'), findsOneWidget);
+      expect(find.text('page alerts'), findsOneWidget);
       seat.leave();
       await tester.pumpAndSettle();
-      expect(find.text('dialog'), findsOneWidget, reason: 'left only once');
+      expect(find.text('page alerts'), findsOneWidget, reason: 'left once');
+    });
+
+    testWidgets("closes the page's own sheets with it, and both pages hear of "
+        'a pop', (tester) async {
+      final below = <String>[];
+      final log = <String>[];
+      await pumpPhone(tester, home: _Listening(below));
+      Object? answer;
+      unawaited(
+        shell
+            .open(settingsPlace, page: _Listening(log))
+            .then((value) => answer = value),
+      );
+      await tester.pumpAndSettle();
+      final seat = PageSeat.of(tester.element(find.byType(_Listening)))!;
+      openSheet();
+      openDialog();
+      await tester.pumpAndSettle();
+
+      seat.leave('done');
+      await tester.pumpAndSettle();
+
+      expect(answer, 'done');
+      expect(find.text('dialog'), findsNothing);
+      expect(find.text('sheet'), findsNothing);
+      expect(log, ['didPush', 'didPop']);
+      expect(below, ['didPush', 'didPushNext', 'didPopNext']);
+    });
+
+    testWidgets('a page in a column leaves itself alone, never the one that '
+        'came over it or took its place', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace));
+      await tester.pump();
+      final context = at(tester, 'calendar');
+      final below = PageSeat.of(context)!;
+      final entry = ColumnEntry(const StubPage('above'));
+      shell.controller.debugCover(entry);
+      final above = ColumnSeat(shell.controller, ShellColumn.detail, entry);
+
+      below.leave();
+      expect(await AppNavigator.maybePop(context), isFalse);
+      expect(shell.controller.stackOf(ShellColumn.detail), hasLength(2));
+
+      above.leave();
+      expect(shell.controller.stackOf(ShellColumn.detail), hasLength(1));
+      above.leave();
+      expect(shell.controller.section, calendarPlace);
+      await tester.pumpAndSettle();
     });
 
     testWidgets("does nothing to a section's only page", (tester) async {
@@ -279,6 +414,29 @@ void main() {
       expect(shell.controller.section, calendarPlace);
       expect(find.text('page calendar'), findsOneWidget);
     });
+  });
+
+  // One that subscribes to the observer itself hears nothing in a column. The
+  // alarm page is a route of its own on every platform, and
+  // `RouteSubscription` is handed an observer other than the app's.
+  test('pages listen through AppNavigator, not the route observer', () {
+    final subscribers = [
+      for (final folder in ['lib/pages', 'lib/widgets'])
+        for (final entity in Directory(folder).listSync(recursive: true))
+          if (entity is File &&
+              entity.path.endsWith('.dart') &&
+              RegExp(
+                r'[rR]outeObserver\s*\.+\s*subscribe\(',
+              ).hasMatch(entity.readAsStringSync()))
+            entity.path.replaceAll(r'\', '/'),
+    ];
+    expect(
+      subscribers,
+      unorderedEquals([
+        'lib/pages/alarm_page.dart',
+        'lib/widgets/route_subscription.dart',
+      ]),
+    );
   });
 
   group('listen in a column', () {
@@ -402,27 +560,190 @@ void main() {
       expect(log, ['didPush', 'didPopNext']);
     });
 
-    // A page removed from under a dialog is no pop the home hears of, on the
-    // phone either.
-    testWidgets('never two didPushNext in a row, though the way back between '
-        'them went unheard', (tester) async {
+    // Neither the page's removal from under the dialog nor the dialog's end is
+    // a pop the home itself hears of.
+    testWidgets('a page removed from under a dialog gives the page back, and '
+        'the next one covers it anew', (tester) async {
       await show(tester);
       unawaited(shell.open(settingsPlace));
       await tester.pumpAndSettle();
-      final seat = PageSeat.of(at(tester, 'settings'))!;
+      final page = ModalRoute.of(at(tester, 'settings'))!;
       openDialog();
       await tester.pumpAndSettle();
-      seat.leave();
+      shell.navigator.removeRoute(page);
+      expect(log, ['didPushNext', 'didPopNext'], reason: 'a dialog hides none');
       back();
       await tester.pumpAndSettle();
+      expect(log, hasLength(2));
 
       unawaited(shell.open(settingsPlace));
       await tester.pumpAndSettle();
+      expect(log, ['didPushNext', 'didPopNext', 'didPushNext']);
+    });
+
+    testWidgets('a page pushed from a sheet covers it, though the sheet went '
+        'from under that page before it was left', (tester) async {
+      await show(tester);
+      openSheet();
+      await tester.pumpAndSettle();
+      final sheet = ModalRoute.of(tester.element(find.text('sheet')))!;
+      unawaited(shell.open(settingsPlace));
       expect(log, ['didPushNext']);
+      await tester.pumpAndSettle();
+
+      shell.navigator.removeRoute(sheet);
+      await tester.pumpAndSettle();
+      expect(log, hasLength(1));
+      back();
+      expect(log, ['didPushNext', 'didPopNext']);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a page over the shell replaced by another tells nothing', (
+      tester,
+    ) async {
+      await show(tester);
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      log.clear();
+
+      unawaited(
+        AppNavigator.pushReplacement<void, void>(
+          at(tester, 'settings'),
+          const StubPage('replacing'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('page replacing'), findsOneWidget);
+      expect(log, isEmpty);
 
       back();
       await tester.pumpAndSettle();
-      expect(log, ['didPushNext', 'didPopNext']);
+      expect(log, ['didPopNext']);
+    });
+
+    testWidgets('two that listen in one page are both told, and one that '
+        'throws costs neither the other nor the change', (tester) async {
+      await shell.pump(tester);
+      final opened = shell.open(calendarPlace);
+      await tester.pump();
+      var left = false;
+      unawaited(opened.then((_) => left = true));
+      final context = at(tester, 'calendar');
+      var notified = 0;
+      shell.controller.addListener(() => notified++);
+      AppNavigator.listen(
+        _Recorder(log, 'first ', () => throw StateError('told')),
+        context,
+      );
+      AppNavigator.listen(_Recorder(log, 'second '), context);
+      log.clear();
+
+      unawaited(shell.open(settingsPlace));
+      expect(tester.takeException(), isStateError);
+      expect(log, ['first didPushNext', 'second didPushNext']);
+      await tester.pumpAndSettle();
+      back();
+      expect(tester.takeException(), isStateError);
+      await tester.pumpAndSettle();
+      log.clear();
+
+      shell.controller.showRoot();
+      expect(tester.takeException(), isStateError);
+      expect(log, ['first didPop', 'second didPop']);
+      expect(notified, 1);
+      await tester.pumpAndSettle();
+      expect(find.text('page root'), findsOneWidget);
+      expect(left, isTrue);
+    });
+
+    testWidgets('a page may pick a place as it goes, and as it is shown '
+        'again', (tester) async {
+      await shell.pump(tester);
+      for (final (go, landed) in <(VoidCallback, String)>[
+        (() => unawaited(shell.open(recentPlace)), 'recentNotes'),
+        (shell.controller.showRoot, 'root'),
+      ]) {
+        unawaited(shell.open(calendarPlace));
+        await tester.pump();
+        var picked = false;
+        final goes = _Recorder(log, '', () {
+          if (picked) return;
+          picked = true;
+          go();
+        });
+        AppNavigator.listen(goes, at(tester, 'calendar'));
+        unawaited(shell.open(allNotesPlace));
+        await tester.pumpAndSettle();
+        expect(find.text('page $landed'), findsOneWidget, reason: 'didPop');
+
+        unawaited(shell.open(calendarPlace));
+        await tester.pump();
+        final returns = _OnReturn(go);
+        AppNavigator.listen(returns, at(tester, 'calendar'));
+        unawaited(shell.open(settingsPlace));
+        await tester.pumpAndSettle();
+        back();
+        await tester.pumpAndSettle();
+        expect(find.text('page $landed'), findsOneWidget, reason: 'didPopNext');
+      }
+    });
+
+    testWidgets('a shell remounted with its controller keeps the new pages '
+        'told', (tester) async {
+      await show(tester);
+      await shell.remount(
+        tester,
+        AppShell(key: UniqueKey(), controller: shell.controller),
+      );
+      expect(log, ['didPush'], reason: 'the page is built anew');
+
+      unawaited(shell.open(settingsPlace));
+      expect(log, ['didPush', 'didPushNext']);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('one is let go of though the Mac layout went off first', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      final page = _Recorder(log);
+      AppNavigator.listen(page, at(tester, 'root'));
+      log.clear();
+
+      MacLayout.debugActive = false;
+      AppNavigator.unlisten(page);
+      MacLayout.debugActive = true;
+
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      expect(log, isEmpty);
+    });
+
+    // The launch replay queues its whole chain before the first frame.
+    testWidgets('a section the replay seats and covers at once is built '
+        'covered, and hears the way back', (tester) async {
+      await shell.pump(tester);
+      unawaited(
+        AppNavigator.rootPushInstant<void>(
+          _Listening(log),
+          destination: calendarPlace,
+        ),
+      );
+      unawaited(
+        AppNavigator.rootPushInstant<void>(
+          const StubPage('settings'),
+          destination: settingsPlace,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(shell.controller.section, calendarPlace);
+      expect(find.text('page settings'), findsOneWidget);
+      expect(log, ['didPush']);
+
+      back();
+      await tester.pumpAndSettle();
+      expect(log, ['didPush', 'didPopNext']);
     });
 
     testWidgets('one that lets go hears nothing more, in the pass under way '
@@ -597,14 +918,87 @@ void main() {
       expect(asked, isEmpty);
     });
 
-    testWidgets('a raw pop of the home is refused in a debug build', (
+    testWidgets('on the phone the arrow asks a PopScope, which may refuse', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      final asked = <bool>[];
+      unawaited(
+        shell.open(
+          settingsPlace,
+          page: PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) => asked.add(didPop),
+            child: const _Local(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      expect(asked, [false]);
+      expect(find.byType(_Local), findsOneWidget);
+    });
+
+    testWidgets('a raw pop of the home is refused, as often as it comes, and '
+        'what is open over it still closes', (tester) async {
+      await showLocal(tester);
+      final local = tester.state<_LocalState>(find.byType(_Local))..open();
+      await tester.pump();
+
+      back();
+      await tester.pumpAndSettle();
+      expect(find.text('closed'), findsOneWidget);
+      expect(local.mounted, isTrue);
+      for (var pops = 0; pops < 2; pops++) {
+        back();
+        await tester.pumpAndSettle();
+        expect(find.byType(AppSidebar), findsOneWidget);
+        expect(find.byType(_Local), findsOneWidget);
+      }
+
+      // The navigator is as it was: a page goes over the shell and back.
+      unawaited(shell.open(settingsPlace));
+      await tester.pumpAndSettle();
+      expect(find.text('page settings'), findsOneWidget);
+      back();
+      await tester.pumpAndSettle();
+      expect(find.byType(_Local), findsOneWidget);
+    });
+
+    testWidgets('the home may be replaced, and pops like any other route once '
+        'no shell is in it', (tester) async {
+      await shell.pump(tester);
+
+      unawaited(
+        shell.navigator.pushReplacement<void, void>(
+          MaterialPageRoute<void>(builder: (_) => const StubPage('instead')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('page instead'), findsOneWidget);
+      expect(shell.controller.isAttached, isFalse);
+
+      unawaited(
+        shell.navigator.push(
+          ShellHomeRoute(builder: (_) => const StubPage('bare')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      back();
+      await tester.pumpAndSettle();
+      expect(find.text('page instead'), findsOneWidget);
+    });
+
+    testWidgets('a debug build finds a home that was popped all the same', (
       tester,
     ) async {
       await shell.pump(tester);
       final home = ModalRoute.of(at(tester, 'root'))!;
 
-      // Told to the observer by hand: a real pop throws from inside the
-      // navigator, whose exit animation then outlives the test.
+      // Told to the observer by hand: `ShellHomeRoute` lets no pop through.
       expect(
         () => AppNavigator.routeObserver.didPop(home, null),
         throwsAssertionError,
@@ -638,6 +1032,16 @@ class _Recorder with RouteAware {
 
   @override
   void didPop() => _tell('didPop');
+}
+
+/// Goes somewhere else the moment its page is shown again.
+class _OnReturn with RouteAware {
+  _OnReturn(this.go);
+
+  final VoidCallback go;
+
+  @override
+  void didPopNext() => go();
 }
 
 /// A page that listens the way the app's nine direct ones do.

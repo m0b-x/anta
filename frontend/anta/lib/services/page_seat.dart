@@ -86,27 +86,32 @@ class RouteSeat implements PageSeat {
 
   /// Read from the pages the observer kept, so it holds for one built with a
   /// page already above it. A popup's own route is no page and never shown;
-  /// with no page known the answer is yes.
+  /// with no page known the answer is yes. A route that is gone is not shown:
+  /// a seat may be held across an await.
   @override
   bool get isShown {
     final navigator = route.navigator;
-    if (navigator == null) return true;
+    if (navigator == null) return false;
     final pages = AppNavigator.routeObserver.livePages(navigator);
     return pages.isEmpty || identical(pages.last, route);
   }
 
   @override
-  bool get isFrontmost => route.isCurrent;
+  bool get isFrontmost => isShown && route.isCurrent;
 
-  /// Popped when it is on top, else removed from under what is over it,
-  /// which stays. The navigator's first route is not left: an empty navigator
-  /// is a blank window.
+  /// Popped, with the page's own sheets and dialogs first: they would stay up
+  /// over the page beneath, which hears that it is shown from a pop alone.
+  /// Under another page the route is removed, and what is over it stays. The
+  /// navigator's first route is not left: an empty navigator is a blank
+  /// window.
   @override
   void leave([Object? result]) {
     final navigator = route.navigator;
     if (navigator == null || !route.isActive || route.isFirst) return;
-    if (route.isCurrent) {
-      navigator.pop(result);
+    if (route.isCurrent || isShown) {
+      navigator
+        ..popUntil((top) => identical(top, route))
+        ..pop(result);
     } else {
       navigator.removeRoute(route, result);
     }

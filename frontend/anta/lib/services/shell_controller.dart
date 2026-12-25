@@ -202,8 +202,10 @@ class ShellController extends ChangeNotifier {
   void unlisten(RouteAware page) => _listeners.remove(page);
 
   /// Tells each page that listens that it was covered or uncovered since it
-  /// was last told, by [PageSeat.isShown] alone. Asked for by the shell, when
-  /// a page route comes or goes over it.
+  /// was last told, by [PageSeat.isShown] alone; asked again with nothing
+  /// changed, it says nothing. Asked for by the shell, and by the route
+  /// observer at every push, pop and removal: a page route that comes or goes
+  /// with a popup between it and the shell is none the shell itself hears of.
   void tellShown() {
     for (final MapEntry(key: page, value: heard)
         in _listeners.entries.toList()) {
@@ -211,9 +213,29 @@ class ShellController extends ChangeNotifier {
       final covered = !heard.seat.isShown;
       if (covered == heard.covered) continue;
       heard.covered = covered;
-      covered ? page.didPushNext() : page.didPopNext();
+      _tell(covered ? page.didPushNext : page.didPopNext);
     }
   }
+
+  /// One page's failure is reported and costs neither the others their call
+  /// nor the shell its change, as with a [ChangeNotifier]'s listeners.
+  void _tell(VoidCallback told) {
+    try {
+      told();
+    } catch (e, st) {
+      _report(e, st, 'while telling a page that it was covered or left');
+    }
+  }
+
+  void _report(Object error, StackTrace stack, String doing) =>
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'anta shell',
+          context: ErrorDescription(doing),
+        ),
+      );
 
   void _tellGone(ColumnEntry entry) {
     for (final MapEntry(key: page, value: heard)
@@ -221,7 +243,7 @@ class ShellController extends ChangeNotifier {
       if (!identical(heard.seat.entry, entry)) continue;
       if (!identical(_listeners[page], heard)) continue;
       _listeners.remove(page);
-      page.didPop();
+      _tell(page.didPop);
     }
   }
 
@@ -299,6 +321,14 @@ class ShellController extends ChangeNotifier {
     );
     return left.future;
   }
+
+  /// [leaveTop] for the page in [seat]: nothing unless it is the top one, so
+  /// that a page which leaves after an await does not take its successor
+  /// away.
+  Future<bool> leaveSeat(ColumnSeat seat, [Object? result]) =>
+      identical(stackOf(seat.column).lastOrNull, seat.entry)
+      ? leaveTop(seat.column, result)
+      : Future<bool>.value(false);
 
   /// Seats [entry] above what the detail column shows, as no rule does yet.
   @visibleForTesting
@@ -382,14 +412,7 @@ class ShellController extends ChangeNotifier {
     try {
       return await ask(reason);
     } catch (e, st) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: e,
-          stack: st,
-          library: 'anta shell',
-          context: ErrorDescription('while asking a page whether it may go'),
-        ),
-      );
+      _report(e, st, 'while asking a page whether it may go');
       return false;
     }
   }
@@ -448,7 +471,7 @@ class ColumnSeat implements PageSeat {
   /// A section's only page is not left this way ([ShellController.leaveTop]).
   @override
   void leave([Object? result]) =>
-      unawaited(_controller.leaveTop(column, result));
+      unawaited(_controller.leaveSeat(this, result));
 
   @override
   VoidCallback guard(LeaveAsk ask) => _controller._guard(entry, ask);

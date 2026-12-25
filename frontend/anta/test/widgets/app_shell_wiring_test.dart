@@ -37,7 +37,21 @@ void main() {
 
   test('the shell is the home where there is a controller, and the root '
       'browser where there is none', () {
-    expect(source, matches(RegExp(r'\bhome: _buildHome\(\)')));
+    // Off the Mac layout the app builds the route itself, as it always did; on
+    // it the route is the one that refuses a pop.
+    expect(
+      source,
+      matches(
+        RegExp(
+          r'\bhome: _shell == null \? _buildHome\(\) : null,\s*'
+          r'onGenerateRoute: _shell == null\s*'
+          r'\? null\s*'
+          r': \(settings\) => ShellHomeRoute\(\s*'
+          r'settings: settings,\s*'
+          r'builder: \(_\) => _buildHome\(\),',
+        ),
+      ),
+    );
     expect(
       source,
       matches(

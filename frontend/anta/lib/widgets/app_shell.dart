@@ -8,6 +8,28 @@ import '../services/shell_controller.dart';
 import 'app_sidebar.dart';
 import 'route_subscription.dart';
 
+/// The route the Mac's shell is mounted in, which refuses to be popped while
+/// it is.
+///
+/// The home is the top route most of the time there, so one `Navigator.pop`
+/// too many, by a sheet already on its way out, would take the sidebar and
+/// every column with it and leave a blank window. No `PopScope` can refuse a
+/// raw pop; a route's own [didPop] can. A drawer open over the shell still
+/// closes, and [NavigatorState.pushReplacement] still replaces the route.
+class ShellHomeRoute extends MaterialPageRoute<void> {
+  ShellHomeRoute({required super.builder, super.settings});
+
+  @override
+  bool didPop(void result) {
+    if (!willHandlePopInternally &&
+        (AppNavigator.shell?.isHome(this) ?? false)) {
+      debugPrint('[ShellHomeRoute] refused a pop\n${StackTrace.current}');
+      return false;
+    }
+    return super.didPop(result);
+  }
+}
+
 /// The Mac's home: a sidebar that is always there and one content column,
 /// drawn from [controller].
 ///

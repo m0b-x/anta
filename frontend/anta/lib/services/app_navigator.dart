@@ -247,7 +247,7 @@ abstract final class AppNavigator {
     if (seated == null) return false;
     if (_heldByPage(seated.element, result)) return true;
     // `PageSeat.leave`, for its answer.
-    return shell.leaveTop(seated.seat.column, result);
+    return shell.leaveSeat(seated.seat, result);
   }
 
   /// Whether a `PopScope` under [seat] holds its page, having told them all,
@@ -665,8 +665,10 @@ abstract final class AppNavigator {
   /// [isTopPage] for a page that holds its [route] (`RouteSubscription`'s
   /// `onRoute`) and must not read `ModalRoute.of` itself. Answers from the
   /// stack, so it holds for a page built with a page already above it — a
-  /// launch restore pushes the whole chain before the first frame.
-  static bool isTopPageRoute(Route<dynamic> route) => RouteSeat(route).isShown;
+  /// launch restore pushes the whole chain before the first frame. Yes for a
+  /// route in no navigator.
+  static bool isTopPageRoute(Route<dynamic> route) =>
+      route.navigator == null || RouteSeat(route).isShown;
 
   static Future<void> toDatabaseSettings(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.databaseSettings)) {
@@ -2080,16 +2082,15 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   /// Every route whose content may still be on screen, popups and one still
   /// playing its exit included, in no order: what [PageSeat.of] finds a
   /// context's own route among.
-  Iterable<ModalRoute<dynamic>> get mountedRoutes =>
-      _mountedRoutes.where((route) => route.navigator != null);
+  Iterable<ModalRoute<dynamic>> get mountedRoutes => _mountedRoutes;
 
-  /// Keeps [route] until its navigator has let go of it, which no observer is
-  /// told of: a later route sheds it.
+  /// Keeps [route] until it is disposed, which no observer is told of and its
+  /// [TransitionRoute.completed] is. Not until its pop: it plays its exit
+  /// after that. And no longer, for it holds its builder and all that caught.
   void _keepMounted(Route<dynamic>? route) {
     if (route is! ModalRoute<dynamic>) return;
-    _mountedRoutes
-      ..removeWhere((known) => known.navigator == null)
-      ..add(route);
+    if (!_mountedRoutes.add(route)) return;
+    unawaited(route.completed.whenComplete(() => _mountedRoutes.remove(route)));
   }
 
   /// The page routes still live on [navigator], bottom-first. A navigator
@@ -2118,10 +2119,12 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     if (route is PageRoute) _pageRoutes.add(route);
     _keepMounted(route);
     super.didPush(route, previousRoute);
+    AppNavigator.shell?.tellShown();
   }
 
-  /// The Mac's home is never popped, by a raw `Navigator.pop` in a column
-  /// either: no `PopScope` can refuse one, so a debug build says it here.
+  /// The assert does not prevent the pop, which has happened by now: that is
+  /// the home route's own to refuse (`ShellHomeRoute`). It finds a shell
+  /// mounted in a route that does not.
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     assert(
@@ -2130,12 +2133,14 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
+    AppNavigator.shell?.tellShown();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _pageRoutes.remove(route);
     super.didRemove(route, previousRoute);
+    AppNavigator.shell?.tellShown();
   }
 
   @override

@@ -987,7 +987,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            home: _buildHome(),
+            // One of the two: with a `home`, the app builds the route itself,
+            // and the Mac's has to refuse a pop.
+            home: _shell == null ? _buildHome() : null,
+            onGenerateRoute: _shell == null
+                ? null
+                : (settings) => ShellHomeRoute(
+                    settings: settings,
+                    builder: (_) => _buildHome(),
+                  ),
           );
         },
       ),

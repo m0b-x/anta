@@ -37,6 +37,7 @@ class ShellHarness {
   final ShellController controller;
   final NavigationHistoryService history;
   final PageRouteRecorder routes = PageRouteRecorder();
+  late AppShell _home;
   late final List<NavigatorObserver> _observers = [
     AppNavigator.routeObserver,
     NavigationHistoryObserver(history, shell: controller),
@@ -74,6 +75,7 @@ class ShellHarness {
     Locale locale = const Locale('en'),
     TransitionBuilder? builder,
   }) {
+    _home = home;
     return MaterialApp(
       navigatorKey: AppNavigator.navigatorKey,
       navigatorObservers: _observers,
@@ -82,7 +84,9 @@ class ShellHarness {
       supportedLocales: AppLocalizations.supportedLocales,
       locale: locale,
       builder: builder,
-      home: home,
+      // The route keeps its first builder, so a remount reaches it here.
+      onGenerateRoute: (settings) =>
+          ShellHomeRoute(settings: settings, builder: (_) => _home),
     );
   }
 
