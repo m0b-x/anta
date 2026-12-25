@@ -1,0 +1,189 @@
+# ANTA for macOS — W1, the seam (2026-12-25)
+
+**Status: IN PROGRESS — S0, the gate, is being committed; S6 is being built in lane B.** Issue #29, branch `feature/29-macos-seam`. One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract this builds to, and nothing here repeats it.
+
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the gate, §4.2 the window, §4.3 the shell and placement, §4.4 the seat, shown and leaving, §4.5 commands and the menu bar, §4.6 sizes, §4.7 the presenter and the panel, §4.8 menus, dialogs and messages, §4.9 the test and QA levers) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
+
+## 1. How to run this
+
+- Load `program`, `delegation`, `ui-revamp`, `flutter-principles` and `anta-context`; `ui-language` for S4 and S6–S8; `verify` and `qa-emulator` for a build or a pass. Switch to `feature/29-macos-seam`.
+- A Fable session leads and builds nothing. Each slice of §7 goes to one `implementer` (`effort: medium` for S6 and S7, which are mechanical), is committed when its gate is green, and is then read by one `reviewer` from its commit; the fixes are a commit of their own, and the branch is pushed after each.
+- Two lanes (§7). Lane A works in the main checkout. Lane B works in a worktree on the files §7 gives it; its work returns as a patch, applied between two lane-A slices and committed once the whole suite is green on the branch with it.
+- A brief names the slice's part of §4, §5 and its lines of §6, and for anything that builds the Mac app: the QA build only (its database is isolated), and the signing trap — a `codesign` process older than 20 s means a keychain prompt only the owner can answer, so the build is stopped and reported.
+- The hot files of the program's §5.7 are this workstream's; after its merge the seam stays their one writer.
+
+## 2. Why
+
+The Mac build is the phone app in a window. One navigator, whose top page is the only page in front; 62 sheets that each build a bottom-sheet route; sizes as `static const`; every page's commands private to its State; nothing between a quit and the unsaved text (program §4.1–7). Every surface needs the same answers to those, so they are built once here and nine workstreams do not each invent them.
+
+## 3. Decisions
+
+The lead's, 2026-12-25, from the program's P9–P19, the survey and a read-only audit of the navigation code that day. The owner overrules any with a word. Append-only.
+
+| | Decision | Why |
+| --- | --- | --- |
+| D1 | The gate is `MacLayout.active`: one answer per process, resolved in `main()` before `runApp` from `defaultTargetPlatform == TargetPlatform.macOS` and the phone-layout switch. Unresolved it is false, so every existing test is the phone; a test sets it through a test-only setter and resets it. Never `Platform.isMacOS` | `dart:io` follows the host under `FLUTTER_TEST`: on this machine the whole suite would get columns (survey 12: 21, 23) |
+| D2 | The shell is the home route, in the root browser's place. It is not a `Scaffold`. `PlatformMenuBar` sits in `MaterialApp.builder`, inside `KeyboardInsetGuard` | Root routes then cover the sidebar with no extra work and `Navigator.of` works in a column. A shell `Scaffold` would take every column's snackbar. The menu bar must be there during onboarding, and its `dispose` clears the whole menu |
+| D3 | Placement is a table, not code in each `toX`: `AppNavigator`'s five push helpers ask `AppNavigator.shell?.place(…)`. `shell` is null on the phone, and an absent entry means "push on the root, as today" | The phone's path is untouched, and a surface converts a destination with one entry |
+| D4 | While any page route is above the shell, everything pushes on the root | A page pushed from an open dialog, or over a full-window page, would otherwise open behind it |
+| D5 | The shell's state is a `ChangeNotifier`, `ShellController`, held statically on `AppNavigator` beside `routeObserver` | `toX` and the restore replay need a synchronous answer without a context; a bloc answers a frame late, and DI would make every existing navigator test register it |
+| D6 | An entry covered in its column stays mounted, offstage, its tickers off. A section that is left is disposed once its guard has answered; its scroll and selection return through `PageStorage` and its bloc | The phone keeps covered pages alive and pages rely on it. Keeping left sections alive too (two calendars, an editor) is a cost nothing has asked for yet (§9) |
+| D7 | `RouteAware` stays the callback a page implements. A page subscribes through `AppNavigator.listen` / `unlisten` and reads where it sits from `PageSeat.of(context)` | Sixteen pages' logic already lives in `didPushNext` / `didPopNext`; on the phone `listen` is `routeObserver.subscribe`, with the same timing |
+| D8 | "Shown" means: top of its column, its section selected, no page route over the shell, the Settings panel closed. A sheet, a dialog, a menu and a form panel do not hide a page; the Settings panel does | The phone's observer fires only between page routes, and settings are page routes there: pages save on leaving for them and re-read on return. So "settings changed" needs no third event |
+| D9 | Two contracts for unsaved work. The **guard** (`PageSeat.guard`) asks "may I dispose you?" before an entry is replaced, its section changes or it goes back; it may refuse, and the selection then stays where it was. The **registry** (`UnsavedWorkRegistry`, from M0) says "write what you hold": a hidden window and a quit call `flushAll()` and never ask | `dispose` writes nothing, so a missed ask is a loss; and a refusal must not be able to keep a window from hiding |
+| D10 | ⌘Q with a dirty guarded form open is held: the form's own discard question is asked, and "keep editing" cancels the quit. `FormSheetFrame` registers this for every guarded form | A half-made form cannot be written, so this is how program §5.1's "a form's draft" is kept. It is the phone's rule (leaving a dirty form asks first) and what a Mac app does |
+| D11 | Sizes: a constant whose Mac value differs becomes a static getter on its metric class, answering from the set `MacLayout` picked; one that is equal stays `const`; an expression that read a getter loses its `const` | Some 2,000 call sites keep their names, and only the `const` contexts of the constants that differ change (survey 2: §3). A lookup through `context` would not reach static helpers and default parameters |
+| D12 | Sheets: one presenter, `showFormSheet`, with a kind per existing flag pattern. On the phone it calls `showModalBottomSheet` with that kind's flags, unchanged; on the Mac every kind is a panel on the root navigator. All 62 calls move in this workstream; a popover comes later, with the surface that needs one | "A first build may ship every sheet as a panel" (program §5.2); the anchor a popover needs is known only to its caller |
+| D13 | Commands: a page publishes bindings (id → enabled, checked, invoke) to one registry while it is shown. The menu bar is a fixed model of ids, titles and shortcuts, built in Dart; a toolbar button and a context-menu row invoke the same binding; an item with no binding is disabled | Program §5.5: the handlers are private to each State today, and `PlatformMenuBar` replaces the native menu whole |
+| D14 | The title bar (P13) is proven by numbers: a probe in debug and QA builds returns the window buttons' frames and what `hitTest` answers at a point. The lead takes P13's fallback — the standard title bar above the toolbars — if the toolbar's zone cannot take both clicks and drags | A screenshot of the real window needs a permission prompt, and the QA agent's own shot stops at the Flutter view |
+| D15 | The phone-layout switch is the environment variable `ANTA_PHONE_LAYOUT=1`, read once at start-up by `MacLayout` and, from S1, by the window's Swift; `qa run` and `qa relaunch` take `--[no-]phone-layout`, and a pass inherits the variable from its shell (S0) | §4.1 had left the mechanism open. A launch argument reaches Dart only through a `main` with a parameter, and a test pins the text `void main() async {` (`shared_refresh_wiring_test.dart:528`); the variable needs no change to `main` and Swift reads it before the window shows. S1's build proves that it reaches the signed, sandboxed app |
+
+## 4. The spec
+
+A name here is the name to build; a signature may grow, and a change to one is reported, since surfaces build to them.
+
+### 4.1 The gate
+
+`MacLayout` in `lib/core/`: `static bool get active`; `static void resolve({required bool phoneLayout})`, called once in `main()`; a `@visibleForTesting` setter that takes `null` to reset. The phone-layout switch is read at start-up and set without a rebuild, by whatever the QA harness can pass to the Mac app (a launch argument, or a QA override that takes a relaunch); `qa` gets a way to set it. A test helper in `test/support/` sets the macOS platform override, `MacLayout`, and a 1280 × 800 surface, and resets all three (built as `MacLayoutVariant`, a `TestVariant`: the binding checks for a leaked platform override before a tear-down runs; the switch's mechanism is D15). Nothing that differs by layout may be cached once per process: `AppTheme`'s `_light` and `_dark` are built once today (survey 12: 6).
+
+### 4.2 The window
+
+In `macos/Runner`. Content 1280 × 800 at the first launch, at least 700 × 480, the frame remembered. A full-size content view under a transparent title bar with no title; the three buttons centred on the 52 pt toolbar line at the sidebar's leading edge; the window drags by a toolbar's empty area and zooms on a double click there, and a Flutter control in that zone takes its click. Closing hides (P12): the close button flushes (`flushAll()`), then orders the window out; the app no longer ends with its last window; a Dock click and Window ▸ ANTA show it again as it was; ⌘Q quits through the exit handler of M0. One method channel carries `show`, the leading inset the buttons need (0 in full screen) with its changes, and — in debug and QA builds only — the probe of D14. With the phone-layout switch on, the window is today's: the standard title bar at 800 × 600.
+
+### 4.3 The shell and placement
+
+```dart
+enum PagePlace { root, section, sectionList, detail, deeper }
+enum ShellColumn { list, detail }
+enum UnstampedPage { newNote, search, reportDetail, check, guideTopic, shortcutEditor, vocabularyEditor }
+typedef PlaceRule = PagePlace Function(ShellColumn? from);   // null: asked from no column
+const Map<Enum, PlaceRule> shellPlaces = {};                 // NavDestinationKind or UnstampedPage; absent = root
+
+class ShellController extends ChangeNotifier {
+  NavDestination? get section;                 // null = Root, the phone's "at home"
+  List<ColumnEntry> stackOf(ShellColumn column);   // bottom first
+  List<NavDestination?> get path;              // what the history records beneath the root's routes
+  int get revision;                            // moves on every change
+  Future<T?>? place<T>(BuildContext? from, Widget page, NavDestination? to, UnstampedPage? kind);
+  Future<bool> leaveTop(ShellColumn column, [Object? result]);
+}
+```
+
+- **Places.** `section` selects a sidebar row and gives its page the whole content area; `sectionList` selects it and seats its page in the list column, the detail beside it empty (the plain ground) until something fills it; `detail` replaces what the detail column shows; `deeper` goes one level down in the asking column. `root` pushes a route, as on the phone.
+- The future `place` returns completes when its entry leaves the column, with null when it was replaced: callers await a push today (§6).
+- **Layout.** `sidebar | list 300 | detail` or `sidebar | content`, program §5.1's numbers as constants of a `ShellMetrics` class. Each column gives its child a `MediaQuery` with the column's own size. Under about 1000 the sidebar folds away, and ⌃⌘S or its button brings it over the content; while it is away the leading column's bar keeps clear of the window's buttons.
+- **Sidebar.** Its rows are data shared with the drawer (`app_drawer.dart`): the labels Calendar, Notes, Folders; P1's ten rows; "Root" at the head of Folders, which is `section == null` and shows the root browser; the sync status last. Selection in `secondaryContainer`. Ids `sidebar-*`. W2 adds the folder tree under Root.
+- **History and restore.** The history observer takes the shell's `path` as the base of what it records, format v1 unchanged; the replay goes through `place(from: null)`; the restore fingerprint includes `revision`; the seal is untouched.
+- **A phone bar in a column.** `unified_app_bars.dart` and `folder_sliver_app_bar.dart` draw no menu button in a column seat and a back chevron only when the entry is deeper (ids `shell-list-back`, `shell-detail-back`).
+
+### 4.4 The seat, shown and leaving
+
+```dart
+abstract interface class PageSeat {            // RouteSeat on the phone, ColumnSeat in a column
+  static PageSeat? of(BuildContext context);   // no inherited dependency
+  bool get isShown;                            // D8
+  bool get isFrontmost;                        // shown, and no popup route above
+  void leave([Object? result]);                // this page, wherever it sits
+  VoidCallback guard(LeaveAsk ask);            // a no-op on the phone; returns its unregister
+}
+enum LeaveReason { replaced, section, back }
+typedef LeaveAsk = Future<bool> Function(LeaveReason reason);   // true: written, may be disposed
+
+// on AppNavigator
+static void listen(RouteAware page, BuildContext context);
+static void unlisten(RouteAware page);
+```
+
+- In a column the shell calls `didPushNext` on the outgoing entry synchronously, before it notifies; `didPopNext` on the one uncovered; `didPop` on one that leaves. A page built already covered reads `isShown`.
+- `AppNavigator.pop` / `maybePop` from a column seat, with nothing local to close, is `seat.leave()`. The shell never calls `maybePop` on the home route — every column's `PopScope` hangs on it — and a debug assert refuses to pop home.
+- Asks are serialised: one in flight, the newest target wins, the selected row moves after the answer, no timeout (a slow write must not become a lost one).
+- `isTopPage`, `_isOnTop` and the `servesX` checks answer through the seat.
+
+### 4.5 Commands and the menu bar
+
+A registry service, `AppCommands`: a page publishes a map of `AppCommandId` → binding while it is shown and withdraws it when hidden; listenable. The menu model is program §5.5's eight menus, the mock's fourth board item for item, with P16's shortcuts; titles in en / de / ro. Edit's Undo, Redo, Cut, Copy, Paste and Select All go to a published binding when there is one, else to the focused field through Flutter's own text intents. View ▸ Zoom scales text through `MediaQuery.textScaler`, beside `QaTextScale`. ANTA ▸ Settings… (⌘,), Help ▸ How to use ANTA and About open today's pages until W9 moves them. Window ▸ ANTA shows the window.
+
+### 4.6 Sizes
+
+The mechanism is D11. The Mac set is `docs/macos-seam-sizes.md`, a `designer`'s spec from the approved mock: its §1 is every constant that takes a Mac value (program §5.3's roles and what must follow them), §2 the sums that prove the roles, §3 the new `ShellMetrics` and three new `FormMetrics` getters, §7 the call sites that need more than a number — literal line heights, the switch and the checkbox's boxes, the sheet header's ✕ — each fixed so that the phone does not change. Its lettered defaults A–S stand as the lead's. `FormMetrics.rowMinHeight`, `glyphSize` and `subRowInset` take their own Mac values and stop following `RowMetrics`. Floors: no text under 10 pt, no pointer target under 28. Nothing was rendered for that spec, so S10's design review measures the heights at both sets.
+
+### 4.7 The presenter and the panel
+
+`showFormSheet<T>(context, {required FormSheetKind kind, required WidgetBuilder builder})` in `lib/widgets/`. The kinds are today's flag patterns (survey 2: §1): the common one (43 calls), the guarded form (7), the guarded content-tall form (2), and each older chrome as it is (10 calls) — every kind reproducing its flags exactly on the phone.
+
+On the Mac every kind is a panel route on the root navigator: 480 wide, radius 16 on all four corners, 56 from the window's top, at most the window less 80 tall, the body scrolling, the window dimmed behind it. No drag, no pill and no handle strip (`SheetHeader`). Esc leaves through the guard. ⌘↩ invokes the frame's primary action, which the frame now knows: `FormSheetFrame` takes the action its header's Save calls. The height each builder wrote (`sheetHeightFactor`, the clamps) is the presenter's on the Mac, and a `DraggableScrollableSheet` body gets a fixed box.
+
+### 4.8 Menus, dialogs and messages
+
+Menu rows at the Mac's height, `formMenuHeight` following. `showFormMenu` also opens from a point, for a right-click, and a list of `RowAction` opens as a context menu of plain items. A chooser dialog's width is capped, a message's text wraps at a maximum width, and the default button takes Enter. A snackbar has a maximum width and sits centred. A flat row's selection is rounded, in `secondaryContainer` (`ContentRowShell`).
+
+### 4.9 The test and QA levers
+
+- **Goldens.** `macGoldenCells`, apart from `goldenCells`: 1280 × 800 light en, 1280 × 800 dark de, 700 × 480 light ro; a platform on `GoldenCell`; `goldenShellApp`; the system font's stand-in registered under the Mac family's name; a tolerance in pixels for a wide cell; one golden of the shell.
+- **QA.** A pointer kind on tap and drag; `hover`, a secondary click, a double click, a modified click, a wheel scroll, the window's size, the layout switch; `back` through the shell; a `platform` key in a suite's manifest; a `mac` suite with its prelude — every sidebar row opens, a sheet covers the sidebar, text typed before a quit is there after.
+
+## 5. Behaviour
+
+**Must not change** (with program §5.6):
+
+- With `MacLayout.active` false nothing differs: every route, flag, size, string and id. The whole suite and the 119 goldens pass unchanged; a test changes only where it read, in a `const` context, a constant that is now a getter.
+- `last_location_stack` v1, the restore seal, and `_resolveChain`'s checks on deleted targets.
+- Each sheet's flags on the phone (drag, safe area, height, shape, ground), every guard and its question.
+- `SemanticsIds`: additions only, in the blocks `shell-*`, `sidebar-*`, `menu-*`, `panel-*`.
+- The pin of `test/widgets/keyboard_inset_wiring_test.dart`: `builder:` begins with `KeyboardInsetGuard(`.
+- No table, no setting the phone must understand, no package (`pubspec.yaml` untouched), the sandbox and the bundle id as they are.
+
+**Deliberately changes**, on the Mac build only: the window's size and title bar; closing hides; the home is the shell; sheets are panels; the Mac's set of sizes; a menu bar built in Dart.
+
+## 6. Facts from the tree
+
+At `645ed7b0`; re-grep before editing.
+
+- Push helpers: `lib/services/app_navigator.dart:106, 120, 137, 169, 181`. Pushes outside them: `:766` (`toCalendarOccurrence`) and `lib/pages/sync_settings_page.dart:2094`. Helpers called from outside the navigator: `lib/main.dart:583`, `vocabularies_page.dart:95, 104`, `calendar_guide_page.dart:34`, `calendar_guide_try_alerts.dart:211`.
+- Unstamped pages: `app_navigator.dart:431, 481, 932, 948, 1004, 1046, 1604`.
+- Callers that await a push: `optimized_folder_content_page.dart:3268`, `calendar_checks_page.dart:435`, `calendar_page/actions.dart:198`. A page pushed from inside a dialog: `optimized_note_editor_page/toolbar.dart:83–87` (D4).
+- Home: `lib/main.dart:925–935` (`_buildHome`); the observers `:883–887`. Replay: `app_navigator.dart:1699–1706`, `_resolveChain` `:1726`, the fingerprint `:1715`. Recording: `navigation_history_service.dart:186–194` (`_publish`, from index 1), the seal `:67–73`.
+- Direct `RouteAware` subscribers, one line each: the editor, the browser, `all_notes_page`, `guide_book_page`, `counter_management_page`, `search_page`, `calendar_page`, `calendar_settings_page`, `calendar_overview_page`; six more go through `RouteSubscription` (survey 1: 14). `alarm_page` stays a route.
+- Left to their surfaces — raw self-pops: `optimized_note_editor_page/remote.dart:485`, `calendar_check_detail_page.dart:227`, `sharing_page.dart:583, 1037`, `vocabulary_editor_page.dart:556`; reads of `isFirst`: `chart_page.dart:302`, `optimized_folder_content_page.dart:518`.
+- Leading buttons: `unified_app_bars.dart:167–175, 483–493`, `folder_sliver_app_bar.dart:225–255`, `leading_nav_pair.dart:73, 89`. Also `share_notice_listener.dart:431` (`_pageInFront`) and `test_driver/qa_agent.dart:1131–1135` (`back`).
+- The window: `macos/Runner/Base.lproj/MainMenu.xib:333–338`, `MainFlutterWindow.swift`, `AppDelegate.swift:6`.
+- The 62 sheet calls by pattern, the frame and the metrics: survey area 2, §1–3. The levers: survey area 12.
+- From M0's alerts fix (`f8a7a176`), for S9. Three saved flows pass only where alerts ring, so they take the manifest's platform key: `calendar/11_tier1_sheets.txt:58` and `calendar/14_quick_alarm.txt` wait for `quick-alarm-row`, and `alerts/00_test_alarm.txt` needs a ring.
+- From M0's quit flush (`40557f09`), for S3. The registry asks editors only: a guarded form's draft and the editor's `_keptDeletedNotesText` are not written at a quit, and a write that fails there is only logged. A `flushToStorage` that stalls leaves the editor's `_pauses` above 0 after the registry's 3 s: nothing at a quit, but once the window only hides, every later debounced write counts as leaving and passes a failed conflict copy's hold (`optimized_note_editor_page/remote.dart:122`).
+
+## 7. Slices
+
+| | Lane | Builds | Besides the gate |
+| --- | --- | --- | --- |
+| S0 | A | The gate, its test helper and the `qa` switch (§4.1) | — |
+| S1 | A | The window (§4.2) | The probe's numbers from a QA build; the switch still opens today's window |
+| S2 | A | The shell with one content column: the controller, the sidebar's rows as sections, `place` in the helpers, recording and replay, the seat-aware `pop` with its assert (§4.3) | On a build: a row selects and never stacks, a sheet covers the sidebar, a section survives a relaunch |
+| S3 | A | The seat, `listen` / `unlisten` in the nine direct subscribers and `RouteSubscription`, the guard, D10's question, the flush on hide (§4.4) | — |
+| S4 | A | Two columns and `deeper`, the column's `MediaQuery`, a phone bar in a column, the folding sidebar (§4.3) | — |
+| S5 | A | Commands and the menu bar (§4.5) | On a build: every menu item's state |
+| S6 | B | The size mechanism and the Mac set (§4.6) | — |
+| S7 | B | The presenter, the panel and the 62 calls (§4.7) | — |
+| S8 | B | Menus, dialogs and messages (§4.8) | — |
+| S9 | A | The levers and the `mac` suite (§4.9) | The suite green on the macOS build |
+| S10 | A | The close: the phone's saved suites on the emulator, the design review of the primitives at the Mac's sizes, the references (`ui-language`, `anta-context`, `qa-emulator`, `flutter-principles`), the pull request | — |
+
+Lane B owns `lib/constants/` (the metric classes and `app_theme.dart`), `form_sheet_frame.dart`, `form_rows/sheet_header.dart`, the presenter, `form_menu_item.dart`, `content_rows.dart`, `app_dialogs.dart`, `overlay_snackbar.dart` and `lib/utils/custom_snackbar.dart`; in any other file it changes only the line a `const` or a sheet call sits on. Lane A owns the rest of §6. Lane B starts after S0.
+
+## 8. Definition of done
+
+1. With `MacLayout.active` false: the suite green, the goldens unchanged, the phone's saved suites green on the emulator.
+2. On the macOS QA build at 1280 × 800 and at 700 × 480, light and dark, en / de / ro: every sidebar row opens its page and a second click on it does nothing; a sheet opens as a panel over the dimmed window, Esc and ⌘↩ work, a dirty form asks; closing hides the window and the Dock brings it back as it was; ⌘Q writes what is unsaved and asks with a dirty form open; the section is there again at the next launch.
+3. The probe: the window buttons' centre sits on the toolbar's line; a click at a toolbar button's centre reaches Flutter; the toolbar's empty area drags.
+4. The menu bar shows the eight menus in three languages; an item with no binding is disabled; Edit's items work in a plain text field.
+5. No `showModalBottomSheet` call is left outside the presenter (grep), and no primitive holds a literal of §5.3's phone values.
+6. The `mac` suite is green and `qa errors` is clean.
+7. `ui-language` and `anta-context` say how a surface uses the seam: a place entry, `listen`, a guard, a binding, `showFormSheet`.
+
+## 9. Deferred
+
+- **Popovers** — an anchor on `showFormSheet`: when the first surface needs one (W5), through the hot-file route.
+- **Left sections kept alive** (D6): if a surface shows state that `PageStorage` and its bloc cannot bring back. P19's "returns to the page as it was left" is the test.
+- **The developer-mode unlock** (five taps on the drawer's header) needs a home on the Mac: W9, with About.
+- **`SystemNavigator.pop()` after a database switch, a restore or "Delete all data"** (`database_settings_page.dart:836, 939, 1295`): W10 checks what the flush then writes on the Mac. By reading, the location service — emptied by the switch, still recording — can write an empty location into the database now active, and an editor still mounted its position; the phone's pause does the same.
+- **Two FABs' hero tags in two columns** (`counter_management_page.dart:65`, `calendar_add_fab.dart:287`): their surfaces, where the FAB goes anyway.
+- **A chart stops whenever another app has focus** (`chart_page.dart:219`): W8.
