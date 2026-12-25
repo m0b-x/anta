@@ -62,7 +62,7 @@ void main() {
       await shell.pump(tester);
       final guarded = _Guarded(asks: asks);
       if (covering) {
-        shell.controller.debugCover(ColumnEntry(guarded));
+        shell.cover(guarded);
       } else {
         unawaited(shell.open(calendarPlace, page: guarded));
       }

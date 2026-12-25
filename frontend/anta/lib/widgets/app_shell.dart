@@ -36,8 +36,8 @@ class ShellHomeRoute extends MaterialPageRoute<void> {
   }
 }
 
-/// The Mac's home: a sidebar that is always there and one content column,
-/// drawn from [controller].
+/// The Mac's home: a sidebar that is always there and beside it one content
+/// column, or a list and its detail, drawn from [controller].
 ///
 /// Not a `Scaffold`: it would take every column's snackbar for itself. And
 /// the home route, so that a page pushed on the root covers the sidebar as it
@@ -99,6 +99,10 @@ class _AppShellState extends State<AppShell> with RouteAware {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final controller = widget.controller;
+    final hairline = ColoredBox(
+      color: colors.rowDivider,
+      child: const SizedBox(width: ShellMetrics.columnHairline),
+    );
     // Held whatever a page below calls: the home is the navigator's only
     // route, and a back that bubbles past it ends the app
     // (`SystemNavigator.pop` is `terminate:` on macOS).
@@ -111,31 +115,42 @@ class _AppShellState extends State<AppShell> with RouteAware {
           color: colors.rowGroup,
           child: ListenableBuilder(
             listenable: controller,
-            builder: (context, _) => Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: ShellMetrics.sidebarZoneWidth,
-                  child: AppSidebar(
-                    section: controller.section,
-                    onRoot: controller.showRoot,
-                  ),
-                ),
-                ColoredBox(
-                  color: colors.rowDivider,
-                  child: const SizedBox(width: ShellMetrics.columnHairline),
-                ),
-                Expanded(
-                  child: _Column(
-                    seat: ColumnSeat(
-                      controller,
-                      ShellColumn.detail,
-                      controller.stackOf(ShellColumn.detail).last,
+            builder: (context, _) {
+              final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: ShellMetrics.sidebarZoneWidth,
+                    child: AppSidebar(
+                      section: controller.section,
+                      onRoot: controller.showRoot,
                     ),
                   ),
-                ),
-              ],
-            ),
+                  hairline,
+                  if (hasList) ...[
+                    SizedBox(
+                      width: ShellMetrics.listWidth,
+                      child: _Column(
+                        controller: controller,
+                        column: ShellColumn.list,
+                        identifier: SemanticsIds.shellList,
+                      ),
+                    ),
+                    hairline,
+                  ],
+                  Expanded(
+                    child: _Column(
+                      controller: controller,
+                      column: ShellColumn.detail,
+                      identifier: hasList
+                          ? SemanticsIds.shellDetail
+                          : SemanticsIds.shellContent,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -143,16 +158,24 @@ class _AppShellState extends State<AppShell> with RouteAware {
   }
 }
 
-/// One column showing the page of [seat].
+/// One column showing the top page of [column], the others alive beneath it;
+/// with none, the shell's own ground.
 class _Column extends StatelessWidget {
-  const _Column({required this.seat});
+  const _Column({
+    required this.controller,
+    required this.column,
+    required this.identifier,
+  });
 
-  final ColumnSeat seat;
+  final ShellController controller;
+  final ShellColumn column;
+  final String identifier;
 
   @override
   Widget build(BuildContext context) {
+    final entries = controller.stackOf(column);
     return Semantics(
-      identifier: SemanticsIds.shellContent,
+      identifier: identifier,
       container: true,
       explicitChildNodes: true,
       // A page's drawer slides in from beyond its own edge, which here is
@@ -163,14 +186,45 @@ class _Column extends StatelessWidget {
             // The column's size and not the window's, or a page that lays out
             // by the width it reads overflows beside the sidebar.
             data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-            child: ShellSeat(
-              // By entry: All notes and Recent are one widget, and a row must
-              // not hand its page's state to the next.
-              key: ObjectKey(seat.entry),
-              seat: seat,
-              child: seat.entry.page,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final entry in entries)
+                  _Seated(
+                    // By entry: All notes and Recent are one widget, and a row
+                    // must not hand its page's state to the next.
+                    key: ObjectKey(entry),
+                    seat: ColumnSeat(controller, column, entry),
+                    isTop: identical(entry, entries.last),
+                  ),
+              ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The page of [seat], kept as it is while another lies over it: the phone's
+/// covered routes keep their state too, and pages rely on it. Then it is not
+/// drawn, runs no animation and holds no focus, or keys typed over it would
+/// reach it.
+class _Seated extends StatelessWidget {
+  const _Seated({super.key, required this.seat, required this.isTop});
+
+  final ColumnSeat seat;
+  final bool isTop;
+
+  @override
+  Widget build(BuildContext context) {
+    return Offstage(
+      offstage: !isTop,
+      child: TickerMode(
+        enabled: isTop,
+        child: ExcludeFocus(
+          excluding: !isTop,
+          child: ShellSeat(seat: seat, child: seat.entry.page),
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -27,11 +29,17 @@ const NavDestination settingsPlace = NavDestination(
 /// The Mac's home as `main.dart` mounts it — the shell on the app's own
 /// navigator, its history recorded — over stub pages, so a suite sees where a
 /// page lands without the blocs a real one reads.
+///
+/// Its rules are the app's with those handed to it, and one for [cover].
 class ShellHarness {
   ShellHarness({
     Widget root = const StubPage('root'),
     NavigationHistoryService? history,
-  }) : controller = ShellController(root: root),
+    Map<Enum, PlaceRule> places = const {},
+  }) : controller = ShellController(
+         root: root,
+         places: {...shellPlaces, UnstampedPage.check: _deeper, ...places},
+       ),
        history = history ?? NavigationHistoryService();
 
   final ShellController controller;
@@ -96,6 +104,21 @@ class ShellHarness {
         page ?? StubPage(place.kind.name),
         destination: place,
       );
+
+  static PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
+
+  /// Seats [page] over the top page of the column [from], by default the one
+  /// that has the section's page, and answers its entry.
+  ColumnEntry cover(Widget page, {ShellColumn? from}) {
+    unawaited(
+      AppNavigator.rootPush<Object?>(
+        page,
+        kind: UnstampedPage.check,
+        from: from,
+      ),
+    );
+    return controller.stackOf(controller.landed!).last;
+  }
 }
 
 class StubPage extends StatelessWidget {

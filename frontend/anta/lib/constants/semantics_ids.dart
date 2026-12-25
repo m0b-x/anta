@@ -205,9 +205,12 @@ abstract final class SemanticsIds {
   static const String sidebarRoot = 'sidebar-root';
   static const String sidebarSync = 'sidebar-sync';
 
-  /// The column beside the sidebar, so a flow can look for a page's control
-  /// inside it.
+  /// The columns beside the sidebar, so a flow can look for a page's control
+  /// inside one: [shellContent] where there is one, [shellList] and
+  /// [shellDetail] where there are two.
   static const String shellContent = 'shell-content';
+  static const String shellList = 'shell-list';
+  static const String shellDetail = 'shell-detail';
 
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.

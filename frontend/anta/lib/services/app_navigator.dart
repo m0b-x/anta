@@ -304,12 +304,15 @@ abstract final class AppNavigator {
     return Navigator.canPop(context);
   }
 
+  /// [from] is the column of the Mac's shell that asks, for a caller that
+  /// knows it and has no context in it; the phone does not read it.
   static Future<T?> rootPush<T>(
     Widget page, {
     NavDestination? destination,
     UnstampedPage? kind,
+    ShellColumn? from,
   }) {
-    return shell?.place<T>(null, page, destination, kind) ??
+    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
         _navigator.push<T>(
           MaterialPageRoute(
             builder: (_) => page,
@@ -320,13 +323,15 @@ abstract final class AppNavigator {
 
   /// Pushes onto the root navigator with no transition. Restore replays a
   /// whole chain at once, and three stacked slide-ins on cold launch read as
-  /// a slideshow rather than as an app that never left.
+  /// a slideshow rather than as an app that never left. [from] is
+  /// [rootPush]'s.
   static Future<T?> rootPushInstant<T>(
     Widget page, {
     NavDestination? destination,
     UnstampedPage? kind,
+    ShellColumn? from,
   }) {
-    return shell?.place<T>(null, page, destination, kind) ??
+    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
         _navigator.push<T>(
           PageRouteBuilder(
             pageBuilder: (context, animation, secondaryAnimation) => page,
@@ -500,7 +505,8 @@ abstract final class AppNavigator {
   /// and is gone back to and served there like a stamped route.
   ///
   /// Live and not shown, which is the seat's to say ([PageSeat.isShown]).
-  /// Both read the shell's one stack, so they cannot name different pages.
+  /// Only the section's own page is found: the kinds looked for are all
+  /// sections, and a page opened beside one or over it is not.
   ///
   /// [_isOnTop] keeps to [_isStamped]: a section picked again is the shell's
   /// to answer, by its arguments and not by its kind alone.
@@ -1869,13 +1875,21 @@ abstract final class AppNavigator {
 
     // On the Mac a sidebar page is placed, not pushed, and one more replaces
     // it: a phone's calendar with the overview over it opens the overview.
+    // Each page asks from the column the one before it landed in, or one that
+    // was deeper in the detail would come back in its place.
+    ShellColumn? from;
     for (final entry in resolved) {
       unawaited(
         rootPushInstant<Object?>(
           _pageFor(entry),
           destination: entry.destination,
+          from: from,
         ),
       );
+      from = shell?.landed;
+      // In front still and landed nowhere: it waits for a guard, and the next
+      // one would overtake it.
+      if (shell != null && shell.isInFront && from == null) return;
     }
   }
 

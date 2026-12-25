@@ -13,13 +13,24 @@ void main() {
   const calendar = NavDestination(NavDestinationKind.calendar);
   const alerts = NavDestination(NavDestinationKind.alerts);
   const charts = NavDestination(NavDestinationKind.charts);
+
+  /// The one with a list column.
+  const allNotes = NavDestination(NavDestinationKind.allNotes);
   const page = SizedBox();
 
   late ShellController shell;
   late int heard;
 
   setUp(() {
-    shell = ShellController(root: const SizedBox());
+    shell = ShellController(
+      root: const SizedBox(),
+      places: {
+        ...shellPlaces,
+        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+        UnstampedPage.check: (_) => PagePlace.deeper,
+        UnstampedPage.reportDetail: (_) => PagePlace.detail,
+      },
+    );
     heard = 0;
     shell.addListener(() => heard++);
   });
@@ -53,11 +64,29 @@ void main() {
     return answers;
   }
 
-  /// Seats a second page, as no rule does yet.
-  ColumnEntry cover() {
-    final entry = ColumnEntry(page);
-    shell.debugCover(entry);
-    return entry;
+  /// Seats a page over the top one of the column [from], by default the one
+  /// that has the section's page.
+  ColumnEntry cover({ShellColumn? from}) {
+    unawaited(
+      shell.place<void>(
+        null,
+        page,
+        null,
+        UnstampedPage.check,
+        fromColumn: from,
+      ),
+    );
+    return shell.stackOf(shell.landed!).last;
+  }
+
+  /// Replaces what the detail column shows, and collects what its future
+  /// answers.
+  List<Object?> replace() {
+    final answers = <Object?>[];
+    shell
+        .place<Object?>(null, page, null, UnstampedPage.reportDetail)!
+        .then(answers.add);
+    return answers;
   }
 
   group('asked', () {
@@ -468,45 +497,137 @@ void main() {
     });
   });
 
-  group('the columns are read when a move acts', () {
-    testWidgets('a page seated above meanwhile is asked as well', (
-      tester,
-    ) async {
+  group('a page placed', () {
+    testWidgets('in the detail asks every page that goes, top first, and a '
+        'refusal keeps them all', (tester) async {
       await mount(tester);
-      pick(calendar);
-      final below = _Guard(topSeat());
-      pick(alerts);
-      final entry = cover();
-      final above = _Guard(topSeat());
-      var left = false;
-      unawaited(entry.left.then((_) => left = true));
+      for (final section in [calendar, allNotes]) {
+        pick(section);
+        final hasList = section == allNotes;
+        final sectionGuard = _Guard(
+          ColumnSeat(
+            shell,
+            hasList ? ShellColumn.list : ShellColumn.detail,
+            shell.stackOf(hasList ? ShellColumn.list : ShellColumn.detail).last,
+          ),
+        );
+        final shown = replace();
+        final below = _Guard(topSeat());
+        cover();
+        final above = _Guard(topSeat());
+        final kept = shell.stackOf(ShellColumn.detail);
 
-      below.answer(true);
-      await tester.pump();
-      expect(above.asked, [LeaveReason.section]);
-      expect(shell.section, calendar);
+        final refused = replace();
+        expect(above.asked, [LeaveReason.replaced]);
+        above.answer(true);
+        await tester.pump();
+        expect(below.asked, [LeaveReason.replaced]);
+        below.answer(false);
+        await tester.pump();
+        expect(shell.stackOf(ShellColumn.detail), kept);
+        expect(refused, [null]);
+        expect(shown, isEmpty);
 
-      above.answer(true);
-      await tester.pump();
-      expect(shell.section, alerts);
-      expect(left, isTrue);
+        final landed = replace();
+        below.answer(true);
+        await tester.pump();
+        expect(shell.stackOf(ShellColumn.detail), hasLength(hasList ? 1 : 2));
+        expect(shown, [null]);
+        expect(landed, isEmpty);
+        expect(above.asked, hasLength(1), reason: 'clean since its yes');
+        expect(sectionGuard.asked, isEmpty, reason: 'it stays');
+        sectionGuard.leave();
+      }
     });
 
-    testWidgets('a way back takes no page that came over its own', (
-      tester,
-    ) async {
+    testWidgets('over another asks nobody', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      final guard = _Guard(topSeat());
+
+      cover();
+
+      expect(shell.stackOf(ShellColumn.detail), hasLength(2));
+      expect(guard.asked, isEmpty);
+    });
+
+    testWidgets('while one is asked waits its turn when pages go for it, and '
+        'the newest wins', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      replace();
+      final guard = _Guard(topSeat());
+
+      final section = pick(alerts);
+      final overtaken = replace();
+      final newest = replace();
+      expect(shell.landed, isNull);
+      await tester.pump();
+      expect([...section, ...overtaken], [null, null]);
+      expect(guard.asked, [LeaveReason.section]);
+
+      guard.answer(true);
+      await tester.pump();
+      expect(shell.section, allNotes);
+      expect(shell.landed, ShellColumn.detail);
+      expect(shell.stackOf(ShellColumn.detail), hasLength(1));
+      expect(newest, isEmpty);
+    });
+
+    testWidgets('over the page being asked calls off what waits for it, a pick '
+        'or a way back', (tester) async {
       await mount(tester);
       pick(calendar);
       cover();
       final guard = _Guard(topSeat());
+      final section = pick(alerts);
       final back = shell.leaveTop(ShellColumn.detail);
       final entry = cover();
 
       guard.answer(true);
 
       expect(await back, isFalse);
+      expect(section, [null]);
       expect(shell.stackOf(ShellColumn.detail), hasLength(3));
       expect(shell.stackOf(ShellColumn.detail).last, same(entry));
+    });
+
+    testWidgets("in two columns, another section asks the detail's pages "
+        "first, then the list's", (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      final order = <String>[];
+      void guard(String name, ShellColumn column) {
+        var isClean = false;
+        ColumnSeat(shell, column, shell.stackOf(column).last).guard(
+          isClean: () => isClean,
+          ask: (reason) async {
+            order.add('$name ${reason.name}');
+            return isClean = true;
+          },
+        );
+      }
+
+      guard('list', ShellColumn.list);
+      cover();
+      guard('deeper list', ShellColumn.list);
+      replace();
+      guard('detail', ShellColumn.detail);
+      cover(from: ShellColumn.detail);
+      guard('deeper detail', ShellColumn.detail);
+
+      pick(alerts);
+      await tester.pump();
+
+      expect(order, [
+        'deeper detail section',
+        'detail section',
+        'deeper list section',
+        'list section',
+      ]);
+      expect(shell.section, alerts);
+      expect(shell.stackOf(ShellColumn.list), isEmpty);
+      expect(shell.stackOf(ShellColumn.detail), hasLength(1));
     });
 
     testWidgets('the no of a page that a newer way back leaves in place does '

@@ -457,8 +457,7 @@ void main() {
         (openSheet, 'sheet'),
         (() => unawaited(shell.open(settingsPlace)), 'page settings'),
       ]) {
-        final entry = ColumnEntry(const StubPage('above'));
-        shell.controller.debugCover(entry);
+        final entry = shell.cover(const StubPage('above'));
         open();
         await tester.pumpAndSettle();
 
@@ -480,8 +479,7 @@ void main() {
       await tester.pump();
       final context = at(tester, 'calendar');
       final below = PageSeat.of(context)!;
-      final entry = ColumnEntry(const StubPage('above'));
-      shell.controller.debugCover(entry);
+      final entry = shell.cover(const StubPage('above'));
       final above = ColumnSeat(shell.controller, ShellColumn.detail, entry);
 
       below.leave();

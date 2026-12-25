@@ -615,6 +615,151 @@ void main() {
       await teardownApp(tester);
     });
 
+    group('with a list and its detail', () {
+      /// A list section, a folder deeper where it is opened, a note beside a
+      /// list and over a note.
+      final places = <Enum, PlaceRule>{
+        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+        NavDestinationKind.folder: (_) => PagePlace.deeper,
+        NavDestinationKind.note: (from) =>
+            from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail,
+      };
+
+      /// All notes with a folder over it, a note beside them and another over
+      /// that.
+      Future<List<NavDestination>> storeChain(WidgetTester tester) async {
+        final training = await folders.createFolder(name: 'Training');
+        final ids = [
+          for (final title in ['Monday', 'Wednesday'])
+            (await notes.createNote(
+              folderId: training.id,
+              title: title,
+              content: 'squat',
+            )).id,
+        ];
+        return [
+          allNotesPlace,
+          NavDestination.folder(folderId: training.id, title: 'Training'),
+          for (final id in ids)
+            NavDestination.note(noteId: id, folderId: training.id),
+        ];
+      }
+
+      Future<ShellHarness> launchColumns(
+        WidgetTester tester, {
+        Widget root = const StubPage('root'),
+      }) async {
+        final shell = ShellHarness(
+          history: history,
+          places: places,
+          root: root,
+        );
+        await shell.pump(tester);
+        shell.routes.pushed.clear();
+        return shell;
+      }
+
+      List<List<NavDestination?>> columns(ShellHarness shell) => [
+        for (final column in ShellColumn.values)
+          [
+            for (final entry in shell.controller.stackOf(column))
+              entry.destination,
+          ],
+      ];
+
+      testWidgets('both stacks survive a relaunch as they were', (
+        tester,
+      ) async {
+        final [section, folder, note, deeper] = await storeChain(tester);
+        final before = await launchColumns(tester);
+        await restore(tester);
+        unawaited(before.open(section));
+        unawaited(before.open(note));
+        for (final (to, from) in [
+          (folder, ShellColumn.list),
+          (deeper, ShellColumn.detail),
+        ]) {
+          unawaited(
+            AppNavigator.rootPush<void>(
+              const StubPage('over'),
+              destination: to,
+              from: from,
+            ),
+          );
+        }
+        final stacks = [
+          [section, folder],
+          [note, deeper],
+        ];
+        expect(columns(before), stacks);
+        await tester.runAsync(history.flush);
+        await teardownApp(tester);
+
+        history.dispose();
+        history = NavigationHistoryService(
+          writeDebounce: const Duration(milliseconds: 10),
+        );
+        GetIt.I.unregister<NavigationHistoryService>();
+        GetIt.I.registerSingleton<NavigationHistoryService>(history);
+        final after = await launchColumns(tester);
+        await restore(tester);
+
+        expect(columns(after), stacks);
+        expect(pushedOver(after), isEmpty);
+        expect(history.stack, [section, folder, note, deeper]);
+
+        await teardownApp(tester);
+      });
+
+      testWidgets('a chain stops at a page that no longer resolves', (
+        tester,
+      ) async {
+        final [section, folder, note, deeper] = await storeChain(tester);
+        await settings.saveLastLocationStack([section, folder, note, deeper]);
+        await notes.deleteNote(note.noteId!);
+        final shell = await launchColumns(tester);
+
+        await restore(tester);
+
+        expect(columns(shell), [
+          [section, folder],
+          isEmpty,
+        ]);
+
+        await teardownApp(tester);
+      });
+
+      testWidgets('a page that waits for a guard is not overtaken by the ones '
+          'recorded over it', (tester) async {
+        final chain = await storeChain(tester);
+        await settings.saveLastLocationStack(chain);
+        final shell = await launchColumns(tester);
+        final mayGo = Completer<bool>();
+        var isClean = false;
+        ColumnSeat(
+          shell.controller,
+          ShellColumn.detail,
+          shell.controller.stackOf(ShellColumn.detail).single,
+        ).guard(isClean: () => isClean, ask: (_) => mayGo.future);
+
+        await restore(tester);
+        expect(columns(shell), [
+          isEmpty,
+          [null],
+        ]);
+
+        isClean = true;
+        await tester.runAsync(() async => mayGo.complete(true));
+        expect(columns(shell), [
+          [allNotesPlace],
+          isEmpty,
+        ]);
+        expect(pushedOver(shell), isEmpty);
+
+        await teardownApp(tester);
+      });
+    });
+
     // No route moves, so the revision alone can tell; back at Root by the
     // time the replay looks, the section alone could not.
     testWidgets('a sidebar row pressed during resolution cancels the replay', (
