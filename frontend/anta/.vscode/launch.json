@@ -20,6 +20,19 @@
             "request": "launch",
             "type": "dart",
             "flutterMode": "release"
+        },
+        {
+            // The desktop builds, whatever device the status bar has selected.
+            "name": "anta (macOS)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "macos"
+        },
+        {
+            "name": "anta (Windows)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "windows"
         }
     ]
 }

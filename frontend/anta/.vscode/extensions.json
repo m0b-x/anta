@@ -1,0 +1,9 @@
+{
+    // What a fresh checkout on either machine is offered: the Flutter tooling
+    // (it brings Dart-Code.dart-code with it) and Claude Code, which reads
+    // .claude/ (settings, hooks, agents, skills, workflows) as the CLI does.
+    "recommendations": [
+        "Dart-Code.flutter",
+        "anthropic.claude-code"
+    ]
+}
