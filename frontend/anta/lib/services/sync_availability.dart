@@ -8,8 +8,10 @@ import '../core/qa/qa_mode.dart';
 ///
 /// `google_sign_in` ships no Windows or Linux implementation, so the sign-in
 /// path cannot work there regardless of what the Firebase plugins support.
-/// Everything sync-related routes through here rather than testing the
-/// platform itself, so desktop stays local-only in exactly one place.
+/// macOS has one, and signs in when the build carries the keychain group
+/// (`macos/Runner/Configs/AppInfo.xcconfig`). Everything sync-related routes
+/// through here rather than testing the platform itself, so Windows and Linux
+/// stay local-only in exactly one place.
 ///
 /// A QA build is local-only too unless it opts in: identity is global to the
 /// install, so an automation run must not inherit the owner's session.
@@ -18,18 +20,20 @@ import '../core/qa/qa_mode.dart';
 abstract final class SyncAvailability {
   static bool get isSupported => resolve(
     web: kIsWeb,
-    phone: !kIsWeb && (Platform.isAndroid || Platform.isIOS),
+    signIn:
+        !kIsWeb &&
+        (Platform.isAndroid || Platform.isIOS || Platform.isMacOS),
     qaBuild: QaMode.enabled,
     qaAllowsCloud: QaMode.allowCloud,
   );
 
   static bool resolve({
     required bool web,
-    required bool phone,
+    required bool signIn,
     required bool qaBuild,
     required bool qaAllowsCloud,
   }) {
-    if (web || !phone) return false;
+    if (web || !signIn) return false;
     return !qaBuild || qaAllowsCloud;
   }
 }

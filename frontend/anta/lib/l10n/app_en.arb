@@ -6871,9 +6871,9 @@
   "@syncUnavailablePlatform": {
     "description": "Shown on desktop, where cloud sync cannot run"
   },
-  "syncUnavailablePlatformDesc": "Sharing works on Android and iOS. Your data stays on this device.",
+  "syncUnavailablePlatformDesc": "Sharing works on Android, iOS and macOS. Your data stays on this device.",
   "@syncUnavailablePlatformDesc": {
-    "description": "Explains that desktop remains local-only"
+    "description": "Explains that Windows and Linux remain local-only"
   },
   "syncConflictCopyTitle": "{title} (conflict copy, {dateTime})",
   "@syncConflictCopyTitle": {

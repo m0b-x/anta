@@ -2727,7 +2727,7 @@
   "notSignedIn": "Nicht angemeldet",
   "signingIn": "Anmeldung läuft…",
   "syncUnavailablePlatform": "Auf dieser Plattform nicht verfügbar",
-  "syncUnavailablePlatformDesc": "Teilen funktioniert auf Android und iOS. Deine Daten bleiben auf diesem Gerät.",
+  "syncUnavailablePlatformDesc": "Teilen funktioniert auf Android, iOS und macOS. Deine Daten bleiben auf diesem Gerät.",
   "syncConflictCopyTitle": "{title} (Konfliktkopie, {dateTime})",
   "@syncConflictCopyTitle": {
     "placeholders": {

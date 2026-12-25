@@ -5,3 +5,6 @@
 # Xcode-related
 **/dgph
 **/xcuserdata/
+
+# This machine's signing team (see Runner/Configs/AppInfo.xcconfig)
+/Runner/Configs/Signing.local.xcconfig

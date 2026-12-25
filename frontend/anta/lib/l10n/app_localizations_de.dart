@@ -5527,7 +5527,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get syncUnavailablePlatformDesc =>
-      'Teilen funktioniert auf Android und iOS. Deine Daten bleiben auf diesem Gerät.';
+      'Teilen funktioniert auf Android, iOS und macOS. Deine Daten bleiben auf diesem Gerät.';
 
   @override
   String syncConflictCopyTitle(String title, DateTime dateTime) {

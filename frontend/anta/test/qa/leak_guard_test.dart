@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:anta/services/sync_availability.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,11 +11,11 @@ import '../../tool/qa/src/runner.dart';
 
 void main() {
   group('SyncAvailability.resolve', () {
-    test('a phone build can sync, desktop and web cannot', () {
+    test('a build with Google sign-in can sync, one without and web cannot', () {
       expect(
         SyncAvailability.resolve(
           web: false,
-          phone: true,
+          signIn: true,
           qaBuild: false,
           qaAllowsCloud: false,
         ),
@@ -22,7 +24,7 @@ void main() {
       expect(
         SyncAvailability.resolve(
           web: false,
-          phone: false,
+          signIn: false,
           qaBuild: false,
           qaAllowsCloud: false,
         ),
@@ -31,7 +33,7 @@ void main() {
       expect(
         SyncAvailability.resolve(
           web: true,
-          phone: false,
+          signIn: false,
           qaBuild: false,
           qaAllowsCloud: true,
         ),
@@ -43,7 +45,7 @@ void main() {
       expect(
         SyncAvailability.resolve(
           web: false,
-          phone: true,
+          signIn: true,
           qaBuild: true,
           qaAllowsCloud: false,
         ),
@@ -52,7 +54,7 @@ void main() {
       expect(
         SyncAvailability.resolve(
           web: false,
-          phone: true,
+          signIn: true,
           qaBuild: true,
           qaAllowsCloud: true,
         ),
@@ -63,7 +65,10 @@ void main() {
     test(
       'this test binary is not a QA build, so the live gate is the platform rule',
       () {
-        expect(SyncAvailability.isSupported, isFalse);
+        expect(
+          SyncAvailability.isSupported,
+          Platform.isAndroid || Platform.isIOS || Platform.isMacOS,
+        );
       },
     );
   });
