@@ -47,6 +47,7 @@ import 'services/firebase_bootstrap.dart';
 import 'services/import_export_service.dart';
 import 'services/label_appearance_service.dart';
 import 'services/lock_screen_state.dart';
+import 'services/mac_window.dart';
 import 'services/navigation_history_service.dart';
 import 'services/pending_navigation.dart';
 import 'services/permission_service.dart';
@@ -379,6 +380,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PendingNavigationQueue.instance.addListener(_scheduleNavigationDrain);
+    // Only what is unsaved, unlike a quit: the app runs on behind a hidden
+    // window, and with it every other debounced write.
+    if (MacLayout.active) {
+      unawaited(
+        MacWindow.instance.attach(
+          onClose: getIt<UnsavedWorkRegistry>().flushAll,
+        ),
+      );
+    }
     _listenForRings();
     _checkOnboarding();
     // Post-frame and unawaited: the launch reconcile reads the calendar's

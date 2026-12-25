@@ -1,15 +1,382 @@
 import Cocoa
 import FlutterMacOS
 
-class MainFlutterWindow: NSWindow {
+/// ANTA's one window.
+///
+/// On the Mac layout the app's own 52 pt toolbars take the title bar's place and
+/// closing only hides; with the phone-layout switch on it is the stock Flutter
+/// window of the xib. `MacWindow` in `lib/services/mac_window.dart` is the Dart
+/// side of the channel.
+class MainFlutterWindow: NSWindow, NSWindowDelegate {
+  /// Whether this launch keeps the phone's layout: the variable and the rule of
+  /// `MacLayout.phoneLayoutRequested`, where anything but `1` is the Mac's.
+  static let phoneLayout = ProcessInfo.processInfo.environment["ANTA_PHONE_LAYOUT"] == "1"
+
+  private static let firstContentSize = NSSize(width: 1280, height: 800)
+  private static let smallestContentSize = NSSize(width: 700, height: 480)
+  private static let frameName = "MainFlutterWindow"
+
+  /// How long a close waits for Dart: a second more than Dart gives a write
+  /// (`AppConstants.unsavedWorkFlushLimit`), so only a Dart side that does not
+  /// answer at all runs into it.
+  private static let closePatience: TimeInterval = 4
+
+  private var channel: FlutterMethodChannel?
+
+  /// The press a drag starts from. A drag is asked for by Dart a moment after
+  /// AppKit handed the press out, and it must begin where the press was.
+  private var lastPress: NSEvent?
+
+  private var leadingInset: CGFloat = 0
+  private var pendingHide: DispatchWorkItem?
+  private var hidesAfterFullScreen = false
+
+  #if DEBUG
+  /// What the last press on a toolbar's empty area came to, for the probe.
+  private var lastPressOutcome: String?
+
+  /// Set while the probe makes a press: no real button is down then, which
+  /// would otherwise end it as one already let go.
+  private var probePresses = false
+  #endif
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    let channel = FlutterMethodChannel(
+      name: "com.alexzamfir.anta/mac_window",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+    self.channel = channel
+
+    if !Self.phoneLayout {
+      takeTitleBar()
+      placeForLaunch()
+    }
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
   }
+
+  // MARK: The title bar
+
+  /// Gives the title bar's place to the app's toolbars and leaves the window
+  /// its three buttons.
+  private func takeTitleBar() {
+    delegate = self
+    styleMask.insert(.fullSizeContentView)
+    titlebarAppearsTransparent = true
+    titleVisibility = .hidden
+    titlebarSeparatorStyle = .none
+    // Empty on purpose: a unified toolbar is what makes AppKit centre the three
+    // buttons on a 52 pt line, and keep them there through every resize.
+    toolbar = NSToolbar(identifier: "main")
+    toolbarStyle = .unified
+    // The window server drags a window by the whole title bar, whatever Flutter
+    // draws and handles there. Taking the area out of its hands with a view, and
+    // not with `isMovable`, keeps the system's own Move & Resize working.
+    if let titleBar = standardWindowButton(.closeButton)?.superview {
+      let cover = UndraggableView(frame: titleBar.bounds)
+      cover.autoresizingMask = [.width, .height]
+      titleBar.addSubview(cover, positioned: .below, relativeTo: nil)
+    }
+    layoutIfNeeded()
+    leadingInset = buttonsEnd
+  }
+
+  /// The first launch's size, or the frame the last one left.
+  private func placeForLaunch() {
+    // The frame below is the one memory of where the window was: the system's
+    // restoration could bring back the phone layout's.
+    isRestorable = false
+    contentMinSize = Self.smallestContentSize
+    if !setFrameUsingName(Self.frameName) {
+      let room = screen?.visibleFrame.size ?? Self.firstContentSize
+      setContentSize(
+        NSSize(
+          width: min(Self.firstContentSize.width, room.width),
+          height: min(Self.firstContentSize.height, room.height)))
+      center()
+    }
+    setFrameAutosaveName(Self.frameName)
+  }
+
+  /// Where the last of the three buttons ends, from the window's leading edge.
+  private var buttonsEnd: CGFloat {
+    guard let button = standardWindowButton(.zoomButton) else { return 0 }
+    return button.convert(button.bounds, to: nil).maxX
+  }
+
+  private func setLeadingInset(_ inset: CGFloat) {
+    guard inset != leadingInset else { return }
+    leadingInset = inset
+    channel?.invokeMethod("leadingInsetChanged", arguments: Double(inset))
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .leftMouseDown { lastPress = event }
+    super.sendEvent(event)
+  }
+
+  /// Does what a title bar does with a press on its empty area.
+  private func titleBarPressed() {
+    guard let press = lastPress else { return }
+    lastPress = nil
+    if press.clickCount == 2 {
+      note("doubleClick")
+      doubleClicked()
+      return
+    }
+    // A short click can be over before Dart has asked.
+    guard isPressed else { return note("released") }
+    note("drag")
+    performDrag(with: press)
+    // The window server runs the drag and may keep the release that ends it;
+    // without one Flutter would hold the button down until the next click.
+    if let release = NSEvent.mouseEvent(
+      with: .leftMouseUp, location: press.locationInWindow,
+      modifierFlags: press.modifierFlags, timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: windowNumber, context: nil, eventNumber: press.eventNumber,
+      clickCount: press.clickCount, pressure: 0)
+    {
+      contentViewController?.mouseUp(with: release)
+    }
+  }
+
+  /// Zooms, or what System Settings says instead, as every title bar does.
+  private func doubleClicked() {
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "Minimize": performMiniaturize(nil)
+    case "None": break
+    default: performZoom(nil)
+    }
+  }
+
+  private var isPressed: Bool {
+    #if DEBUG
+    if probePresses { return true }
+    #endif
+    return NSEvent.pressedMouseButtons & 1 != 0
+  }
+
+  private func note(_ outcome: String) {
+    #if DEBUG
+    lastPressOutcome = outcome
+    #endif
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    // In full screen the empty toolbar would stay as a bar over the content.
+    toolbar?.isVisible = false
+    setLeadingInset(0)
+  }
+
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    leftFullScreen()
+  }
+
+  func windowWillExitFullScreen(_ notification: Notification) {
+    toolbar?.isVisible = true
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    leftFullScreen()
+    if hidesAfterFullScreen {
+      hidesAfterFullScreen = false
+      orderOut(nil)
+    }
+  }
+
+  private func leftFullScreen() {
+    toolbar?.isVisible = true
+    layoutIfNeeded()
+    setLeadingInset(buttonsEnd)
+  }
+
+  // MARK: Hiding and showing
+
+  /// The close button hides the window, once Dart has written what is unsaved.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard pendingHide == nil else { return false }
+    let hide = DispatchWorkItem { [weak self] in self?.hide() }
+    pendingHide = hide
+    channel?.invokeMethod("close", arguments: nil) { [weak self] _ in
+      // An answer to a close that has ended, by its patience or by `reveal`,
+      // must not hide the window again.
+      guard let self, self.pendingHide === hide else { return }
+      self.hide()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.closePatience, execute: hide)
+    return false
+  }
+
+  private func hide() {
+    pendingHide?.cancel()
+    pendingHide = nil
+    if styleMask.contains(.fullScreen) {
+      // Ordered out of its own space, the window would leave that space black.
+      hidesAfterFullScreen = true
+      toggleFullScreen(nil)
+    } else {
+      orderOut(nil)
+    }
+  }
+
+  /// Brings the window back as it was, and calls off a hide on its way.
+  func reveal() {
+    pendingHide?.cancel()
+    pendingHide = nil
+    hidesAfterFullScreen = false
+    if isMiniaturized { deminiaturize(nil) }
+    makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  // MARK: The channel
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "show":
+      reveal()
+      result(nil)
+    case "leadingInset":
+      result(Double(leadingInset))
+    case "titleBarPressed":
+      titleBarPressed()
+      result(nil)
+    default:
+      #if DEBUG
+      if probe(call, result) { return }
+      #endif
+      result(FlutterMethodNotImplemented)
+    }
+  }
 }
+
+/// Keeps the window server from dragging the window by what lies over it, and
+/// lets every click through to what lies under it.
+private class UndraggableView: NSView {
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+#if DEBUG
+/// What no test can see and the QA agent cannot reach from Dart: the native
+/// window's numbers, and real AppKit events. Points are in the content, from its
+/// top left, as Flutter counts them.
+extension MainFlutterWindow {
+  fileprivate func probe(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) -> Bool {
+    let arguments = call.arguments as? [String: Any] ?? [:]
+    let point: NSPoint? = (arguments["x"] as? Double).flatMap { x in
+      (arguments["y"] as? Double).map { inWindow(x: x, y: $0) }
+    }
+    switch call.method {
+    case "probe":
+      result(numbers(at: point))
+    case "probeClick":
+      guard let point else { return false }
+      click(at: point, count: arguments["count"] as? Int ?? 1) { result(nil) }
+    case "probeKey":
+      press(arguments["key"] as? String ?? "", control: arguments["control"] as? Bool ?? false)
+      result(nil)
+    case "probeClose":
+      performClose(nil)
+      result(nil)
+    case "probeCancelPanel":
+      let panels = NSApp.windows.compactMap { $0 as? NSSavePanel }.filter(\.isVisible)
+      panels.forEach { $0.cancel(nil) }
+      result(panels.count)
+    default:
+      return false
+    }
+    return true
+  }
+
+  private var contentHeight: CGFloat { contentView?.bounds.height ?? 0 }
+
+  private func inWindow(x: Double, y: Double) -> NSPoint {
+    NSPoint(x: x, y: contentHeight - y)
+  }
+
+  private func numbers(at point: NSPoint?) -> [String: Any?] {
+    let buttons: [(String, NSWindow.ButtonType)] = [
+      ("close", .closeButton), ("minimize", .miniaturizeButton), ("zoom", .zoomButton),
+    ]
+    return [
+      "phoneLayout": Self.phoneLayout,
+      "title": title,
+      "titleHidden": titleVisibility == .hidden,
+      "frame": [frame.minX, frame.minY, frame.width, frame.height].map(Double.init),
+      "content": [contentView?.bounds.width ?? 0, contentHeight].map(Double.init),
+      "contentMin": [contentMinSize.width, contentMinSize.height].map(Double.init),
+      "visible": isVisible,
+      "fullScreen": styleMask.contains(.fullScreen),
+      "movable": isMovable,
+      "leadingInset": Double(leadingInset),
+      "serverDrags": serverDrags,
+      "lastPress": lastPressOutcome,
+      "buttons": Dictionary(
+        uniqueKeysWithValues: buttons.map { name, type in
+          let rect = standardWindowButton(type).map { $0.convert($0.bounds, to: nil) } ?? .zero
+          return (
+            name,
+            [rect.minX, contentHeight - rect.maxY, rect.width, rect.height].map(Double.init)
+          )
+        }),
+      "hit": point.flatMap { contentView?.superview?.hitTest($0) }.map { "\(type(of: $0))" },
+      "windows": NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" },
+    ]
+  }
+
+  /// Whether the window server holds any area of this window to drag it by.
+  ///
+  /// AppKit has no public answer, hence the private name, in debug builds only;
+  /// null once a system no longer knows it. A region of 12 bytes is an empty one.
+  private var serverDrags: Bool? {
+    let name = "_lastDragRegionData"
+    guard responds(to: NSSelectorFromString(name)) else { return nil }
+    return (value(forKey: name) as? Data).map { $0.count > 12 }
+  }
+
+  /// Clicks through the event queue, as the mouse does; a control that tracks
+  /// the mouse itself, such as the close button, waits for its release there.
+  private func click(at point: NSPoint, count: Int, then done: @escaping () -> Void) {
+    probePresses = true
+    for click in 1...max(1, count) {
+      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        guard
+          let event = NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+            context: nil, eventNumber: 0, clickCount: click,
+            pressure: type == .leftMouseDown ? 1 : 0)
+        else { continue }
+        NSApp.postEvent(event, atStart: false)
+      }
+    }
+    // Long enough for Dart to have answered a press.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+      self?.probePresses = false
+      done()
+    }
+  }
+
+  /// Presses ⌘ and `key` — a menu item's shortcut — with or without ⌃.
+  private func press(_ key: String, control: Bool) {
+    guard
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: control ? [.command, .control] : .command,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
+        characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
+    else { return }
+    NSApp.postEvent(event, atStart: false)
+  }
+}
+#endif

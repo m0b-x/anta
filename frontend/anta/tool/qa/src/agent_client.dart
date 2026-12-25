@@ -26,6 +26,7 @@ class AgentInfo {
     required this.protocolVersion,
     this.firstFrame = true,
     this.cloud,
+    this.macLayout,
     this.textScale,
   });
 
@@ -57,6 +58,7 @@ class AgentInfo {
     protocolVersion: (json[AgentKeys.agentVersion] as num? ?? 0).toInt(),
     firstFrame: json[AgentKeys.firstFrame] != false,
     cloud: json[AgentKeys.cloud] as bool?,
+    macLayout: json[AgentKeys.macLayout] as bool?,
     textScale: (json[AgentKeys.textScale] as num?)?.toDouble(),
   );
 
@@ -87,6 +89,10 @@ class AgentInfo {
   /// built with `ANTA_QA_CLOUD=true`.
   final bool? cloud;
 
+  /// Whether the app draws the Mac layout. Null from an agent that predates
+  /// the field.
+  final bool? macLayout;
+
   ScreenSize get screen => ScreenSize(
     physicalWidth: width,
     physicalHeight: height,
@@ -102,6 +108,8 @@ class AgentInfo {
       'textField=${textClient ? 'focused' : 'none'}  '
       'qa=${qaMode ? (database ?? 'qa') : 'OFF (owner database!)'}  '
       'cloud=${cloud == null ? '?' : (cloud! ? 'ON' : 'off')}'
+      // The Mac app alone has two layouts to tell apart.
+      '${platform != 'macOS' || macLayout == null ? '' : '  macLayout=$macLayout'}'
       '${textScale == null ? '' : '  scale=$textScale'}';
 }
 

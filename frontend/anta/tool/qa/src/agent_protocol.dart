@@ -48,6 +48,14 @@ abstract final class AgentOps {
   /// "unknown op".
   static const String platformAlerts = 'platform-alerts';
 
+  /// The Mac app's native window, which nothing in Dart can see: its numbers
+  /// and the app's open windows by class, and with [AgentKeys.action] one of
+  /// [AgentWindowActions] first. [AgentKeys.x] and [AgentKeys.y], a point like
+  /// a tap's, add what AppKit's own hit test answers there. The answer is what
+  /// `MainFlutterWindow.swift` reports, in points from the content's top left;
+  /// the runner has it in debug builds only.
+  static const String window = 'window';
+
   /// Scrolls the semantics node [AgentNodeKeys.semanticsId] names into view
   /// with `SemanticsAction.showOnScreen`, the action TalkBack uses, so a row
   /// a sheet has scrolled past is reached without a flow-authored swipe.
@@ -112,6 +120,13 @@ abstract final class AgentKeys {
   static const String firstFrame = 'firstFrame';
   static const String cloud = 'cloud';
 
+  /// `info`: whether the app draws the Mac layout (`MacLayout.active`).
+  static const String macLayout = 'macLayout';
+
+  /// `window`: how many clicks, and whether ⌃ joins the key.
+  static const String count = 'count';
+  static const String control = 'control';
+
   static const String platform = 'platform';
   static const String dpr = 'dpr';
   static const String width = 'width';
@@ -152,6 +167,31 @@ abstract final class AgentShareKinds {
   static const String category = 'category';
 
   static const List<String> all = [event, folder, category];
+}
+
+/// What [AgentOps.window] can do before it reports.
+abstract final class AgentWindowActions {
+  /// A click at the point through AppKit's event queue, [AgentKeys.count]
+  /// times: the agent's own `tap` starts in Flutter and so proves nothing
+  /// about what the window lets through.
+  static const String click = 'click';
+
+  /// ⌘ and the key [AgentKeys.name], with ⌃ under [AgentKeys.control]: a menu
+  /// item's shortcut, ⌘Q among them.
+  static const String key = 'key';
+
+  /// What the close button does, for full screen, where it lies in a window
+  /// of the system's that no [click] reaches.
+  static const String close = 'close';
+
+  /// `MacWindow.show`, the way back that is not the Dock's.
+  static const String show = 'show';
+
+  /// Cancels every open file panel; it is another process's window, and no
+  /// other op reaches it.
+  static const String cancelPanel = 'cancel-panel';
+
+  static const List<String> all = [click, key, close, show, cancelPanel];
 }
 
 abstract final class AgentPerfActions {

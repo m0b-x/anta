@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show ProcessInfo;
 import 'dart:ui' as ui;
 
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/core/qa/qa_bootstrap.dart';
 import 'package:anta/core/qa/qa_mode.dart';
 import 'package:anta/core/qa/qa_overrides.dart';
@@ -20,6 +21,7 @@ import 'package:anta/models/calendar_event.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/pairing_gateway.dart';
 import 'package:anta/services/pairing_service.dart';
 import 'package:anta/services/sync/sync_engine.dart';
@@ -196,6 +198,8 @@ class QaAgent {
         );
       case AgentOps.drain:
         return _drain();
+      case AgentOps.window:
+        return _window(request);
       case AgentOps.reveal:
         return _reveal(_int(request, AgentNodeKeys.semanticsId, -1));
       case AgentOps.platformAlerts:
@@ -285,8 +289,54 @@ class QaAgent {
       AgentKeys.recording: _recordingFrames,
       AgentKeys.firstFrame: WidgetsBinding.instance.firstFrameRasterized,
       AgentKeys.cloud: SyncAvailability.isSupported,
+      AgentKeys.macLayout: MacLayout.active,
       AgentKeys.textScale: QaOverrides.textScale.value,
     };
+  }
+
+  /// The native window's probe ([AgentOps.window]), over the app's own channel:
+  /// its handler lives in the runner and is compiled into debug builds alone.
+  Future<Map<String, Object?>> _window(Map<String, dynamic> request) async {
+    if (defaultTargetPlatform != TargetPlatform.macOS) {
+      throw QaAgentException(
+        'only the Mac app has a window to probe',
+        kind: AgentErrorKinds.usage,
+      );
+    }
+    const channel = MethodChannel(MacWindow.channelName);
+    final point = request.containsKey(AgentKeys.x) ? _point(request) : null;
+    final at = {
+      if (point != null) ...{'x': point.dx, 'y': point.dy},
+    };
+    final action = request[AgentKeys.action];
+    switch (action) {
+      case null:
+        break;
+      case AgentWindowActions.click when point != null:
+        await channel.invokeMethod<void>('probeClick', {
+          ...at,
+          'count': _int(request, AgentKeys.count, 1),
+        });
+      case AgentWindowActions.key:
+        await channel.invokeMethod<void>('probeKey', {
+          'key': _string(request, AgentKeys.name),
+          'control': request[AgentKeys.control] == true,
+        });
+      case AgentWindowActions.close:
+        await channel.invokeMethod<void>('probeClose');
+      case AgentWindowActions.show:
+        await MacWindow.instance.show();
+      case AgentWindowActions.cancelPanel:
+        await channel.invokeMethod<int>('probeCancelPanel');
+      default:
+        throw QaAgentException(
+          'action must be one of ${AgentWindowActions.all.join(', ')}, a click '
+          'with ${AgentKeys.x} and ${AgentKeys.y}',
+          kind: AgentErrorKinds.usage,
+        );
+    }
+    return await channel.invokeMapMethod<String, Object?>('probe', at) ??
+        const {};
   }
 
   /// Run-time overrides for the accessibility matrix. Each key is optional

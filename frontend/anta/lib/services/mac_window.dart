@@ -1,0 +1,72 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'unsaved_work_registry.dart';
+
+/// The Mac app's native window, as Dart sees it: `MainFlutterWindow.swift` is
+/// the other end of the channel.
+///
+/// Outside GetIt, like `LockScreenState`: there is one window for the life of
+/// the process, it holds no database reference, and a toolbar has to be able
+/// to read [leadingInset] wherever it is built.
+class MacWindow {
+  MacWindow({MethodChannel channel = const MethodChannel(channelName)})
+    : _channel = channel;
+
+  static const String channelName = 'com.alexzamfir.anta/mac_window';
+
+  static const String showMethod = 'show';
+  static const String leadingInsetMethod = 'leadingInset';
+  static const String titleBarPressedMethod = 'titleBarPressed';
+
+  /// The two calls that come from the window.
+  static const String closeMethod = 'close';
+  static const String leadingInsetChangedMethod = 'leadingInsetChanged';
+
+  /// The app-wide instance.
+  static final MacWindow instance = MacWindow();
+
+  final MethodChannel _channel;
+  final ValueNotifier<double> _leadingInset = ValueNotifier<double>(0);
+
+  /// Where the window's three buttons end, from its leading edge: what a
+  /// toolbar in that corner keeps clear of, before any gap of its own. Zero in
+  /// full screen, where the buttons are away, and until [attach] has asked.
+  ValueListenable<double> get leadingInset => _leadingInset;
+
+  /// Starts listening to the window. [onClose] writes what is unsaved when the
+  /// close button is pressed; the window hides once it completes, or after a
+  /// few seconds without it, so it can delay a hide but never refuse one.
+  Future<void> attach({required UnsavedWorkFlush onClose}) async {
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case closeMethod:
+          await onClose();
+        case leadingInsetChangedMethod:
+          _leadingInset.value = call.arguments as double;
+        default:
+          throw MissingPluginException('no ${call.method} on $channelName');
+      }
+    });
+    final inset = await _invoke<double>(leadingInsetMethod);
+    if (inset != null) _leadingInset.value = inset;
+  }
+
+  /// Brings the window back, as it was when it was hidden.
+  Future<void> show() => _invoke<void>(showMethod);
+
+  /// Tells the window that the press it has just handed over landed on a
+  /// toolbar's empty area: it drags with it, or zooms on a double click.
+  void titleBarPressed() => unawaited(_invoke<void>(titleBarPressedMethod));
+
+  Future<T?> _invoke<T>(String method) async {
+    try {
+      return await _channel.invokeMethod<T>(method);
+    } catch (e) {
+      debugPrint('[MacWindow] $method failed: $e');
+      return null;
+    }
+  }
+}
