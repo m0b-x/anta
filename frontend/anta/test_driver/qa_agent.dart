@@ -24,6 +24,7 @@ import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/pairing_gateway.dart';
 import 'package:anta/services/pairing_service.dart';
+import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/sync_engine.dart';
 import 'package:anta/services/sync/sync_gateway.dart';
 import 'package:anta/services/sync_availability.dart';
@@ -1199,11 +1200,15 @@ class QaAgent {
     return {AgentKeys.name: logical, 'handled': handled};
   }
 
+  /// With the Mac's shell in front the navigator has only the home, which
+  /// never pops: back is then asked of the column, as a page's own is.
   Future<bool> _back() async {
     final navigators = find.byType(Navigator);
     if (navigators.evaluate().isEmpty) return false;
     final root = _controller.state<NavigatorState>(navigators.first);
-    final handled = await root.maybePop();
+    final handled = AppNavigator.shell?.isInFront ?? false
+        ? await AppNavigator.maybePop(find.byType(ShellSeat).evaluate().last)
+        : await root.maybePop();
     await _settle();
     return handled;
   }

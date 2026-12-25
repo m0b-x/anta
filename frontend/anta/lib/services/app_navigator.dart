@@ -4,6 +4,7 @@ import 'package:get_it/get_it.dart';
 import 'dart:async';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/calendar_report/calendar_report_bloc.dart';
+import '../core/mac_layout.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_guide_content.dart';
 import '../models/counter.dart';
@@ -27,6 +28,7 @@ import '../services/folder_storage_service.dart';
 import '../services/navigation_history_service.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../pages/settings_hub_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
@@ -90,6 +92,17 @@ abstract final class AppNavigator {
   /// [popToFolder] address a route several levels down.
   static final AppRouteObserver routeObserver = AppRouteObserver();
 
+  static ShellController? _shell;
+
+  /// The Mac's shell while it is mounted, and always null off [MacLayout]:
+  /// the phone's every push and pop goes to the navigator alone.
+  ///
+  /// The five push helpers ask it first, and an answer of null means "push on
+  /// the root". The gate is read here and not only by the shell that sets it,
+  /// so one left set cannot reach a phone.
+  static ShellController? get shell => MacLayout.active ? _shell : null;
+  static set shell(ShellController? value) => _shell = value;
+
   static NavigatorState get _navigator => navigatorKey.currentState!;
 
   /// Stamps a route with the destination that can rebuild it.
@@ -103,18 +116,22 @@ abstract final class AppNavigator {
     return RouteSettings(name: destination.kind.name, arguments: destination);
   }
 
+  /// [kind] names a page that has no [destination], so the Mac's shell can
+  /// place it too; the phone reads neither for that.
   static Future<T?> push<T>(
     BuildContext context,
     Widget page, {
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.push<T>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(context, page, destination, kind) ??
+        Navigator.push<T>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => page,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   static Future<T?> pushNoAnimation<T>(
@@ -122,57 +139,133 @@ abstract final class AppNavigator {
     Widget page, {
     Duration reverseTransitionDuration = const Duration(milliseconds: 150),
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.push<T>(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => page,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: reverseTransitionDuration,
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(context, page, destination, kind) ??
+        Navigator.push<T>(
+          context,
+          PageRouteBuilder(
+            pageBuilder: (context, animation, secondaryAnimation) => page,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: reverseTransitionDuration,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
+  /// With the Mac's shell in front the route to replace is the home itself,
+  /// and the sidebar and every column with it: the page goes over it instead.
   static Future<T?> pushReplacement<T, TO>(
     BuildContext context,
     Widget page, {
     TO? result,
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.pushReplacement<T, TO>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-      result: result,
+    final placed = shell?.place<T>(context, page, destination, kind);
+    if (placed != null) return placed;
+    final route = MaterialPageRoute<T>(
+      builder: (_) => page,
+      settings: _settingsFor(destination),
     );
+    if (_shellInFront) return Navigator.push<T>(context, route);
+    return Navigator.pushReplacement<T, TO>(context, route, result: result);
   }
 
+  /// Whether the Mac's shell is the page in front, where a pop must never
+  /// reach the navigator: its only route is the home, and an empty navigator
+  /// is a blank window.
+  static bool get _shellInFront => shell?.isInFront ?? false;
+
+  /// Closes what [context] is in. From a column of the Mac's shell that is
+  /// the drawer open over it, else the column's top page.
   static void pop<T>(BuildContext context, [T? result]) {
-    Navigator.pop(context, result);
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront || shell.hasLocalHistory) {
+      Navigator.pop(context, result);
+      return;
+    }
+    final seat = ShellSeat.of(context);
+    assert(seat != null, 'the home route is never popped');
+    if (seat != null) unawaited(shell.leaveTop(seat.column, result));
   }
 
-  static Future<bool> maybePop<T>(BuildContext context, [T? result]) {
-    return Navigator.of(context).maybePop(result);
+  /// [pop] that asks the page's `PopScope`s first. In a column they are asked
+  /// here: they hang on the home route, which the shell holds and which
+  /// cannot say whose they are.
+  static Future<bool> maybePop<T>(BuildContext context, [T? result]) async {
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront) {
+      return Navigator.of(context).maybePop(result);
+    }
+    if (shell.hasLocalHistory) {
+      // Outright: the scope that holds the home would hold the drawer too.
+      Navigator.pop(context);
+      return true;
+    }
+    final seat = ShellSeat.of(context);
+    if (seat == null) return false;
+    if (_heldByPage(seat.element, result)) return true;
+    return shell.leaveTop(seat.column, result);
+  }
+
+  /// Whether a `PopScope` under [seat] holds its page, having told them all,
+  /// as a route does with its own.
+  static bool _heldByPage(Element seat, Object? result) {
+    final scopes = <PopEntry<Object?>>[];
+    void visit(Element element) {
+      if (element is StatefulElement) {
+        if (element.state case final PopEntry<Object?> scope) scopes.add(scope);
+      }
+      element.visitChildren(visit);
+    }
+
+    seat.visitChildren(visit);
+    if (scopes.every((scope) => scope.canPopNotifier.value)) return false;
+    for (final scope in scopes) {
+      scope.onPopInvokedWithResult(false, result);
+    }
+    return true;
   }
 
   static void popUntilFirst(BuildContext context) {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      return;
+    }
+    final seat = ShellSeat.of(context);
+    if (seat != null) unawaited(_leaveToFirst(shell, seat.column));
+  }
+
+  static Future<void> _leaveToFirst(
+    ShellController shell,
+    ShellColumn column,
+  ) async {
+    while (await shell.leaveTop(column)) {}
   }
 
   static bool canPop(BuildContext context) {
+    final shell = AppNavigator.shell;
+    if (shell != null && shell.isInFront && !shell.hasLocalHistory) {
+      final seat = ShellSeat.of(context);
+      return seat != null && shell.stackOf(seat.column).length > 1;
+    }
     return Navigator.canPop(context);
   }
 
-  static Future<T?> rootPush<T>(Widget page, {NavDestination? destination}) {
-    return _navigator.push<T>(
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-    );
+  static Future<T?> rootPush<T>(
+    Widget page, {
+    NavDestination? destination,
+    UnstampedPage? kind,
+  }) {
+    return shell?.place<T>(null, page, destination, kind) ??
+        _navigator.push<T>(
+          MaterialPageRoute(
+            builder: (_) => page,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   /// Pushes onto the root navigator with no transition. Restore replays a
@@ -181,19 +274,22 @@ abstract final class AppNavigator {
   static Future<T?> rootPushInstant<T>(
     Widget page, {
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return _navigator.push<T>(
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => page,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(null, page, destination, kind) ??
+        _navigator.push<T>(
+          PageRouteBuilder(
+            pageBuilder: (context, animation, secondaryAnimation) => page,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: const Duration(milliseconds: 150),
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   static void rootPop<T>([T? result]) {
-    _navigator.pop(result);
+    assert(!_shellInFront, 'the home route is never popped');
+    if (!_shellInFront) _navigator.pop(result);
   }
 
   // --- Page-specific navigation ---
@@ -431,6 +527,7 @@ abstract final class AppNavigator {
       destination: noteId == null
           ? null
           : NavDestination.note(noteId: noteId, folderId: folderId),
+      kind: noteId == null ? UnstampedPage.newNote : null,
     );
   }
 
@@ -485,6 +582,7 @@ abstract final class AppNavigator {
         folderName: folderName,
         initialQuery: query,
       ),
+      kind: UnstampedPage.search,
     );
   }
 
@@ -935,6 +1033,7 @@ abstract final class AppNavigator {
         value: bloc,
         child: CalendarReportDetailPage(subject: subject),
       ),
+      kind: UnstampedPage.reportDetail,
     );
   }
 
@@ -945,7 +1044,11 @@ abstract final class AppNavigator {
     BuildContext context,
     CalendarGuideTopic topic,
   ) {
-    return push<void>(context, CalendarGuideTopicPage(topic: topic));
+    return push<void>(
+      context,
+      CalendarGuideTopicPage(topic: topic),
+      kind: UnstampedPage.guideTopic,
+    );
   }
 
   /// The guide reads nothing and writes nothing, so the calendar and the
@@ -1001,7 +1104,11 @@ abstract final class AppNavigator {
     GuideBook book,
     GuideTopic topic,
   ) {
-    return push<void>(context, GuideTopicPage(book: book, topic: topic));
+    return push<void>(
+      context,
+      GuideTopicPage(book: book, topic: topic),
+      kind: UnstampedPage.guideTopic,
+    );
   }
 
   /// The report page (D35): a feature beside the calendar and the overview,
@@ -1049,6 +1156,7 @@ abstract final class AppNavigator {
         value: bloc,
         child: CalendarCheckDetailPage(id: id),
       ),
+      kind: UnstampedPage.check,
     );
   }
 
@@ -1604,6 +1712,7 @@ abstract final class AppNavigator {
     return push(
       context,
       ShortcutEditorPage(shortcut: shortcut, onSave: onSave),
+      kind: UnstampedPage.shortcutEditor,
     );
   }
 
@@ -1696,6 +1805,8 @@ abstract final class AppNavigator {
     // what gets remembered.
     if (_navigationFingerprint() != before) return;
 
+    // On the Mac a sidebar page is placed, not pushed, and one more replaces
+    // it: a phone's calendar with the overview over it opens the overview.
     for (final entry in resolved) {
       unawaited(
         rootPushInstant<Object?>(
@@ -1712,11 +1823,14 @@ abstract final class AppNavigator {
   /// A `NavigatorState` exposes no history, so this reads the live page routes
   /// [routeObserver] kept: their count plus the identity of the topmost one,
   /// which together survive a push-then-pop that would leave the count alone.
-  static (int, Route<dynamic>?) _navigationFingerprint() {
+  /// The shell's revision stands beside them, since a sidebar row moves no
+  /// route.
+  static (int, Route<dynamic>?, int?) _navigationFingerprint() {
     final navigator = navigatorKey.currentState;
-    if (navigator == null) return (0, null);
+    final revision = shell?.revision;
+    if (navigator == null) return (0, null, revision);
     final routes = _livePageRoutes(navigator);
-    return (routes.length, routes.isEmpty ? null : routes.last);
+    return (routes.length, routes.isEmpty ? null : routes.last, revision);
   }
 
   /// Resolves as long a prefix of [planned] as still exists, stopping at the

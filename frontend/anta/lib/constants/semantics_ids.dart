@@ -187,6 +187,28 @@ abstract final class SemanticsIds {
   static const String drawerAllNotes = 'drawer-all-notes';
   static const String drawerRecent = 'drawer-recent';
 
+  /// The Mac's sidebar, top to bottom: the drawer's places and the two note
+  /// lists, Root, and the sync status pinned under the list. Ids of its own
+  /// beside the drawer's, since a page in the content column can still open
+  /// its drawer and a flow must name one of the two.
+  static const String sidebarList = 'sidebar-list';
+  static const String sidebarCalendar = 'sidebar-calendar';
+  static const String sidebarCalendarOverview = 'sidebar-calendar-overview';
+  static const String sidebarCalendarReport = 'sidebar-calendar-report';
+  static const String sidebarCalendarChecks = 'sidebar-calendar-checks';
+  static const String sidebarCalendarCategories = 'sidebar-calendar-categories';
+  static const String sidebarAlerts = 'sidebar-alerts';
+  static const String sidebarAllNotes = 'sidebar-all-notes';
+  static const String sidebarRecent = 'sidebar-recent';
+  static const String sidebarCounters = 'sidebar-counters';
+  static const String sidebarCharts = 'sidebar-charts';
+  static const String sidebarRoot = 'sidebar-root';
+  static const String sidebarSync = 'sidebar-sync';
+
+  /// The column beside the sidebar, so a flow can look for a page's control
+  /// inside it.
+  static const String shellContent = 'shell-content';
+
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.
   static const String sheetConfirm = 'sheet-confirm';

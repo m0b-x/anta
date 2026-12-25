@@ -1,0 +1,240 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../bloc/sync/sync_bloc.dart';
+import '../constants/app_bar_metrics.dart';
+import '../constants/app_colors.dart';
+import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/di/injection.dart';
+import '../l10n/app_localizations.dart';
+import '../models/nav_destination.dart';
+import '../services/app_navigator.dart';
+import '../utils/sync_moment_format.dart';
+import 'app_places.dart';
+import 'drawer_sync_status.dart';
+
+/// The Mac's sidebar: the drawer's places made permanent (P1 of
+/// `docs/macos-program.md`), the root browser under Folders, and the sync
+/// status pinned last.
+class AppSidebar extends StatelessWidget {
+  const AppSidebar({super.key, required this.section, required this.onRoot});
+
+  /// The selected row; null is Root.
+  final NavDestination? section;
+
+  final VoidCallback onRoot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final padding = ShellMetrics.sidebarPadding;
+
+    return Container(
+      margin: const EdgeInsets.all(ShellMetrics.sidebarInset),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.pageGround,
+        borderRadius: BorderRadius.circular(ShellMetrics.sidebarRadius),
+      ),
+      padding: padding.copyWith(top: 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // The window's own three buttons stand here, on the toolbars' line.
+          // The strip drags through the window's one `MacTitleBarArea`: a
+          // second one here would leave neither alone in the gesture arena.
+          SizedBox(
+            height: AppBarMetrics.toolbarHeight - ShellMetrics.sidebarInset,
+          ),
+          Expanded(
+            child: Semantics(
+              identifier: SemanticsIds.sidebarList,
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final group in AppPlaceGroup.values) ...[
+                    _SectionLabel(group.label(l10n)),
+                    for (final place in AppPlace.values)
+                      if (place.group == group)
+                        _SidebarRow(
+                          identifier: place.sidebarId,
+                          icon: place.icon,
+                          label: place.title(l10n),
+                          selected: place.kind == section?.kind,
+                          onTap: () => place.open(context),
+                        ),
+                  ],
+                  _SectionLabel(l10n.folders),
+                  _SidebarRow(
+                    identifier: SemanticsIds.sidebarRoot,
+                    icon: Icons.folder_rounded,
+                    label: l10n.rootFolder,
+                    selected: section == null,
+                    onTap: onRoot,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const _SyncRow(),
+        ],
+      ),
+    );
+  }
+}
+
+/// A heading, as the drawer's group labels are, in the Mac's sidebar size.
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: ShellMetrics.sidebarSectionLabelPadding,
+      child: Semantics(
+        container: true,
+        header: true,
+        headingLevel: 2,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: ShellMetrics.sidebarSectionLabelSize,
+            fontWeight: ShellMetrics.sidebarSectionLabelWeight,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarRow extends StatelessWidget {
+  const _SidebarRow({
+    required this.identifier,
+    required this.icon,
+    required this.label,
+    this.labelColor,
+    this.selected = false,
+    required this.onTap,
+  });
+
+  final String identifier;
+  final IconData icon;
+  final String label;
+  final Color? labelColor;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final radius = BorderRadius.circular(ShellMetrics.sidebarRowRadius);
+
+    return MergeSemantics(
+      child: Semantics(
+        identifier: identifier,
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? colors.secondaryContainer : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: ShellMetrics.sidebarRowHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShellMetrics.sidebarRowPadding,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: ShellMetrics.sidebarGlyphSize,
+                      color: selected
+                          ? colors.onSecondaryContainer
+                          : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: ShellMetrics.sidebarRowGap),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: ShellMetrics.sidebarLabelSize,
+                          color:
+                              labelColor ??
+                              (selected
+                                  ? colors.onSecondaryContainer
+                                  : colors.onSurface),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What sync is doing, one click from Sync & sharing, in the drawer account
+/// row's words; the page's name until there is a status to say, signed out
+/// included.
+///
+/// Its bloc lives as long as the window and, like the drawer's, only loads.
+class _SyncRow extends StatelessWidget {
+  const _SyncRow();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!getIt.isRegistered<SyncBloc>()) return _row(context, null);
+    return BlocProvider<SyncBloc>(
+      create: (_) => getIt<SyncBloc>()..add(const LoadSyncStatus()),
+      child: BlocBuilder<SyncBloc, SyncState>(
+        builder: (context, state) => _row(
+          context,
+          state is SyncSignedIn && state.statusRead
+              ? drawerSyncStatusLine(
+                  AppLocalizations.of(context)!,
+                  state.status,
+                  formatMoment: (at) => formatSyncMoment(context, at),
+                  formatQuotaReset: (reset) =>
+                      formatSyncQuotaReset(context, reset),
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, ({String text, bool isError})? status) {
+    final page = AppLocalizations.of(context)!.sharingSettings;
+    final row = _SidebarRow(
+      identifier: SemanticsIds.sidebarSync,
+      icon: Icons.sync_rounded,
+      label: status?.text ?? page,
+      labelColor: status != null && status.isError
+          ? Theme.of(context).colorScheme.error
+          : null,
+      onTap: () => AppNavigator.toSyncSettings(context),
+    );
+    if (status == null) return row;
+    // A status can be longer than the sidebar is wide, and none of them names
+    // the page it opens.
+    return Tooltip(message: '$page\n${status.text}', child: row);
+  }
+}

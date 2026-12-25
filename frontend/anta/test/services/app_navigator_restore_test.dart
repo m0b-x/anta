@@ -31,8 +31,10 @@ import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
 
 import '../database/support/db_test_support.dart';
+import '../widgets/support/shell_harness.dart';
 
 /// Launch restore, against the real database and the app's own
 /// [AppNavigator] — the half of the feature the observer suite cannot reach.
@@ -491,6 +493,151 @@ void main() {
     expect(history.isRecording, isTrue);
 
     await teardownApp(tester);
+  });
+
+  // The sidebar's pages are placed in the shell, not pushed; every other one
+  // is a route over it, as on the phone.
+  group('on the Mac', () {
+    /// The launch's own seat for the replay: the shell mounted, nothing over
+    /// it. Only the routes pushed after it count.
+    Future<ShellHarness> launch(WidgetTester tester) async {
+      final shell = ShellHarness(history: history);
+      await shell.pump(tester);
+      shell.routes.pushed.clear();
+      return shell;
+    }
+
+    List<Object?> pushedOver(ShellHarness shell) => [
+      for (final route in shell.routes.pushed) route.settings.arguments,
+    ];
+
+    testWidgets('a section survives a relaunch, with the note over it', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      final note = await notes.createNote(
+        folderId: training.id,
+        title: 'Wednesday',
+        content: 'squat',
+      );
+      final notePlace = NavDestination.note(
+        noteId: note.id,
+        folderId: training.id,
+      );
+      final before = await launch(tester);
+      await restore(tester);
+      unawaited(before.open(recentPlace));
+      unawaited(before.open(notePlace));
+      await tester.runAsync(history.flush);
+      await teardownApp(tester);
+
+      history.dispose();
+      history = NavigationHistoryService(
+        writeDebounce: const Duration(milliseconds: 10),
+      );
+      GetIt.I.unregister<NavigationHistoryService>();
+      GetIt.I.registerSingleton<NavigationHistoryService>(history);
+      final after = await launch(tester);
+      expect(after.controller.section, isNull);
+
+      await restore(tester);
+
+      expect(after.controller.section, recentPlace);
+      final page = after.controller.stackOf(ShellColumn.detail).single.page;
+      expect((page as AllNotesPage).mode, AllNotesMode.recent);
+      expect(pushedOver(after), [notePlace]);
+      expect(history.stack, [recentPlace, notePlace]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets("a phone's folders and note replay as routes over Root", (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      final note = await notes.createNote(
+        folderId: training.id,
+        title: 'Wednesday',
+        content: 'squat',
+      );
+      final stack = [
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+        NavDestination.note(noteId: note.id, folderId: training.id),
+      ];
+      await settings.saveLastLocationStack(stack);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), stack);
+      expect(history.stack, stack);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets("a phone's calendar views replay as the last one, what stood "
+        'over it as a route', (tester) async {
+      const overview = NavDestination(NavDestinationKind.calendarOverview);
+      const appearance = NavDestination(NavDestinationKind.calendarAppearance);
+      await settings.saveLastLocationStack(const [
+        calendarPlace,
+        overview,
+        appearance,
+      ]);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, overview);
+      expect(pushedOver(shell), [appearance]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a deleted folder beneath a section is not reopened', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      await settings.saveLastLocationStack([
+        allNotesPlace,
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+      ]);
+      await folders.deleteFolder(training.id);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, allNotesPlace);
+      expect(pushedOver(shell), isEmpty);
+
+      await teardownApp(tester);
+    });
+
+    // No route moves, so the revision alone can tell; back at Root by the
+    // time the replay looks, the section alone could not.
+    testWidgets('a sidebar row pressed during resolution cancels the replay', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      await settings.saveLastLocationStack([
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+      ]);
+      final shell = await launch(tester);
+
+      await tester.runAsync(() async {
+        final replay = AppNavigator.restoreLastLocation();
+        unawaited(shell.open(allNotesPlace));
+        shell.controller.showRoot();
+        await replay;
+      });
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), isEmpty);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
   });
 
   group('a chart\'s page', () {

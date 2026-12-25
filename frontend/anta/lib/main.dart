@@ -54,9 +54,11 @@ import 'services/permission_service.dart';
 import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
+import 'services/shell_controller.dart';
 import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
 import 'widgets/app_bootstrap.dart';
+import 'widgets/app_shell.dart';
 import 'widgets/app_system_bars.dart';
 import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
@@ -360,8 +362,23 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool? _showOnboarding;
   bool _didRestoreLocation = false;
 
+  static const _rootBrowser = OptimizedFolderContentPage(
+    folderId: null,
+    title: 'ANTA',
+  );
+
+  /// What the Mac's shell shows; null where the phone's layout is on. Held
+  /// here and not by the shell, because the history below records it and a
+  /// `navigatorObservers` list cannot grow later.
+  final ShellController? _shell = MacLayout.active
+      ? ShellController(root: _rootBrowser)
+      : null;
+
   late final NavigationHistoryObserver _navigationHistoryObserver =
-      NavigationHistoryObserver(getIt<NavigationHistoryService>());
+      NavigationHistoryObserver(
+        getIt<NavigationHistoryService>(),
+        shell: _shell,
+      );
 
   /// Coalesces the resume reconcile. A resume often arrives in bursts — an
   /// inset animation, a permission dialog closing — and the pass walks the
@@ -413,6 +430,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _shell?.dispose();
     _resumeReconcile?.cancel();
     unawaited(_ringing?.cancel());
     unawaited(_ringEnded?.cancel());
@@ -974,6 +992,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       return OnboardingPage(onComplete: _onOnboardingComplete);
     }
 
-    return const OptimizedFolderContentPage(folderId: null, title: 'ANTA');
+    final shell = _shell;
+    return shell == null ? _rootBrowser : AppShell(controller: shell);
   }
 }
