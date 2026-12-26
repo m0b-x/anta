@@ -19,8 +19,10 @@ import '../constants/app_icon_sizes.dart';
 import '../constants/app_spacing.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
+import '../constants/calendar_cell_metrics.dart';
 import '../constants/calendar_colors.dart';
 import '../constants/calendar_links.dart';
+import '../constants/calendar_templates.dart';
 import '../constants/calendar_weekend.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/public_holidays.dart';
@@ -33,6 +35,7 @@ import '../models/dev_options.dart';
 import '../models/calendar_grid_filters.dart';
 import '../models/calendar_event.dart';
 import '../models/calendar_selection_source.dart';
+import '../models/event_template.dart';
 import '../models/day_bar.dart';
 import '../models/day_cell_tint.dart';
 import '../models/day_rail_mark.dart';
@@ -78,6 +81,8 @@ import '../widgets/calendar_day_rail.dart';
 import '../widgets/calendar_filter_chips.dart';
 import '../widgets/calendar_filter_sheet.dart';
 import '../widgets/calendar_header_menus.dart';
+import '../widgets/calendar_month_header.dart';
+import '../widgets/calendar_toolbar.dart';
 import '../widgets/filter_preset_sheet.dart';
 import '../widgets/event_template_picker_sheet.dart';
 import '../widgets/quick_alarm_sheet.dart';
@@ -93,7 +98,9 @@ part 'calendar_page/settings_and_filters.dart';
 part 'calendar_page/actions.dart';
 part 'calendar_page/notices.dart';
 part 'calendar_page/linked_date.dart';
+part 'calendar_page/navigation.dart';
 part 'calendar_page/arrangement.dart';
+part 'calendar_page/bar.dart';
 part 'calendar_page/table.dart';
 
 class CalendarPage extends StatelessWidget {
@@ -137,7 +144,9 @@ class _CalendarViewState extends _CalendarViewBase
         _CalendarActions,
         _CalendarNotices,
         _CalendarLinkedDate,
-        _CalendarArrangement {
+        _CalendarNavigation,
+        _CalendarArrangement,
+        _CalendarBar {
   @override
   void initState() {
     super.initState();
@@ -279,31 +288,6 @@ class _CalendarViewState extends _CalendarViewBase
     _fabExtended.value = true;
   }
 
-  /// Narrow projections of the bloc state, one per app-bar/FAB `buildWhen`.
-  ///
-  /// Each of those builders renders a single control that depends on a bit or
-  /// two of the state; without a `buildWhen` they all rebuilt on every
-  /// emission, including the occurrence and presence ticks that only concern
-  /// the day panel.
-  static bool _isLoaded(CalendarPageState state) => state is CalendarPageLoaded;
-
-  /// How many filters are narrowing the grid — the app-bar badge's count, and
-  /// the signal its `buildWhen` watches. Zero means the icon shows unfilled
-  /// and no chip row is mounted.
-  static int _activeFilterCount(CalendarPageState state) =>
-      state is CalendarPageLoaded ? state.filters.activeCount : 0;
-
-  static bool _hasEvents(CalendarPageState state) =>
-      state is CalendarPageLoaded && state.allEvents.isNotEmpty;
-
-  static DateTime? _selectedDayOf(CalendarPageState state) =>
-      state is CalendarPageLoaded ? state.selectedDay : null;
-
-  /// The grid's format as the view menu checks it. Month before the load,
-  /// which is what the loaded state starts on.
-  static CalendarFormat _formatOf(CalendarPageState state) =>
-      state is CalendarPageLoaded ? state.format : CalendarFormat.month;
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -315,34 +299,13 @@ class _CalendarViewState extends _CalendarViewBase
         child: AppBar(
           // In a column a local history entry would else draw an arrow here.
           automaticallyImplyLeading: ShellSeat.of(context) == null,
-          titleSpacing: CalendarViewMenu.titleSpacing,
+          // [CalendarToolbar] counts on it where the way back is the bar's own.
+          leadingWidth: MacLayout.active ? kToolbarHeight : null,
+          titleSpacing: MacLayout.active ? 0 : CalendarViewMenu.titleSpacing,
           excludeHeaderSemantics: true,
-          title: BlocBuilder<CalendarBloc, CalendarPageState>(
-            buildWhen: (previous, current) =>
-                _isLoaded(previous) != _isLoaded(current) ||
-                _formatOf(previous) != _formatOf(current),
-            builder: (context, state) {
-              return CalendarViewMenu(
-                page: CalendarViewPage.calendar,
-                onPageSelected: (page) => switch (page) {
-                  CalendarViewPage.report =>
-                    AppNavigator.switchToCalendarReport(context),
-                  CalendarViewPage.checks =>
-                    AppNavigator.switchToCalendarChecks(context),
-                  _ => AppNavigator.switchToCalendarOverview(context),
-                },
-                links: () => CalendarLinks.links,
-                onLinkedViews: () =>
-                    AppNavigator.toCalendarLinkedViews(context),
-                format: _formatOf(state),
-                onFormatSelected: !_isLoaded(state)
-                    ? null
-                    : (format) => context.read<CalendarBloc>().add(
-                        ChangeCalendarFormat(format: format),
-                      ),
-              );
-            },
-          ),
+          // The Mac's bar is all in the title's slot, where one layout can say
+          // what gives way to what.
+          title: MacLayout.active ? _toolbar(l10n) : _viewMenu(),
           // Flat like the browser bars. Material's scrolled-under state painted
           // a band behind the title whenever the panel list scrolled — and in
           // this Flutter it is a *colour* state (the default background
@@ -357,117 +320,18 @@ class _CalendarViewState extends _CalendarViewBase
           toolbarHeight: AppBarMetrics.toolbarHeight,
           iconTheme: ToolbarEndsBar.glyphs(context),
           actionsIconTheme: ToolbarEndsBar.glyphs(context),
-          actions: [
-            // Saved filters sit **left of** the filter button, in reading
-            // order: you reach for a filter you already have before you build
-            // a new one. It has no badge — a saved filter is not itself a
-            // restriction, and a second count beside the filter badge would
-            // only compete with it.
-            BlocBuilder<CalendarBloc, CalendarPageState>(
-              buildWhen: (previous, current) =>
-                  _isLoaded(previous) != _isLoaded(current),
-              builder: (context, state) {
-                return AutomationId(
-                  identifier: SemanticsIds.calendarSavedFiltersOpen,
-                  child: IconButton(
-                    tooltip: l10n.filterPresetsTitle,
-                    iconSize: AppBarMetrics.glyphSize,
-                    icon: const Icon(Icons.bookmarks_outlined),
-                    onPressed: !_isLoaded(state)
-                        ? null
-                        : () {
-                            // Read at press time: this buildWhen tracks only
-                            // whether the page has loaded, so a captured state
-                            // would carry stale filters.
-                            final current = context.read<CalendarBloc>().state;
-                            if (current is! CalendarPageLoaded) return;
-                            _openPresetSheet(context, current);
-                          },
-                  ),
-                );
-              },
-            ),
-            BlocBuilder<CalendarBloc, CalendarPageState>(
-              buildWhen: (previous, current) =>
-                  _isLoaded(previous) != _isLoaded(current) ||
-                  _activeFilterCount(previous) != _activeFilterCount(current),
-              builder: (context, state) {
-                final isLoaded = _isLoaded(state);
-                final active = _activeFilterCount(state);
-                return AutomationId(
-                  identifier: SemanticsIds.calendarFilterOpen,
-                  child: IconButton(
-                    tooltip: l10n.filterCalendar,
-                    isSelected: active > 0,
-                    iconSize: AppBarMetrics.glyphSize,
-                    // The badge rides the glyph, inside the button's 48 dp
-                    // box: around the button Material puts a labelled badge
-                    // 4 dp above its child, which a 48 dp bar's toolbar clip
-                    // cuts off (the overview's Filter button is built alike).
-                    // Its count stays out of the button's merged node: a
-                    // label there would replace the tooltip as what Android
-                    // 9+ announces, and the button would be read as a bare
-                    // number (a spoken count needs words of its own).
-                    icon: ExcludeSemantics(
-                      child: Badge.count(
-                        count: active,
-                        isLabelVisible: active > 0,
-                        child: Icon(
-                          active > 0
-                              ? Icons.filter_alt_rounded
-                              : Icons.filter_alt_outlined,
-                        ),
-                      ),
-                    ),
-                    onPressed: !isLoaded
-                        ? null
-                        : () {
-                            // Read at press time, not from the builder's
-                            // state: this buildWhen tracks only the count, so
-                            // a set swapped for another of the same size
-                            // would reach the sheet stale.
-                            final current = context.read<CalendarBloc>().state;
-                            if (current is! CalendarPageLoaded) return;
-                            _openFilterSheet(context, current);
-                          },
-                  ),
-                );
-              },
-            ),
-            BlocBuilder<CalendarBloc, CalendarPageState>(
-              buildWhen: (previous, current) =>
-                  _hasEvents(previous) != _hasEvents(current),
-              builder: (context, state) {
-                return CalendarOverflowMenu(
-                  onAlerts: () => AppNavigator.toAlertsFromCalendar(context),
-                  onCategories: () =>
-                      AppNavigator.toCalendarCategories(context),
-                  onExport: !_hasEvents(state)
-                      ? null
-                      : () {
-                          // Read at selection time: this buildWhen only tracks
-                          // whether the list is empty, so a captured state
-                          // could carry a stale event list.
-                          final current = context.read<CalendarBloc>().state;
-                          if (current is! CalendarPageLoaded) return;
-                          _export.start(context, current.allEvents);
-                        },
-                  onGuide: () => AppNavigator.toCalendarGuide(context),
-                  onSettings: () => _openSettings(context),
-                );
-              },
-            ),
-            if (MacLayout.active)
-              SidebarToggleButton(
-                identifier: SemanticsIds.calendarDayColumnToggle,
-                tooltip: DayColumnHidden.instance.value
-                    ? l10n.menuShowDayColumn
-                    : l10n.menuHideDayColumn,
-                isTrailing: true,
-                toggled: !DayColumnHidden.instance.value,
-                onPressed: _toggleDayColumn,
-              ),
-          ],
+          actions: MacLayout.active
+              ? null
+              : [
+                  // Saved filters sit **left of** the filter button, in reading
+                  // order: you reach for a filter you already have before you
+                  // build a new one. It has no badge — a saved filter is not
+                  // itself a restriction, and a second count beside the filter
+                  // badge would only compete with it.
+                  _savedFiltersButton(l10n),
+                  _filterButton(l10n),
+                  _moreButton(),
+                ],
         ),
       ),
       // Three nested builders rather than one. The outer switches between
@@ -484,18 +348,22 @@ class _CalendarViewState extends _CalendarViewBase
       // finger, and ignores horizontal scrollables (the agenda's chip row,
       // the timeline's hour track, the grid's month pager). The listener is
       // typed to the base class because metrics notifications are not
-      // `ScrollNotification`s.
+      // `ScrollNotification`s. The Mac's add button is in the toolbar and
+      // collapses for nothing.
       body: NotificationListener<Notification>(
-        onNotification: (notification) {
-          final extended = fabExtendedFor(notification);
-          if (extended != null) _fabExtended.value = extended;
-          if (DevOptions.instance.showAddButtonTrace) {
-            final line = describeFabNotification(notification, extended);
-            if (line != null) _fabTrace.value = line;
-          }
-          // Never swallow it: the panel's own scroll machinery listens too.
-          return false;
-        },
+        onNotification: MacLayout.active
+            ? null
+            : (notification) {
+                final extended = fabExtendedFor(notification);
+                if (extended != null) _fabExtended.value = extended;
+                if (DevOptions.instance.showAddButtonTrace) {
+                  final line = describeFabNotification(notification, extended);
+                  if (line != null) _fabTrace.value = line;
+                }
+                // Never swallow it: the panel's own scroll machinery listens
+                // too.
+                return false;
+              },
         child: BlocBuilder<CalendarBloc, CalendarPageState>(
           buildWhen: (previous, current) =>
               previous.runtimeType != current.runtimeType ||
@@ -517,32 +385,36 @@ class _CalendarViewState extends _CalendarViewBase
       ),
       // The outer builder follows the developer options so the trace caption
       // appears the moment its toggle flips, without a page rebuild.
-      floatingActionButton: ListenableBuilder(
-        listenable: DevOptions.instance,
-        builder: (context, _) {
-          final trace = DevOptions.instance.showAddButtonTrace
-              ? _fabTrace
-              : null;
-          return BlocBuilder<CalendarBloc, CalendarPageState>(
-            buildWhen: (previous, current) =>
-                _selectedDayOf(previous) != _selectedDayOf(current),
-            builder: (context, state) {
-              return CalendarAddFab(
-                // Inert until the calendar services have resolved. The editor
-                // reads `CalendarCategories`, which stays empty until then, so
-                // an early tap would open a picker showing no categories and
-                // default the event to the `other` fallback.
-                selectedDay: _selectedDayOf(state),
-                appearance: _appearance,
-                extended: _fabExtended,
-                trace: trace,
-                onPressed: (day) => _sheets.openEditor(context, day: day),
-                onLongPressed: (day) => _quickAddFromTemplate(context, day),
-              );
-            },
-          );
-        },
-      ),
+      floatingActionButton: MacLayout.active
+          ? null
+          : ListenableBuilder(
+              listenable: DevOptions.instance,
+              builder: (context, _) {
+                final trace = DevOptions.instance.showAddButtonTrace
+                    ? _fabTrace
+                    : null;
+                return BlocBuilder<CalendarBloc, CalendarPageState>(
+                  buildWhen: (previous, current) =>
+                      _selectedDayOf(previous) != _selectedDayOf(current),
+                  builder: (context, state) {
+                    return CalendarAddFab(
+                      // Inert until the calendar services have resolved. The
+                      // editor reads `CalendarCategories`, which stays empty
+                      // until then, so an early tap would open a picker
+                      // showing no categories and default the event to the
+                      // `other` fallback.
+                      selectedDay: _selectedDayOf(state),
+                      appearance: _appearance,
+                      extended: _fabExtended,
+                      trace: trace,
+                      onPressed: (day) => _addEvent(context, day),
+                      onLongPressed: (day) =>
+                          _quickAddFromTemplate(context, day),
+                    );
+                  },
+                );
+              },
+            ),
     );
 
     // Export feedback and the focused-month cache upkeep each funnel through
@@ -590,6 +462,15 @@ class _CalendarViewState extends _CalendarViewBase
           listener: (context, state) => _serveQuickAlarmRequest(),
         ),
         BlocListener<CalendarBloc, CalendarPageState>(
+          // What the page's commands answer with, which no rebuild of the
+          // page tells the menu bar of.
+          listenWhen: (previous, current) =>
+              _isLoaded(previous) != _isLoaded(current) ||
+              _formatOf(previous) != _formatOf(current) ||
+              _hasEvents(previous) != _hasEvents(current),
+          listener: (context, state) => AppCommands.instance.refresh(),
+        ),
+        BlocListener<CalendarBloc, CalendarPageState>(
           // A new target day is the one moment the label is the whole point
           // of the button, wherever the list happened to be — and a day
           // panel that keeps its scroll position across the change would
@@ -630,13 +511,7 @@ class _CalendarViewState extends _CalendarViewBase
         ),
       ],
       child: AppCommandScope(
-        commands: {
-          // The menu's item then reads Show Day Column.
-          AppCommandId.hideDayColumn: AppCommandBinding(
-            invoke: _toggleDayColumn,
-            isChecked: () => DayColumnHidden.instance.value,
-          ),
-        },
+        commands: _commands(),
         child: _KeyboardInsetProbe(inset: _keyboardInset, child: scaffold),
       ),
     );

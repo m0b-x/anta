@@ -46,7 +46,41 @@ abstract final class ShellMetrics {
 
   /// The month's name and its arrows over the Mac Calendar's grid. Fixed at
   /// every zoom, for the grid's rows are computed from what it leaves.
-  static const double calendarHeaderHeight = 52;
+  static const double calendarHeaderHeight = 44;
+
+  /// The name's own padding brings its text under the page's title, 22 from
+  /// the edge ([toolbarDetailPadding]).
+  static const EdgeInsetsDirectional calendarHeaderPadding =
+      EdgeInsetsDirectional.only(start: 14, end: 12);
+  static const double calendarHeaderTitleSize = 22;
+  static const FontWeight calendarHeaderTitleWeight = FontWeight.w600;
+  static const double calendarHeaderTitleHeight = 36;
+  static const double calendarHeaderTitlePadding = 8;
+  static const double calendarHeaderTitleGap = 2;
+
+  /// Between the month's name, its net and the arrows.
+  static const double calendarHeaderGap = 8;
+  static const double calendarTodayPadding = 12;
+
+  /// Either side of the calendar bar's add button, and between its other
+  /// parts at the least.
+  static const double toolbarActionGap = 8;
+  static const double toolbarPartGap = 12;
+
+  static const double toolbarAddGlyph = 16;
+  static const double toolbarAddGap = 4;
+  static const EdgeInsetsDirectional toolbarAddPadding =
+      EdgeInsetsDirectional.only(start: 8, end: 12);
+  static const FontWeight toolbarAddLabelWeight = FontWeight.w600;
+
+  /// The focus line of a filled button stands clear of its fill, which no
+  /// line inside it can be told from: 2 wide, 2 outside the edge, as a
+  /// [BorderSide.strokeAlign].
+  static const double toolbarFilledFocusAlign = 3;
+
+  /// Where a count rides a toolbar's glyph, so that the glyph stays readable.
+  /// The notes' toolbar defines the same one: a merge keeps one.
+  static const Offset toolbarBadgeOffset = Offset(8, -7);
 
   /// A segmented switch as high as a toolbar's button. By its density, 28 of
   /// the stock 40: the widget ignores a minimum size.

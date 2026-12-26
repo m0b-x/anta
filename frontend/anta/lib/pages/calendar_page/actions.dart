@@ -37,30 +37,48 @@ mixin _CalendarActions on _CalendarFilters {
       case EventTemplateQuickAlarm():
         await _quickAlarmBody(context, normalized);
       case EventTemplatePicked(:final template):
-        final l10n = AppLocalizations.of(context)!;
-        final bloc = context.read<CalendarBloc>();
-        final event = template.buildEvent(
-          id: const Uuid().v4(),
-          startDate: normalized,
-        );
-        bloc.add(CreateCalendarEvent(event: event));
-        // A rule can legitimately skip its own anchor (a weekly template whose
-        // weekday set excludes the pressed day), so the confirmation names the
-        // day it will actually land on rather than letting it look like
-        // nothing happened.
-        final firstDay = _firstOccurrenceOf(event, from: normalized);
-        CustomSnackbar.showWithAction(
-          context,
-          message: firstDay == null || firstDay == normalized
-              ? l10n.eventCreatedFromTemplate(event.title)
-              : l10n.eventCreatedFromTemplateOn(
-                  event.title,
-                  DateFormat.MMMEd(l10n.localeName).format(firstDay),
-                ),
-          actionLabel: l10n.undo,
-          onAction: () => bloc.add(DeleteCalendarEvent(eventId: event.id)),
-        );
+        _addFromTemplate(context, template, normalized);
     }
+  }
+
+  /// Stamps [template] onto [day], picked in the sheet above or from the menu
+  /// bar's submenu.
+  void _addFromTemplate(
+    BuildContext context,
+    EventTemplate template,
+    DateTime day,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final bloc = context.read<CalendarBloc>();
+    final event = template.buildEvent(id: const Uuid().v4(), startDate: day);
+    bloc.add(CreateCalendarEvent(event: event));
+    // A rule can legitimately skip its own anchor (a weekly template whose
+    // weekday set excludes the pressed day), so the confirmation names the
+    // day it will actually land on rather than letting it look like
+    // nothing happened.
+    final firstDay = _firstOccurrenceOf(event, from: day);
+    CustomSnackbar.showWithAction(
+      context,
+      message: firstDay == null || firstDay == day
+          ? l10n.eventCreatedFromTemplate(event.title)
+          : l10n.eventCreatedFromTemplateOn(
+              event.title,
+              DateFormat.MMMEd(l10n.localeName).format(firstDay),
+            ),
+      actionLabel: l10n.undo,
+      onAction: () => bloc.add(DeleteCalendarEvent(eventId: event.id)),
+    );
+  }
+
+  void _addEvent(BuildContext context, DateTime day) =>
+      unawaited(_sheets.openEditor(context, day: day));
+
+  /// Exports the events as the bloc holds them at the press: what draws More
+  /// and the menu bar tracks only whether there are any.
+  void _exportEvents(BuildContext context) {
+    final current = context.read<CalendarBloc>().state;
+    if (current is! CalendarPageLoaded) return;
+    _export.start(context, current.allEvents);
   }
 
   /// The quick-alarm sheet from a gesture that owns no sheet slot yet — the

@@ -13,6 +13,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -211,11 +212,14 @@ class SeatedCalendar {
     Size surface = wide,
     Locale locale = const Locale('en'),
     double zoom = TextZoom.actualSize,
+    bool isDark = false,
   }) async {
     await shell.pump(
       tester,
       surface: surface,
       locale: locale,
+      // The window's three buttons, which a bar at 700 has over it.
+      leadingInset: const AlwaysStoppedAnimation(79),
       builder: (context, child) => MultiBlocProvider(
         providers: [
           BlocProvider<CalendarBloc>.value(value: bloc),
@@ -225,7 +229,9 @@ class SeatedCalendar {
         child: MediaQuery.withClampedTextScaling(
           minScaleFactor: zoom,
           maxScaleFactor: zoom,
-          child: child!,
+          child: isDark
+              ? Theme(data: AppTheme.dark(), child: child!)
+              : child!,
         ),
       ),
     );
@@ -252,6 +258,7 @@ class SeatedCalendar {
     CalendarFormat format = CalendarFormat.month,
     Locale locale = const Locale('en'),
     double zoom = TextZoom.actualSize,
+    bool isDark = false,
   }) => layoutErrorsDuring(() async {
     await real(tester, () async {
       if (day != null && day != selected) await _dispatch(select(day));
@@ -259,7 +266,13 @@ class SeatedCalendar {
         await _dispatch(ChangeCalendarFormat(format: format));
       }
     });
-    await pumpShell(tester, surface: surface, locale: locale, zoom: zoom);
+    await pumpShell(
+      tester,
+      surface: surface,
+      locale: locale,
+      zoom: zoom,
+      isDark: isDark,
+    );
     await openCalendar(tester);
   });
 
@@ -345,7 +358,7 @@ class SeatedCalendar {
 
   Finder get page => find.byType(CalendarPage);
 
-  /// The grid as the package builds it, its own header included.
+  /// The grid as the package builds it, under the page's own header.
   Finder get table => find.byType(TableCalendar<CalendarEvent>);
 
   /// The grid's rows with the weekday line over them.
@@ -354,7 +367,9 @@ class SeatedCalendar {
 
   Finder get details => find.byType(EventDetailSheet);
   Finder get panel => find.bySemanticsIdentifier(SemanticsIds.panel);
-  Finder get add => find.byType(FloatingActionButton);
+  Finder get add => byId(SemanticsIds.calendarAddEvent);
+  Finder get previous => byId(SemanticsIds.calendarPrevious);
+  Finder get next => byId(SemanticsIds.calendarNext);
 
   /// The cell of [day] on the page of the grid that is shown.
   Finder cell(DateTime day) => find.byWidgetPredicate(

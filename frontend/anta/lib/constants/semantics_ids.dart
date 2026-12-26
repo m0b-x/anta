@@ -683,6 +683,11 @@ abstract final class SemanticsIds {
   /// back, one id for both.
   static const String calendarDayColumnToggle = 'calendar-day-column-toggle';
 
+  /// The arrows of the Mac's own header over the grid; the phone's are the
+  /// calendar package's and carry none.
+  static const String calendarPrevious = 'calendar-previous';
+  static const String calendarNext = 'calendar-next';
+
   /// The bottom panel's mode segments (`day`, `timeline`, `upcoming`), keyed
   /// by `CalendarPanelMode.name`.
   static String panelMode(String mode) => 'panel-mode-$mode';

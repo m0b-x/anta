@@ -58,13 +58,14 @@ class _CalendarTable extends StatelessWidget {
   /// the sheets and the bloc.
   final ValueChanged<DateTime> onDayLongPressed;
 
-  /// The page's one in-flight sheet slot. Passed down because this widget is
-  /// reconstructed on every grid build, so a flag it owned itself would reset
-  /// under the very double tap it exists to catch.
-  final SheetGuard sheetGuard;
+  /// What the package's header calls: the page's own handlers, which its
+  /// toolbar's and its menu commands are too. The Mac's grid has no header and
+  /// calls neither.
+  final ValueChanged<BuildContext> onPickDate;
+  final VoidCallback onToday;
 
-  /// The page's side of the shared date, told of a tapped or picked day and
-  /// of Today; the page reports the month or week shown itself.
+  /// The page's side of the shared date, told of a tapped day; the page
+  /// reports the month or week shown itself.
   final LinkedDateFollower linkedDate;
 
   const _CalendarTable({
@@ -83,7 +84,8 @@ class _CalendarTable extends StatelessWidget {
     required this.tintOutputCache,
     required this.railOutputCache,
     required this.onDayLongPressed,
-    required this.sheetGuard,
+    required this.onPickDate,
+    required this.onToday,
     required this.linkedDate,
   });
 
@@ -173,53 +175,6 @@ class _CalendarTable extends StatelessWidget {
 
   /// Between a cell's markers and its bottom edge.
   static const double _markersBottomPadding = 4;
-
-  /// Jumps to a date picked from the header title. The picker's wheels
-  /// carry a day too, so this both focuses the month and selects the day —
-  /// dispatching [SelectCalendarDay] so the panel below moves with it. Opens
-  /// on the currently selected day.
-  Future<void> _openMonthYearPicker(BuildContext context) =>
-      sheetGuard.run<void>(() => _monthYearPickerBody(context));
-
-  Future<void> _monthYearPickerBody(BuildContext context) async {
-    final bloc = context.read<CalendarBloc>();
-    final picked = await MonthYearPickerSheet.show(
-      context,
-      initialDate: state.selectedDay,
-      firstDate: _firstDay,
-      lastDate: _lastDay,
-      accent: appearance.accentOr(Theme.of(context).colorScheme.primary),
-    );
-    if (picked == null) return;
-    linkedDate.picked(picked);
-    bloc.add(
-      SelectCalendarDay(
-        day: picked,
-        focusedDay: picked,
-        source: CalendarSelectionSource.navigation,
-      ),
-    );
-  }
-
-  void _goToToday(BuildContext context) {
-    final today = DateTime.now();
-    final normalized = DateTime.utc(today.year, today.month, today.day);
-    linkedDate.wentHome();
-    // Home is shown as an arrival (D22): the focus move that follows finds
-    // today's unit already recorded and reports nothing.
-    final bloc = context.read<CalendarBloc>();
-    if (bloc.state case CalendarPageLoaded(:final format)) {
-      final home = _gridUnitOf(normalized, format, appearance.weekStart);
-      linkedDate.shows(home.first, home.last, arrival: true);
-    }
-    bloc.add(
-      SelectCalendarDay(
-        day: normalized,
-        focusedDay: normalized,
-        source: CalendarSelectionSource.navigation,
-      ),
-    );
-  }
 
   /// Builds one day cell. [now] and [accent] are resolved once per grid
   /// build and threaded in: a month shows ~42 cells, and re-deriving either
@@ -346,6 +301,26 @@ class _CalendarTable extends StatelessWidget {
     );
   }
 
+  /// A week's number on the line of its days' numbers.
+  Widget _weekNumber(int number, TextStyle style) => SizedBox(
+    width: CalendarCellMetrics.weekNumberWidth,
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.only(top: CalendarDayCell.chipTop),
+        child: SizedBox(
+          height: CalendarDayCell.chipSize,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('$number', style: style),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => fillsHeight
       // The rows do not grow with the text, so the text in them stops growing
@@ -356,9 +331,7 @@ class _CalendarTable extends StatelessWidget {
             builder: (context, constraints) => _table(
               context,
               rowsHeight:
-                  constraints.maxHeight -
-                  ShellMetrics.calendarHeaderHeight -
-                  CalendarDaysOfWeek.height,
+                  constraints.maxHeight - CalendarCellMetrics.weekdayRowHeight,
             ),
           ),
         )
@@ -409,6 +382,13 @@ class _CalendarTable extends StatelessWidget {
     // below, or the day's number, chip, tint and stripe would fade while its
     // bars stayed opaque (`calendar_outside_fade_test.dart`).
     final fadesOutside = format == CalendarFormat.month;
+    final weekdays = CalendarDaysOfWeek.style(
+      theme,
+      highlightWeekends: appearance.highlightWeekends,
+    );
+    final weekNumbers = theme.textTheme.labelSmall!.copyWith(
+      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+    );
 
     final calendar = TableCalendar<CalendarEvent>(
       firstDay: _firstDay,
@@ -432,8 +412,13 @@ class _CalendarTable extends StatelessWidget {
           ? AvailableGestures.horizontalSwipe
           : AvailableGestures.all,
       rowHeight: rowHeight,
-      daysOfWeekHeight: CalendarDaysOfWeek.height,
+      daysOfWeekHeight: fillsHeight
+          ? CalendarCellMetrics.weekdayRowHeight
+          : CalendarDaysOfWeek.height,
       locale: l10n.localeName,
+      // Beside the day column the page draws a header of its own over the
+      // grid (`CalendarMonthHeader`).
+      headerVisible: !fillsHeight,
       availableCalendarFormats: {
         CalendarFormat.month: l10n.calendarFormatMonth,
         CalendarFormat.twoWeeks: l10n.calendarFormatTwoWeeks,
@@ -445,11 +430,9 @@ class _CalendarTable extends StatelessWidget {
         // spent on two arrows the user can also swipe. Tightened to 40dp
         // touch targets so the month title and the Today button fit on the
         // same row without either of them shrinking.
-        // Where the rows are computed from the header's height, the title
-        // below holds it alone.
-        headerPadding: EdgeInsets.symmetric(
+        headerPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
-          vertical: fillsHeight ? 0 : AppSpacing.xs,
+          vertical: AppSpacing.xs,
         ),
         leftChevronMargin: EdgeInsets.zero,
         rightChevronMargin: EdgeInsets.zero,
@@ -464,22 +447,37 @@ class _CalendarTable extends StatelessWidget {
           color: colorScheme.onSurfaceVariant,
         ),
       ),
-      daysOfWeekStyle: CalendarDaysOfWeek.style(
-        theme,
-        highlightWeekends: appearance.highlightWeekends,
-      ),
+      daysOfWeekStyle: !fillsHeight
+          ? weekdays
+          : DaysOfWeekStyle(
+              weekdayStyle: weekdays.weekdayStyle.copyWith(
+                fontSize: CalendarCellMetrics.weekdayTextSize,
+              ),
+              weekendStyle: weekdays.weekendStyle.copyWith(
+                fontSize: CalendarCellMetrics.weekdayTextSize,
+              ),
+            ),
       calendarStyle: CalendarStyle(
         // Show leading/trailing days from adjacent months, faded so the
         // focused month still reads as the primary content (the fade itself
         // is applied by the cell/marker builders).
         outsideDaysVisible: true,
-        weekNumberTextStyle: theme.textTheme.labelSmall!.copyWith(
-          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-        ),
+        weekNumberTextStyle: weekNumbers,
         // Default dot markers are replaced by markerBuilder bars below.
         markersMaxCount: 0,
       ),
       calendarBuilders: CalendarBuilders<CalendarEvent>(
+        // Null elsewhere: the package then centres the number in its row.
+        weekNumberBuilder: !fillsHeight
+            ? null
+            : (context, number) => _weekNumber(
+                number,
+                weekNumbers.copyWith(
+                  fontSize: CalendarCellMetrics.weekdayTextSize,
+                  fontWeight: FontWeight.w400,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
         defaultBuilder: (context, day, focusedDay) => _buildDayCell(
           day,
           isOutside: false,
@@ -521,13 +519,12 @@ class _CalendarTable extends StatelessWidget {
               (_monthYearFormatCache[l10n.localeName] ??= DateFormat.yMMMM(
                 l10n.localeName,
               )).format(day);
-          final ledger = NoteMoneyLedgerService.instanceOrNull;
-          final monthNet = calendarBloc.monthNetFor(day);
+          final net = _monthNetOf(calendarBloc, day);
           // Today sits to the left of the title, and the whole cluster
           // (button, title, net) centers as a block via mainAxisAlignment —
           // matching the original layout's feel rather than pinning the
           // title dead-center of the full header or the button flush right.
-          final cluster = Row(
+          return Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               AutomationId(
@@ -541,7 +538,7 @@ class _CalendarTable extends StatelessWidget {
                     minHeight: 36,
                   ),
                   icon: const Icon(Icons.today_rounded, size: 20),
-                  onPressed: () => _goToToday(context),
+                  onPressed: onToday,
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
@@ -552,7 +549,7 @@ class _CalendarTable extends StatelessWidget {
                     message: l10n.monthYearPickerTitle,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(AppSpacing.sm),
-                      onTap: () => _openMonthYearPicker(context),
+                      onTap: () => onPickDate(context),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.xs,
@@ -582,24 +579,17 @@ class _CalendarTable extends StatelessWidget {
                   ),
                 ),
               ),
-              if (ledger != null && monthNet != 0) ...[
+              if (net != null) ...[
                 const SizedBox(width: AppSpacing.xs),
                 Text(
-                  'Δ ${ledger.formatNetSigned(monthNet)}',
+                  net.text,
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: monthNet > 0
-                        ? CalendarColors.moneyPositive
-                        : CalendarColors.moneyNegative,
+                    color: net.color,
                   ),
                 ),
               ],
             ],
-          );
-          if (!fillsHeight) return cluster;
-          return SizedBox(
-            height: ShellMetrics.calendarHeaderHeight,
-            child: cluster,
           );
         },
         markerBuilder: (context, day, events) {
@@ -651,8 +641,22 @@ class _CalendarTable extends StatelessWidget {
               );
             },
     );
-    return LegacyMaterialScope(child: calendar);
+    return fillsHeight ? calendar : LegacyMaterialScope(child: calendar);
   }
+}
+
+/// The money of the month [day] is in, as either header words and colours it;
+/// null when the month moved none, and before the ledger is there.
+({String text, Color color})? _monthNetOf(CalendarBloc bloc, DateTime day) {
+  final ledger = NoteMoneyLedgerService.instanceOrNull;
+  final net = bloc.monthNetFor(day);
+  if (ledger == null || net == 0) return null;
+  return (
+    text: 'Δ ${ledger.formatNetSigned(net)}',
+    color: net > 0
+        ? CalendarColors.moneyPositive
+        : CalendarColors.moneyNegative,
+  );
 }
 
 class _KeyboardInsetProbe extends StatefulWidget {

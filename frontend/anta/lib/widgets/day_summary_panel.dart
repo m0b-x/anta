@@ -56,6 +56,11 @@ class DaySummaryPanel extends StatelessWidget {
   /// How a partner's event rows are drawn, read once by the page.
   final PartnerLook partnerLook;
 
+  /// What is kept under the last row beyond the list's own padding: the
+  /// clearance of an add button that floats over it (see [AppSpacing]), or
+  /// less where none does.
+  final double tail;
+
   const DaySummaryPanel({
     super.key,
     required this.day,
@@ -66,6 +71,7 @@ class DaySummaryPanel extends StatelessWidget {
     this.onToggleMissed,
     this.colorPalette = MarkdownColorPalette.presets,
     this.partnerLook = const PartnerLook(),
+    this.tail = AppSpacing.fabClearance,
   });
 
   static final Map<String, DateFormat> _headerFormatCache = {};
@@ -198,14 +204,11 @@ class DaySummaryPanel extends StatelessWidget {
               // its scroll position, which left the previous day's cards
               // showing faintly through the overscroll correction.
               key: ValueKey(day),
-              // Clears the page's floating add button — see AppSpacing.
               padding: EdgeInsets.fromLTRB(
                 16,
                 8,
                 16,
-                16 +
-                    AppSpacing.fabClearance +
-                    MediaQuery.viewInsetsOf(context).bottom,
+                16 + tail + MediaQuery.viewInsetsOf(context).bottom,
               ),
               itemCount: entries.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),

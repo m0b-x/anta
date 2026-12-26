@@ -4,6 +4,8 @@
 #   clipboard of whoever sits at the Mac. Without it the Backspace takes the
 #   last letter alone, so it is the letters before that one that must go.
 # - Close Window hides the window and keeps the panel with its text.
+# - The Calendar's commands are held under its panel as the window's are; the
+#   format the grid is in stays checked.
 tap id:sidebar-calendar --wait id:calendar-month-title
 menu Edit --has "Copy ⌘C" --has "Select All ⌘A"
 tap id:calendar-add-event --wait id:event-title
@@ -13,7 +15,7 @@ menu ANTA --is "About ANTA | Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others 
 menu File --has "*Close Window ⌘W" --has "New Note ⌘N"
 menu Edit --has "*Undo ⌘Z" --has "*Redo ⇧⌘Z" --has "*Cut ⌘X" --has "*Copy ⌘C" --has "*Paste ⌘V" --has "*Select All ⌘A"
 menu Edit --has "Search All Notes… ⌥⌘F"
-menu View --is "Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | Zoom In ⌘+ · Zoom Out ⌘- · Actual Size ⌘0 | *Enter Full Screen fn F"
+menu View --is "Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | ✓Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | Zoom In ⌘+ · Zoom Out ⌘- · Actual Size ⌘0 | *Enter Full Screen fn F"
 menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | Calendar · Overview · Report · Checks · Categories · Alerts | All Notes · Recent · Counters · Charts"
 menu Window --has "*ANTA"
 menu Help --is "How to use ANTA"

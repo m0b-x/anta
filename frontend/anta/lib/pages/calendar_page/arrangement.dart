@@ -2,7 +2,7 @@ part of '../calendar_page.dart';
 
 /// Where the page's three parts stand under its bar — the opt-in filter chips,
 /// the grid and the day panel: the phone's one column, and the Mac's two.
-mixin _CalendarArrangement on _CalendarLinkedDate {
+mixin _CalendarArrangement on _CalendarNavigation {
   /// The phone's: the panel under the grid, with what the grid leaves it.
   Widget _gridOverPanel(AppLocalizations l10n) => Column(
     children: [
@@ -87,11 +87,7 @@ mixin _CalendarArrangement on _CalendarLinkedDate {
         onChanged: (filters) => _applyFilters(context, filters),
         // Read at press time, like every callback under a
         // narrowed buildWhen.
-        onOpenFilters: () {
-          final current = context.read<CalendarBloc>().state;
-          if (current is! CalendarPageLoaded) return;
-          _openFilterSheet(context, current);
-        },
+        onOpenFilters: () => _openCurrentFilters(context),
       );
     },
   );
@@ -113,7 +109,7 @@ mixin _CalendarArrangement on _CalendarLinkedDate {
       final tintResolver = _cellTintResolverFor(state.filters);
       final railResolver = _railResolverFor(l10n);
       _syncResolverOutputCache(state, barsResolver, tintResolver, railResolver);
-      return _CalendarTable(
+      final table = _CalendarTable(
         state: state,
         format: keyboardVisible ? CalendarFormat.week : state.format,
         formatLocked: keyboardVisible,
@@ -129,8 +125,23 @@ mixin _CalendarArrangement on _CalendarLinkedDate {
         tintOutputCache: _tintOutputCache,
         railOutputCache: _railOutputCache,
         onDayLongPressed: (day) => _quickAddFromTemplate(context, day),
-        sheetGuard: _sheetGuard,
+        onPickDate: _openMonthYearPicker,
+        onToday: _goToToday,
         linkedDate: _linkedDate,
+      );
+      if (!fillsHeight) return table;
+      return Column(
+        children: [
+          CalendarMonthHeader(
+            month: state.focusedDay,
+            net: _monthNetOf(context.read<CalendarBloc>(), state.focusedDay),
+            onPickDate: () => _openMonthYearPicker(context),
+            onPrevious: () => _turnPage(-1),
+            onToday: _goToToday,
+            onNext: () => _turnPage(1),
+          ),
+          Expanded(child: table),
+        ],
       );
     },
   );

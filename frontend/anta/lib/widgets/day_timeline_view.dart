@@ -54,6 +54,9 @@ class DayTimelineView extends StatefulWidget {
   /// words carry "From {name}" first in every look, the plain one included.
   final PartnerLook partnerLook;
 
+  /// As `DaySummaryPanel.tail`, under the last hour.
+  final double tail;
+
   const DayTimelineView({
     super.key,
     required this.day,
@@ -62,6 +65,7 @@ class DayTimelineView extends StatefulWidget {
     this.missedDisplay = CalendarMissedDisplay.faded,
     this.isMissed,
     this.partnerLook = const PartnerLook(),
+    this.tail = AppSpacing.fabClearance,
   });
 
   /// Vertical scale of the grid: logical pixels per hour.
@@ -224,14 +228,11 @@ class _DayTimelineViewState extends State<DayTimelineView> {
         Expanded(
           child: Builder(
             builder: (context) => SingleChildScrollView(
-              // Clears the page's floating add button — see AppSpacing.
               padding: EdgeInsets.fromLTRB(
                 0,
                 8,
                 16,
-                24 +
-                    AppSpacing.fabClearance +
-                    MediaQuery.viewInsetsOf(context).bottom,
+                24 + widget.tail + MediaQuery.viewInsetsOf(context).bottom,
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {

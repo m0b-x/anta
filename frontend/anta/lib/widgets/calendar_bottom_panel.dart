@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/calendar/calendar_bloc.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/app_spacing.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
@@ -451,6 +452,10 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
     final l10n = AppLocalizations.of(context)!;
     final loaded = widget.loaded;
     final bloc = context.read<CalendarBloc>();
+    // Beside the grid no add button floats over the panel.
+    final tail = widget.expanded == null
+        ? AppSpacing.lg
+        : AppSpacing.fabClearance;
     switch (_mode) {
       case CalendarPanelMode.day:
         final entries = _summaryResolverFor(
@@ -468,6 +473,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
               widget.onToggleMissed(event, loaded.selectedDay, missed),
           colorPalette: widget.colorPalette,
           partnerLook: widget.partnerLook,
+          tail: tail,
         );
       case CalendarPanelMode.timeline:
         return DayTimelineView(
@@ -478,6 +484,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           onEventTap: (event) => widget.onShowEvent(event, loaded.selectedDay),
           missedDisplay: widget.missedDisplay,
           partnerLook: widget.partnerLook,
+          tail: tail,
         );
       case CalendarPanelMode.upcoming:
         return UpcomingAgendaView(
@@ -512,6 +519,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           membershipRevision: loaded.membershipRevision,
           missedDisplay: widget.missedDisplay,
           hapticFeedback: _hapticFeedback,
+          tail: tail,
         );
     }
   }

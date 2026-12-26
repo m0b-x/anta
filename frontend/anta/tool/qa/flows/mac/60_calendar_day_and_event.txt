@@ -1,6 +1,6 @@
 # The Calendar in the content area: a day with an event is selected on the
 # grid, the event's details open from the day panel and close again, and the
-# title menu takes the grid to a week and back to the month.
+# toolbar's switch takes the grid to a week and back to the month.
 # - The seed's weekly Lifting session falls two days from now whatever the
 #   weekday. A day cell has no id, so the day is named by its date, as in the
 #   calendar suite; on the last days of a month that ends its week, the grid
@@ -9,7 +9,7 @@
 # - A week is told from a month by the same weekday a week later, which only
 #   the longer grids can show.
 tap id:sidebar-calendar --wait id:calendar-month-title
-expect id:calendar-view-menu id:calendar-add-event --absent id:event-row-qa-event-weekly-lift
+expect id:calendar-format-month id:calendar-add-event --absent id:calendar-view-menu --absent id:event-row-qa-event-weekly-lift
 shot 60_month
 tap "{{longdate+2}}" --wait id:event-row-qa-event-weekly-lift
 expect --absent id:mac-panel
@@ -18,12 +18,10 @@ expect id:mac-panel id:event-detail-close
 shot 60_details
 tap id:event-detail-close --wait-gone id:mac-panel
 expect id:calendar-month-title id:event-row-qa-event-weekly-lift
-tap id:calendar-view-menu --wait id:calendar-format-week
-tap id:calendar-format-week --wait-gone id:calendar-format-week --settle 400
+tap id:calendar-format-week --settle 400
 expect "{{longdate+2}}" id:event-row-qa-event-weekly-lift --absent "{{longdate+9}}"
 shot 60_week
-tap id:calendar-view-menu --wait id:calendar-format-month
-tap id:calendar-format-month --wait-gone id:calendar-format-month --settle 400
+tap id:calendar-format-month --settle 400
 expect "{{longdate+2}}" id:event-row-qa-event-weekly-lift
 shot 60_month_again
 errors --strict

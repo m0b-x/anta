@@ -103,7 +103,9 @@ class CalendarViewMenu extends StatelessWidget {
     };
   }
 
-  static String _formatLabel(AppLocalizations l10n, CalendarFormat format) {
+  /// A format's word, for the Mac toolbar's switch too, which stands in for
+  /// this menu's second group there.
+  static String formatLabel(AppLocalizations l10n, CalendarFormat format) {
     return switch (format) {
       CalendarFormat.month => l10n.calendarFormatMonth,
       CalendarFormat.twoWeeks => l10n.calendarFormatTwoWeeks,
@@ -136,7 +138,8 @@ class CalendarViewMenu extends StatelessWidget {
     };
   }
 
-  static String _formatId(CalendarFormat format) {
+  /// As [formatLabel].
+  static String formatId(CalendarFormat format) {
     return switch (format) {
       CalendarFormat.month => SemanticsIds.calendarFormatMonth,
       CalendarFormat.twoWeeks => SemanticsIds.calendarFormatTwoWeeks,
@@ -215,9 +218,9 @@ class CalendarViewMenu extends StatelessWidget {
             checked: option == format,
             enabled: onFormatSelected != null,
             child: FormMenuItemRow(
-              identifier: _formatId(option),
+              identifier: formatId(option),
               icon: _formatIcon(option),
-              label: _formatLabel(l10n, option),
+              label: formatLabel(l10n, option),
               checked: option == format,
               enabled: onFormatSelected != null,
             ),
@@ -292,6 +295,9 @@ class CalendarOverflowMenu extends StatelessWidget {
     required this.onGuide,
     required this.onSettings,
     this.onListOptions,
+    this.offersSavedFilters = false,
+    this.onSavedFilters,
+    this.buttonPadding = const EdgeInsets.all(8),
     this.identifier = SemanticsIds.calendarMore,
   });
 
@@ -316,8 +322,22 @@ class CalendarOverflowMenu extends StatelessWidget {
   /// the title. Null — every other page — leaves the menu as it was.
   final VoidCallback? onListOptions;
 
+  /// Whether Saved filters is the first entry, over a divider, with the glyph,
+  /// the words and the id of the button that found no room in the Mac's
+  /// toolbar.
+  final bool offersSavedFilters;
+
+  /// Null disables that entry: the calendar has not loaded.
+  final VoidCallback? onSavedFilters;
+
+  /// Around the glyph, the menu button's own by default. It overrides the
+  /// theme's, so the Mac's toolbar says none, or its 28 would be 34.
+  final EdgeInsets buttonPadding;
+
   void _select(_OverflowAction action) {
     switch (action) {
+      case _OverflowAction.savedFilters:
+        onSavedFilters?.call();
       case _OverflowAction.listOptions:
         onListOptions?.call();
       case _OverflowAction.alerts:
@@ -339,12 +359,27 @@ class CalendarOverflowMenu extends StatelessWidget {
     return AutomationId(
       identifier: identifier,
       child: PopupMenuButton<_OverflowAction>(
+        padding: buttonPadding,
         icon: const Icon(Icons.more_vert),
         iconSize: AppBarMetrics.glyphSize,
         constraints: _menuConstraints,
         onOpened: _dropFocus,
         onSelected: _select,
         itemBuilder: (_) => [
+          if (offersSavedFilters) ...[
+            PopupMenuItem<_OverflowAction>(
+              value: _OverflowAction.savedFilters,
+              height: AppTheme.menuItemHeight,
+              enabled: onSavedFilters != null,
+              child: FormMenuItemRow(
+                identifier: SemanticsIds.calendarSavedFiltersOpen,
+                icon: Icons.bookmarks_outlined,
+                label: l10n.filterPresetsTitle,
+                enabled: onSavedFilters != null,
+              ),
+            ),
+            PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          ],
           if (onListOptions != null) ...[
             PopupMenuItem<_OverflowAction>(
               value: _OverflowAction.listOptions,
@@ -412,6 +447,7 @@ class CalendarOverflowMenu extends StatelessWidget {
 }
 
 enum _OverflowAction {
+  savedFilters,
   listOptions,
   alerts,
   categories,
