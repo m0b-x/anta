@@ -47,7 +47,7 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 - Its menu is opened by the page, from the page's own context: `openRowMenu(context, id:, rings:, at:, actions:, isThere:)` (`content_rows.dart`), since a row that is scrolled away under its menu is unmounted and still in the list. `isThere` says whether it is, and is asked again after each question an action puts (a name, a confirm, the folder picker of `MoveCoordinator` and `copySharedNoteToMine`): what a sync took meanwhile is acted on no more.
 - A row builds its actions once, for the phone's sheet and for the menu. The menu leaves out what is off, and with nothing left it does not open: a row that has none passes a `RowAction.reason`, one line that says why.
 - `OpenNote` (`lib/controllers/open_note.dart`) reads the open note off the detail's entries and holds the order of the rows while there is one, a `HeldOrder` (`lib/utils/held_order.dart`) a group, so that a save moves no row. One read is told from the next by the identity of the bloc's list. An order made by hand (`isCustom`) is never held.
-- A text that may be cut goes into a `CutTextTooltip`, which measures as the pointer comes and not before. A selection is dragged by `SelectionDraggable`, whose chip is beside the pointer on a flat row.
+- A text that may be cut goes into a `CutTextTooltip`, which measures as the pointer comes and not before. While a tooltip shows, the first Escape is its own: a key handler hears the second. A selection is dragged by `SelectionDraggable`, whose chip is beside the pointer on a flat row.
 
 ## Sheets, menus, dialogs, messages
 
