@@ -5,5 +5,5 @@ tap id:sidebar-counters --wait id:settings-bar-counters
 window close
 window show
 expect id:settings-bar-counters id:sidebar-counters
-tap id:sidebar-root --wait id:drawer-recent
+tap id:sidebar-root --wait id:create-folder
 errors --strict

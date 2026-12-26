@@ -42,13 +42,6 @@ import 'package:anta/services/unsaved_work_registry.dart';
 
 import 'shell_harness.dart';
 
-/// A section for a page that is none in the app: Root seated in the list
-/// column, where the shell itself gives it the whole content area. Counters'
-/// kind stands in, for a section is found again by its destination.
-const NavDestination rootInListPlace = NavDestination(
-  NavDestinationKind.counterManagement,
-);
-
 /// The real folder page and note lists in the Mac's shell, over a
 /// [NotesLibrary] in memory: no database is opened, so every answer comes on
 /// the fake clock and a plain `pump` serves it.
@@ -57,23 +50,14 @@ const NavDestination rootInListPlace = NavDestination(
 /// what it reads past the storage services waits for a documents directory
 /// that never answers.
 class SeatedListHarness {
-  /// With [seatsRows] a folder opened from the list goes deeper in it and a
-  /// note opens in the detail column, as the port is to have it. Without, the
-  /// places are the app's own today, but for All notes and Recent in the list
-  /// column: a row's page is a route over the window.
-  SeatedListHarness({bool seatsRows = true})
+  /// The lists have the app's own places. With [seatsNotes] a note opens in
+  /// the detail column, as the port is to have it; without, it has the app's
+  /// own place too, a route over the window.
+  SeatedListHarness({bool seatsNotes = true})
     : shell = ShellHarness(
         root: rootPage,
         places: {
-          NavDestinationKind.allNotes: _list,
-          NavDestinationKind.recentNotes: _list,
-          NavDestinationKind.counterManagement: _list,
-          NavDestinationKind.folder: (from) => from == null
-              ? PagePlace.sectionList
-              : seatsRows
-              ? PagePlace.deeper
-              : PagePlace.root,
-          if (seatsRows) NavDestinationKind.note: (_) => PagePlace.detail,
+          if (seatsNotes) NavDestinationKind.note: (_) => PagePlace.detail,
         },
       ) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -113,8 +97,6 @@ class SeatedListHarness {
 
   /// The stored settings, by `SettingsKeys` name.
   Map<String, String> get settings => _settings.values;
-
-  static PagePlace _list(ShellColumn? from) => PagePlace.sectionList;
 
   final ShellHarness shell;
   final NotesLibrary library = NotesLibrary();
@@ -162,9 +144,13 @@ class SeatedListHarness {
     }
   }
 
-  Future<Element> openRootInList(WidgetTester tester) =>
-      _open(tester, rootInListPlace, rootPage);
+  Future<Element> openRoot(WidgetTester tester) async {
+    controller.showRoot();
+    await settle(tester);
+    return tester.element(find.byWidget(rootPage, skipOffstage: false));
+  }
 
+  /// Seats the folder as a section, as one of the sidebar's two levels is.
   Future<Element> openFolder(WidgetTester tester, String id) =>
       _open(tester, folderPlace(id), folderPage(id));
 
@@ -205,6 +191,7 @@ class NotesLibrary {
     for (var i = 1; i <= 45; i++) {
       addNote('s$i', 'Session $i', folderId: 'training');
     }
+    addNote('d1', 'Deload', folderId: 'week');
     addNote('w1', 'Warm-up', folderId: 'winter');
     addNote('m1', 'January', folderId: 'money');
   }
@@ -215,9 +202,10 @@ class NotesLibrary {
   final Map<String, NoteMetadata> notes = {};
 
   /// The parent of each folder list read, and the folder of each note list,
-  /// with the page asked for and its size.
+  /// with the page asked for, its size and its order.
   final List<String?> folderReads = [];
-  final List<({String? folderId, int page, int pageSize})> noteReads = [];
+  final List<({String? folderId, int page, int pageSize, NotesSortOrder sort})>
+  noteReads = [];
 
   /// Holds an import back until it is completed.
   Completer<void>? importGate;
@@ -287,16 +275,27 @@ class NotesLibrary {
     notes[id] = notes[id]!.copyWith(title: title),
   );
 
+  /// Moves the note [id] to another folder.
+  void moveNote(String id, {required String to}) {
+    final from = notes[id]!.folderId;
+    _announce(
+      NoteChangeType.moved,
+      notes[id] = notes[id]!.copyWith(folderId: to),
+      from: from,
+    );
+  }
+
   /// Another device's deletion of the note [id].
   void removeNote(String id) =>
       _announce(NoteChangeType.deleted, notes.remove(id)!);
 
-  void _announce(NoteChangeType type, NoteMetadata note) =>
+  void _announce(NoteChangeType type, NoteMetadata note, {String? from}) =>
       noteStorage._changes.add(
         NoteChange(
           type: type,
           noteId: note.id,
           folderId: note.folderId,
+          sourceFolderId: from,
           remote: true,
         ),
       );
@@ -443,7 +442,11 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
 
   @override
   Future<void> deleteFolder(String folderId) async {
-    final folder = _library.folders.remove(folderId)!;
+    // As the real one does: what lies in it goes too, and it alone is told of.
+    final inIt = await subtreeIds(folderId);
+    final folder = _library.folders[folderId]!;
+    _library.folders.removeWhere((id, _) => inIt.contains(id));
+    _library.notes.removeWhere((_, note) => inIt.contains(note.folderId));
     _changes.add(
       FolderChange(
         type: FolderChangeType.deleted,
@@ -501,6 +504,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       folderId: folderId,
       page: page,
       pageSize: pageSize,
+      sort: sortOrder,
     ));
     final all = [
       for (final note in _library.notes.values)

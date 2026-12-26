@@ -53,8 +53,8 @@ void main() {
 
     setUp(() => shell = ShellHarness());
 
-    /// Shows the calendar guarded by [asks], over the root browser's stub in
-    /// its column when [covering].
+    /// Shows the calendar guarded by [asks], or such a page over the alerts'
+    /// in their column when [covering].
     Future<void> show(
       WidgetTester tester, {
       Future<bool?> Function(BuildContext context)? asks,
@@ -63,6 +63,7 @@ void main() {
       await shell.pump(tester);
       final guarded = _Guarded(asks: asks);
       if (covering) {
+        unawaited(shell.open(const NavDestination(NavDestinationKind.alerts)));
         shell.cover(guarded);
       } else {
         unawaited(shell.open(calendarPlace, page: guarded));

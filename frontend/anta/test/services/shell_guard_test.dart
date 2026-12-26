@@ -53,11 +53,13 @@ void main() {
     shell.attach('mounted', home);
   }
 
-  ColumnSeat topSeat() => ColumnSeat(
-    shell,
-    ShellColumn.detail,
-    shell.stackOf(ShellColumn.detail).last,
-  );
+  /// The top page of the detail, or of the list with nothing beside it.
+  ColumnSeat topSeat() {
+    final column = shell.stackOf(ShellColumn.detail).isEmpty
+        ? ShellColumn.list
+        : ShellColumn.detail;
+    return ColumnSeat(shell, column, shell.stackOf(column).last);
+  }
 
   /// Opens [place] and collects what its future answers.
   List<Object?> pick(NavDestination place) {
@@ -691,13 +693,13 @@ void main() {
       tester,
     ) async {
       await mount(tester);
-      for (final (section, again) in <(VoidCallback, VoidCallback)>[
-        (() => pick(calendar), () => pick(calendar)),
-        (shell.showRoot, shell.showRoot),
+      for (final (section, column) in <(VoidCallback, ShellColumn)>[
+        (() => pick(calendar), detail),
+        (shell.showRoot, list),
       ]) {
         section();
         final own = _Guard(topSeat());
-        final first = shell.stackOf(detail).single;
+        final first = shell.stackOf(column).single;
         final lower = cover();
         final below = _Guard(topSeat());
         final page = _Aware();
@@ -706,19 +708,19 @@ void main() {
         final above = _Guard(topSeat());
         final before = heard;
 
-        again();
+        section();
         expect(above.asked, [LeaveReason.section]);
         above.answer(true);
         await tester.pump();
         below.answer(false);
         await tester.pump();
-        expect(shell.stackOf(detail), hasLength(3));
+        expect(shell.stackOf(column), hasLength(3));
         expect(heard, before);
 
-        again();
+        section();
         below.answer(true);
         await tester.pump();
-        expect(shell.stackOf(detail), [same(first)]);
+        expect(shell.stackOf(column), [same(first)]);
         expect(heard, before + 1, reason: 'one move');
         expect([await lower.left, await upper.left], [null, null]);
         expect(page.told, ['didPush', 'didPushNext', 'didPop']);

@@ -1,21 +1,33 @@
-# A message sits at the bottom of what raised it: in the middle of the content
-# beside the sidebar for the folder root, and of the whole window for a folder
-# opened over it. Both pages refuse a name the seed's folders already have.
-# - No verb reads a middle: the two shots are what shows it, and the widget
-#   suite (mac_snackbar_area_test) what proves it.
-# - The root is told Money and not Training, or its message would be a second
+# A message sits at the bottom of what raised it: of the columns beside the
+# sidebar for the folder root and for a folder, and of the whole window for a
+# note, which is a page over it today. Each refuses a name that is taken.
+# - No verb reads a middle: the shots are what shows it, and the widget suite
+#   (mac_snackbar_area_test) what proves it.
+# - The root is told Training and not Money, or its message would be a second
 #   match for the row tapped next.
+# - The note's title has no id, so its place in the bar is a point: 700,50
+#   lies on it whether a dp is one pixel or two.
+# - The note refuses a title as it saves, seconds after the last letter.
 tap id:sidebar-root
 tap id:create-folder --wait id:sheet-confirm
-type "Money"
+type "Training"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
-expect "A folder named \"Money\" already exists here" id:sidebar-list --timeout 5
-shot 14_seated
-tap "Training" --wait id:nav-back
-wait id:sidebar-list --gone
+expect "A folder named \"Training\" already exists here" id:sidebar-list --timeout 5
+shot 14_root
+tap "Money" --wait id:create-note
 tap id:create-folder --wait id:sheet-confirm
-type "Week 1"
+type "Week 9"
+tap id:sheet-confirm --wait "Week 9"
+tap id:create-folder --wait id:sheet-confirm
+type "Week 9"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
-expect "A folder named \"Week 1\" already exists here" id:nav-back --absent id:sidebar-list --timeout 5
+expect "A folder named \"Week 9\" already exists here" id:sidebar-list --timeout 5
+shot 14_folder
+tap id:create-note --wait id:editor-body
+type "squat"
+tap 700,50 --wait id:sheet-confirm
+type "January"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+expect "A note titled \"January\" already exists here" id:nav-back --absent id:sidebar-list --timeout 15
 shot 14_over_window
 errors --strict

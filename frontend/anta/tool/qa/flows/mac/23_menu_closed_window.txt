@@ -12,7 +12,7 @@ window key cmd+[ --wait-gone id:settings-bar-hub
 window close
 menu Go --choose "Calendar"
 wait id:calendar-month-title
-window click id:sidebar-root --expect visible --wait id:drawer-recent
+window click id:sidebar-root --expect visible --wait id:create-folder
 window close
 menu ANTA --choose "About ANTA"
 wait id:about-dialog
@@ -22,5 +22,5 @@ window key escape --wait-gone id:about-dialog
 window key cmd+m --expect hidden
 menu Go --choose "Counters"
 wait id:settings-bar-counters
-window click id:sidebar-root --expect visible --wait id:drawer-recent
+window click id:sidebar-root --expect visible --wait id:create-folder
 errors --strict

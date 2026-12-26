@@ -62,7 +62,9 @@ void main() {
     testWidgets('is the sidebar, the list and the detail, each page reading '
         "its own column's size", (tester) async {
       await shell.pump(tester);
-      expect(column(SemanticsIds.shellContent), findsOneWidget);
+      expect(column(SemanticsIds.shellContent), findsNothing, reason: 'Root');
+      expect(column(SemanticsIds.shellList), findsOneWidget);
+      expect(column(SemanticsIds.shellDetail), findsOneWidget);
       unawaited(shell.open(allNotesPlace, page: const _Probe('list')));
       unawaited(shell.open(notePlace, page: const _Probe('detail')));
       await tester.pump();

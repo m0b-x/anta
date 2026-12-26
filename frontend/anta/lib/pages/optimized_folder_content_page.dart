@@ -8,7 +8,6 @@ import 'dart:math' as math;
 import '../l10n/app_localizations.dart';
 import '../bloc/import_export/import_export_bloc.dart';
 import '../bloc/import_export/import_export_event.dart';
-import '../bloc/import_export/import_export_state.dart';
 import '../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../bloc/optimized_folder/optimized_folder_event.dart';
 import '../bloc/optimized_folder/optimized_folder_state.dart';
@@ -52,6 +51,7 @@ import '../widgets/folder_overflow_menu.dart';
 import '../widgets/folder_row.dart';
 import '../widgets/folder_sliver_app_bar.dart';
 import '../widgets/form_sheet_presenter.dart';
+import '../widgets/import_export_feedback.dart';
 import '../widgets/label_swatch_strip.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
@@ -308,11 +308,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   // whole batch is travelling along with the lifted card.
   bool _isDraggingMulti = false;
 
-  // Tracks whether an in-progress export/import loading dialog is currently
-  // mounted, so the [ImportExportBloc] listener can pop it exactly once on
-  // the terminal state transition.
-  bool _ioLoadingDialogOpen = false;
-
   /// Up from the first await of [_deleteSelected] until it returns, so a
   /// second tap during the settings read neither stacks a second dialog nor
   /// dispatches the delete twice.
@@ -322,6 +317,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// front: what the skipped reload would have shown is read when this page
   /// is back in front ([didPopNext]).
   bool _staleWhileCovered = false;
+
+  /// Whether the folder's sort has been read, from when on the page may read
+  /// its rows.
+  bool _sortIsKnown = false;
+
+  /// Set when a page of the Mac's columns has lost its folder. It outlives
+  /// that only while it is covered, or while a note beside it keeps it.
+  bool _folderIsGone = false;
 
   /// This page's route, kept from [didChangeDependencies] so [_inFront] can
   /// ask for it where a lookup is not allowed — inside initState — and
@@ -439,7 +442,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     ShareLeaveVoice.open(this, _leavesWithThisRun);
     _loadSettings();
     _loadSortPreferencesAndData();
-    if (widget.folderId == null) _loadAllNotesCount();
+    if (_hasSmartRows) _loadAllNotesCount();
     if (_openedAsPartners) _partnerLook.start();
   }
 
@@ -448,7 +451,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// a burst into a single re-read of every visible folder.
   void _subscribeToContentChanges() {
     _folderChangesSub = _folderStorageService.changes.listen((change) {
-      _leaveIfPartnerFolderGone(change);
+      _leaveIfFolderGone(change);
       _scheduleCountRefresh();
     });
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen(
@@ -502,6 +505,87 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
+  /// This page's seat in a column of the Mac's shell; null on a route, where
+  /// every page of the phone is.
+  ColumnSeat? get _column =>
+      AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
+
+  /// In a column the page has no route of its own to go back from, and its
+  /// folder can be deleted beside it: it leaves with its folder, whoever
+  /// deleted that, and with one above it, whose deletion is announced for that
+  /// one alone.
+  void _leaveIfFolderGone(FolderChange change) {
+    final seat = mounted ? _column : null;
+    if (seat == null) {
+      _leaveIfPartnerFolderGone(change);
+      return;
+    }
+    if (change.type != FolderChangeType.deleted) return;
+    if (change.folderId == widget.folderId) {
+      _leaveWithFolder(seat);
+    } else if (_ancestors?.any((above) => above.id == change.folderId) ??
+        false) {
+      unawaited(_leaveIfDeletedToo(seat));
+    }
+  }
+
+  /// Read again, for a folder can outlive the one it was in: moved out on
+  /// another device before that one was deleted.
+  Future<void> _leaveIfDeletedToo(ColumnSeat seat) async {
+    final folder = await _folderStorageService.getFolderById(
+      widget.folderId!,
+      includeDeleted: false,
+      forceRefresh: true,
+    );
+    if (mounted && folder == null) _leaveWithFolder(seat);
+  }
+
+  /// With the phone's words where the folder was the partner's, and none where
+  /// it was the person's own ([_leaveIfPartnerFolderGone]).
+  void _leaveWithFolder(ColumnSeat seat) {
+    if (_folderIsGone) return;
+    _folderIsGone = true;
+    if (_folder?.fromPartner ?? false) {
+      final navigator = Navigator.of(context);
+      _sayPartnerFolderGone(
+        seat.isShown ? context : navigator.context,
+        navigator,
+      );
+    }
+    _leaveColumn(seat);
+  }
+
+  /// Goes back from a page that lies on another. A section's own page has
+  /// none beneath it and gives way to Root, once nothing lies on it: what
+  /// does may be a folder that is still there ([didPopNext]).
+  void _leaveColumn(ColumnSeat seat) {
+    if (seat.below != null) {
+      seat.leave();
+      return;
+    }
+    final shell = AppNavigator.shell;
+    if (identical(shell?.stackOf(seat.column).lastOrNull, seat.entry)) {
+      shell?.showRoot();
+    }
+  }
+
+  /// One voice per leave ([ShareLeaveVoice]), on [host], or from [navigator]
+  /// where the answer comes after the page is gone.
+  void _sayPartnerFolderGone(BuildContext host, NavigatorState navigator) {
+    final l10n = AppLocalizations.of(context)!;
+    final message = ShareCopy.sentence(
+      l10n.shareGoneFolder(
+        ShareCopy.partnerName(l10n, _partnerLook.value?.name),
+      ),
+    );
+    unawaited(
+      ShareLeaveVoice.leave(this, (_) {
+        final speaker = host.mounted ? host : navigator.context;
+        if (speaker.mounted) CustomSnackbar.show(speaker, message);
+      }),
+    );
+  }
+
   /// The partner's folder this page shows stopped being shared while open
   /// (share surfaces §6.12, case N6): the shared reader removed it and
   /// announced it gone ([FolderRepository.announceRemoved]). The page closes
@@ -520,26 +604,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final route = ModalRoute.of(context);
     if (route == null || !route.isActive || route.isFirst) return;
     final navigator = Navigator.of(context);
-    final l10n = AppLocalizations.of(context)!;
-    final message = ShareCopy.sentence(
-      l10n.shareGoneFolder(
-        ShareCopy.partnerName(l10n, _partnerLook.value?.name),
-      ),
-    );
     final pages = AppNavigator.routeObserver.pageRoutes
         .where((page) => page.navigator == navigator && page.isActive)
         .toList();
     final at = pages.indexOf(route);
-    // One voice per leave (ShareLeaveVoice): said unless a page in front of
-    // this one leaves too — on this page when it is on top, else from the
-    // navigator, which outlives it, over pages that stay; from the
-    // navigator too when the answer comes after this page is gone.
-    final host = at == pages.length - 1 ? context : navigator.context;
-    unawaited(
-      ShareLeaveVoice.leave(this, (_) {
-        final speaker = host.mounted ? host : navigator.context;
-        if (speaker.mounted) CustomSnackbar.show(speaker, message);
-      }),
+    // Said unless a page in front of this one leaves too — on this page when
+    // it is on top, else from the navigator, which outlives it, over pages
+    // that stay.
+    _sayPartnerFolderGone(
+      at == pages.length - 1 ? context : navigator.context,
+      navigator,
     );
     if (at < 0) {
       // Unrecorded, so what lies above is unknown: this route alone.
@@ -572,7 +646,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (!mounted || folderId == null || !(_folder?.fromPartner ?? false)) {
       return false;
     }
-    if (ModalRoute.of(context)?.isFirst ?? true) return false;
+    if (_column == null && (ModalRoute.of(context)?.isFirst ?? true)) {
+      return false;
+    }
     final folder = await _folderStorageService.getFolderById(
       folderId,
       includeDeleted: false,
@@ -592,7 +668,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _countDebounce = Timer(_countDebounceDuration, () {
       if (!mounted) return;
       _loadFolderCounts(_countedFolderIds, force: true);
-      if (widget.folderId == null) _loadAllNotesCount();
+      if (_hasSmartRows) _loadAllNotesCount();
       if (_partnerAsked) unawaited(_loadPartnerFolders());
     });
   }
@@ -767,6 +843,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       }
       await _loadAncestors();
     }
+    _sortIsKnown = true;
     if (_inFront()) {
       _loadData();
     } else {
@@ -936,6 +1013,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// [_inFront], which marks the page stale.
   @override
   void didPopNext() {
+    if (_column case final seat?) {
+      if (_folderIsGone) {
+        _leaveColumn(seat);
+        return;
+      }
+      // Covered and shown again while it opens: the first load is on its way.
+      if (!_sortIsKnown) return;
+    }
     final stale = _staleWhileCovered;
     _staleWhileCovered = false;
     final folderBloc = context.read<OptimizedFolderBloc>();
@@ -1379,13 +1464,22 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// own — the import listener and the share refresh run on every mounted
   /// page, a first load can end after a child was pushed over it or after it
   /// was popped — takes the bloc from the page in front, which then stops
-  /// hearing its own changes. In a column of the Mac's shell each page has
-  /// blocs of its own, and takes none from another.
+  /// hearing its own changes.
   /// A dialog, a menu or a sheet over the page leaves it in front: they are
   /// popup routes, and the observer records page routes only. A reload
   /// turned away marks the page stale for [didPopNext].
+  ///
+  /// In a column of the Mac's shell each page has blocs of its own and takes
+  /// none from another, but reads nobody sees are as wasted there: its seat
+  /// says whether it is shown. Before the folder's sort is known it reads
+  /// nothing either, for the first load is still to come and reads it all.
   bool _inFront() {
     if (!mounted) return false;
+    if (_column case final seat?) {
+      if (!_sortIsKnown) return false;
+      if (!seat.isShown) _staleWhileCovered = true;
+      return seat.isShown;
+    }
     // Unknown only inside initState — the root's first load runs there —
     // when the page is the one being pushed.
     final route = _route;
@@ -1399,6 +1493,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
     _staleWhileCovered = true;
     return false;
+  }
+
+  /// What a row does once the page it opened is gone. In a column of the Mac's
+  /// shell nothing: a note beside the list leaves whenever another is clicked,
+  /// and what it changed the page's own blocs have heard and read by then.
+  void _onRowReturn() {
+    if (_column == null) _loadData();
   }
 
   void _loadData() {
@@ -1585,8 +1686,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
     return BlocProvider<SearchBloc>.value(
       value: _search.bloc,
-      child: _wrapWithImportExportListener(
-        PopScope(
+      child: ImportExportFeedback(
+        onImported: _refreshData,
+        child: PopScope(
           canPop: !_backIsHandled(isRootPage: isRootPage),
           onPopInvokedWithResult: (didPop, result) {
             if (!didPop) _onBackIntercepted();
@@ -1613,7 +1715,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// search, and only once neither is up the nested-folder case — the one
   /// that exists so the swipe-back gesture cannot steal the drawer's edge
   /// drag.
+  ///
+  /// In the Mac's shell every page of the columns has its scope on the one
+  /// home route, which tells them all: the back is the shown page's, and one
+  /// covered keeps its search and its selection. They are told oldest first,
+  /// so a page this very back uncovers has been told already.
   void _onBackIntercepted() {
+    if (_column case final seat? when !seat.isShown) return;
     if (_selection.isActive) {
       _selection.clear();
       return;
@@ -1800,116 +1908,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (folderCount > 0) return l10n.folderCountLabel(folderCount);
     if (noteCount > 0) return l10n.noteCountLabel(noteCount);
     return '';
-  }
-
-  /// Listens to [ImportExportBloc] from anywhere in the page subtree and
-  /// surfaces a single loading dialog plus snackbars for export/import
-  /// success and failure. The note and folder cards just dispatch events;
-  /// all UI feedback funnels through here so behavior stays consistent
-  /// whether the trigger came from a folder card or a note card.
-  Widget _wrapWithImportExportListener(Widget child) {
-    return BlocListener<ImportExportBloc, ImportExportState>(
-      listener: _onImportExportState,
-      child: child,
-    );
-  }
-
-  void _onImportExportState(BuildContext context, ImportExportState state) {
-    final operation = switch (state) {
-      ImportExportInitial() => null,
-      ImportExportInProgress() => state.operation,
-      ImportExportExportSuccess() => state.operation,
-      ImportExportImportSuccess() => state.operation,
-      ImportExportFailure() => state.operation,
-    };
-    // The calendar's and the report's exports are answered by the page that
-    // started them (`CalendarExportController`, D46): this page stays under
-    // them on the stack, and its dialog and bar would stack over theirs.
-    if (operation == ImportExportOperation.exportCalendar ||
-        operation == ImportExportOperation.exportText) {
-      return;
-    }
-    final l10n = AppLocalizations.of(context)!;
-    if (state is ImportExportInProgress) {
-      if (_ioLoadingDialogOpen) return;
-      _ioLoadingDialogOpen = true;
-      AppDialogs.showLoading(
-        context,
-        message: _progressMessage(state.operation, l10n),
-      );
-      return;
-    }
-
-    if (state is ImportExportInitial) return;
-
-    // Terminal state: pop the loading dialog once if it's still up.
-    if (_ioLoadingDialogOpen) {
-      _ioLoadingDialogOpen = false;
-      AppNavigator.pop(context);
-    }
-
-    if (state is ImportExportFailure) {
-      CustomSnackbar.showError(
-        context,
-        '${_failureMessage(state.operation, l10n)}: ${state.message}',
-      );
-    } else if (state is ImportExportImportSuccess) {
-      final summary = l10n.importedSummary(
-        state.result.foldersImported,
-        state.result.notesImported,
-      );
-      final skipped = state.result.notesSkipped;
-      // A file the import could not read is left out; without this line
-      // the loss would read as a clean import.
-      CustomSnackbar.showSuccess(
-        context,
-        skipped == 0
-            ? summary
-            : '$summary\n${l10n.importSkippedFiles(skipped)}',
-      );
-      // The import wrote new folders/notes; refresh the visible list so
-      // the user sees them immediately.
-      _refreshData();
-    }
-    // Reset the bloc back to Initial so the next operation starts from a
-    // clean slate (also so the next InProgress emission triggers).
-    context.read<ImportExportBloc>().add(const ImportExportReset());
-  }
-
-  String _progressMessage(ImportExportOperation op, AppLocalizations l10n) {
-    switch (op) {
-      case ImportExportOperation.exportNote:
-        return l10n.exportingNote;
-      case ImportExportOperation.exportFolder:
-        return l10n.exportingFolder;
-      case ImportExportOperation.exportItems:
-        return l10n.exportingSelection;
-      case ImportExportOperation.exportCalendar:
-        return l10n.exportingEvents;
-      case ImportExportOperation.exportText:
-        return l10n.exportingReport;
-      case ImportExportOperation.importFile:
-      case ImportExportOperation.importArchive:
-        return l10n.importingFile;
-    }
-  }
-
-  String _failureMessage(ImportExportOperation op, AppLocalizations l10n) {
-    switch (op) {
-      case ImportExportOperation.exportNote:
-        return l10n.noteExportError;
-      case ImportExportOperation.exportFolder:
-        return l10n.folderExportError;
-      case ImportExportOperation.exportItems:
-        return l10n.selectionExportError;
-      case ImportExportOperation.exportCalendar:
-        return l10n.eventsExportError;
-      case ImportExportOperation.exportText:
-        return l10n.reportExportError;
-      case ImportExportOperation.importFile:
-      case ImportExportOperation.importArchive:
-        return l10n.importFileError;
-    }
   }
 
   void _showQuickSortOptions() {
@@ -2490,6 +2488,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     context.read<OptimizedFolderBloc>().add(
       DeleteOptimizedFolder(folderId: folder.id, parentId: folder.parentId),
     );
+    if (_column case final seat?) {
+      _folderIsGone = true;
+      _leaveColumn(seat);
+      return;
+    }
     AppNavigator.pop(context);
   }
 
@@ -2508,11 +2511,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// drawn.
   List<Widget> _buildContentSlivers({required bool isSelecting}) {
     return [
-      if (widget.folderId == null)
-        _buildSmartRowsSliver(isSelecting: isSelecting),
+      if (_hasSmartRows) _buildSmartRowsSliver(isSelecting: isSelecting),
       _buildMixedSliver(isSelecting: isSelecting),
     ];
   }
+
+  /// Not beside the Mac's sidebar, which has both rows (N2 of
+  /// `docs/macos-notes.md`).
+  bool get _hasSmartRows =>
+      widget.folderId == null && ShellSeat.of(context) == null;
 
   /// The root's two ways into the notes underneath its folders: every note
   /// there is, and the handful touched most recently.
@@ -2588,8 +2595,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             // revealed it would load through Loading on top of the quiet
             // refresh its return already sent, emptying the count for the
             // frames between.
+            // Not in a column of the Mac's shell: the bloc is the page's own,
+            // and its first load waits for the folder's sort.
             if (context.read<OptimizedFolderBloc>().state
                     is OptimizedFolderInitial &&
+                _column == null &&
                 _inFront()) {
               context.read<OptimizedFolderBloc>().add(
                 LoadFoldersPaginated(
@@ -2856,7 +2866,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           folder: folder,
           noteCount: _folderNoteCounts[folder.id],
           groupPosition: position,
-          onReturn: _loadData,
+          onReturn: _onRowReturn,
           partnerLook: _partnerLook.value,
         );
         if (!isSelecting) return row;
@@ -2876,7 +2886,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               parentId: widget.folderId,
               noteCount: _folderNoteCounts[folder.id],
               groupPosition: position,
-              onReturn: _loadData,
+              onReturn: _onRowReturn,
               isReorderMode: isSelecting,
               index: isSelecting ? index : null,
               isMultiDragging: _isDraggingMulti,
@@ -2895,7 +2905,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               folderId: widget.folderId!,
               groupPosition: position,
               showPreview: _showNotePreview,
-              onReturn: _loadData,
+              onReturn: _onRowReturn,
               isReorderMode: isSelecting,
               index: isSelecting ? index : null,
               isMultiDragging: _isDraggingMulti,
@@ -3301,7 +3311,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   void _createNewNote() {
     AppNavigator.toNoteEditor(context, folderId: widget.folderId!).then((_) {
-      if (mounted) {
+      if (mounted && _column == null) {
         _refreshData();
       }
     });

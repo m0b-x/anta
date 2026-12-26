@@ -68,8 +68,10 @@ void main() {
   double leadingEnd(WidgetTester tester, {String page = 'root'}) =>
       ToolbarEnds.of(tester.element(find.text('page $page'))).leading;
 
-  Rect content(WidgetTester tester) =>
-      tester.getRect(id(SemanticsIds.shellContent));
+  /// The two columns Root has, which are all there is beside the sidebar.
+  Rect content(WidgetTester tester) => tester
+      .getRect(id(SemanticsIds.shellList))
+      .expandToInclude(tester.getRect(id(SemanticsIds.shellDetail)));
 
   AppCommandBinding command() =>
       AppCommands.instance.bindingOf(AppCommandId.hideSidebar)!;
@@ -165,7 +167,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, narrow);
-    final beneath = content(tester);
+    final beneath = tester.getRect(find.byType(StubPage));
     await tester.tap(show);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
@@ -229,14 +231,16 @@ void main() {
       );
       await pump(tester, narrow);
       await bringOver(tester);
-      await tester.tapAt(const Offset(600, 400));
+      // Beside the sidebar, and on Root's list still.
+      const beside = Offset(ShellMetrics.listWidth - 20, 400);
+      await tester.tapAt(beside);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
-      await tester.tapAt(const Offset(600, 400));
+      await tester.tapAt(beside);
       await tester.pumpAndSettle();
       expect(sidebar, findsNothing);
       expect(clicks, 0);
-      await tester.tapAt(const Offset(600, 400));
+      await tester.tapAt(beside);
       expect(clicks, 1);
     });
 
@@ -611,21 +615,21 @@ void main() {
       await focusRow(tester);
       await tester.tap(hide);
       await tester.pumpAndSettle();
-      expect(focused(), 'Page in the detail column');
+      expect(focused(), 'Page in the list column');
 
       await tester.tap(show);
       await tester.pumpAndSettle();
       await focusRow(tester);
       await resize(tester, narrow);
       await tester.pumpAndSettle();
-      expect(focused(), 'Page in the detail column', reason: 'by the window');
+      expect(focused(), 'Page in the list column', reason: 'by the window');
 
       await bringOver(tester);
-      expect(focused(), 'Page in the detail column', reason: 'not taken');
+      expect(focused(), 'Page in the list column', reason: 'not taken');
       await focusRow(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(focused(), 'Page in the detail column', reason: 'by Esc');
+      expect(focused(), 'Page in the list column', reason: 'by Esc');
     });
 
     testWidgets('are left where they are when it had none', (tester) async {

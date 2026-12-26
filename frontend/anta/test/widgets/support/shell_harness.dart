@@ -148,9 +148,9 @@ class ShellHarness {
 Widget inAColumn(Widget page) {
   final controller = ShellController(root: page);
   addTearDown(controller.dispose);
-  final entry = controller.stackOf(ShellColumn.detail).single;
+  final entry = controller.stackOf(ShellColumn.list).single;
   return ShellSeat(
-    seat: ColumnSeat(controller, ShellColumn.detail, entry),
+    seat: ColumnSeat(controller, ShellColumn.list, entry),
     child: page,
   );
 }

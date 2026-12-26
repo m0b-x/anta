@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_event.dart';
+import 'package:anta/bloc/import_export/import_export_state.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_event.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
@@ -9,13 +10,17 @@ import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/share_copy.dart';
+import 'package:anta/widgets/app_sidebar.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/folder_sliver_app_bar.dart';
@@ -34,9 +39,9 @@ import 'package:material_ui/material_ui.dart';
 import 'support/seated_list_harness.dart';
 import 'support/shell_harness.dart';
 
-/// What the folder browser and the note lists do in the Mac's list column as
-/// they are, before anything about them is changed for it. A case that starts
-/// with "today:" pins a gap: the change that closes it turns the case round.
+/// What the folder browser and the note lists do in the Mac's list column. A
+/// case that starts with "today:" pins a gap: the change that closes it turns
+/// the case round.
 void main() {
   final l10n = AppLocalizationsEn();
   const settle = SeatedListHarness.settle;
@@ -45,13 +50,13 @@ void main() {
   void inTheList(
     String description,
     Future<void> Function(WidgetTester tester, SeatedListHarness seated) body, {
-    bool seatsRows = true,
+    bool seatsNotes = true,
   }) {
     for (final surface in const [Size(1280, 800), Size(700, 480)]) {
       testWidgets(
         '$description (${surface.width.round()} × ${surface.height.round()})',
         (tester) async {
-          final seated = SeatedListHarness(seatsRows: seatsRows);
+          final seated = SeatedListHarness(seatsNotes: seatsNotes);
           await seated.pump(tester, surface: surface);
           await body(tester, seated);
         },
@@ -62,17 +67,33 @@ void main() {
   group('mounting', () {
     final pages =
         <String, Future<Element> Function(SeatedListHarness, WidgetTester)>{
-          'Root': (seated, tester) => seated.openRootInList(tester),
+          'Root': (seated, tester) => seated.openRoot(tester),
           'a folder with subfolders and notes': (seated, tester) =>
               seated.openFolder(tester, 'training'),
           'All notes': (seated, tester) => seated.openAllNotes(tester),
           'Recent': (seated, tester) => seated.openRecent(tester),
         };
     for (final MapEntry(key: name, value: open) in pages.entries) {
-      inTheList('$name mounts alone', (tester, seated) async {
+      inTheList('$name stands in the list column, the detail beside it empty', (
+        tester,
+        seated,
+      ) async {
         final page = await open(seated, tester);
 
         expect(ShellSeat.of(page)!.seat.column, ShellColumn.list);
+        expect(
+          find.descendant(
+            of: _id(SemanticsIds.shellList),
+            matching: find.byWidget(page.widget),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSize(_id(SemanticsIds.shellList)).width,
+          ShellMetrics.listWidth,
+        );
+        expect(_id(SemanticsIds.shellDetail), findsOneWidget);
+        expect(_id(SemanticsIds.shellContent), findsNothing);
         expect(seated.controller.stackOf(ShellColumn.detail), isEmpty);
         expect(find.byType(ErrorWidget), findsNothing);
         expect(tester.takeException(), isNull);
@@ -106,24 +127,43 @@ void main() {
       expect(find.widgetWithText(NoteRow, 'January'), findsNothing);
     });
 
-    inTheList(
-      'today: Root as the shell shows it has the content area to itself',
-      (tester, seated) async {
-        expect(_stack(seated, ShellColumn.list), isEmpty);
-        expect(_stack(seated, ShellColumn.detail), ['root']);
-        expect(find.byType(OptimizedFolderContentPage), findsOneWidget);
-      },
-    );
+    inTheList('Root is there from the start, without the two rows the sidebar '
+        'has', (tester, seated) async {
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expect(find.byType(FolderRow), findsNWidgets(2));
+      expect(_id(SemanticsIds.drawerAllNotes), findsNothing);
+      expect(_id(SemanticsIds.drawerRecent), findsNothing);
+      // The smaller window keeps its sidebar away.
+      final sidebar = find.byType(AppSidebar).evaluate().length;
+      expect(_id(SemanticsIds.sidebarAllNotes), findsNWidgets(sidebar));
+      expect(find.text(l10n.allNotes), findsNWidgets(sidebar));
+    });
 
-    inTheList('today: a folder reads its folders twice as it opens', (
-      tester,
-      seated,
-    ) async {
+    inTheList('a folder reads its rows once as it opens, in the order it was '
+        'left in', (tester, seated) async {
+      seated.library.addFolder('autumn', 'Autumn block', parentId: 'training');
+      seated.library.folders.update(
+        'training',
+        (folder) => folder.copyWith(
+          noteSortOrder: NotesSortOrder.titleAsc.name,
+          subfolderSortOrder: FoldersSortOrder.nameDesc.name,
+        ),
+      );
       seated.library.forgetReads();
       await seated.openFolder(tester, 'training');
 
-      expect(seated.library.folderReads, ['training', 'training']);
+      expect(seated.library.folderReads, ['training']);
       expect(_notesRead(seated), ['training 1×20']);
+      expect(seated.library.noteReads.single.sort, NotesSortOrder.titleAsc);
+      expect(
+        [
+          for (final row in tester.widgetList<FolderRow>(
+            find.byType(FolderRow),
+          ))
+            row.folder.id,
+        ],
+        ['winter', 'autumn'],
+      );
     });
 
     inTheList('All notes reads 20 notes and Recent 50', (tester, seated) async {
@@ -160,11 +200,7 @@ void main() {
         expect(_id(SemanticsIds.navBack), findsNothing);
       }
 
-      await expectBar(
-        seated.openRootInList(tester),
-        height: 102,
-        hasBottomBar: true,
-      );
+      await expectBar(seated.openRoot(tester), height: 102, hasBottomBar: true);
       await expectBar(
         seated.openFolder(tester, 'training'),
         height: 116,
@@ -217,13 +253,14 @@ void main() {
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
+      await seated.openFolder(tester, 'winter');
+      expect(_id(SemanticsIds.shellListBack), findsNothing);
+      await _openRow(tester, 'Week 1');
       expect(_id(SemanticsIds.navBack), findsNothing);
 
       await tester.tap(_id(SemanticsIds.shellListBack));
       await settle(tester);
-      expect(_stack(seated, ShellColumn.list), ['training']);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
     });
 
     inTheList('a pull by touch or trackpad reads the list again', (
@@ -297,18 +334,74 @@ void main() {
   });
 
   group('a click on a row, with rows that open in the columns', () {
-    inTheList('a folder opens deeper in the list, which is read again when it '
-        'leaves', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
-      expect(_stack(seated, ShellColumn.list), ['training', 'winter']);
+    inTheList('a folder of the sidebar\'s two levels is a section, whatever '
+        'list it is opened from', (tester, seated) async {
+      for (final (row, id) in [
+        ('Training', 'training'),
+        ('Winter block', 'winter'),
+      ]) {
+        await _openRow(tester, row);
+        expect(_stack(seated, ShellColumn.list), [id]);
+        expect(
+          seated.controller.section,
+          SeatedListHarness.folderPlace(id).isSamePlaceAs,
+        );
+        expect(_stack(seated, ShellColumn.detail), isEmpty);
+        expect(_pagesOverWindow(), 0);
+      }
+    });
+
+    inTheList('a folder below those opens deeper in the list, which is not '
+        'read again when it leaves', (tester, seated) async {
+      await seated.openFolder(tester, 'winter');
+      seated.library.forgetReads();
+      await _openRow(tester, 'Week 1');
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
       expect(_pagesOverWindow(), 0);
+      expect(seated.library.folderReads, ['week']);
 
       seated.library.forgetReads();
       await _goBack(tester);
-      expect(_stack(seated, ShellColumn.list), ['training']);
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(seated.library.folderReads, isEmpty);
+      expect(seated.library.noteReads, isEmpty);
+    });
+
+    inTheList('a folder clicked twice, or asked for while it is open, stays '
+        'the page it is', (tester, seated) async {
+      final winter = await seated.openFolder(tester, 'winter');
+      final row = tester.getCenter(find.byType(FolderRow));
+      await tester.tapAt(row, kind: PointerDeviceKind.mouse);
+      await tester.tapAt(row, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      final week = tester.element(find.byType(OptimizedFolderContentPage));
+
+      seated.library.forgetReads();
+      await _toFolder(tester, week, 'week', 'Week 1');
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(week.mounted, isTrue);
+
+      // The section's own takes the list back to its first page.
+      await _toFolder(tester, week, 'winter', 'Winter block');
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(winter.mounted, isTrue);
+      expect(seated.library.folderReads, isEmpty);
+    });
+
+    inTheList('a pick made while a folder is on its way wins', (
+      tester,
+      seated,
+    ) async {
+      final root = await seated.openRoot(tester);
+      unawaited(
+        AppNavigator.toFolder(root, folderId: 'training', title: 'Training'),
+      );
+      unawaited(seated.shell.open(calendarPlace));
+      await settle(tester);
+
+      expect(seated.controller.section, calendarPlace);
     });
 
     inTheList('a note opens beside the list, which stays as it is', (
@@ -327,7 +420,7 @@ void main() {
       expect(seated.library.noteReads, isEmpty);
     });
 
-    inTheList('today: each further note clicked reads the whole list again', (
+    inTheList('no further note clicked has the list read again', (
       tester,
       seated,
     ) async {
@@ -336,17 +429,52 @@ void main() {
       seated.library.forgetReads();
       await _openRow(tester, 'Session 44');
       expect(_stack(seated, ShellColumn.detail), ['s44']);
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
+      expect(seated.library.folderReads, isEmpty);
+      expect(seated.library.noteReads, isEmpty);
 
       await seated.openAllNotes(tester);
       await _openRow(tester, 'January');
       seated.library.forgetReads();
       await _openRow(tester, 'Warm-up');
-      expect(_notesRead(seated), ['all 1×20']);
+      expect(seated.library.noteReads, isEmpty);
     });
 
-    inTheList('today: a click on the note that is open reads the list again', (
+    inTheList('what changes beside the list shows in it, with no page left', (
+      tester,
+      seated,
+    ) async {
+      for (final open in [
+        () => seated.openFolder(tester, 'money'),
+        () => seated.openAllNotes(tester),
+      ]) {
+        final list = await open();
+        await _openRow(tester, 'January');
+        seated.library.retitle('m1', 'February');
+        await settle(tester);
+        expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
+
+        list.read<OptimizedNoteBloc>().add(
+          const CreateOptimizedNote(
+            folderId: 'money',
+            title: 'Fresh note',
+            content: '',
+          ),
+        );
+        await settle(tester);
+        expect(find.widgetWithText(NoteRow, 'Fresh note'), findsOneWidget);
+        seated.library.retitle('m1', 'January');
+        await settle(tester);
+      }
+
+      await seated.openFolder(tester, 'money');
+      await _openRow(tester, 'January');
+      seated.library.moveNote('m1', to: 'training');
+      await settle(tester);
+      expect(find.widgetWithText(NoteRow, 'January'), findsNothing);
+      expect(_stack(seated, ShellColumn.detail), ['m1']);
+    });
+
+    inTheList('a click on the note that is open reads nothing', (
       tester,
       seated,
     ) async {
@@ -357,8 +485,8 @@ void main() {
       await _openRow(tester, 'Session 45');
 
       expect(editor.mounted, isTrue);
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
+      expect(seated.library.folderReads, isEmpty);
+      expect(seated.library.noteReads, isEmpty);
     });
 
     inTheList('a note beside the list has no way back of its own', (
@@ -374,7 +502,7 @@ void main() {
       expect(_stack(seated, ShellColumn.detail), ['s45']);
     });
 
-    inTheList('a note that takes itself away has the list read again', (
+    inTheList('a note that takes itself away has the list read nothing', (
       tester,
       seated,
     ) async {
@@ -385,92 +513,80 @@ void main() {
       await settle(tester);
 
       expect(_stack(seated, ShellColumn.detail), isEmpty);
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
+      expect(seated.library.folderReads, isEmpty);
+      expect(seated.library.noteReads, isEmpty);
     });
   });
 
-  group('a click on a row, with the app\'s own places', () {
+  group('a click on a note, with the app\'s own places', () {
     inTheList(
-      seatsRows: false,
-      'today: a note is a page over the window, and '
-      'the folder is read again when it leaves',
+      seatsNotes: false,
+      'today: it is a page over the window; the list beneath reads nothing '
+      'when it leaves, and shows what it changed',
       (tester, seated) async {
         await seated.openFolder(tester, 'training');
         seated.library.forgetReads();
         await _openRow(tester, 'Session 45');
         expect(_pagesOverWindow(), 1);
         expect(_stack(seated, ShellColumn.detail), isEmpty);
+        seated.shell.navigator.pop();
+        await settle(tester);
+        expect(seated.library.folderReads, isEmpty);
         expect(seated.library.noteReads, isEmpty);
 
+        await _openRow(tester, 'Session 45');
+        seated.library.retitle('s45', 'Renamed');
+        await settle(tester);
         seated.shell.navigator.pop();
         await settle(tester);
-        expect(seated.library.folderReads, ['training']);
-        expect(_notesRead(seated), ['training 1×20']);
+        expect(find.widgetWithText(NoteRow, 'Renamed'), findsOneWidget);
       },
     );
 
     inTheList(
-      seatsRows: false,
-      'today: a folder is a page over the window, '
-      'and the list is read again when it leaves',
-      (tester, seated) async {
-        await seated.openFolder(tester, 'training');
-        await _openRow(tester, 'Winter block');
-        expect(_pagesOverWindow(), 1);
-        expect(_stack(seated, ShellColumn.list), ['training']);
-
-        seated.library.forgetReads();
-        seated.shell.navigator.pop();
-        await settle(tester);
-        expect(seated.library.folderReads, ['training']);
-        expect(_notesRead(seated), ['training 1×20']);
-      },
-    );
-
-    inTheList(
-      seatsRows: false,
-      'today: a note left over All notes has the list read twice',
+      seatsNotes: false,
+      'today: All notes under it reads once when it leaves, and only what '
+      'changed meanwhile',
       (tester, seated) async {
         await seated.openAllNotes(tester);
         await _openRow(tester, 'January');
         seated.library.forgetReads();
         seated.shell.navigator.pop();
         await settle(tester);
+        expect(seated.library.noteReads, isEmpty);
 
-        expect(_notesRead(seated), ['all 1×20', 'all 1×20']);
+        await _openRow(tester, 'January');
+        seated.library.retitle('m1', 'February');
+        await settle(tester);
+        expect(seated.library.noteReads, isEmpty);
+        seated.shell.navigator.pop();
+        await settle(tester);
+        expect(_notesRead(seated), ['all 1×20']);
+        expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
       },
     );
   });
 
   group('a folder under another page', () {
-    inTheList('today: one covered in its column reads as if it were in front', (
-      tester,
-      seated,
-    ) async {
+    inTheList('one covered in its column waits, and reads once when it is '
+        'shown again', (tester, seated) async {
       final training = await seated.openFolder(tester, 'training');
       seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
       await settle(tester);
       seated.library.forgetReads();
 
-      // `_loadData`, by what a change of sharing asks for.
+      // `_loadData`, by what a change of sharing asks for, and `_refreshData`,
+      // by an import's end.
       seated.library.shareFactsMoved();
       await settle(tester);
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
-
-      // `_refreshData`, by an import's end.
-      seated.library.forgetReads();
       await _import(tester, training, into: 'training');
-      expect(seated.library.folderReads, ['training']);
-      expect(_notesRead(seated), ['training 1×20']);
-
-      // So it owes nothing when it is shown again.
-      seated.library.forgetReads();
-      await _goBack(tester);
-      expect(find.widgetWithText(NoteRow, 'new.md'), findsOneWidget);
       expect(seated.library.folderReads, isEmpty);
       expect(seated.library.noteReads, isEmpty);
+
+      await _goBack(tester);
+      expect(seated.library.folderReads, ['training']);
+      expect(_notesRead(seated), ['training 1×20']);
+      expect(find.widgetWithText(NoteRow, 'new.md'), findsOneWidget);
     });
 
     inTheList('one under a page over the window waits, and reads once when it '
@@ -535,8 +651,8 @@ void main() {
       expect(_firstNote(tester).showPreview, isTrue);
     });
 
-    inTheList('today: one built covered in its column loads as if it were in '
-        'front', (tester, seated) async {
+    inTheList('one built covered in its column reads its rows once there and '
+        'once more when it is shown', (tester, seated) async {
       seated.library.forgetReads();
       unawaited(
         seated.shell.open(
@@ -546,8 +662,12 @@ void main() {
       );
       seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
       await settle(tester);
+      expect(seated.library.folderReads, ['training']);
+      expect(_notesRead(seated), ['training 1×20']);
 
-      expect(seated.library.folderReads, ['training', 'training']);
+      seated.library.forgetReads();
+      await _goBack(tester);
+      expect(seated.library.folderReads, ['training']);
       expect(_notesRead(seated), ['training 1×20']);
     });
 
@@ -571,11 +691,8 @@ void main() {
       expect(_notesRead(seated), ['training 1×20']);
     });
 
-    inTheList('a move of rows written while it is covered in its column is '
-        'read at once, and under a page over the window when it is shown', (
-      tester,
-      seated,
-    ) async {
+    inTheList('a move of rows written while it is covered is read when it is '
+        'shown', (tester, seated) async {
       await seated.openFolder(tester, 'training');
       await _selectFirstNote(tester);
 
@@ -586,8 +703,9 @@ void main() {
       seated.library.forgetReads();
       gate.complete();
       await settle(tester);
-      expect(_notesRead(seated), ['training 1×20']);
+      expect(seated.library.noteReads, isEmpty);
       await _goBack(tester);
+      expect(_notesRead(seated), ['training 1×20']);
 
       gate = seated.library.reorders.gate = Completer<void>();
       await _dragByHandle(tester);
@@ -600,22 +718,80 @@ void main() {
       await settle(tester);
       expect(_notesRead(seated), ['training 1×20']);
     });
+  });
 
-    inTheList('today: every mounted folder puts up its own import dialog', (
-      tester,
-      seated,
+  group('an import is answered once', () {
+    /// Runs one into [folder] and sees its dialog come and go, and its message.
+    Future<void> expectOneAnswer(
+      WidgetTester tester,
+      SeatedListHarness seated,
+      Element from,
+      String folder,
     ) async {
-      final training = await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
       final gate = seated.library.importGate = Completer<void>();
-      await _import(tester, training, into: 'winter');
-      expect(find.byType(AlertDialog), findsNWidgets(2));
+      await _import(tester, from, into: folder);
+      expect(find.byType(AlertDialog), findsOneWidget);
 
       gate.complete();
       await settle(tester);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(_stack(seated, ShellColumn.list), ['training', 'winter']);
       expect(find.byType(OverlaySnackbarBody), findsOneWidget);
+      expect(from.read<ImportExportBloc>().state, isA<ImportExportInitial>());
+    }
+
+    inTheList('by the folder on top of the others, which read when they are '
+        'shown', (tester, seated) async {
+      final winter = await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      seated.library.forgetReads();
+      await expectOneAnswer(tester, seated, winter, 'week');
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(find.widgetWithText(NoteRow, 'new.md'), findsOneWidget);
+      expect(seated.library.folderReads, ['week']);
+
+      await _goBack(tester);
+      expect(seated.library.folderReads, ['week', 'winter']);
+    });
+
+    inTheList('by Root, All notes and Recent', (tester, seated) async {
+      for (final open in [
+        seated.openRoot,
+        seated.openAllNotes,
+        seated.openRecent,
+      ]) {
+        await expectOneAnswer(tester, seated, await open(tester), 'money');
+      }
+    });
+
+    inTheList('by a folder over the window, and by the list again once that '
+        'is gone', (tester, seated) async {
+      final training = await seated.openFolder(tester, 'training');
+      await _pushOverWindow(tester, seated);
+      await _toFolder(tester, training, 'money', 'Money');
+      expect(_pagesOverWindow(), 2);
+      await expectOneAnswer(tester, seated, training, 'money');
+
+      seated.shell.navigator.pop();
+      await settle(tester);
+      await expectOneAnswer(tester, seated, training, 'money');
+    });
+
+    inTheList('by a folder that goes meanwhile, which takes its dialog with '
+        'it', (tester, seated) async {
+      final winter = await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      final gate = seated.library.importGate = Completer<void>();
+      await _import(tester, winter, into: 'money');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await seated.library.folderStorage.deleteFolder('week');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      gate.complete();
+      await settle(tester);
+      expect(find.byType(OverlaySnackbarBody), findsOneWidget);
+      expect(_pagesOverWindow(), 0);
     });
   });
 
@@ -635,12 +811,12 @@ void main() {
 
       await seated.openFolder(tester, 'training');
       expect(_offset(tester), 0);
-      expect(seated.library.folderReads, ['training', 'training']);
+      expect(seated.library.folderReads, ['training']);
     });
   });
 
   group('All notes under another page', () {
-    inTheList('today: it reads at every change, wherever it is covered', (
+    inTheList('waits with every change, and reads once when it is shown', (
       tester,
       seated,
     ) async {
@@ -648,19 +824,27 @@ void main() {
       seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
       await settle(tester);
       seated.library.forgetReads();
-      seated.library.retitle('m1', 'February');
-      await settle(tester);
-      expect(_notesRead(seated), ['all 1×20']);
+      for (final title in ['February', 'March']) {
+        seated.library.retitle('m1', title);
+        await settle(tester);
+      }
+      expect(seated.library.noteReads, isEmpty);
       await _goBack(tester);
+      expect(_notesRead(seated), ['all 1×20']);
+      expect(find.widgetWithText(NoteRow, 'March'), findsOneWidget);
 
       await _pushOverWindow(tester, seated);
       seated.library.forgetReads();
-      seated.library.retitle('m1', 'March');
+      seated.library.retitle('m1', 'April');
+      await settle(tester);
+      expect(seated.library.noteReads, isEmpty);
+      seated.shell.navigator.pop();
       await settle(tester);
       expect(_notesRead(seated), ['all 1×20']);
+      expect(find.widgetWithText(NoteRow, 'April'), findsOneWidget);
     });
 
-    inTheList('today: it reads each time it is shown again, whatever changed', (
+    inTheList('reads nothing when it is shown again and nothing changed', (
       tester,
       seated,
     ) async {
@@ -669,11 +853,20 @@ void main() {
       seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
       await settle(tester);
       await _goBack(tester);
-      expect(_notesRead(seated), ['all 1×20']);
-
-      seated.library.forgetReads();
       await _pushOverWindow(tester, seated);
       seated.shell.navigator.pop();
+      await settle(tester);
+      expect(seated.library.noteReads, isEmpty);
+    });
+
+    inTheList('hears of what is shared, which no note\'s change tells', (
+      tester,
+      seated,
+    ) async {
+      await seated.openAllNotes(tester);
+      seated.library
+        ..forgetReads()
+        ..shareFactsMoved();
       await settle(tester);
       expect(_notesRead(seated), ['all 1×20']);
     });
@@ -693,54 +886,84 @@ void main() {
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
       await delete(tester);
 
-      expect(seated.library.folders, isNot(contains('winter')));
-      expect(_stack(seated, ShellColumn.list), ['training']);
-      expect(find.widgetWithText(FolderRow, 'Winter block'), findsNothing);
+      expect(seated.library.folders, isNot(contains('week')));
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(find.widgetWithText(FolderRow, 'Week 1'), findsNothing);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
     inTheList('today: a note of it stays open beside the list', (
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
-      await _openRow(tester, 'Warm-up');
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      await _openRow(tester, 'Deload');
       await delete(tester);
 
-      expect(_stack(seated, ShellColumn.detail), ['w1']);
+      expect(_stack(seated, ShellColumn.detail), ['d1']);
       expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
     });
 
-    inTheList('today: a section\'s own folder stays on screen with its rows, '
-        'and still takes a new note', (tester, seated) async {
+    inTheList('a section\'s own gives way to Root, here or deleted from '
+        'elsewhere', (tester, seated) async {
       await seated.openFolder(tester, 'training');
       await delete(tester);
-
       expect(seated.library.folders, isNot(contains('training')));
-      expect(_stack(seated, ShellColumn.list), ['training']);
-      expect(find.widgetWithText(NoteRow, 'Session 45'), findsOneWidget);
-      await tester.tap(_id(SemanticsIds.createNote));
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expect(seated.controller.section, isNull);
+      expect(find.widgetWithText(FolderRow, 'Training'), findsNothing);
+      expect(find.widgetWithText(FolderRow, 'Money'), findsOneWidget);
+
+      await seated.openFolder(tester, 'money');
+      await seated.library.folderStorage.deleteFolder('money');
       await settle(tester);
-      expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expect(find.byType(FolderRow), findsNothing);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
-    inTheList('today: one deleted from elsewhere stays on screen', (
+    inTheList('one deeper that is deleted from elsewhere goes back', (
       tester,
       seated,
     ) async {
-      final training = await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
-      training.read<OptimizedFolderBloc>().add(
-        const DeleteOptimizedFolder(folderId: 'winter', parentId: 'training'),
+      final winter = await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      winter.read<OptimizedFolderBloc>().add(
+        const DeleteOptimizedFolder(folderId: 'week', parentId: 'winter'),
       );
       await settle(tester);
 
-      expect(_stack(seated, ShellColumn.list), ['training', 'winter']);
-      expect(find.widgetWithText(NoteRow, 'Warm-up'), findsOneWidget);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(winter.mounted, isTrue);
+      expect(find.byType(FolderRow), findsNothing);
+    });
+
+    inTheList('one goes with the folder it was in, which goes too, and stays '
+        'if it had left that', (tester, seated) async {
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      await seated.library.folderStorage.deleteFolder('training');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['root']);
+
+      seated.library
+        ..addFolder('spring', 'Spring block', parentId: 'money')
+        ..addFolder('april', 'April', parentId: 'spring');
+      await seated.openFolder(tester, 'spring');
+      await _openRow(tester, 'April');
+      seated.library.addFolder('april', 'April', parentId: 'money');
+      await seated.library.folderStorage.deleteFolder('spring');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['spring', 'april']);
+      expect(_bar(tester).title, 'April');
+      // What it lay on is gone, which shows once it leaves.
+      await _goBack(tester);
+      expect(_stack(seated, ShellColumn.list), ['root']);
     });
   });
 
@@ -748,51 +971,78 @@ void main() {
     Future<void> openHers(WidgetTester tester, SeatedListHarness seated) async {
       seated.library
         ..addFolder('hers', 'Hers', fromPartner: true)
-        ..addFolder('plan', 'Plan', parentId: 'hers', fromPartner: true);
-      await seated.openFolder(tester, 'hers');
+        ..addFolder('plan', 'Plan', parentId: 'hers', fromPartner: true)
+        ..addFolder('first', 'Day one', parentId: 'plan', fromPartner: true);
+      await seated.openFolder(tester, 'plan');
       // Its rows are held back until the partner's look has had its time.
       await tester.pump(const Duration(seconds: 3));
-      await _openRow(tester, 'Plan');
+      await _openRow(tester, 'Day one');
       await tester.pump(const Duration(seconds: 3));
+      expect(_stack(seated, ShellColumn.list), ['plan', 'first']);
     }
 
-    inTheList('today: it stays in its column and says nothing', (
+    void expectSaidWhyOnce() {
+      expect(find.byType(OverlaySnackbarBody), findsOneWidget);
+      expect(
+        find.text(
+          ShareCopy.sentence(l10n.shareGoneFolder(l10n.sharePartnerFallback)),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    inTheList('goes back when it is deeper, and says why', (
+      tester,
+      seated,
+    ) async {
+      await openHers(tester, seated);
+      seated.library.partnerTakesBack('first');
+      await settle(tester);
+
+      expect(_stack(seated, ShellColumn.list), ['plan']);
+      expectSaidWhyOnce();
+    });
+
+    inTheList('gives way to Root with all that was hers, said once', (
       tester,
       seated,
     ) async {
       await openHers(tester, seated);
       seated.library
+        ..partnerTakesBack('first')
         ..partnerTakesBack('plan')
         ..partnerTakesBack('hers');
       await settle(tester);
 
-      expect(_stack(seated, ShellColumn.list), ['hers', 'plan']);
-      expect(_bar(tester).title, 'Plan');
-      expect(find.byType(OverlaySnackbarBody), findsNothing);
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expectSaidWhyOnce();
     });
 
-    inTheList(
-      seatsRows: false,
-      'one over the window closes and says why, the seated one does not',
-      (tester, seated) async {
-        await openHers(tester, seated);
-        expect(_pagesOverWindow(), 1);
-        seated.library
-          ..partnerTakesBack('plan')
-          ..partnerTakesBack('hers');
-        await settle(tester);
+    inTheList('closes over the window too, with the seated ones, said once', (
+      tester,
+      seated,
+    ) async {
+      await openHers(tester, seated);
+      await _pushOverWindow(tester, seated);
+      await _toFolder(
+        tester,
+        tester.element(find.text('page over')),
+        'hers',
+        'Hers',
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(_pagesOverWindow(), 2);
+      seated.library
+        ..partnerTakesBack('first')
+        ..partnerTakesBack('plan')
+        ..partnerTakesBack('hers');
+      await settle(tester);
 
-        expect(_pagesOverWindow(), 0);
-        expect(_stack(seated, ShellColumn.list), ['hers']);
-        expect(_bar(tester).title, 'Hers');
-        expect(
-          find.text(
-            ShareCopy.sentence(l10n.shareGoneFolder(l10n.sharePartnerFallback)),
-          ),
-          findsOneWidget,
-        );
-      },
-    );
+      expect(_pagesOverWindow(), 1);
+      expect(find.text('page over'), findsOneWidget);
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expectSaidWhyOnce();
+    });
   });
 
   group('the menu of the folders above', () {
@@ -801,57 +1051,122 @@ void main() {
       required String from,
       required String to,
     }) async {
+      // The first: the pointer may rest on it, and its tooltip says it too.
       await tester.tap(
-        find.descendant(
-          of: find.byType(FolderSliverAppBar),
-          matching: find.text(from),
-        ),
+        find
+            .descendant(
+              of: find.byType(FolderSliverAppBar),
+              matching: find.text(from),
+            )
+            .first,
       );
       await settle(tester);
       await tester.tap(find.text(to).last);
       await settle(tester);
     }
 
-    inTheList('today: it puts a second copy of the folder on top', (
-      tester,
-      seated,
+    /// Winter block with Week 1 over it and two more folders over that, and a
+    /// note beside them. Answers the first two pages.
+    Future<(Element, Element)> openDeep(
+      WidgetTester tester,
+      SeatedListHarness seated,
     ) async {
-      final training = await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
+      seated.library
+        ..addFolder('monday', 'Monday', parentId: 'week')
+        ..addFolder('morning', 'Morning', parentId: 'monday');
+      final winter = await seated.openFolder(tester, 'winter');
       await _openRow(tester, 'Week 1');
-      await jump(tester, from: 'Winter block', to: 'Training');
-
+      final week = tester.element(find.byType(OptimizedFolderContentPage));
+      await _openRow(tester, 'Deload');
+      await _openRow(tester, 'Monday');
+      await _openRow(tester, 'Morning');
       expect(_stack(seated, ShellColumn.list), [
-        'training',
         'winter',
         'week',
-        'training',
+        'monday',
+        'morning',
       ]);
-      expect(training.mounted, isTrue);
-      expect(_bar(tester).title, 'Training');
-    });
+      seated.library.forgetReads();
+      return (winter, week);
+    }
 
-    inTheList('today: its first row leaves the list column for Root', (
+    inTheList('goes back to a folder that lies beneath', (
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'training');
-      await jump(tester, from: l10n.folders, to: l10n.folders);
+      final (_, week) = await openDeep(tester, seated);
+      await jump(tester, from: 'Monday', to: 'Week 1');
 
-      expect(_stack(seated, ShellColumn.list), isEmpty);
-      expect(_stack(seated, ShellColumn.detail), ['root']);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(_stack(seated, ShellColumn.detail), ['d1']);
+      expect(week.mounted, isTrue);
+      expect(_bar(tester).title, 'Week 1');
+      expect(seated.library.folderReads, isEmpty);
+    });
+
+    inTheList('selects a section: the one that is, back at its first page, or '
+        'another', (tester, seated) async {
+      final (winter, _) = await openDeep(tester, seated);
+      await jump(tester, from: 'Monday', to: 'Winter block');
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(winter.mounted, isTrue);
+
+      await jump(tester, from: 'Training', to: 'Training');
+      expect(_stack(seated, ShellColumn.list), ['training']);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(_pagesOverWindow(), 0);
+    });
+
+    inTheList('selects Root by its first row', (tester, seated) async {
+      await openDeep(tester, seated);
+      await jump(tester, from: 'Monday', to: l10n.folders);
+
+      expect(_stack(seated, ShellColumn.list), ['root']);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+    });
+
+    inTheList('puts a folder that is not beneath in the place of the page it '
+        'is on', (tester, seated) async {
+      seated.library.addFolder('monday', 'Monday', parentId: 'week');
+      final all = await seated.openAllNotes(tester);
+      await _toFolder(tester, all, 'monday', 'Monday');
+      expect(_stack(seated, ShellColumn.list), ['allNotes', 'monday']);
+      await jump(tester, from: 'Week 1', to: 'Week 1');
+
+      expect(_stack(seated, ShellColumn.list), ['allNotes', 'week']);
     });
 
     inTheList(
-      seatsRows: false,
-      'today: with the app\'s own places it opens the folder over the window',
+      seatsNotes: false,
+      'is not the only way back: a note over the window opens its folder in '
+      'the column',
       (tester, seated) async {
-        await seated.openFolder(tester, 'week');
-        await jump(tester, from: 'Winter block', to: 'Training');
-
-        expect(_pagesOverWindow(), 1);
-        expect(_stack(seated, ShellColumn.list), ['week']);
-        expect(_bar(tester).title, 'Training');
+        final all = await seated.openAllNotes(tester);
+        for (final (note, inList) in [
+          ('Session 45', ['training']),
+          ('Deload', ['allNotes', 'week']),
+        ]) {
+          if (!all.mounted) await seated.openAllNotes(tester);
+          seated.library.retitle(note == 'Deload' ? 'd1' : 's45', note);
+          await settle(tester);
+          await tester.scrollUntilVisible(
+            find.text(note),
+            200,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await _openRow(tester, note);
+          expect(_pagesOverWindow(), 1);
+          unawaited(
+            AppNavigator.popToFolder(
+              tester.element(find.byType(OptimizedNoteEditorPage)),
+              folderId: inList.last,
+              title: '',
+            ),
+          );
+          await settle(tester);
+          expect(_pagesOverWindow(), 0);
+          expect(_stack(seated, ShellColumn.list), inList);
+        }
       },
     );
   });
@@ -898,51 +1213,65 @@ void main() {
       expect(_stack(seated, ShellColumn.list), ['training']);
     });
 
-    inTheList('today: one back leaves every folder over the first', (
+    inTheList('leaves one folder at a time', (tester, seated) async {
+      seated.library.addFolder('monday', 'Monday', parentId: 'week');
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      await _openRow(tester, 'Monday');
+      for (final left in [
+        ['winter', 'week'],
+        ['winter'],
+        ['winter'],
+      ]) {
+        await _systemBack(tester);
+        expect(_stack(seated, ShellColumn.list), left);
+      }
+    });
+
+    inTheList('leaves the folder on top, and the one beneath keeps its search '
+        'and its selection', (tester, seated) async {
+      final winter = await seated.openFolder(tester, 'winter');
+      await tester.tap(_id(SemanticsIds.searchOpen));
+      await settle(tester);
+      await _toFolder(tester, winter, 'week', 'Week 1');
+      expect(find.byType(SearchFieldAppBar), findsNothing);
+      await _systemBack(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(find.byType(SearchFieldAppBar), findsOneWidget);
+      await _systemBack(tester);
+
+      await _selectFirstNote(tester);
+      await _toFolder(tester, winter, 'week', 'Week 1');
+      await _systemBack(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(_selected(tester), 1);
+    });
+
+    inTheList('leaves the search of All notes alone under a folder', (
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
-      await _openRow(tester, 'Week 1');
-      await _systemBack(tester);
-
-      expect(_stack(seated, ShellColumn.list), ['training']);
-    });
-
-    inTheList('today: it ends the search and the selection of a page that is '
-        'covered, and leaves the one on top', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await tester.tap(_id(SemanticsIds.searchOpen));
+      final all = await seated.openAllNotes(tester);
+      await tester.tap(find.byTooltip(l10n.searchAll));
       await settle(tester);
-      seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
-      await settle(tester);
+      await _toFolder(tester, all, 'week', 'Week 1');
       await _systemBack(tester);
-      expect(find.text('page over'), findsOneWidget);
-      await _goBack(tester);
-      expect(find.byType(SearchFieldAppBar), findsNothing);
-
-      await _selectFirstNote(tester);
-      seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
-      await settle(tester);
-      await _systemBack(tester);
-      expect(find.text('page over'), findsOneWidget);
-      await _goBack(tester);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_stack(seated, ShellColumn.list), ['allNotes']);
+      expect(find.byType(SearchFieldAppBar), findsOneWidget);
     });
 
     inTheList('the shell\'s own back asks the page on top alone: its search '
         'first, then the page', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
       await tester.tap(_id(SemanticsIds.searchOpen));
       await settle(tester);
 
       await _goBack(tester);
       expect(find.byType(SearchFieldAppBar), findsNothing);
-      expect(_stack(seated, ShellColumn.list), ['training', 'winter']);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
       await _goBack(tester);
-      expect(_stack(seated, ShellColumn.list), ['training']);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
     });
 
     inTheList('today: the shell\'s own back does not end the search of a '
@@ -1160,8 +1489,8 @@ void main() {
       tester,
       seated,
     ) async {
-      final page = await seated.openFolder(tester, 'training');
-      await _openRow(tester, 'Winter block');
+      final page = await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
 
       expect(_hasKeys(page), isFalse);
       expect(_hasKeys(tester.element(find.byType(NoteRow))), isFalse);
@@ -1354,6 +1683,17 @@ Future<void> _openRow(WidgetTester tester, String name) async {
     ),
   );
   await tester.tap(row, kind: PointerDeviceKind.mouse);
+  await SeatedListHarness.settle(tester);
+}
+
+/// Asks for a folder from [page], as a row, a sheet or a link does.
+Future<void> _toFolder(
+  WidgetTester tester,
+  Element page,
+  String id,
+  String title,
+) async {
+  unawaited(AppNavigator.toFolder(page, folderId: id, title: title));
   await SeatedListHarness.settle(tester);
 }
 

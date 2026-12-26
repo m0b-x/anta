@@ -356,12 +356,22 @@ abstract final class AppNavigator {
   /// [fromPartner] is what the opener knows of whose the folder is — a row
   /// does — so the partner's folder page is read-only from its first frame;
   /// null when the opener cannot say.
+  ///
+  /// In the Mac's shell it takes the list column ([_seatFolder]).
   static Future<void> toFolder(
     BuildContext context, {
     required String folderId,
     required String title,
     bool? fromPartner,
   }) {
+    if (_shellInFront) {
+      return _seatFolder(
+        context,
+        folderId: folderId,
+        title: title,
+        fromPartner: fromPartner,
+      );
+    }
     return push(
       context,
       OptimizedFolderContentPage(
@@ -370,6 +380,98 @@ abstract final class AppNavigator {
         fromPartner: fromPartner,
       ),
       destination: NavDestination.folder(folderId: folderId, title: title),
+    );
+  }
+
+  /// How deep the Mac's sidebar lists folders: a top one, and one directly in
+  /// it. Those are its sections; one below them lies over the list that opened
+  /// it.
+  static const int _sidebarFolderLevels = 2;
+
+  static Future<bool> _isSidebarFolder(String folderId) async {
+    final above = await GetIt.I<FolderStorageService>().getAncestors(
+      folderId,
+      stopAtDeleted: true,
+    );
+    return above.length < _sidebarFolderLevels;
+  }
+
+  /// Opens the folder in the list column of the Mac's shell: as a section
+  /// where the sidebar lists it, else over the list, and never as a second
+  /// copy of one that lies there already, which is gone back to.
+  ///
+  /// How deep the folder is has to be read first. A pick made meanwhile wins,
+  /// and nothing opens then.
+  ///
+  /// [leavesPage] for a way back ([popToFolder]) instead of a row: the page
+  /// [context] is in goes, with every other over the window, or from the top
+  /// of the list where the folder is not beneath it.
+  static Future<void> _seatFolder(
+    BuildContext context, {
+    required String folderId,
+    required String title,
+    bool? fromPartner,
+    bool leavesPage = false,
+  }) async {
+    final shell = AppNavigator.shell!;
+    final revision = shell.revision;
+    final isSection = await _isSidebarFolder(folderId);
+    var name = title;
+    var partners = fromPartner;
+    if (name.isEmpty) {
+      final folder = await GetIt.I<FolderStorageService>().getFolderById(
+        folderId,
+      );
+      if (folder == null) {
+        // Nothing to call it by, and a section is recorded under its name.
+        if (leavesPage && context.mounted) await popToAncestor(context);
+        return;
+      }
+      name = folder.name;
+      partners ??= folder.fromPartner;
+    }
+    if (!identical(AppNavigator.shell, shell) || shell.revision != revision) {
+      return;
+    }
+    ColumnSeat? leaving;
+    if (leavesPage) {
+      if (!context.mounted) return;
+      final navigator = Navigator.of(context);
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell.isHome);
+      if (home >= 0) _collapseOnto(navigator, routes, home);
+      leaving = ShellSeat.of(context)?.seat;
+    } else if (!shell.isInFront) {
+      return;
+    }
+
+    final place = NavDestination.folder(folderId: folderId, title: name);
+    if (!isSection) {
+      final pages = shell.stackOf(ShellColumn.list);
+      final at = pages.lastIndexWhere(
+        (page) => place.isSamePlaceAs(page.destination),
+      );
+      if (at >= 0 && at < pages.length - 1) {
+        // As [_collapseOnto] does: the pages between go from under the top
+        // one, whose way back is the only one asked for.
+        for (final page in pages.sublist(at + 1, pages.length - 1)) {
+          ColumnSeat(shell, ShellColumn.list, page).leave();
+        }
+        await shell.leaveTop(ShellColumn.list);
+        return;
+      }
+      if (leaving != null && leaving.column == ShellColumn.list) {
+        leaving.leave();
+      }
+    }
+    await rootPush<void>(
+      OptimizedFolderContentPage(
+        folderId: folderId,
+        title: name,
+        fromPartner: partners,
+      ),
+      destination: place,
+      from: isSection ? null : ShellColumn.list,
     );
   }
 
@@ -391,6 +493,10 @@ abstract final class AppNavigator {
   /// may have been let go since the caller read the folder (a merge, a share
   /// act, any write while something is shared), and a partner's folder page
   /// must not draw one writable frame.
+  ///
+  /// On the Mac a folder is a page of the shell's list column and no route,
+  /// but for one opened over the window: what lies over the window goes, and
+  /// the folder is found or opened in its column ([_seatFolder]).
   static Future<void> popToFolder(
     BuildContext context, {
     required String folderId,
@@ -407,6 +513,15 @@ abstract final class AppNavigator {
     });
 
     if (index < 0) {
+      if (shell != null) {
+        return _seatFolder(
+          context,
+          folderId: folderId,
+          title: title,
+          fromPartner: fromPartner,
+          leavesPage: true,
+        );
+      }
       if (title.isEmpty) return _replaceWithFolder(context, folderId);
       return pushReplacement<void, void>(
         context,
@@ -1883,6 +1998,16 @@ abstract final class AppNavigator {
     final resolved = await _resolveChain(planned);
     if (resolved.isEmpty) return;
 
+    // Read here, for phase 2 cannot wait: which of the folders the Mac's
+    // sidebar lists.
+    final sidebarFolders = <String>{
+      if (AppNavigator.shell != null)
+        for (final _RestoredEntry(:destination) in resolved)
+          if (destination.kind == NavDestinationKind.folder)
+            if (await _isSidebarFolder(destination.folderId!))
+              destination.folderId!,
+    };
+
     // Phase 1 is several database round-trips long, and the user can navigate
     // during it — a tap on a folder row lands before the replay does. Pushing
     // the remembered chain on top of that would bury the page they just asked
@@ -1900,14 +2025,21 @@ abstract final class AppNavigator {
     // On the Mac a sidebar page is placed, not pushed, and one more replaces
     // it: a phone's calendar with the overview over it opens the overview.
     // Each page asks from the column the one before it landed in, or one that
-    // was deeper in the detail would come back in its place.
+    // was deeper in the detail would come back in its place. A folder asks as
+    // [_seatFolder] has it ask: a phone's chain of them opens the last one the
+    // sidebar lists, and those below it over that, or over Root.
     ShellColumn? from;
     for (final entry in resolved) {
+      final destination = entry.destination;
       unawaited(
         rootPushInstant<Object?>(
           _pageFor(entry),
-          destination: entry.destination,
-          from: from,
+          destination: destination,
+          from: destination.kind != NavDestinationKind.folder
+              ? from
+              : sidebarFolders.contains(destination.folderId)
+              ? null
+              : ShellColumn.list,
         ),
       );
       from = shell?.landed;

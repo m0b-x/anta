@@ -1,7 +1,6 @@
 # Go chooses the sections; a page over the window disables them and enables
 # Back, which leaves it, by its item and by its shortcut.
-# - Back inside a column has no flow yet: nothing in the app is placed over
-#   another page of a column.
+# - Back inside a column is 08_back's.
 menu Go --choose "Calendar"
 wait id:calendar-month-title
 menu Go --has "Back ⌘["

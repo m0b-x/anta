@@ -1,16 +1,17 @@
-# From Root to a note and back, one page at a time.
-# - The folder and the note are each a page over the window today, so the
-#   sidebar is away while either is open, and each way back is the page's own.
-# - The folder is left by its button and the note by its own, both nav-back:
-#   the second tap waits for the note's text to be gone before it looks.
-tap id:sidebar-root --wait id:drawer-recent
-tap "Money" --wait-gone id:sidebar-list
-expect "January" id:nav-back id:create-note --absent id:drawer-recent
+# From Root to a note and back.
+# - The folder is a list beside the sidebar, in Root's place, and Root is
+#   picked in the sidebar again: a section has no way back.
+# - The note is a page over the window today, so the sidebar is away while it
+#   is open, and its way back is its own.
+tap id:sidebar-root --wait id:create-folder
+tap "Money" --wait "January"
+expect id:sidebar-list id:shell-list id:shell-detail id:create-note --absent "Training" --absent id:nav-back --absent id:shell-list-back
+shot 40_folder
 tap "January" --wait id:editor-body
 expect id:nav-back --absent id:sidebar-list --absent id:create-note
 shot 40_note
 tap id:nav-back --wait-gone id:editor-body
-expect "January" id:nav-back id:create-note --absent id:sidebar-list
-tap id:nav-back --wait id:sidebar-list
-expect "Money" "Training" id:drawer-recent --absent "January" --absent id:create-note
+expect "January" id:create-note id:sidebar-list --absent id:nav-back
+tap id:sidebar-root --wait "Training"
+expect "Money" id:create-folder --absent "January" --absent id:create-note
 errors --strict

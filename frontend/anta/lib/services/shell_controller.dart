@@ -39,7 +39,15 @@ enum UnstampedPage {
 typedef PlaceRule = PagePlace Function(ShellColumn? from);
 
 PagePlace _section(ShellColumn? from) => PagePlace.section;
+PagePlace _sectionList(ShellColumn? from) => PagePlace.sectionList;
 PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
+
+/// A folder of the sidebar's two levels is a section and one below them lies
+/// over the list that opened it (N1 of `docs/macos-notes.md`). A rule sees no
+/// folder, so whoever opens one says which it is by the column it asks from:
+/// none for a section, the list for a deeper one (`AppNavigator.toFolder`).
+PagePlace _folder(ShellColumn? from) =>
+    from == null ? PagePlace.sectionList : PagePlace.deeper;
 
 /// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
 /// An absent one is a route over the window, as on the phone, so a surface
@@ -51,8 +59,9 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.calendarChecks: _section,
   NavDestinationKind.calendarCategories: _section,
   NavDestinationKind.alerts: _section,
-  NavDestinationKind.allNotes: _section,
-  NavDestinationKind.recentNotes: _section,
+  NavDestinationKind.allNotes: _sectionList,
+  NavDestinationKind.recentNotes: _sectionList,
+  NavDestinationKind.folder: _folder,
   NavDestinationKind.counterManagement: _section,
   NavDestinationKind.charts: _section,
   UnstampedPage.reportDetail: _deeper,
@@ -171,8 +180,8 @@ class _Question {
 /// Everything it decides, it decides while its shell is mounted and in front
 /// ([isInFront]); otherwise [place] leaves the page to the root navigator.
 class ShellController extends ChangeNotifier {
-  /// [root] is the root browser, which the content area shows while no
-  /// section is selected. [isSidebarHidden] is the app's own, which outlives
+  /// [root] is the root browser, which the list column shows while no section
+  /// is selected. [isSidebarHidden] is the app's own, which outlives
   /// this; without one the choice lasts as long as the controller. [places] is
   /// replaced by a test alone.
   ShellController({
@@ -183,15 +192,15 @@ class ShellController extends ChangeNotifier {
        _ownsSidebarHidden = isSidebarHidden == null,
        _root = root,
        _places = places,
-       _detail = [ColumnEntry(root)];
+       _list = [ColumnEntry(root)];
 
   final Widget _root;
   final Map<Enum, PlaceRule> _places;
 
   /// Never both empty: the section's page is at the bottom of [_list], or of
   /// [_detail] where there is no list.
-  List<ColumnEntry> _list = const [];
-  List<ColumnEntry> _detail;
+  List<ColumnEntry> _list;
+  List<ColumnEntry> _detail = const [];
   final Map<RouteAware, _Heard> _listeners = {};
   Object? _shell;
   ModalRoute<dynamic>? _home;
@@ -528,16 +537,16 @@ class ShellController extends ChangeNotifier {
     return _list.isEmpty ? ShellColumn.detail : ShellColumn.list;
   }
 
-  /// Selects Root, or brings the root browser back where Root is selected
-  /// ([showSection]). Not a [place]: the root browser has no destination,
-  /// since the phone never pushes it.
+  /// Selects Root, its browser in the list column like every notes list, or
+  /// brings that back where Root is selected ([showSection]). Not a [place]:
+  /// the root browser has no destination, since the phone never pushes it.
   void showRoot() {
     if (section == null) {
       showSection();
       return;
     }
     _revision++;
-    _select(ColumnEntry(_root), ShellColumn.detail);
+    _select(ColumnEntry(_root), ShellColumn.list);
   }
 
   /// Brings the selected section's own page back from under what lies over it

@@ -29,6 +29,7 @@ import '../utils/bloc_helpers.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/folder_sliver_app_bar.dart';
+import '../widgets/import_export_feedback.dart';
 import '../widgets/infinite_scroll_list.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
@@ -123,6 +124,11 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     ..addListener(_onPartnerLook);
 
   StreamSubscription<NoteChange>? _noteChangesSub;
+  StreamSubscription<void>? _shareFactsSub;
+
+  /// Set when [_isCovered] turned a reload away, which [didPopNext] then makes
+  /// up for.
+  bool _staleWhileCovered = false;
   Timer? _reloadDebounce;
   static const _reloadDebounceDuration = Duration(milliseconds: 120);
 
@@ -138,9 +144,26 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen(
       (_) => _scheduleReload(),
     );
+    // A share marks notes that no change announces. On a route every way back
+    // reads the list again and shows the marks with it.
+    if (_column != null) {
+      _shareFactsSub = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
+        (_) => _scheduleReload(),
+      );
+    }
     _loadSettings();
     _loadData();
   }
+
+  /// This page's seat in a column of the Mac's shell; null on a route, where
+  /// every page of the phone is.
+  ColumnSeat? get _column =>
+      AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
+
+  /// Whether another page hides this one in the Mac's shell, where the list
+  /// is then left as it is until it is shown again. On a route the page reads
+  /// at each change and on every way back, and is never covered by this word.
+  bool get _isCovered => !(_column?.isShown ?? true);
 
   @override
   void didChangeDependencies() {
@@ -160,7 +183,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   void didPopNext() {
     _loadSettings();
     unawaited(_partnerLook.refresh());
-    _loadData();
+    if (_column == null || _staleWhileCovered) _loadData();
     if (_searching) _search.refresh();
   }
 
@@ -173,6 +196,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   void dispose() {
     AppNavigator.unlisten(this);
     _noteChangesSub?.cancel();
+    _shareFactsSub?.cancel();
     _reloadDebounce?.cancel();
     _partnerLook.dispose();
     _search.dispose();
@@ -219,7 +243,19 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     });
   }
 
+  /// What a row does once the note it opened is gone: nothing in a column of
+  /// the Mac's shell, where that is each click on another note and the change
+  /// stream has told of every edit.
+  void _onRowReturn() {
+    if (_column == null) _loadData();
+  }
+
   void _loadData() {
+    if (_isCovered) {
+      _staleWhileCovered = true;
+      return;
+    }
+    _staleWhileCovered = false;
     context.read<OptimizedNoteBloc>().add(
       LoadNotesPaginated(
         folderId: null,
@@ -404,15 +440,21 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       ),
     );
 
+    final page = PopScope(
+      canPop: !_searching,
+      onPopInvokedWithResult: (didPop, result) {
+        // Every scope of the Mac's columns is told of one back, which is the
+        // shown page's.
+        if (!didPop && !_isCovered) _exitSearch();
+      },
+      child: scaffold,
+    );
     return BlocProvider<SearchBloc>.value(
       value: _search.bloc,
-      child: PopScope(
-        canPop: !_searching,
-        onPopInvokedWithResult: (didPop, result) {
-          if (!didPop) _exitSearch();
-        },
-        child: scaffold,
-      ),
+      // On the phone the root browser beneath answers for this page's rows.
+      child: ShellSeat.of(context) == null
+          ? page
+          : ImportExportFeedback(child: page),
     );
   }
 
@@ -508,7 +550,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         groupPosition: _positionIn(index: index, length: notes.length),
         showPreview: _showNotePreview,
         pathLabel: _pathLabelFor(metadata),
-        onReturn: _loadData,
+        onReturn: _onRowReturn,
         partnerLook: _partnerLook.value,
       ),
     );
