@@ -141,6 +141,14 @@ abstract final class SemanticsIds {
   /// A level in the markdown bar's heading menu, 1 to 6.
   static String editorHeadingLevel(int level) => 'editor-heading-$level';
 
+  /// The markdown bar's Generator button.
+  static const String editorGenerator = 'editor-generator';
+
+  /// A shortcut's button on a markdown bar, by the shortcut's own id. The
+  /// Generator's sheet stands a second bar over the note's; the sheet's
+  /// barrier hides the one below from whoever looks an id up.
+  static String markdownBarShortcut(String id) => 'markdown-bar-shortcut-$id';
+
   /// The drawer's account row, above the places while signed in and absent
   /// signed out; it opens Sync & sharing (§12 of
   /// `docs/cloud-sync-phase-02-own-space.md`).
@@ -320,6 +328,12 @@ abstract final class SemanticsIds {
   static const String markdownMoneySymbol = 'markdown-money-symbol';
   static const String markdownPerNoteCurrency = 'markdown-per-note-currency';
   static const String markdownVocabularyTrigger = 'markdown-vocabulary-trigger';
+
+  /// The Generator's line limit and one choice of its menu, by its number of
+  /// lines.
+  static const String markdownGeneratorLimit = 'markdown-generator-limit';
+  static String markdownGeneratorLimitItem(int lines) =>
+      'markdown-generator-limit-$lines';
 
   /// One utility-button row, by its `UtilityButtonDefinition` id.
   static String markdownUtility(String id) => 'markdown-utility-$id';
@@ -2329,4 +2343,48 @@ abstract final class SemanticsIds {
   static const String noteRowChart = 'note-row-chart';
   static String chartChooser(String id) => 'chart-chooser-$id';
   static const String chartChooserNew = 'chart-chooser-new';
+
+  /// The Generator's sheet (`docs/bar-generator-roadmap.md` §3.6), from its
+  /// header down. A stepper's buttons add `-less` and `-more` to its own id.
+  static const String generatorClose = 'generator-close';
+  static const String generatorInsert = 'generator-insert';
+  static const String generatorPreview = 'generator-preview';
+  static const String generatorBefore = 'generator-before';
+  static const String generatorAfter = 'generator-after';
+  static const String generatorBeforeSeries = 'generator-before-series';
+  static const String generatorAfterSeries = 'generator-after-series';
+  static String generatorMiddle(String name) => 'generator-middle-$name';
+  static const String generatorStart = 'generator-start';
+  static const String generatorNumberStart = 'generator-number-start';
+  static const String generatorStep = 'generator-step';
+  static const String generatorCount = 'generator-count';
+  static const String generatorEach = 'generator-each';
+  static String generatorLess(String stepper) => '$stepper-less';
+  static String generatorMore(String stepper) => '$stepper-more';
+  static const String generatorUntil = 'generator-until';
+  static const String generatorUntilClear = 'generator-until-clear';
+  static const String generatorReset = 'generator-reset';
+  static const String generatorMoreOptions = 'generator-more';
+  static const String generatorUnit = 'generator-unit';
+  static String generatorUnitItem(String name) => 'generator-unit-$name';
+  static const String generatorBackwards = 'generator-backwards';
+  static String generatorWeekday(int weekday) => 'generator-weekday-$weekday';
+  static const String generatorFormat = 'generator-format';
+  static String generatorFormatItem(int index) => 'generator-format-$index';
+  static const String generatorSeparator = 'generator-separator';
+  static String generatorSeparatorItem(String name) =>
+      'generator-separator-$name';
+
+  /// The two counters by the number in their token, 1 or 2.
+  static String generatorCounter(int number) => 'generator-counter-$number';
+  static String generatorCounterOp(int number) =>
+      'generator-counter-op-$number';
+
+  /// The strip above the keyboard: a token by its name (`n`, `k`, `c1`,
+  /// `c2`), a line marker by what it starts (`task`, `bullet`, `number`).
+  static String generatorToken(String name) => 'generator-token-$name';
+  static String generatorMarker(String name) => 'generator-marker-$name';
+
+  /// The markdown bar under that strip.
+  static const String generatorBar = 'generator-bar';
 }

@@ -1,0 +1,43 @@
+# The bar's Generator, hidden until it is switched on: its button shown from
+# Markdown settings, a note opened, the default week inserted, and one undo
+# that takes the whole of it back.
+# - The button is a row of the shortcut list, far down the page. The scroll
+#   goes on to a row two below it: a row found at the screen's foot has its
+#   eye under the page's floating button.
+# - The bar's strip scrolls sideways; the tap brings the button in by its id.
+# - The sheet opens on its default: today and the six days after it, one a
+#   line, in the bar's own date format, which {{day+N}} is written in.
+# - The bar's undo has no id, so the undo is the editor's own Ctrl+Z.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-shortcut-row-default_color_text --in id:markdown-settings-list --max 20
+tap id:markdown-shortcut-visibility-default_generator
+shot 08_button_shown
+key back
+wait id:settings-bar-hub
+key back
+wait id:create-folder
+tap "Money"
+wait "January"
+tap "January"
+wait id:editor-body
+tap id:editor-body
+expect --absent "{{day}}" --absent "{{day+6}}"
+tap id:editor-generator
+wait id:generator-insert
+shot 08_sheet
+tap id:generator-insert
+wait id:generator-insert --gone
+expect "{{day}}" "{{day+1}}" "{{day+2}}" "{{day+3}}" "{{day+4}}" "{{day+5}}" "{{day+6}}"
+shot 08_inserted
+key ctrl+z
+expect --absent "{{day}}" --absent "{{day+3}}" --absent "{{day+6}}"
+shot 08_undone
+key back
+wait id:editor-body --gone
+errors

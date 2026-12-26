@@ -43,6 +43,10 @@ class FormActionRow extends FormDividedRow {
   /// more", "Show less"): the label at the title column, under the rows'
   /// text it extends, the glyph at the row's end in the chevron's place, so
   /// it reads as the group's continuation rather than as one more action.
+  ///
+  /// [labelIndent] is where the label starts, and the hairline under it: the
+  /// glyph indent in a group whose other rows carry a glyph and no avatar,
+  /// and the title column where none is given.
   const FormActionRow.disclosure({
     super.key,
     required this.glyph,
@@ -51,8 +55,9 @@ class FormActionRow extends FormDividedRow {
     this.expanded,
     this.semanticsLabel,
     this.identifier,
+    double? labelIndent,
   }) : destructive = false,
-       _dividerIndent = null,
+       _dividerIndent = labelIndent,
        singleLine = false,
        _trailingGlyph = true;
 
@@ -81,7 +86,7 @@ class FormActionRow extends FormDividedRow {
       child: Padding(
         padding: _trailingGlyph
             ? EdgeInsets.only(
-                left: FormMetrics.dividerIndentTitle,
+                left: dividerIndent,
                 right: FormMetrics.rowEndPadding,
               )
             : const EdgeInsets.only(

@@ -374,6 +374,22 @@ class _DependentGroup extends StatelessWidget {
     );
   }
 
+  /// The days read back, or what is missing without any; the sizer holds
+  /// both, so the area is as tall as either.
+  Widget _buildWeekdayCaption(AppLocalizations l10n) {
+    final readback = FormCaption(
+      text: RecurrenceFormatter.formatWeekdays(draft.weekdays, l10n.localeName),
+      padding: FormMetrics.weekdayCaptionPadding,
+    );
+    final hint = FormCaption(
+      text: l10n.weeklyDaysHint,
+      error: true,
+      padding: FormMetrics.weekdayCaptionPadding,
+    );
+    if (template) return Stack(children: [readback, hint]);
+    return draft.weekdays.isEmpty ? hint : readback;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -399,10 +415,11 @@ class _DependentGroup extends StatelessWidget {
                 )
               : _buildStepper(l10n, draft.kind),
         if (draft.kind == RepeatKind.weekly)
-          _WeekdayRow(
+          FormWeekdayRow(
             weekdays: draft.weekdays,
-            template: template,
+            localeName: l10n.localeName,
             onToggle: onToggleWeekday,
+            caption: _buildWeekdayCaption(l10n),
           ),
         if (!forTemplate)
           FormPickerRow(
@@ -430,138 +447,6 @@ class _DependentGroup extends StatelessWidget {
           dividerIndent: FormMetrics.dividerIndentPlain,
         ),
       ],
-    );
-  }
-}
-
-class _WeekdayRow extends FormDividedRow {
-  final Set<int> weekdays;
-  final bool template;
-  final ValueChanged<int>? onToggle;
-
-  const _WeekdayRow({
-    required this.weekdays,
-    required this.template,
-    required this.onToggle,
-  });
-
-  static const double cellHeight = 64;
-  static const double circleSize = 40;
-  static const EdgeInsets rowPadding = EdgeInsets.symmetric(horizontal: 8);
-  static const EdgeInsets captionPadding = EdgeInsets.fromLTRB(
-    RowMetrics.groupInset,
-    0,
-    RowMetrics.groupInset,
-    12,
-  );
-
-  @override
-  double get dividerIndent => FormMetrics.dividerIndentPlain;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final localeName = l10n.localeName;
-    final letters = DateFormat.EEEEE(localeName);
-    final names = DateFormat.EEEE(localeName);
-    final monday = DateTime(2024, 1, 1);
-    final toggle = onToggle;
-    final readback = FormCaption(
-      text: RecurrenceFormatter.formatWeekdays(weekdays, localeName),
-      padding: captionPadding,
-    );
-    final hint = FormCaption(
-      text: l10n.weeklyDaysHint,
-      error: true,
-      padding: captionPadding,
-    );
-    final Widget caption;
-    if (template) {
-      caption = Stack(children: [readback, hint]);
-    } else {
-      caption = weekdays.isEmpty ? hint : readback;
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: rowPadding,
-          child: Row(
-            children: [
-              for (var weekday = 1; weekday <= 7; weekday++)
-                Expanded(
-                  child: _WeekdayCell(
-                    letter: letters.format(
-                      monday.add(Duration(days: weekday - 1)),
-                    ),
-                    name: names.format(monday.add(Duration(days: weekday - 1))),
-                    selected: weekdays.contains(weekday),
-                    onTap: toggle == null ? null : () => toggle(weekday),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        caption,
-      ],
-    );
-  }
-}
-
-class _WeekdayCell extends StatelessWidget {
-  final String letter;
-  final String name;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  const _WeekdayCell({
-    required this.letter,
-    required this.name,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: name,
-        excludeSemantics: true,
-        child: SizedBox(
-          height: _WeekdayRow.cellHeight,
-          child: Center(
-            child: Container(
-              width: _WeekdayRow.circleSize,
-              height: _WeekdayRow.circleSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: selected ? colorScheme.primary : null,
-                border: selected
-                    ? null
-                    : Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: Text(
-                letter,
-                style: TextStyle(
-                  fontSize: FormMetrics.labelSize,
-                  height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
-                  fontWeight: FontWeight.w500,
-                  color: selected
-                      ? colorScheme.onPrimary
-                      : colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

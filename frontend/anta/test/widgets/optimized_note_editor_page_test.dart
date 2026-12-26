@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
@@ -22,6 +23,7 @@ import 'package:anta/constants/app_spacing.dart';
 import 'package:anta/controllers/note_chart_door.dart';
 import 'package:anta/controllers/note_editor_stats_tracker.dart';
 import 'package:anta/controllers/partner_look_reader.dart';
+import 'package:anta/controllers/shortcut_applier.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/constants/font_constants.dart';
 import 'package:anta/constants/markdown_constants.dart';
@@ -31,9 +33,11 @@ import 'package:anta/database/crdt/hlc.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/counter.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/export_format.dart';
+import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_metadata.dart';
@@ -61,6 +65,7 @@ import 'package:anta/services/sync/app_sync_apply_hooks.dart';
 import 'package:anta/services/sync/sync_apply_hooks.dart';
 import 'package:anta/utils/markdown_editor_paint_spans.dart';
 import 'package:anta/utils/share_leave_voice.dart';
+import 'package:anta/widgets/generator_sheet.dart';
 import 'package:anta/widgets/label_swatch_strip.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
 import 'package:anta/widgets/markdown_bar.dart';
@@ -4097,45 +4102,43 @@ void main() {
       await teardownPage(tester);
     });
 
-    testWidgets(
-      'Y13: Ctrl+B runs under the page\'s guard as one undo step',
-      (tester) async {
-        final controller = await loadText(tester, 'do squat now');
-        expect(editorOf(tester).onFormatShortcut, isNotNull);
-        await focusEditor(tester);
-        controller.selection = const CodeLineSelection.collapsed(
-          index: 0,
-          offset: 'do squat now'.length,
-        );
-        controller.replaceSelection(' typed');
-        await tester.pump();
-        controller.selection = const CodeLineSelection(
-          baseIndex: 0,
-          baseOffset: 3,
-          extentIndex: 0,
-          extentOffset: 8,
-        );
-        await tester.pump();
+    testWidgets('Y13: Ctrl+B runs under the page\'s guard as one undo step', (
+      tester,
+    ) async {
+      final controller = await loadText(tester, 'do squat now');
+      expect(editorOf(tester).onFormatShortcut, isNotNull);
+      await focusEditor(tester);
+      controller.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 'do squat now'.length,
+      );
+      controller.replaceSelection(' typed');
+      await tester.pump();
+      controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 3,
+        extentIndex: 0,
+        extentOffset: 8,
+      );
+      await tester.pump();
 
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await settle(tester, rounds: 3);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await settle(tester, rounds: 3);
 
-        expect(controller.codeLines[0].text, 'do **squat** now typed');
-        expect(controller.selectedText, 'squat');
+      expect(controller.codeLines[0].text, 'do **squat** now typed');
+      expect(controller.selectedText, 'squat');
 
-        controller.undo();
-        await tester.pump();
-        expect(
-          controller.codeLines[0].text,
-          'do squat now typed',
-          reason: 'one undo reverts the toggle, not the typing before it',
-        );
-        await teardownPage(tester);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
-    );
+      controller.undo();
+      await tester.pump();
+      expect(
+        controller.codeLines[0].text,
+        'do squat now typed',
+        reason: 'one undo reverts the toggle, not the typing before it',
+      );
+      await teardownPage(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('E25: an unfocused editor is not scrolled by a font-size '
         'step', (tester) async {
@@ -7712,6 +7715,484 @@ void main() {
       await teardownPage(tester);
     });
 
+    group('the Generator', () {
+      tearDown(() async {
+        await db.userSettingsDao.deleteValue(SettingsKeys.generatorConfig);
+        await db.userSettingsDao.deleteValue(SettingsKeys.generatorMaxLines);
+      });
+
+      Finder control(String id) => find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.identifier == id,
+      );
+
+      GeneratorSheet sheetOf(WidgetTester tester) =>
+          tester.widget<GeneratorSheet>(find.byType(GeneratorSheet));
+
+      Future<void> sheetIn(WidgetTester tester) async {
+        await settleUntil(
+          tester,
+          () => find.byType(GeneratorSheet).evaluate().isNotEmpty,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      /// Taps the bar's bolt over a sheet last left as [config].
+      Future<void> open(WidgetTester tester, GeneratorConfig config) async {
+        await tester.runAsync(() => settings.setGeneratorConfig(config));
+        barOf(tester).onGenerator!();
+        await sheetIn(tester);
+      }
+
+      Future<void> leave(WidgetTester tester, String id) async {
+        await tester.tap(control(id));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(GeneratorSheet), findsNothing);
+      }
+
+      List<String> linesOf(CodeLineEditingController controller) =>
+          controller.text.split('\n');
+
+      testWidgets('Insert writes the series below the caret\'s line in one '
+          'undo step, and gives the editor its focus', (tester) async {
+        final controller = await mount(tester);
+        controller.selection = const CodeLineSelection.collapsed(
+          index: 0,
+          offset: 'first line'.length,
+        );
+        await open(
+          tester,
+          const GeneratorConfig(
+            beforeText: '- [ ] {n}',
+            middle: GeneratorMiddle.none,
+            count: 3,
+          ),
+        );
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(linesOf(controller).take(5), [
+          'first line',
+          '- [ ] 1',
+          '- [ ] 2',
+          '- [ ] 3',
+          'second line',
+        ]);
+        expect(
+          controller.selection,
+          const CodeLineSelection.collapsed(index: 3, offset: 7),
+        );
+        expect(editorOf(tester).focusNode.hasFocus, isTrue);
+
+        controller.undo();
+        await tester.pump();
+        expect(controller.text, content);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the counters count once per token in the order the text '
+          'shows them; one that is gone leaves its token', (tester) async {
+        final controller = await mount(tester);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeSeriesText: 'From {c1}',
+            beforeText: '{c1} {c2} ',
+            middle: GeneratorMiddle.none,
+            count: 2,
+            counters: [
+              CounterBinding(counterId: sets),
+              const CounterBinding(counterId: 'gone'),
+            ],
+          ),
+        );
+        expect(held(sets, ''), 0, reason: 'the preview only reads');
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(linesOf(controller).take(4), [
+          'From 1',
+          '2 {c2} ',
+          '3 {c2} ',
+          'first line',
+        ]);
+        expect(held(sets, ''), 3);
+        expect(await stored(tester, sets, ''), 3);
+        await teardownPage(tester);
+      });
+
+      testWidgets('leaving it writes nothing, counts nothing and keeps what '
+          'was configured', (tester) async {
+        final controller = await mount(tester);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeText: '{c1} ',
+            count: 2,
+            counters: [CounterBinding(counterId: sets)],
+          ),
+        );
+        await tester.enterText(
+          find.descendant(
+            of: control(SemanticsIds.generatorBefore),
+            matching: find.byType(EditableText),
+          ),
+          'Day {c1} ',
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+
+        expect(controller.text, content);
+        expect(controller.canUndo, isFalse);
+        expect(held(sets, ''), 0);
+        final kept = await tester.runAsync(settings.getGeneratorConfig);
+        expect(kept!.beforeText, 'Day {c1} ');
+        expect(kept.count, 2);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the sheet gets the shortcuts the note\'s bar shows, in '
+          'their order, without the Generator\'s own', (tester) async {
+        final bars = (await tester.runAsync(MarkdownBarService.getInstance))!;
+        final profile = bars.activeProfile;
+        addTearDown(() => bars.updateShortcuts(profile.id, profile.shortcuts));
+        await tester.runAsync(
+          () => bars.updateShortcuts(profile.id, [
+            for (final s in profile.shortcuts.reversed)
+              s.copyWith(isVisible: s.id != 'default_italic'),
+          ]),
+        );
+        await mount(tester);
+        final all = [for (final s in barOf(tester).shortcuts) s.id];
+        expect(all, containsAll(['default_italic', 'default_generator']));
+        await open(tester, GeneratorConfig.fresh);
+
+        expect(
+          [for (final s in sheetOf(tester).barShortcuts) s.id],
+          [
+            for (final id in all)
+              if (id != 'default_italic' && id != 'default_generator') id,
+          ],
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+        await teardownPage(tester);
+      });
+
+      testWidgets('two quick taps open one sheet', (tester) async {
+        await mount(tester);
+        barOf(tester).onGenerator!();
+        await open(tester, GeneratorConfig.fresh);
+
+        expect(
+          find.byType(GeneratorSheet, skipOffstage: false),
+          findsOneWidget,
+        );
+        await leave(tester, SemanticsIds.generatorClose);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the note gets the month in the app\'s language, as the '
+          'preview showed it', (tester) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('ro')];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        final controller = await mount(tester);
+        final today = DateFormat('d MMMM yyyy', 'ro').format(DateTime.now());
+        await open(
+          tester,
+          const GeneratorConfig(count: 1, dateFormat: 'd MMMM yyyy'),
+        );
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(controller.codeLines[0].text, today);
+        await teardownPage(tester);
+      });
+
+      for (final (shortcut, stored, expected) in [
+        ('a Date button of its own pattern', 'yyyy/MM/dd', 'yyyy/MM/dd'),
+        ('no Date button', null, ShortcutApplier.fallbackDateFormat),
+      ]) {
+        testWidgets('a config that names no format writes the bar\'s: '
+            '$shortcut', (tester) async {
+          final bars = (await tester.runAsync(MarkdownBarService.getInstance))!;
+          final profile = bars.activeProfile;
+          addTearDown(
+            () => bars.updateShortcuts(profile.id, profile.shortcuts),
+          );
+          await tester.runAsync(
+            () => bars.updateShortcuts(profile.id, [
+              for (final s in profile.shortcuts)
+                if (s.id != 'default_date')
+                  s
+                else if (stored != null)
+                  s.copyWith(dateFormat: stored),
+            ]),
+          );
+          final controller = await mount(tester);
+          final today = DateFormat(expected, 'en').format(DateTime.now());
+
+          await open(tester, const GeneratorConfig(count: 1));
+          expect(sheetOf(tester).appDateFormat, expected);
+          await leave(tester, SemanticsIds.generatorInsert);
+
+          expect(controller.codeLines[0].text, today);
+          await teardownPage(tester);
+        });
+      }
+
+      testWidgets('the stored limit reaches the sheet and holds what is '
+          'written, lowered below the lines last configured', (tester) async {
+        await tester.runAsync(() => settings.setGeneratorMaxLines(5));
+        final controller = await mount(tester);
+        await open(
+          tester,
+          const GeneratorConfig(
+            beforeText: '{n}.{k}',
+            middle: GeneratorMiddle.none,
+            count: 4,
+            repeatEach: 2,
+          ),
+        );
+        expect(sheetOf(tester).maxLines, 5);
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        // Whole values only: a third would need a sixth line.
+        expect(linesOf(controller).take(5), [
+          '1.1',
+          '1.2',
+          '2.1',
+          '2.2',
+          'first line',
+        ]);
+        await teardownPage(tester);
+      });
+
+      // The sheet fits its counts to the limit itself; a series that runs to
+      // a date is the one only the page's own plan holds to it.
+      testWidgets('a series to a date stops at the stored limit', (
+        tester,
+      ) async {
+        await tester.runAsync(() => settings.setGeneratorMaxLines(5));
+        final controller = await mount(tester);
+        await open(tester, GeneratorConfig.fresh);
+        Navigator.of(tester.element(find.byType(GeneratorSheet))).pop(
+          GeneratorRequest(
+            config: const GeneratorConfig(repeatEach: 2, dateFormat: 'd'),
+            start: DateTime(2026, 12, 1),
+            until: DateTime(2026, 12, 31),
+          ),
+        );
+        await settle(tester);
+
+        expect(linesOf(controller).take(5), ['1', '1', '2', '2', 'first line']);
+        await teardownPage(tester);
+      });
+
+      testWidgets('settings that cannot be read open it fresh, at the limit '
+          'it ships with', (tester) async {
+        final controller = await mount(tester);
+        await tester.runAsync(() async {
+          await settings.setGeneratorMaxLines(5);
+          await settings.setGeneratorConfig(const GeneratorConfig(count: 3));
+          // A row the database cannot map: reading it throws.
+          await db.customStatement(
+            'UPDATE user_settings SET updated_at = ? WHERE key = ?',
+            ['unreadable', SettingsKeys.generatorConfig],
+          );
+        });
+        await expectLater(
+          tester.runAsync(
+            () => settings.getGeneratorConfig().then(
+              (_) => false,
+              onError: (_) => true,
+            ),
+          ),
+          completion(isTrue),
+        );
+
+        barOf(tester).onGenerator!();
+        await sheetIn(tester);
+
+        expect(sheetOf(tester).initial, GeneratorConfig.fresh);
+        expect(sheetOf(tester).maxLines, SettingsKeys.defaultGeneratorMaxLines);
+        expect(sheetOf(tester).appearance, const CalendarAppearance());
+        await leave(tester, SemanticsIds.generatorInsert);
+        expect(
+          linesOf(controller),
+          hasLength(content.split('\n').length + GeneratorConfig.fresh.count),
+        );
+        await teardownPage(tester);
+      });
+
+      testWidgets('a per-note counter counts on its note', (tester) async {
+        final controller = await mount(tester);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeText: 'Lap {c1}',
+            middle: GeneratorMiddle.none,
+            count: 2,
+            counters: [CounterBinding(counterId: laps)],
+          ),
+        );
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(linesOf(controller).take(3), ['Lap 2', 'Lap 3', 'first line']);
+        expect(held(laps, noteId), 3);
+        expect(await stored(tester, laps, noteId), 3);
+        expect(counters.getGlobalValue(laps), 1);
+        await teardownPage(tester);
+      });
+
+      testWidgets('in a note that has no id yet a per-note counter counts '
+          'from its start, and the note holds it once it is created', (
+        tester,
+      ) async {
+        noteBloc.holdCreates = true;
+        final controller = await mount(tester, newNote: true);
+        await open(
+          tester,
+          GeneratorConfig(
+            beforeText: 'Lap {c1}',
+            middle: GeneratorMiddle.none,
+            count: 2,
+            counters: [CounterBinding(counterId: laps)],
+          ),
+        );
+        await leave(tester, SemanticsIds.generatorInsert);
+
+        expect(controller.text, 'Lap 2\nLap 3');
+        expect(
+          noteBloc.dispatched.whereType<CreateOptimizedNote>(),
+          hasLength(1),
+        );
+
+        noteBloc.emitCreated(created);
+        await settle(tester);
+        expect(held(laps, created.id), 3);
+        expect(await stored(tester, laps, created.id), 3);
+        await teardownPage(tester);
+      });
+
+      testWidgets('the button works again after an insert and after a '
+          'cancel', (tester) async {
+        final controller = await mount(tester);
+        const config = GeneratorConfig(
+          beforeText: 'row',
+          middle: GeneratorMiddle.none,
+          count: 1,
+        );
+
+        await open(tester, config);
+        await leave(tester, SemanticsIds.generatorInsert);
+        await open(tester, config);
+        await leave(tester, SemanticsIds.generatorClose);
+        expect(linesOf(controller).where((l) => l == 'row'), hasLength(1));
+
+        await open(tester, config);
+        await leave(tester, SemanticsIds.generatorInsert);
+        expect(linesOf(controller).where((l) => l == 'row'), hasLength(2));
+        await teardownPage(tester);
+      });
+
+      group('while its counters count', () {
+        late _HeldCounterBloc holding;
+
+        setUp(() async {
+          holding = _HeldCounterBloc(counterService: counters)
+            ..add(const LoadCounters());
+          await pumpEventQueue();
+        });
+
+        tearDown(() => holding.close());
+
+        GeneratorConfig counted() => GeneratorConfig(
+          beforeText: 'Set {c1}',
+          middle: GeneratorMiddle.none,
+          count: 2,
+          counters: [CounterBinding(counterId: sets)],
+        );
+
+        testWidgets('a count that throws writes nothing, and the button '
+            'works again', (tester) async {
+          final controller = await mount(tester, counterBloc: holding);
+          await tester.runAsync(() => settings.setGeneratorConfig(counted()));
+          Object? thrown;
+          // Awaited here as the bar does not: an error it lets go ends the
+          // test instead of reaching a matcher.
+          final press = barOf(tester).onGenerator! as Future<void> Function();
+          unawaited(press().catchError((Object e) => thrown = e));
+          await sheetIn(tester);
+          holding.beforeCount = Future.error(StateError('not counted'))
+            ..ignore();
+          await leave(tester, SemanticsIds.generatorInsert);
+          expect(thrown, isStateError);
+          expect(controller.text, content);
+
+          holding.beforeCount = null;
+          await open(tester, counted());
+          await leave(tester, SemanticsIds.generatorInsert);
+          expect(linesOf(controller).take(2), ['Set 1', 'Set 2']);
+          await teardownPage(tester);
+        });
+
+        testWidgets('a page covered meanwhile gets neither the text nor the '
+            'focus; what was counted stays counted', (tester) async {
+          final controller = await mount(tester, counterBloc: holding);
+          await open(tester, counted());
+          final landed = Completer<void>();
+          holding.beforeCount = landed.future;
+          await leave(tester, SemanticsIds.generatorInsert);
+
+          final navigator = Navigator.of(tester.element(editorFinder));
+          unawaited(
+            navigator.push(
+              MaterialPageRoute<void>(builder: (_) => const Text('on top')),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          landed.complete();
+          await settle(tester);
+
+          expect(controller.text, content);
+          expect(controller.canUndo, isFalse);
+          expect(held(sets, ''), 2);
+          expect(find.text('on top'), findsOneWidget);
+
+          navigator.pop();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(controller.text, content);
+          expect(editorOf(tester).focusNode.hasFocus, isFalse);
+          await teardownPage(tester);
+        });
+
+        testWidgets('a page on its way out gets neither', (tester) async {
+          final controller = await mount(tester, counterBloc: holding);
+          controller.replaceSelection('mine ');
+          await tester.pump();
+          await open(tester, counted());
+          final counting = Completer<void>();
+          holding.beforeCount = counting.future;
+          await leave(tester, SemanticsIds.generatorInsert);
+
+          // The exit save is held, so the page is still on top.
+          noteBloc.clearDispatched();
+          final saved = Completer<void>();
+          noteBloc.updateGate = saved;
+          unawaited(Navigator.of(tester.element(editorFinder)).maybePop());
+          await settleUntil(tester, () => noteBloc.updates.isNotEmpty);
+          counting.complete();
+          await settle(tester);
+
+          expect(controller.text, 'mine $content');
+          expect(editorOf(tester).focusNode.hasFocus, isFalse);
+          expect(held(sets, ''), 2);
+          noteBloc.updateGate = null;
+          saved.complete();
+          await settle(tester);
+          await teardownPage(tester);
+        });
+      });
+    });
+
     group('with the counters not loaded', () {
       late CounterBloc unloaded;
 
@@ -8110,6 +8591,25 @@ class _FlakyCounterBloc extends CounterBloc {
       throw StateError('SetNoteContext failed');
     }
     super.add(event);
+  }
+}
+
+/// The real [CounterBloc], whose counts wait for [beforeCount] — and throw
+/// what it throws. The Generator's preview, which only reads, does not.
+class _HeldCounterBloc extends CounterBloc {
+  _HeldCounterBloc({required super.counterService});
+
+  Future<void>? beforeCount;
+
+  @override
+  Future<int?> shortcutValue(
+    String counterId,
+    CounterOp op, {
+    String? noteId,
+    Map<String, int>? unfiled,
+  }) async {
+    if (op != CounterOp.keep) await beforeCount;
+    return super.shortcutValue(counterId, op, noteId: noteId, unfiled: unfiled);
   }
 }
 

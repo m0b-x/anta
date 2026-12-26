@@ -49,6 +49,41 @@ void main() {
 
   Future<int?> noCounter(String id, CounterOp op) async => null;
 
+  // The sheet's work, not the applier's: a host that hands it over anyway
+  // must not see its selection rewritten or an undo step appear.
+  test('the Generator inserts nothing and rewrites nothing', () async {
+    final generator = CustomMarkdownShortcut(
+      id: 'default_generator',
+      label: 'Generator',
+      iconCodePoint: 0xe000,
+      iconFontFamily: 'MaterialIcons',
+      beforeText: '',
+      afterText: '',
+      insertType: CustomMarkdownShortcut.generatorType,
+    );
+    final controller = controllerWith('body');
+    controller.selection = range(0, 0, 4);
+    final value = controller.value;
+    var notified = 0;
+    controller.addListener(() => notified++);
+
+    final text = await ShortcutApplier.resolve(
+      controller: controller,
+      shortcut: generator,
+      mutateCounter: noCounter,
+    );
+    expect(text, isNull);
+    ShortcutApplier.applyRewrite(controller, generator);
+    await ShortcutApplier.apply(
+      controller: controller,
+      shortcut: generator,
+      mutateCounter: noCounter,
+    );
+
+    expect(controller.value, value);
+    expect(notified, 0);
+  });
+
   group('resolve', () {
     test('returns the text without touching the document', () async {
       final controller = controllerWith('body');

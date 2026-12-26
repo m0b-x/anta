@@ -61,6 +61,9 @@ class MarkdownSettingsUtils {
       case 'header':
         parts.add(AppLocalizations.of(context)!.opensHeaderMenu);
         break;
+      case CustomMarkdownShortcut.generatorType:
+        parts.add(AppLocalizations.of(context)!.opensGenerator);
+        break;
       default:
         final before = _truncateText(shortcut.beforeText, 15);
         final after = _truncateText(shortcut.afterText, 15);

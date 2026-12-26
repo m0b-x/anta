@@ -115,7 +115,7 @@ void main() {
     expect(kinds, {
       'subSheet': 36,
       'filler': 7,
-      'form': 7,
+      'form': 8,
       'contentForm': 2,
       'olderRounded': 3,
       'olderSafe': 1,

@@ -8,12 +8,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/pages/shortcut_editor_page.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 
 /// The shortcut editor's "before" / "after" fields continue a list on
 /// Enter, exactly as the note editor does. They used to do it with a
@@ -85,6 +87,39 @@ void main() {
     return tester.widget<TextField>(field).controller!;
   }
 
+  for (final (name, index) in [('Before', 1), ('After', 2)]) {
+    testWidgets('a tap on the bar writes into $name and keeps the focus', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      final field = find.byType(TextField).at(index);
+      final TextField(:controller!, :focusNode!) = tester.widget(field);
+      await tester.ensureVisible(field);
+      await tester.showKeyboard(field);
+      await tester.enterText(field, 'one two');
+      controller.selection = const TextSelection(
+        baseOffset: 4,
+        extentOffset: 7,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MarkdownBar),
+          matching: find.bySemanticsIdentifier(
+            SemanticsIds.markdownBarShortcut('default_bold'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.text, 'one **two**');
+      expect(controller.selection, const TextSelection.collapsed(offset: 11));
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    });
+  }
+
   /// Rewrites the field the way typing would: the text grows and the
   /// caret sits at its end, which is the shape `_handleTextChange` reads.
   void type(TextEditingController controller, String text) {
@@ -147,6 +182,36 @@ void main() {
     expect(saved!.category, 'Gym');
     expect(saved, shortcut);
     expect(find.byType(ShortcutEditorPage), findsNothing);
+  });
+
+  // The bar here works, unlike the settings page's preview, and a series has
+  // no place in a shortcut's own text.
+  testWidgets('the bar leaves the Generator out, shown on the note\'s bar or '
+      'not', (tester) async {
+    final shipped = barBloc.state as MarkdownBarLoaded;
+    final profileId = shipped.activeProfile.id;
+    Future<void> store(List<CustomMarkdownShortcut> shortcuts) async {
+      barBloc.add(UpdateShortcuts(profileId: profileId, shortcuts: shortcuts));
+      await barBloc.stream.first;
+    }
+
+    await tester.runAsync(
+      () => store([
+        for (final s in shipped.currentShortcuts)
+          if (s.id == 'default_generator') s.copyWith(isVisible: true) else s,
+      ]),
+    );
+    await pumpPage(tester);
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.pumpAndSettle();
+
+    final bar = tester.widget<MarkdownBar>(find.byType(MarkdownBar));
+    expect(bar.shortcuts.map((s) => s.id), contains('default_generator'));
+    expect(bar.onGenerator, isNull);
+    expect(find.byIcon(Icons.today), findsOneWidget);
+    expect(find.byIcon(Icons.bolt), findsNothing);
+
+    await tester.runAsync(() => store(shipped.currentShortcuts));
   });
 
   testWidgets('Enter continues a `*` bullet the old grammar ignored', (

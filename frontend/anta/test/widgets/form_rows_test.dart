@@ -3637,6 +3637,8 @@ void main() {
       var field = tester.widget<TextField>(find.byType(TextField));
       expect(field.scrollPadding, const TextField().scrollPadding);
       expect(field.decoration!.hintMaxLines, isNull);
+      expect(field.maxLines, 1);
+      expect(field.minLines, isNull);
 
       await tester.pumpWidget(
         host(
@@ -3653,6 +3655,55 @@ void main() {
       expect(field.scrollPadding, EdgeInsets.zero);
       expect(field.decoration!.hintMaxLines, 2);
     });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('with more lines it grows with the text to as many, then '
+          'scrolls inside itself, its glyph on the first line: text scale '
+          '$scale', (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        Widget row({
+          required int maxLines,
+        }) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: scale,
+          maxScaleFactor: scale,
+          child: FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint:
+                'A hint far too long for the one line that a phone has for it',
+            maxLines: maxLines,
+          ),
+        );
+        double height() => tester.getSize(find.byType(FormEntryRow)).height;
+        double glyph() => tester.getCenter(find.byType(FormGlyph)).dy;
+
+        await tester.pumpWidget(host(row(maxLines: 1)));
+        final (oneLine, onIt) = (height(), glyph());
+        await tester.pumpWidget(host(row(maxLines: 3)));
+        expect(height(), oneLine, reason: 'a long hint takes no second line');
+        expect(glyph(), onIt);
+
+        final line = FormMetrics.labelLineHeight * scale;
+        for (final (text, lines) in [
+          ('a', 1),
+          ('a\nb', 2),
+          ('a\nb\nc', 3),
+          ('a\nb\nc\nd', 3),
+        ]) {
+          await tester.enterText(find.byType(TextField), text);
+          await tester.pumpAndSettle();
+          expect(controller.text, text);
+          expect(
+            height(),
+            moreOrLessEquals(oneLine + (lines - 1) * line),
+            reason: text,
+          );
+          expect(glyph(), onIt, reason: text);
+        }
+      });
+    }
 
     testWidgets('hint templates size the row by the tallest, unseen and '
         'unread; the field keeps its top', (tester) async {
@@ -7802,6 +7853,197 @@ void main() {
     });
   });
 
+  group('what the Generator asked of the shared rows', () {
+    testWidgets('a chip cuts its label and never its suffix', (tester) async {
+      Future<double> pump(String label) async {
+        await tester.pumpWidget(
+          host(
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 160,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FormChip(
+                    label: label,
+                    labelSuffix: '{c1}',
+                    selected: false,
+                    singleLine: true,
+                    identifier: 'chip',
+                    onTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final chip = tester.getRect(find.byType(FormChip));
+        final suffix = tester.getRect(find.text(' {c1}'));
+        expect(suffix.right, lessThanOrEqualTo(chip.right));
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.text(' {c1}'),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .didExceedMaxLines,
+          isFalse,
+        );
+        return chip.width;
+      }
+
+      expect(await pump('A'), lessThan(160));
+      expect(await pump('A counter with a very long name'), 160);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('chip'))
+            .getSemanticsData()
+            .label,
+        'A counter with a very long name\n{c1}',
+      );
+    });
+
+    testWidgets('a section count can wear an ink of its own', (tester) async {
+      Color? inkOf(String text) =>
+          tester.widget<Text>(find.text(text)).style?.color;
+      for (final singleLine in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FormSectionLabel(
+                text: 'a',
+                trailing: 'b',
+                trailingColor: Colors.red,
+                singleLine: singleLine,
+              ),
+            ),
+          ),
+        );
+        expect(inkOf('B'), Colors.red);
+        expect(inkOf('A'), isNot(Colors.red));
+      }
+    });
+
+    testWidgets('a stepper whose label says the value carries its id there', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          FormStepperRow(
+            label: 'Each value',
+            value: '3 times',
+            valueInLabelNode: true,
+            fieldIdentifier: 'each',
+            decrementTooltip: 'Less',
+            incrementTooltip: 'More',
+            onDecrement: () {},
+            onIncrement: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('each')).label,
+        'Each value\n3 times',
+      );
+    });
+  });
+
+  group('weekday row', () {
+    Widget row({
+      Set<int> weekdays = const {DateTime.monday, DateTime.friday},
+      ValueChanged<int>? onToggle,
+      bool enabled = true,
+      Widget? caption,
+    }) => host(
+      FormWeekdayRow(
+        weekdays: weekdays,
+        localeName: 'en',
+        enabled: enabled,
+        caption: caption,
+        identifierOf: (weekday) => 'day-$weekday',
+        onToggle: onToggle,
+      ),
+    );
+
+    SemanticsData day(WidgetTester tester, int weekday) => tester
+        .getSemantics(find.bySemanticsIdentifier('day-$weekday'))
+        .getSemanticsData();
+
+    /// The opacity the circles are drawn at; none is whole.
+    double drawnAt(WidgetTester tester) {
+      final opacity = find.descendant(
+        of: find.byType(FormWeekdayRow),
+        matching: find.byType(Opacity),
+      );
+      return opacity.evaluate().isEmpty
+          ? 1
+          : tester.widget<Opacity>(opacity).opacity;
+    }
+
+    testWidgets('seven named buttons, Monday first, the chosen ones '
+        'selected, each telling its day', (tester) async {
+      final tapped = <int>[];
+      await tester.pumpWidget(row(onToggle: tapped.add));
+      expect(day(tester, 1).label, 'Monday');
+      expect(day(tester, 7).label, 'Sunday');
+      for (var weekday = 1; weekday <= 7; weekday++) {
+        final data = day(tester, weekday);
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(
+          data.flagsCollection.isSelected,
+          weekday == 1 || weekday == 5 ? Tristate.isTrue : Tristate.isFalse,
+        );
+        await tester.tap(find.bySemanticsIdentifier('day-$weekday'));
+      }
+      expect(tapped, [1, 2, 3, 4, 5, 6, 7]);
+      expect(drawnAt(tester), 1);
+      expect(
+        tester.getSize(find.byType(FormWeekdayRow)).height,
+        FormMetrics.weekdayCellHeight,
+      );
+    });
+
+    testWidgets('off, the circles dim and take no tap where they stand, and '
+        'the caption that says why stays whole', (tester) async {
+      const caption = FormCaption(
+        text: 'Only with a step in days',
+        padding: FormMetrics.weekdayCaptionPadding,
+      );
+      final tapped = <int>[];
+      await tester.pumpWidget(row(onToggle: tapped.add, caption: caption));
+      final size = tester.getSize(find.byType(FormWeekdayRow));
+
+      await tester.pumpWidget(
+        row(onToggle: tapped.add, caption: caption, enabled: false),
+      );
+      expect(tester.getSize(find.byType(FormWeekdayRow)), size);
+      expect(drawnAt(tester), FormMetrics.disabledOpacity);
+      expect(
+        find.ancestor(
+          of: find.text('Only with a step in days'),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      expect(day(tester, 1).flagsCollection.isEnabled, Tristate.isFalse);
+      expect(day(tester, 1).flagsCollection.isSelected, Tristate.isTrue);
+      expect(day(tester, 1).hasAction(SemanticsAction.tap), isFalse);
+      await tester.tap(
+        find.bySemanticsIdentifier('day-1'),
+        warnIfMissed: false,
+      );
+      expect(tapped, isEmpty);
+    });
+
+    testWidgets('a copy without a tap is drawn whole', (tester) async {
+      await tester.pumpWidget(row());
+      expect(drawnAt(tester), 1);
+    });
+  });
+
   group('disclosure action row', () {
     Future<void> pump(WidgetTester tester, Widget row) async {
       addTearDown(tester.view.reset);
@@ -7891,6 +8133,23 @@ void main() {
         ).dividerIndent,
         FormMetrics.dividerIndentGlyph,
       );
+    });
+
+    testWidgets('labelIndent moves the label and the hairline under it', (
+      tester,
+    ) async {
+      final row = FormActionRow.disclosure(
+        glyph: Icons.expand_more_rounded,
+        label: 'More options',
+        labelIndent: FormMetrics.dividerIndentGlyph,
+        onTap: null,
+      );
+      await pump(tester, row);
+      expect(
+        tester.getTopLeft(find.text('More options')).dx,
+        FormMetrics.dividerIndentGlyph,
+      );
+      expect(row.dividerIndent, FormMetrics.dividerIndentGlyph);
     });
 
     testWidgets('the trailing glyph is the named part: trailingIconSize, '

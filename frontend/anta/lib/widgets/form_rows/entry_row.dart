@@ -14,6 +14,12 @@ class FormEntryRow extends FormDividedRow {
   final FocusNode? focusNode;
   final String hint;
   final bool enabled;
+
+  /// Above one, the field grows with its lines to this many and then scrolls
+  /// inside itself. The row stands at its one-line height until there is a
+  /// second line, and the glyph and the row's end stay on the first: only the
+  /// text typed moves.
+  final int maxLines;
   final TextInputAction? textInputAction;
   final TextCapitalization textCapitalization;
 
@@ -74,6 +80,7 @@ class FormEntryRow extends FormDividedRow {
     required this.hint,
     this.focusNode,
     this.enabled = true,
+    this.maxLines = 1,
     this.textInputAction,
     this.textCapitalization = TextCapitalization.none,
     this.maxLength,
@@ -98,18 +105,23 @@ class FormEntryRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textStyle = FormLabelValue.labelStyle(colorScheme.onSurface);
+    final grows = maxLines > 1;
     InputDecoration decorationFor(String hint) => InputDecoration(
       isCollapsed: true,
       border: InputBorder.none,
       contentPadding: FormMetrics.searchFieldPadding,
       hintText: hint,
-      hintMaxLines: hintMaxLines,
+      // A field of several lines would let its hint take them all, and stand
+      // taller empty than with a line typed in it.
+      hintMaxLines: hintMaxLines ?? (grows ? 1 : null),
       hintStyle: textStyle.copyWith(color: colorScheme.onSurfaceVariant),
     );
     Widget field = TextField(
       controller: controller,
       focusNode: focusNode,
       enabled: enabled,
+      minLines: grows ? 1 : null,
+      maxLines: maxLines,
       textInputAction: textInputAction,
       textCapitalization: textCapitalization,
       keyboardType: keyboardType,
@@ -173,16 +185,28 @@ class FormEntryRow extends FormDividedRow {
         : reserveTrailingSlot
         ? SizedBox.square(dimension: FormMetrics.trailingButtonSize)
         : const SizedBox(width: FormMetrics.rowEndPadding);
+    final firstLine = FormMetrics.entryRowHeight(
+      MediaQuery.textScalerOf(context),
+    );
+    Widget onFirstLine(Widget child) => grows
+        ? SizedBox(
+            height: firstLine,
+            child: Center(widthFactor: 1, child: child),
+          )
+        : child;
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(left: RowMetrics.groupInset),
         child: Row(
+          crossAxisAlignment: grows
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
           children: [
-            FormGlyph(icon: glyph),
+            onFirstLine(FormGlyph(icon: glyph)),
             SizedBox(width: FormMetrics.gap),
             Expanded(child: field),
-            end,
+            onFirstLine(end),
             if (button != null || reserveTrailingSlot)
               SizedBox(width: FormMetrics.trailingButtonInset),
           ],

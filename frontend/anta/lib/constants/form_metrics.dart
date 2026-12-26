@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/mac_layout.dart';
@@ -140,6 +142,13 @@ abstract final class FormMetrics {
   static double get labelLineHeight => MacLayout.active ? 17 : 20;
   static EdgeInsets get searchFieldPadding =>
       EdgeInsets.symmetric(vertical: (rowMinHeight - labelLineHeight) / 2);
+
+  /// How tall a row to type into stands on one line of text.
+  static double entryRowHeight(TextScaler scaler) =>
+      math.max(rowMinHeight, _labelLine(scaler) + searchFieldPadding.vertical);
+
+  static double _labelLine(TextScaler scaler) =>
+      scaler.scale(labelSize) * (labelLineHeight / labelSize);
 
   /// The room a text field keeps around its caret when it scrolls itself
   /// into view — `TextField`'s own default, named so a row can hand it on.
@@ -465,6 +474,21 @@ abstract final class FormMetrics {
       EdgeInsets.fromLTRB(subRowInset, 8, 12, 12);
   static const double chipSpacing = 8;
 
+  /// The seven days of `FormWeekdayRow`: circles under the 48 dp target in
+  /// cells that share the row's width, since seven full targets do not fit a
+  /// 360 dp phone — so a cell is taller than the target instead.
+  static const double weekdayCellHeight = 64;
+  static const double weekdayCircleSize = 40;
+  static const EdgeInsets weekdayRowPadding = EdgeInsets.symmetric(
+    horizontal: 8,
+  );
+  static const EdgeInsets weekdayCaptionPadding = EdgeInsets.fromLTRB(
+    RowMetrics.groupInset,
+    0,
+    RowMetrics.groupInset,
+    12,
+  );
+
   /// The fewest saved-filter chips a run must hold: each chip is clamped to
   /// this share of the row, so a long name ellipsizes rather than taking a
   /// run to itself, and the runs the user set
@@ -657,4 +681,38 @@ abstract final class FormMetrics {
   /// The lines a word list's Text view field shows at least, so the view
   /// reads as a text cell, not a one-line field, before anything is typed.
   static const int textCellMinLines = 8;
+
+  /// The lines the Generator's preview always holds — the first two of the
+  /// series and its last — so the card is one height whatever it shows.
+  static const int generatorPreviewLines = 3;
+
+  /// The text scale the Generator's preview stops growing at: it is pinned
+  /// over a form that is typed into with the keyboard up, and at 2.0 it would
+  /// leave the fields no room on a phone.
+  static const double generatorPreviewMaxTextScale = 1.4;
+
+  /// Between a preview line's number and its text.
+  static const double generatorPreviewGutterGap = 10;
+
+  /// The least of the Generator's form that must show between the pinned
+  /// preview and what stands over the keyboard: a text row, a second line of
+  /// it, and [generatorPinnedEdge] of what follows. With less the preview
+  /// scrolls with the form, and the rows over the keyboard give way. It grows
+  /// with the text scale and never with what is typed, or the preview would
+  /// leave under the hand.
+  static double generatorPinnedMinBody(TextScaler scaler) =>
+      entryRowHeight(scaler) + _labelLine(scaler) + generatorPinnedEdge;
+
+  /// How much of the next row says that the form goes on.
+  static const double generatorPinnedEdge = 16;
+
+  /// The widest a chip that carries a counter's own name gets in the strip
+  /// over the keyboard: about twenty letters and the token, so the chips
+  /// after it stay within a swipe.
+  static const double generatorCounterChipMaxWidth = 200;
+
+  /// The lines a text field of the Generator grows to before it scrolls
+  /// inside itself: a value's few lines are read whole, and the field still
+  /// stands between the pinned preview and the bar over the keyboard.
+  static const int generatorTextMaxLines = 4;
 }

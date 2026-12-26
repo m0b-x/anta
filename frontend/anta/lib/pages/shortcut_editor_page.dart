@@ -13,6 +13,7 @@ import '../models/custom_markdown_shortcut.dart';
 import '../widgets/markdown_bar.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../widgets/simple_markdown_preview.dart';
+import '../constants/markdown_constants.dart';
 import '../constants/settings_keys.dart';
 import '../services/settings_service.dart';
 import '../utils/editor_input_policy.dart';
@@ -20,6 +21,7 @@ import '../utils/icon_utils.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/markdown_list_utils.dart';
 import '../utils/money_display_config.dart';
+import '../utils/text_field_shortcut.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
@@ -85,21 +87,6 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   late String _repeatSeparator;
   late TextEditingController _beforeRepeatController;
   late TextEditingController _afterRepeatController;
-
-  static const List<String> _dateFormats = [
-    'MMMM d, yyyy',
-    'MMM d, yyyy',
-    'd MMMM yyyy',
-    'd MMM yyyy',
-    'yyyy-MM-dd',
-    'dd/MM/yyyy',
-    'MM/dd/yyyy',
-    'dd.MM.yyyy',
-    'EEEE d MMMM yyyy',
-    'EEEE, MMMM d, yyyy',
-    'EEE, MMM d, yyyy',
-    'd/M/yy',
-  ];
 
   @override
   void initState() {
@@ -451,67 +438,12 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
     if (field == null) return;
 
     final (controller, focusNode) = field;
-    final text = controller.text;
-    final selection = controller.selection;
-    final start = selection.start;
-    final end = selection.end;
+    if (!controller.selection.isValid) return;
 
-    if (start < 0 || end < 0) return;
-
-    String newText = text;
-    int newCursor = end;
-
-    if (shortcut.insertType == 'date') {
-      final now = DateTime.now();
-      final formatted = DateFormat(
-        shortcut.dateFormat ?? 'yyyy-MM-dd',
-      ).format(now);
-      final middle = start != end ? text.substring(start, end) : formatted;
-      final wrapped = '${shortcut.beforeText}$middle${shortcut.afterText}';
-      newText = text.replaceRange(start, end, wrapped);
-      newCursor = start + wrapped.length;
-    } else if (shortcut.insertType == 'header') {
-      final lineStart = text.lastIndexOf('\n', start - 1) + 1;
-      int lineEnd = text.indexOf('\n', lineStart);
-      if (lineEnd == -1) lineEnd = text.length;
-      final lineText = text.substring(lineStart, lineEnd);
-
-      final headerMatch = RegExp(r'^(#{1,6})\s').firstMatch(lineText);
-      String newLineText;
-
-      if (headerMatch != null) {
-        final currentHashes = headerMatch.group(1)!;
-        final textWithoutHeader = lineText.substring(headerMatch.end);
-
-        if (currentHashes.length >= 6) {
-          newLineText = textWithoutHeader;
-        } else {
-          newLineText = '$currentHashes# $textWithoutHeader';
-        }
-      } else {
-        newLineText = '# $lineText';
-      }
-
-      newText = text.replaceRange(lineStart, lineEnd, newLineText);
-      newCursor = lineStart + newLineText.length;
-    } else {
-      final before = shortcut.beforeText;
-      final after = shortcut.afterText;
-
-      if (start != end) {
-        final replaced = '$before${text.substring(start, end)}$after';
-        newText = text.replaceRange(start, end, replaced);
-        newCursor = start + replaced.length;
-      } else {
-        final inserted = '$before$after';
-        newText = text.replaceRange(start, end, inserted);
-        newCursor = start + before.length;
-      }
-    }
-
-    controller.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: newCursor),
+    controller.value = TextFieldShortcut.apply(
+      controller.value,
+      shortcut,
+      now: DateTime.now(),
     );
 
     focusNode.requestFocus();
@@ -1656,7 +1588,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                             color: Colors.transparent,
                             child: ListView.separated(
                               padding: EdgeInsets.zero,
-                              itemCount: _dateFormats.length,
+                              itemCount:
+                                  MarkdownConstants.dateFormatChoices.length,
                               separatorBuilder: (context, index) => Divider(
                                 height: 1,
                                 color: Theme.of(
@@ -1664,7 +1597,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                                 ).colorScheme.outlineVariant,
                               ),
                               itemBuilder: (context, index) {
-                                final format = _dateFormats[index];
+                                final format =
+                                    MarkdownConstants.dateFormatChoices[index];
                                 final isSelected =
                                     format == _selectedDateFormat;
                                 final formattedDate = DateFormat(

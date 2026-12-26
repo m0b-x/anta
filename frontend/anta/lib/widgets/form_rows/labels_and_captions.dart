@@ -11,6 +11,10 @@ class FormSectionLabel extends StatelessWidget {
   /// letter by letter.
   final String? trailing;
 
+  /// The [trailing]'s ink where it says more than how many — a count a limit
+  /// cut short is drawn in `error`. Null is the label's own.
+  final Color? trailingColor;
+
   /// Keeps the label and its count on one line — the label ellipsizes, the
   /// count never wraps — for a list that sizes its rows by kind (the
   /// overview's exact extents), where a label that wrapped at a large text
@@ -27,6 +31,7 @@ class FormSectionLabel extends StatelessWidget {
     super.key,
     required this.text,
     this.trailing,
+    this.trailingColor,
     this.singleLine = false,
     this.wrapTrailing = false,
   });
@@ -52,6 +57,7 @@ class FormSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = textStyle(Theme.of(context));
+    final countStyle = style?.copyWith(color: trailingColor);
     final oneLineLabel = singleLine || wrapTrailing;
     final label = Text(
       capitals(text),
@@ -85,7 +91,7 @@ class FormSectionLabel extends StatelessWidget {
                               ),
                               child: Text(
                                 capitals(count),
-                                style: style,
+                                style: countStyle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -112,7 +118,7 @@ class FormSectionLabel extends StatelessWidget {
                               ),
                               child: Text(
                                 capitals(count),
-                                style: style,
+                                style: countStyle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -125,7 +131,7 @@ class FormSectionLabel extends StatelessWidget {
                         children: [
                           Expanded(child: label),
                           SizedBox(width: FormMetrics.gap),
-                          Text(capitals(count), style: style),
+                          Text(capitals(count), style: countStyle),
                         ],
                       ),
               ),

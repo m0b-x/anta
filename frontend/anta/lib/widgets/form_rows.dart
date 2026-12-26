@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
@@ -35,3 +36,4 @@ part 'form_rows/meter_and_stepper_rows.dart';
 part 'form_rows/chips.dart';
 part 'form_rows/search_row.dart';
 part 'form_rows/entry_row.dart';
+part 'form_rows/weekday_row.dart';

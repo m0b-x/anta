@@ -83,14 +83,27 @@ void main() {
     expect(DefaultMarkdownShortcuts.moneyIds, hasLength(10));
   });
 
-  test('the money shortcuts ship hidden; everything else but the point '
-      'list shows', () {
+  test('the Generator stands after the date, typed and hidden, with no text '
+      'of its own', () {
+    final at = defaults.indexWhere((s) => s.id == 'default_generator');
+    final generator = defaults[at];
+
+    expect(defaults[at - 1].id, 'default_date');
+    expect(generator.insertType, CustomMarkdownShortcut.generatorType);
+    expect(generator.isDefault, isTrue);
+    expect(generator.isVisible, isFalse);
+    expect(generator.beforeText + generator.afterText, isEmpty);
+  });
+
+  test('the money shortcuts and the Generator ship hidden; everything else '
+      'but the point list shows', () {
     // The ledger is off by default, so a `$+` button would insert a line the
     // note renders as plain text — the switch reveals them instead.
     for (final shortcut in defaults) {
       final expected =
           !DefaultMarkdownShortcuts.moneyIds.contains(shortcut.id) &&
-          shortcut.id != 'default_point_list';
+          shortcut.id != 'default_point_list' &&
+          shortcut.id != 'default_generator';
       expect(shortcut.isVisible, expected, reason: shortcut.id);
     }
   });

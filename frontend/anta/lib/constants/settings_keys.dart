@@ -119,6 +119,12 @@ class SettingsKeys {
   static const String toolbarUndoRedoPinned = 'toolbar_undo_redo_pinned';
   static const String toolbarUtilityConfig = 'toolbar_utility_config';
 
+  /// The Generator's sheet as it was last left, a `GeneratorConfig` in JSON.
+  static const String generatorConfig = 'generator_config';
+
+  /// The most lines one press of the Generator writes.
+  static const String generatorMaxLines = 'generator_max_lines';
+
   // Preview performance settings
   static const String previewLinesPerChunk = 'preview_lines_per_chunk';
 
@@ -777,6 +783,24 @@ class SettingsKeys {
   /// no bar changed on that update; an install that set the switch keeps
   /// its value either way.
   static const bool defaultToolbarUndoRedoPinned = false;
+
+  static const int defaultGeneratorMaxLines = 100;
+
+  /// What the settings row offers for [generatorMaxLines].
+  static const List<int> generatorMaxLinesChoices = [
+    25,
+    50,
+    100,
+    250,
+    500,
+    1000,
+  ];
+
+  /// Hard bounds for [generatorMaxLines], clamped on both sides of the
+  /// boundary: a value a restore wrote outside them would let one press
+  /// write a note's worth of lines, or none at all.
+  static const int minGeneratorMaxLines = 1;
+  static const int maxGeneratorMaxLines = 1000;
 
   // Default values for preview performance
   static const int defaultPreviewLinesPerChunk = 10;

@@ -16,6 +16,7 @@ import '../models/editor_settings.dart';
 import '../models/event_alert.dart';
 import '../models/fasting_appearance.dart';
 import '../models/fasting_schedule.dart';
+import '../models/generator_config.dart';
 import '../models/label_style.dart';
 import '../models/nav_destination.dart';
 import '../models/overview_list_options.dart';
