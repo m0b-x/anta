@@ -151,13 +151,22 @@ class ContentRowShell extends StatelessWidget {
       // it, and a node of the content's own would be a second stop without
       // that word.
       final place = flat;
-      if (place == null) return _flat(colorScheme, striped);
+      if (place == null) {
+        // No list has the keys for this one, so it has them itself.
+        return _flat(
+          colorScheme,
+          FocusRing(
+            borderRadius: BorderRadius.circular(ShellMetrics.listRowRadius),
+            child: striped,
+          ),
+        );
+      }
       return ListenableBuilder(
         listenable: place.rings,
         builder: (context, content) => _flat(
           colorScheme,
           content!,
-          hasMenu: place.rings.hasMenu(place.id),
+          isRinged: place.rings.isRinged(place.id),
           isBesideFilledOrRinged:
               place.isNextFilled ||
               place.rings.contains(place.id) ||
@@ -224,7 +233,7 @@ class ContentRowShell extends StatelessWidget {
   Widget _flat(
     ColorScheme colorScheme,
     Widget content, {
-    bool hasMenu = false,
+    bool isRinged = false,
     bool isBesideFilledOrRinged = false,
   }) {
     final borderRadius = BorderRadius.circular(ShellMetrics.listRowRadius);
@@ -255,12 +264,13 @@ class ContentRowShell extends StatelessWidget {
               borderRadius: borderRadius,
               child: Container(
                 foregroundDecoration: isDropTarget ? ring : null,
-                // Always there, for the row under it keeps its state, and the
-                // keys if it has them, while its menu is open.
+                // Always there, for the row under it keeps its state while a
+                // ring comes and goes. The keys' own is not `FocusRing`'s: the
+                // list has them and not the row.
                 child: DecoratedBox(
                   position: DecorationPosition.foreground,
-                  decoration: hasMenu ? ring : const BoxDecoration(),
-                  child: FocusRing(borderRadius: borderRadius, child: content),
+                  decoration: isRinged ? ring : const BoxDecoration(),
+                  child: content,
                 ),
               ),
             ),

@@ -16,6 +16,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/list_keys.dart';
 import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
 import '../l10n/app_localizations.dart';
@@ -123,6 +124,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// cards.
   RingedRows? _rings;
 
+  /// What the keys do in this list as a column of the Mac's shell; null on a
+  /// route.
+  ListKeys? _keys;
+
   /// The line under the title of the Mac's toolbar as it last was, which stays
   /// while the list is read again; empty until it was read once.
   String _shownCount = '';
@@ -169,7 +174,17 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   @override
   void initState() {
     super.initState();
-    if (_isSeated) _rings = RingedRows();
+    if (_isSeated) {
+      _keys = ListKeys(
+        rings: _rings = RingedRows(),
+        scroll: _scrollController,
+        openId: () => _openNote?.id,
+        onLoadMore: _loadMore,
+        onOpen: (id) => _rowOf(id)?.open(context),
+        onMenu: (id, at) => _rowOf(id)?.openMenu(at),
+        onDelete: _deleteRow,
+      );
+    }
     if (_column != null) {
       _openNote = OpenNote(AppNavigator.shell!)..addListener(_onOpenNote);
     }
@@ -236,6 +251,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     _shareFactsSub?.cancel();
     _reloadDebounce?.cancel();
     _openNote?.dispose();
+    _keys?.dispose();
     _rings?.dispose();
     _partnerLook.dispose();
     _search.dispose();
@@ -271,7 +287,9 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   }
 
   void _onOpenNote() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _keys?.followOpen();
+    setState(() {});
   }
 
   /// [_loadData] on the person's word, with which rows held in place take
@@ -326,6 +344,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   void _openSearch() {
     if (!_search.open(const SearchScope.everywhere())) return;
+    _keys?.isOn = false;
     _compensateBarSwap(searching: true);
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -335,6 +354,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   void _exitSearch() {
     if (!_search.leave()) return;
+    _keys?.isOn = true;
     _compensateBarSwap(searching: false);
     setState(() {});
   }
@@ -504,7 +524,12 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           ? ListColumnBody(
               controller: _scrollController,
               hasEdge: !_searching,
-              child: list,
+              child: Focus.withExternalFocusNode(
+                focusNode: _keys!.node,
+                autofocus: true,
+                includeSemantics: false,
+                child: list,
+              ),
             )
           : list,
     );
@@ -673,6 +698,9 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           );
         }
         _lastNotes = notes;
+        _keys?.update([
+          for (final note in notes) note.id,
+        ], hasMore: _hasMore(state));
         unawaited(_loadPaths(notes));
         if (PartnerLookReader.mayShare(
           holdsShared: GetIt.I<FolderStorageService>().holdsShared,
@@ -705,23 +733,8 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
       fillsAfter: isSeated ? from : null,
-      onLoadMore: () {
-        context.read<OptimizedNoteBloc>().add(
-          const LoadMoreNotes(folderId: null),
-        );
-      },
-      itemBuilder: (context, metadata, index) => NoteRow(
-        key: ValueKey('note:${metadata.id}'),
-        metadata: metadata,
-        folderId: metadata.folderId,
-        groupPosition: _positionIn(index: index, length: notes.length),
-        showPreview: _showNotePreview,
-        pathLabel: _pathLabelFor(metadata),
-        onReturn: _onRowReturn,
-        partnerLook: _partnerLook.value,
-        flat: _flatRow(notes, index),
-        onMenu: _menuOf(metadata.id),
-      ),
+      onLoadMore: _loadMore,
+      itemBuilder: (context, metadata, index) => _buildRow(notes, index),
     );
     if (!isSeated) return list;
     return SliverPadding(
@@ -730,6 +743,46 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         bottom: ShellMetrics.listBottomPadding,
       ),
       sliver: list,
+    );
+  }
+
+  void _loadMore() => context.read<OptimizedNoteBloc>().add(
+    const LoadMoreNotes(folderId: null),
+  );
+
+  NoteRow _buildRow(List<NoteMetadata> notes, int index) {
+    final metadata = notes[index];
+    return NoteRow(
+      key: ValueKey('note:${metadata.id}'),
+      metadata: metadata,
+      folderId: metadata.folderId,
+      groupPosition: _positionIn(index: index, length: notes.length),
+      showPreview: _showNotePreview,
+      pathLabel: _pathLabelFor(metadata),
+      onReturn: _onRowReturn,
+      partnerLook: _partnerLook.value,
+      flat: _flatRow(notes, index),
+      onMenu: _menuOf(metadata.id),
+      onClick: (open) {
+        _keys?.cameTo(metadata.id);
+        open();
+      },
+    );
+  }
+
+  /// The row [id] for what a key does to it, which may be scrolled out of what
+  /// is built; null once it is gone.
+  NoteRow? _rowOf(String id) {
+    final at = _lastNotes.indexWhere((note) => note.id == id);
+    return at < 0 ? null : _buildRow(_lastNotes, at);
+  }
+
+  void _deleteRow(String? id) {
+    final row = id == null ? null : _rowOf(id);
+    if (row == null || row.metadata.fromPartner) return;
+    row.confirmDelete(
+      context,
+      () => _lastNotes.any((note) => note.id == row.metadata.id),
     );
   }
 

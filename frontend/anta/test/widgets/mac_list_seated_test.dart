@@ -2274,29 +2274,32 @@ void main() {
   });
 
   group('the keys', () {
-    inTheList('today: no page has them after it opened from the sidebar', (
-      tester,
-      seated,
-    ) async {
+    /// The list's own node, around its rows.
+    FocusNode ofTheRows(WidgetTester tester) =>
+        Focus.of(tester.element(find.byType(CustomScrollView)));
+
+    inTheList('are the list\'s as it opens from the sidebar, where nothing '
+        'else has them', (tester, seated) async {
       for (final open in [
         () => seated.openFolder(tester, 'training'),
         () => seated.openAllNotes(tester),
       ]) {
         final page = await open();
-        expect(_hasKeys(page), isFalse);
+        expect(_hasKeys(page), isTrue);
+        expect(ofTheRows(tester).hasPrimaryFocus, isTrue);
       }
     });
 
-    inTheList('a click on a note gives them to the list\'s page and not to a '
-        'row or the note', (tester, seated) async {
+    inTheList('a click on a note gives them to the list and not to a row or '
+        'the note', (tester, seated) async {
       final page = await seated.openFolder(tester, 'training');
       await _openRow(tester, 'Session 45');
 
       expect(_hasKeys(page), isTrue);
-      expect(FocusManager.instance.primaryFocus, same(FocusScope.of(page)));
+      expect(ofTheRows(tester).hasPrimaryFocus, isTrue);
     });
 
-    inTheList('today: a click on a folder gives them to neither folder', (
+    inTheList('a click on a folder gives them to the list it opens', (
       tester,
       seated,
     ) async {
@@ -2304,7 +2307,8 @@ void main() {
       await _openRow(tester, 'Week 1');
 
       expect(_hasKeys(page), isFalse);
-      expect(_hasKeys(tester.element(find.byType(NoteRow))), isFalse);
+      expect(ofTheRows(tester).hasPrimaryFocus, isTrue);
+      expect(_hasKeys(tester.element(find.byType(NoteRow))), isTrue);
     });
   });
 

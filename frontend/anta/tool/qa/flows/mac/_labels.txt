@@ -32,3 +32,8 @@ Errands
 Day 1, No notes
 Move to folder
 Undo
+# 43_picking_and_keys: how many rows are picked, which the list's title and the
+# column beside it say.
+1 selected
+2 selected
+3 selected

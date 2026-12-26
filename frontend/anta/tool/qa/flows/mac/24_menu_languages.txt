@@ -5,7 +5,7 @@
 set locale=de
 menu ANTA --is "*Über ANTA | *Einstellungen … ⌘, | *ANTA ausblenden ⌘H · *Andere ausblenden ⌥⌘H | *ANTA beenden ⌘Q"
 menu Ablage --is "Neue Notiz ⌘N · Neuer Ordner ⇧⌘N · Neues Ereignis ⌥⌘N · Neues Ereignis aus Vorlage | *Fenster schließen ⌘W · Sichern ⌘S | Importieren … · Kopie senden … · Ereignisse exportieren (.ics) …"
-menu Bearbeiten --has "Widerrufen ⌘Z" --has "Alles auswählen ⌘A" --has "Alle Notizen durchsuchen … ⌥⌘F" --has "Suchen und Ersetzen …"
+menu Bearbeiten --has "Widerrufen ⌘Z" --has "*Alles auswählen ⌘A" --has "Alle Notizen durchsuchen … ⌥⌘F" --has "Suchen und Ersetzen …"
 menu Format --is "Fett ⌘B · Kursiv ⌘I | Kontrollkästchen ⇧⌘L · Aufzählungsliste ⇧⌘7 · Nummerierte Liste ⇧⌘9 | Deine Kurzbefehle"
 menu Darstellung --is "*Seitenleiste ausblenden ⌃⌘S · Tagesspalte ausblenden ⌥⌘I | Monat ⌘1 · 2 Wochen ⌘2 · Woche ⌘3 | Notizvorschau ⇧⌘P | *Vergrößern ⌘+ · *Verkleinern ⌘- · *Originalgröße ⌘0 | *Vollbildmodus fn F"
 menu "Gehe zu" --has "Zurück ⌘[" --has "*Kalender" --has "*Alle Notizen"

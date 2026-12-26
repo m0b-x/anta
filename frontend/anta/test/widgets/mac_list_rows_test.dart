@@ -383,6 +383,37 @@ void main() {
         }
       });
 
+      testWidgets('that comes under a resting pointer has no shade over its '
+          'fill, in ${brightness.name}', (tester) async {
+        final seated = await pump(tester, brightness: brightness);
+        await seated.openFolder(tester, 'training');
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        for (final id in ['s44', 'winter']) {
+          await mouse.moveTo(tester.getCenter(_row(id)));
+          await settle(tester);
+          await SeatedListHarness.clickWith(
+            tester,
+            LogicalKeyboardKey.metaLeft,
+            _row(id),
+          );
+          expect(_filled(tester), contains(id));
+          expect(
+            Material.of(tester.element(_inRow(id, find.byType(InkWell)))),
+            isNot(
+              paints..something((method, arguments) {
+                if (method != #drawRect) return false;
+                final color = (arguments[1] as Paint).color;
+                return color.a > 0 &&
+                    color.withValues(alpha: 0) == Colors.transparent;
+              }),
+            ),
+            reason: id,
+          );
+        }
+      });
+
       testWidgets('current is the open note\'s, filled between lines that are '
           'not painted and move nothing, in ${brightness.name}', (
         tester,
@@ -594,19 +625,17 @@ void main() {
 
       testWidgets('of the keys is the ring alone, between lines that are not '
           'painted, in ${brightness.name}', (tester) async {
-        final strategy = FocusManager.instance.highlightStrategy;
-        FocusManager.instance.highlightStrategy =
-            FocusHighlightStrategy.alwaysTraditional;
-        addTearDown(() => FocusManager.instance.highlightStrategy = strategy);
         final seated = await pump(tester, brightness: brightness);
         final page = await seated.openFolder(tester, 'training');
         final before = _rowRects(tester);
-        void focus(String id) => Focus.of(
-          tester.element(_inRow(id, find.byType(Text)).first),
-        ).requestFocus();
+        Future<void> down() async {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await settle(tester);
+        }
 
-        focus('s44');
-        await settle(tester);
+        await down();
+        await down();
+        await down();
         expect(_ringed(tester), ['s44']);
         expect(_filled(tester), isEmpty);
         expect(_hiddenLines(tester), ['s45', 's44']);
@@ -616,16 +645,14 @@ void main() {
           isNot(paints..rect(color: Theme.of(page).focusColor)),
         );
 
-        focus('s43');
-        await settle(tester);
+        await down();
         expect(_ringed(tester), ['s43']);
         expect(_hiddenLines(tester), ['s44', 's43']);
 
-        // The keys go back to the one that had them before.
         seated.library.removeNote('s43');
         await settle(tester);
-        expect(_ringed(tester), ['s44']);
-        expect(_hiddenLines(tester), ['s45', 's44']);
+        expect(_ringed(tester), ['s42']);
+        expect(_hiddenLines(tester), ['s44', 's42']);
 
         FocusManager.instance.primaryFocus!.unfocus();
         await settle(tester);

@@ -23,6 +23,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/list_keys.dart';
 import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
 import '../controllers/row_picker.dart';
@@ -38,6 +39,7 @@ import '../models/note_metadata.dart';
 import '../models/search_scope.dart';
 import '../models/share_overview.dart' show ShareChange;
 import '../repositories/note_repository.dart';
+import '../services/app_commands.dart';
 import '../services/folder_search_service.dart';
 import '../services/folder_storage_service.dart';
 import '../services/label_appearance_service.dart';
@@ -49,6 +51,7 @@ import '../services/settings_service.dart';
 import '../services/share_service.dart';
 import '../services/shell_controller.dart';
 import '../widgets/infinite_scroll_list.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/column_empty_state.dart';
@@ -306,8 +309,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// How the Mac's pointer picks into [_selection], in a list column.
   late final RowPicker _picker = RowPicker(_selection);
 
-  /// The Mac's list as what has the keys where no control of the page does.
-  final FocusNode _listKeys = FocusNode(debugLabel: 'Notes list');
+  /// What the keys do in this list as a column of the Mac's shell; null on a
+  /// route.
+  ListKeys? _keys;
+
+  /// Told from another by a read of the whole folder that is to pick all of
+  /// it, and whose selection something changed meanwhile.
+  int _pickGeneration = 0;
 
   /// In a list column, the orders that drags gave the two groups and that are
   /// not read back yet.
@@ -519,7 +527,21 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         if (_isSeated) _showPicked();
       }
     });
-    if (_isSeated) _rings = RingedRows();
+    if (_isSeated) {
+      _keys = ListKeys(
+        rings: _rings = RingedRows(),
+        scroll: _scrollController,
+        openId: () => _openNote?.id,
+        onLoadMore: _loadMore,
+        onOpen: _openByKey,
+        onMenu: _openMenuByKey,
+        onDelete: _deleteByKey,
+        onCame: _picker.cameTo,
+        onStretch: (id) =>
+            _picker.stretchTo(id, rows: _pickable, open: _openRow),
+        onPickAll: _pickAll,
+      );
+    }
     if (_column != null) {
       _openNote = OpenNote(AppNavigator.shell!)..addListener(_onOpenNote);
     }
@@ -565,7 +587,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   void _onOpenNote() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _keys?.followOpen();
+    setState(() {});
   }
 
   /// The share facts changed under the page — an act from the Sharing page,
@@ -1002,6 +1026,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       _compensateBarSwap(_BarMode.normal);
     }
     if (!_search.open(_folderScope ?? const SearchScope.everywhere())) return;
+    _keys?.isOn = false;
     _compensateBarSwap();
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1017,6 +1042,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// measures from it. Selection and search are mutually exclusive.
   void _leaveSearch() {
     if (!_search.leave()) return;
+    _keys?.isOn = true;
     _compensateBarSwap(_BarMode.normal);
   }
 
@@ -1283,10 +1309,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _countDebounce?.cancel();
     ShareLeaveVoice.exit(this);
     _openNote?.dispose();
+    _keys?.dispose();
     _rings?.dispose();
     _partnerLook.dispose();
     _selection.dispose();
-    _listKeys.dispose();
     _search.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -1315,7 +1341,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// the Mac's keys began it only adds: a plain click goes on ending that one.
   void _onCardLongPress(MovableItemRef ref) {
     if (_isSeated) {
-      _takeKeys();
+      _keys?.cameTo(ref.id);
       if (_selection.isActive) {
         _selection.replaceAll({..._selection.items, ref});
         return;
@@ -1372,7 +1398,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (keys.isMetaPressed || keys.isShiftPressed || _selection.isMode) {
       // The partner's row says nothing to any of them.
       if (row.ref == null) return;
-      _takeKeys();
+      _keys?.cameTo(id);
       if (keys.isShiftPressed) {
         _picker.stretchTo(id, rows: rows, open: _openRow);
       } else {
@@ -1381,9 +1407,88 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       }
       return;
     }
+    _keys?.cameTo(id);
     _picker.cameTo(id);
+    _pickGeneration++;
     _selection.clear();
     open();
+  }
+
+  /// The row [id] for what a key does to it, which may be scrolled out of what
+  /// is built; null once it is gone.
+  Widget? _rowOf(String? id) {
+    final at = _entries.indexWhere((entry) => id != null && _idOf(entry) == id);
+    return at < 0 ? null : _buildEntry(_entries[at], at, isSelecting: false);
+  }
+
+  /// As a plain click, which ends the selection.
+  void _openByKey(String id) {
+    _picker.cameTo(id);
+    _selection.clear();
+    switch (_rowOf(id)) {
+      case final FolderRow row:
+        row.open(context);
+      case final NoteRow row:
+        row.open(context);
+    }
+  }
+
+  void _openMenuByKey(String id, Offset at) {
+    switch (_rowOf(id)) {
+      case final FolderRow row:
+        row.openMenu(at);
+      case final NoteRow row:
+        row.openMenu(at);
+    }
+  }
+
+  /// Deletes what is picked, else the row [id]. The partner's says nothing to
+  /// it, as to every pick.
+  void _deleteByKey(String? id) {
+    if (_selection.count > 0) {
+      unawaited(_deleteSelected());
+      return;
+    }
+    bool isThere() => _isListed(id!);
+    switch (_rowOf(id)) {
+      case final FolderRow row when !row.folder.fromPartner:
+        row.confirmDelete(context, isThere);
+      case final NoteRow row when !row.metadata.fromPartner:
+        row.confirmDelete(context, isThere);
+    }
+  }
+
+  /// Whether Select All is the list's to answer, which the menu bar asks: with
+  /// the keys in it, and something there that can be picked.
+  bool _mayPickAll() =>
+      !_searching &&
+      AppCommands.hasKeys(_keys!.node) &&
+      _pickable.any((row) => row.ref != null);
+
+  bool _isListed(String id) => _entries.any((entry) => _idOf(entry) == id);
+
+  /// Picks every row of the folder. The notes that no page of the list has
+  /// brought yet are read for it, and once it was asked for: what is picked by
+  /// then in another way stands.
+  Future<void> _pickAll() async {
+    final generation = ++_pickGeneration;
+    var notes = _visibleNotes;
+    if (widget.folderId case final folderId?) {
+      try {
+        notes = await GetIt.I<NoteStorageService>().loadAllMetadataForFolder(
+          folderId,
+        );
+      } catch (e, stackTrace) {
+        debugPrint('[FolderPage] notes to pick not read: $e\n$stackTrace');
+      }
+      if (!mounted || generation != _pickGeneration) return;
+    }
+    _picker.pickAll([
+      for (final folder in _visibleFolders)
+        if (!folder.fromPartner) _refForFolder(folder),
+      for (final note in notes)
+        if (!note.fromPartner) _refForNote(note),
+    ]);
   }
 
   /// A click beside the rows ends the selection, as in the system's lists. One
@@ -1405,10 +1510,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     return KeyEventResult.handled;
   }
 
-  /// Has the list take the keys, for the next one to be meant for it: a click
-  /// on a row leaves them where they were.
-  void _takeKeys() => _listKeys.requestFocus();
-
   /// The row [id] is gone from this folder. On the phone the selection counts
   /// it until it ends.
   void _letGoOf(String id) {
@@ -1417,6 +1518,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// Has the column beside the list say what is picked here, with a way out.
   void _showPicked() {
+    _pickGeneration++;
     final isActive = _selection.isActive;
     if (!isActive) _picker.ended();
     _column?.showPicked(
@@ -1963,20 +2065,20 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               behavior: HitTestBehavior.translucent,
               excludeFromSemantics: true,
               onTap: _onGroundClick,
-              child: Focus(
-                focusNode: _listKeys,
-                skipTraversal: true,
-                includeSemantics: false,
-                child: ListColumnBody(
-                  controller: _scrollController,
-                  hasEdge: !_searching,
-                  pinned: [
-                    if (!_searching)
-                      if (_pathAbove case final path?)
-                        FolderPathLine(names: path, onTap: _showAncestorMenu),
-                    if (_readOnly && !_searching && !holding)
-                      _buildPartnerLine(context),
-                  ],
+              child: ListColumnBody(
+                controller: _scrollController,
+                hasEdge: !_searching,
+                pinned: [
+                  if (!_searching)
+                    if (_pathAbove case final path?)
+                      FolderPathLine(names: path, onTap: _showAncestorMenu),
+                  if (_readOnly && !_searching && !holding)
+                    _buildPartnerLine(context),
+                ],
+                child: Focus.withExternalFocusNode(
+                  focusNode: _keys!.node,
+                  autofocus: true,
+                  includeSemantics: false,
                   child: list,
                 ),
               ),
@@ -2005,11 +2107,19 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             if (!didPop) _onBackIntercepted();
           },
           child: isSeated
-              ? Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: _onPageKey,
-                  child: scaffold,
+              ? AppCommandScope(
+                  commands: {
+                    AppCommandId.selectAll: AppCommandBinding(
+                      invoke: _pickAll,
+                      isEnabled: _mayPickAll,
+                    ),
+                  },
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: _onPageKey,
+                    child: scaffold,
+                  ),
                 )
               : scaffold,
         ),
@@ -2217,7 +2327,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         onSortBy: _showQuickSortOptions,
         onSelect: () {
           _selection.activate();
-          if (isSeated) _takeKeys();
+          _keys?.take();
         },
         onMoveHistory: () => showMoveHistorySheet(context),
         onImport: _pickAndImport,
@@ -3280,6 +3390,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
             if (folders.isEmpty && notes.isEmpty && _partnerFolders.isEmpty) {
               _localMixed = null;
+              _entries = const [];
+              _keys?.update(const [], hasMore: false);
               return const SliverToBoxAdapter(child: SizedBox.shrink());
             }
 
@@ -3331,7 +3443,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                 ? NoteStateHelper.isLoadingMore(noteState)
                 : false;
 
-            return _buildMixedListFromDisplay(
+            final list = _buildMixedListFromDisplay(
               display: display,
               isSelecting: isSelecting,
               notesFrom: noteState is OptimizedNoteLoaded
@@ -3340,6 +3452,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               hasMore: hasMore,
               isLoadingMore: isLoadingMore,
             );
+            _keys?.update([
+              for (final entry in _entries) ?_idOf(entry),
+            ], hasMore: hasMore);
+            return list;
           },
         );
       },
@@ -3513,15 +3629,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onReorder: _onReorderEntry,
             )
           : null,
-      onLoadMore: () {
-        context.read<OptimizedNoteBloc>().add(
-          LoadMoreNotes(folderId: widget.folderId),
-        );
-      },
+      onLoadMore: _loadMore,
       itemBuilder: (context, entry, index) =>
           _buildEntry(entry, index, isSelecting: false),
     );
   }
+
+  void _loadMore() => context.read<OptimizedNoteBloc>().add(
+    LoadMoreNotes(folderId: widget.folderId),
+  );
 
   /// Whether the group of [kind] stands in the person's own order, where alone
   /// a row of the Mac's list has a handle: in any other one the next read
@@ -3655,11 +3771,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         rings: rings,
         at: at,
         actions: isPicked ? (_, _) => _selectionActions(id, at: at) : actions,
-        isThere: () =>
-            isPicked ||
-            _visibleNotes.any((note) => note.id == id) ||
-            _visibleFolders.any((folder) => folder.id == id) ||
-            _partnerFolders.any((folder) => folder.id == id),
+        isThere: () => isPicked || _isListed(id),
       );
     };
   }

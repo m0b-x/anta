@@ -205,15 +205,11 @@ class NoteRow extends StatelessWidget {
           : RowMetrics.dividerIndentPlain,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
-      onSecondaryClick: onMenu == null ? null : _openMenu,
+      onSecondaryClick: onMenu == null ? null : openMenu,
       child: InkWell(
-        hoverColor: isFlat && isFilled ? Colors.transparent : null,
+        hoverColor: isFlat && isFilled ? flatRowFilledHover(colorScheme) : null,
         focusColor: isFlat ? Colors.transparent : null,
-        onFocusChange: flat == null
-            ? null
-            : (hasKeys) {
-                if (hasKeys) flat.rings.tookKeys(flat.id);
-              },
+        canRequestFocus: !isFlat,
         onTap: isFlat && onClick != null
             ? () => onClick!(() => open(context))
             : isSelecting
@@ -352,12 +348,18 @@ class NoteRow extends StatelessWidget {
       );
     }
 
+    if (flat != null) {
+      return FlatRowNode(
+        flat: flat,
+        identifier: SemanticsIds.browserRow(metadata.id),
+        isSelected: isFilled,
+        child: result,
+      );
+    }
     // A container, not a merge: the drag handle stays a node of its own.
     return Semantics(
       container: true,
       identifier: SemanticsIds.browserRow(metadata.id),
-      button: isFlat ? true : null,
-      selected: isFlat ? isFilled : null,
       child: result,
     );
   }
@@ -438,7 +440,7 @@ class NoteRow extends StatelessWidget {
 
   /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
   /// the sheet's strip, is an entry of it.
-  void _openMenu(Offset at) => onMenu?.call(
+  void openMenu(Offset at) => onMenu?.call(
     at,
     (page, isThere) => _actions(
       page,
@@ -554,7 +556,7 @@ class NoteRow extends StatelessWidget {
         identifier: SemanticsIds.rowActionDelete,
         isDestructive: true,
         enabled: !theirs,
-        onSelected: () => _confirmDelete(context, isThere),
+        onSelected: () => confirmDelete(context, isThere),
       ),
     ];
   }
@@ -603,7 +605,7 @@ class NoteRow extends StatelessWidget {
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24).
-  void _confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
+  void confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
