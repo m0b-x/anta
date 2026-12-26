@@ -129,6 +129,32 @@ void main() {
     expect(seen.last, same(seventh));
   });
 
+  test('the identity moves with another database, before the switch is '
+      'announced, and not where the same one opens again', () async {
+    final first = await AppDatabase.getInstance(databaseName: 'ninth');
+    final identity = DatabaseLifecycle.identity.value;
+    int? atNotice;
+    void onSwitched(AppDatabase _) =>
+        atNotice = DatabaseLifecycle.identity.value;
+    DatabaseLifecycle.registerSwitchedHandler(onSwitched);
+    addTearDown(() => DatabaseLifecycle.unregisterSwitchedHandler(onSwitched));
+
+    await AppDatabase.whileClosed('ninth', (_) async {});
+    final again = await AppDatabase.getInstance(databaseName: 'ninth');
+    expect(identical(again, first), isFalse);
+    expect(DatabaseLifecycle.identity.value, identity);
+
+    await AppDatabase.getInstance(databaseName: 'tenth');
+    expect(DatabaseLifecycle.identity.value, identity + 1);
+    expect(atNotice, identity + 1);
+
+    // The files are gone: the same name is another database now.
+    await AppDatabase.deleteAllData();
+    expect(DatabaseLifecycle.identity.value, identity + 2);
+    await AppDatabase.getInstance(databaseName: 'tenth');
+    expect(DatabaseLifecycle.identity.value, identity + 2);
+  });
+
   test('after deleteAllData the next open announces the switch, once '
       '(final review X-8)', () async {
     await AppDatabase.getInstance(databaseName: 'eighth');

@@ -108,10 +108,9 @@ class OverlaySnackbar {
     SnackbarArea? area,
   }) {
     // A page that has left speaks through the navigator's context, which lies
-    // above the overlay; on the Mac there is no Scaffold road to take it.
-    final overlay = MacLayout.active
-        ? Overlay.maybeOf(context) ?? Navigator.of(context).overlay!
-        : Overlay.of(context);
+    // above the overlay. On the Mac there is no Scaffold road to take it, and
+    // on the phone none either while a page like the calendar is in front.
+    final overlay = Overlay.maybeOf(context) ?? Navigator.of(context).overlay!;
     showContentIn(
       overlay,
       content: content,

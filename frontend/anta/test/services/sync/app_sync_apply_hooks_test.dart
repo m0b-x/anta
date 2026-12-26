@@ -17,6 +17,7 @@ import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/pairing_service.dart';
 import 'package:anta/services/sync/app_sync_apply_hooks.dart';
+import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/services/sync/sync_apply_hooks.dart';
 import 'package:anta/services/sync/sync_table_binding.dart';
 
@@ -948,6 +949,87 @@ void main() {
 
       expect(id, isNull);
       expect(await copies(), isEmpty);
+    });
+
+    group('a claim an open editor made ends', () {
+      late List<String> released;
+      late Note note;
+
+      /// [hooks] ask for a copy of [note], and the editor that has it takes
+      /// that on.
+      Future<void> claim() async {
+        await hooks.beforePage('notes');
+        final id = await hooks.fileConflictCopy(
+          SyncNoteConflict(loser: note, loserContent: 'my unpushed set'),
+        );
+        expect(id, isNull);
+        expect(released, isEmpty);
+      }
+
+      setUp(() async {
+        released = [];
+        final subscription = OpenNoteRegistry.released.listen(released.add);
+        addTearDown(subscription.cancel);
+        note = await loser();
+        editorNotes.add(note.id);
+      });
+
+      test('by its announcement, with no release beside it', () async {
+        final changes = <NoteChange>[];
+        final subscription = notes.noteChanges.listen(changes.add);
+        addTearDown(subscription.cancel);
+
+        await claim();
+        await hooks.afterPage('notes', [row(note.id, MergeResult.applied)]);
+        await pumpEventQueue();
+        expect(changes.single.noteId, note.id);
+        expect(released, isEmpty);
+
+        await db.customStatement(
+          'UPDATE notes SET is_deleted = 1 WHERE id = ?',
+          [note.id],
+        );
+        await claim();
+        await hooks.afterPage('notes', [
+          row(note.id, MergeResult.applied, tombstone: true),
+        ]);
+        await pumpEventQueue();
+        expect(changes.last.type, NoteChangeType.deleted);
+        expect(released, isEmpty);
+      });
+
+      test('by a release where its page is rolled back, once', () async {
+        await claim();
+        hooks.pageRolledBack('folders');
+        expect(released, isEmpty);
+        hooks.pageRolledBack('notes');
+        expect(released, [note.id]);
+
+        hooks.pageRolledBack('notes');
+        await hooks.beforePage('notes');
+        await hooks.afterPage('notes', const []);
+        expect(released, hasLength(1));
+      });
+
+      test('by a release where its page kept the local text', () async {
+        await claim();
+        await hooks.afterPage('notes', [row(note.id, MergeResult.keptLocal)]);
+        expect(released, [note.id]);
+      });
+
+      test('by a release where the announcement fails', () async {
+        await claim();
+        await db.close();
+        await hooks.afterPage('notes', [row(note.id, MergeResult.applied)]);
+        expect(released, [note.id]);
+        db = await openTestDatabase();
+      });
+
+      test('by the next notes page at the latest', () async {
+        await claim();
+        await hooks.beforePage('notes');
+        expect(released, [note.id]);
+      });
     });
 
     test('files the incoming text even for a note an open editor holds: the '

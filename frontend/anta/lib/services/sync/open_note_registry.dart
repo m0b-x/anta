@@ -1,3 +1,5 @@
+import 'dart:async';
+
 /// Which notes stand in an open editor, and which conflict copies such an
 /// editor takes over from a pulled page.
 ///
@@ -19,6 +21,10 @@
 /// landing in between reads the page clean — and both sides would stand
 /// back, leaving the overwritten local body nowhere (A7 review R129). An
 /// editor that answers true has taken the filing on and files it.
+///
+/// Every claim ends: with the announcement of the change it was made to, or
+/// with a [release] where that never comes. One left standing would have the
+/// note's next ordinary change taken for a conflict.
 abstract final class OpenNoteRegistry {
   static final List<_OpenEditor> _editors = [];
 
@@ -53,6 +59,17 @@ abstract final class OpenNoteRegistry {
     }
     return false;
   }
+
+  static final StreamController<String> _released =
+      StreamController<String>.broadcast(sync: true);
+
+  /// The notes whose claim ends unannounced, for the editor that made it and
+  /// for whoever that handed it to.
+  static Stream<String> get released => _released.stream;
+
+  /// Ends the claim on [noteId]: the merge that asked was rolled back, or left
+  /// the note as it was.
+  static void release(String noteId) => _released.add(noteId);
 }
 
 typedef _OpenEditor = ({

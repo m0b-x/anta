@@ -5,7 +5,8 @@ import 'package:anta/services/sync/sync_table_binding.dart';
 /// can assert when the app would have been told what — the production hooks
 /// (S3c) act on exactly these calls.
 class RecordingSyncApplyHooks implements SyncApplyHooks {
-  /// Every call as `before:<table>`, `after:<table>`, `run` or `conflict`.
+  /// Every call as `before:<table>`, `after:<table>`, `rolled back:<table>`,
+  /// `run` or `conflict`.
   final List<String> calls = [];
 
   /// Each `afterPage`, with the rows it carried.
@@ -56,6 +57,9 @@ class RecordingSyncApplyHooks implements SyncApplyHooks {
     pages.add((table, rows));
     await onAfterPage?.call(table, rows);
   }
+
+  @override
+  void pageRolledBack(String table) => calls.add('rolled back:$table');
 
   @override
   Future<void> afterRun(

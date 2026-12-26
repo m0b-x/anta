@@ -48,8 +48,16 @@ class UnsavedWorkRegistry {
   }
 
   /// Whether ending the app now would lose something: asked after [flushAll],
-  /// which does not say what failed.
-  bool get hasUnwritten => _written.values.any((isWritten) => !isWritten());
+  /// which does not say what failed. An owner that cannot answer is taken to
+  /// hold something.
+  bool get hasUnwritten => _written.values.any((isWritten) {
+    try {
+      return !isWritten();
+    } catch (e, st) {
+      debugPrint('[UnsavedWorkRegistry] an owner did not answer: $e\n$st');
+      return true;
+    }
+  });
 
   /// Runs every registered flush, started in the order they registered, and
   /// completes when each has finished, failed or run out of

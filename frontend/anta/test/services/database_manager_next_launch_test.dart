@@ -355,6 +355,30 @@ void main() {
       expect(prefs.getStringList('share_notices_kept_in'), ['training']);
     });
 
+    test('leaves it the same database, open again, whether the rename is done '
+        'or fails; only another one replaces it', () async {
+      await AppDatabase.getInstance();
+      final identity = DatabaseLifecycle.identity.value;
+
+      final target = await manager.getDatabasePath('training');
+      Directory(target).createSync();
+      await expectLater(
+        manager.renameDatabase('gym_notes', 'training'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(AppDatabase.openInstanceOf('gym_notes'), isNotNull);
+      expect(DatabaseLifecycle.identity.value, identity);
+      Directory(target).deleteSync();
+
+      await manager.renameDatabase('gym_notes', 'training');
+      expect(AppDatabase.openInstanceOf('training'), isNotNull);
+      expect(DatabaseLifecycle.identity.value, identity);
+
+      await manager.setActiveDatabaseName('work');
+      await AppDatabase.getInstance();
+      expect(DatabaseLifecycle.identity.value, identity + 1);
+    });
+
     test('another database is renamed with nothing closed', () async {
       final open = await AppDatabase.getInstance();
       var resets = 0;

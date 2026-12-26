@@ -73,6 +73,7 @@ import '../utils/markdown_money_syntax.dart';
 import '../utils/markdown_plain_text.dart';
 import '../utils/money_display_config.dart';
 import '../widgets/money_detail_sheet.dart';
+import '../utils/line_endings.dart';
 import '../utils/list_aware_paste.dart';
 import '../utils/paste_line_breaker.dart';
 import '../controllers/editor_edit_tracker.dart';
@@ -307,9 +308,11 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _storageChanges = GetIt.I<NoteStorageService>().changes.listen(
       _onStorageChange,
     );
+    _claimReleases = OpenNoteRegistry.released.listen(_onClaimReleased);
     _shareFactsChanges = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
       (_) => unawaited(_refreshSharedSign()),
     );
+    DatabaseLifecycle.identity.addListener(_onDatabaseReplaced);
 
     if (widget.noteId != null) {
       _loadNoteContent();
@@ -326,12 +329,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().registerHolder(
       _flushAndFile,
       // More than a leave asks: no writer outlives the app.
-      isWritten: () => _isWritten && _owedCopies().isEmpty,
+      isWritten: () => _isWritten && !_owesOtherText,
     );
     // Does nothing on a route, whose guard is the `PopScope`.
     _releaseGuard = PageSeat.of(
       context,
-    )?.guard(isClean: () => _isWritten, ask: (_) => _writeToLeave());
+    )?.guard(isClean: () => _mayLeave, ask: (_) => _writeToLeave());
     if (_readOnly) {
       _saves.disableSaves();
     } else {
@@ -492,6 +495,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _handOverUnwritten();
     _releaseGuard?.call();
     _unregisterUnsavedWork();
+    DatabaseLifecycle.identity.removeListener(_onDatabaseReplaced);
+    _endClaim();
+    _claimReleases.cancel();
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
     AppNavigator.unlisten(this);
@@ -884,7 +890,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
 
 /// An update another device's merge announced, as the page stood then.
 class _Arrival {
-  _Arrival(this.change, {required this.claimed, required this.mark});
+  _Arrival(
+    this.change, {
+    required this.claimed,
+    required this.writes,
+    required this.landings,
+  });
 
   final NoteChange change;
 
@@ -892,22 +903,27 @@ class _Arrival {
   /// ([_NoteEditorRemote._claimsConflictFiling]).
   final bool claimed;
 
-  /// [NoteSaveCoordinator.bodyWrites] then: a later one is over the merge.
-  final int mark;
+  /// [NoteSaveCoordinator.bodyWrites] then: one sent out later is over the
+  /// merge for certain.
+  final int writes;
+
+  /// [NoteSaveCoordinator.bodyLandings] then: one that landed later may be.
+  final int landings;
 }
 
 /// One thing a remote change left the editor to file (record §3.9): a
 /// conflict copy, or — [keepsText] — the text of a note deleted elsewhere,
 /// kept as a new note. Retried until [run] completes.
 class _Filing {
-  _Filing(this.run, {this.copy});
+  _Filing(this.run, {this.arrival});
 
   final Future<void> Function() run;
 
-  /// The conflict copy [run] files, for a page that goes before it could.
-  final KeptNote? copy;
+  /// The update whose text [run] files as a conflict copy, for a page that
+  /// goes before it could.
+  final _Arrival? arrival;
 
-  bool get keepsText => copy == null;
+  bool get keepsText => arrival == null;
 
   /// The attempt running now, if any.
   Future<void>? attempt;

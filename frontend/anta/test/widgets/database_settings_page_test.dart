@@ -526,6 +526,14 @@ void main() {
   });
 
   group('rename', () {
+    /// Closes the database the rename opened again. In the case itself: opened
+    /// on its fake clock, it never answers a close from outside.
+    Future<void> closeReopened(DatabaseSettingsRobot robot) async {
+      var closed = false;
+      unawaited(AppDatabase.deleteAllData().then((_) => closed = true));
+      await robot.settleUntil(() => closed);
+    }
+
     testWidgets('renaming the active database moves its file and the active '
         'name follows', (tester) async {
       final robot = DatabaseSettingsRobot(tester);
@@ -597,6 +605,7 @@ void main() {
       );
       expect(folders!.map((f) => f.name), contains('Kept'));
 
+      await closeReopened(robot);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -634,6 +643,7 @@ void main() {
       expect(prefs.getString(activeKey), 'training');
       expect(AppDatabase.openInstanceOf('gym_notes'), isNull);
 
+      await closeReopened(robot);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

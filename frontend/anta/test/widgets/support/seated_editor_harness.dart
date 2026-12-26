@@ -11,10 +11,13 @@ import 'package:re_editor/re_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/item_label.dart';
@@ -25,6 +28,7 @@ import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
+import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/late_note_writer.dart';
@@ -65,11 +69,22 @@ class NoteShelf extends Fake implements NoteStorageService {
   Completer<void>? titleGate;
   Completer<void>? loadGate;
 
+  /// [loadGate] for a text that was read before the gate and is answered only
+  /// after it, by when the row may hold another.
+  Completer<void>? heldReads;
+
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
 
   /// While true every note that would be created fails.
   bool failsCreates = false;
+
+  /// While true the database under it is closed, and nothing is answered.
+  bool isClosed = false;
+
+  void _ensureOpen() {
+    if (isClosed) throw StateError('the database is closed');
+  }
 
   /// The ids of the notes a page created, oldest first.
   List<String> get created => [for (var i = 1; i <= _created; i++) 'new-$i'];
@@ -107,10 +122,15 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   /// A sync pull merged [body] into [id] from another device, under [title]
   /// where that renamed it, and announces it.
-  void merge(String id, String body, {String? title}) {
+  void merge(String id, String body, {String? title}) =>
+      announceMerged(commitMerge(id, body, title: title), body);
+
+  /// [merge] as far as its transaction goes: stored, and nobody told yet. What
+  /// it answers is for [announceMerged].
+  NoteMetadata commitMerge(String id, String body, {String? title}) {
     // One that is alive again elsewhere is so here.
     _deleted.remove(id);
-    announceMerged(put(id, body, title: title ?? _rows[id]!.title), body);
+    return put(id, body, title: title ?? _rows[id]!.title);
   }
 
   /// What `NoteRepository.announceMerged` sends once the merge that stored
@@ -166,13 +186,18 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   @override
   Future<LazyNote?> loadNoteWithContent(String noteId) async {
-    await loadGate?.future;
-    return _rows[noteId];
+    // Read, then held: what a page is answered can be older than the row.
+    final row = _rows[noteId];
+    await (heldReads ?? loadGate)?.future;
+    _ensureOpen();
+    return heldReads == null ? _rows[noteId] : row;
   }
 
   @override
-  Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
-      _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    _ensureOpen();
+    return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
+  }
 
   @override
   Future<bool> noteTitleExistsInFolder({
@@ -192,6 +217,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     ItemLabel label = ItemLabel.none,
   }) async {
     await createGate?.future;
+    _ensureOpen();
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
     return put('new-${++_created}', content, title: title, folderId: folderId);
@@ -206,6 +232,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     String? onlyOver,
   }) async {
     await updateGate?.future;
+    _ensureOpen();
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
@@ -221,6 +248,15 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   bool isDeleted(String id) => _deleted.contains(id);
+
+  /// The ids of the notes a label was written to.
+  final List<String> labelled = [];
+
+  @override
+  Future<NoteMetadata?> setNoteLabel(String noteId, ItemLabel label) async {
+    labelled.add(noteId);
+    return _rows[noteId]?.metadata;
+  }
 
   @override
   Future<void> deleteNote(String noteId) async => _deleted.add(noteId);
@@ -407,6 +443,33 @@ class SeatedEditorHarness {
     await tester.pump();
   }
 
+  /// Mounts the phone's app instead, a page under a page, on a list.
+  Future<void> pumpPhone(WidgetTester tester) async {
+    final appWide = OptimizedNoteBloc(storageService: shelf);
+    addTearDown(() => unawaited(appWide.close()));
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<OptimizedNoteBloc>.value(value: appWide),
+          BlocProvider<MarkdownBarBloc>.value(value: _bars),
+          BlocProvider<CounterBloc>.value(value: counters),
+          BlocProvider<ImportExportBloc>(
+            create: (_) => ImportExportBloc(service: NoImportExport()),
+          ),
+        ],
+        child: MaterialApp(
+          navigatorKey: AppNavigator.navigatorKey,
+          navigatorObservers: [AppNavigator.routeObserver],
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const StubPage('list'),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
   /// Asks for the note [id], or a new one for null, by the call the app opens
   /// a note with, as from the page [from] is in. Whether it comes is for the
   /// pages it would take the place of.
@@ -516,12 +579,16 @@ class SeatedEditorHarness {
   /// The answer the app gives a quit, from the same steps `main.dart` takes:
   /// the forms are asked, the unsaved work is flushed, and the user is told of
   /// what could not be. [anyway] is what they say to that; without one the
-  /// case has no such question to expect, and fails on it.
+  /// case has no such question to expect, and fails on it. [meanwhile] runs
+  /// once the flush has begun, before its answer is waited for.
   Future<AppExitResponse?> askToQuit(
     WidgetTester tester, {
     bool? anyway,
+    Future<void> Function()? meanwhile,
   }) async {
     AppExitResponse? answer;
+    var isFlushing = false;
+    final unregister = unsavedWork.register(() async => isFlushing = true);
     unawaited(
       answerExitRequest(
         mayQuit: _quitGuard.mayQuit,
@@ -537,6 +604,9 @@ class SeatedEditorHarness {
     );
     final l10n = AppLocalizationsEn();
     final question = find.text(l10n.quitUnsavedTitle);
+    await settleUntil(tester, () => isFlushing);
+    unregister();
+    await meanwhile?.call();
     await settleUntil(
       tester,
       () => answer != null || question.evaluate().isNotEmpty,
@@ -553,7 +623,19 @@ class SeatedEditorHarness {
 
   /// Another database takes the place of the one the pages were opened in,
   /// whose services [begin] opens again for the case after this one.
-  void switchDatabase() => DatabaseLifecycle.notifyDatabaseSwitching();
+  void switchDatabase() {
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    DatabaseLifecycle.notifyDatabaseReplaced();
+  }
+
+  /// The pages' own database closes, as for a rename, until [reopenDatabase].
+  void closeDatabase() {
+    shelf.isClosed = true;
+    DatabaseLifecycle.notifyDatabaseSwitching();
+  }
+
+  /// It is open again, under whichever name: nothing else says so to a page.
+  void reopenDatabase() => shelf.isClosed = false;
 
   /// Unmounts the app before the body ends: a page's timers end in its
   /// `dispose`, and the binding counts what is left. The last pump is for a
@@ -599,6 +681,13 @@ class Editor {
 
   FocusNode get focusNode => _editor.focusNode;
 
+  NoteAppBar get _bar => _in(NoteAppBar).evaluate().single.widget as NoteAppBar;
+
+  /// What the bar says of the note's text.
+  SaveStatus get saveStatus => _bar.saveStatusNotifier!.value;
+
+  String get title => _bar.title;
+
   ScaffoldState get scaffold =>
       (_in(Scaffold).evaluate().first as StatefulElement).state
           as ScaffoldState;
@@ -639,6 +728,15 @@ class Editor {
         index: last,
         offset: _controller.codeLines[last].text.length,
       )
+      ..replaceSelection(text);
+    await tester.pump();
+  }
+
+  /// Types [text] in the place of all there is, as an undo brings back what
+  /// was there before.
+  Future<void> replaceAll(WidgetTester tester, String text) async {
+    _controller
+      ..selectAll()
       ..replaceSelection(text);
     await tester.pump();
   }

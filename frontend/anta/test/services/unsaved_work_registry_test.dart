@@ -126,6 +126,20 @@ void main() {
     expect(flushes, 1);
   });
 
+  test('an owner that throws when asked is taken to hold something, and costs '
+      'the others nothing', () {
+    final registry = UnsavedWorkRegistry();
+    final leave = registry.registerHolder(
+      () async {},
+      isWritten: () => throw StateError('no answer'),
+    );
+    registry.registerHolder(() async {}, isWritten: () => true);
+    expect(registry.hasUnwritten, isTrue);
+
+    leave();
+    expect(registry.hasUnwritten, isFalse);
+  });
+
   test('an owner may leave from within its own flush', () async {
     final registry = UnsavedWorkRegistry();
     var flushed = false;

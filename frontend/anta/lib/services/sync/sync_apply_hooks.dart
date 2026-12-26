@@ -18,6 +18,10 @@ abstract interface class SyncApplyHooks {
   /// the table.
   Future<void> afterPage(String table, List<SyncAppliedRow> rows);
 
+  /// Instead of [afterPage] where the page of [table] was rolled back: what
+  /// [fileConflictCopy] was promised inside it is not owed any more.
+  void pageRolledBack(String table);
+
   /// Once per run after the pull, with the cache classes whose rows changed
   /// here; `alerts` rides along whenever `calendar` did, because events and
   /// categories feed the alert planner as much as the alert rows do.
@@ -134,6 +138,9 @@ class NoOpSyncApplyHooks implements SyncApplyHooks {
 
   @override
   Future<void> afterPage(String table, List<SyncAppliedRow> rows) async {}
+
+  @override
+  void pageRolledBack(String table) {}
 
   @override
   Future<void> afterRun(

@@ -231,6 +231,20 @@ void main() {
     }
   });
 
+  test('a question of its own that throws lets the quit through, is reported, '
+      'and leaves room for the next', () async {
+    final reported = <Object>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    addTearDown(() => FlutterError.onError = report);
+    final quit = QuitGuard();
+
+    expect(await quit.ask(() async => throw StateError('no window')), isTrue);
+    expect(await quit.ask(() => throw StateError('no window')), isTrue);
+    expect(reported, [isStateError, isStateError]);
+    expect(await quit.ask(() async => false), isFalse);
+  });
+
   test('off the Mac layout nothing is registered', () async {
     MacLayout.debugActive = false;
     final quit = QuitGuard();

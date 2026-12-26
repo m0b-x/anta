@@ -33,9 +33,13 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// A remote update that arrived before the load landed is replayed
   /// through the normal remote path once it has: the loaded body may be the
   /// one from before the merge, and the next save would bury the merge.
+  ///
+  /// A title typed before the load is an edit of the one the page opened with,
+  /// and stays pending.
   Future<void> _adoptFirstLoad(String content) async {
+    bool titlePending() => !_saves.isSavedTitle(_titleController.text);
     if (content.length <= AppConstants.asyncLineBuildThreshold) {
-      _adoptLoadedContent(content);
+      _adoptLoadedContent(content, titlePending: titlePending());
     } else {
       final before = _adoptions;
       CodeLines? codeLines;
@@ -47,13 +51,17 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         );
       }
       if (!mounted || _adoptions != before) return;
-      _adoptLoadedContent(content, codeLines: codeLines);
+      _adoptLoadedContent(
+        content,
+        codeLines: codeLines,
+        titlePending: titlePending(),
+      );
     }
+    if (!mounted) return;
+    _takeClaimBack();
     final missed = _updatedWhileLoading;
     _updatedWhileLoading = null;
-    if (missed != null && mounted) {
-      _queueRemote(() => _adoptRemoteUpdate(missed));
-    }
+    if (missed != null) _queueArrival(missed);
   }
 
   /// Puts [content] into the editor and re-baselines everything derived
@@ -140,7 +148,8 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // rewrites what was just read back, with a new `updatedAt`, version and
     // HLC.
     if (titlePending) {
-      _saves.adoptStoredContent(content);
+      // As the editor holds it: an imported text can come with other endings.
+      _saves.adoptStoredContent(_contentController.text);
     } else {
       _saves.contentLoaded();
     }
@@ -168,22 +177,25 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// that is gone outright reads as null and changes nothing.
   ///
   /// Answers true when the title or the text was adopted, false when the
-  /// row held what the page shows, and null when nothing was read or the
-  /// page turned dirty during the read — the sync rule (§3.9) files the
-  /// arriving text as a copy then.
+  /// row held what the page shows, and null when nothing was read, or the
+  /// page turned dirty or wrote its text during the read, which is then older
+  /// than the row — the sync rule (§3.9) files the arriving text as a copy
+  /// then.
   Future<bool?> _reloadContentIfChanged() async {
     if (!_contentLoaded) return null;
     if (_hasUnsavedText) return null;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return null;
 
+    final landings = _saves.bodyLandings;
     final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       noteId,
     );
     if (!mounted || lazy == null) return null;
     // Re-checked after the await: a keystroke landing during the read makes
-    // the editor's text the newer one again.
-    if (_saves.hasChanges.value) return null;
+    // the editor's text the newer one again, and one that is stored by now
+    // even reads clean.
+    if (_hasUnsavedText || _saves.bodyLandings != landings) return null;
 
     // The title is held in a plain controller seeded from `widget.metadata`,
     // not by a bloc, so a rename made in the editor above this one would

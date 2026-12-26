@@ -786,9 +786,11 @@ class DatabaseManager {
   /// deleted database's last commits over the renamed one's. One that cannot
   /// be removed fails the rename while every name is still the old one.
   ///
-  /// Until the `.db` has moved a failure throws, and the database, when it
-  /// was open, is opened again under its old name once the section ends, so
-  /// the app is not left on a closed handle. From the move on nothing
+  /// A database that was open is opened again once the section ends, under
+  /// whichever name it has then, so the app is not left on a closed handle:
+  /// a note still open beneath the page that asks goes on writing to it.
+  ///
+  /// Until the `.db` has moved a failure throws. From the move on nothing
   /// throws: a sidecar, the claim or a name that does not follow is logged,
   /// and the call still answers whether the database was closed — the
   /// stored name has moved by then, and only a restart puts every page on
@@ -820,19 +822,15 @@ class DatabaseManager {
         await _afterRenameMove(oldName, newName, oldPath, newPath);
         return wasOpen;
       });
-    } catch (_) {
-      // Only a failure before the move reaches here: no name has changed.
+    } finally {
+      // A failure that reaches here came before the move: no name has changed.
       if (closed) {
         try {
           await AppDatabase.getInstance();
         } catch (e, st) {
-          debugPrint(
-            '[DatabaseManager] not reopened after a failed rename: '
-            '$e\n$st',
-          );
+          debugPrint('[DatabaseManager] not reopened after a rename: $e\n$st');
         }
       }
-      rethrow;
     }
   }
 
@@ -843,6 +841,7 @@ class DatabaseManager {
     String oldPath,
     String newPath,
   ) async {
+    AppDatabase.followRename(oldName, newName);
     for (final suffix in const ['-wal', '-shm']) {
       try {
         final sidecar = File('$oldPath$suffix');

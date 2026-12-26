@@ -60,6 +60,18 @@ class DatabaseLifecycle {
   /// meant to drop it.
   static int get generation => _generation;
 
+  static final ValueNotifier<int> _identity = ValueNotifier<int>(0);
+
+  /// Which database the app stands on, for whoever holds what belongs to one:
+  /// typed text, a note's id. Unlike [generation] it outlives a close: a
+  /// rename and any other reopen of the same database leave it alone, and it
+  /// moves, before [notifyDatabaseSwitched], only where a different one has
+  /// opened or everything was deleted.
+  static ValueListenable<int> get identity => _identity;
+
+  /// Moves [identity]. Called by [AppDatabase], which knows what it opened.
+  static void notifyDatabaseReplaced() => _identity.value++;
+
   /// Registers a reset callback. Callbacks are invoked once per
   /// [notifyDatabaseSwitching] call in registration order, then cleared.
   ///

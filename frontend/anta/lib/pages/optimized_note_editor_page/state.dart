@@ -104,6 +104,9 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// into this note ([_onStorageChange]).
   late final StreamSubscription<NoteChange> _storageChanges;
 
+  /// The claims a merge ends without announcing anything ([_onClaimReleased]).
+  late final StreamSubscription<String> _claimReleases;
+
   /// The census dropped — a share act, a merge, the shared reader — for the
   /// sign on a note of mine ([_refreshSharedSign]).
   late final StreamSubscription<void> _shareFactsChanges;
@@ -115,23 +118,19 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   VoidCallback? _releaseGuard;
 
   /// The database this page's text belongs to.
-  final int _database = DatabaseLifecycle.generation;
+  final int _database = DatabaseLifecycle.identity.value;
 
-  /// Whether that one is still open: asked before anything the page writes,
-  /// files or hands on. A page left standing over another one stores nothing
-  /// more, for a note there may well have the same id; its saves are off from
-  /// the first time this answers no, so it is in nobody's way either.
-  bool _isInItsDatabase() {
-    if (_database == DatabaseLifecycle.generation) return true;
-    if (!_outlivedItsDatabase) {
-      _outlivedItsDatabase = true;
-      debugPrint('[NoteEditor] its database closed, nothing more is written');
-      _saves.disableSaves();
-    }
-    return false;
+  /// Whether the app still stands on that one: asked before anything the page
+  /// writes, files or hands on. A page left standing over another one stores
+  /// nothing more, for a note there may well have the same id. Closed for a
+  /// moment and opened again, under a new name too, it is still the same.
+  bool _isInItsDatabase() => _database == DatabaseLifecycle.identity.value;
+
+  void _onDatabaseReplaced() {
+    if (_isInItsDatabase()) return;
+    debugPrint('[NoteEditor] its database is not open, nothing is written');
+    _saves.loseStore();
   }
-
-  bool _outlivedItsDatabase = false;
 
   /// Answers a write [_isInItsDatabase] let nowhere: its asker waits for it.
   void _refuseWrite(OptimizedNoteEvent event) {
@@ -140,7 +139,7 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
       UpdateOptimizedNote(:final completer) => completer,
       _ => null,
     };
-    completer?.completeError(StateError('its database closed'));
+    completer?.completeError(StateError('its database is not open'));
   }
 
   /// Whether the page is in a column of the Mac's shell. Settled once: a page
@@ -336,8 +335,9 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// one `#tag`) each finish their round trip and push their own page (B2).
   bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? false;
 
-  // A first load replays a remote update that arrived before it landed
-  // through these two, which the remote-change mixin defines further down.
-  void _queueRemote(Future<void> Function() handle);
-  Future<void> _adoptRemoteUpdate(_Arrival arrival);
+  // A first load replays a remote update that arrived before it landed, and
+  // takes a claim back from the page that left it, through these two, which the
+  // remote-change mixin defines further down.
+  void _queueArrival(_Arrival arrival);
+  void _takeClaimBack();
 }

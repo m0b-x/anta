@@ -29,11 +29,16 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   bool get _isWritten =>
       _readOnly || (_saves.isWritten && !_holdsDeletedNotesText);
 
+  /// Whether the shell can take the page out of its column. Over another
+  /// database too: nothing of it can be stored any more, and a page that
+  /// stayed for that would never go.
+  bool get _mayLeave => _isWritten || !_isInItsDatabase();
+
   /// How often [_writeToLeave] writes again because someone typed meanwhile.
   static const int _leaveRounds = 3;
 
   /// What the Mac's shell asks before it takes the page out of its column:
-  /// the way out's steps without the pop, and true once [_isWritten]. The page
+  /// the way out's steps without the pop, and true once [_mayLeave]. The page
   /// stays on false, so unlike an exit it keeps the keys.
   ///
   /// [_isExiting] is not set: the page may stay after its yes too, and its
@@ -41,7 +46,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   Future<bool> _writeToLeave() async {
     if (!_askedToLeave.isCompleted) _askedToLeave.complete();
     try {
-      for (var round = 0; round < _leaveRounds && !_isWritten; round++) {
+      for (var round = 0; round < _leaveRounds && !_mayLeave; round++) {
         await _flushNoteThenItsOwn();
         // Gone by itself, and what it held is [_handOverUnwritten]'s.
         if (!mounted) return true;
@@ -53,7 +58,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     } finally {
       _askedToLeave = Completer<void>();
     }
-    if (!mounted || _isWritten) return true;
+    if (!mounted || _mayLeave) return true;
     CustomSnackbar.showError(
       context,
       AppLocalizations.of(context)!.noteKeptOpenUnsaved,
@@ -83,7 +88,17 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// What the [UnsavedWorkRegistry] runs: the page's writes, then what a synced
   /// change left to file, or the row of a deleted note refused, and whatever
   /// was typed over that.
+  ///
+  /// First the claim: a write now could land under the merge that is out, and
+  /// no page would be there to put the text back over it. What it was made to
+  /// is dealt with before the write too, for that leaves the text to be written
+  /// over the merged one.
   Future<void> _flushAndFile() async {
+    while (_claim != null) {
+      await _claim!.future;
+      await _remoteWork;
+    }
+    if (!mounted) return;
     await _flushUnsavedWork();
     if (!mounted || (_remoteBusy == 0 && _unfiled.isEmpty)) return;
     await _remoteWork;
@@ -94,17 +109,17 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// From `dispose`: whatever is unwritten even now goes to a writer that
   /// outlives the page. Of the page's own text there is nothing after an exit
   /// or a yes to the shell; a seat taken away unasked, a route removed without
-  /// a pop and an exit whose write failed leave it. Another device's text goes
-  /// there whichever way the page went, for it would be lost under the page's
-  /// own: a copy not filed, one a change still to be handled would have come
-  /// to, and the one a merge was promised that is not announced yet.
+  /// a pop and an exit whose write failed leave it. A merge the page has not
+  /// dealt with goes there whichever way the page went, for one of the two
+  /// texts would be lost under the other: a copy not filed, a change still to
+  /// be handled, and the claim on one that is not announced yet.
   ///
   /// The app always has the writer. A suite that takes its tree down with
   /// text typed, and wants none of it written, registers none.
   void _handOverUnwritten() {
     final note = _saves.takeUnwritten();
-    final copies = _owedCopies();
-    if (note == null && copies.isEmpty && !_owesConflictCopy) return;
+    final undealtWith = _undealtWith();
+    if (note == null && undealtWith.isEmpty && _claim == null) return;
     if (!_isInItsDatabase()) return;
     if (!GetIt.I.isRegistered<LateNoteWriter>()) {
       debugPrint('[NoteEditor] closed unwritten, and no LateNoteWriter is up');
@@ -113,47 +128,74 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     final writer = GetIt.I<LateNoteWriter>();
     final strings = _strings!;
     final noteId = _saves.effectiveNoteId;
-    copies.forEach(writer.file);
-    if (_owesConflictCopy && noteId != null) {
-      writer.fileArriving(
-        noteId,
-        held: _contentController.text,
-        copy: _conflictCopier(
-          strings,
-          title: _titleController.text,
-          folderId: _folderId,
-        ),
+    final notice = _keptNotice(strings, noteId);
+    // The notice a page still up shows itself, over whatever is in front.
+    void tellKept() {
+      final context = AppNavigator.navigatorKey.currentContext;
+      if (context != null) CustomSnackbar.show(context, notice);
+    }
+
+    final keptBeside = note == null
+        ? null
+        : writer.write(
+            (
+              title: note.title,
+              content: note.content,
+              settled: () => _settledWithFilings(note),
+            ),
+            folderId: _folderId,
+            onKept: tellKept,
+          );
+    LateMerge mergeInto(String id, {required bool claimed}) => (
+      noteId: id,
+      held: _contentController.text,
+      claimed: claimed,
+      copy: _conflictCopier(
+        strings,
+        title: _titleController.text,
+        folderId: _folderId,
+      ),
+      keptBeside: keptBeside,
+      onKept: tellKept,
+    );
+    for (final (arrival, filing) in undealtWith) {
+      final merged = arrival.change.noteId;
+      final arrived = arrival.change.remoteContent;
+      writer.fileMerge(
+        // The text of a page that has moved on is in its new note.
+        mergeInto(merged, claimed: arrival.claimed && merged == noteId),
+        arrival.change,
+        arrived: arrived == null || _isBaseline(arrived) ? null : arrived,
+        filed: filing == null
+            ? null
+            : () async {
+                await filing.attempt;
+                return !_unfiled.contains(filing);
+              },
       );
     }
-    if (note == null) return;
-    final notice = _keptNotice(strings, noteId);
-    writer.write(
-      (
-        title: note.title,
-        content: note.content,
-        settled: () async {
-          final target = await note.settled();
-          // Nothing else can still store it: a page that is gone files no more.
-          for (final filing in List.of(_unfiled)) {
-            if (filing.keepsText) await filing.attempt;
-          }
-          final kept = _keptAs;
-          if (kept == null || kept.note.id == target.noteId) return target;
-          // Stored after the page went, so the coordinator never heard of it.
-          return (
-            noteId: kept.note.id,
-            title: note.title != kept.note.title,
-            body: note.content != kept.content,
-            isBaseline: (content) => content == kept.content,
-          );
-        },
-      ),
-      folderId: _folderId,
-      // The notice a page still up shows itself, over whatever is in front.
-      onKept: () {
-        final context = AppNavigator.navigatorKey.currentContext;
-        if (context != null) CustomSnackbar.show(context, notice);
-      },
+    if (_claim != null && noteId != null) {
+      writer.awaitMerge(mergeInto(noteId, claimed: true));
+    }
+  }
+
+  /// Where [note] belongs once the page's writes are over, and its filing of a
+  /// deleted note's text too, after which nothing else can still store it: a
+  /// page that is gone files no more.
+  Future<LateNoteTarget> _settledWithFilings(UnwrittenNote note) async {
+    final target = await note.settled();
+    for (final filing in List.of(_unfiled)) {
+      if (filing.keepsText) await filing.attempt;
+    }
+    final kept = _keptAs;
+    if (kept == null || kept.note.id == target.noteId) return target;
+    // Stored after the page went, so the coordinator never heard of it.
+    return (
+      noteId: kept.note.id,
+      title: note.title != kept.note.title,
+      body: note.content != kept.content,
+      untold: true,
+      isBaseline: (content) => content == kept.content,
     );
   }
 
@@ -320,13 +362,13 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
 
   Future<void> _moveNote() async {
     final metadata = await _currentNoteMetadata();
-    if (!mounted || metadata == null) return;
+    if (!mounted || metadata == null || !_isInItsDatabase()) return;
     await MoveCoordinator.moveNote(
       context,
       metadata: metadata,
       currentFolderId: _folderId,
     );
-    if (!mounted) return;
+    if (!mounted || !_isInItsDatabase()) return;
     final moved = await GetIt.I<NoteStorageService>().getNoteMetadata(
       metadata.id,
     );
@@ -363,6 +405,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     }
     final picked = await showLabelPickerSheet(context, value: current.label);
     if (!mounted || picked == null || picked == current.label) return;
+    // The picker stays up as long as its user takes.
+    if (!_isInItsDatabase()) return;
     context.read<OptimizedNoteBloc>().add(
       SetOptimizedNoteLabel(noteId: noteId, label: picked),
     );

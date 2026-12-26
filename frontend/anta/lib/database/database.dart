@@ -196,6 +196,17 @@ class AppDatabase extends _$AppDatabase {
   @visibleForTesting
   static void resetSwitchAnnouncementForTesting() => _switchUnannounced = false;
 
+  /// The database last opened, under the name its file has now: what a next
+  /// open is compared with for [DatabaseLifecycle.identity]. Outlives the
+  /// close, unlike [_currentDatabaseName]; null once everything was deleted.
+  static String? _lastOpened;
+
+  /// The file of [oldName] is called [newName] now, and is the same database
+  /// when it opens again.
+  static void followRename(String oldName, String newName) {
+    if (_lastOpened == oldName) _lastOpened = newName;
+  }
+
   /// The open (or opening) instance when it is [name], else `null` — never
   /// opens anything, so work that only wants the live connection (a WAL
   /// checkpoint) cannot set off a switch the way [getInstance] would for a
@@ -264,6 +275,12 @@ class AppDatabase extends _$AppDatabase {
       // connection's isolate wrapped, and the caller tells this one apart.
       if (db._refused case final refused?) throw refused;
       rethrow;
+    }
+    // Only now that it is open: one that would not open replaced nothing.
+    final last = _lastOpened;
+    _lastOpened = name;
+    if (last != null && last != name) {
+      DatabaseLifecycle.notifyDatabaseReplaced();
     }
     // The handle goes with the notice: a handler that asked for the database
     // instead would join this open, which completes only once this returns.
@@ -337,6 +354,9 @@ class AppDatabase extends _$AppDatabase {
     // that would write into the directory being deleted.
     final opening = _opening;
     if (opening != null) await _dropOpen(opening);
+    // Whatever opens next is another database, under the same name too.
+    _lastOpened = null;
+    DatabaseLifecycle.notifyDatabaseReplaced();
 
     if (!gymNotesDir.existsSync()) return;
 

@@ -160,9 +160,11 @@ class NoteSaveCoordinator {
   /// has landed, on a note a merge brought back too.
   String? _refusedNoteId;
 
-  /// The writes of a body sent out so far, and the last of them that landed.
+  /// The writes of a body sent out so far, the last of them that landed, and
+  /// how many did.
   int _bodyWrites = 0;
   int _landedBodyWrite = 0;
+  int _bodyLandings = 0;
 
   /// The exact title and content the early create dispatched.
   ///
@@ -180,6 +182,7 @@ class NoteSaveCoordinator {
 
   bool _disposed = false;
   bool _savesDisabled = false;
+  bool _storeLost = false;
 
   static AutoSaveService _defaultAutoSave({
     required Future<void> Function(String? title, String? content) onSave,
@@ -246,6 +249,10 @@ class NoteSaveCoordinator {
   /// a merge had put there by then is no longer.
   bool hasWrittenBodySince(int mark) => _landedBodyWrite > mark;
 
+  /// How many of them have landed. One sent out before a merge can land after
+  /// it: whether the page may have written over the merge is told by this.
+  int get bodyLandings => _bodyLandings;
+
   /// Starts auto-save tracking for a note that already exists. A
   /// brand-new note starts tracking later, from [noteCreated].
   void start() {
@@ -303,6 +310,10 @@ class NoteSaveCoordinator {
   /// text, which differs by definition while the page is dirty. A sync merge
   /// whose body equals it changed something else (record §3.9, H1).
   bool isSavedContent(String content) => _autoSave.isSavedContent(content);
+
+  /// Whether [title] is the one last loaded or written; before the text has
+  /// loaded, the one the page opened with.
+  bool isSavedTitle(String title) => _autoSave.isSavedTitle(title);
 
   /// A sync merge wrote [content] into the row while the editor holds other
   /// text, and the merged text was kept as a conflict copy: the next save
@@ -521,6 +532,18 @@ class NoteSaveCoordinator {
     _setHasChanges(false);
   }
 
+  /// The database this note lives in was replaced by another under the page:
+  /// nothing is written from here on, and unlike after [disableSaves] nothing
+  /// reads as saved either. [saveStatus] stays on the error, and what is typed
+  /// stays unwritten.
+  void loseStore() {
+    _storeLost = true;
+    _relaySaveStatus();
+  }
+
+  SaveStatus get _shownStatus =>
+      _storeLost ? SaveStatus.error : _autoSave.saveStatusNotifier.value;
+
   /// What a page about to be disposed still holds unwritten, for a writer
   /// that outlives it; null when nothing is, as after an exit that wrote it
   /// all. Read before [dispose], while the controllers still answer.
@@ -547,6 +570,7 @@ class NoteSaveCoordinator {
         noteId: id,
         title: !_autoSave.isSavedTitle(title),
         body: !_autoSave.isSavedContent(content),
+        untold: false,
         isBaseline: _autoSave.isSavedContent,
       );
     }
@@ -560,6 +584,7 @@ class NoteSaveCoordinator {
       noteId: _createdId,
       title: title != _createdTitle,
       body: content != _createdContent,
+      untold: false,
       isBaseline: (content) => content == _createdContent,
     );
   }
@@ -597,6 +622,7 @@ class NoteSaveCoordinator {
 
     final noteId = _effectiveNoteId;
     if (noteId == null || _savesDisabled) return;
+    if (_storeLost) throw const SaveRefused('its database is not open');
 
     var titleToSave = title;
     final trimmed = title?.trim() ?? '';
@@ -641,7 +667,10 @@ class NoteSaveCoordinator {
     try {
       await completer.future;
       _refusedNoteId = null;
-      _landedBodyWrite = bodyWrite ?? _landedBodyWrite;
+      if (bodyWrite != null) {
+        _landedBodyWrite = bodyWrite;
+        _bodyLandings++;
+      }
     } on NoteWriteRefusedException catch (refused) {
       // The row is a tombstone — a delete merged from another device under
       // the open editor. Reported as a refusal, not a failure: the text stays
@@ -690,7 +719,10 @@ class NoteSaveCoordinator {
   /// than losing the content, and the user is told once — they can rename
   /// from the browser afterwards.
   Future<void> _createNewNoteEarly() async {
-    if (_effectiveNoteId != null || _isCreatingNewNote || _savesDisabled) {
+    if (_effectiveNoteId != null ||
+        _isCreatingNewNote ||
+        _savesDisabled ||
+        _storeLost) {
       return;
     }
     final title = _title().trim();
@@ -788,13 +820,13 @@ class NoteSaveCoordinator {
   void _relaySaveStatus() {
     if (_disposed) return;
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      _saveStatus.value = _autoSave.saveStatusNotifier.value;
+      _saveStatus.value = _shownStatus;
       return;
     }
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
         if (_disposed) return;
-        _saveStatus.value = _autoSave.saveStatusNotifier.value;
+        _saveStatus.value = _shownStatus;
       })
       ..ensureVisualUpdate();
   }

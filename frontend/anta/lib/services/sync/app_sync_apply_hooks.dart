@@ -81,6 +81,11 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   /// outside a notes page: a resolve that fails there fails the page.
   AppLocalizations? _pageStrings;
 
+  /// The notes whose copy an open editor claimed in the page now merging. Each
+  /// leaves by the announcement of its change or by a release, so that a claim
+  /// never outlasts the page it was made in ([OpenNoteRegistry]).
+  final Set<String> _claimed = {};
+
   /// The tables this run's pages changed rows in, and the event ids among
   /// them, gathered by [afterPage] and spent and cleared by [afterRun]: the
   /// calendar reloads what the run touched, never the whole calendar for one
@@ -200,6 +205,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
       await _guard('counter flush', () async => (await _counters()).flush());
     }
     if (table == 'notes') {
+      _releaseClaims();
       // Unguarded, unlike the cache effects: a language that cannot be read
       // must fail the page here, before its transaction opens, or
       // [fileConflictCopy] would reach a database-bound singleton from
@@ -210,7 +216,27 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   }
 
   @override
+  void pageRolledBack(String table) {
+    if (table == 'notes') _releaseClaims();
+  }
+
+  void _releaseClaims() {
+    final claimed = _claimed.toList();
+    _claimed.clear();
+    claimed.forEach(OpenNoteRegistry.release);
+  }
+
+  @override
   Future<void> afterPage(String table, List<SyncAppliedRow> rows) async {
+    try {
+      await _applyPage(table, rows);
+    } finally {
+      // Left are those nothing was announced for.
+      if (table == 'notes') _releaseClaims();
+    }
+  }
+
+  Future<void> _applyPage(String table, List<SyncAppliedRow> rows) async {
     // The page is over, and so is what its language was resolved for: a
     // locale changed since would otherwise be served from here until the
     // next notes page (A7 review R147).
@@ -245,13 +271,14 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     if (gone.isNotEmpty) {
       switch (table) {
         case 'notes':
-          await _guard(
-            'note removals',
-            () async => _notes().announceRemoved({
+          await _guard('note removals', () async {
+            final folders = {
               for (final MapEntry(key: id, value: folder) in gone.entries)
                 id: ?folder,
-            }),
-          );
+            };
+            _notes().announceRemoved(folders);
+            _claimed.removeAll(folders.keys);
+          });
         case 'folders':
           await _guard(
             'folder removals',
@@ -272,9 +299,8 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     };
     switch (table) {
       case 'notes':
-        await _guard(
-          'note changes',
-          () => _notes().announceMerged(
+        await _guard('note changes', () async {
+          await _notes().announceMerged(
             ids,
             inserted: inserted,
             previousParents: {
@@ -283,8 +309,10 @@ class AppSyncApplyHooks implements SyncApplyHooks {
                 id: ?folder,
             },
             bodies: {for (final row in changed) row.rowKey: ?row.content},
-          ),
-        );
+          );
+          // The editor hears of these a turn later: a release would come first.
+          _claimed.removeAll(ids);
+        });
       case 'folders':
         await _guard(
           'folder changes',
@@ -523,7 +551,10 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   @override
   Future<String?> fileConflictCopy(SyncNoteConflict conflict) async {
     final loser = conflict.loser;
-    if (!conflict.incoming && _editorClaimsFiling(loser.id)) return null;
+    if (!conflict.incoming && _editorClaimsFiling(loser.id)) {
+      _claimed.add(loser.id);
+      return null;
+    }
     final storage = _noteStorage();
     // Past the cache: a folder merged as deleted earlier in this run is still
     // cached as live until [afterRun], and this read runs inside the page's

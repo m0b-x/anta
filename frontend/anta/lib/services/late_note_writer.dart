@@ -7,6 +7,7 @@ import '../database/database_lifecycle.dart';
 import '../models/item_label.dart';
 import '../models/note_change.dart';
 import '../models/note_metadata.dart';
+import '../utils/line_endings.dart';
 import '../utils/text_fit.dart';
 import 'duplicate_name_exception.dart';
 import 'folder_storage_service.dart';
@@ -23,6 +24,10 @@ typedef LateNoteTarget = ({
   /// Which of title and body that note does not hold yet.
   bool title,
   bool body,
+
+  /// Whether that note is a new one the page made for the text and was gone
+  /// before it could say so.
+  bool untold,
 
   /// Whether [content] is the text the page's own was based on: as it last
   /// loaded it, saved it, or took it over from another device.
@@ -49,6 +54,28 @@ typedef KeptNote = ({
   ItemLabel label,
 });
 
+/// What a page that is gone knew of a merge into its note.
+typedef LateMerge = ({
+  String noteId,
+
+  /// The text the page had last.
+  String held,
+
+  /// Whether the merge left the losing text to the page (`OpenNoteRegistry`).
+  /// Then what it wrote over may be [held], stored nowhere else.
+  bool claimed,
+
+  /// Makes a text a note of its own beside the merged one.
+  KeptNote Function(NoteChange change, String text) copy,
+
+  /// Whether [LateNoteWriter.write] had to make [held] a note of its own; null
+  /// where there was nothing to write.
+  Future<bool>? keptBeside,
+
+  /// Called once [held] has become a note here.
+  VoidCallback? onKept,
+});
+
 /// Writes the text of a note whose page went before it was written: a seat
 /// taken away without its guard being asked, a route removed without a pop,
 /// an exit whose write failed.
@@ -60,8 +87,9 @@ typedef KeptNote = ({
 /// duplicate is the lesser harm. A title is no text: it goes to its note alone,
 /// or nowhere.
 ///
-/// What is handed over belongs to the database that is open then, and is let go
-/// when that closes.
+/// What is handed over belongs to the database that is open then. It is kept
+/// while that one is closed and opened again, as for a rename, and let go when
+/// another takes its place.
 ///
 /// Each text is held until it has landed. A try that failed is followed by
 /// [retryDelays], then by one whenever the app goes to the background or comes
@@ -90,53 +118,74 @@ class LateNoteWriter {
   final Set<_LateWork> _held = {};
   AppLifecycleListener? _lifecycle;
 
-  /// What [fileArriving] listens to, by note.
-  final Map<String, StreamSubscription<NoteChange>> _awaited = {};
+  /// What [awaitMerge] listens for, by note.
+  final Map<String, _AwaitedMerge> _awaited = {};
 
-  /// Starts at once and answers nobody: the page that hands [note] over, from
-  /// its `dispose`, is gone. [folderId] is where a note that was never stored
-  /// goes, or the nearest folder above it that is still there. [onKept] is
-  /// called once the text of one that was stored has become a new note.
-  void write(
+  /// Starts at once: the page that hands [note] over, from its `dispose`, is
+  /// gone. [folderId] is where a note that was never stored goes, or the
+  /// nearest folder above it that is still there. [onKept] is called once the
+  /// text of one that was stored has become a new note, and the answer, once
+  /// the text has landed, is whether it did.
+  Future<bool> write(
     UnwrittenNote note, {
     required String folderId,
     VoidCallback? onKept,
-  }) => _hold(_LateText(_notes, _folders, note, folderId, onKept));
-
-  /// [write] for a text that is a note of its own and still has to be filed.
-  /// [owed] waits for whatever may yet file it, and answers null when that
-  /// did.
-  void file(Future<KeptNote?> Function() owed) =>
-      _hold(_LateFiling(_notes, _folders, owed));
-
-  /// Files the text a merge into [noteId] is about to announce: the page told
-  /// that merge it would (`OpenNoteRegistry`), and went before it heard what
-  /// came. [copy] makes the text a note; one equal to [held], which the page
-  /// had last, is there already.
-  ///
-  /// Until then nothing is held, only listened for. A merge that was rolled
-  /// back is never announced, and nobody can tell it from one that is late.
-  void fileArriving(
-    String noteId, {
-    required String held,
-    required KeptNote Function(NoteChange change, String text) copy,
   }) {
-    DatabaseLifecycle.registerResetHandler(_letGo);
-    final (length, hash) = (held.length, held.hashCode);
-    unawaited(_awaited.remove(noteId)?.cancel());
-    _awaited[noteId] = _notes.changes.listen((change) {
-      if (!change.remote || change.noteId != noteId) return;
-      if (change.type != NoteChangeType.updated &&
-          change.type != NoteChangeType.deleted) {
-        return;
-      }
-      unawaited(_awaited.remove(noteId)?.cancel());
-      final text = change.remoteContent;
-      if (text == null || (text.length, text.hashCode) == (length, hash)) {
-        return;
-      }
-      file(() async => copy(change, text));
-    });
+    final text = _LateText(_notes, _folders, note, folderId, onKept);
+    _hold(text);
+    return text.keptBeside.future;
+  }
+
+  /// Files whichever text the merge announced by [change] left out of the note
+  /// ([_LateMerge]). [arrived] is the other device's, null for one the page had
+  /// shown; [filed] waits for the page's own filing of it and says whether that
+  /// landed.
+  void fileMerge(
+    LateMerge merge,
+    NoteChange change, {
+    required String? arrived,
+    Future<bool> Function()? filed,
+  }) => _hold(_LateMerge(_notes, _folders, merge, change, arrived, filed));
+
+  /// [fileMerge] for one the page took on (`OpenNoteRegistry`) and went before
+  /// it was announced. Until it is, nothing is held, only listened for; and a
+  /// claim that is released was over a merge that wrote nothing.
+  void awaitMerge(LateMerge merge) {
+    _belongToDatabase();
+    final noteId = merge.noteId;
+    _awaited.remove(noteId)?.cancel();
+    _awaited[noteId] = (
+      held: merge.held,
+      changes: _notes.changes.listen((change) {
+        if (!change.remote || change.noteId != noteId) return;
+        if (change.type != NoteChangeType.updated &&
+            change.type != NoteChangeType.deleted) {
+          return;
+        }
+        _awaited.remove(noteId)?.cancel();
+        fileMerge(
+          merge,
+          change,
+          // An editor that is open by now hears of it itself.
+          arrived: OpenNoteRegistry.isOpen(noteId)
+              ? null
+              : change.remoteContent,
+        );
+      }),
+      releases: OpenNoteRegistry.released.listen((released) {
+        if (released == noteId) _awaited.remove(noteId)?.cancel();
+      }),
+    );
+  }
+
+  /// Gives the claim of [awaitMerge] back to a page that has the note open
+  /// again and shows [text], the very one it stands for. Whether there was one.
+  bool takeBack(String noteId, String text) {
+    final awaited = _awaited[noteId];
+    if (awaited == null || !isSameText(awaited.held, text)) return false;
+    _awaited.remove(noteId);
+    awaited.cancel();
+    return true;
   }
 
   void _hold(_LateWork work) {
@@ -151,7 +200,7 @@ class LateNoteWriter {
   }
 
   void _watch() {
-    DatabaseLifecycle.registerResetHandler(_letGo);
+    _belongToDatabase();
     void tryAgain() {
       for (final work in _held.toList()) {
         unawaited(work.attempt());
@@ -166,11 +215,16 @@ class LateNoteWriter {
     _lifecycle = null;
   }
 
-  /// The database these texts were typed in is closing, and the next one is
-  /// not theirs.
+  void _belongToDatabase() => DatabaseLifecycle.identity
+    ..removeListener(_letGo)
+    ..addListener(_letGo);
+
+  /// The database these texts were typed in was replaced, and the one there now
+  /// is not theirs.
   void _letGo() {
+    DatabaseLifecycle.identity.removeListener(_letGo);
     for (final awaited in _awaited.values) {
-      unawaited(awaited.cancel());
+      awaited.cancel();
     }
     _awaited.clear();
     if (_held.isEmpty) return;
@@ -182,6 +236,19 @@ class LateNoteWriter {
     }
     _held.clear();
     _unwatch();
+  }
+}
+
+typedef _AwaitedMerge = ({
+  String held,
+  StreamSubscription<NoteChange> changes,
+  StreamSubscription<String> releases,
+});
+
+extension on _AwaitedMerge {
+  void cancel() {
+    unawaited(changes.cancel());
+    unawaited(releases.cancel());
   }
 }
 
@@ -267,15 +334,63 @@ abstract class _LateWork {
   }
 }
 
-class _LateFiling extends _LateWork {
-  _LateFiling(super.notes, super.folders, this._owed);
+/// The text a merge left out of its note, decided by what the note holds once
+/// every write of the page's own is over: the other device's where that is the
+/// page's last text, and else the page's, where the merge was told that the
+/// page would see to it.
+class _LateMerge extends _LateWork {
+  _LateMerge(
+    super.notes,
+    super.folders,
+    this.merge,
+    this.change,
+    this.arrived,
+    Future<bool> Function()? filed,
+  ) : _filed = filed?.call();
 
-  final Future<KeptNote?> Function() _owed;
-  late final Future<KeptNote?> _note = _owed();
+  final LateMerge merge;
+  final NoteChange change;
+  final String? arrived;
+  final Future<bool>? _filed;
+
+  bool _kept = false;
 
   @override
   Future<void> write() async {
-    if (await _note case final note?) await keep(note);
+    final filed = await _filed ?? false;
+    final keptBeside = await merge.keptBeside ?? false;
+    final row = await notes.getNoteMetadata(merge.noteId);
+    final body = row == null
+        ? null
+        : (await notes.loadNoteWithContent(row.id))?.content ?? '';
+    final isOver = body != null && isSameText(body, merge.held);
+    // A note deleted since holds neither, and a page that had begun to file
+    // the other device's text would have gone on.
+    if (!filed && (isOver || (body == null && _filed != null))) {
+      if (arrived case final arrived?) await _keepOnce(arrived, body);
+    }
+    if (!isOver && merge.claimed && !keptBeside) {
+      _kept = await _keepOnce(merge.held, body);
+    }
+  }
+
+  /// The texts that are notes by now: a try that failed between two of them
+  /// is followed by one that makes the second alone.
+  final Set<String> _made = {};
+
+  /// Makes [text] a note unless it is empty or [body], the merged note's own;
+  /// whether it is one.
+  Future<bool> _keepOnce(String text, String? body) async {
+    if (text.trim().isEmpty) return false;
+    if (body != null && isSameText(body, text)) return false;
+    if (_made.contains(text)) return true;
+    await keep(merge.copy(change, text));
+    return _made.add(text);
+  }
+
+  @override
+  void tellLanded() {
+    if (_kept) merge.onKept?.call();
   }
 }
 
@@ -296,23 +411,33 @@ class _LateText extends _LateWork {
   /// The text is a new note now.
   bool _kept = false;
 
+  /// [LateNoteTarget.untold].
+  bool _untold = false;
+
+  /// [_kept], for whoever waits for the text to land.
+  final Completer<bool> keptBeside = Completer<bool>();
+
   @override
   Future<void> write() async {
     final target = await _target;
+    _untold = target.untold;
     final id = target.noteId;
     if (id == null) return _create();
-    if (_beside) return _keepBeside(id);
 
     final row = await notes.getNoteMetadata(id);
     if (!target.body) return _writeTitle(row, target);
-    if (row == null) return _keepBeside(id);
+    if (_beside || row == null) return _keepBeside(id, row, target);
     final body = (await notes.loadNoteWithContent(id))?.content ?? '';
-    if (body == note.content) return _writeTitle(row, target);
+    if (isSameText(body, note.content)) return _writeTitle(row, target);
 
     final title = await _titleOver(row, target);
     ensureHeld();
-    if (OpenNoteRegistry.isOpen(id) || !target.isBaseline(body)) {
-      return _keepBeside(id);
+    // The page knew an imported text by the editor's line endings.
+    final isBaseline =
+        target.isBaseline(body) ||
+        target.isBaseline(withEditorLineEndings(body));
+    if (OpenNoteRegistry.isOpen(id) || !isBaseline) {
+      return _keepBeside(id, row, target);
     }
     final written = await notes.updateNote(
       noteId: id,
@@ -322,7 +447,7 @@ class _LateText extends _LateWork {
     );
     if (written == null || OpenNoteRegistry.isOpen(id)) {
       _beside = true;
-      return _keepBeside(id);
+      return _keepBeside(id, row, target);
     }
   }
 
@@ -374,8 +499,14 @@ class _LateText extends _LateWork {
   }
 
   /// The note [id] is not to be written: the text becomes a new note beside
-  /// it, as a page keeps the text of one deleted elsewhere.
-  Future<void> _keepBeside(String id) async {
+  /// it, as a page keeps the text of one deleted elsewhere. A text that is
+  /// empty is none, and leaves its title alone to write.
+  Future<void> _keepBeside(
+    String id,
+    NoteMetadata? row,
+    LateNoteTarget target,
+  ) async {
+    if (note.content.trim().isEmpty) return _writeTitle(row, target);
     final other = (await notes.loadNoteWithContent(id))?.metadata;
     await keep((
       folderId: other?.folderId ?? folderId,
@@ -388,7 +519,8 @@ class _LateText extends _LateWork {
 
   @override
   void tellLanded() {
-    if (_kept) onKept?.call();
+    keptBeside.complete(_kept);
+    if (_kept || _untold) onKept?.call();
   }
 }
 
