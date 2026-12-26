@@ -95,7 +95,8 @@ typedef LateMerge = ({
 /// Each text is held until it has landed. A try that failed is followed by
 /// [retryDelays], then by one whenever the app goes to the background or comes
 /// back and at every flush of the [UnsavedWorkRegistry], which counts it as
-/// unwritten meanwhile.
+/// unwritten meanwhile. A note that cannot be read by the last of these delays
+/// is taken for one that is gone: a text that waited on might never land.
 class LateNoteWriter {
   LateNoteWriter({
     required NoteStorageService notes,
@@ -441,6 +442,24 @@ abstract class _LateWork {
     if (_cancelled || _wasAway) throw StateError('its database was not open');
   }
 
+  /// What [read] says of the text's note, null too where that has failed as
+  /// often as it is tried without a pause ([LateNoteWriter.retryDelays]), and
+  /// the text [canStandAlone].
+  Future<T?> readNote<T extends Object>(
+    Future<T?> Function() read, {
+    bool canStandAlone = true,
+  }) async {
+    T? answer;
+    try {
+      answer = await read();
+    } catch (_) {
+      final isLastTry = _retries >= LateNoteWriter.retryDelays.length;
+      if (!canStandAlone || !isLastTry) rethrow;
+    }
+    ensureHeld();
+    return answer;
+  }
+
   Future<void> keep(KeptNote note) async {
     final folderId = await folders.nearestLiveFolderId(note.folderId);
     ensureHeld();
@@ -497,11 +516,11 @@ class _LateMerge extends _LateWork {
   Future<({String? arrived, String? held})> _decide() async {
     final filed = await _filed ?? false;
     final keptBeside = await merge.keptBeside ?? false;
-    final row = await notes.getNoteMetadata(merge.noteId);
-    final body = row == null
+    final row = await readNote(() => notes.getNoteMetadata(merge.noteId));
+    final lazy = row == null
         ? null
-        : (await notes.loadNoteWithContent(row.id))?.content ?? '';
-    ensureHeld();
+        : await readNote(() => notes.loadNoteWithContent(row.id));
+    final body = lazy == null ? null : lazy.content ?? '';
     bool isLeftOut(String text) =>
         text.trim().isNotEmpty && (body == null || !isSameText(body, text));
     final isOver = body != null && isSameText(body, merge.held);
@@ -575,12 +594,21 @@ class _LateText extends _LateWork {
     final id = target.noteId;
     if (id == null) return _create();
 
-    final row = await notes.getNoteMetadata(id);
-    ensureHeld();
+    // A title alone never becomes a note, nor does an emptied text: those wait
+    // for the one they belong to, however long it cannot be read.
+    final isText = target.body && note.content.trim().isNotEmpty;
+    final row = await readNote(
+      () => notes.getNoteMetadata(id),
+      canStandAlone: isText,
+    );
     if (!target.body) return _writeTitle(row, target);
     if (_beside || row == null) return _keepBeside(id, row, target);
-    final body = (await notes.loadNoteWithContent(id))?.content ?? '';
-    ensureHeld();
+    final lazy = await readNote(
+      () => notes.loadNoteWithContent(id),
+      canStandAlone: isText,
+    );
+    if (lazy == null) return _keepBeside(id, row, target);
+    final body = lazy.content ?? '';
     if (isSameText(body, note.content)) return _writeTitle(row, target);
 
     final title = await _titleOver(row, target);
@@ -661,7 +689,9 @@ class _LateText extends _LateWork {
     LateNoteTarget target,
   ) async {
     if (note.content.trim().isEmpty) return _writeTitle(row, target);
-    final other = (await notes.loadNoteWithContent(id))?.metadata;
+    final other = (await readNote(
+      () => notes.loadNoteWithContent(id),
+    ))?.metadata;
     await keep((
       folderId: other?.folderId ?? folderId,
       title: (copy) => numberedNoteTitle(note.title, copy),

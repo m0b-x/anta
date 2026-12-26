@@ -966,6 +966,73 @@ void main() {
             expect(app.unsavedWork.hasUnwritten, isFalse);
           });
 
+          /// A page back at a note that a merge deleted under its claim, its
+          /// text written before that and so stored nowhere now. That the note
+          /// is gone it is told at once, and what is left of it only with
+          /// [answer].
+          Future<Editor> deletedUnderClaim(WidgetTester tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            await app.shelf.deleteNote('a');
+            await leaveOwn(tester);
+            app.shelf.loadGate = Completer<void>();
+            await app.switchTo(tester, 'mine');
+            expect(app.shelf.created, isEmpty);
+            return editor;
+          }
+
+          Future<void> answer(WidgetTester tester) async {
+            final gate = app.shelf.loadGate!;
+            app.shelf.loadGate = null;
+            gate.complete();
+            await settle(tester);
+          }
+
+          testInShell('its note deleted under its claim, keeps the text once '
+              'that can be done, and has a quit wait for it', (tester) async {
+            final editor = await deletedUnderClaim(tester);
+            app.shelf.failsReads = true;
+            await answer(tester);
+            expect(app.shelf.created, isEmpty);
+            expect(editor.isMounted, isTrue);
+            expect(app.unsavedWork.hasUnwritten, isTrue);
+
+            app.shelf.failsReads = false;
+            expect(await app.askToQuit(tester), AppExitResponse.exit);
+            expect(app.shelf.createdBodies, ['alpha typed']);
+            expect(editor.text, 'alpha typed');
+          });
+
+          testInShell('its note deleted under its claim, has the text kept '
+              'where it goes before that is done', (tester) async {
+            final editor = await deletedUnderClaim(tester);
+            PageSeat.of(editor.page)!.leave();
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            await answer(tester);
+            expect(app.shelf.createdBodies, ['alpha typed']);
+            expect(app.unsavedWork.hasUnwritten, isFalse);
+          });
+
+          testInShell('its note deleted under its claim, keeps the text in its '
+              'own folder though the other one opens meanwhile', (
+            tester,
+          ) async {
+            final editor = await deletedUnderClaim(tester);
+            await app.switchTo(tester, 'other');
+            app.shelf.put('a', 'another alpha', folderId: 'elsewhere');
+            // The gate is of the first one's notes and the second one's alike.
+            await answer(tester);
+            await app.switchTo(tester, 'mine');
+            expect(editor.isMounted, isTrue);
+            expect(app.shelf.createdBodies, ['alpha typed']);
+            final kept = await app.shelf.getNoteMetadata('new-1');
+            expect(kept!.folderId, editorFolder);
+          });
+
           testInShell('asked to go at once reads its row before it writes', (
             tester,
           ) async {
@@ -988,8 +1055,8 @@ void main() {
             expect(app.shelf.createdBodies, ['theirs']);
           });
 
-          testInShell('whose first text is from before the merge reads its row '
-              'before it writes too', (tester) async {
+          testInShell('whose first text is from before the merge shows the '
+              'merged one, once its row can be read', (tester) async {
             await app.switchTo(tester, 'mine');
             await pump(tester);
             final read = app.shelf.heldReads = Completer<void>();
@@ -1000,12 +1067,13 @@ void main() {
             read.complete();
             await settleUntil(tester, () => editor.isReady);
             app.shelf.heldReads = null;
-            expect(editor.text, 'alpha');
+            await settle(tester);
+            expect(editor.text, 'theirs');
 
             await editor.type(tester, ' typed');
             await outlastAutoSave(tester);
-            expect(app.shelf.bodyOf('a'), 'alpha typed');
-            expect(app.shelf.createdBodies, ['theirs']);
+            expect(app.shelf.bodyOf('a'), 'theirs typed');
+            expect(app.shelf.created, isEmpty);
           });
 
           testInShell('renamed before any text is loaded can go when it is '
@@ -1830,6 +1898,36 @@ void main() {
             expect(app.unsavedWork.hasUnwritten, isFalse);
           });
         }
+
+        testInShell('committed only after the page has gone is filed where a '
+            'write still out then went over it', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          final write = app.shelf.updateGate = Completer<void>();
+          await outlastAutoSave(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+
+          final merge = app.shelf.commitMerge('a', 'theirs');
+          final announced = Completer<void>();
+          unawaited(
+            OpenNoteRegistry.whileAnnouncing(() => announced.future),
+          );
+          app.shelf.updateGate = null;
+          write.complete();
+          await settle(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(app.shelf.created, isEmpty);
+
+          app.shelf.announceMerged(merge, 'theirs');
+          announced.complete();
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(app.unsavedWork.hasUnwritten, isFalse);
+        });
 
         testInShell('that a text of the page went over before it was announced '
             'is filed behind the page, whose last text is another', (

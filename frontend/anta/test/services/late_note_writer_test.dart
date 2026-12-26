@@ -511,6 +511,20 @@ void main() {
       });
     });
 
+    test('of a note that cannot be read is given up with the last try in a '
+        'row, and has the claimed text filed', () {
+      fakeAsync((async) {
+        notes.failsReads = true;
+        expect(filedOver(async, 'theirs', claimed: true), isEmpty);
+        async.elapse(const Duration(seconds: 13));
+        expect(unsavedWork.hasUnwritten, isTrue);
+        async.elapse(const Duration(seconds: 1));
+        expect(notes.rows.keys, ['a', 'new-1']);
+        expect(notes.rows['new-1']!.$2, 'mine');
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
     test('is filed under the first free title, in a folder that is there', () {
       fakeAsync((async) {
         folders.nearest = 'above';
@@ -863,6 +877,33 @@ void main() {
       });
     });
 
+    test('because its note cannot be read ends as a note of its own with the '
+        'last try in a row, and waits on as a title alone or emptied', () {
+      fakeAsync((async) {
+        notes.failsReads = true;
+        write();
+        write(title: 'Renamed', content: 'alpha');
+        write(content: '');
+        async.elapse(const Duration(seconds: 13));
+        expect(notes.rows, hasLength(1));
+        async.elapse(const Duration(seconds: 1));
+        expect(notes.rows, {
+          'a': ('Log', 'alpha'),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+        expect(unsavedWork.hasUnwritten, isTrue);
+
+        notes.failsReads = false;
+        unawaited(unsavedWork.flushAll());
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Renamed', ''),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
     test('is unwritten work until it lands', () {
       fakeAsync((async) {
         notes.fails = true;
@@ -1175,6 +1216,7 @@ class _Notes extends Fake implements NoteStorageService {
   int updates = 0;
   bool fails = false;
   bool failsCreates = false;
+  bool failsReads = false;
   Completer<void>? gate;
   Completer<void>? readGate;
   int _created = 0;
@@ -1204,17 +1246,21 @@ class _Notes extends Fake implements NoteStorageService {
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
     await readGate?.future;
+    if (failsReads) throw StateError('getNoteMetadata failed');
     return rows.containsKey(noteId) && !deleted.contains(noteId)
         ? _metadata(noteId)
         : null;
   }
 
   @override
-  Future<LazyNote?> loadNoteWithContent(String noteId) async => LazyNote(
-    metadata: _metadata(noteId),
-    content: rows[noteId]!.$2,
-    isContentLoaded: true,
-  );
+  Future<LazyNote?> loadNoteWithContent(String noteId) async {
+    if (failsReads) throw StateError('loadNoteWithContent failed');
+    return LazyNote(
+      metadata: _metadata(noteId),
+      content: rows[noteId]!.$2,
+      isContentLoaded: true,
+    );
+  }
 
   @override
   Future<bool> noteTitleExistsInFolder({

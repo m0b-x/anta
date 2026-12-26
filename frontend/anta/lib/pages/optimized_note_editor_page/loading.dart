@@ -57,11 +57,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         titlePending: titlePending(),
       );
     }
-    if (!mounted) return;
-    _takeClaimBack();
-    final missed = _updatedWhileLoading;
-    _updatedWhileLoading = null;
-    if (missed != null) _queueArrival(missed);
+    if (mounted) _catchUpWithMerges();
   }
 
   /// Puts [content] into the editor and re-baselines everything derived

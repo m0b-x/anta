@@ -67,9 +67,21 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (_shows(noteId) && _isInItsDatabase()) _endClaim();
   }
 
+  /// The first load has landed, with a text that may be from before a merge: a
+  /// claim is taken back from the page that left it, an update that arrived
+  /// meanwhile is dealt with now, and where another database was open the row
+  /// says what nobody announced.
+  @override
+  void _catchUpWithMerges() {
+    _takeClaimBack();
+    final missed = _updatedWhileLoading;
+    _updatedWhileLoading = null;
+    if (missed != null) _queueArrival(missed);
+    if (_isUnsettled) unawaited(_settle());
+  }
+
   /// A page that left this note with a claim still open has it back once the
   /// note is on screen again with the text the claim is about.
-  @override
   void _takeClaimBack() {
     final noteId = _saves.effectiveNoteId;
     if (_readOnly || noteId == null) return;
@@ -142,12 +154,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (!change.remote || !_isInItsDatabase()) return;
     if (change.noteId != (_saves.effectiveNoteId ?? widget.noteId)) return;
     final claimed = _claim != null;
-    final arrival = _Arrival(
-      change,
-      claimed: claimed,
-      writes: _saves.bodyWrites,
-      landings: _saves.bodyLandings,
-    );
+    final arrival = _arrivalOf(change, claimed: claimed);
     switch (change.type) {
       case NoteChangeType.updated:
         // Before the first load lands the handler has no text to defend or
@@ -169,7 +176,13 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
   }
 
-  @override
+  _Arrival _arrivalOf(NoteChange change, {required bool claimed}) => _Arrival(
+    change,
+    claimed: claimed,
+    writes: _saves.bodyWrites,
+    landings: _saves.bodyLandings,
+  );
+
   void _queueArrival(_Arrival arrival) {
     _arriving.add(arrival);
     _queueRemote(() async {
@@ -262,7 +275,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       return;
     }
     // Not before the first load has landed, which may have been read before the
-    // merge: the first write after it asks again.
+    // merge, and asks again ([_catchUpWithMerges]).
     if (!_contentLoaded) return;
     final departures = _departures;
     final storage = GetIt.I<NoteStorageService>();
@@ -271,29 +284,24 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         ? null
         : (await storage.loadNoteWithContent(noteId))?.content ?? '';
     if (!mounted || departures != _departures) return;
+    if (body == null && _shows(noteId)) {
+      // A read that fails in it leaves the row to be looked at again.
+      await _settleDeleted(noteId);
+      if (departures == _departures) _isUnsettled = false;
+      return;
+    }
     _isUnsettled = false;
     // Moved on meanwhile to the note that keeps its text.
     if (!_shows(noteId)) return;
     final claimed = _claim != null;
     _endClaim();
-    if (body == null) {
-      _goneAtLoad = true;
-      return _onRemoteDelete(
-        NoteChange(
-          type: NoteChangeType.deleted,
-          noteId: noteId,
-          folderId: _folderId,
-        ),
-        claimed: claimed,
-      );
-    }
-    if (isSameText(body, _contentController.text) ||
+    if (isSameText(body!, _contentController.text) ||
         _isBaseline(body) ||
         _unfiled.any((f) => f.arrival?.change.remoteContent == body)) {
       return;
     }
     _queueArrival(
-      _Arrival(
+      _arrivalOf(
         NoteChange(
           type: NoteChangeType.updated,
           noteId: noteId,
@@ -302,9 +310,28 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
           remoteContent: body,
         ),
         claimed: claimed,
-        writes: _saves.bodyWrites,
-        landings: _saves.bodyLandings,
       ),
+    );
+  }
+
+  /// [_settleByRow] for a note that is gone. A text the merge left to the page
+  /// is listed as after a delete that is announced, and until it is a note of
+  /// its own: for the next look at the row, and for the [LateNoteWriter] where
+  /// the page goes before.
+  Future<void> _settleDeleted(String noteId) {
+    final change = NoteChange(
+      type: NoteChangeType.deleted,
+      noteId: noteId,
+      folderId: _folderId,
+    );
+    if (_claim != null) {
+      _arriving.add(_arrivalOf(change, claimed: true));
+      _endClaim();
+    }
+    _goneAtLoad = true;
+    return _onRemoteDelete(
+      change,
+      claimed: _arriving.any((a) => a.change.type == NoteChangeType.deleted),
     );
   }
 
@@ -681,6 +708,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// save it refused ([_fileRefusedText]).
   Future<void> _keepTextAsNewNote(NoteChange change) async {
     if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
+    final departures = _departures;
     final storage = GetIt.I<NoteStorageService>();
     // The tombstone, read past the cache the merge announcement dropped.
     final deleted = (await storage.loadNoteWithContent(
@@ -689,8 +717,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       deleted?.folderId ?? change.folderId ?? _folderId,
     );
+    // The folder may be another database's by now, and this runs once more.
+    if (!mounted || departures != _departures) return;
     // Asked again: a leave keeps the text without waiting for its turn.
-    if (!mounted || !_shows(change.noteId) || _holdsDeletedNotesText) return;
+    if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
     final l10n = AppLocalizations.of(context)!;
     // Kept across retries: a step after the create that throws must not
     // make the retry create a second note (S4b-1 review L11).

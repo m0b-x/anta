@@ -330,9 +330,7 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// one `#tag`) each finish their round trip and push their own page (B2).
   bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? false;
 
-  // A first load replays a remote update that arrived before it landed, and
-  // takes a claim back from the page that left it, through these two, which the
-  // remote-change mixin defines further down.
-  void _queueArrival(_Arrival arrival);
-  void _takeClaimBack();
+  // What a first load has to make good, which the remote-change mixin defines
+  // further down.
+  void _catchUpWithMerges();
 }

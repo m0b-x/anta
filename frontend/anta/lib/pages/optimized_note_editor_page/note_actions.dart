@@ -124,7 +124,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// Even a page that is written, and claimed nothing, hands one on while a
   /// page of changes is committed and not announced yet: its text may have
-  /// landed over one of them.
+  /// landed over one of them. One with a write still out looks again once that
+  /// has landed, for it may have waited behind a merge not committed by now.
   ///
   /// Over another database as well, where the writer holds it all until the
   /// page's own is back; of a database that was deleted nothing is left to keep.
@@ -208,19 +209,24 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     }
     if (noteId == null) return;
     if (_claim != null) {
-      writer.awaitMerge(
+      return writer.awaitMerge(
         mergeInto(noteId, claimed: true),
         database: _database,
         isPast: _isUnsettled,
         overwritten: isOwnText,
       );
-    } else if (announcing != null && _isInItsDatabase()) {
-      writer.awaitMerge(
-        mergeInto(noteId, claimed: false),
-        until: announcing,
-        overwritten: isOwnText,
-      );
     }
+    final merge = mergeInto(noteId, claimed: false);
+    void awaitMergeUntil(Future<void>? announced) {
+      if (announced == null || !_isInItsDatabase()) return;
+      writer.awaitMerge(merge, until: announced, overwritten: isOwnText);
+    }
+
+    awaitMergeUntil(announcing);
+    if (note == null) return;
+    unawaited(
+      note.settled().then((_) => awaitMergeUntil(OpenNoteRegistry.announcing)),
+    );
   }
 
   /// Whether the text of a page that went from [noteId] is a note of its own
