@@ -1,6 +1,6 @@
 # ANTA for macOS — W4, the Calendar page (2026-12-26)
 
-**Status: IN PROGRESS — C0, the safety net, is committed (`517ebb71`) and C1, the arrangement, too (`851ea197`); C1's review is not yet answered, and C2, the toolbar and the header, is next. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — C0, the safety net, is committed (`517ebb71`) C1, the arrangement, too (`851ea197`, its review answered in `e10b20d2`), and so is C2, the toolbar, the header and the commands (`e53dad8a`); C2's review is not yet answered, and C3, the cells with titles, is next. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -39,6 +39,8 @@ The lead's, 2026-12-26, from the program's §5.1, §5.2 and §5.4, the survey's 
 | C15 | An event the day rail draws is named as a title too, and the rail stays. Amends C4 | 2026-12-26, from the render with the rail on: in a cell 103 wide a tracked day showed a line and named nothing. On the phone the rail spares a bar; here there is room for both |
 | C16 | The cap of four titles holds in Month; 2 Weeks and Week show as many as their row fits. A page draws titles in all its cells or bars in all of them, by the cell's width (60) and the row's height, judged on six rows in Month so that turning a page never changes the look. Amends C4 | 2026-12-26, from the renders: a row of 340 that says "+2 more" over an empty column; and at 480 high a Month's row is 60, under the 67 one title needs |
 | C17 | One toolbar stands over the grid and the day column, and nothing in it moves when the column is put away. A cell with bars keeps the phone's filled selected day; the tinted, ringed cell of C5 is the look of a cell with titles. Amends C5, and says what C7 left open | 2026-12-26, from the renders: at 700 a bar over the grid alone has 241 beside the window's buttons; and "the phone's bars, unchanged" cannot hold beside a tinted cell |
+| C18 | New Event from Template is a submenu of the templates, off while there are none; a line stamps its template on the selected day at once, through the handler the picker's choice calls. Says what C9 left open | 2026-12-26, as built in `e53dad8a`: a menu that lists them needs no picker after it |
+| C19 | A page title that gives way to the bar's controls stays in the semantics as the page's level-1 heading. Adds to C7 | 2026-12-26: at 700 from zoom 1.3 the title goes in English and German, and a screen reader then finds no heading for the page. Built with the next slice |
 
 ## 4. The spec
 
