@@ -54,8 +54,9 @@ abstract interface class PageSeat {
   /// The page's own decision, so at once and unasked: what it holds it has
   /// written or given up, and its [guard] is not consulted. A pick of the
   /// user's that waits for an answer goes on waiting, and one that waited for
-  /// this page's has it, though it goes on only once a question still open
-  /// over the window is closed.
+  /// this page's has it. A question the page's own ask has put up, still open,
+  /// holds that pick until it is closed; under anything else over the window
+  /// the pick is dropped, as it is under any answer.
   ///
   /// The page alone: whatever lies over it stays, and is its opener's to
   /// close. It may be a form with something typed in it, or another page's

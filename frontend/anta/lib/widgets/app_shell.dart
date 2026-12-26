@@ -122,8 +122,7 @@ class _AppShellState extends State<AppShell>
   @override
   void initState() {
     super.initState();
-    AppNavigator.shell = widget.controller;
-    widget.controller.isSidebarHidden.addListener(_onChoice);
+    _follow(widget.controller);
     _withdrawCommands = AppCommands.instance.publish({
       AppCommandId.hideSidebar: AppCommandBinding(
         invoke: _toggleSidebar,
@@ -159,8 +158,7 @@ class _AppShellState extends State<AppShell>
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.controller, widget.controller)) return;
     _leave(oldWidget.controller);
-    AppNavigator.shell = widget.controller;
-    widget.controller.isSidebarHidden.addListener(_onChoice);
+    _follow(widget.controller);
     if (_home case final home?) widget.controller.attach(this, home);
     _place();
     _sidebarMoved();
@@ -268,10 +266,22 @@ class _AppShellState extends State<AppShell>
   @override
   void didPopNext() => widget.controller.homeShownAgain();
 
+  void _onListAskedAgain() => _focus.toList(
+    widget.controller,
+    FocusScope.of(context, createDependency: false),
+  );
+
+  void _follow(ShellController controller) {
+    AppNavigator.shell = controller;
+    controller.isSidebarHidden.addListener(_onChoice);
+    controller.listAskedAgain.addListener(_onListAskedAgain);
+  }
+
   /// Lets go of [controller], and of its place on [AppNavigator] unless a
   /// shell mounted since has taken it.
   void _leave(ShellController controller) {
     controller.isSidebarHidden.removeListener(_onChoice);
+    controller.listAskedAgain.removeListener(_onListAskedAgain);
     controller.detach(this);
     if (!controller.isAttached && identical(AppNavigator.shell, controller)) {
       AppNavigator.shell = null;
@@ -444,10 +454,8 @@ class _AppShellState extends State<AppShell>
     width: ShellMetrics.sidebarZoneWidth,
     child: AnimatedBuilder(
       animation: _slide,
-      builder: (context, child) => Offstage(
-        offstage: _slide.isDismissed,
-        child: TickerMode(enabled: !_slide.isDismissed, child: child!),
-      ),
+      builder: (context, child) =>
+          _PutAway(isAway: _slide.isDismissed, child: child!),
       child: SlideTransition(
         position: _slideOffset,
         textDirection: Directionality.of(context),
@@ -457,16 +465,118 @@ class _AppShellState extends State<AppShell>
           skipTraversal: true,
           descendantsAreFocusable: _isInline || _isOver,
           child: FocusTraversalGroup(
-            child: AppSidebar(
-              section: widget.controller.section,
-              onRoot: widget.controller.showRoot,
-              onHide: _hideSidebar,
-              onPick: _isInline ? null : _closeSidebar,
-              elevation: _isInline ? 0 : ShellMetrics.sidebarOverElevation,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AppSidebar(
+                  section: widget.controller.section,
+                  onRoot: widget.controller.showRoot,
+                  onHide: _hideSidebar,
+                  onPick: _isInline ? null : _closeSidebar,
+                  elevation: _isInline ? 0 : ShellMetrics.sidebarOverElevation,
+                ),
+                if (!_isInline) const _SidebarEdge(),
+              ],
             ),
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// The line around the sidebar's card while it lies over the content: in the
+/// dark theme the two are one colour and its shadow is not seen on it.
+class _SidebarEdge extends StatelessWidget {
+  const _SidebarEdge();
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Padding(
+      padding: const EdgeInsets.all(ShellMetrics.sidebarInset),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ShellMetrics.sidebarRadius),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+              width: ShellMetrics.sidebarOverEdge,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// [child], kept as it is and while it [isAway] neither drawn nor animated.
+///
+/// A tooltip open on something in it would stay: it is drawn over the window
+/// and not with the button it belongs to, it goes only at the end of its fade,
+/// which needs the tickers that are stopped here, and as long as one is open
+/// it takes every Escape in the app. So the tooltips are dismissed as the
+/// child goes, and with one open the tickers run on until it has faded.
+///
+/// Not by a [TooltipVisibility] over the child: that builds whatever a tooltip
+/// is around anew, and a button that had the keys would come back without
+/// them.
+class _PutAway extends StatefulWidget {
+  const _PutAway({required this.isAway, required this.child});
+
+  final bool isAway;
+  final Widget child;
+
+  @override
+  State<_PutAway> createState() => _PutAwayState();
+}
+
+class _PutAwayState extends State<_PutAway>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade;
+  bool _isFading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fade = AnimationController(vsync: this, duration: ShellMetrics.tooltipFade)
+      ..addStatusListener((status) {
+        if (status.isCompleted) setState(() => _isFading = false);
+      });
+  }
+
+  @override
+  void didUpdateWidget(_PutAway oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isAway && !oldWidget.isAway) {
+      // Not in the build: a tooltip nothing has been seen of yet goes in the
+      // same call, and marks the overlay for another.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _dismissTooltips());
+    }
+  }
+
+  void _dismissTooltips() {
+    if (!mounted || !widget.isAway || !Tooltip.dismissAllToolTips()) return;
+    _fade.reset();
+    setState(() => _isFading = true);
+    // From the frame that starts the child's tickers again, so that it is not
+    // over before the tooltip's own fade.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fade.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: widget.isAway,
+    child: TickerMode(
+      enabled: !widget.isAway || _isFading,
+      child: widget.child,
     ),
   );
 }
@@ -571,23 +681,20 @@ class _Seated extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Offstage(
-      offstage: !isTop,
-      child: TickerMode(
+    return _PutAway(
+      isAway: !isTop,
+      child: HeroMode(
         enabled: isTop,
-        child: HeroMode(
-          enabled: isTop,
-          child: FocusScope.withExternalFocusNode(
-            focusScopeNode: focus,
-            child: ShellSeat(
-              seat: seat,
-              child: MultiBlocProvider(
-                providers: [
-                  BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
-                  BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
-                ],
-                child: seat.entry.page,
-              ),
+        child: FocusScope.withExternalFocusNode(
+          focusScopeNode: focus,
+          child: ShellSeat(
+            seat: seat,
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
+                BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
+              ],
+              child: seat.entry.page,
             ),
           ),
         ),
@@ -623,8 +730,9 @@ class _PageFocus {
   /// Follows the columns of [controller] in the frame that draws them, before
   /// their pages are built. The page that had the keys in [home] keeps them
   /// while it is its column's top one; else the page now on top there takes
-  /// them, or the list's where the column is empty or that page is one the
-  /// list has just opened (D40).
+  /// them, or the list's where the column is empty or that page was opened
+  /// beside the list by no column. One opened there by the list gives them to
+  /// the list whoever had them (D40).
   void follow(ShellController controller, FocusScopeNode home) {
     final list = controller.stackOf(ShellColumn.list);
     final detail = controller.stackOf(ShellColumn.detail);
@@ -663,7 +771,10 @@ class _PageFocus {
       _scopes[top]!.canRequestFocus = true;
     }
     final holder = home.focusedChild;
-    if (holder is _PageScope &&
+    if (placed.contains(_scopes[detail.lastOrNull]) &&
+        detail.last.openedFrom == ShellColumn.list) {
+      toList(controller, home);
+    } else if (holder is _PageScope &&
         !tops.any((top) => identical(_scopes[top], holder))) {
       final next = _scopes[controller.stackOf(holder.column).lastOrNull];
       // One a way back uncovers has been there before, and does take them.
@@ -688,6 +799,13 @@ class _PageFocus {
         scope.dispose();
       }
     });
+  }
+
+  /// Gives the keys to the list's top page, whose row was clicked, and there
+  /// to what had them last.
+  void toList(ShellController controller, FocusScopeNode home) {
+    final list = controller.stackOf(ShellColumn.list).lastOrNull;
+    if (_scopes[list] case final scope?) home.setFirstFocus(scope);
   }
 
   /// Hands what has the keys under [going], which this frame takes away, to

@@ -47,6 +47,20 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   }
 
+  final close = find.descendant(of: body, matching: find.byType(IconButton));
+
+  Future<void> openPanel(WidgetTester tester) async {
+    unawaited(
+      showFormSheet<void>(
+        tester.element(root),
+        kind: FormSheetKind.subSheet,
+        builder: (_) => const SizedBox(height: 300, child: Text('panel')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
+  }
+
   Future<void> pushOver(WidgetTester tester) async {
     unawaited(
       shell.navigator.push<void>(
@@ -140,12 +154,92 @@ void main() {
       expect(bar(tester).center.dx, contentCentre(wide));
     });
 
-    testWidgets("the navigator's, for a page that has left", (tester) async {
+    testWidgets("the navigator's, for a page that has left, and that of a host "
+        'taken from it', (tester) async {
       await shell.pump(tester, surface: wide);
-      CustomSnackbar.show(shell.navigator.context, message);
-      await tester.pump();
-      expect(bar(tester).center.dx, contentCentre(wide));
+      final navigator = shell.navigator.context;
+      for (final raise in [
+        () => CustomSnackbar.show(navigator, message),
+        () => CustomSnackbar.hostOf(navigator).showError(message),
+      ]) {
+        raise();
+        await tester.pump();
+        expect(body, findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(bar(tester).center.dx, contentCentre(wide));
+        OverlaySnackbar.hide();
+        await tester.pump();
+      }
     });
+
+    testWidgets("a seated page's while a panel is over it, and in front of the "
+        'panel', (tester) async {
+      await shell.pump(tester, surface: wide);
+      await openPanel(tester);
+      await raise(tester, root);
+      expect(contentStart(), isPositive);
+      expect(bar(tester).center.dx, contentCentre(wide));
+      expect(bar(tester).bottom, wide.height - AppSpacing.lg);
+      await tester.tap(close);
+      await tester.pump();
+      expect(body, findsNothing);
+      expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
+    });
+
+    testWidgets('one a panel is opened over: it stays where it is, in front of '
+        'the panel', (tester) async {
+      await shell.pump(tester, surface: wide);
+      await raise(tester, root);
+      final alone = bar(tester);
+      await openPanel(tester);
+      expect(bar(tester), alone);
+      await tester.tap(close);
+      await tester.pump();
+      expect(body, findsNothing);
+      expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
+    });
+
+    testWidgets('until one of the window takes its place', (tester) async {
+      await shell.pump(tester, surface: wide);
+      await raise(tester, root);
+      expect(bar(tester).center.dx, contentCentre(wide));
+      await openPanel(tester);
+
+      CustomSnackbar.show(
+        tester.element(find.text('panel')),
+        'Another',
+        overSheet: true,
+      );
+      await tester.pump();
+      expect(body, findsOneWidget);
+      expect(find.text(message), findsNothing);
+      expect(contentStart(), isPositive);
+      expect(bar(tester).center.dx, wide.width / 2);
+    });
+  });
+
+  testWidgets('it is one height with an action and without, its ✕ the '
+      "toolbar's button", (tester) async {
+    await shell.pump(tester, surface: wide);
+    await raise(tester, root);
+    expect(bar(tester).height, 48);
+    expect(
+      tester.getSize(close),
+      const Size.square(ShellMetrics.toolbarButtonSize),
+    );
+    expect(
+      tester.getSize(find.byIcon(Icons.close)),
+      const Size.square(ShellMetrics.snackbarCloseGlyph),
+    );
+
+    CustomSnackbar.showWithAction(
+      tester.element(root),
+      message: message,
+      actionLabel: 'Undo',
+      onAction: () {},
+    );
+    await tester.pump();
+    expect(bar(tester).height, 48);
   });
 
   testWidgets('without the sidebar it is in the middle of the window', (
@@ -234,15 +328,7 @@ void main() {
     testWidgets("a panel's, by its own context or by that of the page "
         'beneath it', (tester) async {
       await shell.pump(tester, surface: wide);
-      unawaited(
-        showFormSheet<void>(
-          tester.element(root),
-          kind: FormSheetKind.subSheet,
-          builder: (_) => const SizedBox(height: 300, child: Text('panel')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
+      await openPanel(tester);
 
       for (final from in [find.text('panel'), root]) {
         CustomSnackbar.show(tester.element(from), message, overSheet: true);

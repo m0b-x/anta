@@ -2165,7 +2165,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     if (route is PageRoute) _pageRoutes.add(route);
     _keepMounted(route);
     super.didPush(route, previousRoute);
-    AppNavigator.shell?.routesChanged();
+    AppNavigator.shell?.routesChanged(pushed: route);
   }
 
   /// The assert does not prevent the pop, which has happened by now: that is
@@ -2209,6 +2209,6 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     }
     _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
-    AppNavigator.shell?.routesChanged();
+    AppNavigator.shell?.routesChanged(pushed: newRoute);
   }
 }

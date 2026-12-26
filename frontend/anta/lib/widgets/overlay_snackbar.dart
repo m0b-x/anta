@@ -257,6 +257,11 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
           color: colorScheme.onSurface,
           fontSize: AppTheme.menuLabelSize,
         );
+    final isMac = MacLayout.active;
+    final double closeBox = isMac ? ShellMetrics.toolbarButtonSize : 36;
+    final double closeReach = isMac && widget.showCloseIcon
+        ? ShellMetrics.snackbarCloseReach
+        : 0;
     // The overlay sits in a full-bleed route that applies no system inset,
     // so the bar clears the taller of the keyboard and the navigation bar
     // itself — the clearance rule every overlay of this app follows. Read
@@ -296,8 +301,8 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
               child: Padding(
                 padding: EdgeInsets.only(
                   left: 16,
-                  top: widget.verticalPadding,
-                  bottom: widget.verticalPadding,
+                  top: widget.verticalPadding - closeReach,
+                  bottom: widget.verticalPadding - closeReach,
                   right: widget.showCloseIcon ? 8 : 16,
                 ),
                 child: Row(
@@ -305,9 +310,12 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
                     // A replace, as `SnackBar` does with its content: a merge
                     // into the Material's bodyMedium drew a taller line.
                     Expanded(
-                      child: DefaultTextStyle(
-                        style: textStyle,
-                        child: widget.content,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: closeReach),
+                        child: DefaultTextStyle(
+                          style: textStyle,
+                          child: widget.content,
+                        ),
                       ),
                     ),
                     if (widget.showCloseIcon)
@@ -320,7 +328,7 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
                             color:
                                 barTheme.closeIconColor ??
                                 colorScheme.onSurfaceVariant,
-                            size: 20,
+                            size: isMac ? ShellMetrics.snackbarCloseGlyph : 20,
                           ),
                           // The app always provides its localizations; a bare
                           // MaterialApp (a host in a widget test) falls back to
@@ -332,9 +340,9 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
                               ).closeButtonTooltip,
                           onPressed: widget.onDismiss,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
+                          constraints: BoxConstraints(
+                            minWidth: closeBox,
+                            minHeight: closeBox,
                           ),
                         ),
                       ),

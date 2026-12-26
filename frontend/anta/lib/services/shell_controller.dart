@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../models/nav_destination.dart';
+import 'app_navigator.dart';
 import 'page_seat.dart';
 
 /// Where a page opened on the Mac lands.
@@ -115,9 +116,10 @@ class _Move {
 
   bool hasWaited = false;
 
-  /// Whether the page it waited for took itself away from under something over
-  /// the shell. That is the gone page's question and not a form of the
-  /// user's, so it holds the move back and does not drop it.
+  /// Whether the page it waited for took itself away from under a question its
+  /// own ask had put up, with nothing else over the shell
+  /// ([_Question.isAllOver]). That one holds the move back until it is closed;
+  /// anything else there may be the user's form, and drops it.
   bool waitsForFront = false;
 }
 
@@ -134,6 +136,23 @@ class _Question {
   /// Its key among the page's guards.
   final Object guard;
   final LeaveAsk ask;
+
+  /// The routes the ask itself has pushed: a push is heard of in the zone it
+  /// was made in, and the user's tap on another page is in none of this
+  /// question's. One the ask has pushed by somebody else, a bloc's listener,
+  /// goes for the user's.
+  final Set<Route<dynamic>> raised = {};
+
+  /// Whether what lies over [home] is of the ask's own raising, all of it.
+  bool isAllOver(Route<dynamic> home) {
+    final over = AppNavigator.routeObserver.mountedRoutes.where(
+      (route) =>
+          route.isActive &&
+          !identical(route, home) &&
+          identical(route.navigator, home.navigator),
+    );
+    return over.isNotEmpty && over.every(raised.contains);
+  }
 
   final Completer<bool> _answer = Completer<bool>();
 
@@ -239,6 +258,13 @@ class ShellController extends ChangeNotifier {
   /// The shell's to call, after the frame that laid it out.
   void contentStartsAt(double start) => _contentStart.value = start;
 
+  final _Signal _listAskedAgain = _Signal();
+
+  /// Tells that the list asked for the page the detail shows already. No page
+  /// moves by it, so this notifier is silent, but the keys do: they go to the
+  /// list as when its row opens another page (D40 of `docs/macos-seam.md`).
+  Listenable get listAskedAgain => _listAskedAgain;
+
   ShellColumn? _landed;
 
   /// The column the last [place] seated its page in, or found it in already;
@@ -293,6 +319,7 @@ class ShellController extends ChangeNotifier {
     _endRound();
     if (_ownsSidebarHidden) isSidebarHidden.dispose();
     _contentStart.dispose();
+    _listAskedAgain.dispose();
     super.dispose();
   }
 
@@ -340,8 +367,15 @@ class ShellController extends ChangeNotifier {
 
   /// The route observer's to call after every change of the routes, a sheet's
   /// and a dialog's too: the home itself hears of neither, nor of a page
-  /// removed and not popped.
-  void routesChanged() {
+  /// removed and not popped. [pushed] is the route that came, null when one
+  /// went; to be called in the pusher's own turn, for whose zone it reads.
+  void routesChanged({Route<dynamic>? pushed}) {
+    final asked = _asked;
+    if (pushed != null &&
+        asked != null &&
+        identical(Zone.current[_Question.zoneKey], asked)) {
+      asked.raised.add(pushed);
+    }
     _endStaleCover();
     // Not in this call: the navigator is in the middle of its change, and a
     // guard may open its question.
@@ -470,6 +504,9 @@ class ShellController extends ChangeNotifier {
     if (to != null && to.isSamePlaceAs(there)) {
       _dropPending();
       _landed = column;
+      if (place == PagePlace.detail && asking == ShellColumn.list) {
+        _listAskedAgain.send();
+      }
       return Future<T?>.value();
     }
     final entry = ColumnEntry(page, destination: to, openedFrom: asking);
@@ -584,15 +621,15 @@ class ShellController extends ChangeNotifier {
   ///
   /// Not a [_Move], which is what the user asked for: it asks no guard, the
   /// page's own included, and leaves a pick that waits waiting. The pick only
-  /// loses a question this page was being asked, and goes on: at once, or
-  /// once the shell is in front again, for that question may still be open
-  /// over it.
+  /// loses a question this page was being asked, and goes on: at once, or,
+  /// with what this page's ask had put up still open, once that is closed.
+  /// Under anything else it is dropped, as under an answer ([_advance]).
   void _leave(ColumnSeat seat, Object? result) {
     final ColumnSeat(:column, :entry) = seat;
     final pages = _stack(column);
     if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
     _revision++;
-    final wasAsked = identical(_asked?.page, entry);
+    final asked = _asked;
     Completer<bool>? wayBack;
     if (_pending case _Move(:final back?) when identical(back.page, entry)) {
       _pending = null;
@@ -603,11 +640,11 @@ class ShellController extends ChangeNotifier {
         if (!identical(page, entry)) page,
     ], result: result);
     wayBack?.complete(true);
-    if (!wasAsked) return;
-    if (isInFront) {
-      _advance();
-    } else {
+    if (asked == null || !identical(asked.page, entry)) return;
+    if (_home case final home? when asked.isAllOver(home)) {
       _pending?.waitsForFront = true;
+    } else {
+      _advance();
     }
   }
 
@@ -844,6 +881,11 @@ class ShellController extends ChangeNotifier {
       entry._left.complete(result);
     }
   }
+}
+
+/// Something that happens and has no value.
+class _Signal extends ChangeNotifier {
+  void send() => notifyListeners();
 }
 
 /// What one page that listens was last told.

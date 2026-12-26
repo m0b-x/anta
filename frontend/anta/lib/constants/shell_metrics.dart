@@ -144,4 +144,17 @@ abstract final class ShellMetrics {
   static const double popoverWidth = 320;
   static const double popoverRadius = 14;
   static const double popoverHeaderHeight = 40;
+
+  /// The line around the sidebar over the content.
+  static const double sidebarOverEdge = 1;
+
+  /// How long what is put away is animated for the sake of a tooltip that was
+  /// open on it: longer than the 75 ms a tooltip fades out in.
+  static const Duration tooltipFade = Duration(milliseconds: 100);
+
+  /// A message's ✕ is the toolbar's button, with this glyph. It would make
+  /// the bar higher than its line of text does, so there the bar's padding is
+  /// [snackbarCloseReach] less, above and below, and the text has it back.
+  static const double snackbarCloseGlyph = 18;
+  static const double snackbarCloseReach = 4;
 }

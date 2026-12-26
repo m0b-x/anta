@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
@@ -162,6 +163,131 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('page allNotes'), findsOneWidget);
       expect(answered, isFalse, reason: 'it is shown now');
+    });
+
+    group("beside a page that takes itself away is another page's form, and "
+        'drops the pick: its result reaches the page that opened it', () {
+      late BuildContext opener;
+      late ColumnEntry asked;
+      late bool dropped;
+      late List<Object?> results;
+
+      /// A pick that waits for the note beside the list, guarded by [asks].
+      Future<void> pickOver(
+        WidgetTester tester, {
+        Future<bool?> Function(BuildContext context)? asks,
+      }) async {
+        shell = ShellHarness(
+          places: {
+            NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+            NavDestinationKind.note: (_) => PagePlace.detail,
+          },
+        );
+        await shell.pump(tester);
+        unawaited(shell.open(allNotesPlace));
+        unawaited(
+          shell.open(
+            NavDestination.note(noteId: 'n1', folderId: 'f1'),
+            page: _Guarded(asks: asks),
+          ),
+        );
+        await tester.pumpAndSettle();
+        opener = tester.element(find.text('page allNotes'));
+        page = tester.state<_GuardedState>(find.byType(_Guarded));
+        asked = shell.controller.stackOf(ShellColumn.detail).single;
+        dropped = false;
+        unawaited(shell.open(calendarPlace).then((_) => dropped = true));
+        await tester.pumpAndSettle();
+        expect(page.asked, [LeaveReason.section]);
+      }
+
+      Future<void> openFromTheList(WidgetTester tester) async {
+        results = [];
+        unawaited(
+          showModalBottomSheet<String>(
+            context: opener,
+            builder: (_) => const Text('form'),
+          ).then((result) => results.add(opener.mounted ? result : 'nobody')),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> leave(WidgetTester tester) async {
+        ColumnSeat(shell.controller, ShellColumn.detail, asked).leave();
+        await tester.pumpAndSettle();
+        expect(page.mounted, isFalse);
+      }
+
+      Future<void> closeForm(WidgetTester tester) async {
+        expect(find.text('form'), findsOneWidget);
+        shell.navigator.pop('typed');
+        await tester.pumpAndSettle();
+        expect(results, ['typed']);
+        expect(shell.controller.section, allNotesPlace);
+      }
+
+      testWidgets('with a silent ask', (tester) async {
+        await pickOver(tester);
+        await openFromTheList(tester);
+        await leave(tester);
+        expect(dropped, isTrue);
+        await closeForm(tester);
+      });
+
+      testWidgets("after the ask's own question was closed", (tester) async {
+        await pickOver(
+          tester,
+          asks: (context) async {
+            await _question(context);
+            return Completer<bool>().future;
+          },
+        );
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        await openFromTheList(tester);
+        await leave(tester);
+        expect(dropped, isTrue);
+        await closeForm(tester);
+      });
+
+      testWidgets("under the ask's own question", (tester) async {
+        final saved = Completer<void>();
+        await pickOver(
+          tester,
+          asks: (context) async {
+            await saved.future;
+            return context.mounted ? _question(context) : false;
+          },
+        );
+        await openFromTheList(tester);
+        saved.complete();
+        await tester.pumpAndSettle();
+        await leave(tester);
+        expect(dropped, isTrue);
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        await closeForm(tester);
+      });
+
+      testWidgets('and not a question the ask puts after a write of its own, '
+          'which holds the pick', (tester) async {
+        final saved = Completer<void>();
+        await pickOver(
+          tester,
+          asks: (context) async {
+            await saved.future;
+            return context.mounted ? _question(context) : false;
+          },
+        );
+        saved.complete();
+        await tester.pumpAndSettle();
+        await leave(tester);
+        expect(dropped, isFalse);
+        expect(shell.controller.section, allNotesPlace);
+        await tester.tap(find.text('Keep'));
+        await tester.pumpAndSettle();
+        expect(shell.controller.section, calendarPlace);
+      });
     });
 
     testWidgets('after such a page has gone still drops the pick, once the '

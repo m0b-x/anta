@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -202,6 +204,70 @@ void main() {
       await tester.pump();
       expect([inList.isShown, inDetail.isShown], [false, true]);
       expect(PageSeat.of(probe(tester, 'over').context)!.isShown, isTrue);
+    });
+  });
+
+  group('a button that covers its own page', () {
+    final door = find.byIcon(Icons.door_front_door_rounded);
+
+    Future<void> showDoor(WidgetTester tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      unawaited(
+        shell.open(
+          notePlace,
+          page: _Door(() => shell.cover(const StubPage('over'), from: detail)),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('takes its tooltip with it, which opens again when the page is '
+        'back', (tester) async {
+      await showDoor(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (var i = 0; i < 2; i++) {
+        await mouse.moveTo(tester.getCenter(door));
+        await tester.pumpAndSettle();
+        expect(find.text(_Door.tooltip), findsOneWidget);
+
+        // A press shorter than the tooltip's fade.
+        await mouse.down(tester.getCenter(door));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        await mouse.up();
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.pumpAndSettle();
+        expect(find.text('page over'), findsOneWidget);
+        expect(find.text(_Door.tooltip), findsNothing);
+        expect(Tooltip.dismissAllToolTips(), isFalse);
+        expect(
+          TickerMode.valuesOf(
+            tester.element(find.byType(_Door, skipOffstage: false)),
+          ).enabled,
+          isFalse,
+        );
+
+        await mouse.moveTo(Offset.zero);
+        await shell.controller.leaveTop(detail);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('has the keys again when the page is back', (tester) async {
+      await showDoor(tester);
+      final button = Focus.of(tester.element(door))..requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('page over'), findsOneWidget);
+      expect(button.hasFocus, isFalse);
+
+      await shell.controller.leaveTop(detail);
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isTrue);
     });
   });
 
@@ -586,8 +652,108 @@ void main() {
       });
     }
 
-    testWidgets('stay in the list while its rows open pages, and go to it from '
-        "the page a row's replaces; a page the detail opens takes them over", (
+    /// The page whose scope the keys are in, or null when no page's has them.
+    /// The seam promises no more of a row's click: which node of the list has
+    /// them is for the list to say.
+    String? keysIn() {
+      final holder = FocusManager.instance.primaryFocus!;
+      return [holder, ...holder.ancestors]
+          .map((node) => node.debugLabel)
+          .where((label) => label?.startsWith('Page in the') ?? false)
+          .firstOrNull;
+    }
+
+    group('of a click on a row of the list are the list\'s', () {
+      const inList = 'Page in the list column';
+      const inDetail = 'Page in the detail column';
+
+      Future<void> click(WidgetTester tester, String id) async {
+        await tester.tap(find.text('row $id'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> showList(WidgetTester tester) async {
+        await shell.pump(tester);
+        unawaited(shell.open(allNotesPlace, page: const _Rows()));
+        await tester.pumpAndSettle();
+        expect(find.text('row n1'), findsOneWidget);
+      }
+
+      testWidgets('when nobody had them', (tester) async {
+        await showList(tester);
+        expect(keysIn(), isNull);
+        await click(tester, 'n1');
+        expect(find.byKey(const ValueKey('n1 first')), findsOneWidget);
+        expect(keysIn(), inList);
+      });
+
+      testWidgets('when a field of the list or a row of the sidebar had them', (
+        tester,
+      ) async {
+        await showList(tester);
+        await focus(tester, 'list first');
+        await click(tester, 'n1');
+        expect(keysIn(), inList);
+
+        Focus.of(
+          tester.element(find.byIcon(Icons.folder_rounded)),
+        ).requestFocus();
+        await tester.pump();
+        expect(keysIn(), isNull);
+        await click(tester, 'n2');
+        expect(find.byKey(const ValueKey('n2 first')), findsOneWidget);
+        expect(keysIn(), inList);
+      });
+
+      testWidgets("when the page it replaces had them, or one over that page", (
+        tester,
+      ) async {
+        await showList(tester);
+        await click(tester, 'n1');
+        await focus(tester, 'n1 second');
+        expect(keysIn(), inDetail);
+        await click(tester, 'n2');
+        expect(find.byKey(const ValueKey('n2 first')), findsOneWidget);
+        expect(keysIn(), inList);
+
+        shell.cover(const _Fields('over'), from: detail);
+        await tester.pumpAndSettle();
+        await focus(tester, 'over second');
+        expect(keysIn(), inDetail);
+        await click(tester, 'n1');
+        expect(find.byKey(const ValueKey('n1 first')), findsOneWidget);
+        expect(keysIn(), inList);
+      });
+
+      testWidgets("when the row's page is open already and had them", (
+        tester,
+      ) async {
+        await showList(tester);
+        await click(tester, 'n1');
+        final page = shell.controller.stackOf(detail).single;
+        await focus(tester, 'n1 second');
+        expect(keysIn(), inDetail);
+
+        await click(tester, 'n1');
+        expect(shell.controller.stackOf(detail).single, same(page));
+        expect(keysIn(), inList);
+      });
+    });
+
+    testWidgets('of a page already open stay with it when it is asked for '
+        'again by no column', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace, page: const _Fields('list')));
+      unawaited(shell.open(notePlace, page: const _Fields('note')));
+      await tester.pump();
+      await focus(tester, 'note second');
+      unawaited(shell.open(notePlace));
+      await tester.pumpAndSettle();
+      expect(focused(), 'note second');
+    });
+
+    testWidgets('stay in the list while pages open beside it, and go to it '
+        'from the one replaced; a page the detail opens takes them over', (
       tester,
     ) async {
       await shell.pump(tester);
@@ -607,8 +773,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(focused(), 'list second');
 
-      for (final (from, id) in [(null, 'n2'), (list, 'n3'), (detail, 'n4')]) {
-        await focus(tester, '${id == 'n2' ? 'note' : 'other'} second');
+      for (final (from, id) in [(null, 'n2'), (detail, 'n3')]) {
+        await focus(tester, '${from == null ? 'note' : 'other'} second');
         unawaited(
           AppNavigator.rootPush<void>(
             _Fields('other', autofocus: true, key: ValueKey(id)),
@@ -637,15 +803,15 @@ void main() {
       expect(focused(), 'Page in the detail column');
     });
 
-    testWidgets('nobody has go to a page that asks for them, but for one a row '
-        'of the list opened', (tester) async {
+    testWidgets('nobody has go to a page that asks for them, but for one no '
+        'column opened beside the list', (tester) async {
       await shell.pump(tester);
       unawaited(shell.open(allNotesPlace));
       unawaited(
         shell.open(notePlace, page: const _Fields('note', autofocus: true)),
       );
       await tester.pumpAndSettle();
-      expect(focused(), isNot(contains('note')));
+      expect(keysIn(), isNull);
 
       unawaited(
         shell.open(
@@ -883,6 +1049,63 @@ class _FieldsState extends State<_Fields> {
             autofocus: widget.autofocus && node == _nodes.first,
           ),
       ],
+    ),
+  );
+}
+
+/// A list with a field and two rows, each opening a page of [_Fields] named
+/// after its note, which asks for the keys.
+class _Rows extends StatefulWidget {
+  const _Rows();
+
+  @override
+  State<_Rows> createState() => _RowsState();
+}
+
+class _RowsState extends State<_Rows> {
+  final FocusNode _field = FocusNode(debugLabel: 'list first');
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Column(
+      children: [
+        TextField(key: const ValueKey('list first'), focusNode: _field),
+        for (final id in ['n1', 'n2'])
+          ListTile(
+            title: Text('row $id'),
+            onTap: () => AppNavigator.push<void>(
+              context,
+              _Fields(id, autofocus: true),
+              destination: NavDestination.note(noteId: id, folderId: 'f1'),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// A page with a button that has a tooltip and covers its own page.
+class _Door extends StatelessWidget {
+  const _Door(this.onPressed);
+
+  final VoidCallback onPressed;
+
+  static const String tooltip = 'Open the door';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: const Icon(Icons.door_front_door_rounded),
+      ),
     ),
   );
 }

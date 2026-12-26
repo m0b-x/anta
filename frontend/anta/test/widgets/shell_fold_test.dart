@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
@@ -22,7 +23,10 @@ import 'package:anta/widgets/app_sidebar.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 
 import '../services/pairing_support.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/shell_harness.dart';
+
+typedef _Go = Future<void> Function(WidgetTester tester, TestGesture mouse);
 
 /// The Mac's sidebar as it folds: beside the content, away, and over it; what
 /// it reserves on the toolbar line, who has the keys then, and the menu's
@@ -423,6 +427,122 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expectAway('dismissed');
+  });
+
+  group("Hide Sidebar's tooltip goes with the sidebar", () {
+    final tooltip = find.text(l10n.menuHideSidebar);
+
+    Future<TestGesture> pointer(WidgetTester tester) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(600, 400));
+      addTearDown(mouse.removePointer);
+      return mouse;
+    }
+
+    for (final (name, seen, go) in <(String, bool, _Go)>[
+      ('by the command', true, (_, _) async => command().invoke()),
+      ('by it before it is seen', false, (_, _) async => command().invoke()),
+      (
+        'by a click shorter than its fade',
+        true,
+        (tester, mouse) async {
+          await mouse.down(tester.getCenter(hide));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 20));
+          await mouse.up();
+          await tester.pump(const Duration(milliseconds: 20));
+        },
+      ),
+      ('by the window', true, (tester, _) => resize(tester, narrow)),
+    ]) {
+      testWidgets('$name, and opens again when it is back', (tester) async {
+        await pump(tester, wide);
+        final mouse = await pointer(tester);
+        await mouse.moveTo(tester.getCenter(hide));
+        if (seen) {
+          await tester.pumpAndSettle();
+          expect(tooltip, findsOneWidget);
+        }
+
+        await go(tester, mouse);
+        await tester.pumpAndSettle();
+        expect(sidebar, findsNothing);
+        expect(tooltip, findsNothing);
+        expect(
+          Tooltip.dismissAllToolTips(),
+          isFalse,
+          reason: 'an open one takes every Escape',
+        );
+        expect(
+          TickerMode.valuesOf(
+            tester.element(find.byType(AppSidebar, skipOffstage: false)),
+          ).enabled,
+          isFalse,
+        );
+
+        await mouse.moveTo(const Offset(600, 400));
+        shell.controller.isSidebarHidden.value = false;
+        await resize(tester, wide);
+        await tester.pumpAndSettle();
+        await mouse.moveTo(tester.getCenter(hide));
+        await tester.pumpAndSettle();
+        expect(tooltip, findsOneWidget);
+      });
+    }
+
+    testWidgets('from over the content', (tester) async {
+      await pump(tester, narrow);
+      await bringOver(tester);
+      final mouse = await pointer(tester);
+      await mouse.moveTo(tester.getCenter(hide));
+      await tester.pumpAndSettle();
+      expect(tooltip, findsOneWidget);
+
+      command().invoke();
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      expect(tooltip, findsNothing);
+      expect(Tooltip.dismissAllToolTips(), isFalse);
+    });
+  });
+
+  testWidgets('over the content alone its card has a line around it, in both '
+      'themes', (tester) async {
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      shell = ShellHarness();
+      useMacLayout(tester, surface: wide);
+      await tester.pumpWidget(shell.app(theme: theme, leadingInset: inset));
+      await tester.pumpAndSettle();
+      final line = find.byWidgetPredicate(
+        (widget) => switch (widget) {
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              shape: RoundedRectangleBorder(:final side),
+            ),
+          ) =>
+            side ==
+                BorderSide(
+                  color: theme.colorScheme.outlineVariant,
+                  width: ShellMetrics.sidebarOverEdge,
+                ),
+          _ => false,
+        },
+      );
+      expect(line, findsNothing);
+
+      await resize(tester, narrow);
+      await bringOver(tester);
+      expect(
+        tester.getRect(line),
+        tester.getRect(
+          find.descendant(of: sidebar, matching: find.byType(Material)).first,
+        ),
+      );
+      await tester.tap(hide);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing, reason: 'the line takes no click');
+    }
   });
 
   testWidgets('what an earlier launch kept is there in the first frame, and '

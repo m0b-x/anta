@@ -232,7 +232,11 @@ class CustomSnackbar {
   /// behind a write — is still said, over the page beneath, on the road
   /// this page's bar would have taken.
   static SnackbarHost hostOf(BuildContext context) => SnackbarHost._(
-    overlay: Overlay.maybeOf(context),
+    // The navigator's own context lies above its overlay, and on the Mac there
+    // is no Scaffold road to take it, as in [OverlaySnackbar.showContent].
+    overlay:
+        Overlay.maybeOf(context) ??
+        (MacLayout.active ? Navigator.maybeOf(context)?.overlay : null),
     messenger: ScaffoldMessenger.maybeOf(context),
     overlayRoad: _takesOverlay(context),
     area: SnackbarArea.of(context),
