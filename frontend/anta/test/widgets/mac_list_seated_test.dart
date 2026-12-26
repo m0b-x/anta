@@ -33,7 +33,6 @@ import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/search_field_app_bar.dart';
 import 'package:anta/widgets/search_surface.dart';
-import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
@@ -806,6 +805,7 @@ void main() {
 
     inTheList('a move of rows written while it is covered is read when it is '
         'shown', (tester, seated) async {
+      seated.library.sortByHand('training');
       await seated.openFolder(tester, 'training');
       await _selectFirstNote(tester);
 
@@ -2004,9 +2004,9 @@ void main() {
       expect(_bar(tester).title, 'Training');
 
       await _selectFirstNote(tester);
-      expect(find.byType(SelectionAppBar), findsOneWidget);
+      expect(_selected(tester), 1);
       await _systemBack(tester);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_selected(tester), isNull);
       expect(_stack(seated, ShellColumn.list), ['training']);
     });
 
@@ -2319,17 +2319,21 @@ void main() {
       expect(_selected(tester), 1);
     });
 
-    inTheList('today: still counts a note that another device deleted', (
-      tester,
-      seated,
-    ) async {
+    inTheList('counts a note no more that another device deleted, and ends '
+        'with the last one', (tester, seated) async {
       await seated.openFolder(tester, 'training');
       await _selectFirstNote(tester);
+      await _openRow(tester, 'Session 43');
       seated.library.removeNote('s45');
       await settle(tester);
-
       expect(find.widgetWithText(NoteRow, 'Session 45'), findsNothing);
       expect(_selected(tester), 1);
+
+      seated.library.moveNote('s43', to: 'money');
+      await settle(tester);
+      expect(_selected(tester), isNull);
+      await _openRow(tester, 'Session 42');
+      expect(_stack(seated, ShellColumn.detail), ['s42']);
     });
 
     inTheList('makes a click pick a row and open nothing', (
@@ -2377,7 +2381,7 @@ void main() {
 
       await _wheel(tester, -200);
       await _systemBack(tester);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_selected(tester), isNull);
       expect(_offset(tester), 100);
 
       await SeatedListHarness.selectRow(tester, whole);
@@ -2387,6 +2391,7 @@ void main() {
     });
 
     inTheList('a mouse drags a row by its handle', (tester, seated) async {
+      seated.library.sortByHand('training');
       await seated.openFolder(tester, 'training');
       await _selectFirstNote(tester);
       await _dragByHandle(tester);
@@ -2415,7 +2420,7 @@ void main() {
         await settle(tester);
 
         expect(_id(SemanticsIds.rowActionSelect), findsNothing);
-        expect(find.byType(SelectionAppBar), findsNothing);
+        expect(_selected(tester), isNull);
         expect(_stack(seated, column), before);
         await press.up();
         await settle(tester);
@@ -2431,7 +2436,7 @@ void main() {
       await SeatedListHarness.openRowMenu(tester, find.byType(NoteRow).first);
 
       expect(_id(SemanticsIds.rowActionSelect), findsOneWidget);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_selected(tester), isNull);
       expect(_stack(seated, ShellColumn.detail), isEmpty);
     });
   });
@@ -2652,60 +2657,14 @@ void main() {
       expect(shown(tester), ['Money', 'Training']);
     });
 
-    /// Drags Root's first folder under its second, which turns its order to
-    /// the person's own.
-    Future<void> dragFirst(WidgetTester tester) async {
-      await SeatedListHarness.selectRow(tester, find.byType(FolderRow).first);
-      final drag = await tester.startGesture(
-        tester.getCenter(_id(SemanticsIds.browserDragHandle(1))),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump(const Duration(milliseconds: 50));
-      for (var i = 0; i < 6; i++) {
-        await drag.moveBy(const Offset(0, 20));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      await drag.up();
-      await settle(tester);
-    }
-
-    /// The order Root's next page would open in.
-    Future<FoldersSortOrder> kept(
-      WidgetTester tester,
-      SeatedListHarness seated,
+    inTheList('is never the person\'s own, and its rows have no handle', (
+      tester,
+      seated,
     ) async {
-      await seated.openAllNotes(tester);
-      seated.library.folderSorts.clear();
       await seated.openRoot(tester);
-      return seated.library.folderSorts.first;
-    }
-
-    inTheList('is the person\'s own after a drag, and the one before it where '
-        'that was not written', (tester, seated) async {
-      await seated.openRoot(tester);
-      await dragFirst(tester);
-      expect(seated.library.reorders.written, hasLength(1));
-      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
-
-      await _sortFromZ(tester);
-      final gate = seated.library.reorders.gate = Completer<void>();
-      await dragFirst(tester);
-      gate.completeError(StateError('not written'));
-      await settle(tester);
-      expect(await kept(tester, seated), FoldersSortOrder.nameDesc);
-    });
-
-    inTheList('is not put back by a page of Root that is gone, over the one '
-        'given since', (tester, seated) async {
-      await seated.openRoot(tester);
-      final gate = seated.library.reorders.gate = Completer<void>();
-      await dragFirst(tester);
-      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
-      await _sortFromZ(tester);
-
-      gate.completeError(StateError('not written'));
-      await settle(tester);
-      expect(await kept(tester, seated), FoldersSortOrder.nameDesc);
+      await SeatedListHarness.selectRow(tester, find.byType(FolderRow).first);
+      expect(_selected(tester), 1);
+      expect(find.byIcon(Icons.drag_handle), findsNothing);
     });
   });
 }
@@ -2741,8 +2700,8 @@ List<String> _path(WidgetTester tester) =>
 NoteRow _firstNote(WidgetTester tester) =>
     tester.widget<NoteRow>(find.byType(NoteRow).first);
 
-int _selected(WidgetTester tester) =>
-    tester.widget<SelectionAppBar>(find.byType(SelectionAppBar)).count;
+/// How many rows are picked, null for no selection.
+int? _selected(WidgetTester tester) => SeatedListHarness.pickedCount(tester);
 
 double _offset(WidgetTester tester) => tester
     .widget<CustomScrollView>(find.byType(CustomScrollView))

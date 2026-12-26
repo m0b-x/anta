@@ -4123,6 +4123,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{No notes} =1{1 note} other{{count} notes}}'**
   String noteCountLabel(int count);
 
+  /// How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, other{{count} selected}}'**
+  String selectedCount(int count);
+
   /// Joins an already-pluralised folder count and note count, e.g. "3 folders, 5 notes"
   ///
   /// In en, this message translates to:

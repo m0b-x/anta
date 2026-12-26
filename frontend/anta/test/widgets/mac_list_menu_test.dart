@@ -12,7 +12,6 @@ import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/label_dot.dart';
 import 'package:anta/widgets/note_row.dart';
-import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -294,7 +293,7 @@ void main() {
         expect(FocusManager.instance.primaryFocus, same(keys));
         expect(seated.controller.stackOf(ShellColumn.detail), isEmpty);
         expect(seated.controller.stackOf(ShellColumn.list), hasLength(1));
-        expect(find.byType(SelectionAppBar), findsNothing);
+        expect(_count(tester), isNull);
       }
       expect(seated.library.acts, isEmpty);
     });
@@ -332,7 +331,7 @@ void main() {
       testWidgets('selects the $kind', (tester) async {
         await open(tester, SemanticsIds.rowActionSelect);
         expect(_count(tester), 1);
-        expect(_inRow(id, find.byIcon(Icons.drag_handle)), findsOneWidget);
+        expect(_inRow(id, find.byIcon(Icons.drag_handle)), findsNothing);
       });
 
       testWidgets('renames the $kind, after its name was asked for', (
@@ -463,7 +462,7 @@ void main() {
       await _choose(tester, SemanticsIds.rowActionMove);
       await _pickMoney(tester);
       expect(seated.library.acts, ['move winter money', 'move s45 money']);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_count(tester), isNull);
       expect(find.text(l10n.undo), findsOneWidget);
     });
 
@@ -477,7 +476,7 @@ void main() {
       expect(_ringed(tester), ['winter']);
       await _choose(tester, SemanticsIds.labelSwatch('blue'));
       expect(seated.library.acts, ['label winter blue', 'label s45 blue']);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_count(tester), isNull);
       expect(_ringed(tester), isEmpty);
 
       await SeatedListHarness.selectRow(tester, _row('winter'));
@@ -506,7 +505,7 @@ void main() {
       await tester.tap(_id(SemanticsIds.sheetConfirm));
       await settle(tester);
       expect(seated.library.acts, ['delete winter', 'delete s45']);
-      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_count(tester), isNull);
     });
 
     testWidgets('is the row\'s own beside them, and leaves them picked', (
@@ -525,9 +524,6 @@ void main() {
       await settle(tester);
       expect(seated.library.acts.last, 'delete s43');
       expect(_count(tester), 2);
-      for (final id in ['winter', 's45']) {
-        expect(_inRow(id, find.byIcon(Icons.drag_handle)), findsOneWidget);
-      }
     });
   });
 
@@ -767,8 +763,8 @@ List<String> _ringed(WidgetTester tester) => [
       id,
 ];
 
-int _count(WidgetTester tester) =>
-    tester.widget<SelectionAppBar>(find.byType(SelectionAppBar)).count;
+/// How many rows are picked, null for no selection.
+int? _count(WidgetTester tester) => SeatedListHarness.pickedCount(tester);
 
 Future<void> _choose(WidgetTester tester, String id) async {
   await tester.tap(_id(id), kind: PointerDeviceKind.mouse);

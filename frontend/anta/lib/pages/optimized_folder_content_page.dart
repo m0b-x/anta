@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -24,6 +25,7 @@ import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
 import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
+import '../controllers/row_picker.dart';
 import '../controllers/selection_controller.dart';
 import '../models/content_item.dart';
 import '../models/export_format.dart';
@@ -31,6 +33,7 @@ import '../models/folder.dart';
 import '../models/folder_change.dart';
 import '../models/item_label.dart';
 import '../models/movable_item.dart';
+import '../models/note_change.dart';
 import '../models/note_metadata.dart';
 import '../models/search_scope.dart';
 import '../models/share_overview.dart' show ShareChange;
@@ -69,6 +72,7 @@ import '../widgets/toolbar_title.dart';
 import '../widgets/unified_app_bars.dart';
 import '../utils/bloc_helpers.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/dragged_order.dart';
 import '../utils/file_picker_error.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
@@ -299,6 +303,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   late final SelectionController _selection = SelectionController();
   StreamSubscription<Set<MovableItemRef>>? _selectionSub;
 
+  /// How the Mac's pointer picks into [_selection], in a list column.
+  late final RowPicker _picker = RowPicker(_selection);
+
+  /// The Mac's list as what has the keys where no control of the page does.
+  final FocusNode _listKeys = FocusNode(debugLabel: 'Notes list');
+
+  /// In a list column, the orders that drags gave the two groups and that are
+  /// not read back yet.
+  final DraggedOrder _draggedFolders = DraggedOrder();
+  final DraggedOrder _draggedNotes = DraggedOrder();
+
   /// Both of the bars that can replace the tall sliver one are shorter than
   /// it, so keeping the scroll offset across a swap would carry every row up
   /// by the difference — a 68 px jump on every long press. These remember
@@ -316,15 +331,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// default toolbar, and against this page's own expanded height, which the
   /// root and a nested folder do not share.
   ///
-  /// Nothing in a column of the Mac's shell, where both are one toolbar and
-  /// stand over the list instead of in it.
-  double get _barSwapShift => _isSeated
-      ? 0
-      : FolderSliverAppBar.expandedHeightFor(
-              widget.folderId == null,
-              MediaQuery.textScalerOf(context),
-            ) -
-            SelectionAppBar.height;
+  /// Never asked in a column of the Mac's shell, where a selection swaps no
+  /// bar ([_barMode]).
+  double get _barSwapShift =>
+      FolderSliverAppBar.expandedHeightFor(
+        widget.folderId == null,
+        MediaQuery.textScalerOf(context),
+      ) -
+      SelectionAppBar.height;
 
   /// Search runs on a bloc of this page's own, so results never touch the
   /// folder list underneath and query, scope and scroll all survive pushing
@@ -493,14 +507,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _selectionSub = _selection.changes.listen((_) {
       if (mounted) {
         // Drop optimistic state when leaving selection mode so the next
-        // entry starts fresh from bloc data.
-        if (!_selection.isActive) {
+        // entry starts fresh from bloc data. The Mac's list is one list, with
+        // a selection and without, and its drags go on waiting.
+        if (!_selection.isActive && !_isSeated) {
           _localMixed = null;
           _reorderPending = false;
         }
         if (_selection.isActive) _leaveSearch();
         _compensateBarSwap();
         setState(() {});
+        if (_isSeated) _showPicked();
       }
     });
     if (_isSeated) _rings = RingedRows();
@@ -522,11 +538,21 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _subscribeToContentChanges() {
     _folderChangesSub = _folderStorageService.changes.listen((change) {
       _openNote?.folders.heard(change.folderId);
+      if (change.type == FolderChangeType.deleted ||
+          (change.type == FolderChangeType.moved &&
+              change.parentId != widget.folderId)) {
+        _letGoOf(change.folderId);
+      }
       _followFolder(change);
       _scheduleCountRefresh();
     });
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen((change) {
       _openNote?.heard(change.noteId);
+      if (change.type == NoteChangeType.deleted ||
+          (change.type == NoteChangeType.moved &&
+              change.folderId != widget.folderId)) {
+        _letGoOf(change.noteId);
+      }
       _scheduleCountRefresh();
     });
     _shareFactsSub = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
@@ -907,7 +933,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   _BarMode get _barMode {
-    if (_selection.isActive) return _BarMode.selection;
+    if (_selection.isActive && !_isSeated) return _BarMode.selection;
     return _searching ? _BarMode.search : _BarMode.normal;
   }
 
@@ -956,9 +982,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final double restored;
     if (previous != _BarMode.selection) {
       restored = _offsetBeforeSwap;
-    } else if (_isSeated || offset > _offsetOnEnterSwap) {
-      // Seated, the bars are of one height and nothing was taken on entering:
-      // the list stays where it was scrolled to, upwards too.
+    } else if (offset > _offsetOnEnterSwap) {
       restored = offset + _barSwapShift;
     } else {
       restored = _offsetBeforeSwap;
@@ -1262,6 +1286,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _rings?.dispose();
     _partnerLook.dispose();
     _selection.dispose();
+    _listKeys.dispose();
     _search.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -1286,12 +1311,118 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
+  /// What a long press asks for, and Select in a row's menu. Onto a selection
+  /// the Mac's keys began it only adds: a plain click goes on ending that one.
   void _onCardLongPress(MovableItemRef ref) {
+    if (_isSeated) {
+      _takeKeys();
+      if (_selection.isActive) {
+        _selection.replaceAll({..._selection.items, ref});
+        return;
+      }
+    }
     _selection.add(ref);
   }
 
   void _onCardTapInSelection(MovableItemRef ref) {
     _selection.toggle(ref);
+  }
+
+  // ─── Picking on the Mac ─────────────────────────────────────────────────
+
+  /// The rows of the Mac's list in the order they stand in, for a stretch of
+  /// them; the partner's are there and nothing picks them.
+  List<PickableRow> get _pickable => [
+    for (final entry in _entries)
+      if (_idOf(entry) case final id?) (id: id, ref: _refOf(entry)),
+  ];
+
+  String? _idOf(_RowEntry entry) => switch (entry) {
+    _ItemEntry(:final item) => item.id,
+    _PartnerEntry(:final folder) => folder.id,
+    _SectionEntry() => null,
+  };
+
+  /// Null where nothing picks the row: a label, and all that is the partner's.
+  MovableItemRef? _refOf(_RowEntry entry) => switch (entry) {
+    _ItemEntry(:final item) when !_isTheirs(item) => _refForContentItem(item),
+    _ => null,
+  };
+
+  bool _isTheirs(ContentItem item) => switch (item) {
+    FolderItem(:final folder) => folder.fromPartner,
+    NoteItem(:final metadata) => metadata.fromPartner,
+  };
+
+  /// The open note's row where it can be picked.
+  MovableItemRef? get _openRow {
+    final open = _openNote?.id;
+    if (open == null) return null;
+    return _pickable.where((row) => row.id == open).firstOrNull?.ref;
+  }
+
+  /// A click on the flat row [id]: with Command or Shift held it picks, in the
+  /// phone's mode it picks or lets go, and else it ends the selection and
+  /// opens the row.
+  void _onRowClick(String id, VoidCallback open) {
+    final keys = HardwareKeyboard.instance;
+    final rows = _pickable;
+    final row = rows.where((row) => row.id == id).firstOrNull;
+    if (row == null) return;
+    if (keys.isMetaPressed || keys.isShiftPressed || _selection.isMode) {
+      // The partner's row says nothing to any of them.
+      if (row.ref == null) return;
+      _takeKeys();
+      if (keys.isShiftPressed) {
+        _picker.stretchTo(id, rows: rows, open: _openRow);
+      } else {
+        final openRow = _openRow;
+        _picker.toggle(row, open: openRow?.id == id ? null : openRow);
+      }
+      return;
+    }
+    _picker.cameTo(id);
+    _selection.clear();
+    open();
+  }
+
+  /// A click beside the rows ends the selection, as in the system's lists. One
+  /// with a key held was meant for a row, and keeps it.
+  void _onGroundClick() {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isMetaPressed || keys.isShiftPressed) return;
+    _selection.clear();
+  }
+
+  /// Ends the selection. An Escape with none is not the list's to answer.
+  KeyEventResult _onPageKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !_selection.isActive) {
+      return KeyEventResult.ignored;
+    }
+    _selection.clear();
+    return KeyEventResult.handled;
+  }
+
+  /// Has the list take the keys, for the next one to be meant for it: a click
+  /// on a row leaves them where they were.
+  void _takeKeys() => _listKeys.requestFocus();
+
+  /// The row [id] is gone from this folder. On the phone the selection counts
+  /// it until it ends.
+  void _letGoOf(String id) {
+    if (mounted && _isSeated) _picker.left(id);
+  }
+
+  /// Has the column beside the list say what is picked here, with a way out.
+  void _showPicked() {
+    final isActive = _selection.isActive;
+    if (!isActive) _picker.ended();
+    _column?.showPicked(
+      isActive ? _selection.count : null,
+      onCancel: _selection.clear,
+    );
   }
 
   /// Multi-item reorder.
@@ -1378,9 +1509,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   void _onReorderEnd() {
-    if (_isDraggingMulti) {
+    if (_isDraggingMulti && mounted) {
       setState(() => _isDraggingMulti = false);
     }
+  }
+
+  /// What is picked is on its way to a folder, one row or many: all of it is
+  /// dimmed until it is let go.
+  void _onPickedDrag(bool isUnderWay) {
+    if (mounted) setState(() => _isDraggingMulti = isUnderWay);
   }
 
   /// Decorates the dragged card with a count badge when the user is moving a
@@ -1487,7 +1624,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (items.isEmpty) return;
     await MoveCoordinator.moveItems(context, items: items);
     if (mounted) {
-      _selection.clear();
+      // Nothing says whether the picker was called off. In the Mac's list what
+      // was moved has left the selection by itself, and the rest is still
+      // picked.
+      if (!_isSeated) _selection.clear();
       _refreshData();
     }
   }
@@ -1721,10 +1861,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   @override
   Widget build(BuildContext context) {
     final isRootPage = widget.folderId == null;
-    final isSelecting = _selection.isActive;
     final colorScheme = Theme.of(context).colorScheme;
     final holding = _holdsForLook;
     final isSeated = _isSeated;
+    // The phone's mode, which has bars and a list of its own; the Mac's list
+    // is one list and says in its toolbar what is picked.
+    final isSelecting = _selection.isActive && !isSeated;
 
     final list = RefreshIndicator(
       // Without this the spinner would drop from the very top of the body,
@@ -1811,20 +1953,33 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onDeselectAll: _selection.deselectAll,
             )
           : isSeated && !_searching
-          ? _buildListToolbar(context)
+          ? _selection.isActive
+                ? _buildSelectionToolbar(context)
+                : _buildListToolbar(context)
           : null,
       body: isSeated
-          ? ListColumnBody(
-              controller: _scrollController,
-              hasEdge: !_searching,
-              pinned: [
-                if (!_searching)
-                  if (_pathAbove case final path?)
-                    FolderPathLine(names: path, onTap: _showAncestorMenu),
-                if (_readOnly && !isSelecting && !_searching && !holding)
-                  _buildPartnerLine(context),
-              ],
-              child: list,
+          // Around the scroll bar as well, which keeps its own clicks.
+          ? GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              excludeFromSemantics: true,
+              onTap: _onGroundClick,
+              child: Focus(
+                focusNode: _listKeys,
+                skipTraversal: true,
+                includeSemantics: false,
+                child: ListColumnBody(
+                  controller: _scrollController,
+                  hasEdge: !_searching,
+                  pinned: [
+                    if (!_searching)
+                      if (_pathAbove case final path?)
+                        FolderPathLine(names: path, onTap: _showAncestorMenu),
+                    if (_readOnly && !_searching && !holding)
+                      _buildPartnerLine(context),
+                  ],
+                  child: list,
+                ),
+              ),
             )
           : list,
       bottomNavigationBar: isSelecting
@@ -1849,7 +2004,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           onPopInvokedWithResult: (didPop, result) {
             if (!didPop) _onBackIntercepted();
           },
-          child: scaffold,
+          child: isSeated
+              ? Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: _onPageKey,
+                  child: scaffold,
+                )
+              : scaffold,
         ),
       ),
     );
@@ -1910,6 +2072,105 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
+  /// The same bar while rows are picked: the list's name stays, and under it
+  /// is how many they are. What is done with them takes the place of what is
+  /// made in the folder, all of it off while nothing is picked.
+  PreferredSizeWidget _buildSelectionToolbar(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final title = _title(context);
+    final isSidebarAway = ToolbarEnds.of(context).leading > 0;
+    final hasPicked = _selection.count > 0;
+    Widget button(
+      String identifier,
+      IconData icon,
+      String tooltip,
+      VoidCallback act, {
+      Color? color,
+    }) => AutomationId(
+      identifier: identifier,
+      child: IconButton(
+        icon: Icon(icon),
+        color: color,
+        tooltip: tooltip,
+        onPressed: hasPicked ? act : null,
+      ),
+    );
+    return UnifiedAppBar.main(
+      backgroundColor: Theme.of(context).colorScheme.rowGroup,
+      excludeHeaderSemantics: true,
+      labelsBack: false,
+      pageTitle: title,
+      title: ToolbarTitle(
+        title: title,
+        subtitle: l10n.selectedCount(_selection.count),
+      ),
+      actions: [
+        button(
+          SemanticsIds.selectionMove,
+          Icons.drive_file_move_outline,
+          l10n.moveSelected,
+          _moveSelected,
+        ),
+        if (!isSidebarAway) ...[
+          button(
+            SemanticsIds.selectionLabel,
+            Icons.label_outline,
+            l10n.labelSelected,
+            _labelSelected,
+          ),
+          button(
+            SemanticsIds.selectionSendCopy,
+            Icons.share_outlined,
+            l10n.shareSelected,
+            _shareSelected,
+          ),
+        ],
+        button(
+          SemanticsIds.selectionDelete,
+          Icons.delete_outline,
+          l10n.deleteSelected,
+          _deleteSelected,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        if (isSidebarAway)
+          Builder(
+            builder: (anchor) => button(
+              SemanticsIds.folderMore,
+              Icons.more_vert,
+              l10n.options,
+              () => _showSelectionMenu(anchor),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// What the bar has no room for while the sidebar is away.
+  void _showSelectionMenu(BuildContext anchor) {
+    final l10n = AppLocalizations.of(context)!;
+    final button = anchor.findRenderObject()! as RenderBox;
+    unawaited(
+      showRowActionMenu(
+        context,
+        at: button.localToGlobal(button.size.bottomLeft(Offset.zero)),
+        actions: [
+          RowAction(
+            icon: Icons.label_outline,
+            label: l10n.labelAction,
+            identifier: SemanticsIds.selectionLabel,
+            onSelected: _labelSelected,
+          ),
+          RowAction(
+            icon: Icons.share_outlined,
+            label: l10n.shareSelected,
+            identifier: SemanticsIds.selectionSendCopy,
+            onSelected: _shareSelected,
+          ),
+        ],
+      ),
+    );
+  }
+
   /// [_countText], and in an empty list what it is empty of: the line is there
   /// whatever it says. Not at a root whose only folders are the partner's,
   /// which the counts leave out, nor before it is known whether it is one.
@@ -1954,7 +2215,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         sortLabel: _sortLabel(AppLocalizations.of(context)!),
         moveHistoryCount: snapshot.data ?? 0,
         onSortBy: _showQuickSortOptions,
-        onSelect: _selection.activate,
+        onSelect: () {
+          _selection.activate();
+          if (isSeated) _takeKeys();
+        },
         onMoveHistory: () => showMoveHistorySheet(context),
         onImport: _pickAndImport,
         // The Mac has them in its own menu bar, and no drawer to list them.
@@ -2473,6 +2737,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   void _sortFoldersBy(FoldersSortOrder order) {
     _openNote?.folders.release(isAnswered: true);
+    _draggedFolders.drop();
     setState(() {
       _foldersSortOrder = order;
       _localMixed = null;
@@ -2492,6 +2757,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   void _sortNotesBy(NotesSortOrder order) {
     _openNote?.notes.release(isAnswered: true);
+    _draggedNotes.drop();
     setState(() {
       _notesSortOrder = order;
       _localMixed = null;
@@ -3038,15 +3304,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               );
             }
 
+            if (_isSeated) {
+              _visibleFolders = _draggedFolders.arrange(
+                _visibleFolders,
+                (folder) => folder.id,
+              );
+              _visibleNotes = _draggedNotes.arrange(
+                _visibleNotes,
+                (note) => note.id,
+              );
+            }
+
             final grouped = groupFoldersThenNotes(
               folders: _visibleFolders,
               notes: _visibleNotes,
             );
-            final display = _syncLocal<ContentItem>(
-              _localMixed,
-              grouped,
-              (i) => i.id,
-            );
+            final display = _isSeated
+                ? grouped
+                : _syncLocal<ContentItem>(_localMixed, grouped, (i) => i.id);
             _localMixed = display;
 
             final hasMore = widget.folderId != null
@@ -3228,6 +3503,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       controller: _scrollController,
       fillsAfter: _isSeated ? notesFrom : null,
       refreshes: _refreshes,
+      // By the order and not by the selection, which is to build no row anew.
+      reorder: _isSeated && MovableItemKind.values.any(_isByHand)
+          ? RowReorder(
+              proxyDecorator: (child, index, animation) =>
+                  _buildReorderProxy(child, animation, _selection.count),
+              onStart: _onReorderStart,
+              onEnd: _onReorderEnd,
+              onReorder: _onReorderEntry,
+            )
+          : null,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           LoadMoreNotes(folderId: widget.folderId),
@@ -3237,6 +3522,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           _buildEntry(entry, index, isSelecting: false),
     );
   }
+
+  /// Whether the group of [kind] stands in the person's own order, where alone
+  /// a row of the Mac's list has a handle: in any other one the next read
+  /// would put it back.
+  bool _isByHand(MovableItemKind kind) => switch (kind) {
+    MovableItemKind.folder => _foldersSortOrder.isCustom,
+    MovableItemKind.note => widget.folderId != null && _notesSortOrder.isCustom,
+  };
 
   /// Single source of truth for rendering a row, used by both the reorderable
   /// and the infinite-scroll branches. [isSelecting] toggles the drag handle
@@ -3262,6 +3555,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           partnerLook: _partnerLook.value,
           flat: _flatRow(folder.id, index),
           onMenu: _menuOf(folder.id),
+          onClick: (open) => _onRowClick(folder.id, open),
         );
         if (!isSelecting) return row;
         // Drawn, so the root keeps its shape, but out of reach: the
@@ -3272,6 +3566,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           child: IgnorePointer(child: row),
         );
       case _ItemEntry(:final item, :final position):
+        final hasHandle = _isSeated ? _isByHand(item.kind) : isSelecting;
         switch (item) {
           case FolderItem(:final folder):
             return FolderRow(
@@ -3281,8 +3576,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               noteCount: _folderNoteCounts[folder.id],
               groupPosition: position,
               onReturn: _onRowReturn,
-              isReorderMode: isSelecting,
-              index: isSelecting ? index : null,
+              isReorderMode: hasHandle,
+              index: hasHandle ? index : null,
               isMultiDragging: _isDraggingMulti,
               selection: _selection,
               onLongPressItem: _onCardLongPress,
@@ -3293,6 +3588,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onPartnerShare: () => _toggleShared(folder),
               flat: _flatRow(folder.id, index),
               onMenu: _menuOf(folder.id),
+              onClick: (open) => _onRowClick(folder.id, open),
+              onDrag: _onPickedDrag,
             );
           case NoteItem(:final metadata):
             return NoteRow(
@@ -3302,8 +3599,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               groupPosition: position,
               showPreview: _showNotePreview,
               onReturn: _onRowReturn,
-              isReorderMode: isSelecting,
-              index: isSelecting ? index : null,
+              isReorderMode: hasHandle,
+              index: hasHandle ? index : null,
               isMultiDragging: _isDraggingMulti,
               selection: _selection,
               onLongPressItem: _onCardLongPress,
@@ -3311,6 +3608,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               partnerLook: _partnerLook.value,
               flat: _flatRow(metadata.id, index),
               onMenu: _menuOf(metadata.id),
+              onClick: (open) => _onRowClick(metadata.id, open),
+              onDrag: _onPickedDrag,
             );
         }
     }
@@ -3415,6 +3714,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
     final remaining = [...entries]..removeAt(oldIndex);
     final kind = moved.item.kind;
+    // Asked for without a handle too, by an action a screen reader is offered
+    // on every row.
+    if (_isSeated && !_isByHand(kind)) return;
     var lower = -1;
     var upper = -1;
     for (var i = 0; i < remaining.length; i++) {
@@ -3433,6 +3735,30 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final contentOld = _contentIndexBefore(entries, oldIndex);
     final contentNew = _contentIndexBefore(remaining, target);
     if (contentOld >= source.length) return;
+
+    if (_isSeated) {
+      // The other group stays as it is: what is picked in it stands in an
+      // order of its own, which a drag here has no say in.
+      final before = source.takeWhile((item) => item.kind != kind).length;
+      final group = [
+        for (final item in source)
+          if (item.kind == kind) item,
+      ];
+      final dragged = _applyMultiReorder<ContentItem>(
+        source: group,
+        oldIndex: contentOld - before,
+        newIndex: contentNew - before,
+        refOf: _refForContentItem,
+      );
+      _handleReorderMixed(
+        regroupFoldersThenNotes([
+          for (final item in source)
+            if (item.kind != kind) item,
+          ...dragged,
+        ]),
+      );
+      return;
+    }
 
     final reordered = _applyMultiReorder<ContentItem>(
       source: source,
@@ -3475,6 +3801,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       // A drop that changed nothing writes nothing, so no load would ever
       // confirm it and end the pending state.
       _reorderPending = changed.isNotEmpty;
+      if (_isSeated) {
+        for (final kind in changed) {
+          _draggedOf(kind).dragged(idsOf(reordered, kind));
+        }
+      }
     });
     if (changed.isEmpty) return;
 
@@ -3501,6 +3832,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       );
     });
   }
+
+  DraggedOrder _draggedOf(MovableItemKind kind) => switch (kind) {
+    MovableItemKind.folder => _draggedFolders,
+    MovableItemKind.note => _draggedNotes,
+  };
 
   /// The tail of the drags waiting to be written, in drop order.
   Future<void>? _dragChain;
@@ -3594,6 +3930,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       }
       if (!mounted) return;
       _openNote?.release(isAnswered: true);
+      _draggedFolders.drop();
+      _draggedNotes.drop();
       setState(() {
         _reorderPending = false;
         _localMixed = null;

@@ -101,6 +101,13 @@ class NoteRow extends StatelessWidget {
   /// Opens the menu of a flat row, which takes no long press.
   final RowMenuOpener? onMenu;
 
+  /// Handed a click on a flat row and what it opens, for the page to say what
+  /// it means: a key can be held with it. Null opens the note.
+  final RowClick? onClick;
+
+  /// Told as what is picked is lifted by this flat row and let go.
+  final ValueChanged<bool>? onDrag;
+
   const NoteRow({
     super.key,
     required this.metadata,
@@ -118,7 +125,21 @@ class NoteRow extends StatelessWidget {
     this.partnerLook,
     this.flat,
     this.onMenu,
+    this.onClick,
+    this.onDrag,
   });
+
+  /// Opens the note, from a [context] of the page or of the row.
+  void open(BuildContext context) => unawaited(
+    AppNavigator.toNoteEditorInstant(
+      context,
+      folderId: folderId,
+      noteId: metadata.id,
+      metadata: metadata,
+    ).then((_) {
+      if (context.mounted) onReturn();
+    }),
+  );
 
   /// The sheet's way to the note's chart, one for every row: its guard then
   /// holds across rows too. A suite records what it is asked.
@@ -193,18 +214,11 @@ class NoteRow extends StatelessWidget {
             : (hasKeys) {
                 if (hasKeys) flat.rings.tookKeys(flat.id);
               },
-        onTap: isSelecting
+        onTap: isFlat && onClick != null
+            ? () => onClick!(() => open(context))
+            : isSelecting
             ? () => onTapInSelection?.call(ref)
-            : () {
-                AppNavigator.toNoteEditorInstant(
-                  context,
-                  folderId: folderId,
-                  noteId: metadata.id,
-                  metadata: metadata,
-                ).then((_) {
-                  if (context.mounted) onReturn();
-                });
-              },
+            : () => open(context),
         onLongPress: isFlat
             ? null
             : () {
@@ -314,15 +328,19 @@ class NoteRow extends StatelessWidget {
     );
 
     Widget result = row;
-    if (isSelecting && isSelected) {
-      result = SelectionDraggable(
-        items: selection!.items,
+    if (flat != null) {
+      result = PickedRowDrag(
+        items: isSelected ? selection!.items : null,
+        isDragged: isMultiDragging && isSelected,
+        onDrag: onDrag,
         flat: flat,
         child: row,
       );
+    } else if (isSelecting && isSelected) {
+      result = SelectionDraggable(items: selection!.items, child: row);
     }
 
-    if (isMultiDragging && isSelected) {
+    if (isMultiDragging && isSelected && !isFlat) {
       result = AnimatedScale(
         duration: const Duration(milliseconds: 150),
         scale: 0.96,

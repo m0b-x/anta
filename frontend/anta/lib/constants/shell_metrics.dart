@@ -93,6 +93,14 @@ abstract final class ShellMetrics {
   /// and of the name of the folder it points at.
   static const Offset dragChipOffset = Offset(12, 8);
 
+  /// How far the pointer goes with the button down before what is picked is
+  /// lifted. The framework's own for a mouse is a single point, and a click
+  /// that slips by one would drop the selection where it stands.
+  static const double dragSlop = 4;
+
+  /// What is picked while it is dragged.
+  static const double draggedOpacity = 0.4;
+
   /// On either side of a selected row's drag handle: the slot ends this far
   /// inside the fill, in place of [listRowInset].
   static const double listHandleGap = 2;

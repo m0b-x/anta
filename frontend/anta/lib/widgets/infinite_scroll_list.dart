@@ -2,6 +2,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/note_metadata.dart';
 
+/// What a list of rows a person can put in order takes beside its rows, each
+/// of which has a key then.
+class RowReorder {
+  const RowReorder({
+    required this.onReorder,
+    required this.proxyDecorator,
+    this.onStart,
+    this.onEnd,
+  });
+
+  /// The row [oldIndex] goes to [newIndex] of the list without it.
+  final ReorderCallback onReorder;
+  final ReorderItemProxyDecorator proxyDecorator;
+  final VoidCallback? onStart;
+  final VoidCallback? onEnd;
+}
+
 class InfiniteScrollSliver<T> extends StatefulWidget {
   final List<T> items;
   final bool hasMore;
@@ -25,6 +42,10 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
   /// an answer with the rows that are there already never reaches the list.
   final int refreshes;
 
+  /// Has rows be dragged into another order by a handle in them; null for a
+  /// list that has none of the person's.
+  final RowReorder? reorder;
+
   const InfiniteScrollSliver({
     super.key,
     required this.items,
@@ -36,6 +57,7 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
     this.loadMoreThreshold = 200.0,
     this.fillsAfter,
     this.refreshes = 0,
+    this.reorder,
   });
 
   @override
@@ -44,7 +66,13 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
 }
 
 class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
+  static const _footerKey = ValueKey('footer');
+
   bool _isMeasuring = false;
+
+  /// While a row is dragged by its handle nothing more is read: another number
+  /// of rows calls the drag off.
+  bool _isReordering = false;
 
   /// Whether the list is on screen: one under another page is laid out still,
   /// and would read what nobody sees.
@@ -89,6 +117,13 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
       _followRoom();
     }
     if (oldWidget.refreshes != widget.refreshes) _askedAfter = null;
+    if (_isReordering && oldWidget.items.length != widget.items.length) {
+      // Called off by the framework, which tells nobody.
+      _isReordering = false;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => oldWidget.reorder?.onEnd?.call(),
+      );
+    }
     _fillViewport();
   }
 
@@ -134,7 +169,7 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
   }
 
   void _onScroll() {
-    if (!mounted || !_isShown) return;
+    if (!mounted || !_isShown || _isReordering) return;
     if (!widget.controller.hasClients) return;
 
     final maxScroll = widget.controller.position.maxScrollExtent;
@@ -149,20 +184,40 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final count = widget.items.length + (widget.hasMore ? 1 : 0);
+    if (widget.reorder case final reorder?) {
+      return SliverReorderableList(
+        itemCount: count,
+        proxyDecorator: reorder.proxyDecorator,
+        onReorderStart: (_) {
+          _isReordering = true;
+          reorder.onStart?.call();
+        },
+        onReorderEnd: (_) {
+          _isReordering = false;
+          reorder.onEnd?.call();
+        },
+        onReorderItem: reorder.onReorder,
+        itemBuilder: _buildItem,
+      );
+    }
     return SliverList(
-      delegate: SliverChildBuilderDelegate((context, index) {
-        if (index >= widget.items.length) {
-          if (widget.isLoadingMore) {
-            return const Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return const SizedBox.shrink();
-        }
-
-        return widget.itemBuilder(context, widget.items[index], index);
-      }, childCount: widget.items.length + (widget.hasMore ? 1 : 0)),
+      delegate: SliverChildBuilderDelegate(_buildItem, childCount: count),
     );
+  }
+
+  Widget _buildItem(BuildContext context, int index) {
+    if (index >= widget.items.length) {
+      if (widget.isLoadingMore) {
+        return const Padding(
+          key: _footerKey,
+          padding: EdgeInsets.all(16.0),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      return const SizedBox.shrink(key: _footerKey);
+    }
+
+    return widget.itemBuilder(context, widget.items[index], index);
   }
 }

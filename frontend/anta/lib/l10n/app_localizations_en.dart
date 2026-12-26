@@ -2416,6 +2416,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String selectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String folderAndNoteCount(String folders, String notes) {
     return '$folders, $notes';
   }

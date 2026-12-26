@@ -48,6 +48,7 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/utils/position_plan.dart';
+import 'package:anta/widgets/toolbar_title.dart';
 
 import 'shell_harness.dart';
 
@@ -210,6 +211,29 @@ class SeatedListHarness {
     await settle(tester);
   }
 
+  /// Clicks [row] with [key] held, as a person picks it.
+  static Future<void> clickWith(
+    WidgetTester tester,
+    LogicalKeyboardKey key,
+    Finder row,
+  ) async {
+    await tester.sendKeyDownEvent(key);
+    await tester.tap(row, kind: PointerDeviceKind.mouse);
+    await tester.sendKeyUpEvent(key);
+    await settle(tester);
+  }
+
+  /// How many rows the toolbar of the shown list says are picked, null while
+  /// it says something else. In English.
+  static int? pickedCount(WidgetTester tester) {
+    final titles = find.byType(ToolbarTitle).evaluate();
+    if (titles.isEmpty) return null;
+    final said = RegExp(
+      r'^(\d+) selected$',
+    ).firstMatch((titles.first.widget as ToolbarTitle).subtitle);
+    return said == null ? null : int.parse(said.group(1)!);
+  }
+
   /// Starts a selection with [row], or adds it to the one there is.
   static Future<void> selectRow(WidgetTester tester, Finder row) async {
     await openRowMenu(tester, row);
@@ -305,6 +329,10 @@ class NotesLibrary {
   /// Holds back every read of notes that is asked for while it is set, until
   /// it is completed.
   Completer<void>? notesGate;
+
+  /// The folders whose notes were read whole, and what holds that read back.
+  final List<String> wholeReads = [];
+  Completer<void>? wholeReadGate;
 
   /// The reads of all folders, which are the sidebar's, and what holds one
   /// back that is asked for while it is set, until it is completed: with an
@@ -467,6 +495,44 @@ class NotesLibrary {
     NoteChangeType.updated,
     notes[id] = notes[id]!.copyWith(title: title),
   );
+
+  /// Has the folder [id] show its rows in the order made by hand, which is the
+  /// one they stand in now, each row [step] on from the one before it. The
+  /// group that is left out keeps its sort.
+  void sortByHand(
+    String id, {
+    int step = 1024,
+    bool foldersToo = true,
+    bool notesToo = true,
+  }) {
+    final isUp = step > 0;
+    folders[id] = folders[id]!.copyWith(
+      noteSortOrder: !notesToo
+          ? null
+          : (isUp ? NotesSortOrder.positionAsc : NotesSortOrder.positionDesc)
+                .name,
+      subfolderSortOrder: !foldersToo
+          ? null
+          : (isUp
+                    ? FoldersSortOrder.positionAsc
+                    : FoldersSortOrder.positionDesc)
+                .name,
+    );
+    final inIt = [
+      for (final folder in folders.values)
+        if (folder.parentId == id) folder,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+    for (final (index, folder) in inIt.indexed) {
+      folders[folder.id] = folder.copyWith(position: index * step);
+    }
+    final newest = [
+      for (final note in notes.values)
+        if (note.folderId == id) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    for (final (index, note) in newest.indexed) {
+      notes[note.id] = note.copyWith(position: index * step);
+    }
+  }
 
   /// Another device's drag of the note [id] to where [position] puts it.
   void placeNote(String id, int position) => _announce(
@@ -868,6 +934,17 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       totalCount: all.length,
       hasMore: page < totalPages,
     );
+  }
+
+  @override
+  Future<List<NoteMetadata>> loadAllMetadataForFolder(String folderId) async {
+    _library.wholeReads.add(folderId);
+    final all = [
+      for (final note in _library.notes.values)
+        if (note.folderId == folderId) note,
+    ];
+    if (_library.wholeReadGate case final gate?) await gate.future;
+    return all;
   }
 
   @override

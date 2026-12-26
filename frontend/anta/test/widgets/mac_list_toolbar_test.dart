@@ -20,7 +20,6 @@ import 'package:anta/widgets/list_column_body.dart';
 import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/search_field_app_bar.dart';
 import 'package:anta/widgets/search_surface.dart';
-import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
@@ -473,7 +472,7 @@ void main() {
           tester,
           find.widgetWithText(NoteRow, 'January'),
         );
-        expect(find.byType(SelectionAppBar), findsOneWidget);
+        expect(SeatedListHarness.pickedCount(tester), 1);
         expect(ground(), colors.rowGroup);
 
         await seated.openFolder(tester, 'hers');

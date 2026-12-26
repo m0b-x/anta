@@ -10,6 +10,7 @@ import '../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
@@ -18,6 +19,7 @@ import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
 import 'app_sidebar.dart';
+import 'automation_id.dart';
 import 'column_empty_state.dart';
 import 'import_export_feedback.dart';
 import 'route_subscription.dart';
@@ -628,6 +630,7 @@ class _Column extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = controller.stackOf(column);
+    final picked = column == ShellColumn.detail ? controller.picked : null;
     return Semantics(
       identifier: identifier,
       container: true,
@@ -645,7 +648,15 @@ class _Column extends StatelessWidget {
               children: [
                 // Under the toolbar's line, as an empty list beside it is
                 // under its toolbar.
-                if (entries.isEmpty)
+                if (picked != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
+                    child: _PickedRows(
+                      count: picked.count,
+                      onCancel: picked.onCancel,
+                    ),
+                  )
+                else if (entries.isEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
                     child: ColumnEmptyState(
@@ -659,12 +670,57 @@ class _Column extends StatelessWidget {
                     // must not hand its page's state to the next.
                     key: ObjectKey(entry),
                     seat: ColumnSeat(controller, column, entry),
-                    isTop: identical(entry, entries.last),
+                    isTop: picked == null && identical(entry, entries.last),
                     focus: focus.of(entry),
                   ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How many rows of the list are picked, in place of the page beside it, which
+/// is none of them; and the one way out of the selection that can be seen.
+class _PickedRows extends StatelessWidget {
+  const _PickedRows({required this.count, required this.onCancel});
+
+  final int count;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(ShellMetrics.emptyPadding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.library_books_outlined,
+              size: ShellMetrics.emptyGlyphSize,
+              color: colors.outline,
+            ),
+            const SizedBox(height: ShellMetrics.emptyGap),
+            Text(
+              l10n.selectedCount(count),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: RowMetrics.titleFontSize,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurface,
+              ),
+            ),
+            const SizedBox(height: ShellMetrics.emptyGap),
+            AutomationId(
+              identifier: SemanticsIds.selectionCancel,
+              child: TextButton(onPressed: onCancel, child: Text(l10n.cancel)),
+            ),
+          ],
         ),
       ),
     );
@@ -750,7 +806,10 @@ class _PageFocus {
   void follow(ShellController controller, FocusScopeNode home) {
     final list = controller.stackOf(ShellColumn.list);
     final detail = controller.stackOf(ShellColumn.detail);
-    final tops = {?list.lastOrNull, ?detail.lastOrNull};
+    // Under the count of what is picked the detail's page has them as little
+    // as one under another page.
+    final isDetailShown = controller.picked == null;
+    final tops = {?list.lastOrNull, if (isDetailShown) ?detail.lastOrNull};
     final placed = <_PageScope>[];
     for (final (column, entries) in [
       (ShellColumn.list, list),
@@ -790,7 +849,9 @@ class _PageFocus {
       toList(controller, home);
     } else if (holder is _PageScope &&
         !tops.any((top) => identical(_scopes[top], holder))) {
-      final next = _scopes[controller.stackOf(holder.column).lastOrNull];
+      final next = holder.column == ShellColumn.detail && !isDetailShown
+          ? null
+          : _scopes[controller.stackOf(holder.column).lastOrNull];
       // One a way back uncovers has been there before, and does take them.
       final heir = next == null || (next.isBesideList && next.isBeingPlaced)
           ? _scopes[list.lastOrNull ?? detail.last]!

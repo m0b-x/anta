@@ -2963,6 +2963,13 @@
       "count": { "type": "int" }
     }
   },
+  "selectedCount": "{count, plural, other{{count} selected}}",
+  "@selectedCount": {
+    "description": "How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "folderAndNoteCount": "{folders}, {notes}",
   "@folderAndNoteCount": {
     "description": "Joins an already-pluralised folder count and note count, e.g. \"3 folders, 5 notes\"",

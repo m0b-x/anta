@@ -12,8 +12,6 @@ import 'package:anta/models/item_label.dart';
 import 'package:anta/models/label_style.dart';
 import 'package:anta/models/partner_look.dart';
 import 'package:anta/services/app_navigator.dart';
-import 'package:anta/services/folder_storage_service.dart';
-import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/flat_row.dart';
@@ -23,6 +21,7 @@ import 'package:anta/widgets/label_dot.dart';
 import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/user_avatar.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -428,8 +427,12 @@ void main() {
         final seated = await pump(
           tester,
           brightness: brightness,
-          library: (library) => library.notes['s44'] = library.notes['s44']!
-              .copyWith(label: ItemLabel.red),
+          library: (library) {
+            library.notes['s44'] = library.notes['s44']!.copyWith(
+              label: ItemLabel.red,
+            );
+            library.sortByHand('training');
+          },
         );
         final page = await seated.openFolder(tester, 'training');
         final colors = Theme.of(page).colorScheme;
@@ -864,7 +867,7 @@ void main() {
           tester,
           library: (library) {
             library.addFolder('autumn', 'Autumn', parentId: 'training');
-            _sortByHand(library, 'training', step: step);
+            library.sortByHand('training', step: step);
           },
         );
         await seated.openFolder(tester, 'training');
@@ -889,7 +892,10 @@ void main() {
     }
 
     testWidgets('is a drag\'s from then on', (tester) async {
-      final seated = await pump(tester);
+      final seated = await pump(
+        tester,
+        library: (library) => library.sortByHand('training'),
+      );
       await seated.openFolder(tester, 'training');
       await _click(tester, 's44');
       seated.library.saveNote('s44');
@@ -910,7 +916,10 @@ void main() {
     testWidgets('goes back to the stored one where a drag is not written', (
       tester,
     ) async {
-      final seated = await pump(tester);
+      final seated = await pump(
+        tester,
+        library: (library) => library.sortByHand('training'),
+      );
       await seated.openFolder(tester, 'training');
       await _click(tester, 's44');
       seated.library.saveNote('s44');
@@ -922,7 +931,7 @@ void main() {
       expect(_notes(tester).take(3), ['s44', 's43', 's45']);
       gate.completeError(StateError('not written'));
       await settle(tester);
-      expect(_notes(tester).take(3), ['s44', 's45', 's43']);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
     });
 
     testWidgets('is the folders\' too', (tester) async {
@@ -945,8 +954,9 @@ void main() {
         'after it as before', (tester) async {
       final seated = await pump(
         tester,
-        library: (library) =>
-            library.addFolder('autumn', 'Autumn', parentId: 'training'),
+        library: (library) => library
+          ..addFolder('autumn', 'Autumn', parentId: 'training')
+          ..sortByHand('training', notesToo: false),
       );
       await seated.openFolder(tester, 'training');
       await _openStub(tester, seated, 's44');
@@ -962,6 +972,8 @@ void main() {
       seated.library.placeFolder('autumn', winter - 1);
       await settle(tester);
       expect(_folders(tester), ['autumn', 'winter']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
       await _closeStub(tester);
       expect(_notes(tester).take(3), ['s44', 's45', 's43']);
     });
@@ -983,20 +995,23 @@ void main() {
       expect(_notes(tester).take(3), ['s1', 's3', 's4']);
     });
 
-    testWidgets('keeps a drag too, and the next one on it, while it is written '
-        'with the open note past the rows that are loaded', (tester) async {
-      final seated = await pump(tester);
+    testWidgets('keeps a drag too, and the next one on it, while it is '
+        'written', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library.sortByHand('training'),
+      );
       await seated.openFolder(tester, 'training');
-      await _sortNotes(tester, SemanticsIds.browserSortNoteUpdatedAsc);
-      await _click(tester, 's2');
-      seated.library.saveNote('s2');
-      await settle(tester);
-      await _select(tester, 's1');
+      await _click(tester, 's44');
+      await _select(tester, 's45');
       final gate = seated.library.reorders.gate = Completer<void>();
-      await _dragHandleOf(tester, 's1');
-      expect(_notes(tester).take(4), ['s2', 's3', 's1', 's4']);
-      await _dragHandleOf(tester, 's1');
-      const dragged = ['s2', 's3', 's4', 's5', 's1', 's6'];
+      await _dragHandleOf(tester, 's45');
+      expect(_notes(tester).take(4), ['s44', 's43', 's45', 's42']);
+      seated.library.saveNote('s44');
+      await settle(tester);
+      expect(_notes(tester).take(4), ['s44', 's43', 's45', 's42']);
+      await _dragHandleOf(tester, 's45');
+      const dragged = ['s44', 's43', 's42', 's41', 's45', 's40'];
       expect(_notes(tester).take(6), dragged);
 
       gate.complete();
@@ -1035,13 +1050,7 @@ void main() {
         await _click(tester, 's45');
         expect(_filled(tester), contains('s45'));
       });
-      // The phone's bar of a selection, until the list has the Mac's.
-      expect(
-        errors
-            .map((error) => '$error')
-            .where((error) => !error.contains('selection_action_bar.dart')),
-        isEmpty,
-      );
+      expect(errors, isEmpty);
     });
   }
 }
@@ -1100,33 +1109,6 @@ List<String> _folders(WidgetTester tester) => [
   for (final row in tester.widgetList<FolderRow>(find.byType(FolderRow)))
     row.folder.id,
 ];
-
-/// Has the folder [id] show both its groups in the order made by hand, which
-/// is the one they stand in now, each row [step] on from the one before it.
-void _sortByHand(NotesLibrary library, String id, {required int step}) {
-  final isUp = step > 0;
-  library.folders[id] = library.folders[id]!.copyWith(
-    noteSortOrder:
-        (isUp ? NotesSortOrder.positionAsc : NotesSortOrder.positionDesc).name,
-    subfolderSortOrder:
-        (isUp ? FoldersSortOrder.positionAsc : FoldersSortOrder.positionDesc)
-            .name,
-  );
-  final folders = [
-    for (final folder in library.folders.values)
-      if (folder.parentId == id) folder,
-  ]..sort((a, b) => a.name.compareTo(b.name));
-  for (final (index, folder) in folders.indexed) {
-    library.folders[folder.id] = folder.copyWith(position: index * step);
-  }
-  final notes = [
-    for (final note in library.notes.values)
-      if (note.folderId == id) note,
-  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-  for (final (index, note) in notes.indexed) {
-    library.notes[note.id] = note.copyWith(position: index * step);
-  }
-}
 
 List<Rect> _rowRects(WidgetTester tester) => [
   for (final id in _rows(tester)) tester.getRect(_row(id)),

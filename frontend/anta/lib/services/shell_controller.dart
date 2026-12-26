@@ -415,7 +415,11 @@ class ShellController extends ChangeNotifier {
 
   /// By what the pages are told and not by [PageSeat.isShown]: a page pushed
   /// from a sheet hides them, and tells them nothing.
-  bool _isCovered(ColumnSeat seat) => _covered || !_isTop(seat);
+  bool _isCovered(ColumnSeat seat) => _covered || !_isSeen(seat);
+
+  /// Whether the page in [seat] is what its column shows.
+  bool _isSeen(ColumnSeat seat) =>
+      _isTop(seat) && (seat.column == ShellColumn.list || picked == null);
 
   /// Tells each page that listens that it was covered or uncovered since it
   /// was last told; with nothing changed, it says nothing.
@@ -616,12 +620,37 @@ class ShellController extends ChangeNotifier {
   /// Whether [backSeat] names a page.
   bool get canGoBack => backSeat != null;
 
+  /// What a page of the list column says is picked in it.
+  _Picked? _picked;
+
+  /// How many rows are picked in the list that is shown, and how to let go of
+  /// them, for the detail to say in place of what it holds; null while nothing
+  /// is being picked. The detail's pages are covered by it and stay as they
+  /// are: it is no page, and nobody has gone anywhere.
+  ({int count, VoidCallback onCancel})? get picked {
+    final picked = _picked;
+    if (picked == null || !identical(picked.entry, _list.lastOrNull)) {
+      return null;
+    }
+    return (count: picked.count, onCancel: picked.onCancel);
+  }
+
+  void _showPicked(_Picked? picked, ColumnEntry entry) {
+    if (picked == null && !identical(_picked?.entry, entry)) return;
+    if (!_list.contains(entry)) return;
+    _picked = picked;
+    _tellShown();
+    notifyListeners();
+  }
+
   /// The page a way back takes when no page asks for it, a menu's or the
   /// mouse's back button (`AppNavigator.goBack`): the detail column's top one
   /// while another lies beneath it, else the list's. Null while anything is
-  /// over the shell, where the page to go back from is not one of these.
+  /// over the shell, where the page to go back from is not one of these. While
+  /// rows are [picked] it is their list's, whose selection a way back ends.
   ColumnSeat? get backSeat {
     if (!isInFront) return null;
+    if (picked != null) return ColumnSeat(this, ShellColumn.list, _list.last);
     for (final column in [ShellColumn.detail, ShellColumn.list]) {
       final pages = _stack(column);
       if (pages.length > 1) return ColumnSeat(this, column, pages.last);
@@ -981,8 +1010,17 @@ class ShellController extends ChangeNotifier {
       for (final entry in _pages.reversed)
         if (!list.contains(entry) && !detail.contains(entry)) entry,
     ];
+    final opened = detail.lastOrNull;
+    final isOpened = opened != null && !_detail.contains(opened);
     _list = list;
     _detail = detail;
+    if (gone.contains(_picked?.entry)) _picked = null;
+    // A page opened beside the list is to be seen: what is picked is let go.
+    if (isOpened && picked != null) {
+      final onCancel = picked!.onCancel;
+      _picked = null;
+      onCancel();
+    }
     // Nothing waits for the answer of a page that is gone. Before any is told,
     // for one may pick a place then.
     if (gone.contains(_asked?.page)) _asked = null;
@@ -996,6 +1034,9 @@ class ShellController extends ChangeNotifier {
     }
   }
 }
+
+/// The rows picked in the list page [entry].
+typedef _Picked = ({ColumnEntry entry, int count, VoidCallback onCancel});
 
 /// Something that happens and has no value.
 class _Signal extends ChangeNotifier {
@@ -1024,7 +1065,7 @@ class ColumnSeat implements PageSeat {
   @override
   bool get isShown {
     final home = _controller._home;
-    return home != null && _controller._isTop(this) && RouteSeat(home).isShown;
+    return home != null && _controller._isSeen(this) && RouteSeat(home).isShown;
   }
 
   @override
@@ -1038,6 +1079,18 @@ class ColumnSeat implements PageSeat {
     final index = pages.indexOf(entry);
     return index > 0 ? pages[index - 1] : null;
   }
+
+  /// Has the column beside this list say that [count] of its rows are picked,
+  /// with [onCancel] as the way out of that; null once nothing is being
+  /// picked. Said while this page is the one its column shows
+  /// ([ShellController.picked]), and forgotten as it goes.
+  void showPicked(int? count, {required VoidCallback onCancel}) =>
+      _controller._showPicked(
+        count == null
+            ? null
+            : (entry: entry, count: count, onCancel: onCancel),
+        entry,
+      );
 
   /// Tells of every move in the columns, after which [below] may be another
   /// page: one covered can take itself away.

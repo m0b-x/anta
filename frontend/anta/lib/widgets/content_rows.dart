@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -693,6 +694,10 @@ Future<void> showRowActionMenu(
 typedef RowActionsBuilder =
     List<RowAction> Function(BuildContext page, ValueGetter<bool> isThere);
 
+/// A click on a flat row, which [open]s it unless the page has it mean
+/// something else.
+typedef RowClick = void Function(VoidCallback open);
+
 /// Opens the menu of a flat row at the pointer's global position [at].
 typedef RowMenuOpener = void Function(Offset at, RowActionsBuilder actions);
 
@@ -845,44 +850,130 @@ class SharedReadOnlyLine extends StatelessWidget {
   }
 }
 
-/// A selected row by which all that is selected, [items], is dragged onto a
-/// folder, after a long press.
+/// A row of the Mac's list, by which all that is picked, [items], is dragged
+/// onto a folder: as soon as the pointer moves with the button down.
 ///
-/// The chip that stands for it starts at the row's corner on the phone, clear
-/// of the finger. A mouse has the whole row to take it by, and would have it
-/// a column's width away: on the Mac's [flat] row it is beside the pointer.
-class SelectionDraggable extends StatelessWidget {
-  final Set<MovableItemRef> items;
-  final FlatRow? flat;
+/// Around every row, picked or not, and in one shape through a drag: a row
+/// that is built anew as it is picked loses its hover and the keys. [items]
+/// is null on one that is not picked, which nothing lifts.
+class PickedRowDrag extends StatelessWidget {
+  final Set<MovableItemRef>? items;
+
+  /// Whether what is picked is under way, by this row or by another.
+  final bool isDragged;
+
+  /// Told as a drag by this row begins, and as it ends, by when the row can
+  /// be gone from the list.
+  final ValueChanged<bool>? onDrag;
+
+  final FlatRow flat;
   final Widget child;
 
-  const SelectionDraggable({
+  const PickedRowDrag({
     super.key,
     required this.items,
+    required this.isDragged,
+    required this.onDrag,
+    required this.flat,
     required this.child,
-    this.flat,
   });
 
+  /// A mouse has the whole row to take it by, and the chip would start a
+  /// column's width away from it at the row's corner.
   static Offset _besidePointer(
     Draggable<Object> draggable,
     BuildContext context,
     Offset position,
   ) => -ShellMetrics.dragChipOffset;
 
-  @override
-  Widget build(BuildContext context) {
-    final rings = flat?.rings;
+  void _ended() {
     // A folder that left under the drag heard of no leaving, and would have
     // the lines beside it hidden when it comes back.
-    void endDrop() => rings?.dropTarget = null;
+    flat.rings.dropTarget = null;
+    onDrag?.call(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: isDragged ? ShellMetrics.draggedOpacity : 1,
+    child: _PointerDraggable(
+      data: items,
+      maxSimultaneousDrags: items == null ? 0 : 1,
+      dragAnchorStrategy: _besidePointer,
+      onDragStarted: () => onDrag?.call(true),
+      onDragCompleted: _ended,
+      onDraggableCanceled: (_, _) => _ended(),
+      feedback: Material(
+        color: Colors.transparent,
+        child: DragFeedbackChip(count: items?.length ?? 0),
+      ),
+      child: child,
+    ),
+  );
+}
+
+/// Lifts past [ShellMetrics.dragSlop], so that a click that slips stays one.
+class _PointerDraggable extends Draggable<Set<MovableItemRef>> {
+  const _PointerDraggable({
+    required super.data,
+    required super.maxSimultaneousDrags,
+    required super.dragAnchorStrategy,
+    required super.onDragStarted,
+    required super.onDragCompleted,
+    required super.onDraggableCanceled,
+    required super.feedback,
+    required super.child,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => _PointerDragRecognizer()..onStart = onStart;
+}
+
+class _PointerDragRecognizer extends MultiDragGestureRecognizer {
+  _PointerDragRecognizer() : super(debugOwner: null);
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      _PointerDragState(event.position, event.kind, gestureSettings);
+
+  @override
+  String get debugDescription => 'pointer drag';
+}
+
+class _PointerDragState extends MultiDragPointerState {
+  _PointerDragState(super.initialPosition, super.kind, super.gestureSettings);
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > ShellMetrics.dragSlop) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) =>
+      starter(initialPosition);
+}
+
+/// A selected card by which all that is selected, [items], is dragged onto a
+/// folder, after a long press.
+class SelectionDraggable extends StatelessWidget {
+  final Set<MovableItemRef> items;
+  final Widget child;
+
+  const SelectionDraggable({
+    super.key,
+    required this.items,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return LongPressDraggable<Set<MovableItemRef>>(
       data: items,
       delay: const Duration(milliseconds: 250),
-      dragAnchorStrategy: flat == null
-          ? childDragAnchorStrategy
-          : _besidePointer,
-      onDragCompleted: endDrop,
-      onDraggableCanceled: (_, _) => endDrop(),
       feedback: Material(
         color: Colors.transparent,
         child: DragFeedbackChip(count: items.length),

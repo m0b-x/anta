@@ -130,6 +130,13 @@ abstract final class SemanticsIds {
   /// selection.
   static const String selectionLabel = 'selection-label';
 
+  /// The other three of the selection's buttons in the toolbar of the Mac's
+  /// list, and the way out of the selection in the column beside it.
+  static const String selectionMove = 'selection-move';
+  static const String selectionSendCopy = 'selection-send-copy';
+  static const String selectionDelete = 'selection-delete';
+  static const String selectionCancel = 'selection-cancel';
+
   /// The folder picker of a move, a copy or a share: its search field, its
   /// one confirm button whatever the pick is for, its Cancel, the address
   /// bar's up arrow, and one row per folder by the folder's id — in the

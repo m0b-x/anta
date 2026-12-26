@@ -78,6 +78,13 @@ class FolderRow extends StatelessWidget {
   /// Opens the menu of a flat row, which takes no long press.
   final RowMenuOpener? onMenu;
 
+  /// Handed a click on a flat row and what it opens, for the page to say what
+  /// it means: a key can be held with it. Null opens the folder.
+  final RowClick? onClick;
+
+  /// Told as what is picked is lifted by this flat row and let go.
+  final ValueChanged<bool>? onDrag;
+
   const FolderRow({
     super.key,
     required this.folder,
@@ -97,7 +104,21 @@ class FolderRow extends StatelessWidget {
     this.onPartnerShare,
     this.flat,
     this.onMenu,
+    this.onClick,
+    this.onDrag,
   });
+
+  /// Opens the folder, from a [context] of the page or of the row.
+  void open(BuildContext context) => unawaited(
+    AppNavigator.toFolder(
+      context,
+      folderId: folder.id,
+      title: folder.name,
+      fromPartner: folder.fromPartner,
+    ).then((_) {
+      if (context.mounted) onReturn();
+    }),
+  );
 
   MovableItemRef get _ref => MovableItemRef(
     kind: MovableItemKind.folder,
@@ -157,18 +178,11 @@ class FolderRow extends StatelessWidget {
             : (hasKeys) {
                 if (hasKeys) flat.rings.tookKeys(flat.id);
               },
-        onTap: isSelecting
+        onTap: isFlat && onClick != null
+            ? () => onClick!(() => open(context))
+            : isSelecting
             ? () => onTapInSelection?.call(_ref)
-            : () {
-                AppNavigator.toFolder(
-                  context,
-                  folderId: folder.id,
-                  title: folder.name,
-                  fromPartner: folder.fromPartner,
-                ).then((_) {
-                  if (context.mounted) onReturn();
-                });
-              },
+            : () => open(context),
         onLongPress: isFlat
             ? null
             : () {
@@ -237,12 +251,17 @@ class FolderRow extends StatelessWidget {
     );
 
     Widget wrapDraggable(Widget row) {
+      if (flat != null) {
+        return PickedRowDrag(
+          items: isSelected ? selection!.items : null,
+          isDragged: isMultiDragging && isSelected,
+          onDrag: onDrag,
+          flat: flat,
+          child: row,
+        );
+      }
       if (!(isSelecting && isSelected)) return row;
-      return SelectionDraggable(
-        items: selection!.items,
-        flat: flat,
-        child: row,
-      );
+      return SelectionDraggable(items: selection!.items, child: row);
     }
 
     Widget result = wrapDraggable(buildRow());
@@ -269,7 +288,7 @@ class FolderRow extends StatelessWidget {
       );
     }
 
-    if (isMultiDragging && isSelected) {
+    if (isMultiDragging && isSelected && !isFlat) {
       result = AnimatedScale(
         duration: const Duration(milliseconds: 150),
         scale: 0.96,
