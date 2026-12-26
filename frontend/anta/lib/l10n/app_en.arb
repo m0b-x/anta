@@ -4767,6 +4767,10 @@
   "@saveStatusError": {
     "description": "Indicator label when the last save attempt failed"
   },
+  "noteKeptOpenUnsaved": "Couldn't save this note, so it stays open",
+  "@noteKeptOpenUnsaved": {
+    "description": "Mac layout: a note in a column could not be written, so it was not replaced or closed"
+  },
   "toolbarLayout": "Toolbar Layout",
   "@toolbarLayout": {
     "description": "Section header for toolbar ratio adjuster"

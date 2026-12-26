@@ -34,9 +34,22 @@ class UnsavedWorkRegistry {
   /// completes when each has finished, failed or run out of
   /// [AppConstants.unsavedWorkFlushLimit].
   ///
+  /// Who registers while they run is waited for as well: a page disposed in
+  /// the middle of its flush hands what is left to another owner.
+  ///
   /// Never throws, and does not say what failed: an owner whose write failed
   /// still holds the work and reports it on its own surface.
-  Future<void> flushAll() => flushEach(_flushes.values);
+  Future<void> flushAll() async {
+    final asked = <Object>{};
+    while (true) {
+      final due = [
+        for (final MapEntry(:key, value: flush) in _flushes.entries)
+          if (asked.add(key)) flush,
+      ];
+      if (due.isEmpty) return;
+      await flushEach(due);
+    }
+  }
 }
 
 /// Runs [flushes] side by side, each given

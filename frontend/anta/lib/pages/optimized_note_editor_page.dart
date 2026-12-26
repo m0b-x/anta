@@ -183,7 +183,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    OpenNoteRegistry.register(_claimsConflictFiling);
+    OpenNoteRegistry.register(
+      claimsConflictFiling: _claimsConflictFiling,
+      shows: _shows,
+    );
     _initDevOptions();
 
     _titleController = TextEditingController(
@@ -272,6 +275,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
           ),
       dispatch: context.read<OptimizedNoteBloc>().add,
       onDuplicateTitle: _showDuplicateTitleWarning,
+      onLastWriteRefused: _fileRefusedText,
       beforeWrite: _writesMayProceed,
       // The metadata the page was opened with, while its share sign is still
       // the page's: a move across a shared folder lets the save read once.
@@ -316,7 +320,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _counterBloc.add(SetNoteContext(noteId: widget.noteId));
     ShareLeaveVoice.open(this, _leavesWithThisRun);
     _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().register(
-      _flushUnsavedWork,
+      _flushAndFile,
     );
     // Does nothing on a route, whose guard is the `PopScope`.
     _releaseGuard = PageSeat.of(
@@ -350,6 +354,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _strings = AppLocalizations.of(context);
 
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
@@ -488,7 +493,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _counterBloc.add(const SetNoteContext());
     ShortcutHandlerFactory.counterHandler.setActiveNoteId(null);
     WidgetsBinding.instance.removeObserver(this);
-    OpenNoteRegistry.unregister(_claimsConflictFiling);
+    OpenNoteRegistry.unregister(
+      claimsConflictFiling: _claimsConflictFiling,
+      shows: _shows,
+    );
     DevOptions.instance.removeListener(_onDevOptionsChanged);
     // Cancels the restore-scroll and position-save timers.
     _position.dispose();
@@ -577,7 +585,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
                 _adoptShareFlags(state.note.metadata);
-                unawaited(_adoptFirstLoad(state.note.content ?? ''));
+                unawaited(
+                  _adoptFirstLoad(
+                    state.note.content ?? '',
+                    storedTitle: state.note.metadata.title,
+                  ),
+                );
               } else if (state is OptimizedNoteError &&
                   state.errorType == NoteErrorType.notFound) {
                 // The note was gone before it could load — un-shared under
@@ -873,10 +886,14 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
 /// conflict copy, or — [keepsText] — the text of a note deleted elsewhere,
 /// kept as a new note. Retried until [run] completes.
 class _Filing {
-  _Filing(this.run, {required this.keepsText});
+  _Filing(this.run, {this.copy});
 
   final Future<void> Function() run;
-  final bool keepsText;
+
+  /// The conflict copy [run] files, for a page that goes before it could.
+  final KeptNote? copy;
+
+  bool get keepsText => copy == null;
 
   /// The attempt running now, if any.
   Future<void>? attempt;

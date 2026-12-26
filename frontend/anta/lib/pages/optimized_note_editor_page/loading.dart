@@ -33,9 +33,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// A remote update that arrived before the load landed is replayed
   /// through the normal remote path once it has: the loaded body may be the
   /// one from before the merge, and the next save would bury the merge.
-  Future<void> _adoptFirstLoad(String content) async {
+  ///
+  /// [storedTitle] is the title the row was read with.
+  Future<void> _adoptFirstLoad(
+    String content, {
+    required String storedTitle,
+  }) async {
     if (content.length <= AppConstants.asyncLineBuildThreshold) {
-      _adoptLoadedContent(content);
+      _adoptLoadedContent(content, storedTitle: storedTitle);
     } else {
       final before = _adoptions;
       CodeLines? codeLines;
@@ -47,7 +52,11 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         );
       }
       if (!mounted || _adoptions != before) return;
-      _adoptLoadedContent(content, codeLines: codeLines);
+      _adoptLoadedContent(
+        content,
+        codeLines: codeLines,
+        storedTitle: storedTitle,
+      );
     }
     final missed = _updatedWhileLoading;
     _updatedWhileLoading = null;
@@ -78,12 +87,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// stays pending and the next write carries it (record §3.9, M6).
   ///
   /// [codeLines], when given, are [content] already split into lines (the
-  /// first load of a large note, [_adoptFirstLoad]).
+  /// first load of a large note, [_adoptFirstLoad]). [storedTitle] is the
+  /// title the row holds with it, where it may not be the one the page shows.
   void _adoptLoadedContent(
     String content, {
     bool keepCaret = false,
     bool titlePending = false,
     CodeLines? codeLines,
+    String? storedTitle,
   }) {
     _adoptions++;
     final previous = keepCaret ? _contentController.selection : null;
@@ -140,9 +151,9 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // rewrites what was just read back, with a new `updatedAt`, version and
     // HLC.
     if (titlePending) {
-      _saves.adoptStoredContent(content);
+      _saves.adoptStoredContent(content, title: storedTitle);
     } else {
-      _saves.contentLoaded();
+      _saves.contentLoaded(storedTitle: storedTitle);
     }
     _pushPreviewContent(content);
     _markEditorReady();

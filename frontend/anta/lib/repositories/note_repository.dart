@@ -353,6 +353,7 @@ class NoteRepository {
     int? chunkCount,
     bool? isCompressed,
     String? content,
+    ({String title, String content})? onlyOver,
   }) async {
     final note = await _noteDao.updateNote(
       id: id,
@@ -362,6 +363,7 @@ class NoteRepository {
       chunkCount: chunkCount,
       isCompressed: isCompressed,
       content: content,
+      onlyOver: onlyOver,
     );
     // Only a body the DAO wrote: a refused save must not serve its text.
     if (content != null && note != null) _contentCache.put(id, content);

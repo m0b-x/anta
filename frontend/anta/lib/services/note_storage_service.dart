@@ -241,11 +241,16 @@ class NoteStorageService {
   /// without one, those of the census held now. Only a census dropped since
   /// (a share act, a sync run that touched folders) is read, once: a save
   /// never answers "not shared" for a note that is.
+  ///
+  /// With [onlyOver] the write is refused, null again, unless the note still
+  /// holds exactly that: for a writer with nobody left to notice what it
+  /// would write over.
   Future<NoteMetadata?> updateNote({
     required String noteId,
     String? title,
     String? content,
     NoteMetadata? current,
+    ({String title, String content})? onlyOver,
   }) async {
     await initialize();
 
@@ -293,6 +298,7 @@ class NoteStorageService {
       contentLength: newContentLength,
       isCompressed: newIsCompressed,
       content: content,
+      onlyOver: onlyOver,
     );
 
     if (updatedNote == null) return null;

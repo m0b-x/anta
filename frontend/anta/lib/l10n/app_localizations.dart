@@ -6505,6 +6505,12 @@ abstract class AppLocalizations {
   /// **'Save failed'**
   String get saveStatusError;
 
+  /// Mac layout: a note in a column could not be written, so it was not replaced or closed
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save this note, so it stays open'**
+  String get noteKeptOpenUnsaved;
+
   /// Section header for toolbar ratio adjuster
   ///
   /// In en, this message translates to:

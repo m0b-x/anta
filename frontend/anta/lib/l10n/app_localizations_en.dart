@@ -3846,6 +3846,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveStatusError => 'Save failed';
 
   @override
+  String get noteKeptOpenUnsaved =>
+      'Couldn\'t save this note, so it stays open';
+
+  @override
   String get toolbarLayout => 'Toolbar Layout';
 
   @override

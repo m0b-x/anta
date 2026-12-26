@@ -2252,6 +2252,7 @@
   "@saveStatusError": {
     "description": "Indicator label when the last save attempt failed"
   },
+  "noteKeptOpenUnsaved": "Die Notiz konnte nicht gespeichert werden und bleibt geöffnet",
   "toolbarLayout": "Toolbar-Layout",
   "shortcuts": "Kurzbefehle",
   "utilities": "Werkzeuge",

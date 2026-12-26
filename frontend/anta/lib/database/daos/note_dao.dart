@@ -334,6 +334,11 @@ class NoteDao extends DatabaseAccessor<AppDatabase> with _$NoteDaoMixin {
   /// re-reads the rows and redoes that work only if they changed meanwhile.
   /// Two saves of one note fired without awaiting the first could therefore
   /// commit in either order; every caller serialises its saves.
+  ///
+  /// With [onlyOver] the note is written only while it still holds that title
+  /// and that text, and null is returned when it does not: compared in the
+  /// transaction, so a merge cannot commit between the comparison and the
+  /// write.
   Future<Note?> updateNote({
     required String id,
     String? title,
@@ -342,6 +347,7 @@ class NoteDao extends DatabaseAccessor<AppDatabase> with _$NoteDaoMixin {
     int? chunkCount,
     bool? isCompressed,
     String? content,
+    ({String title, String content})? onlyOver,
   }) async {
     final prepared = content == null
         ? null
@@ -358,6 +364,11 @@ class NoteDao extends DatabaseAccessor<AppDatabase> with _$NoteDaoMixin {
       // must say so: an auto-save answered with the old note would read as
       // text that was kept.
       await db.sharedRowDao.ensureOwnRow('notes', id, existing.ownerId);
+      if (onlyOver != null &&
+          (existing.title != onlyOver.title ||
+              await db.contentChunkDao.loadContent(id) != onlyOver.content)) {
+        return null;
+      }
 
       final write = prepared == null
           ? null

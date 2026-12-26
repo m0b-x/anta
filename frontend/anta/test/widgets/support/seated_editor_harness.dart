@@ -75,11 +75,16 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// The bodies of the notes a page created.
   List<String?> get createdBodies => [for (final id in created) bodyOf(id)];
 
-  NoteMetadata put(String id, String body, {String title = ''}) {
+  NoteMetadata put(
+    String id,
+    String body, {
+    String title = '',
+    String folderId = editorFolder,
+  }) {
     final now = DateTime(2026, 12, 1);
     final metadata = NoteMetadata(
       id: id,
-      folderId: editorFolder,
+      folderId: folderId,
       title: title,
       preview: body,
       contentLength: body.length,
@@ -159,7 +164,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     await createGate?.future;
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
-    return put('new-${++_created}', content, title: title);
+    return put('new-${++_created}', content, title: title, folderId: folderId);
   }
 
   @override
@@ -168,14 +173,24 @@ class NoteShelf extends Fake implements NoteStorageService {
     String? title,
     String? content,
     NoteMetadata? current,
+    ({String title, String content})? onlyOver,
   }) async {
     await updateGate?.future;
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
+    if (onlyOver != null &&
+        (row.title != onlyOver.title || row.content != onlyOver.content)) {
+      return null;
+    }
     final body = content ?? row.content!;
     writes.add(body);
-    return put(noteId, body, title: title ?? row.title);
+    return put(
+      noteId,
+      body,
+      title: title ?? row.title,
+      folderId: row.metadata.folderId,
+    );
   }
 
   bool isDeleted(String id) => _deleted.contains(id);
@@ -211,12 +226,13 @@ class FolderShelf extends Fake implements FolderStorageService {
     bool forceRefresh = false,
   }) async => null;
 
-  /// Whether every folder is a tombstone, whose notes lie at the root then.
-  bool allGone = false;
+  /// The nearest live folder above every one that is asked for, '' for the
+  /// root; null while each is there itself.
+  String? nearest;
 
   @override
   Future<String> nearestLiveFolderId(String folderId) async =>
-      allGone ? '' : folderId;
+      nearest ?? folderId;
 }
 
 /// The real note editor in the Mac's shell, over a [NoteShelf].

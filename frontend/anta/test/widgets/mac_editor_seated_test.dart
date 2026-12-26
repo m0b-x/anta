@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
@@ -11,9 +12,11 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/late_note_writer.dart';
 import 'package:anta/services/note_position_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/widgets/app_drawer.dart';
 
 import 'support/seated_editor_harness.dart';
@@ -213,31 +216,50 @@ void main() {
           await unmount(tester);
         });
 
+        Future<void> openFolder(WidgetTester tester) async {
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.folders).last);
+          await tester.pumpAndSettle();
+        }
+
         testWidgets('leaves for Root, its folder gone, once it is written', (
           tester,
         ) async {
-          Future<void> openFolder() async {
-            await tester.tap(
-              find.bySemanticsIdentifier(SemanticsIds.editorMore),
-            );
-            await tester.pumpAndSettle();
-            await tester.tap(find.text(l10n.folders).last);
-            await tester.pumpAndSettle();
-          }
-
-          app.folders.allGone = true;
+          app.folders.nearest = '';
           await pump(tester);
           final editor = await typed(tester);
           app.shelf.failsUpdates = true;
-          await openFolder();
+          await openFolder(tester);
           await settle(tester);
           expect(editor.isMounted, isTrue);
           expect(find.text('page root'), findsNothing);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsOneWidget);
 
           app.shelf.failsUpdates = false;
-          await openFolder();
+          await openFolder(tester);
           await settleUntil(tester, () => !editor.isMounted);
           expect(find.text('page root'), findsOneWidget);
+          expect(app.shelf.writes, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('stays beneath its folder where that opens over the '
+            'window', (tester) async {
+          await pump(tester);
+          final editor = await typed(tester);
+          await openFolder(tester);
+          await settle(tester);
+
+          // The folder's real page finds no services here and fails to build;
+          // that a route opened for it is all this case needs.
+          expect(tester.takeException(), isNotNull);
+          expect(app.shell.controller.isInFront, isFalse);
+          expect(editor.isMounted, isTrue);
+          expect(
+            app.shell.controller.stackOf(ShellColumn.detail),
+            hasLength(1),
+          );
           expect(app.shelf.writes, ['alpha typed']);
           await unmount(tester);
         });
@@ -406,6 +428,44 @@ void main() {
           await unmount(tester);
         });
 
+        testWidgets('taken away in the middle of a quit is waited for', (
+          tester,
+        ) async {
+          await pump(tester);
+          final editor = await writing(tester);
+          Timer(const Duration(milliseconds: 40), () {
+            PageSeat.of(editor.page)!.leave();
+          });
+          Timer(const Duration(milliseconds: 90), () {
+            app.shelf.updateGate!.complete();
+          });
+
+          expect(await app.askToQuit(tester), AppExitResponse.exit);
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, ['alpha one', 'alpha one two']);
+          await unmount(tester);
+        });
+
+        testWidgets('taken away where no writer stands behind it logs that, '
+            'once and without the text', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          GetIt.I.unregister<LateNoteWriter>();
+          final log = <String>[];
+          final printed = debugPrint;
+          debugPrint = (message, {wrapWidth}) => log.add('$message');
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          debugPrint = printed;
+
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, isEmpty);
+          expect(log.where((line) => line.contains('unwritten')), hasLength(1));
+          expect(log.where((line) => line.contains('alpha')), isEmpty);
+          await unmount(tester);
+        });
+
         testWidgets('waits for it on the way back, and writes the rest', (
           tester,
         ) async {
@@ -434,7 +494,7 @@ void main() {
           expect(editor.isMounted, isTrue);
           expect(editor.text, 'alpha typed');
           expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
-          expect(find.text(l10n.saveStatusError), findsOneWidget);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           app.shelf.failsUpdates = false;
@@ -471,7 +531,7 @@ void main() {
           unawaited(AppNavigator.goBack());
           await settle(tester);
           expect(editor.isMounted, isTrue);
-          expect(find.text(l10n.saveStatusError), findsOneWidget);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsOneWidget);
 
           app.shelf.failsUpdates = false;
           unawaited(AppNavigator.goBack());
@@ -540,7 +600,7 @@ void main() {
           await settle(tester);
           expect(editor.isMounted, isTrue);
           expect(editor.text, 'one');
-          expect(find.text(l10n.saveStatusError), findsOneWidget);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsOneWidget);
 
           app.shelf.failsCreates = false;
           await app.openNote(tester, id: 'b');
@@ -760,6 +820,76 @@ void main() {
           await unmount(tester);
         });
 
+        testWidgets('left though its write failed, and opened again before the '
+            'next try, is not written under: the text is a note beside it', (
+          tester,
+        ) async {
+          await pump(tester, seated: false);
+          final left = await typed(tester);
+          app.shelf.failsUpdates = true;
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.navBack));
+          await settle(tester);
+          await tester.pumpAndSettle();
+          expect(left.isMounted, isFalse);
+          app.shelf.failsUpdates = false;
+
+          final editor = await app.openNote(tester, id: 'a');
+          expect(editor.text, 'alpha');
+          expect(app.shelf.created, isEmpty, reason: 'the next try is ahead');
+          await outlastAutoSave(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha');
+          expect(app.shelf.createdBodies, ['alpha typed']);
+
+          await editor.type(tester, ' again');
+          await tester.pump(const Duration(milliseconds: 5100));
+          expect(app.shelf.bodyOf('a'), 'alpha again');
+          await unmount(tester);
+        });
+
+        testWidgets('whose note was deleted beside it, left by the way back, '
+            'says that its text is a new note', (tester) async {
+          await pump(tester, seated: false);
+          final editor = await typed(tester);
+          await app.shelf.deleteNote('a');
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.navBack));
+          await settle(tester);
+          await tester.pumpAndSettle();
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          expect(find.text(l10n.syncNoteKeptAsNew), findsOneWidget);
+          await unmount(tester);
+        });
+
+        testWidgets('covered and deleted elsewhere, whose text then became a '
+            'new note, stays open once it is in front', (tester) async {
+          await pump(tester, seated: false);
+          final editor = await app.openNote(tester, id: 'a');
+          final over = await app.openNote(tester, id: 'b', from: detailPage());
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          await editor.type(tester, ' typed');
+          await app.hideWindow(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+
+          // Nothing is drawn, so nothing goes, until the window is back.
+          for (final state in const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
+          PageSeat.of(over.page)!.leave();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(over.isMounted, isFalse);
+          expect(editor.isMounted, isTrue);
+          expect(find.text(l10n.syncNoteDeletedElsewhere), findsNothing);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          await unmount(tester);
+        });
+
         testWidgets('whose route is removed without a pop is written all the '
             'same', (tester) async {
           await pump(tester, seated: false);
@@ -886,6 +1016,221 @@ void main() {
           await settle(tester);
           expect(find.text(l10n.syncNoteUpdatedElsewhere), findsNothing);
           expect(app.shelf.writes, isEmpty);
+          await unmount(tester);
+        });
+      });
+
+      group('a synced change under a seated editor with unsaved text', () {
+        Future<Editor> merged(WidgetTester tester) async {
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          app.shelf.merge('a', 'theirs');
+          await settle(tester);
+          return editor;
+        }
+
+        testWidgets('has the page that is picked over wait until its copy is '
+            'filed', (tester) async {
+          await pump(tester);
+          app.shelf.createGate = Completer<void>();
+          final editor = await merged(tester);
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsNothing);
+
+          app.shelf.createGate!.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          await unmount(tester);
+        });
+
+        testWidgets('holds the page while its copy cannot be filed, which '
+            'says so', (tester) async {
+          await pump(tester);
+          app.shelf.failsCreates = true;
+          final editor = await merged(tester);
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.text(l10n.noteKeptOpenUnsaved), findsOneWidget);
+          expect(app.shelf.bodyOf('a'), 'theirs');
+
+          app.shelf.failsCreates = false;
+          await app.openNote(tester, id: 'b');
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          await unmount(tester);
+        });
+
+        testWidgets('holds a quit while its copy cannot be filed', (
+          tester,
+        ) async {
+          await pump(tester);
+          app.shelf.failsCreates = true;
+          await merged(tester);
+          expect(await app.askToQuit(tester), AppExitResponse.cancel);
+
+          app.shelf.failsCreates = false;
+          expect(await app.askToQuit(tester), AppExitResponse.exit);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          await unmount(tester);
+        });
+
+        testWidgets('has its unfiled copy filed behind a page taken away '
+            'without being asked, whose own text goes beside the merged one', (
+          tester,
+        ) async {
+          await pump(tester);
+          app.shelf.failsCreates = true;
+          final editor = await merged(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.created, isEmpty);
+
+          app.shelf.failsCreates = false;
+          await outlastAutoSave(tester);
+          expect(app.shelf.bodyOf('a'), 'theirs');
+          expect(
+            app.shelf.createdBodies,
+            unorderedEquals(['theirs', 'alpha typed']),
+          );
+          await unmount(tester);
+        });
+
+        testWidgets('not handled yet when the page is taken away is not '
+            'written over, and nothing of it is lost', (tester) async {
+          await pump(tester);
+          app.shelf.createGate = Completer<void>();
+          final editor = await merged(tester);
+          // Its handler waits for the one that is filing.
+          app.shelf.merge('a', 'theirs again');
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+
+          app.shelf.createGate!.complete();
+          await settle(tester);
+          expect(app.shelf.bodyOf('a'), 'theirs again');
+          expect(
+            app.shelf.createdBodies,
+            unorderedEquals(['theirs', 'theirs again', 'alpha typed']),
+          );
+          await unmount(tester);
+        });
+
+        testWidgets('whose copy the page took on has it wait, though its own '
+            'text is written, until it was heard of and filed', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+          app.windowLosesKeys(tester);
+          await settle(tester);
+          expect(app.shelf.writes, ['alpha typed']);
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+
+          app.shelf.merge('a', 'theirs');
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          await unmount(tester);
+        });
+
+        testWidgets('whose copy the page took on but has not heard of yet, '
+            'is filed behind the page', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          // The merge asks inside its transaction, and is announced after it.
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+          app.shelf.put('a', 'theirs', title: 'Title of a');
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+
+          app.shelf.merge('a', 'theirs');
+          await settle(tester);
+          expect(app.shelf.bodyOf('a'), 'theirs');
+          expect(
+            app.shelf.createdBodies,
+            unorderedEquals(['theirs', 'alpha typed']),
+          );
+          await unmount(tester);
+        });
+      });
+
+      group('a note deleted on this device under a seated editor', () {
+        Future<Editor> typedOverDeleted(WidgetTester tester) async {
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await app.shelf.deleteNote('a');
+          return editor;
+        }
+
+        testWidgets('is kept as a new note before a quit is answered', (
+          tester,
+        ) async {
+          await pump(tester);
+          await typedOverDeleted(tester);
+          expect(await app.askToQuit(tester), AppExitResponse.exit);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          expect(find.text(l10n.syncNoteKeptAsNew), findsOneWidget);
+          await unmount(tester);
+        });
+
+        testWidgets('is kept as a new note when the window hides, and only '
+            'once though its delete is announced after', (tester) async {
+          await pump(tester);
+          final editor = await typedOverDeleted(tester);
+          await app.hideWindow(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.text(l10n.syncNoteDeletedElsewhere), findsNothing);
+
+          await editor.type(tester, ' more');
+          app.shelf.mergeDelete('a');
+          await tester.pump(const Duration(milliseconds: 5100));
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['alpha typed more']);
+          await unmount(tester);
+        });
+
+        testWidgets('is not closed by its delete, announced while the text '
+            'was being kept', (tester) async {
+          await pump(tester);
+          final editor = await typedOverDeleted(tester);
+          app.shelf.createGate = Completer<void>();
+          await app.hideWindow(tester);
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          app.shelf.createGate!.complete();
+          await settle(tester);
+
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          expect(editor.isMounted, isTrue);
+          await unmount(tester);
+        });
+
+        testWidgets('is kept behind the page where that is taken away', (
+          tester,
+        ) async {
+          app.folders.nearest = 'above';
+          await pump(tester);
+          final editor = await typedOverDeleted(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          expect((await app.shelf.getNoteMetadata('new-1'))!.folderId, 'above');
           await unmount(tester);
         });
       });

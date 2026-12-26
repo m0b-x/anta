@@ -1839,6 +1839,7 @@
   "saveStatusUnsaved": "Nesalvat",
   "saveStatusSaving": "Se salvează…",
   "saveStatusError": "Salvare eșuată",
+  "noteKeptOpenUnsaved": "Notița nu a putut fi salvată, așa că rămâne deschisă",
   "folderNameAlreadyExists": "Există deja un folder numit \"{name}\" aici",
   "noteTitleAlreadyExists": "Există deja o notiță cu titlul \"{title}\" aici",
   "moveSkippedDueToDuplicates": "{count, plural, one{Un element a fost omis deoarece destinația are deja un element cu același nume} few{{count} elemente au fost omise deoarece destinația are deja elemente cu același nume} other{{count} de elemente au fost omise deoarece destinația are deja elemente cu același nume}}",

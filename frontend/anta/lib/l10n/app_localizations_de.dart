@@ -3876,6 +3876,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get saveStatusError => 'Speichern fehlgeschlagen';
 
   @override
+  String get noteKeptOpenUnsaved =>
+      'Die Notiz konnte nicht gespeichert werden und bleibt geöffnet';
+
+  @override
   String get toolbarLayout => 'Toolbar-Layout';
 
   @override

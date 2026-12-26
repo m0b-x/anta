@@ -114,6 +114,10 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// Takes the page's guard back from its seat ([PageSeat.guard]).
   VoidCallback? _releaseGuard;
 
+  /// The database this page's text belongs to; another may be open by the time
+  /// the page hands it on.
+  final int _database = LateNoteWriter.openDatabase;
+
   /// Whether the page is in a column of the Mac's shell. Settled once: a page
   /// never changes between a column and a route.
   late final bool _isSeated = ShellSeat.of(context) != null;
@@ -312,7 +316,7 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   void _queueRemote(Future<void> Function() handle);
   Future<void> _adoptRemoteUpdate(NoteChange change);
 
-  // What a quit asks of the text the remote-change mixin holds: the exit's
-  // own steps, which the mixin after it defines.
-  Future<bool> _fileKeptTextBeforeQuit();
+  // What a quit asks of the text the remote-change mixin owes, which the mixin
+  // after it defines with the other ways out.
+  Future<bool> _fileOwedBeforeQuit();
 }

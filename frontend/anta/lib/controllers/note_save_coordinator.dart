@@ -44,16 +44,19 @@ class NoteSaveCoordinator {
     titleExists,
     required void Function(OptimizedNoteEvent event) dispatch,
     required void Function(String title) onDuplicateTitle,
+    void Function(String noteId)? onLastWriteRefused,
     FutureOr<bool> Function({required bool leaving})? beforeWrite,
     NoteMetadata? Function()? current,
     AutoSaveFactory? autoSaveFactory,
   }) : _effectiveNoteId = noteId,
        _originalTitle = originalTitle,
+       _storedTitle = originalTitle ?? '',
        _title = title,
        _content = content,
        _titleExists = titleExists,
        _dispatch = dispatch,
        _onDuplicateTitle = onDuplicateTitle,
+       _onLastWriteRefused = onLastWriteRefused,
        _beforeWrite = beforeWrite,
        _current = current {
     _autoSave = (autoSaveFactory ?? _defaultAutoSave)(
@@ -75,12 +78,23 @@ class NoteSaveCoordinator {
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
 
+  /// The title the row holds as far as this page knows: loaded, saved, or
+  /// merged under it. Not auto-save's, which takes a taken title for saved
+  /// though the row kept another ([_save]).
+  String _storedTitle;
+
   final String Function() _title;
   final String Function() _content;
   final Future<bool> Function({required String title, String? excludeId})
   _titleExists;
   final void Function(OptimizedNoteEvent event) _dispatch;
   final void Function(String title) _onDuplicateTitle;
+
+  /// Called when the row refused, as a tombstone, a write that may be the last
+  /// one: an exit's, a pause's or [flushToStorage]'s. Nothing comes after it
+  /// that could keep the text, so the page has to. A debounced write waits for
+  /// the delete to be announced instead.
+  final void Function(String noteId)? _onLastWriteRefused;
 
   /// Asked before every write; false holds it. The page answers false while
   /// a change merged from another device is still being handled — a write
@@ -193,7 +207,7 @@ class NoteSaveCoordinator {
 
   /// Whether a created note's [request] (`OptimizedNoteCreated.request`) is
   /// this coordinator's own. One that names no asker is taken for it.
-  bool isOwnCreate(Object? request) =>
+  bool isOwnCreate(Completer<Object?>? request) =>
       request == null || identical(request, _createRequest);
 
   /// Whether the page can go now and lose nothing typed: no text pending, no
@@ -239,8 +253,12 @@ class NoteSaveCoordinator {
   /// is still the empty document. Re-baselining here is what stops the
   /// note being rewritten verbatim five seconds after it was opened, with
   /// a fresh `updatedAt`, `version` and HLC behind it.
-  void contentLoaded() {
+  ///
+  /// [storedTitle] is the title that came with the text, where the page may
+  /// show another: it opens under the one its list held.
+  void contentLoaded({String? storedTitle}) {
     if (_effectiveNoteId == null || _savesDisabled) return;
+    _storedTitle = storedTitle ?? _title();
     _track();
     _setHasChanges(false);
   }
@@ -266,7 +284,7 @@ class NoteSaveCoordinator {
     _effectiveNoteId = id;
     _isCreatingNewNote = false;
     if (_savesDisabled) return;
-    final baselineTitle = _createdTitle ?? '';
+    final baselineTitle = _storedTitle = _createdTitle ?? '';
     final baselineContent = _createdContent ?? '';
     _autoSave.startTracking(
       baselineTitle,
@@ -286,8 +304,10 @@ class NoteSaveCoordinator {
   /// A sync merge wrote [content] into the row while the editor holds other
   /// text, and the merged text was kept as a conflict copy: the next save
   /// compares against what the row holds now and writes the editor's text
-  /// over it — even when that text is the old baseline again.
-  void adoptStoredContent(String content) {
+  /// over it — even when that text is the old baseline again. [title] is the
+  /// one the merge left on the row, null when it was not told.
+  void adoptStoredContent(String content, {String? title}) {
+    if (title != null) _storedTitle = title;
     _autoSave.adoptSavedContent(content);
     if (_content() != content) markChanged();
   }
@@ -302,7 +322,7 @@ class NoteSaveCoordinator {
     required String content,
   }) {
     _effectiveNoteId = noteId;
-    _originalTitle = title;
+    _originalTitle = _storedTitle = title;
     if (_savesDisabled) return;
     _autoSave.startTracking(title, content, contentProvider: _content);
     if (_title() != title || _content() != content) {
@@ -510,13 +530,13 @@ class NoteSaveCoordinator {
     return (
       title: title,
       content: content,
-      originalTitle: _originalTitle,
       settled: () => _settled(title, content),
     );
   }
 
   /// Waits for the writes still out — a save, a create — and says where
-  /// [title] and [content] belong and which of them those writes left behind.
+  /// [title] and [content] belong, which of them those writes left behind, and
+  /// what the row holds if nobody but this page has written it.
   Future<LateNoteTarget> _settled(String title, String content) async {
     while (_autoSave.inFlightSave != null) {
       await _autoSave.inFlightSave;
@@ -526,6 +546,8 @@ class NoteSaveCoordinator {
         noteId: id,
         title: !_autoSave.isSavedTitle(title),
         body: !_autoSave.isSavedContent(content),
+        isBaseline: (title, content) =>
+            title == _storedTitle && _autoSave.isSavedContent(content),
       );
     }
     try {
@@ -534,7 +556,13 @@ class NoteSaveCoordinator {
       debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
     }
     await _createStored;
-    return (noteId: _createdId, title: true, body: true);
+    return (
+      noteId: _createdId,
+      title: title != _createdTitle,
+      body: content != _createdContent,
+      isBaseline: (title, content) =>
+          title == _createdTitle && content == _createdContent,
+    );
   }
 
   void dispose() {
@@ -612,6 +640,9 @@ class NoteSaveCoordinator {
     );
     try {
       await completer.future;
+      if (titleToSave != null && noteId == _effectiveNoteId) {
+        _storedTitle = titleToSave;
+      }
     } on NoteWriteRefusedException catch (refused) {
       // The row is a tombstone — a delete merged from another device under
       // the open editor. Reported as a refusal, not a failure: the text stays
@@ -619,6 +650,9 @@ class NoteSaveCoordinator {
       // ladder would spend all three rungs on the same tombstone behind an
       // error dot (A6 review R115).
       _refusedNoteId = noteId;
+      if (leaving && !_disposed && !_savesDisabled) {
+        _onLastWriteRefused?.call(noteId);
+      }
       throw SaveRefused('$refused');
     }
   }

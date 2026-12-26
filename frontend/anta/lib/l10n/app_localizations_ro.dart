@@ -3913,6 +3913,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get saveStatusError => 'Salvare eșuată';
 
   @override
+  String get noteKeptOpenUnsaved =>
+      'Notița nu a putut fi salvată, așa că rămâne deschisă';
+
+  @override
   String get toolbarLayout => 'Aspect bară de instrumente';
 
   @override

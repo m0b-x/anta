@@ -1,4 +1,5 @@
-/// Which conflict copies an open editor takes over from a pulled page.
+/// Which notes stand in an open editor, and which conflict copies such an
+/// editor takes over from a pulled page.
 ///
 /// One decision needs it: a pulled page files no conflict copy for a note an
 /// open editor will file one for itself, because that page keeps its live
@@ -19,25 +20,42 @@
 /// back, leaving the overwritten local body nowhere (A7 review R129). An
 /// editor that answers true has taken the filing on and files it.
 abstract final class OpenNoteRegistry {
-  static final List<bool Function(String noteId)> _editors = [];
+  static final List<_OpenEditor> _editors = [];
 
   /// Call from the editor page's `initState`.
-  static void register(bool Function(String noteId) claimsConflictFiling) {
-    _editors.add(claimsConflictFiling);
+  static void register({
+    required bool Function(String noteId) claimsConflictFiling,
+    required bool Function(String noteId) shows,
+  }) {
+    _editors.add((claims: claimsConflictFiling, shows: shows));
   }
 
-  /// Call from `dispose`, with the same function.
-  static void unregister(bool Function(String noteId) claimsConflictFiling) {
-    _editors.remove(claimsConflictFiling);
+  /// Call from `dispose`, with the same functions.
+  static void unregister({
+    required bool Function(String noteId) claimsConflictFiling,
+    required bool Function(String noteId) shows,
+  }) {
+    _editors.remove((claims: claimsConflictFiling, shows: shows));
   }
+
+  /// Whether an editor has [noteId] open, covered or not. Whoever writes the
+  /// note's text from outside asks first: the editor would not hear of it, and
+  /// its next save would write over it.
+  static bool isOpen(String noteId) =>
+      _editors.any((editor) => editor.shows(noteId));
 
   /// Whether an open editor claims the conflict copy of [noteId]. False on a
   /// device that never opened a note — and on every other surface — so a
   /// pull behaves as it did before this seam existed.
   static bool claimsConflictFiling(String noteId) {
     for (final editor in _editors) {
-      if (editor(noteId)) return true;
+      if (editor.claims(noteId)) return true;
     }
     return false;
   }
 }
+
+typedef _OpenEditor = ({
+  bool Function(String noteId) claims,
+  bool Function(String noteId) shows,
+});
