@@ -63,7 +63,8 @@ mixin _CalendarArrangement on _CalendarLinkedDate {
       ),
       CalendarDayColumn(
         isHidden: DayColumnHidden.instance.value,
-        child: _dayPanel(),
+        // It covers no grid, so there is nothing to expand.
+        child: _dayPanel(expanded: null, onToggleExpanded: null),
       ),
     ],
   );

@@ -1,5 +1,9 @@
 part of '../calendar_page.dart';
 
+/// What a row of the grid has room for: the markers of a day, what is left
+/// under them, and the rail's lane.
+typedef _RowFit = ({int maxBars, double bottomPadding, double railHeight});
+
 class _CalendarTable extends StatelessWidget {
   /// Range the grid and the header's date picker both span, so jumping to a
   /// date can never land on a page the calendar refuses to show. Shared with
@@ -132,20 +136,43 @@ class _CalendarTable extends StatelessWidget {
           .ceil(),
   };
 
-  /// The most markers of the chosen density that stay clear of the day's
-  /// circle in a row of [rowHeight]: a row that shares the window's height can
-  /// be lower than the one [_rowHeightFor] promises them.
-  int _barsThatFit(double rowHeight) {
-    const circleBottom = CalendarDayCell.chipTop + CalendarDayCell.chipSize;
+  /// What a row of [rowHeight] has room for, where it is as high as its
+  /// markers need.
+  _RowFit _fitOfOwnHeight(double rowHeight, double stripHeight) => (
+    maxBars: appearance.maxDayBars,
+    bottomPadding: _markersBottomPadding,
+    railHeight: _railHeightFor(rowHeight, stripHeight, railStyle),
+  );
+
+  /// The same where the rows share the window's height, and one can be lower
+  /// than [_rowHeightFor] promises the markers: as many of them as stay clear
+  /// of the day's circle, their "+N" being [overflowHeight] high.
+  ///
+  /// The last of them is never given up, for a day with entries would then
+  /// show none: the padding under it is.
+  _RowFit _fitOfSharedHeight(double rowHeight, double overflowHeight) {
+    final room = rowHeight - CalendarDayCell.chipTop - CalendarDayCell.chipSize;
+    double strip(int bars) => CalendarDayBars.drawnHeight(
+      bars,
+      appearance.markerStyle,
+      overflowHeight: overflowHeight,
+    );
     var bars = appearance.maxDayBars;
+    // Dots stand in one line, and fewer of them would gain no room.
     while (bars > 1 &&
-        circleBottom +
-                CalendarDayBars.stripHeight(bars, appearance.markerStyle) >
-            rowHeight) {
+        strip(bars) + _markersBottomPadding > room &&
+        strip(bars) > strip(bars - 1)) {
       bars--;
     }
-    return bars;
+    return (
+      maxBars: bars,
+      bottomPadding: (room - strip(bars)).clamp(0, _markersBottomPadding),
+      railHeight: _railHeightFor(rowHeight, strip(bars), railStyle),
+    );
   }
+
+  /// Between a cell's markers and its bottom edge.
+  static const double _markersBottomPadding = 4;
 
   /// Jumps to a date picked from the header title. The picker's wheels
   /// carry a day too, so this both focuses the month and selects the day —
@@ -262,15 +289,77 @@ class _CalendarTable extends StatelessWidget {
     );
   }
 
+  /// Builds what lies over the cell of [day] in a row that has room for [fit].
+  Widget _buildMarkers(
+    DateTime day,
+    List<CalendarEvent> events, {
+    required _RowFit fit,
+    required bool isOutside,
+    required Color surface,
+    required CalendarCellStyle cellStyle,
+  }) {
+    // Resolver output memo (3.3) — see `_buildDayCell`'s tint lookup
+    // for the identical reasoning.
+    final key = DateTime.utc(day.year, day.month, day.day);
+    final bars = barsOutputCache[key] ??= barsResolver.resolve(day, events);
+    final railLabel = railStyle == DayRailStyle.none
+        ? null
+        : CalendarDayRail.semanticsLabelFor(
+            marks: railOutputCache[key] ??= railResolver.resolve(day, events),
+            style: railStyle,
+            maxMarks: maxRailMarks,
+            height: fit.railHeight,
+            hasBase:
+                (tintOutputCache[key] ??= tintResolver.resolve(
+                  day,
+                  events,
+                )).edge !=
+                null,
+          );
+    if (bars.isEmpty && railLabel == null) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: fit.bottomPadding),
+        child: CalendarDayBars(
+          bars: bars,
+          maxBars: fit.maxBars,
+          style: appearance.markerStyle,
+          opacity: isOutside ? CalendarDayCell.outsideAlpha : 1.0,
+          railLabel: railLabel,
+          // Only a day with a hollow marker needs its ground; the
+          // tint lookup is a cache hit, the cell built it first.
+          ground: bars.any((bar) => bar.hollow)
+              ? CalendarDayBars.groundOn(
+                  surface,
+                  (tintOutputCache[key] ??= tintResolver.resolve(
+                    day,
+                    events,
+                  )).wash,
+                  cellStyle,
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => fillsHeight
-      ? LayoutBuilder(
-          builder: (context, constraints) => _table(
-            context,
-            rowsHeight:
-                constraints.maxHeight -
-                ShellMetrics.calendarHeaderHeight -
-                CalendarDaysOfWeek.height,
+      // The rows do not grow with the text, so the text in them stops growing
+      // where a bar's does.
+      ? MediaQuery.withClampedTextScaling(
+          maxScaleFactor: AppBarMetrics.titleMaxTextScale,
+          child: LayoutBuilder(
+            builder: (context, constraints) => _table(
+              context,
+              rowsHeight:
+                  constraints.maxHeight -
+                  ShellMetrics.calendarHeaderHeight -
+                  CalendarDaysOfWeek.height,
+            ),
           ),
         )
       : _table(context);
@@ -287,28 +376,28 @@ class _CalendarTable extends StatelessWidget {
     // Once per build, not once per cell: the row and the rail's lane are two
     // views of the same marker-strip height, and `_buildDayCell` runs 42
     // times per rebuild.
-    final sharedRowHeight = rowsHeight == null
-        ? null
-        : rowsHeight / _weekRowsAround(state.focusedDay);
-    final maxBars = sharedRowHeight == null
-        ? appearance.maxDayBars
-        : _barsThatFit(sharedRowHeight);
     final stripHeight = CalendarDayBars.stripHeight(
-      maxBars,
+      appearance.maxDayBars,
       appearance.markerStyle,
     );
-    final rowHeight = sharedRowHeight ?? _rowHeightFor(stripHeight);
-    final railHeight = _railHeightFor(rowHeight, stripHeight, railStyle);
+    final rowHeight = rowsHeight == null
+        ? _rowHeightFor(stripHeight)
+        : rowsHeight / _weekRowsAround(state.focusedDay);
+    final overflowHeight = rowsHeight == null
+        ? 0.0
+        : CalendarDayBars.overflowHeightOf(context);
+    final fit = rowsHeight == null
+        ? _fitOfOwnHeight(rowHeight, stripHeight)
+        : _fitOfSharedHeight(rowHeight, overflowHeight);
     // A neighbour coming in under a swipe can have another count of weeks,
     // and so rows of its own height.
     double railHeightAround(DateTime focused) =>
         rowsHeight == null || isSameDay(focused, state.focusedDay)
-        ? railHeight
-        : _railHeightFor(
+        ? fit.railHeight
+        : _fitOfSharedHeight(
             rowsHeight / _weekRowsAround(focused),
-            stripHeight,
-            railStyle,
-          );
+            overflowHeight,
+          ).railHeight;
     // Paint-side, and resolved here for the same reason `accent` is: the
     // user picks it per theme, so it takes a `Brightness` read the 42 cells
     // would otherwise each repeat for one shared answer.
@@ -327,8 +416,9 @@ class _CalendarTable extends StatelessWidget {
       focusedDay: state.focusedDay,
       selectedDayPredicate: (day) => isSameDay(state.selectedDay, day),
       calendarFormat: format,
-      // The height animation belongs to `KeyboardCoupledSize` above, so the
-      // package's own one is collapsed to a single frame. Not `Duration.zero`:
+      // The height animation belongs to `KeyboardCoupledSize` above, and a grid
+      // that fills its height has none, so the package's own one is collapsed
+      // to a single frame. Not `Duration.zero`:
       // a zero-duration `AnimationController` publishes its end value
       // synchronously from inside `RenderAnimatedSize.performLayout`, which
       // then re-dirties itself mid-layout and throws.
@@ -509,69 +599,29 @@ class _CalendarTable extends StatelessWidget {
           if (!fillsHeight) return cluster;
           return SizedBox(
             height: ShellMetrics.calendarHeaderHeight,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: AppBarMetrics.titleMaxTextScale,
-              child: cluster,
-            ),
+            child: cluster,
           );
         },
         markerBuilder: (context, day, events) {
-          // Resolver output memo (3.3) — see `_buildDayCell`'s tint lookup
-          // for the identical reasoning.
-          final key = DateTime.utc(day.year, day.month, day.day);
-          final bars = barsOutputCache[key] ??= barsResolver.resolve(
+          Widget markers(_RowFit fit) => _buildMarkers(
             day,
             events,
+            fit: fit,
+            // The cell's own answer, from the gate the builder table applies:
+            // the two must agree, or a day fades by halves.
+            isOutside:
+                fadesOutside &&
+                (day.month != state.focusedDay.month ||
+                    day.year != state.focusedDay.year),
+            surface: colorScheme.surface,
+            cellStyle: cellStyle,
           );
-          final railLabel = railStyle == DayRailStyle.none
-              ? null
-              : CalendarDayRail.semanticsLabelFor(
-                  marks: railOutputCache[key] ??= railResolver.resolve(
-                    day,
-                    events,
-                  ),
-                  style: railStyle,
-                  maxMarks: maxRailMarks,
-                  height: railHeight,
-                  hasBase:
-                      (tintOutputCache[key] ??= tintResolver.resolve(
-                        day,
-                        events,
-                      )).edge !=
-                      null,
-                );
-          if (bars.isEmpty && railLabel == null) {
-            return const SizedBox.shrink();
-          }
-          // The cell's own answer, from the gate the builder table applies:
-          // the two must agree, or a day fades by halves.
-          final isOutside =
-              fadesOutside &&
-              (day.month != state.focusedDay.month ||
-                  day.year != state.focusedDay.year);
-          return Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: CalendarDayBars(
-                bars: bars,
-                maxBars: maxBars,
-                style: appearance.markerStyle,
-                opacity: isOutside ? CalendarDayCell.outsideAlpha : 1.0,
-                railLabel: railLabel,
-                // Only a day with a hollow marker needs its ground; the
-                // tint lookup is a cache hit, the cell built it first.
-                ground: bars.any((bar) => bar.hollow)
-                    ? CalendarDayBars.groundOn(
-                        colorScheme.surface,
-                        (tintOutputCache[key] ??= tintResolver.resolve(
-                          day,
-                          events,
-                        )).wash,
-                        cellStyle,
-                      )
-                    : null,
-              ),
+          if (rowsHeight == null) return markers(fit);
+          // Which page the day is on the package does not say here, and a
+          // neighbour's rows have a height of their own: the row does.
+          return LayoutBuilder(
+            builder: (context, constraints) => markers(
+              _fitOfSharedHeight(constraints.maxHeight, overflowHeight),
             ),
           );
         },

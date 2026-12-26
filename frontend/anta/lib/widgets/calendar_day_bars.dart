@@ -57,8 +57,8 @@ class CalendarDayBars extends StatelessWidget {
     required this.bars,
     this.maxBars = 3,
     this.style = CalendarMarkerStyle.bars,
-    this.barHeight = 3,
-    this.spacing = 1.5,
+    this.barHeight = _defaultBarHeight,
+    this.spacing = _defaultSpacing,
     this.horizontalInset = defaultHorizontalInset,
     this.opacity = 1.0,
     this.railLabel,
@@ -102,6 +102,47 @@ class CalendarDayBars extends StatelessWidget {
       CalendarMarkerStyle.dots => 9,
     };
   }
+
+  /// The most the strip of [maxBars] markers takes as it is drawn, with "+N",
+  /// [overflowHeight] high, for the last of them: what a row of a given height
+  /// has to hold, where [stripHeight] is what a row is made from.
+  static double drawnHeight(
+    int maxBars,
+    CalendarMarkerStyle style, {
+    required double overflowHeight,
+  }) {
+    if (maxBars <= 0) return 0;
+    return switch (style) {
+      CalendarMarkerStyle.bars =>
+        (maxBars - 1) * (_defaultBarHeight + _defaultSpacing) + overflowHeight,
+      CalendarMarkerStyle.dots => overflowHeight,
+    };
+  }
+
+  /// How high a "+N" is drawn at [context]. Laid out rather than reckoned from
+  /// its size: a line takes whole pixels, and at a scaled size one more.
+  static double overflowHeightOf(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: '+9',
+        style: DefaultTextStyle.of(context).style.merge(_overflowStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  static const double _defaultBarHeight = 3;
+  static const double _defaultSpacing = 1.5;
+
+  static const TextStyle _overflowStyle = TextStyle(
+    fontSize: 9,
+    fontWeight: FontWeight.w600,
+    height: 1.0,
+  );
 
   Color _fade(Color color) =>
       opacity == 1.0 ? color : color.withValues(alpha: color.a * opacity);
@@ -262,12 +303,7 @@ class _OverflowChip extends StatelessWidget {
     return Text(
       '+$count',
       textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 9,
-        fontWeight: FontWeight.w600,
-        height: 1.0,
-        color: color,
-      ),
+      style: CalendarDayBars._overflowStyle.copyWith(color: color),
     );
   }
 }

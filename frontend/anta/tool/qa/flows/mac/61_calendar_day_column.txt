@@ -4,6 +4,8 @@
 #   what a target can name.
 # - The settle before the relaunch lets the choice and the place be written,
 #   which nothing on the screen shows (04_relaunch says more).
+# - A run that stops half-way leaves it away for no other: the reseed before
+#   every flow clears the preferences the choice is kept in.
 menu View --has "Hide Day Column ⌥⌘I"
 tap id:sidebar-calendar --wait id:panel-mode-day
 expect id:calendar-day-column-toggle id:panel-mode-timeline id:panel-mode-upcoming

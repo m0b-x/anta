@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/shell_metrics.dart';
+import 'put_away.dart';
 
 /// The frame of the day column beside the Mac Calendar's grid: its width, its
 /// ground, and its line at the start and on top, which alone tells it from
@@ -27,20 +28,17 @@ class CalendarDayColumn extends StatelessWidget {
       color: colorScheme.rowDivider,
       width: ShellMetrics.columnHairline,
     );
-    return Offstage(
-      offstage: isHidden,
-      child: TickerMode(
-        enabled: !isHidden,
-        child: ExcludeFocus(
-          excluding: isHidden,
-          child: Container(
-            width: ShellMetrics.dayColumnWidth,
-            decoration: BoxDecoration(
-              color: colorScheme.pageGround,
-              border: BorderDirectional(start: line, top: line),
-            ),
-            child: child,
+    return PutAway(
+      isAway: isHidden,
+      child: ExcludeFocus(
+        excluding: isHidden,
+        child: Container(
+          width: ShellMetrics.dayColumnWidth,
+          decoration: BoxDecoration(
+            color: colorScheme.pageGround,
+            border: BorderDirectional(start: line, top: line),
           ),
+          child: child,
         ),
       ),
     );
