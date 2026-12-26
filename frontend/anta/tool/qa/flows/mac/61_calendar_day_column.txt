@@ -1,0 +1,26 @@
+# The day column stands beside the grid. Its button in the bar puts it away,
+# a relaunch on the Calendar keeps it away, and View brings it back.
+# - It is known by its three modes: put away it is mounted still, and out of
+#   what a target can name.
+# - The settle before the relaunch lets the choice and the place be written,
+#   which nothing on the screen shows (04_relaunch says more).
+menu View --has "Hide Day Column ⌥⌘I"
+tap id:sidebar-calendar --wait id:panel-mode-day
+expect id:calendar-day-column-toggle id:panel-mode-timeline id:panel-mode-upcoming
+menu View --has "*Hide Day Column ⌥⌘I"
+shot 61_shown
+tap id:calendar-day-column-toggle --wait-gone id:panel-mode-day --settle 1500
+expect id:calendar-day-column-toggle id:calendar-month-title --absent id:panel-mode-timeline --absent id:panel-mode-upcoming
+menu View --has "*Show Day Column ⌥⌘I"
+shot 61_hidden
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:calendar-month-title
+expect id:calendar-day-column-toggle --absent id:panel-mode-day --absent id:panel-mode-timeline --absent id:panel-mode-upcoming
+menu View --choose "Show Day Column"
+wait id:panel-mode-day
+expect id:panel-mode-timeline id:panel-mode-upcoming
+menu View --has "*Hide Day Column ⌥⌘I"
+errors --strict

@@ -679,6 +679,10 @@ abstract final class SemanticsIds {
   static const String calendarAddEvent = 'calendar-add-event';
   static const String calendarMonthTitle = 'calendar-month-title';
 
+  /// The Mac toolbar's button that puts the day column away and brings it
+  /// back, one id for both.
+  static const String calendarDayColumnToggle = 'calendar-day-column-toggle';
+
   /// The bottom panel's mode segments (`day`, `timeline`, `upcoming`), keyed
   /// by `CalendarPanelMode.name`.
   static String panelMode(String mode) => 'panel-mode-$mode';

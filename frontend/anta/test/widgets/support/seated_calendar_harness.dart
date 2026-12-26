@@ -31,6 +31,8 @@ import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/quick_alarm_request.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/sidebar_hidden.dart';
+import 'package:anta/services/text_zoom.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
@@ -127,6 +129,7 @@ class SeatedCalendar {
     CalendarLinks.resetConfiguration();
     AppNavigator.pendingCalendarOccurrence.value = null;
     QuickAlarmRequest.instance.clearForTesting();
+    DayColumnHidden.instance.value = false;
     db = await openTestDatabase();
     settings = SettingsService.forTesting(db);
     final service = await CalendarEventService.getInstance();
@@ -171,6 +174,7 @@ class SeatedCalendar {
     await _markdownBar.close();
     AppNavigator.pendingCalendarOccurrence.value = null;
     QuickAlarmRequest.instance.clearForTesting();
+    DayColumnHidden.instance.value = false;
     CalendarLinks.resetConfiguration();
     SettingsService.reset();
     await db.close();
@@ -200,11 +204,13 @@ class SeatedCalendar {
 
   DateTime get selected => state.selectedDay;
 
-  /// Mounts the shell alone, under the blocs `main.dart` puts above it.
+  /// Mounts the shell alone, under the blocs `main.dart` puts above it and at
+  /// the text [zoom] of the View menu.
   Future<void> pumpShell(
     WidgetTester tester, {
     Size surface = wide,
     Locale locale = const Locale('en'),
+    double zoom = TextZoom.actualSize,
   }) async {
     await shell.pump(
       tester,
@@ -216,7 +222,11 @@ class SeatedCalendar {
           BlocProvider<ImportExportBloc>.value(value: _importExport),
           BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
         ],
-        child: child!,
+        child: MediaQuery.withClampedTextScaling(
+          minScaleFactor: zoom,
+          maxScaleFactor: zoom,
+          child: child!,
+        ),
       ),
     );
     await frame(tester);
@@ -240,6 +250,8 @@ class SeatedCalendar {
     Size surface = wide,
     DateTime? day,
     CalendarFormat format = CalendarFormat.month,
+    Locale locale = const Locale('en'),
+    double zoom = TextZoom.actualSize,
   }) => layoutErrorsDuring(() async {
     await real(tester, () async {
       if (day != null && day != selected) await _dispatch(select(day));
@@ -247,7 +259,7 @@ class SeatedCalendar {
         await _dispatch(ChangeCalendarFormat(format: format));
       }
     });
-    await pumpShell(tester, surface: surface);
+    await pumpShell(tester, surface: surface, locale: locale, zoom: zoom);
     await openCalendar(tester);
   });
 

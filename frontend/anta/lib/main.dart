@@ -856,6 +856,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // Before the home shows, which would else be drawn once at another size,
     // or with a sidebar that then goes.
     if (MacLayout.active) await TextZoom.instance.restore();
+    if (MacLayout.active) await DayColumnHidden.instance.restore();
     if (MacLayout.active) await SidebarHidden.instance.restore();
     if (mounted) {
       setState(() => _showOnboarding = !completed);

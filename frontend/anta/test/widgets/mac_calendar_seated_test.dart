@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
@@ -9,11 +10,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/alert_hub_entry.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_panel_mode.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -21,12 +25,15 @@ import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/pages/alerts_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/widgets/automation_id.dart';
 import 'package:anta/widgets/calendar_bottom_panel.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
+import 'package:anta/widgets/calendar_day_column.dart';
 import 'package:anta/widgets/calendar_filter_chips.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/event_template_picker_sheet.dart';
@@ -39,13 +46,14 @@ import 'support/layout_errors.dart';
 import 'support/seated_calendar_harness.dart';
 import 'support/shell_harness.dart';
 
-/// What the phone's Calendar page does while it is seated in the Mac's
-/// content area, before `docs/macos-calendar.md` gives it an arrangement of
-/// its own. A case named "today: …" pins a gap that a later slice flips.
+/// The Calendar page in the Mac's content area: its grid beside the day
+/// column, and what is still the phone's page (`docs/macos-calendar.md`). A
+/// case named "today: …" pins a gap that a later slice flips.
 void main() {
   final calendar = SeatedCalendar.register();
   final en = lookupAppLocalizations(const Locale('en'));
 
+  const wide = SeatedCalendar.wide;
   const small = SeatedCalendar.small;
   const month = CalendarFormat.month;
   const twoWeeks = CalendarFormat.twoWeeks;
@@ -56,22 +64,8 @@ void main() {
 
   final modeBar = find.byType(PanelModeBar);
   final panel = find.byType(CalendarBottomPanel);
-  final expand = find.descendant(
-    of: modeBar,
-    matching: find.byType(IconButton),
-  );
   final bar = find.byType(AppBar);
   final editor = find.byType(EventEditorSheet);
-
-  double overflow(FlutterErrorDetails error) => double.parse(
-    RegExp(
-      r'overflowed by ([\d.]+) pixels on the bottom',
-    ).firstMatch(error.exceptionAsString())!.group(1)!,
-  );
-
-  /// Whether the empty day's column is what overflowed, not the page's own.
-  bool isInThePanel(FlutterErrorDetails error) =>
-      error.toString().contains('day_summary_panel.dart');
 
   Finder row(String eventId) => calendar.byId(SemanticsIds.eventRow(eventId));
 
@@ -81,6 +75,97 @@ void main() {
   SemanticsData semantics(WidgetTester tester, Finder target) =>
       tester.getSemantics(target).getSemanticsData();
 
+  /// The name of the focused control: its id, else its tooltip, else its
+  /// glyph, for the arrows have nothing else.
+  String stop() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return 'nothing';
+    String? id;
+    String? tooltip;
+    context.visitAncestorElements((element) {
+      switch (element.widget) {
+        case Semantics(:final properties) when properties.identifier != null:
+          id = properties.identifier;
+        case Tooltip(:final message?):
+          tooltip ??= message;
+        default:
+      }
+      return id == null && element.widget is! Scaffold;
+    });
+    if (id case final name?) return name;
+    // A segment's id is on its label or its glyph, inside the button.
+    IconData? glyph;
+    void look(Element element) {
+      switch (element.widget) {
+        case Icon(:final icon):
+          glyph ??= icon;
+        case Semantics(:final properties):
+          id ??= properties.identifier;
+        default:
+      }
+      element.visitChildren(look);
+    }
+
+    look(context as Element);
+    if ((id ?? tooltip) case final name?) return name;
+    if (glyph == Icons.chevron_left_rounded) return 'left';
+    if (glyph == Icons.chevron_right_rounded) return 'right';
+    return '${FocusManager.instance.primaryFocus!.debugLabel}';
+  }
+
+  /// Everything Tab stops on, once around.
+  Future<List<String>> tabStops(WidgetTester tester) async {
+    final stops = <String>[];
+    for (var i = 0; i < 40; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await calendar.frame(tester);
+      final name = stop();
+      if (stops.isNotEmpty && name == stops.first) break;
+      stops.add(name);
+    }
+    return stops;
+  }
+
+  /// Opens the Calendar on an agenda long enough to scroll: an event of every
+  /// day from today, each a row.
+  Future<void> pumpAgenda(WidgetTester tester) async {
+    await calendar.real(tester, () async {
+      await calendar.settings.setCalendarPanelMode(CalendarPanelMode.upcoming);
+      await calendar.settings.saveUpcomingAgendaFilters(
+        const UpcomingAgendaFilters(
+          eventDisplay: AgendaEventDisplay.everyOccurrence,
+        ),
+      );
+    });
+    await calendar.pump(tester);
+    final now = DateTime.now();
+    await calendar.dispatch(
+      tester,
+      CreateCalendarEvent(
+        event: SeatedCalendar.dentist.copyWith(
+          id: 'daily',
+          startDate: DateTime.utc(now.year, now.month, now.day),
+          rule: const DailyRecurrence(),
+        ),
+      ),
+    );
+  }
+
+  ScrollPosition agenda(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(UpcomingAgendaView),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first,
+      )
+      .position;
+
   group('the page in the content area', () {
     for (final (format, day, weeks) in [
       (month, SeatedCalendar.june, 6),
@@ -89,93 +174,322 @@ void main() {
       (twoWeeks, SeatedCalendar.june, 2),
       (week, SeatedCalendar.june, 1),
     ]) {
-      // A row is 62 whatever the window: the phone's header of 52, the
-      // weekday line of 24, the rows, a hairline, and the panel gets the rest.
-      final table = 52.0 + 24 + weeks * 62;
-      final name = '${format.name}, $weeks ${weeks == 1 ? 'week' : 'weeks'}';
+      for (final (surface, page) in [
+        (wide, const Rect.fromLTRB(241, 0, 1280, 800)),
+        (small, const Rect.fromLTRB(0, 0, 700, 480)),
+      ]) {
+        // The grid has what the day column leaves, down to the window's
+        // edge, and its rows share what the bar, its header of 52 and the
+        // weekday line of 24 leave them.
+        final grid = Size(page.width - 320, page.height - 52);
+        final rowHeight = (grid.height - 52 - 24) / weeks;
 
-      testWidgets('at 1280 x 800, $name, fits, and leaves the panel '
-          '${800 - 52 - table - 1}', (tester) async {
-        expect(await calendar.pump(tester, day: day, format: format), isEmpty);
-        expect(
-          tester.getRect(calendar.page),
-          const Rect.fromLTRB(241, 0, 1280, 800),
-        );
-        expect(tester.getSize(bar), const Size(1039, 52));
-        expect(tester.getSize(calendar.table), Size(1039, table));
-        expect(tester.getSize(calendar.grid), Size(1039, table - 52));
-        expect(tester.getSize(calendar.cell(day)).height, 62);
-        expect(
-          tester.getSize(calendar.cell(day)).width,
-          moreOrLessEquals(1039 / 7),
-        );
-        expect(tester.getSize(panel), Size(1039, 800 - 52 - table - 1));
-      });
-
-      final left = 480 - 52 - table - 1;
-      testWidgets('${left < 60 ? 'today: ' : ''}at 700 x 480, $name, '
-          '${left < 0
-              ? 'overflows by ${-left} under the grid, no panel left'
-              : left < 60
-              ? 'leaves the panel $left, and its empty day overflows by 35'
-              : 'fits, and leaves the panel $left'}', (tester) async {
-        final errors = await calendar.pump(
+        testWidgets('at ${surface.width.round()} x ${surface.height.round()}, '
+            '${format.name}, $weeks ${weeks == 1 ? 'week' : 'weeks'}, a row is '
+            '${rowHeight.toStringAsFixed(1)} high beside a day column of 320', (
           tester,
-          surface: small,
-          day: day,
-          format: format,
-        );
-        expect(
-          tester.getRect(calendar.page),
-          const Rect.fromLTRB(0, 0, 700, 480),
-        );
-        expect(tester.getSize(calendar.table), Size(700, table));
-        expect(tester.getSize(calendar.cell(day)).height, 62);
-        expect(tester.getSize(panel), Size(700, left < 0 ? 0 : left));
-        if (left < 0) {
-          expect(overflow(errors.single), -left);
-          expect(isInThePanel(errors.single), isFalse);
-        } else if (left < 60) {
-          expect(overflow(errors.single), 35);
-          expect(isInThePanel(errors.single), isTrue);
-        } else {
-          expect(errors, isEmpty);
+        ) async {
+          expect(
+            await calendar.pump(
+              tester,
+              surface: surface,
+              day: day,
+              format: format,
+            ),
+            isEmpty,
+          );
+          expect(tester.getRect(calendar.page), page);
+          expect(tester.getSize(bar), Size(page.width, 52));
+          expect(tester.getRect(calendar.table), Offset(page.left, 52) & grid);
+          expect(tester.getSize(calendar.grid).height, grid.height - 52);
+          final cell = tester.getSize(calendar.cell(day));
+          expect(cell.height, moreOrLessEquals(rowHeight, epsilon: 0.01));
+          expect(cell.width, moreOrLessEquals(grid.width / 7, epsilon: 0.01));
+          expect(
+            tester.getRect(find.byType(CalendarDayColumn)),
+            Rect.fromLTRB(page.right - 320, 52, page.right, page.bottom),
+          );
+          // The column's line is at its start and on top.
+          expect(
+            tester.getRect(panel),
+            Rect.fromLTRB(page.right - 319, 53, page.right, page.bottom),
+          );
+        });
+      }
+    }
+
+    testWidgets('at 700 x 480 the rows draw no more markers than clear the '
+        "day's circle, and as many as chosen where there is room", (
+      tester,
+    ) async {
+      await calendar.pump(tester, surface: small);
+      int most() => tester
+          .widget<CalendarDayBars>(calendar.bars(SeatedCalendar.six))
+          .maxBars;
+      expect(most(), 3);
+      // The row of chips takes 48 of the rows' height.
+      await calendar.dispatch(
+        tester,
+        const ChangeCalendarFilters(
+          filters: CalendarGridFilters(timing: CalendarEventTiming.allDay),
+        ),
+      );
+      expect(
+        tester.getSize(calendar.cell(SeatedCalendar.six)).height,
+        moreOrLessEquals((480 - 52 - 48 - 52 - 24) / 6, epsilon: 0.01),
+      );
+      expect(most(), 2);
+    });
+
+    for (final surface in [wide, small]) {
+      testWidgets('at ${surface.width.round()} x ${surface.height.round()} '
+          'nothing overflows while the format changes', (tester) async {
+        await calendar.pump(tester, surface: surface);
+        final height = surface.height - 52 - 52 - 24;
+        for (final (format, weeks) in [
+          (twoWeeks, 2),
+          (week, 1),
+          (month, 6),
+          (week, 1),
+          (twoWeeks, 2),
+          (month, 6),
+        ]) {
+          expect(
+            await layoutErrorsDuring(
+              () => calendar.dispatch(
+                tester,
+                ChangeCalendarFormat(format: format),
+              ),
+            ),
+            isEmpty,
+          );
+          expect(
+            tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+            moreOrLessEquals(height / weeks, epsilon: 0.01),
+          );
+          expect(tester.getSize(panel).height, surface.height - 53);
         }
       });
     }
 
-    testWidgets('today: at 700 x 480 going from Month to 2 weeks overflows in '
-        'the panel while it slides open', (tester) async {
-      await calendar.pump(tester, surface: small);
-      final errors = await layoutErrorsDuring(
-        () => calendar.dispatch(
-          tester,
-          const ChangeCalendarFormat(format: twoWeeks),
+    testWidgets('a month of five weeks turned to one of six gives its rows '
+        'their own height, and nothing overflows', (tester) async {
+      await calendar.pump(tester, surface: small, day: SeatedCalendar.may);
+      expect(
+        await layoutErrorsDuring(
+          () => calendar.click(tester, arrow(Icons.chevron_right_rounded)),
         ),
+        isEmpty,
       );
-      expect(errors, isNotEmpty);
-      expect(tester.getSize(panel).height, 480 - 52 - (52 + 24 + 124) - 1);
+      expect(
+        tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+        moreOrLessEquals(352 / 6, epsilon: 0.01),
+      );
     });
 
-    testWidgets("today: the panel's expand button takes the whole grid away, "
-        'its header with it, and gives it back', (tester) async {
+    for (final locale in [const Locale('en'), const Locale('de')]) {
+      for (final zoom in [1.3, 2.0]) {
+        for (final surface in [wide, small]) {
+          testWidgets('at a text zoom of $zoom in ${locale.languageCode} '
+              'everything fits ${surface.width.round()} x '
+              '${surface.height.round()}, an empty day too, and the rows keep '
+              'their height', (tester) async {
+            expect(
+              await calendar.pump(
+                tester,
+                surface: surface,
+                locale: locale,
+                zoom: zoom,
+              ),
+              isEmpty,
+            );
+            final height = surface.height - 52 - 52 - 24;
+            expect(
+              await layoutErrorsDuring(() async {
+                for (final mode in CalendarPanelMode.values) {
+                  await calendar.click(
+                    tester,
+                    calendar.byId(SemanticsIds.panelMode(mode.name)),
+                  );
+                  expect(tester.widget<PanelModeBar>(modeBar).mode, mode);
+                  for (final (format, weeks) in [(week, 1), (month, 6)]) {
+                    await calendar.dispatch(
+                      tester,
+                      ChangeCalendarFormat(format: format),
+                    );
+                    expect(
+                      tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+                      moreOrLessEquals(height / weeks, epsilon: 0.01),
+                    );
+                  }
+                  await calendar.dispatch(
+                    tester,
+                    SeatedCalendar.select(DateTime.utc(2025, 6, 17)),
+                  );
+                  await calendar.dispatch(
+                    tester,
+                    SeatedCalendar.select(SeatedCalendar.june),
+                  );
+                }
+              }),
+              isEmpty,
+            );
+          });
+        }
+      }
+    }
+  });
+
+  group('the day column', () {
+    final column = find.byType(CalendarDayColumn);
+    // Looked for as an id only while a test runs, with its semantics.
+    late final toggle = calendar.byId(SemanticsIds.calendarDayColumnToggle);
+    final hiddenPanel = find.byType(CalendarBottomPanel, skipOffstage: false);
+
+    testWidgets("has the panel's three modes in a switch of 28 and no button "
+        'that expands it', (tester) async {
       await calendar.pump(tester);
-      expect(tester.getSize(expand), const Size(28, 28));
-      expect(tester.widget<IconButton>(expand).tooltip, en.panelExpand);
+      expect(find.byTooltip(en.panelExpand), findsNothing);
+      expect(
+        find.descendant(of: modeBar, matching: find.byType(IconButton)),
+        findsNothing,
+      );
+      final at = tester.getRect(
+        find.descendant(
+          of: modeBar,
+          matching: find.byType(SegmentedButton<CalendarPanelMode>),
+        ),
+      );
+      expect(at, const Rect.fromLTRB(977, 61, 1264, 89));
+      for (final mode in CalendarPanelMode.values) {
+        expect(
+          calendar.byId(SemanticsIds.panelMode(mode.name)),
+          findsOneWidget,
+        );
+      }
+    });
 
-      await calendar.click(tester, expand);
-      expect(calendar.table, findsNothing);
-      expect(tester.getSize(panel), const Size(1039, 800 - 52 - 1));
-      expect(tester.widget<IconButton>(expand).tooltip, en.panelShowCalendar);
+    for (final (surface, width) in [(wide, 1039.0), (small, 700.0)]) {
+      testWidgets('at ${surface.width.round()} x ${surface.height.round()} its '
+          'button puts it away and brings it back: the grid takes the width, '
+          'and nothing in the bar moves', (tester) async {
+        await calendar.pump(tester, surface: surface);
+        List<Rect> controls() => [
+          for (final id in [
+            SemanticsIds.calendarViewMenu,
+            SemanticsIds.calendarSavedFiltersOpen,
+            SemanticsIds.calendarFilterOpen,
+            SemanticsIds.calendarMore,
+            SemanticsIds.calendarDayColumnToggle,
+          ])
+            tester.getRect(calendar.byId(id)),
+        ];
+        final before = controls();
 
-      await calendar.click(tester, expand);
-      expect(calendar.table, findsOneWidget);
-      expect(tester.getSize(panel).height, 299);
+        final shown = semantics(tester, toggle);
+        expect(shown.tooltip, en.menuHideDayColumn);
+        expect(shown.flagsCollection.isToggled, Tristate.isTrue);
+        expect(shown.flagsCollection.isButton, isTrue);
+        expect(shown.hasAction(SemanticsAction.tap), isTrue);
+
+        expect(
+          await layoutErrorsDuring(() => calendar.click(tester, toggle)),
+          isEmpty,
+        );
+        expect(tester.getSize(calendar.table).width, width);
+        expect(
+          tester.getSize(calendar.cell(SeatedCalendar.june)).width,
+          moreOrLessEquals(width / 7, epsilon: 0.01),
+        );
+        expect(controls(), before);
+        final hidden = semantics(tester, toggle);
+        expect(hidden.tooltip, en.menuShowDayColumn);
+        expect(hidden.flagsCollection.isToggled, Tristate.isFalse);
+
+        await calendar.click(tester, toggle);
+        expect(tester.getSize(calendar.table).width, width - 320);
+        expect(tester.getSize(column).width, 320);
+        expect(controls(), before);
+      });
+    }
+
+    testWidgets('put away, it is mounted still, with no semantics and no keys, '
+        'and its agenda keeps its place', (tester) async {
+      await pumpAgenda(tester);
+      agenda(tester).jumpTo(200);
+      await calendar.settle(tester);
+      final state = tester.state(panel);
+
+      await calendar.click(tester, toggle);
+      expect(panel, findsNothing);
+      expect(tester.state(hiddenPanel), same(state));
+      for (final mode in CalendarPanelMode.values) {
+        expect(calendar.byId(SemanticsIds.panelMode(mode.name)), findsNothing);
+      }
+      final stops = await tabStops(tester);
+      expect(
+        stops.where((name) => name.startsWith(SemanticsIds.panelMode(''))),
+        isEmpty,
+      );
+      expect(stops.where((name) => name.startsWith('event-row-')), isEmpty);
+      expect(stops, contains(SemanticsIds.calendarDayColumnToggle));
+
+      await calendar.click(tester, toggle);
+      expect(tester.state(panel), same(state));
+      expect(agenda(tester).pixels, 200);
+    });
+
+    testWidgets("the menu's command is the button's own handler, checked while "
+        'the column is away, and answered only while the page is shown', (
+      tester,
+    ) async {
+      AppCommandBinding? command() =>
+          AppCommands.instance.bindingOf(AppCommandId.hideDayColumn);
+      await calendar.pump(tester);
+      expect(command()!.isChecked(), isFalse);
+
+      AppCommands.instance.invoke(AppCommandId.hideDayColumn);
+      await calendar.settle(tester);
+      expect(panel, findsNothing);
+      expect(command()!.isChecked(), isTrue);
+      expect(semantics(tester, toggle).tooltip, en.menuShowDayColumn);
+
+      await calendar.click(tester, toggle);
+      expect(command()!.isChecked(), isFalse);
+
+      final entry = calendar.shell.cover(const StubPage('over'));
+      await calendar.settle(tester);
+      expect(command(), isNull);
+      ColumnSeat(calendar.shell.controller, ShellColumn.detail, entry).leave();
+      await calendar.settle(tester);
+      expect(command(), isNotNull);
+
+      unawaited(calendar.shell.open(allNotesPlace));
+      await calendar.settle(tester);
+      expect(command(), isNull);
+    });
+
+    testWidgets('is away from the first frame of a page that opens after it '
+        'was put away', (tester) async {
+      DayColumnHidden.instance.value = true;
+      await calendar.pump(tester);
+      expect(panel, findsNothing);
+      expect(tester.getSize(calendar.table).width, 1039);
+
+      unawaited(calendar.shell.open(allNotesPlace));
+      await calendar.settle(tester);
+      unawaited(AppNavigator.toCalendar(calendar.shell.navigator.context));
+      await calendar.waitFor(tester, () {
+        expect(panel, findsNothing);
+        return calendar.table.evaluate().isNotEmpty;
+      });
+      await calendar.settle(tester);
+      expect(tester.getSize(calendar.table).width, 1039);
     });
   });
 
   group('the add button', () {
-    testWidgets('floats at the end of the page, over the panel at 1280 x 800', (
+    testWidgets('floats at the end of the page, over the day column', (
       tester,
     ) async {
       await calendar.pump(tester);
@@ -190,8 +504,19 @@ void main() {
       expect(data.flagsCollection.isButton, isTrue);
     });
 
-    testWidgets('today: at 700 x 480 it lies over the last days of a month of '
-        'six weeks and takes their clicks', (tester) async {
+    testWidgets('at 700 x 480 it lies over the day column and over no day', (
+      tester,
+    ) async {
+      await calendar.pump(tester, surface: small);
+      final add = tester.getRect(calendar.add);
+      expect(add.bottomRight, offsetMoreOrLessEquals(const Offset(684, 464)));
+      expect(tester.getRect(panel).contains(add.topLeft), isTrue);
+      expect(tester.getRect(calendar.table).overlaps(add), isFalse);
+    });
+
+    testWidgets('today: at 700 x 480 with the day column away it lies over the '
+        'last days of the month and takes their clicks', (tester) async {
+      DayColumnHidden.instance.value = true;
       await calendar.pump(tester, surface: small);
       final add = tester.getRect(calendar.add);
       final covered = [
@@ -212,18 +537,6 @@ void main() {
         add.intersect(tester.getRect(calendar.cell(covered[1]))).center,
       );
       expect(calendar.selected, SeatedCalendar.june);
-      expect(editor, findsOneWidget);
-    });
-
-    testWidgets('today: at 700 x 480 it lies over the expand button of a month '
-        'of five weeks and takes its click', (tester) async {
-      await calendar.pump(tester, surface: small, day: SeatedCalendar.may);
-      expect(
-        tester.getRect(calendar.add).contains(tester.getCenter(expand)),
-        isTrue,
-      );
-      await calendar.click(tester, expand);
-      expect(calendar.table, findsOneWidget);
       expect(editor, findsOneWidget);
     });
 
@@ -323,8 +636,8 @@ void main() {
       );
     });
 
-    testWidgets('holds the title menu, Saved filters, Filter and More, and no '
-        'way back', (tester) async {
+    testWidgets('holds the title menu, Saved filters, Filter, More and the day '
+        "column's button, and no way back", (tester) async {
       await calendar.pump(tester);
       expect(
         [
@@ -338,6 +651,7 @@ void main() {
           SemanticsIds.calendarSavedFiltersOpen,
           SemanticsIds.calendarFilterOpen,
           SemanticsIds.calendarMore,
+          SemanticsIds.calendarDayColumnToggle,
         ],
       );
       expect(tester.widget<AppBar>(bar).automaticallyImplyLeading, isFalse);
@@ -374,7 +688,10 @@ void main() {
         calendar.byId(SemanticsIds.calendarFormatWeek),
       );
       expect(calendar.state.format, week);
-      expect(tester.getSize(calendar.grid).height, 24 + 62);
+      expect(
+        tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+        800 - 52 - 52 - 24,
+      );
     });
 
     testWidgets('More holds Alerts, Categories, Export, the guide and the '
@@ -393,7 +710,9 @@ void main() {
     });
 
     testWidgets('a filter puts its count on Filter and a row of chips of 48 '
-        'over the grid, which the panel pays for', (tester) async {
+        'over the grid, whose rows pay for it, and none over the day column', (
+      tester,
+    ) async {
       await calendar.pump(tester);
       Finder badge(String count) =>
           find.descendant(of: bar, matching: find.text(count));
@@ -405,8 +724,15 @@ void main() {
         ),
       );
       expect(badge('1'), findsOneWidget);
-      expect(tester.getSize(find.byType(CalendarFilterChips)).height, 48);
-      expect(tester.getSize(panel).height, 299 - 48);
+      expect(
+        tester.getRect(find.byType(CalendarFilterChips)),
+        const Rect.fromLTRB(241, 52, 960, 100),
+      );
+      expect(
+        tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+        moreOrLessEquals((672 - 48) / 6, epsilon: 0.01),
+      );
+      expect(tester.getSize(panel).height, 747);
       expect(
         tester.widget<CalendarDayBars>(calendar.bars(SeatedCalendar.two)).bars,
         hasLength(1),
@@ -569,16 +895,17 @@ void main() {
       PointerDeviceKind.mouse,
       PointerDeviceKind.trackpad,
     ]) {
-      final isGap = kind != PointerDeviceKind.touch;
-      for (final (name, by, format) in [
-        ('up', const Offset(0, -120), week),
-        ('down', const Offset(0, 120), month),
+      for (final (name, by) in [
+        ('up', const Offset(0, -120)),
+        ('down', const Offset(0, 120)),
       ]) {
-        testWidgets('${isGap ? 'today: ' : ''}a drag $name by ${kind.name} '
-            'changes 2 weeks to ${format.name}', (tester) async {
+        testWidgets('a drag $name by ${kind.name} changes nothing', (
+          tester,
+        ) async {
           await calendar.pump(tester, format: twoWeeks);
+          final before = calendar.state;
           await drag(tester, kind, by);
-          expect(calendar.state.format, format);
+          expect(calendar.state, before);
         });
       }
 
@@ -621,44 +948,6 @@ void main() {
   });
 
   group('the keys', () {
-    /// The name of the focused control: its id, else its tooltip, else its
-    /// glyph, for the arrows have nothing else.
-    String stop() {
-      final context = FocusManager.instance.primaryFocus?.context;
-      if (context == null) return 'nothing';
-      String? id;
-      String? tooltip;
-      context.visitAncestorElements((element) {
-        switch (element.widget) {
-          case Semantics(:final properties) when properties.identifier != null:
-            id = properties.identifier;
-          case Tooltip(:final message?):
-            tooltip ??= message;
-          default:
-        }
-        return id == null && element.widget is! Scaffold;
-      });
-      if ((id ?? tooltip) case final name?) return name;
-      // A segment's id is on its label, inside the button.
-      IconData? glyph;
-      void look(Element element) {
-        switch (element.widget) {
-          case Icon(:final icon):
-            glyph ??= icon;
-          case Semantics(:final properties):
-            id ??= properties.identifier;
-          default:
-        }
-        element.visitChildren(look);
-      }
-
-      look(context as Element);
-      if (id case final name?) return name;
-      if (glyph == Icons.chevron_left_rounded) return 'left';
-      if (glyph == Icons.chevron_right_rounded) return 'right';
-      return '${FocusManager.instance.primaryFocus!.debugLabel}';
-    }
-
     testWidgets('today: the arrow keys move the focus from the shell, not the '
         'selected day', (tester) async {
       await calendar.pump(tester);
@@ -704,26 +993,19 @@ void main() {
     testWidgets('today: Tab goes through the sidebar, the bar, the header, '
         'the panel and the add button, and stops on no day', (tester) async {
       await calendar.pump(tester);
-      final stops = <String>[];
-      for (var i = 0; i < 40; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await calendar.frame(tester);
-        final name = stop();
-        if (stops.isNotEmpty && name == stops.first) break;
-        stops.add(name);
-      }
+      final stops = await tabStops(tester);
       expect(stops.skipWhile((name) => name != SemanticsIds.calendarViewMenu), [
         SemanticsIds.calendarViewMenu,
         SemanticsIds.calendarSavedFiltersOpen,
         SemanticsIds.calendarFilterOpen,
         SemanticsIds.calendarMore,
+        SemanticsIds.calendarDayColumnToggle,
         'left',
         SemanticsIds.calendarToday,
         SemanticsIds.calendarMonthTitle,
         'right',
         for (final mode in CalendarPanelMode.values)
           SemanticsIds.panelMode(mode.name),
-        en.panelExpand,
         SemanticsIds.eventRow('checkup'),
         SemanticsIds.eventRow('leg'),
         SemanticsIds.calendarAddEvent,
@@ -739,7 +1021,6 @@ void main() {
       AppCommandId.showMonth,
       AppCommandId.showTwoWeeks,
       AppCommandId.showWeek,
-      AppCommandId.hideDayColumn,
       AppCommandId.goToToday,
       AppCommandId.goToPrevious,
       AppCommandId.goToNext,
@@ -897,56 +1178,17 @@ void main() {
       );
     });
 
-    testWidgets("today: after another section the panel's expansion and the "
-        "agenda's scroll are lost", (tester) async {
-      await calendar.real(tester, () async {
-        await calendar.settings.setCalendarPanelMode(
-          CalendarPanelMode.upcoming,
-        );
-        await calendar.settings.saveUpcomingAgendaFilters(
-          const UpcomingAgendaFilters(
-            eventDisplay: AgendaEventDisplay.everyOccurrence,
-          ),
-        );
-      });
-      await calendar.pump(tester);
-      final now = DateTime.now();
-      await calendar.dispatch(
-        tester,
-        CreateCalendarEvent(
-          event: SeatedCalendar.dentist.copyWith(
-            id: 'daily',
-            startDate: DateTime.utc(now.year, now.month, now.day),
-            rule: const DailyRecurrence(),
-          ),
-        ),
-      );
-      await calendar.click(tester, expand);
-      expect(calendar.table, findsNothing);
-      ScrollPosition agenda() => tester
-          .state<ScrollableState>(
-            find
-                .descendant(
-                  of: find.byType(UpcomingAgendaView),
-                  matching: find.byWidgetPredicate(
-                    (widget) =>
-                        widget is Scrollable &&
-                        widget.axisDirection == AxisDirection.down,
-                  ),
-                )
-                .first,
-          )
-          .position;
-      expect(agenda().maxScrollExtent, greaterThan(200));
-      agenda().jumpTo(200);
+    testWidgets('after another section the agenda starts from its top: the '
+        'page is built anew', (tester) async {
+      await pumpAgenda(tester);
+      expect(agenda(tester).maxScrollExtent, greaterThan(200));
+      agenda(tester).jumpTo(200);
       await calendar.settle(tester);
 
       unawaited(calendar.shell.open(allNotesPlace));
       await calendar.settle(tester);
       await calendar.openCalendar(tester);
-
-      expect(calendar.table, findsOneWidget);
-      expect(agenda().pixels, 0);
+      expect(agenda(tester).pixels, 0);
     });
 
     testWidgets('an agenda that starts on the selected day starts there '
@@ -1012,6 +1254,91 @@ void main() {
       await calendar.settle(tester);
       expect(most(tester), 1);
     });
+
+    /// Puts the calendar out of sight each way there is, and answers what
+    /// brings it back.
+    final ways = <String, Future<void> Function() Function(WidgetTester)>{
+      'a page over the window': (tester) {
+        unawaited(
+          calendar.shell.navigator.push(
+            MaterialPageRoute<void>(builder: (_) => const StubPage('over')),
+          ),
+        );
+        return () async => calendar.shell.navigator.pop();
+      },
+      'a page over it in its column': (tester) {
+        final entry = calendar.shell.cover(const StubPage('over'));
+        return () async => ColumnSeat(
+          calendar.shell.controller,
+          ShellColumn.detail,
+          entry,
+        ).leave();
+      },
+      'another section': (tester) {
+        unawaited(calendar.shell.open(allNotesPlace));
+        return () => calendar.openCalendar(tester);
+      },
+    };
+    for (final MapEntry(key: name, value: leave) in ways.entries) {
+      testWidgets('from $name it loads the events a restore put in the place '
+          'of its own', (tester) async {
+        await calendar.pump(tester);
+        expect(row('leg'), findsOneWidget);
+        final back = leave(tester);
+        await calendar.settle(tester);
+        await calendar.real(tester, () async {
+          final service = await CalendarEventService.getInstance();
+          final [event] = [
+            for (final event in await service.exportData())
+              if (event['id'] == 'leg') event,
+          ];
+          await service.importData([
+            {...event, 'id': 'restored'},
+          ]);
+        });
+        await calendar.settle(tester);
+        expect(calendar.bloc.isStale, isTrue);
+
+        await back();
+        await calendar.settle(tester);
+        expect(calendar.bloc.isStale, isFalse);
+        expect(row('restored'), findsOneWidget);
+        expect(row('leg'), findsNothing);
+      });
+
+      testWidgets('from $name it turns to the date a linked page moved to, and '
+          'keeps its day', (tester) async {
+        await calendar.real(
+          tester,
+          () => calendar.settings.setCalendarViewLinks(
+            CalendarViewLinks.of([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.overview,
+                period: true,
+              ),
+            ]),
+          ),
+        );
+        await calendar.pump(tester);
+        final back = leave(tester);
+        await calendar.settle(tester);
+        LinkedDateFollower(
+          CalendarViewPage.overview,
+        ).picked(DateTime.utc(2024, 5, 20));
+        await calendar.settle(tester);
+        expect(
+          isSameDay(calendar.state.focusedDay, SeatedCalendar.june),
+          isTrue,
+        );
+
+        await back();
+        await calendar.settle(tester);
+        final shown = calendar.state.focusedDay;
+        expect((shown.year, shown.month), (2024, 5));
+        expect(calendar.selected, SeatedCalendar.june);
+      });
+    }
 
     testWidgets('today: from a panel over it, it does not', (tester) async {
       await calendar.pump(tester);

@@ -44,6 +44,27 @@ abstract final class ShellMetrics {
   static const double dayColumnWidth = 320;
   static const double columnHairline = 1;
 
+  /// The month's name and its arrows over the Mac Calendar's grid. Fixed at
+  /// every zoom, for the grid's rows are computed from what it leaves.
+  static const double calendarHeaderHeight = 52;
+
+  /// A segmented switch as high as a toolbar's button. By its density, 28 of
+  /// the stock 40: the widget ignores a minimum size.
+  static const VisualDensity toolbarSwitchDensity = VisualDensity(vertical: -3);
+  static const double toolbarSwitchLabelSize = 12;
+  static const FontWeight toolbarSwitchLabelWeight = FontWeight.w500;
+  static const EdgeInsets toolbarSwitchPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+  );
+
+  /// The day column's switch between its panels.
+  static const EdgeInsets dayColumnSwitchInsets = EdgeInsets.fromLTRB(
+    16,
+    8,
+    16,
+    0,
+  );
+
   /// The window width under which the shell shows one column fewer.
   static const double foldWidth = 1000;
   static const double windowMinWidth = 700;

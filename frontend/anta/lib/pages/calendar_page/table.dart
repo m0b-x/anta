@@ -13,6 +13,12 @@ class _CalendarTable extends StatelessWidget {
   final CalendarPageLoaded state;
   final CalendarFormat format;
   final bool formatLocked;
+
+  /// Whether the grid takes the height it is given and its rows share it, as
+  /// beside the Mac's day column, where a vertical drag then changes nothing.
+  /// Else a row is as high as its markers need and the grid as high as its
+  /// rows, over the panel that has the rest.
+  final bool fillsHeight;
   final CalendarAppearance appearance;
 
   /// Built once by [_CalendarViewState] and rebuilt only when its inputs
@@ -61,6 +67,7 @@ class _CalendarTable extends StatelessWidget {
     required this.state,
     required this.format,
     required this.formatLocked,
+    this.fillsHeight = false,
     required this.appearance,
     required this.barsResolver,
     required this.tintResolver,
@@ -108,6 +115,37 @@ class _CalendarTable extends StatelessWidget {
     stripHeight: stripHeight,
     railStyle: railStyle,
   );
+
+  /// The rows on the grid's page around [focused], which share the height of a
+  /// grid that fills it: a month of six weeks has lower ones than its
+  /// neighbour of five.
+  int _weekRowsAround(DateTime focused) => switch (format) {
+    CalendarFormat.week => 1,
+    CalendarFormat.twoWeeks => 2,
+    CalendarFormat.month =>
+      ((weekdayColumnOf(
+                    DateTime.utc(focused.year, focused.month),
+                    appearance.weekStart,
+                  ) +
+                  DateTime.utc(focused.year, focused.month + 1, 0).day) /
+              DateTime.daysPerWeek)
+          .ceil(),
+  };
+
+  /// The most markers of the chosen density that stay clear of the day's
+  /// circle in a row of [rowHeight]: a row that shares the window's height can
+  /// be lower than the one [_rowHeightFor] promises them.
+  int _barsThatFit(double rowHeight) {
+    const circleBottom = CalendarDayCell.chipTop + CalendarDayCell.chipSize;
+    var bars = appearance.maxDayBars;
+    while (bars > 1 &&
+        circleBottom +
+                CalendarDayBars.stripHeight(bars, appearance.markerStyle) >
+            rowHeight) {
+      bars--;
+    }
+    return bars;
+  }
 
   /// Jumps to a date picked from the header title. The picker's wheels
   /// carry a day too, so this both focuses the month and selects the day —
@@ -225,7 +263,21 @@ class _CalendarTable extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => fillsHeight
+      ? LayoutBuilder(
+          builder: (context, constraints) => _table(
+            context,
+            rowsHeight:
+                constraints.maxHeight -
+                ShellMetrics.calendarHeaderHeight -
+                CalendarDaysOfWeek.height,
+          ),
+        )
+      : _table(context);
+
+  /// The grid, whose rows share [rowsHeight], or are as high as their markers
+  /// need without one.
+  Widget _table(BuildContext context, {double? rowsHeight}) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
@@ -235,12 +287,28 @@ class _CalendarTable extends StatelessWidget {
     // Once per build, not once per cell: the row and the rail's lane are two
     // views of the same marker-strip height, and `_buildDayCell` runs 42
     // times per rebuild.
+    final sharedRowHeight = rowsHeight == null
+        ? null
+        : rowsHeight / _weekRowsAround(state.focusedDay);
+    final maxBars = sharedRowHeight == null
+        ? appearance.maxDayBars
+        : _barsThatFit(sharedRowHeight);
     final stripHeight = CalendarDayBars.stripHeight(
-      appearance.maxDayBars,
+      maxBars,
       appearance.markerStyle,
     );
-    final rowHeight = _rowHeightFor(stripHeight);
+    final rowHeight = sharedRowHeight ?? _rowHeightFor(stripHeight);
     final railHeight = _railHeightFor(rowHeight, stripHeight, railStyle);
+    // A neighbour coming in under a swipe can have another count of weeks,
+    // and so rows of its own height.
+    double railHeightAround(DateTime focused) =>
+        rowsHeight == null || isSameDay(focused, state.focusedDay)
+        ? railHeight
+        : _railHeightFor(
+            rowsHeight / _weekRowsAround(focused),
+            stripHeight,
+            railStyle,
+          );
     // Paint-side, and resolved here for the same reason `accent` is: the
     // user picks it per theme, so it takes a `Brightness` read the 42 cells
     // would otherwise each repeat for one shared answer.
@@ -269,6 +337,10 @@ class _CalendarTable extends StatelessWidget {
       startingDayOfWeek: _startingDayOfWeek,
       weekendDays: CalendarWeekend.days,
       weekNumbersVisible: appearance.showWeekNumbers,
+      shouldFillViewport: fillsHeight,
+      availableGestures: fillsHeight
+          ? AvailableGestures.horizontalSwipe
+          : AvailableGestures.all,
       rowHeight: rowHeight,
       daysOfWeekHeight: CalendarDaysOfWeek.height,
       locale: l10n.localeName,
@@ -283,9 +355,11 @@ class _CalendarTable extends StatelessWidget {
         // spent on two arrows the user can also swipe. Tightened to 40dp
         // touch targets so the month title and the Today button fit on the
         // same row without either of them shrinking.
-        headerPadding: const EdgeInsets.symmetric(
+        // Where the rows are computed from the header's height, the title
+        // below holds it alone.
+        headerPadding: EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
-          vertical: AppSpacing.xs,
+          vertical: fillsHeight ? 0 : AppSpacing.xs,
         ),
         leftChevronMargin: EdgeInsets.zero,
         rightChevronMargin: EdgeInsets.zero,
@@ -322,7 +396,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeight,
+          railHeight: railHeightAround(focusedDay),
           cellStyle: cellStyle,
         ),
         todayBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -331,7 +405,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeight,
+          railHeight: railHeightAround(focusedDay),
           cellStyle: cellStyle,
         ),
         selectedBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -340,7 +414,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeight,
+          railHeight: railHeightAround(focusedDay),
           cellStyle: cellStyle,
         ),
         outsideBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -349,7 +423,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeight,
+          railHeight: railHeightAround(focusedDay),
           cellStyle: cellStyle,
         ),
         headerTitleBuilder: (context, day) {
@@ -363,7 +437,7 @@ class _CalendarTable extends StatelessWidget {
           // (button, title, net) centers as a block via mainAxisAlignment —
           // matching the original layout's feel rather than pinning the
           // title dead-center of the full header or the button flush right.
-          return Row(
+          final cluster = Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               AutomationId(
@@ -432,6 +506,14 @@ class _CalendarTable extends StatelessWidget {
               ],
             ],
           );
+          if (!fillsHeight) return cluster;
+          return SizedBox(
+            height: ShellMetrics.calendarHeaderHeight,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: AppBarMetrics.titleMaxTextScale,
+              child: cluster,
+            ),
+          );
         },
         markerBuilder: (context, day, events) {
           // Resolver output memo (3.3) — see `_buildDayCell`'s tint lookup
@@ -473,7 +555,7 @@ class _CalendarTable extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 4),
               child: CalendarDayBars(
                 bars: bars,
-                maxBars: appearance.maxDayBars,
+                maxBars: maxBars,
                 style: appearance.markerStyle,
                 opacity: isOutside ? CalendarDayCell.outsideAlpha : 1.0,
                 railLabel: railLabel,

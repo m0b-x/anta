@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
+import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list_mode.dart';
 import '../models/calendar_appearance.dart';
@@ -49,9 +51,10 @@ class CalendarBottomPanel extends StatefulWidget {
 
   /// Whether the panel is currently expanded over the calendar grid. Owned
   /// by the page (it controls the grid's visibility); the panel only renders
-  /// the toggle.
-  final bool expanded;
-  final VoidCallback onToggleExpanded;
+  /// the toggle. Null, with [onToggleExpanded], in the Mac's day column, which
+  /// stands beside the grid and covers nothing ([PanelModeBar.expanded]).
+  final bool? expanded;
+  final VoidCallback? onToggleExpanded;
 
   /// Edits an event, carrying **which occurrence** the tap came from so the
   /// editor can offer "this day" vs "all days" (v24). Day and timeline modes
@@ -111,8 +114,8 @@ class CalendarBottomPanel extends StatefulWidget {
     required this.loaded,
     required this.appearance,
     this.partnerLook = const PartnerLook(),
-    required this.expanded,
-    required this.onToggleExpanded,
+    this.expanded,
+    this.onToggleExpanded,
     required this.onEditEvent,
     required this.onShowEvent,
     required this.onOpenNote,
@@ -534,7 +537,11 @@ class PanelModeBar extends StatelessWidget {
   /// segmented button reports only a change of selection, while before the
   /// panel's restore lands a tap on the shown segment is a choice too.
   final VoidCallback onTouched;
-  final bool expanded;
+
+  /// Whether the panel covers the grid. Null where it stands beside one, in
+  /// the Mac's day column: the segments then have the whole row, and are as
+  /// high as the toolbar's own switch.
+  final bool? expanded;
 
   /// Null draws the expand button disabled, never hidden: the guide's
   /// practice panel shows the real bar but never covers its grid.
@@ -586,6 +593,7 @@ class PanelModeBar extends StatelessWidget {
     String locale,
     TextStyle? style,
     TextDirection direction,
+    bool isBesideGrid,
   })?
   _fitInputs;
   static bool _fitAnswer = false;
@@ -601,29 +609,43 @@ class PanelModeBar extends StatelessWidget {
       width: width,
       scaler: MediaQuery.textScalerOf(context),
       locale: l10n.localeName,
-      style: Theme.of(context).textTheme.labelLarge,
+      style: _labelStyle(context),
       direction: Directionality.of(context),
+      isBesideGrid: _isBesideGrid,
     );
     if (inputs == _fitInputs) return _fitAnswer;
     _fitInputs = inputs;
     return _fitAnswer = _labelsFit(context, labels, width);
   }
 
+  bool get _isBesideGrid => expanded == null;
+
+  TextStyle? _labelStyle(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    if (!_isBesideGrid) return style;
+    return style?.copyWith(
+      fontSize: ShellMetrics.toolbarSwitchLabelSize,
+      fontWeight: ShellMetrics.toolbarSwitchLabelWeight,
+    );
+  }
+
   /// Whether every label fits its third of [width] on one line, measured as
-  /// a label-only segment draws it: the theme's `labelLarge` under the
-  /// current scaler, inside the text button padding Material scales with the
-  /// text size (12 → 8 → 4 dp a side over scale 1 → 2 → 3).
+  /// a label-only segment draws it: its style under the current scaler,
+  /// inside the text button padding Material scales with the text size
+  /// (12 → 8 → 4 dp a side over scale 1 → 2 → 3), or the toolbar switch's.
   bool _labelsFit(BuildContext context, Iterable<String> labels, double width) {
     panelModeFitMeasurements++;
-    final style = Theme.of(context).textTheme.labelLarge;
+    final style = _labelStyle(context);
     final textScaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
-    final padding = ButtonStyleButton.scaledPadding(
-      const EdgeInsets.symmetric(horizontal: 12),
-      const EdgeInsets.symmetric(horizontal: 8),
-      const EdgeInsets.symmetric(horizontal: 4),
-      textScaler.scale(style?.fontSize ?? 14) / 14,
-    ).resolve(direction);
+    final padding = _isBesideGrid
+        ? ShellMetrics.toolbarSwitchPadding
+        : ButtonStyleButton.scaledPadding(
+            const EdgeInsets.symmetric(horizontal: 12),
+            const EdgeInsets.symmetric(horizontal: 8),
+            const EdgeInsets.symmetric(horizontal: 4),
+            textScaler.scale(style?.fontSize ?? 14) / 14,
+          ).resolve(direction);
     final room = width / labels.length - padding.horizontal;
     final painter = TextPainter(
       textDirection: direction,
@@ -643,10 +665,28 @@ class PanelModeBar extends StatelessWidget {
     }
   }
 
+  /// Both faces of a segment in the one height of [ShellMetrics], so the
+  /// switch never changes it with the labels.
+  ButtonStyle _besideGridStyle(BuildContext context) => ButtonStyle(
+    visualDensity: ShellMetrics.toolbarSwitchDensity,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    padding: const WidgetStatePropertyAll(ShellMetrics.toolbarSwitchPadding),
+    textStyle: WidgetStatePropertyAll(_labelStyle(context)),
+  );
+
   @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    const insets = EdgeInsets.fromLTRB(16, 8, 8, 0);
+  Widget build(BuildContext context) => _isBesideGrid
+      // Its height is fixed, so its words stop growing where a bar's do.
+      ? MediaQuery.withClampedTextScaling(
+          maxScaleFactor: AppBarMetrics.titleMaxTextScale,
+          child: _bar(AppLocalizations.of(context)!),
+        )
+      : _bar(AppLocalizations.of(context)!);
+
+  Widget _bar(AppLocalizations l10n) {
+    final insets = _isBesideGrid
+        ? ShellMetrics.dayColumnSwitchInsets
+        : const EdgeInsets.fromLTRB(16, 8, 8, 0);
     final labels = {
       for (final value in CalendarPanelMode.values)
         value: _labelFor(l10n, value),
@@ -654,10 +694,11 @@ class PanelModeBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // The segments get the row less its insets and the compact expand
-        // button beside them.
-        final expandExtent =
-            kMinInteractiveDimension +
-            VisualDensity.compact.baseSizeAdjustment.dx;
+        // button beside them, where there is one.
+        final expandExtent = _isBesideGrid
+            ? 0.0
+            : kMinInteractiveDimension +
+                  VisualDensity.compact.baseSizeAdjustment.dx;
         final iconsOnly = !_labelsFitCached(
           context,
           l10n,
@@ -668,7 +709,9 @@ class PanelModeBar extends StatelessWidget {
           // An icon segment's 48 dp target takes the top inset, so the bar
           // keeps the labelled bar's height and the panel under it does not
           // move when the segments switch.
-          padding: iconsOnly ? insets.copyWith(top: 0) : insets,
+          padding: iconsOnly && !_isBesideGrid
+              ? insets.copyWith(top: 0)
+              : insets,
           child: Row(
             children: [
               Expanded(
@@ -713,7 +756,9 @@ class PanelModeBar extends StatelessWidget {
                     // The icon segments are reached at large text, where a
                     // 48 dp target matters most; the labelled ones keep the
                     // compact row the panel was laid out on.
-                    style: iconsOnly
+                    style: _isBesideGrid
+                        ? _besideGridStyle(context)
+                        : iconsOnly
                         ? const ButtonStyle(
                             visualDensity: VisualDensity.standard,
                             tapTargetSize: MaterialTapTargetSize.padded,
@@ -727,16 +772,17 @@ class PanelModeBar extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: expanded ? l10n.panelShowCalendar : l10n.panelExpand,
-                visualDensity: FormMetrics.compactButtonDensity,
-                icon: Icon(
-                  expanded
-                      ? Icons.unfold_less_rounded
-                      : Icons.unfold_more_rounded,
+              if (expanded case final expanded?)
+                IconButton(
+                  tooltip: expanded ? l10n.panelShowCalendar : l10n.panelExpand,
+                  visualDensity: FormMetrics.compactButtonDensity,
+                  icon: Icon(
+                    expanded
+                        ? Icons.unfold_less_rounded
+                        : Icons.unfold_more_rounded,
+                  ),
+                  onPressed: onToggleExpanded,
                 ),
-                onPressed: onToggleExpanded,
-              ),
             ],
           ),
         );

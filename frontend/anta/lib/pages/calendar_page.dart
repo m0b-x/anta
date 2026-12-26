@@ -25,6 +25,8 @@ import '../constants/calendar_weekend.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/public_holidays.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/dev_options.dart';
@@ -43,6 +45,7 @@ import '../services/alert_scheduler.dart';
 import '../services/alert_skip_notice.dart';
 import '../services/event_time_formatter.dart';
 import '../services/quick_alarm_request.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/cell_tint_resolver.dart';
 import '../services/day_bars_resolver.dart';
@@ -52,6 +55,7 @@ import '../services/public_holiday_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
 import '../services/shell_controller.dart';
+import '../services/sidebar_hidden.dart';
 import '../utils/calendar_days_of_week.dart';
 import '../utils/calendar_week_start.dart';
 import '../utils/custom_snackbar.dart';
@@ -61,12 +65,15 @@ import '../utils/markdown_color_syntax.dart';
 import '../utils/quick_alarm.dart';
 import '../utils/sheet_guard.dart';
 import '../widgets/agenda_list_view.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_dialogs.dart';
+import '../widgets/app_sidebar.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/calendar_add_fab.dart';
 import '../widgets/calendar_bottom_panel.dart';
 import '../widgets/calendar_day_bars.dart';
 import '../widgets/calendar_day_cell.dart';
+import '../widgets/calendar_day_column.dart';
 import '../widgets/calendar_day_rail.dart';
 import '../widgets/calendar_filter_chips.dart';
 import '../widgets/calendar_filter_sheet.dart';
@@ -86,6 +93,7 @@ part 'calendar_page/settings_and_filters.dart';
 part 'calendar_page/actions.dart';
 part 'calendar_page/notices.dart';
 part 'calendar_page/linked_date.dart';
+part 'calendar_page/arrangement.dart';
 part 'calendar_page/table.dart';
 
 class CalendarPage extends StatelessWidget {
@@ -128,10 +136,12 @@ class _CalendarViewState extends _CalendarViewBase
         _CalendarFilters,
         _CalendarActions,
         _CalendarNotices,
-        _CalendarLinkedDate {
+        _CalendarLinkedDate,
+        _CalendarArrangement {
   @override
   void initState() {
     super.initState();
+    DayColumnHidden.instance.addListener(_handleDayColumn);
     _keyboardInset.addListener(_handleKeyboardInset);
     DevOptions.instance.addListener(_handleDevOptions);
     _loadSettings();
@@ -229,6 +239,7 @@ class _CalendarViewState extends _CalendarViewBase
   @override
   void dispose() {
     AppNavigator.unlisten(this);
+    DayColumnHidden.instance.removeListener(_handleDayColumn);
     DevOptions.instance.removeListener(_handleDevOptions);
     _fabExtended.dispose();
     _fabTrace.dispose();
@@ -446,6 +457,16 @@ class _CalendarViewState extends _CalendarViewBase
                 );
               },
             ),
+            if (MacLayout.active)
+              SidebarToggleButton(
+                identifier: SemanticsIds.calendarDayColumnToggle,
+                tooltip: DayColumnHidden.instance.value
+                    ? l10n.menuShowDayColumn
+                    : l10n.menuHideDayColumn,
+                isTrailing: true,
+                toggled: !DayColumnHidden.instance.value,
+                onPressed: _toggleDayColumn,
+              ),
           ],
         ),
       ),
@@ -488,163 +509,9 @@ class _CalendarViewState extends _CalendarViewBase
             if (state is CalendarPageError) {
               return Center(child: Text(state.message));
             }
-            return Column(
-              children: [
-                // Opt-in (off by default), then its own builder gated on the
-                // filter set: the row is mounted only while the setting is on
-                // and something is being hidden, and neither
-                // the grid nor the panel rebuilds when a chip is removed —
-                // that reaches them through the bloc, as any other filter
-                // change does. The grid's height is fixed (rows are sized
-                // from the cell metrics, not from what is left over), so the
-                // row costs the bottom panel a few pixels and shifts nothing
-                // above it.
-                if (_appearance.showFilterChips)
-                  BlocBuilder<CalendarBloc, CalendarPageState>(
-                    buildWhen: (previous, current) =>
-                        previous is! CalendarPageLoaded ||
-                        current is! CalendarPageLoaded ||
-                        !identical(previous.filters, current.filters),
-                    builder: (context, state) {
-                      if (state is! CalendarPageLoaded) {
-                        return const SizedBox.shrink();
-                      }
-                      return CalendarFilterChips(
-                        filters: state.filters,
-                        onChanged: (filters) => _applyFilters(context, filters),
-                        // Read at press time, like every callback under a
-                        // narrowed buildWhen.
-                        onOpenFilters: () {
-                          final current = context.read<CalendarBloc>().state;
-                          if (current is! CalendarPageLoaded) return;
-                          _openFilterSheet(context, current);
-                        },
-                      );
-                    },
-                  ),
-                // AnimatedSize collapses the grid to zero height when the
-                // panel is expanded — the grid keeps its own state either way
-                // and no manual layout math is involved.
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  alignment: Alignment.topCenter,
-                  child: _panelExpanded
-                      ? const SizedBox(width: double.infinity)
-                      : RepaintBoundary(
-                          child: KeyboardCoupledSize(
-                            progress: _collapseProgress,
-                            child: ValueListenableBuilder<bool>(
-                              valueListenable: _gridCollapsed,
-                              builder: (context, keyboardVisible, _) =>
-                                  BlocBuilder<CalendarBloc, CalendarPageState>(
-                                    buildWhen: (previous, current) =>
-                                        previous is! CalendarPageLoaded ||
-                                        current is! CalendarPageLoaded ||
-                                        !previous.sameGridInputs(current),
-                                    builder: (context, state) {
-                                      if (state is! CalendarPageLoaded) {
-                                        return const SizedBox(
-                                          width: double.infinity,
-                                        );
-                                      }
-                                      final barsResolver = _resolverFor(
-                                        l10n,
-                                        state.filters,
-                                      );
-                                      final tintResolver = _cellTintResolverFor(
-                                        state.filters,
-                                      );
-                                      final railResolver = _railResolverFor(
-                                        l10n,
-                                      );
-                                      _syncResolverOutputCache(
-                                        state,
-                                        barsResolver,
-                                        tintResolver,
-                                        railResolver,
-                                      );
-                                      return _CalendarTable(
-                                        state: state,
-                                        format: keyboardVisible
-                                            ? CalendarFormat.week
-                                            : state.format,
-                                        formatLocked: keyboardVisible,
-                                        appearance: _appearance,
-                                        barsResolver: barsResolver,
-                                        tintResolver: tintResolver,
-                                        railResolver: railResolver,
-                                        railStyle: _railStyle,
-                                        railBasePosition:
-                                            _appearance.dayRailBasePosition,
-                                        maxRailMarks: _maxRailMarks,
-                                        barsOutputCache: _barsOutputCache,
-                                        tintOutputCache: _tintOutputCache,
-                                        railOutputCache: _railOutputCache,
-                                        onDayLongPressed: (day) =>
-                                            _quickAddFromTemplate(context, day),
-                                        sheetGuard: _sheetGuard,
-                                        linkedDate: _linkedDate,
-                                      );
-                                    },
-                                  ),
-                            ),
-                          ),
-                        ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: RepaintBoundary(
-                    child: BlocBuilder<CalendarBloc, CalendarPageState>(
-                      // The panel ignores focus/format, so month paging and a
-                      // format toggle must not rebuild it — that is what used to
-                      // re-run the agenda scan on every grid page turn.
-                      buildWhen: (previous, current) =>
-                          previous is! CalendarPageLoaded ||
-                          current is! CalendarPageLoaded ||
-                          !previous.samePanelInputs(current),
-                      builder: (context, state) {
-                        if (state is! CalendarPageLoaded) {
-                          return const SizedBox.shrink();
-                        }
-                        return CalendarBottomPanel(
-                          loaded: state,
-                          appearance: _appearance,
-                          partnerLook: _partnerLook,
-                          expanded: _panelExpanded,
-                          onToggleExpanded: () => setState(() {
-                            _panelExpanded = !_panelExpanded;
-                            // The panel just changed shape under the button;
-                            // start it labelled, as a fresh list would.
-                            _fabExtended.value = true;
-                          }),
-                          onEditEvent: (eventId, day) =>
-                              _editEvent(context, eventId, day),
-                          onShowEvent: (event, day) =>
-                              _sheets.openDetail(context, event, day),
-                          onOpenNote: (event) =>
-                              _sheets.openLinkedNote(context, event),
-                          colorPalette: _colorPalette,
-                          showRecurrenceLabels:
-                              _appearance.showRecurrenceLabels,
-                          missedDisplay: _appearance.missedDisplay,
-                          onDayPicked: _linkedDate.picked,
-                          onSuppressHoliday: (day) =>
-                              _removeHoliday(context, day),
-                          onToggleMissed: (event, day, missed) =>
-                              EventSheetsFlow.setOccurrencePresence(
-                                context.read<CalendarBloc>(),
-                                event.id,
-                                day,
-                                missed,
-                              ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            );
+            return MacLayout.active
+                ? _gridBesideDay(l10n)
+                : _gridOverPanel(l10n);
           },
         ),
       ),
@@ -762,7 +629,16 @@ class _CalendarViewState extends _CalendarViewBase
           },
         ),
       ],
-      child: _KeyboardInsetProbe(inset: _keyboardInset, child: scaffold),
+      child: AppCommandScope(
+        commands: {
+          // The menu's item then reads Show Day Column.
+          AppCommandId.hideDayColumn: AppCommandBinding(
+            invoke: _toggleDayColumn,
+            isChecked: () => DayColumnHidden.instance.value,
+          ),
+        },
+        child: _KeyboardInsetProbe(inset: _keyboardInset, child: scaffold),
+      ),
     );
   }
 }

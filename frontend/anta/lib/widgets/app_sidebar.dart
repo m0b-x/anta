@@ -238,23 +238,30 @@ class _SelectedInViewState extends State<_SelectedInView> {
 }
 
 /// Hide Sidebar in the sidebar's strip, Show Sidebar on the shell's toolbar
-/// line: one glyph for both, as in the system's own apps.
+/// line: one glyph for both, as in the system's own apps. Mirrored for a
+/// column at the content's other end ([isTrailing]).
 class SidebarToggleButton extends StatelessWidget {
   const SidebarToggleButton({
     super.key,
     required this.identifier,
     required this.tooltip,
+    this.isTrailing = false,
+    this.toggled,
     required this.onPressed,
   });
 
   final String identifier;
   final String tooltip;
+  final bool isTrailing;
+
+  /// Whether the column is there, for one button that both hides and shows
+  /// it. Null for a button that does only one of the two.
+  final bool? toggled;
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => AutomationId(
-    identifier: identifier,
-    child: IconButton(
+  Widget build(BuildContext context) {
+    final button = IconButton(
       tooltip: tooltip,
       iconSize: AppBarMetrics.glyphSize,
       onPressed: onPressed,
@@ -263,21 +270,28 @@ class SidebarToggleButton extends StatelessWidget {
           final theme = IconTheme.of(context);
           return CustomPaint(
             size: Size.square(theme.size!),
-            painter: _SidebarGlyph(theme.color!),
+            painter: _SidebarGlyph(theme.color!, isTrailing: isTrailing),
           );
         },
       ),
-    ),
-  );
+    );
+    return AutomationId(
+      identifier: identifier,
+      child: toggled == null
+          ? button
+          : Semantics(toggled: toggled, child: button),
+    );
+  }
 }
 
 /// A window with its sidebar, drawn on the 24 grid and with the 2 wide stroke
 /// of Material's rounded icons, which have no such glyph: a font of our own
 /// would be shipped to the phone too.
 class _SidebarGlyph extends CustomPainter {
-  const _SidebarGlyph(this.color);
+  const _SidebarGlyph(this.color, {required this.isTrailing});
 
   final Color color;
+  final bool isTrailing;
 
   static const double _grid = 24;
   static const double _stroke = 2;
@@ -295,7 +309,8 @@ class _SidebarGlyph extends CustomPainter {
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = _stroke;
-    final divider = _window.left + _window.width / 3;
+    final column = _window.width / 3;
+    final divider = isTrailing ? _window.right - column : _window.left + column;
     canvas
       ..scale(size.width / _grid)
       ..drawRRect(_window, paint)
@@ -307,7 +322,8 @@ class _SidebarGlyph extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SidebarGlyph oldDelegate) => color != oldDelegate.color;
+  bool shouldRepaint(_SidebarGlyph oldDelegate) =>
+      color != oldDelegate.color || isTrailing != oldDelegate.isTrailing;
 }
 
 /// A heading, as the drawer's group labels are, in the Mac's sidebar size.
