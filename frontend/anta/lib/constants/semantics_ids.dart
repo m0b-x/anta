@@ -70,6 +70,14 @@ abstract final class SemanticsIds {
   /// The folder page's ⋮ button — the browser's twin of [editorMore].
   static const String folderMore = 'folder-more';
 
+  /// The Mac's list column: its path line, the entries More has there alone,
+  /// and the two buttons of All notes and Recent.
+  static const String shellListPath = 'shell-list-path';
+  static const String listMenuNewFolder = 'list-menu-new-folder';
+  static const String listMenuRefresh = 'list-menu-refresh';
+  static const String allNotesSearch = 'all-notes-search';
+  static const String allNotesMore = 'all-notes-more';
+
   /// The ⋮ menu's Sort by and Move history entries.
   static const String folderMenuSort = 'folder-menu-sort';
   static const String folderMenuMoveHistory = 'folder-menu-move-history';

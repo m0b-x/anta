@@ -2,13 +2,13 @@
 # lists' in a list column with an empty one after it, and a second click on
 # the row stacks no page over it: the sidebar is still there after each, which
 # a page over the section would cover.
-# - Root is told by its button for a new folder: a folder has the one for a
-#   new note too, and no other page of the sidebar has either.
+# - Root is told by its button for a new folder beside its two folders: the
+#   other lists have no such button, and a folder other rows.
 # - That the section was not opened anew either is proven for three of them,
 #   by something a fresh opening does not have: Overview's open search,
 #   Report's month before this one, and Root's selection. For the others a
 #   section built again would look the same, and pass.
-expect id:sidebar-list id:shell-list id:shell-detail id:create-folder "Money" "Training" --absent id:shell-content --absent id:create-note
+expect id:sidebar-list id:shell-list id:shell-detail id:create-folder id:create-note "Money" "Training" "No note open" --absent id:shell-content --absent id:nav-menu
 expect id:sidebar-all-notes id:sidebar-recent --absent id:drawer-all-notes --absent id:drawer-recent
 tap id:sidebar-calendar --wait id:calendar-month-title
 tap id:sidebar-calendar

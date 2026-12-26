@@ -20,6 +20,7 @@ import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
 import '../controllers/partner_look_reader.dart';
 import '../controllers/selection_controller.dart';
@@ -46,6 +47,7 @@ import '../services/shell_controller.dart';
 import '../widgets/infinite_scroll_list.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/folder_overflow_menu.dart';
 import '../widgets/folder_row.dart';
@@ -53,12 +55,16 @@ import '../widgets/folder_sliver_app_bar.dart';
 import '../widgets/form_sheet_presenter.dart';
 import '../widgets/import_export_feedback.dart';
 import '../widgets/label_swatch_strip.dart';
+import '../widgets/list_column_body.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
 import '../widgets/search_surface.dart';
 import '../widgets/share_list_frame.dart' show undoSharePastBloc;
 import '../widgets/selection_action_bar.dart';
 import '../widgets/selection_app_bar.dart';
+import '../widgets/toolbar_ends.dart';
+import '../widgets/toolbar_title.dart';
+import '../widgets/unified_app_bars.dart';
 import '../utils/bloc_helpers.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/file_picker_error.dart';
@@ -218,6 +224,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   final ScrollController _scrollController = ScrollController();
   NotesSortOrder _notesSortOrder = NotesSortOrder.updatedDesc;
   FoldersSortOrder _foldersSortOrder = FoldersSortOrder.nameAsc;
+
+  /// Root's order in the Mac's shell, by that shell: its page is built anew
+  /// each time Root is selected, where the phone's is never gone and keeps the
+  /// order itself. Stored nowhere, so a launch begins with the usual one on
+  /// both.
+  static final Expando<FoldersSortOrder> _rootSorts = Expando();
+
   bool _folderSwipeEnabled = true;
   bool _showNotePreview = SettingsKeys.defaultShowNotePreview;
 
@@ -266,12 +279,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// against [SelectionAppBar]'s own height rather than the framework's
   /// default toolbar, and against this page's own expanded height, which the
   /// root and a nested folder do not share.
-  double get _barSwapShift =>
-      FolderSliverAppBar.expandedHeightFor(
-        widget.folderId == null,
-        MediaQuery.textScalerOf(context),
-      ) -
-      SelectionAppBar.height;
+  ///
+  /// Nothing in a column of the Mac's shell, where both are one toolbar and
+  /// stand over the list instead of in it.
+  double get _barSwapShift => _isSeated
+      ? 0
+      : FolderSliverAppBar.expandedHeightFor(
+              widget.folderId == null,
+              MediaQuery.textScalerOf(context),
+            ) -
+            SelectionAppBar.height;
 
   /// Search runs on a bloc of this page's own, so results never touch the
   /// folder list underneath and query, scope and scroll all survive pushing
@@ -336,6 +353,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// another would otherwise be revealed as a spinner.
   OptimizedFolderLoaded? _coveredFolders;
   OptimizedNoteLoaded? _coveredNotes;
+
+  /// The counts under the title of the Mac's toolbar as they last were, which
+  /// stay while the list is read again; empty until it was read once.
+  String _shownCounts = '';
 
   /// How many pages of notes this page last drew, so a return re-reads that
   /// deep rather than starting the list over at page one.
@@ -441,6 +462,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _subscribeToContentChanges();
     ShareLeaveVoice.open(this, _leavesWithThisRun);
     _loadSettings();
+    _recallRootSort();
     _loadSortPreferencesAndData();
     if (_hasSmartRows) _loadAllNotesCount();
     if (_openedAsPartners) _partnerLook.start();
@@ -510,11 +532,31 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   ColumnSeat? get _column =>
       AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
 
+  /// Whether the page wears the Mac's chrome: one toolbar over the list, and
+  /// nothing of the phone's.
+  bool get _isSeated => ShellSeat.of(context) != null;
+
+  /// The shell whose Root this page is, null for any other page. Looked for
+  /// once, in initState: a drag's write can fail after the page is gone.
+  late final ShellController? _rootOf =
+      widget.folderId == null && _column != null ? AppNavigator.shell : null;
+
+  void _recallRootSort() {
+    if (_rootOf case final shell?) {
+      _foldersSortOrder = _rootSorts[shell] ?? _foldersSortOrder;
+    }
+  }
+
+  void _keepRootSort() {
+    if (_rootOf case final shell?) _rootSorts[shell] = _foldersSortOrder;
+  }
+
   /// In a column the page has no route of its own to go back from, and stands
   /// for as long as its section does, while its folder is changed and deleted
   /// beside it. It leaves with its folder, whoever deleted that, and with one
   /// above it, whose deletion is announced for that one alone; and it shows a
-  /// rename and a move that were not its own.
+  /// rename and a move that were not its own, of one above it too, which its
+  /// path names.
   void _followFolder(FolderChange change) {
     final seat = mounted ? _column : null;
     if (seat == null) {
@@ -523,12 +565,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
     if (widget.folderId == null) return;
     final isOwn = change.folderId == widget.folderId;
+    final mayBeAbove =
+        _ancestors?.any((above) => above.id == change.folderId) ?? true;
     if (change.type != FolderChangeType.deleted) {
-      if (isOwn) unawaited(_readFolderAgain());
+      if (isOwn || mayBeAbove) unawaited(_readFolderAgain());
     } else if (isOwn) {
       _leaveWithFolder(seat);
-    } else if (_ancestors?.any((above) => above.id == change.folderId) ??
-        true) {
+    } else if (mayBeAbove) {
       unawaited(_leaveIfDeletedToo(seat));
     }
   }
@@ -1547,14 +1590,79 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final isSelecting = _selection.isActive;
     final colorScheme = Theme.of(context).colorScheme;
     final holding = _holdsForLook;
+    final isSeated = _isSeated;
+
+    final list = RefreshIndicator(
+      // Without this the spinner would drop from the very top of the body,
+      // which the expanded bar covers.
+      edgeOffset: isSelecting || _searching || isSeated
+          ? 0
+          : MediaQuery.paddingOf(context).top +
+                FolderSliverAppBar.expandedHeightFor(
+                  isRootPage,
+                  MediaQuery.textScalerOf(context),
+                ),
+      notificationPredicate: (notification) =>
+          !_searching && defaultScrollNotificationPredicate(notification),
+      onRefresh: () async {
+        _refreshData();
+      },
+      child: BlocBuilder<SearchBloc, SearchState>(
+        bloc: _search.bloc,
+        buildWhen: (previous, current) => _searching,
+        builder: (context, searchState) => CustomScrollView(
+          controller: _scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+          slivers: _searching
+              ? [
+                  SearchFieldAppBar(
+                    search: _search,
+                    hintText: isRootPage
+                        ? AppLocalizations.of(context)!.searchAll
+                        : AppLocalizations.of(context)!.searchInFolder,
+                    selectedScope: searchState.scope,
+                    folderScope: _folderScope,
+                    labelsInUse: searchState.labelsInUse,
+                    selectedLabels: searchState.labels,
+                    onLeave: _exitSearch,
+                  ),
+                  ...SearchSurface.resultSlivers(
+                    context,
+                    searchState,
+                    partnerLook: _partnerLook.value,
+                  ),
+                ]
+              : [
+                  if (!isSelecting && !isSeated)
+                    FolderSliverAppBar(
+                      title: _title(context),
+                      isRootPage: isRootPage,
+                      eyebrow: isRootPage ? null : _eyebrowLabel(context),
+                      onShowAncestors: isRootPage ? null : _showAncestorMenu,
+                      actions: [_buildSearchButton(), _buildOverflowMenu()],
+                    ),
+                  if (_readOnly && !isSelecting && !holding && !isSeated) ...[
+                    PinnedHeaderSliver(child: _buildPartnerLine(context)),
+                    // The air one group leaves the next, so the band does
+                    // not sit tight on the first section's label.
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: RowMetrics.groupGap),
+                    ),
+                  ],
+                  if (!holding) ...[
+                    ..._buildContentSlivers(isSelecting: isSelecting),
+                    _buildEmptyStateSection(),
+                  ],
+                ],
+        ),
+      ),
+    );
 
     final scaffold = Scaffold(
       key: _scaffoldKey,
-      backgroundColor: colorScheme.pageGround,
+      backgroundColor: isSeated ? colorScheme.rowGroup : colorScheme.pageGround,
       // None in a column of the Mac's shell, where the sidebar is the drawer.
-      drawer: isSelecting || _searching || ShellSeat.of(context) != null
-          ? null
-          : const AppDrawer(),
+      drawer: isSelecting || _searching || isSeated ? null : const AppDrawer(),
       drawerEnableOpenDragGesture:
           !isSelecting && !_searching && _folderSwipeEnabled,
       appBar: isSelecting
@@ -1568,130 +1676,23 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onSelectAll: _selectAll,
               onDeselectAll: _selection.deselectAll,
             )
+          : isSeated && !_searching
+          ? _buildListToolbar(context)
           : null,
-      body: RefreshIndicator(
-        // Without this the spinner would drop from the very top of the body,
-        // which the expanded bar covers.
-        edgeOffset: isSelecting || _searching
-            ? 0
-            : MediaQuery.paddingOf(context).top +
-                  FolderSliverAppBar.expandedHeightFor(
-                    isRootPage,
-                    MediaQuery.textScalerOf(context),
-                  ),
-        notificationPredicate: (notification) =>
-            !_searching && defaultScrollNotificationPredicate(notification),
-        onRefresh: () async {
-          _refreshData();
-        },
-        child: BlocBuilder<SearchBloc, SearchState>(
-          bloc: _search.bloc,
-          buildWhen: (previous, current) => _searching,
-          builder: (context, searchState) => CustomScrollView(
-            controller: _scrollController,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-            slivers: _searching
-                ? [
-                    SearchFieldAppBar(
-                      search: _search,
-                      hintText: isRootPage
-                          ? AppLocalizations.of(context)!.searchAll
-                          : AppLocalizations.of(context)!.searchInFolder,
-                      selectedScope: searchState.scope,
-                      folderScope: _folderScope,
-                      labelsInUse: searchState.labelsInUse,
-                      selectedLabels: searchState.labels,
-                      onLeave: _exitSearch,
-                    ),
-                    ...SearchSurface.resultSlivers(
-                      context,
-                      searchState,
-                      partnerLook: _partnerLook.value,
-                    ),
-                  ]
-                : [
-                    if (!isSelecting)
-                      FolderSliverAppBar(
-                        title: isRootPage
-                            ? AppLocalizations.of(context)!.folders
-                            : (_folder?.name ?? widget.title),
-                        isRootPage: isRootPage,
-                        eyebrow: isRootPage ? null : _eyebrowLabel(context),
-                        onShowAncestors: isRootPage ? null : _showAncestorMenu,
-                        actions: [
-                          AutomationId(
-                            identifier: SemanticsIds.searchOpen,
-                            child: IconButton(
-                              icon: const Icon(Icons.search),
-                              tooltip: widget.folderId != null
-                                  ? AppLocalizations.of(context)!.searchInFolder
-                                  : AppLocalizations.of(context)!.searchAll,
-                              onPressed: _openSearch,
-                            ),
-                          ),
-                          StreamBuilder<int>(
-                            stream: GetIt.I<MoveHistoryService>().changes,
-                            initialData:
-                                GetIt.I<MoveHistoryService>().undoableCount,
-                            builder: (context, snapshot) => FolderOverflowMenu(
-                              isRootPage: isRootPage,
-                              sortLabel: _sortLabel(
-                                AppLocalizations.of(context)!,
-                              ),
-                              moveHistoryCount: snapshot.data ?? 0,
-                              onSortBy: _showQuickSortOptions,
-                              onSelect: _selection.activate,
-                              onMoveHistory: () =>
-                                  showMoveHistorySheet(context),
-                              onImport: _pickAndImport,
-                              // Seated in the Mac's shell the page has no
-                              // drawer to list the settings: they open.
-                              onSettings: () {
-                                if (ShellSeat.of(context) == null) {
-                                  _scaffoldKey.currentState?.openDrawer();
-                                } else {
-                                  unawaited(
-                                    AppNavigator.toSettingsHub(context),
-                                  );
-                                }
-                              },
-                              onRenameFolder: isRootPage
-                                  ? null
-                                  : _renameCurrentFolder,
-                              onMoveFolder: isRootPage
-                                  ? null
-                                  : _moveCurrentFolder,
-                              onShareFolder: isRootPage
-                                  ? null
-                                  : _shareCurrentFolder,
-                              onDeleteFolder: isRootPage
-                                  ? null
-                                  : _deleteCurrentFolder,
-                              readOnly: _readOnly,
-                              partnerShare: _folder == null
-                                  ? null
-                                  : _shareEntryFor(_folder!),
-                              onPartnerShare: () => _toggleShared(_folder!),
-                            ),
-                          ),
-                        ],
-                      ),
-                    if (_readOnly && !isSelecting && !holding) ...[
-                      PinnedHeaderSliver(child: _buildPartnerLine(context)),
-                      // The air one group leaves the next, so the band does
-                      // not sit tight on the first section's label.
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: RowMetrics.groupGap),
-                      ),
-                    ],
-                    if (!holding) ...[
-                      ..._buildContentSlivers(isSelecting: isSelecting),
-                      _buildEmptyStateSection(),
-                    ],
-                  ],
-          ),
-        ),
-      ),
+      body: isSeated
+          ? ListColumnBody(
+              controller: _scrollController,
+              hasEdge: !_searching,
+              pinned: [
+                if (!_searching)
+                  if (_pathAbove case final path?)
+                    FolderPathLine(names: path, onTap: _showAncestorMenu),
+                if (_readOnly && !isSelecting && !_searching && !holding)
+                  _buildPartnerLine(context),
+              ],
+              child: list,
+            )
+          : list,
       bottomNavigationBar: isSelecting
           ? SelectionActionBar(
               count: _selection.count,
@@ -1700,7 +1701,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onShare: _shareSelected,
               onDelete: _deleteSelected,
             )
-          : _searching
+          : _searching || isSeated
           ? null
           : _buildBottomBar(context, isRootPage: isRootPage),
     );
@@ -1718,6 +1719,129 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         ),
       ),
     );
+  }
+
+  String _title(BuildContext context) => widget.folderId == null
+      ? AppLocalizations.of(context)!.folders
+      : (_folder?.name ?? widget.title);
+
+  /// The Mac's one bar for the list: what the phone has in a large title and a
+  /// bar along the bottom edge. Import, the phone's second button at the root,
+  /// is in More on both.
+  ///
+  /// While the sidebar is away the bar begins after the window's own buttons,
+  /// and New folder goes into More so that the title keeps some room (N14 of
+  /// `docs/macos-notes.md`).
+  PreferredSizeWidget _buildListToolbar(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final title = _title(context);
+    final isSidebarAway = ToolbarEnds.of(context).leading > 0;
+    return UnifiedAppBar.main(
+      backgroundColor: Theme.of(context).colorScheme.rowGroup,
+      excludeHeaderSemantics: true,
+      labelsBack: false,
+      pageTitle: title,
+      title: _withCounts((context, counts) {
+        if (counts.areRead) _shownCounts = _toolbarCounts(l10n, counts);
+        return ToolbarTitle(title: title, subtitle: _shownCounts);
+      }),
+      actions: [
+        if (!isSidebarAway)
+          AutomationId(
+            identifier: SemanticsIds.createFolder,
+            child: IconButton(
+              icon: const Icon(Icons.create_new_folder_outlined),
+              tooltip: l10n.newFolder,
+              onPressed: _readOnly ? null : _showCreateFolderDialog,
+            ),
+          ),
+        AutomationId(
+          identifier: SemanticsIds.createNote,
+          child: IconButton(
+            icon: const Icon(Icons.note_add_outlined),
+            tooltip: l10n.newNote,
+            // The root holds folders alone; the button keeps its place there.
+            onPressed: widget.folderId == null || _readOnly
+                ? null
+                : _createNewNote,
+          ),
+        ),
+        _buildSearchButton(),
+        _buildOverflowMenu(hasNewFolder: isSidebarAway),
+      ],
+    );
+  }
+
+  /// [_countText], and in an empty list what it is empty of: the line is there
+  /// whatever it says. Not at a root whose only folders are the partner's,
+  /// which the counts leave out.
+  String _toolbarCounts(
+    AppLocalizations l10n,
+    ({int folders, int notes, bool areRead}) counts,
+  ) {
+    if (counts.folders == 0 && counts.notes == 0) {
+      if (widget.folderId != null) return l10n.noteCountLabel(0);
+      return _partnerFolders.isEmpty ? l10n.folderCountLabel(0) : '';
+    }
+    return _countText(
+      l10n,
+      folderCount: counts.folders,
+      noteCount: counts.notes,
+    );
+  }
+
+  Widget _buildSearchButton() {
+    final l10n = AppLocalizations.of(context)!;
+    return AutomationId(
+      identifier: SemanticsIds.searchOpen,
+      child: IconButton(
+        icon: const Icon(Icons.search),
+        tooltip: widget.folderId != null ? l10n.searchInFolder : l10n.searchAll,
+        onPressed: _openSearch,
+      ),
+    );
+  }
+
+  Widget _buildOverflowMenu({bool hasNewFolder = false}) {
+    final isRootPage = widget.folderId == null;
+    final isSeated = _isSeated;
+    return StreamBuilder<int>(
+      stream: GetIt.I<MoveHistoryService>().changes,
+      initialData: GetIt.I<MoveHistoryService>().undoableCount,
+      builder: (context, snapshot) => FolderOverflowMenu(
+        isRootPage: isRootPage,
+        sortLabel: _sortLabel(AppLocalizations.of(context)!),
+        moveHistoryCount: snapshot.data ?? 0,
+        onSortBy: _showQuickSortOptions,
+        onSelect: _selection.activate,
+        onMoveHistory: () => showMoveHistorySheet(context),
+        onImport: _pickAndImport,
+        // The Mac has them in its own menu bar, and no drawer to list them.
+        onSettings: isSeated
+            ? null
+            : () => _scaffoldKey.currentState?.openDrawer(),
+        onNewFolder: hasNewFolder ? _showCreateFolderDialog : null,
+        onRefresh: isSeated ? _refreshData : null,
+        onRenameFolder: isRootPage ? null : _renameCurrentFolder,
+        onMoveFolder: isRootPage ? null : _moveCurrentFolder,
+        onShareFolder: isRootPage ? null : _shareCurrentFolder,
+        onDeleteFolder: isRootPage ? null : _deleteCurrentFolder,
+        readOnly: _readOnly,
+        partnerShare: _folder == null ? null : _shareEntryFor(_folder!),
+        onPartnerShare: () => _toggleShared(_folder!),
+      ),
+    );
+  }
+
+  /// The names above this folder where the Mac's sidebar does not list it, for
+  /// the line under the toolbar; null where it does.
+  List<String>? get _pathAbove {
+    final ancestors = _ancestors;
+    if (ancestors == null ||
+        ancestors.length < ShellMetrics.sidebarFolderLevels) {
+      return null;
+    }
+    return [for (final folder in ancestors) folder.name];
   }
 
   /// Whether Back means something on this page before it means leaving it.
@@ -1864,11 +1988,38 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     return AutomationId(identifier: identifier, child: button);
   }
 
+  Widget _buildCountLabel(BuildContext context) {
+    return _withCounts((context, counts) {
+      final label = _countText(
+        AppLocalizations.of(context)!,
+        folderCount: counts.folders,
+        noteCount: counts.notes,
+      );
+      if (label.isEmpty) return const SizedBox.shrink();
+      return Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: RowMetrics.bottomBarCountFontSize,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    });
+  }
+
   /// What this folder holds, read off the same paginated states the list
   /// renders from — the totals they already carry, so the bar costs no query
   /// of its own. Its own builders, because the bar is constructed before the
-  /// list's and would otherwise trail it by a frame.
-  Widget _buildCountLabel(BuildContext context) {
+  /// list's and would otherwise trail it by a frame. `areRead` is false while
+  /// a total is still 0 for want of an answer.
+  Widget _withCounts(
+    Widget Function(
+      BuildContext context,
+      ({int folders, int notes, bool areRead}) counts,
+    )
+    builder,
+  ) {
     return BlocBuilder<OptimizedFolderBloc, OptimizedFolderState>(
       buildWhen: FolderBlocFilters.forParentFolder(widget.folderId),
       builder: (context, blocFolderState) {
@@ -1876,40 +2027,30 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           buildWhen: NoteBlocFilters.forFolder(widget.folderId),
           builder: (context, blocNoteState) {
             final folderState = _ownFolders(blocFolderState);
-            final noteState = _ownNotes(blocNoteState);
-            final folderCount = folderState is OptimizedFolderLoaded
+            final folders = folderState is OptimizedFolderLoaded
                 ? folderState.paginatedFolders.totalCount
-                : 0;
-            final noteCount = _noteTotalCount(noteState);
-            final label = _countText(
-              AppLocalizations.of(context)!,
-              folderCount: folderCount,
-              noteCount: noteCount,
-            );
-            if (label.isEmpty) return const SizedBox.shrink();
-            return Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: RowMetrics.bottomBarCountFontSize,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            );
+                : null;
+            final notes = _noteTotalCount(_ownNotes(blocNoteState));
+            return builder(context, (
+              folders: folders ?? 0,
+              notes: notes ?? 0,
+              areRead: folders != null && notes != null,
+            ));
           },
         );
       },
     );
   }
 
-  int _noteTotalCount(OptimizedNoteState state) {
+  /// Null while the notes have not been read.
+  int? _noteTotalCount(OptimizedNoteState state) {
     if (widget.folderId == null) return 0;
     if (state is OptimizedNoteLoaded) return state.paginatedNotes.totalCount;
     if (state is OptimizedNoteContentLoaded &&
         state.previousPaginatedNotes != null) {
       return state.previousPaginatedNotes!.totalCount;
     }
-    return 0;
+    return null;
   }
 
   /// "3 folders, 5 notes", or whichever half is non-empty. Two plural keys
@@ -2193,6 +2334,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       _foldersSortOrder = order;
       _localMixed = null;
     });
+    _keepRootSort();
     context.read<OptimizedFolderBloc>().add(
       LoadFoldersPaginated(parentId: widget.folderId, sortOrder: order),
     );
@@ -2842,7 +2984,28 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }) {
     final entries = _buildEntries(display, AppLocalizations.of(context)!);
     _entries = entries;
+    final list = _buildList(
+      entries,
+      isSelecting: isSelecting,
+      hasMore: hasMore,
+      isLoadingMore: isLoadingMore,
+    );
+    if (!_isSeated) return list;
+    return SliverPadding(
+      padding: const EdgeInsets.only(
+        top: ShellMetrics.listTopPadding,
+        bottom: ShellMetrics.listBottomPadding,
+      ),
+      sliver: list,
+    );
+  }
 
+  Widget _buildList(
+    List<_RowEntry> entries, {
+    required bool isSelecting,
+    required bool hasMore,
+    required bool isLoadingMore,
+  }) {
     if (isSelecting) {
       return SliverReorderableList(
         itemCount: entries.length,
@@ -2861,6 +3024,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
+      fillsViewport: _isSeated,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           LoadMoreNotes(folderId: widget.folderId),
@@ -3060,6 +3224,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         _foldersSortOrder != FoldersSortOrder.positionAsc &&
         _foldersSortOrder != FoldersSortOrder.positionDesc) {
       _foldersSortOrder = FoldersSortOrder.positionAsc;
+      _keepRootSort();
       flipped.add(MovableItemKind.folder);
     }
     if (widget.folderId != null &&
@@ -3117,6 +3282,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       debugPrint('[Reorder] write failed: $e\n$st');
       _dragEpoch++;
       _foldersSortOrder = previousSorts.folders;
+      _keepRootSort();
       _notesSortOrder = previousSorts.notes;
       // Saved back even when the page is gone: the flip to Custom was already
       // stored, and the folder would reopen under it over the old positions.
@@ -3197,6 +3363,21 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                 (widget.folderId == null ||
                     noteState is OptimizedNoteLoaded ||
                     noteState is OptimizedNoteContentLoaded)) {
+              if (_isSeated) {
+                final l10n = AppLocalizations.of(context)!;
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: widget.folderId == null
+                      ? ColumnEmptyState(
+                          icon: Icons.folder_open,
+                          text: l10n.emptyFoldersHint,
+                        )
+                      : ColumnEmptyState(
+                          icon: Icons.note_add_outlined,
+                          text: l10n.emptyNotesHint,
+                        ),
+                );
+              }
               return SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(

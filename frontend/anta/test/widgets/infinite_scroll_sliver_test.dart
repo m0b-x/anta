@@ -89,6 +89,101 @@ void main() {
     );
   });
 
+  /// Twenty rows of forty, 800 in all, to begin with.
+  Future<void> pumpShort(
+    WidgetTester tester, {
+    required ScrollController controller,
+    required VoidCallback onLoadMore,
+    bool fillsViewport = true,
+    int count = 20,
+    bool hasMore = true,
+    bool isLoadingMore = false,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: CustomScrollView(
+        controller: controller,
+        slivers: [
+          InfiniteScrollSliver<int>(
+            items: List<int>.generate(count, (i) => i),
+            hasMore: hasMore,
+            isLoadingMore: isLoadingMore,
+            controller: controller,
+            onLoadMore: onLoadMore,
+            fillsViewport: fillsViewport,
+            itemBuilder: (context, item, index) => const SizedBox(height: 40),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  testWidgets('one that fills its viewport asks for more until it does, and '
+      'not twice for what brought nothing', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 1300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var calls = 0;
+    Future<void> show({
+      int count = 20,
+      bool hasMore = true,
+      bool isLoadingMore = false,
+    }) async {
+      await pumpShort(
+        tester,
+        controller: controller,
+        onLoadMore: () => calls++,
+        count: count,
+        hasMore: hasMore,
+        isLoadingMore: isLoadingMore,
+      );
+      await tester.pump();
+    }
+
+    await show();
+    expect(calls, 1, reason: '800 of 1300');
+    await show(isLoadingMore: true);
+    await show();
+    expect(calls, 1, reason: 'the read failed');
+
+    await show(isLoadingMore: true);
+    await show(count: 30);
+    expect(calls, 2, reason: '1200 of 1300');
+    await show(count: 30, isLoadingMore: true);
+    await show(count: 40);
+    expect(calls, 2, reason: 'it is full');
+
+    tester.view.physicalSize = const Size(400, 1800);
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 3, reason: 'the window grew');
+    await show(count: 40, isLoadingMore: true);
+    await show(count: 41, hasMore: false);
+    expect(calls, 3, reason: 'nothing is left');
+  });
+
+  testWidgets('one that does not waits for a scroll, however short', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 1300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var calls = 0;
+    await pumpShort(
+      tester,
+      controller: controller,
+      onLoadMore: () => calls++,
+      fillsViewport: false,
+    );
+    await tester.pump();
+    expect(calls, 0);
+  });
+
   testWidgets('it follows the controller it is handed to a new one', (
     tester,
   ) async {

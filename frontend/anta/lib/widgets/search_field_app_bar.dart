@@ -55,6 +55,9 @@ class SearchFieldAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    // The chips' own, for in a column of the Mac's shell the toolbar's text
+    // stops growing with the zoom before theirs does.
+    final textScaler = MediaQuery.textScalerOf(context);
     final showsChips = SearchScopeChips.shows(
       folderScope: folderScope,
       labelsInUse: labelsInUse,
@@ -94,11 +97,18 @@ class SearchFieldAppBar extends StatelessWidget {
                 preferredSize: const Size.fromHeight(
                   SearchScopeChips.preferredHeight,
                 ),
-                child: SearchScopeChips(
-                  folderScope: folderScope,
-                  selected: selectedScope,
-                  labelsInUse: labelsInUse,
-                  selectedLabels: selectedLabels,
+                child: Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: textScaler),
+                    child: SearchScopeChips(
+                      folderScope: folderScope,
+                      selected: selectedScope,
+                      labelsInUse: labelsInUse,
+                      selectedLabels: selectedLabels,
+                    ),
+                  ),
                 ),
               ),
       ),

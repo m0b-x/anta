@@ -16,11 +16,12 @@ tap id:sidebar-root --wait "Training"
 tap "Training" --wait "Week 1"
 tap "Week 1"
 wait "Session 1" --nth 0
-expect id:sidebar-list --absent id:shell-list-back
+expect id:sidebar-list --absent id:shell-list-back --absent id:shell-list-path
 tap id:create-folder --wait id:sheet-confirm
 type "Day 1"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 tap "Day 1" --wait id:shell-list-back
+wait id:shell-list-path
 expect id:sidebar-list --absent "Session 1" --absent id:nav-back
 shot 08_deeper
 key back --wait-gone id:shell-list-back

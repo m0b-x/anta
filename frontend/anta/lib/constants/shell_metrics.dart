@@ -75,6 +75,23 @@ abstract final class ShellMetrics {
   static const double toolbarDetailGap = 4;
   static const double toolbarSubtitleSize = 11;
 
+  /// How far a toolbar's text follows the text zoom: a title over a subtitle
+  /// is 43 high there, in a bar of 52. Where Material stops a bar's title too.
+  static const double toolbarMaxTextScale = 1.34;
+
+  /// The path of a folder below the sidebar's levels, a line of its own under
+  /// the list's toolbar; the least, for it grows with the text.
+  static const double pathLineHeight = 28;
+
+  /// Above a list's first row and below its last.
+  static const double listTopPadding = 6;
+  static const double listBottomPadding = 8;
+
+  /// What a column says that has nothing to show: a glyph over a line of text.
+  static const double emptyGlyphSize = 40;
+  static const double emptyGap = 12;
+  static const double emptyPadding = 32;
+
   /// Between the window's own three buttons and the bar of a page over the
   /// whole window.
   static const double windowButtonsGap = 12;

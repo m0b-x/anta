@@ -16,7 +16,6 @@ import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/all_notes_page.dart';
-import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -263,8 +262,8 @@ void main() {
       await teardownPage(tester);
     });
 
-    testWidgets('Settings in its menu opens the drawer, and in the shell, '
-        'where there is none, the hub', (tester) async {
+    testWidgets('Settings in its menu opens the drawer, and is not there in '
+        'the shell, which has none', (tester) async {
       final item = find.text(l10n.settings);
       await pumpPage(tester);
       await tester.tap(find.byIcon(Icons.more_vert));
@@ -298,9 +297,8 @@ void main() {
       await settle(tester);
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
-      await tester.tap(item);
-      await tester.pumpAndSettle();
-      expect(find.byType(SettingsHubPage), findsOneWidget);
+      expect(find.text(l10n.refreshList), findsOneWidget);
+      expect(item, findsNothing);
 
       await teardownPage(tester);
     });

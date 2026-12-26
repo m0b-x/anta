@@ -39,15 +39,18 @@ class SeatedToolbar {
 
   /// [title] for the bar's title slot, after the way back where the bar
   /// [impliesBack] and has no leading of its own; the slot of one has room of
-  /// its own at both sides.
+  /// its own at both sides. Without [labelsBack] the way back is its chevron
+  /// alone, whatever the room.
   Widget title(
     Widget? title, {
     required List<Widget>? actions,
     bool impliesBack = true,
+    bool labelsBack = true,
     bool hasOwnLeading = false,
   }) => _SeatedTitle(
     toolbar: this,
     back: impliesBack && !hasOwnLeading ? _back : null,
+    labelsBack: labelsBack,
     hasOwnLeading: hasOwnLeading,
     hasActions: actions != null && actions.isNotEmpty,
     child: title ?? const SizedBox.shrink(),
@@ -72,6 +75,7 @@ class _SeatedTitle extends StatelessWidget {
   const _SeatedTitle({
     required this.toolbar,
     required this.back,
+    required this.labelsBack,
     required this.hasOwnLeading,
     required this.hasActions,
     required this.child,
@@ -79,6 +83,7 @@ class _SeatedTitle extends StatelessWidget {
 
   final SeatedToolbar toolbar;
   final ({String? title})? back;
+  final bool labelsBack;
   final bool hasOwnLeading;
   final bool hasActions;
   final Widget child;
@@ -106,11 +111,13 @@ class _SeatedTitle extends StatelessWidget {
               ShellBackButton(
                 column: column,
                 title: back.title,
-                labelWidth: ShellBackButton.labelWidthOf(
-                  context,
-                  back.title,
-                  room: constraints.maxWidth,
-                ),
+                labelWidth: labelsBack
+                    ? ShellBackButton.labelWidthOf(
+                        context,
+                        back.title,
+                        room: constraints.maxWidth,
+                      )
+                    : 0,
               ),
               const SizedBox(width: ShellMetrics.backTitleGap),
             ],

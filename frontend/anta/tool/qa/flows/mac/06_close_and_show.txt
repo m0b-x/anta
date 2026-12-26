@@ -6,5 +6,5 @@ window close
 window show
 expect id:settings-bar-counters id:sidebar-counters
 tap id:sidebar-root --wait id:create-folder
-expect id:create-folder --absent id:create-note
+expect id:create-folder "Money" "Training"
 errors --strict

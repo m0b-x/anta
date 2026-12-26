@@ -40,7 +40,6 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/search_scope.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
-import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -795,8 +794,8 @@ void main() {
       await teardownPage(tester);
     });
 
-    testWidgets('Settings opens the hub from the root in the shell, where '
-        'there is no drawer', (tester) async {
+    testWidgets('Settings is not there in the shell, where there is no drawer '
+        'to open', (tester) async {
       GetIt.I
         ..registerFactory(
           () => OptimizedFolderBloc(storageService: folderService),
@@ -823,10 +822,8 @@ void main() {
       await settle(tester);
       await openMenu(tester);
 
-      await tester.tap(find.text(l10n.settings));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(SettingsHubPage), findsOneWidget);
+      expect(find.text(l10n.refreshList), findsOneWidget);
+      expect(find.text(l10n.settings), findsNothing);
 
       await teardownPage(tester);
     });

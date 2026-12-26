@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,13 +114,18 @@ class SeatedListHarness {
   Future<void> pump(
     WidgetTester tester, {
     Size surface = const Size(1280, 800),
+    Locale locale = const Locale('en'),
+    double textScale = 1,
+    ValueListenable<double>? leadingInset,
   }) async {
     await shell.pump(
       tester,
       surface: surface,
+      locale: locale,
+      leadingInset: leadingInset,
       // The app's own blocs, above its navigator: a page over the window
       // reads these, a seated one its own.
-      builder: (_, child) => MultiBlocProvider(
+      builder: (context, child) => MultiBlocProvider(
         providers: [
           BlocProvider(create: (_) => AppSettingsBloc()),
           BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
@@ -130,7 +136,12 @@ class SeatedListHarness {
           BlocProvider<MarkdownBarBloc>(create: (_) => _QuietBar()),
           BlocProvider<CounterBloc>(create: (_) => _QuietCounters()),
         ],
-        child: child!,
+        child: MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
       ),
     );
     await settle(tester);
@@ -271,11 +282,15 @@ class NotesLibrary {
     );
   }
 
-  /// Another device's new name for the folder [id].
-  void renameFolder(String id, String name) {
+  /// A new name for the folder [id], by default another device's.
+  void renameFolder(String id, String name, {bool remote = true}) {
     folders[id] = folders[id]!.copyWith(name: name);
     folderStorage._changes.add(
-      FolderChange(type: FolderChangeType.updated, folderId: id, remote: true),
+      FolderChange(
+        type: FolderChangeType.updated,
+        folderId: id,
+        remote: remote,
+      ),
     );
   }
 

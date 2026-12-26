@@ -18,6 +18,7 @@ import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
 import 'app_sidebar.dart';
+import 'column_empty_state.dart';
 import 'import_export_feedback.dart';
 import 'route_subscription.dart';
 import 'toolbar_ends.dart';
@@ -609,7 +610,8 @@ class _FrontWatchState extends State<_FrontWatch> {
 }
 
 /// One column showing the top page of [column], the others alive beneath it;
-/// with none, the shell's own ground.
+/// with none, which only the detail beside a list can be, that no note is
+/// open, on the shell's own ground.
 class _Column extends StatelessWidget {
   const _Column({
     required this.controller,
@@ -641,6 +643,16 @@ class _Column extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
+                // Under the toolbar's line, as an empty list beside it is
+                // under its toolbar.
+                if (entries.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
+                    child: ColumnEmptyState(
+                      icon: Icons.description_outlined,
+                      text: AppLocalizations.of(context)!.noNoteOpen,
+                    ),
+                  ),
                 for (final entry in entries)
                   _Seated(
                     // By entry: All notes and Recent are one widget, and a row

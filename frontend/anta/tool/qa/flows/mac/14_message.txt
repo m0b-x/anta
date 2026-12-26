@@ -14,7 +14,7 @@ type "Training"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 expect "A folder named \"Training\" already exists here" id:sidebar-list --timeout 5
 shot 14_root
-tap "Money" --wait id:create-note
+tap "Money" --wait "January"
 tap id:create-folder --wait id:sheet-confirm
 type "Week 9"
 tap id:sheet-confirm --wait "Week 9"

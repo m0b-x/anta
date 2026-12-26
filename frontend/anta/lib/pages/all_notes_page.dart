@@ -11,7 +11,10 @@ import '../bloc/optimized_note/optimized_note_state.dart';
 import '../bloc/search/search_bloc.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
+import '../constants/app_theme.dart';
+import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
 import '../controllers/partner_look_reader.dart';
 import '../l10n/app_localizations.dart';
@@ -27,13 +30,19 @@ import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
 import '../utils/bloc_helpers.dart';
 import '../widgets/app_drawer.dart';
+import '../widgets/automation_id.dart';
+import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/folder_sliver_app_bar.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/import_export_feedback.dart';
 import '../widgets/infinite_scroll_list.dart';
+import '../widgets/list_column_body.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
 import '../widgets/search_surface.dart';
+import '../widgets/toolbar_title.dart';
+import '../widgets/unified_app_bars.dart';
 
 /// Which of the two note lists the page is being: every note there is, or
 /// only the ones touched most recently.
@@ -103,6 +112,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// Mac's shell the page's own — does not blank the list on its way back.
   List<NoteMetadata> _lastNotes = const [];
 
+  /// The line under the title of the Mac's toolbar as it last was, which stays
+  /// while the list is read again; empty until it was read once.
+  String _shownCount = '';
+
   /// Folder id → path segments, root-first, for every row on screen.
   Map<String, List<String>> _folderPaths = const {};
 
@@ -163,6 +176,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// every page of the phone is.
   ColumnSeat? get _column =>
       AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
+
+  /// Whether the page wears the Mac's chrome: one toolbar over the list, and
+  /// nothing of the phone's.
+  bool get _isSeated => ShellSeat.of(context) != null;
 
   /// Whether another page hides this one in the Mac's shell, where the list
   /// is then left as it is until it is shown again. On a route the page reads
@@ -387,50 +404,46 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         ? l10n.recent
         : l10n.allNotes;
 
-    final scaffold = Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: Theme.of(context).colorScheme.pageGround,
-      // None in a column of the Mac's shell, where the sidebar is the drawer.
-      drawer: _searching || ShellSeat.of(context) != null
-          ? null
-          : const AppDrawer(),
-      drawerEnableOpenDragGesture: !_searching && _swipeEnabled,
-      body: RefreshIndicator(
-        edgeOffset: _searching
-            ? 0
-            : MediaQuery.paddingOf(context).top +
-                  FolderSliverAppBar.expandedHeightFor(
-                    false,
-                    MediaQuery.textScalerOf(context),
+    final isSeated = _isSeated;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final list = RefreshIndicator(
+      edgeOffset: _searching || isSeated
+          ? 0
+          : MediaQuery.paddingOf(context).top +
+                FolderSliverAppBar.expandedHeightFor(
+                  false,
+                  MediaQuery.textScalerOf(context),
+                ),
+      notificationPredicate: (notification) =>
+          !_searching && defaultScrollNotificationPredicate(notification),
+      onRefresh: () async {
+        _loadData();
+      },
+      child: BlocBuilder<SearchBloc, SearchState>(
+        bloc: _search.bloc,
+        buildWhen: (previous, current) => _searching,
+        builder: (context, searchState) => CustomScrollView(
+          controller: _scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+          slivers: _searching
+              ? [
+                  SearchFieldAppBar(
+                    search: _search,
+                    hintText: l10n.searchAll,
+                    selectedScope: searchState.scope,
+                    labelsInUse: searchState.labelsInUse,
+                    selectedLabels: searchState.labels,
+                    onLeave: _exitSearch,
                   ),
-        notificationPredicate: (notification) =>
-            !_searching && defaultScrollNotificationPredicate(notification),
-        onRefresh: () async {
-          _loadData();
-        },
-        child: BlocBuilder<SearchBloc, SearchState>(
-          bloc: _search.bloc,
-          buildWhen: (previous, current) => _searching,
-          builder: (context, searchState) => CustomScrollView(
-            controller: _scrollController,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-            slivers: _searching
-                ? [
-                    SearchFieldAppBar(
-                      search: _search,
-                      hintText: l10n.searchAll,
-                      selectedScope: searchState.scope,
-                      labelsInUse: searchState.labelsInUse,
-                      selectedLabels: searchState.labels,
-                      onLeave: _exitSearch,
-                    ),
-                    ...SearchSurface.resultSlivers(
-                      context,
-                      searchState,
-                      partnerLook: _partnerLook.value,
-                    ),
-                  ]
-                : [
+                  ...SearchSurface.resultSlivers(
+                    context,
+                    searchState,
+                    partnerLook: _partnerLook.value,
+                  ),
+                ]
+              : [
+                  if (!isSeated)
                     FolderSliverAppBar(
                       title: title,
                       isRootPage: false,
@@ -443,11 +456,28 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
                         _buildOverflowMenu(context),
                       ],
                     ),
-                    _buildNotesSliver(),
-                  ],
-          ),
+                  _buildNotesSliver(),
+                ],
         ),
       ),
+    );
+
+    final scaffold = Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: isSeated ? colorScheme.rowGroup : colorScheme.pageGround,
+      // None in a column of the Mac's shell, where the sidebar is the drawer.
+      drawer: _searching || isSeated ? null : const AppDrawer(),
+      drawerEnableOpenDragGesture: !_searching && _swipeEnabled,
+      appBar: isSeated && !_searching
+          ? _buildListToolbar(context, title)
+          : null,
+      body: isSeated
+          ? ListColumnBody(
+              controller: _scrollController,
+              hasEdge: !_searching,
+              child: list,
+            )
+          : list,
     );
 
     final page = PopScope(
@@ -469,25 +499,85 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     );
   }
 
+  /// The Mac's one bar for the list, as the folder browser has it: the title,
+  /// with the number of notes the phone's page does not show, and no button to
+  /// make anything, for nothing here says where it would go.
+  PreferredSizeWidget _buildListToolbar(BuildContext context, String title) {
+    final l10n = AppLocalizations.of(context)!;
+    return UnifiedAppBar.main(
+      backgroundColor: Theme.of(context).colorScheme.rowGroup,
+      excludeHeaderSemantics: true,
+      labelsBack: false,
+      pageTitle: title,
+      title: BlocBuilder<OptimizedNoteBloc, OptimizedNoteState>(
+        buildWhen: NoteBlocFilters.forFolder(null),
+        builder: (context, state) {
+          if (_countFrom(state) case final count?) {
+            _shownCount = l10n.noteCountLabel(count);
+          }
+          return ToolbarTitle(title: title, subtitle: _shownCount);
+        },
+      ),
+      actions: [
+        AutomationId(
+          identifier: SemanticsIds.allNotesSearch,
+          child: IconButton(
+            icon: const Icon(Icons.search),
+            tooltip: l10n.searchAll,
+            onPressed: _openSearch,
+          ),
+        ),
+        AutomationId(
+          identifier: SemanticsIds.allNotesMore,
+          child: PopupMenuButton<void>(
+            icon: const Icon(Icons.more_vert),
+            // Its own padding outranks the theme's, which has the Mac's
+            // toolbar buttons at one size.
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
+            itemBuilder: (_) => [
+              PopupMenuItem<void>(
+                height: AppTheme.menuItemHeight,
+                onTap: _loadData,
+                child: FormMenuItemRow(
+                  identifier: SemanticsIds.listMenuRefresh,
+                  icon: Icons.refresh,
+                  label: l10n.refreshList,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// How many notes the list is of, null while [state] does not say.
+  int? _countFrom(OptimizedNoteState state) {
+    final page = switch (state) {
+      OptimizedNoteLoaded(:final paginatedNotes) => paginatedNotes,
+      OptimizedNoteContentLoaded(:final previousPaginatedNotes) =>
+        previousPaginatedNotes,
+      _ => null,
+    };
+    if (page == null || widget.mode == AllNotesMode.all) {
+      return page?.totalCount;
+    }
+    return math.min(page.totalCount, AllNotesPage.recentLimit);
+  }
+
   /// One row, because there is one thing this page can do that its bar does
   /// not already show. It exists at all so the drawer keeps the third of its
   /// three routes here — the app-bar convention ends every overflow menu with
   /// Settings, and `PopupMenuButton.onSelected` runs after the menu route is
-  /// gone, so the drawer opens through this page's own key. Seated in the
-  /// Mac's shell the page has no drawer, and the row opens the settings.
+  /// gone, so the drawer opens through this page's own key.
   Widget _buildOverflowMenu(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return PopupMenuButton<void>(
       icon: const Icon(Icons.more_vert),
       itemBuilder: (_) => [
         PopupMenuItem<void>(
-          onTap: () {
-            if (ShellSeat.of(context) == null) {
-              _scaffoldKey.currentState?.openDrawer();
-            } else {
-              unawaited(AppNavigator.toSettingsHub(context));
-            }
-          },
+          onTap: () => _scaffoldKey.currentState?.openDrawer(),
           child: Row(
             children: [
               const Icon(Icons.settings_outlined, size: 20),
@@ -544,11 +634,13 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     required bool hasMore,
     required bool isLoadingMore,
   }) {
-    return InfiniteScrollSliver<NoteMetadata>(
+    final isSeated = _isSeated;
+    final list = InfiniteScrollSliver<NoteMetadata>(
       items: notes,
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
+      fillsViewport: isSeated,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           const LoadMoreNotes(folderId: null),
@@ -565,9 +657,26 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         partnerLook: _partnerLook.value,
       ),
     );
+    if (!isSeated) return list;
+    return SliverPadding(
+      padding: const EdgeInsets.only(
+        top: ShellMetrics.listTopPadding,
+        bottom: ShellMetrics.listBottomPadding,
+      ),
+      sliver: list,
+    );
   }
 
   Widget _buildEmptyState(BuildContext context) {
+    if (_isSeated) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: ColumnEmptyState(
+          icon: Icons.description_outlined,
+          text: AppLocalizations.of(context)!.emptyNotesHint,
+        ),
+      );
+    }
     final colorScheme = Theme.of(context).colorScheme;
     return SliverFillRemaining(
       hasScrollBody: false,

@@ -13,5 +13,5 @@ shot 40_note
 tap id:nav-back --wait-gone id:editor-body
 expect "January" id:create-note id:sidebar-list --absent id:nav-back
 tap id:sidebar-root --wait "Training"
-expect "Money" id:create-folder --absent "January" --absent id:create-note
+expect "Money" "Training" id:create-folder --absent "January"
 errors --strict

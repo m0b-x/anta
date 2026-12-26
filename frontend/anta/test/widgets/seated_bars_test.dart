@@ -976,6 +976,81 @@ void main() {
     });
   });
 
+  group('the text zoom', () {
+    Widget doubled(BuildContext context, Widget? child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: const TextScaler.linear(2)),
+      child: child!,
+    );
+    const ten = TextStyle(fontSize: 10);
+    // An action's: an `AppBar` clamps no more than its title.
+    const page = Scaffold(
+      appBar: SettingsAppBar(
+        title: 'Title',
+        actions: [Text('Action', style: ten)],
+      ),
+      body: Text('Body', style: ten),
+    );
+
+    testWidgets('of a seated bar ends at 1.34 in all of it, and the page under '
+        'it has the whole', (tester) async {
+      final shell = ShellHarness();
+      await shell.pump(tester, builder: doubled);
+      unawaited(shell.open(alertsPlace, page: page));
+      await tester.pumpAndSettle();
+      expect(
+        drawnSize(tester, find.text('Title')),
+        closeTo(AppBarMetrics.titleFontSize * 1.34, 0.01),
+      );
+      expect(drawnSize(tester, find.text('Action')), closeTo(13.4, 0.01));
+      expect(drawnSize(tester, find.text('Body')), 20);
+    });
+
+    testWidgets('of a bar on the phone ends nowhere but in its title', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: doubled,
+          home: page,
+        ),
+      );
+      expect(drawnSize(tester, find.text('Action')), 20);
+    });
+
+    testWidgets('of the chips under a seated search field is the page\'s', (
+      tester,
+    ) async {
+      final shell = ShellHarness();
+      await shell.pump(tester, builder: doubled);
+      unawaited(
+        shell.open(
+          alertsPlace,
+          page: Builder(
+            builder: (_) => sliver(
+              SearchFieldAppBar(
+                search: search,
+                hintText: 'Search',
+                selectedScope: const SearchScope.everywhere(),
+                folderScope: const FolderScope(folderId: 'f', name: 'Chip'),
+                onLeave: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final chip = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Chip'), matching: find.byType(RichText)),
+      );
+      expect(chip.textScaler.scale(10), 20);
+      expect(drawnSize(tester, find.text('Search')), lessThan(15 * 1.35));
+    });
+  });
+
   testWidgets("on the phone a page's own bar draws its glyphs as it did", (
     tester,
   ) async {

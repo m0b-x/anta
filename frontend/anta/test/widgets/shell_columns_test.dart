@@ -15,6 +15,7 @@ import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_state.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart';
 import 'package:anta/models/folder_change.dart';
 import 'package:anta/models/item_label.dart';
@@ -100,9 +101,8 @@ void main() {
       expect(tester.getTopLeft(find.byType(StubPage)).dx, listLeft);
     });
 
-    testWidgets('an empty detail draws nothing over the ground', (
-      tester,
-    ) async {
+    testWidgets('an empty detail says so, and draws nothing else over the '
+        'ground', (tester) async {
       await shell.pump(tester);
       unawaited(shell.open(allNotesPlace));
       await tester.pump();
@@ -115,12 +115,19 @@ void main() {
             (widget) =>
                 widget is ColoredBox ||
                 widget is DecoratedBox ||
-                widget is Material ||
-                widget is Text,
+                widget is Material,
           ),
         ),
         findsNothing,
       );
+      expect(
+        find.descendant(
+          of: column(SemanticsIds.shellDetail),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(AppLocalizationsEn().noNoteOpen), findsOneWidget);
     });
 
     testWidgets("holds at the window's least size", (tester) async {

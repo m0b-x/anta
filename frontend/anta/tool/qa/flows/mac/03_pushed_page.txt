@@ -21,11 +21,11 @@ tap id:sidebar-sync --wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list
 window click id:sidebar-alerts --wait id:settings-bar-alerts
-# Settings in a seated page's own menu is that page too: no drawer is there
-# to open.
+# A list's own menu has no Settings, which the menu bar has, and a Refresh, for
+# a mouse pulls nothing.
 tap id:sidebar-root --wait id:folder-more
-tap id:folder-more --wait "Settings"
-tap "Settings" --wait id:settings-bar-hub
-key back --wait-gone id:settings-bar-hub
-expect id:sidebar-list id:folder-more
+tap id:folder-more --wait id:list-menu-refresh
+expect id:list-menu-refresh --absent "Settings"
+tap id:list-menu-refresh --wait-gone id:list-menu-refresh
+expect id:sidebar-list id:folder-more "Money" "Training"
 errors --strict
