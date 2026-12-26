@@ -69,12 +69,8 @@ mixin _CalendarArrangement on _CalendarKeys {
       FocusTraversalGroup(
         child: CalendarDayColumn(
           isHidden: DayColumnHidden.instance.value,
-          // "+N more" can bring it under the pointer, between two quick clicks.
-          child: FollowingClickArea(
-            isCaught: () => SecondClick.instance.run == _dayColumnRun,
-            // It covers no grid, so there is nothing to expand.
-            child: _dayPanel(expanded: null, onToggleExpanded: null),
-          ),
+          // It covers no grid, so there is nothing to expand.
+          child: _dayPanel(expanded: null, onToggleExpanded: null),
         ),
       ),
     ],
@@ -142,10 +138,10 @@ mixin _CalendarArrangement on _CalendarKeys {
         onDayClicked: fillsHeight ? _clickDay : null,
         onDayMenu: fillsHeight ? _openDayMenu : null,
         onTitleMenu: _openTitleMenu,
-        // A mouse has a right click for it, and the button held down is a drag
-        // on its way.
+        // A mouse has a right click for the finger's long press, and a button
+        // held down is a click of a slow hand.
         onDayLongPressed: fillsHeight
-            ? null
+            ? _clickDay
             : (day) => _quickAddFromTemplate(context, day),
         onPickDate: _openMonthYearPicker,
         onToday: _goToToday,
@@ -168,9 +164,10 @@ mixin _CalendarArrangement on _CalendarKeys {
           Expanded(
             child: NotificationListener<ScrollMetricsNotification>(
               onNotification: _keepPageOverWidth,
-              // Round the whole of it: while a page turns the days take no
-              // click.
+              // Round the whole of it, for while a page turns the days take no
+              // click; and only after one that a day has taken.
               child: FollowingClickArea(
+                isCaught: () => _gridClick?.run == SecondClick.instance.run,
                 onClick: _clickAgain,
                 child: Semantics(
                   container: true,

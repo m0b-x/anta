@@ -76,6 +76,12 @@ void main() {
     );
   });
 
+  test('second clicks are caught above the navigator, whose routes they are '
+      'told of', () {
+    expect(source, contains('if (MacLayout.active) SecondClickArea.routes,'));
+    expect(source, contains(RegExp(r'child: SecondClickArea\(\s*child: App')));
+  });
+
   test('the shell is the home where there is a controller, and the root '
       'browser where there is none', () {
     // Off the Mac layout the app builds the route itself, as it always did; on

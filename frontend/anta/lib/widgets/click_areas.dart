@@ -14,13 +14,13 @@ import '../utils/second_click.dart';
 class FollowingClickArea extends StatelessWidget {
   const FollowingClickArea({
     super.key,
-    this.isCaught,
+    required this.isCaught,
     this.onClick,
     required this.child,
   });
 
-  /// Null takes all of them.
-  final ValueGetter<bool>? isCaught;
+  /// Asked as one is pressed.
+  final ValueGetter<bool> isCaught;
 
   /// A caught click, once it is let go.
   final VoidCallback? onClick;
@@ -41,8 +41,7 @@ class FollowingClickArea extends StatelessWidget {
   Widget build(BuildContext context) => _ClickArea(
     // What [child] does not cover stays another's, as the corners of a card.
     behavior: HitTestBehavior.deferToChild,
-    takes: (event) =>
-        SecondClick.instance.follows(event) && (isCaught?.call() ?? true),
+    takes: (event) => SecondClick.instance.follows(event) && isCaught(),
     onTaken: _keepKeys,
     onClick: onClick ?? _nothing,
     child: child,

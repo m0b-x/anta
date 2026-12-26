@@ -88,6 +88,10 @@ void main() {
   /// The alpha of the strongest wash an event gives its day.
   final strongest = CalendarColors.eventTintAlphaByPriority.first;
 
+  /// Whether the day is selected, and whether it has the line of the keys: a
+  /// line alone puts nothing under a word.
+  const selections = [(false, false), (true, false), (true, true)];
+
   /// What was clicked in the cell.
   final pressed = <String>[];
   setUp(pressed.clear);
@@ -104,10 +108,12 @@ void main() {
     double zoom = 1,
     bool isToday = false,
     bool isSelected = false,
+    bool hasLine = false,
     bool isOutside = false,
     bool isWeekend = false,
     bool isFirstColumn = false,
     DayCellTint tint = DayCellTint.empty,
+    Color? accent,
     Color? fastingNumberColor,
     List<DayRailMark> railMarks = const [],
     String? railLabel,
@@ -133,7 +139,7 @@ void main() {
                     context,
                     appearance: appearance,
                     cellStyle: cellStyle,
-                    accent: Theme.of(context).colorScheme.primary,
+                    accent: accent ?? Theme.of(context).colorScheme.primary,
                     weekendNumber: weekendNumber,
                     cellWidth: size.width,
                     cap: cap,
@@ -142,6 +148,7 @@ void main() {
                   rowHeight: size.height,
                   isToday: isToday,
                   isSelected: isSelected,
+                  hasLine: hasLine,
                   isOutside: isOutside,
                   isWeekend: isWeekend,
                   isFirstColumn: isFirstColumn,
@@ -610,6 +617,35 @@ void main() {
         expect(number.fontWeight, FontWeight.w700);
       });
 
+      testWidgets('$theme: the day with the keys has their line, on a deeper '
+          'wash where it is the selected one and has no tint', (tester) async {
+        for (final (isSelected, tint, wash) in [
+          (false, null, null),
+          (true, null, 0.16),
+          (true, blue.withValues(alpha: 0.28), 0.09),
+        ]) {
+          await pump(
+            tester,
+            DayTitles.empty,
+            isDark: isDark,
+            isSelected: isSelected,
+            hasLine: true,
+            tint: DayCellTint(wash: tint),
+          );
+          final marks = decorationOf(
+            tester,
+            find.descendant(of: cell, matching: find.byType(DecoratedBox)).last,
+          );
+          final accent = schemeOf(tester).primary;
+          expect(
+            marks.color,
+            wash == null ? isNull : accent.withValues(alpha: wash),
+          );
+          final line = (marks.border! as Border).top;
+          expect((line.width, line.color), (2, accent));
+        }
+      });
+
       for (final style in CalendarTodayStyle.values) {
         testWidgets('$theme: today is ${style.name} in a disc of 24, on the '
             "selected day and on a neighbour's page too", (tester) async {
@@ -747,7 +783,7 @@ void main() {
         ).weekendStyle.color!;
         final failures = <String>[];
         for (final wash in [null, ...palette]) {
-          for (final isSelected in [false, true]) {
+          for (final (isSelected, hasLine) in selections) {
             for (final isOutside in [false, true]) {
               for (final (name, weekend, fasting, today) in [
                 ('weekend', weekendOf, null, null),
@@ -767,6 +803,7 @@ void main() {
                   weekendNumber: weekend,
                   fastingNumberColor: fasting,
                   isSelected: isSelected,
+                  hasLine: hasLine,
                   isOutside: isOutside,
                   tint: DayCellTint(wash: wash?.withValues(alpha: strongest)),
                 );
@@ -775,7 +812,7 @@ void main() {
                 final where =
                     '$name ${ratio.toStringAsFixed(2)} on '
                     '${wash?.toARGB32().toRadixString(16)} '
-                    'selected $isSelected outside $isOutside';
+                    'selected $isSelected line $hasLine outside $isOutside';
                 if (ratio < 4.5) failures.add(where);
                 final scheme = schemeOf(tester);
                 // The selected day's is the text's own colour but for today.
@@ -809,6 +846,31 @@ void main() {
         expect(failures, isEmpty, reason: failures.join('\n'));
       });
 
+      testWidgets("$theme: today's number reaches 4.5 : 1 on a disc of every "
+          'accent there is', (tester) async {
+        final failures = <String>[];
+        for (final accent in palette) {
+          await pump(
+            tester,
+            DayTitles.empty,
+            isDark: isDark,
+            appearance: const CalendarAppearance(
+              todayStyle: CalendarTodayStyle.filled,
+            ),
+            accent: accent,
+            isToday: true,
+          );
+          final ratio = contrastOf(tester, '18');
+          if (ratio < 4.5) {
+            failures.add(
+              '${ratio.toStringAsFixed(2)} on '
+              '${accent.toARGB32().toRadixString(16)}',
+            );
+          }
+        }
+        expect(failures, isEmpty, reason: failures.join('\n'));
+      });
+
       testWidgets('$theme: on a washed cell an all-day event has a ground of '
           '10 %', (tester) async {
         await pump(
@@ -836,7 +898,7 @@ void main() {
               if (wash == null && cellStyle != CalendarCellStyle.solid) {
                 continue;
               }
-              for (final isSelected in [false, true]) {
+              for (final (isSelected, hasLine) in selections) {
                 for (final isOutside in [false, true]) {
                   await pump(
                     tester,
@@ -852,6 +914,7 @@ void main() {
                     isDark: isDark,
                     cellStyle: cellStyle,
                     isSelected: isSelected,
+                    hasLine: hasLine,
                     isOutside: isOutside,
                     tint: DayCellTint(wash: wash),
                   );
@@ -861,8 +924,8 @@ void main() {
                       failures.add(
                         '$text ${ratio.toStringAsFixed(2)} on '
                         '${color.toARGB32().toRadixString(16)} '
-                        'wash ${wash != null} ${cellStyle.name} '
-                        'selected $isSelected outside $isOutside',
+                        'wash ${wash != null} ${cellStyle.name} selected '
+                        '$isSelected line $hasLine outside $isOutside',
                       );
                     }
                   }
@@ -1028,12 +1091,13 @@ void main() {
         final gesture = await mouse(tester);
         for (final color in palette) {
           for (final wash in [null, color.withValues(alpha: strongest)]) {
-            for (final isSelected in [false, true]) {
+            for (final (isSelected, hasLine) in selections) {
               await pump(
                 tester,
                 DayTitles(titles: [title('Day', color: color)]),
                 isDark: isDark,
                 isSelected: isSelected,
+                hasLine: hasLine,
                 tint: DayCellTint(wash: wash),
               );
               final at = tester.getCenter(find.text('Day'));
@@ -1052,7 +1116,7 @@ void main() {
                 failures.add(
                   '$how ${ratio.toStringAsFixed(2)} on '
                   '${color.toARGB32().toRadixString(16)} '
-                  'wash ${wash != null} selected $isSelected',
+                  'wash ${wash != null} selected $isSelected line $hasLine',
                 );
               }
             }

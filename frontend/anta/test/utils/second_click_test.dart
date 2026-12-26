@@ -13,13 +13,14 @@ void main() {
   final clicks = SecondClick.instance;
   const at = Offset(100, 100);
 
-  /// Presses at [at], [after] what came before, and lets go; answers whether
-  /// it was the second of a pair.
+  /// Presses at [at], [after] what came before, and lets go once it was [held]
+  /// so long; answers whether it was the second of a pair.
   Future<bool> click(
     WidgetTester tester, {
     Offset at = at,
     Offset drag = Offset.zero,
     Duration after = const Duration(milliseconds: 100),
+    Duration held = Duration.zero,
     PointerDeviceKind kind = PointerDeviceKind.mouse,
     int buttons = kPrimaryButton,
   }) async {
@@ -34,7 +35,8 @@ void main() {
     if (drag != Offset.zero) {
       await tester.sendEventToBinding(pointer.move(at + drag, timeStamp: time));
     }
-    await tester.sendEventToBinding(pointer.up(timeStamp: time));
+    await tester.pump(held);
+    await tester.sendEventToBinding(pointer.up(timeStamp: time + held));
     return follows;
   }
 
@@ -66,7 +68,7 @@ void main() {
       await click(
         tester,
         at: at + const Offset(SecondClick.slop, 0),
-        after: kDoubleTapTimeout,
+        after: SecondClick.timeout,
       ),
       isTrue,
     );
@@ -78,10 +80,46 @@ void main() {
       await click(
         tester,
         at: at + const Offset(SecondClick.slop + 6, 0),
-        after: kDoubleTapTimeout + const Duration(milliseconds: 1),
+        after: SecondClick.timeout + const Duration(milliseconds: 1),
       ),
       isFalse,
     );
+  }, variant: const MacLayoutVariant());
+
+  testWidgets('they are counted from press to press: one held for longer is '
+      'the first of no pair', (tester) async {
+    await listen(tester);
+    const half = Duration(milliseconds: 250);
+    await click(tester, held: half);
+    expect(await click(tester, after: half), isTrue);
+    await click(tester, after: SecondClick.timeout * 2, held: half);
+    expect(
+      await click(tester, after: half + const Duration(milliseconds: 1)),
+      isFalse,
+    );
+    await click(tester, after: SecondClick.timeout * 2, held: half * 3);
+    expect(await click(tester, after: Duration.zero), isFalse);
+  }, variant: const MacLayoutVariant());
+
+  testWidgets('a spent run stays so to its end, and the next is not', (
+    tester,
+  ) async {
+    await listen(tester);
+    await click(tester);
+    expect(clicks.isSpent, isFalse);
+    clicks.spend();
+    for (var i = 0; i < 2; i++) {
+      expect(clicks.isSpent, isTrue);
+      expect(await click(tester), isTrue);
+    }
+    expect(clicks.isSpent, isTrue);
+    await click(tester, after: SecondClick.timeout * 2);
+    expect(clicks.isSpent, isFalse);
+    // What a key opened was opened by no click.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    clicks.spend();
+    await click(tester);
+    expect(clicks.isSpent, isFalse);
   }, variant: const MacLayoutVariant());
 
   testWidgets('a drag, a finger, the other button and a key part two clicks', (

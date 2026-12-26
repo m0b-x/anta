@@ -45,6 +45,7 @@ import 'package:anta/services/sync/sync_binding_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/utils/markdown_color_syntax.dart';
 import 'package:anta/utils/sheet_guard.dart';
+import 'package:anta/widgets/alert_editor_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/models/partner_look.dart';
@@ -318,7 +319,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> open(WidgetTester tester, {PresenceStatus? mark}) async {
+    Future<void> open(
+      WidgetTester tester, {
+      PresenceStatus? mark,
+      Future<void> Function(EventSheetsFlow flow, BuildContext context)? door,
+    }) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 915);
@@ -357,7 +362,9 @@ void main() {
             home: Scaffold(
               body: Builder(
                 builder: (context) => TextButton(
-                  onPressed: () => flow.openDetail(context, dentist, day),
+                  onPressed: () => door == null
+                      ? flow.openDetail(context, dentist, day)
+                      : door(flow, context),
                   child: const Text('open'),
                 ),
               ),
@@ -441,6 +448,31 @@ void main() {
 
       expect(EventSkips.daysFor('dentist'), isEmpty);
       expect(EventPresence.marksFor('dentist'), isEmpty);
+      expect(restores(), isEmpty, reason: 'no mark is invented');
+    });
+
+    testWidgets("by the Mac's menu, which offers it in place of the cancel and "
+        'the mark', (tester) async {
+      Finder offer(EventOffer offer) => find.bySemanticsIdentifier(
+        SemanticsIds.calendarEventMenu(offer.name),
+      );
+      await open(
+        tester,
+        door: (flow, context) =>
+            flow.openMenu(context, dentist, day, at: const Offset(20, 80)),
+      );
+      expect(offer(EventOffer.mark), findsOneWidget);
+      expect(offer(EventOffer.restore), findsNothing);
+      await tester.tap(offer(EventOffer.cancel));
+      await settle(tester, () => EventSkips.daysFor('dentist').isNotEmpty);
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(offer(EventOffer.mark), findsNothing);
+      expect(offer(EventOffer.cancel), findsNothing);
+      await tester.tap(offer(EventOffer.restore));
+      await settle(tester, () => EventSkips.daysFor('dentist').isEmpty);
+      expect(EventSkips.daysFor('dentist'), isEmpty);
       expect(restores(), isEmpty, reason: 'no mark is invented');
     });
   });
@@ -669,6 +701,64 @@ void main() {
       expect(held().title, 'Night shift', reason: "the partner's is untouched");
       await closeSheets(tester);
     });
+
+    for (final leaves in [false, true]) {
+      testWidgets(
+        leaves
+            ? "an alert added by the Mac's menu is not written once the event "
+                  'has left under its form, and that is said'
+            : "an alert added by the Mac's menu is mine, on their event",
+        (tester) async {
+          final previous = Bloc.observer;
+          final recorder = _EventRecorder();
+          Bloc.observer = recorder;
+          addTearDown(() => Bloc.observer = previous);
+          await open(
+            tester,
+            (flow, context) =>
+                flow.openMenu(context, held(), day, at: const Offset(20, 80)),
+          );
+          await tester.tap(
+            find.bySemanticsIdentifier(
+              SemanticsIds.calendarEventMenu('addAlert'),
+            ),
+          );
+          for (
+            var i = 0;
+            i < 100 && find.byType(AlertEditorSheet).evaluate().isEmpty;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          if (leaves) {
+            await pull(
+              tester,
+              "UPDATE calendar_events SET is_deleted = 1 WHERE id = 'theirs'",
+            );
+          }
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.alertSheetSave),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertEditorSheet), findsNothing);
+
+          final written = recorder.events.whereType<SetEventAlerts>();
+          final gone = find.text('Maria no longer shares this event');
+          if (leaves) {
+            expect(written, isEmpty);
+            expect(gone, findsOneWidget);
+          } else {
+            expect(written.single.eventId, 'theirs');
+            expect(written.single.alerts, hasLength(1));
+            expect(gone, findsNothing);
+          }
+        },
+      );
+    }
 
     group("the partner's note it links (§6.9 item 2, §6.13)", () {
       late NoteStorageService notes;

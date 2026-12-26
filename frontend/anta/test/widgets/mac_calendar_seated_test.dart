@@ -1134,7 +1134,9 @@ void main() {
       expect(calendar.cell(DateTime.utc(2025, 7, 18)), findsOneWidget);
     });
 
-    testWidgets('holding the mouse on a day opens nothing', (tester) async {
+    testWidgets('holding the mouse on a day selects it and opens nothing', (
+      tester,
+    ) async {
       await calendar.pump(tester);
       final gesture = await tester.startGesture(
         tester.getCenter(calendar.cell(SeatedCalendar.one)),
@@ -1145,7 +1147,7 @@ void main() {
       await calendar.settle(tester);
       expect(find.byType(EventTemplatePickerSheet), findsNothing);
       expect(calendar.panel, findsNothing);
-      expect(calendar.selected, SeatedCalendar.june);
+      expect(calendar.selected, SeatedCalendar.one);
     });
 
     /// Drags over the grid's first shown week, by hand or on the trackpad.

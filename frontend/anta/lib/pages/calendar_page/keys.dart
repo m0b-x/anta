@@ -11,7 +11,7 @@ mixin _CalendarKeys on _CalendarNavigation {
     LogicalKeyboardKey.arrowDown: DateTime.daysPerWeek,
   };
 
-  /// Follows the focus and what brought it.
+  /// Follows the focus and what brought it, and the pages.
   @override
   void _handleGridFocus([FocusHighlightMode? _]) {
     final hasKeys = _gridKeys.hasPrimaryFocus;
@@ -26,6 +26,7 @@ mixin _CalendarKeys on _CalendarNavigation {
           hasKeys &&
           !_keysByClick &&
           FocusManager.instance.highlightMode == FocusHighlightMode.traditional,
+      isTurning: _turningTo != null,
     );
   }
 
@@ -53,7 +54,12 @@ mixin _CalendarKeys on _CalendarNavigation {
         key == LogicalKeyboardKey.numpadEnter) {
       final state = context.read<CalendarBloc>().state;
       if (event is KeyDownEvent && state is CalendarPageLoaded) {
-        _addEvent(context, state.selectedDay);
+        // Where the line is, if there is one: the header's arrows can have left
+        // the selected day behind on a page that is not shown.
+        _addEvent(
+          context,
+          _gridFocus.value.showsLine ? _lineDayOf(state) : state.selectedDay,
+        );
       }
       return KeyEventResult.handled;
     }

@@ -9,8 +9,8 @@
 # - A click on a title is not one on its day, and the seed of this flow fills
 #   today's cell with titles. The first half stands on the suite's own seed,
 #   whose cells are empty in the middle.
-# - The pair of clicks is the agent's own `click`: two `window click` steps
-#   come further apart than a double click may.
+# - The pair of clicks is the agent's own `click`: what lies between two
+#   `window click` steps is the harness's time, not a hand's.
 # - The quick alarm is in no menu here, for a Mac cannot ring.
 # - The panel's own Escape goes nowhere in its first frames: the tap on the
 #   title stands between the two.

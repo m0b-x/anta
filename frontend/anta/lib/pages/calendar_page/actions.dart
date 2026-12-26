@@ -48,7 +48,7 @@ mixin _CalendarActions on _CalendarFilters {
           items: [
             FormMenuItem(
               value: const EventTemplateBlank(),
-              label: l10n.templateBlankEvent,
+              label: l10n.addEvent,
               identifier: SemanticsIds.calendarDayMenuNew,
             ),
             // The picker's own condition.

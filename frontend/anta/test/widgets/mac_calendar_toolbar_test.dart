@@ -845,6 +845,30 @@ void main() {
       expect(name(tester).data, 'November 2100');
     });
 
+    testWidgets('a format chosen in a turn keeps the page it turns to', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      await clickInATurn(tester, calendar.next);
+      expect(
+        calendar.state.focusedDay,
+        SeatedCalendar.june,
+        reason: 'the turn is not half-way yet',
+      );
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.calendarFormatWeek),
+      );
+      final first = DateTime.utc(2025, 7);
+      expect(calendar.state.format, CalendarFormat.week);
+      expect(calendar.state.focusedDay, first);
+      expect(calendar.cell(first), findsOneWidget);
+      expect(calendar.selected, SeatedCalendar.june);
+      // Its arrows count from there.
+      await calendar.click(tester, calendar.next);
+      expect(calendar.cell(DateTime.utc(2025, 7, 8)), findsOneWidget);
+    });
+
     testWidgets('Today pressed while the page turns away from it brings it '
         'back', (tester) async {
       await calendar.pump(tester);

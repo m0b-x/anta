@@ -1,0 +1,371 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/utils/second_click.dart';
+import 'package:anta/widgets/click_areas.dart';
+import 'package:anta/widgets/form_menu_item.dart';
+import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/second_click_area.dart';
+
+import '../support/mac_layout_variant.dart';
+
+/// Where a click has opened a panel or a dialog, or closed one, the rest of
+/// its run presses nothing: not in what came, and not in what stands there
+/// now.
+void main() {
+  /// In the middle of the window, where a panel and a dialog stand, and beside
+  /// them.
+  const middle = Offset(640, 400);
+  const beside = Offset(40, 400);
+  const between = Duration(milliseconds: 100);
+  const variant = MacLayoutVariant();
+
+  late final panels = find.bySemanticsIdentifier(SemanticsIds.panel);
+  late final dialogs = find.byType(Dialog);
+
+  /// What was pressed, in order.
+  final pressed = <String>[];
+  setUp(pressed.clear);
+
+  /// A button named [name] as large as it may be, which does [then].
+  Widget button(String name, {double? height, VoidCallback? then}) => InkWell(
+    onTap: () {
+      pressed.add(name);
+      then?.call();
+    },
+    child: SizedBox(width: double.infinity, height: height),
+  );
+
+  /// The app as `main.dart` mounts it, as far as clicks go, over a page that
+  /// is one button.
+  Future<void> mount(
+    WidgetTester tester,
+    void Function(BuildContext context) onPressed,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [SecondClickArea.routes],
+        builder: (_, child) => SecondClickArea(child: child!),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              autofocus: true,
+              onPressed: () {
+                pressed.add('page');
+                onPressed(context);
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  void openPanel(BuildContext context, Widget content) => unawaited(
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => content,
+    ),
+  );
+
+  void openDialog(BuildContext context, {VoidCallback? then}) => unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        child: button(
+          'dialog',
+          height: 200,
+          then: () => Navigator.of(context).pop(),
+        ),
+      ),
+    ),
+  );
+
+  /// One click with the test's own time, and the frame after it.
+  Future<void> click(
+    WidgetTester tester,
+    Offset at, {
+    PointerDeviceKind kind = PointerDeviceKind.mouse,
+  }) async {
+    final time = Duration(
+      microseconds: tester.binding.clock.now().microsecondsSinceEpoch,
+    );
+    final gesture = await tester.createGesture(kind: kind);
+    await gesture.down(at, timeStamp: time);
+    await gesture.up(timeStamp: time);
+    if (kind == PointerDeviceKind.mouse) await gesture.removePointer();
+    await tester.pump();
+  }
+
+  /// A click, and [again] more in a hand's pace.
+  Future<void> clicks(WidgetTester tester, Offset at, {int again = 1}) async {
+    await click(tester, at);
+    for (var i = 0; i < again; i++) {
+      await tester.pump(between);
+      await click(tester, at);
+    }
+  }
+
+  /// Past any pair, with whatever moves come to rest.
+  Future<void> rest(WidgetTester tester) async {
+    await tester.pumpAndSettle();
+    await tester.pump(SecondClick.timeout + between);
+  }
+
+  group('a panel that a click opens', () {
+    for (final (name, height) in [
+      ('a row of it', 600.0),
+      ('the ground beside it', 120.0),
+    ]) {
+      testWidgets('neither the second of the run nor the third presses $name', (
+        tester,
+      ) async {
+        await mount(
+          tester,
+          (context) => openPanel(context, button('row', height: height)),
+        );
+        await clicks(tester, middle, again: 2);
+        await tester.pumpAndSettle();
+        expect(panels, findsOneWidget);
+        expect(pressed, ['page']);
+      }, variant: variant);
+    }
+
+    testWidgets('a click that comes after them acts', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 600)),
+      );
+      await clicks(tester, middle);
+      await rest(tester);
+      await click(tester, middle);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+
+    testWidgets('one elsewhere acts at once: on a row, on the ground', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 600)),
+      );
+      await click(tester, middle);
+      await tester.pump(between);
+      await click(tester, middle + const Offset(40, 0));
+      expect(pressed, ['page', 'row']);
+      await tester.pump(between);
+      await click(tester, beside);
+      await tester.pumpAndSettle();
+      expect(panels, findsNothing);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+
+    testWidgets('a pair in one that stands presses twice', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 600)),
+      );
+      await click(tester, middle);
+      await rest(tester);
+      await clicks(tester, middle);
+      expect(pressed, ['page', 'row', 'row']);
+    }, variant: variant);
+
+    testWidgets('a click a tenth of a second after a key opened it acts', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 600)),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(between);
+      expect(panels, findsOneWidget);
+      await click(tester, middle);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+
+    testWidgets('the second leaves the keys with the field that has them', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        (context) => openPanel(
+          context,
+          const Material(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [TextField(autofocus: true), SizedBox(height: 500)],
+            ),
+          ),
+        ),
+      );
+      await click(tester, middle);
+      await tester.pump(between);
+      final focused = FocusManager.instance.primaryFocus;
+      expect(
+        focused?.context?.findAncestorWidgetOfExactType<TextField>(),
+        isNotNull,
+      );
+      await click(tester, middle);
+      expect(FocusManager.instance.primaryFocus, focused);
+    }, variant: variant);
+
+    testWidgets('two taps of a finger are no pair', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 600)),
+      );
+      await click(tester, middle, kind: PointerDeviceKind.touch);
+      await tester.pump(between);
+      await click(tester, middle, kind: PointerDeviceKind.touch);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+  });
+
+  testWidgets('a dialog that a click opens: the second presses neither its '
+      'button nor the ground beside it', (tester) async {
+    await mount(tester, openDialog);
+    for (final at in [middle, beside]) {
+      pressed.clear();
+      await clicks(tester, at);
+      await rest(tester);
+      expect(dialogs, findsOneWidget);
+      expect(pressed, ['page']);
+      await click(tester, middle);
+      await rest(tester);
+      expect(dialogs, findsNothing);
+    }
+  }, variant: variant);
+
+  group('the second presses nothing of what the first has uncovered:', () {
+    testWidgets('the page under a panel left by its ground', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(context, button('row', height: 120)),
+      );
+      await click(tester, beside);
+      await rest(tester);
+      await clicks(tester, beside, again: 2);
+      await tester.pumpAndSettle();
+      expect(panels, findsNothing);
+      expect(pressed, ['page']);
+
+      await tester.pump(SecondClick.timeout);
+      await click(tester, beside);
+      expect(pressed, ['page', 'page']);
+    }, variant: variant);
+
+    testWidgets('the panel under a panel, which stays open', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(
+          context,
+          button(
+            'row',
+            height: 600,
+            then: () => openPanel(context, button('upper', height: 600)),
+          ),
+        ),
+      );
+      await click(tester, beside);
+      await rest(tester);
+      await click(tester, middle);
+      await rest(tester);
+      expect(panels, findsNWidgets(2));
+      await clicks(tester, beside);
+      await tester.pumpAndSettle();
+      expect(panels, findsOneWidget);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+
+    testWidgets('the page under a dialog that the first has answered', (
+      tester,
+    ) async {
+      await mount(tester, openDialog);
+      await click(tester, middle);
+      await rest(tester);
+      await clicks(tester, middle);
+      await tester.pumpAndSettle();
+      expect(dialogs, findsNothing);
+      expect(pressed, ['page', 'dialog']);
+    }, variant: variant);
+
+    testWidgets('the page under a panel that took itself away', (tester) async {
+      await mount(
+        tester,
+        (context) => openPanel(
+          context,
+          Builder(
+            builder: (context) => button(
+              'row',
+              height: 600,
+              then: () =>
+                  Navigator.of(context).removeRoute(ModalRoute.of(context)!),
+            ),
+          ),
+        ),
+      );
+      await click(tester, middle);
+      await rest(tester);
+      await clicks(tester, middle);
+      expect(panels, findsNothing);
+      expect(pressed, ['page', 'row']);
+    }, variant: variant);
+  });
+
+  testWidgets('a second click where the first has opened a menu elsewhere '
+      'closes it, as the system does', (tester) async {
+    await mount(
+      tester,
+      (context) => unawaited(
+        showFormMenu<int>(
+          context,
+          at: const Offset(900, 100),
+          isChoice: false,
+          selected: null,
+          menuWidth: 200,
+          items: const [FormMenuItem(value: 1, label: 'one')],
+        ),
+      ),
+    );
+    await click(tester, middle);
+    await tester.pump(between);
+    expect(find.text('one'), findsOneWidget);
+    await click(tester, middle);
+    await tester.pumpAndSettle();
+    expect(find.text('one'), findsNothing);
+    expect(pressed, ['page']);
+  }, variant: variant);
+
+  testWidgets('a pair on a page that opens nothing presses twice', (
+    tester,
+  ) async {
+    await mount(tester, (_) {});
+    await clicks(tester, middle);
+    expect(pressed, ['page', 'page']);
+  }, variant: variant);
+
+  testWidgets('off the Mac layout there is no area and nobody listens', (
+    tester,
+  ) async {
+    await mount(tester, openDialog);
+    expect(find.byType(FollowingClickArea), findsNothing);
+    final run = SecondClick.instance.run;
+    final page = tester.getCenter(find.byType(TextButton));
+    await clicks(tester, page);
+    await tester.pumpAndSettle();
+    expect(pressed, ['page', 'dialog']);
+    expect(dialogs, findsNothing);
+    expect(SecondClick.instance.run, run);
+  });
+}

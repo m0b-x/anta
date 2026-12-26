@@ -14,27 +14,32 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_panel_mode.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/event_template.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/share_settings.dart';
+import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/event_template_service.dart';
 import 'package:anta/services/sidebar_hidden.dart';
+import 'package:anta/utils/second_click.dart';
 import 'package:anta/widgets/alert_editor_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
+import 'package:anta/widgets/day_timeline_view.dart';
 import 'package:anta/widgets/event_description_sheet.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/quick_alarm_sheet.dart';
+import 'package:anta/widgets/upcoming_agenda_view.dart';
 
 import '../support/fake_alert_delivery.dart';
 import 'support/seated_calendar_harness.dart';
 
 /// What a second click and a right click do in the Mac's Calendar
-/// (`docs/macos-calendar.md`, C10, C11 and C18 to C20).
+/// (`docs/macos-calendar.md`, C10, C11, C20 to C22, C28 and C30).
 void main() {
   final calendar = SeatedCalendar.register();
 
@@ -147,7 +152,7 @@ void main() {
         await calendar.pairAt(
           tester,
           day,
-          apart: kDoubleTapTimeout + const Duration(milliseconds: 1),
+          apart: SecondClick.timeout + const Duration(milliseconds: 1),
         );
         expect(calendar.panel, findsNothing);
         expect(calendar.selected, SeatedCalendar.one);
@@ -202,7 +207,7 @@ void main() {
         final day = calendar.beside(tester, SeatedCalendar.one);
         await rightClickAt(tester, day);
         expect(calendar.selected, SeatedCalendar.one);
-        expect(lines(tester), ['Blank event']);
+        expect(lines(tester), ['Add event']);
         expect(find.byType(PopupMenuDivider), findsNothing);
         await pick(tester, SemanticsIds.calendarDayMenuNew);
         expect(menu, findsNothing);
@@ -216,12 +221,7 @@ void main() {
         final [push, pull] = CalendarTemplates.all;
         await calendar.pump(tester, surface: size);
         await rightClickAt(tester, calendar.beside(tester, SeatedCalendar.one));
-        expect(lines(tester), [
-          'Blank event',
-          'Alarm…',
-          'Push day',
-          'Pull day',
-        ]);
+        expect(lines(tester), ['Add event', 'Alarm…', 'Push day', 'Pull day']);
         final divider = tester.getCenter(find.byType(PopupMenuDivider)).dy;
         expect(
           divider,
@@ -259,7 +259,7 @@ void main() {
         bindAlertDelivery(canDeliver: false);
         await calendar.pump(tester, surface: size, day: SeatedCalendar.one);
         await rightClick(tester, calendar.add);
-        expect(lines(tester), ['Blank event']);
+        expect(lines(tester), ['Add event']);
         await pick(tester, SemanticsIds.calendarDayMenuNew);
         expect(form(tester).defaultDate, SeatedCalendar.one);
       });
@@ -398,6 +398,94 @@ void main() {
       expect(form(tester).defaultDate, SeatedCalendar.one);
     });
 
+    testWidgets('after one that the turning pages took is the first of its '
+        'pair', (tester) async {
+      await calendar.pump(tester);
+      final day = DateTime.utc(2025, 7, 9);
+      await calendar.click(tester, calendar.next);
+      final at = calendar.beside(tester, day);
+      await calendar.click(tester, calendar.previous);
+      // An older click on a day, which it must not be taken for either.
+      await calendar.clickAt(
+        tester,
+        calendar.beside(tester, SeatedCalendar.one),
+      );
+
+      Future<void> inATurn(int milliseconds) async {
+        await calendar.answer(tester);
+        await calendar.frame(tester, Duration.zero);
+        await calendar.frame(tester, Duration(milliseconds: milliseconds));
+      }
+
+      await calendar.press(tester, tester.getCenter(calendar.next));
+      await inATurn(200);
+      await calendar.press(tester, at);
+      await inATurn(150);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(tester.getTopLeft(calendar.slot(day)), at - const Offset(12, 12));
+      await calendar.press(tester, at);
+      await inATurn(100);
+      expect(calendar.selected, day);
+      expect(calendar.panel, findsNothing);
+      await calendar.press(tester, at);
+      await calendar.settle(tester);
+      expect(form(tester).defaultDate, day);
+    });
+
+    testWidgets('after one held down is a click of its own', (tester) async {
+      await calendar.pump(tester);
+      final day = calendar.beside(tester, SeatedCalendar.one);
+      const held = Duration(milliseconds: 600);
+      final time = Duration(
+        microseconds: tester.binding.clock.now().microsecondsSinceEpoch,
+      );
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.down(day, timeStamp: time);
+      await calendar.frame(tester, held);
+      await calendar.answer(tester);
+      expect(calendar.selected, SeatedCalendar.one, reason: 'while it is held');
+      await gesture.up(timeStamp: time + held);
+      await gesture.removePointer();
+      await calendar.frame(tester, const Duration(milliseconds: 100));
+      await calendar.press(tester, day);
+      await calendar.settle(tester);
+      expect(calendar.panel, findsNothing);
+      expect(calendar.selected, SeatedCalendar.one);
+    });
+
+    testWidgets('where the first has closed a panel leaves the grid under it '
+        'alone', (tester) async {
+      await calendar.pump(tester);
+      await calendar.clickAt(
+        tester,
+        calendar.beside(tester, SeatedCalendar.one),
+      );
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.calendarFilterOpen),
+      );
+      final ground = calendar.beside(tester, DateTime.utc(2025, 6, 2));
+      expect(tester.getRect(calendar.panel).contains(ground), isFalse);
+      await calendar.pairAt(tester, ground);
+      expect(calendar.panel, findsNothing);
+      expect(calendar.selected, SeatedCalendar.one);
+    });
+
+    testWidgets("on the form's Delete leaves the question it asks open", (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      await rightClick(tester, card('leg'));
+      await pickOffer(tester, EventOffer.edit);
+      final delete = calendar.byId(SemanticsIds.eventDelete);
+      await tester.ensureVisible(delete);
+      await calendar.settle(tester);
+      await calendar.pairAt(tester, tester.getCenter(delete));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(editor, findsOneWidget);
+      expect(held('leg').title, 'Leg day');
+    });
+
     testWidgets('of a finger is a tap like the first', (tester) async {
       await calendar.pump(tester);
       final day = calendar.beside(tester, SeatedCalendar.one);
@@ -494,15 +582,38 @@ void main() {
       await calendar.settle(tester);
       expect(tester.getRect(last).bottom, lessThan(wide.height));
     });
+  });
 
-    testWidgets('does not open while a sheet is on its way', (tester) async {
-      await calendar.pump(tester);
-      await tester.tap(calendar.byId(SemanticsIds.calendarFilterOpen));
-      await rightClickAt(tester, calendar.beside(tester, SeatedCalendar.one));
-      expect(find.byType(CalendarFilterSheet), findsOneWidget);
-      expect(menu, findsNothing);
-      expect(calendar.selected, SeatedCalendar.june);
-    });
+  group('while a sheet is on its way', () {
+    final one = SeatedCalendar.one;
+    for (final (name, click) in [
+      (
+        'a click on a day',
+        (WidgetTester t) => calendar.clickAt(t, calendar.beside(t, one)),
+      ),
+      (
+        'a right click on a day',
+        (WidgetTester t) => rightClickAt(t, calendar.beside(t, one)),
+      ),
+      (
+        'a click on a title',
+        (WidgetTester t) => calendar.click(t, title('dentist', one)),
+      ),
+      (
+        'a right click on a title',
+        (WidgetTester t) => rightClick(t, title('dentist', one)),
+      ),
+    ]) {
+      testWidgets('$name moves and opens nothing', (tester) async {
+        await calendar.pump(tester);
+        await tester.tap(calendar.byId(SemanticsIds.calendarFilterOpen));
+        await click(tester);
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(calendar.panel, findsOneWidget);
+        expect(menu, findsNothing);
+        expect(calendar.selected, SeatedCalendar.june);
+      });
+    }
   });
 
   group('the menu of an event', () {
@@ -550,6 +661,53 @@ void main() {
       expect(EventSkips.isSkipped('series', SeatedCalendar.one), isTrue);
       expect(name, findsNothing);
       expect(card('series'), findsNothing);
+    });
+
+    testWidgets('opens on a block of the timeline', (tester) async {
+      await calendar.real(
+        tester,
+        () =>
+            calendar.settings.setCalendarPanelMode(CalendarPanelMode.timeline),
+      );
+      await calendar.pump(tester);
+      await rightClick(
+        tester,
+        find.descendant(
+          of: find.byType(DayTimelineView),
+          matching: find.text('Leg day'),
+        ),
+      );
+      await pickOffer(tester, EventOffer.edit);
+      expect(form(tester).initialEvent!.id, 'leg');
+      expect(form(tester).occurrenceDay, SeatedCalendar.two);
+    });
+
+    testWidgets("opens on a row of the agenda, for the row's day", (
+      tester,
+    ) async {
+      await calendar.real(tester, () async {
+        await calendar.settings.setCalendarPanelMode(
+          CalendarPanelMode.upcoming,
+        );
+        await calendar.settings.saveUpcomingAgendaFilters(
+          const UpcomingAgendaFilters(
+            eventDisplay: AgendaEventDisplay.everyOccurrence,
+            followSelectedDay: true,
+          ),
+        );
+      });
+      await calendar.pump(tester);
+      await rightClick(
+        tester,
+        find.descendant(
+          of: find.byType(UpcomingAgendaView),
+          matching: find.text('Six 1'),
+        ),
+      );
+      expect(calendar.selected, SeatedCalendar.june);
+      await pickOffer(tester, EventOffer.edit);
+      expect(form(tester).initialEvent!.id, 'six1');
+      expect(form(tester).occurrenceDay, SeatedCalendar.six);
     });
 
     testWidgets('of a one-time event cancels and restores it', (tester) async {
@@ -709,6 +867,17 @@ void main() {
       expect(editor, findsNothing);
       expect(find.textContaining('no longer exists'), findsOneWidget);
     });
+  });
+
+  testWidgets('a day with bars is not built anew under a click', (
+    tester,
+  ) async {
+    await calendar.pump(tester, surface: small);
+    final markers = calendar.bars(SeatedCalendar.one);
+    final before = tester.element(markers);
+    await calendar.clickAt(tester, calendar.beside(tester, SeatedCalendar.one));
+    expect(calendar.selected, SeatedCalendar.one);
+    expect(tester.element(markers), same(before));
   });
 
   testWidgets('a clicked day is a pick for the linked views', (tester) async {

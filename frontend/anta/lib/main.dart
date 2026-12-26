@@ -69,6 +69,7 @@ import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
 import 'widgets/mac_title_bar_area.dart';
 import 'widgets/permission_prompt_dialog.dart';
+import 'widgets/second_click_area.dart';
 import 'widgets/share_notice_listener.dart';
 
 export 'widgets/app_system_bars.dart' show AppSystemBars;
@@ -963,6 +964,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               _navigationHistoryObserver,
               ShareNoticeListener.routes,
               if (MacLayout.active) AppMenuBar.routes,
+              if (MacLayout.active) SecondClickArea.routes,
             ],
             title: 'ANTA',
             debugShowCheckedModeBanner: false,
@@ -986,6 +988,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // The title bar's area wraps all that is drawn, so that the Mac's
             // window can be moved whatever covers the page. The Mac's menu bar
             // draws nothing and stands above it all, for as long as the app.
+            // Its second clicks are caught above the navigator, for what a route
+            // uncovers as for the route.
             builder: (context, child) => KeyboardInsetGuard(
               onSettled: const WindowInsetsResync().request,
               child: AppMenuBar(
@@ -994,10 +998,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                     child: AppSystemBars(
                       child: ShareNoticeListener(
                         alertInFront: _isAlertPending,
-                        child: AppTextZoom(
-                          child: QaMode.enabled
-                              ? QaTextScale(child: child!)
-                              : child!,
+                        child: SecondClickArea(
+                          child: AppTextZoom(
+                            child: QaMode.enabled
+                                ? QaTextScale(child: child!)
+                                : child!,
+                          ),
                         ),
                       ),
                     ),

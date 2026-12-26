@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +27,7 @@ import 'package:anta/widgets/event_editor_sheet.dart';
 import 'support/seated_calendar_harness.dart';
 
 /// What the keys do in the Mac's Calendar (`docs/macos-calendar.md`, C10, C11,
-/// C22 and C23).
+/// C22, C23, C29 and C30).
 void main() {
   final calendar = SeatedCalendar.register();
 
@@ -91,8 +92,13 @@ void main() {
     );
     final cells = find.descendant(of: calendar.table, matching: line);
     if (cells.evaluate().isEmpty) return null;
-    // Beside the day in the package's stack, and round the drawn cell.
+    // Beside the day in the package's stack, and round the drawn cell. While a
+    // page turns a day can have two.
     final at = tester.getRect(cells);
+    Iterable<Rect> rectsOf(Finder places) => [
+      for (var i = 0; i < places.evaluate().length; i++)
+        tester.getRect(places.at(i)),
+    ];
     final slots = find.byWidgetPredicate(
       (widget) => switch (widget.key) {
         ValueKey<String>(:final value) => value.startsWith('CellContent'),
@@ -101,27 +107,51 @@ void main() {
     );
     for (final slot in slots.evaluate()) {
       final key = slot.widget.key! as ValueKey<String>;
-      if (tester.getRect(find.byKey(key)).topLeft != at.topLeft) continue;
+      final places = rectsOf(find.byKey(key));
+      if (places.every((place) => place.topLeft != at.topLeft)) continue;
       final [_, year, month, date] = key.value.split('-');
       final day = DateTime.utc(
         int.parse(year),
         int.parse(month),
         int.parse(date),
       );
-      expect(at, tester.getRect(calendar.cell(day)));
+      expect(rectsOf(calendar.cell(day)), contains(at));
       return day;
     }
     fail('the line is round no day');
   }
 
+  /// Of the places [day] has in the grid, one a page that is shown, those that
+  /// say it has the keys.
+  int spokenTimes(WidgetTester tester, DateTime day) {
+    final places = calendar.slot(day);
+    return [
+      for (var i = 0; i < places.evaluate().length; i++)
+        if (tester
+                .getSemantics(places.at(i))
+                .getSemanticsData()
+                .flagsCollection
+                .isFocused ==
+            Tristate.isTrue)
+          i,
+    ].length;
+  }
+
   /// Whether the node of [day] says that it has the keys.
-  bool isSpoken(WidgetTester tester, DateTime day) =>
-      tester
-          .getSemantics(calendar.slot(day))
-          .getSemanticsData()
-          .flagsCollection
-          .isFocused ==
-      Tristate.isTrue;
+  bool isSpoken(WidgetTester tester, DateTime day) {
+    expect(calendar.slot(day), findsOneWidget);
+    return spokenTimes(tester, day) == 1;
+  }
+
+  /// Presses [key] and lets the turn of the page it starts run for 40 ms, short
+  /// of the half-way at which the bloc hears of the next one.
+  Future<void> pressInATurn(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await calendar.answer(tester);
+    await calendar.frame(tester);
+    await calendar.frame(tester, const Duration(milliseconds: 40));
+    await calendar.answer(tester);
+  }
 
   /// The selected day, its page and the line agree at rest.
   void expectStandsOn(WidgetTester tester, DateTime day) {
@@ -171,26 +201,47 @@ void main() {
         expectStandsOn(tester, start.add(const Duration(days: 61)));
       });
 
-      testWidgets('Tab hands the grid the keys and takes them on, both ways', (
+      for (final isHidden in [false, true]) {
+        testWidgets('Tab hands the grid the keys and takes them on, both ways, '
+            'the day column ${isHidden ? 'hidden' : 'shown'}', (tester) async {
+          DayColumnHidden.instance.value = isHidden;
+          await calendar.pump(tester, surface: size);
+          await calendar.tabToGrid(tester);
+          await press(tester, LogicalKeyboardKey.tab);
+          expect(calendar.gridHasKeys, isFalse);
+          expect(lineDay(tester), isNull);
+          expect(isSpoken(tester, june(18)), isFalse);
+          expect(
+            FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<CalendarDayColumn>(),
+            isHidden ? isNull : isNotNull,
+          );
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await press(tester, LogicalKeyboardKey.tab);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          expect(calendar.gridHasKeys, isTrue);
+          expect(lineDay(tester), june(18));
+          expect(calendar.selected, june(18));
+        });
+      }
+
+      testWidgets('one page alone has the keys while they turn it', (
         tester,
       ) async {
-        await calendar.pump(tester, surface: size);
+        await calendar.pump(tester, surface: size, day: june(30));
         await calendar.tabToGrid(tester);
-        await press(tester, LogicalKeyboardKey.tab);
-        expect(calendar.gridHasKeys, isFalse);
-        expect(lineDay(tester), isNull);
-        expect(isSpoken(tester, june(18)), isFalse);
-        expect(
-          FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<CalendarDayColumn>(),
-          isNotNull,
-        );
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-        await press(tester, LogicalKeyboardKey.tab);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-        expect(calendar.gridHasKeys, isTrue);
-        expect(lineDay(tester), june(18));
-        expect(calendar.selected, june(18));
+        // Each stands on both pages, faded on one.
+        for (final (key, day) in [
+          (right, DateTime.utc(2025, 7)),
+          (left, june(30)),
+        ]) {
+          await pressInATurn(tester, key);
+          expect(calendar.slot(day), findsNWidgets(2));
+          expect(spokenTimes(tester, day), 1);
+          expect(lineDay(tester), day);
+          await calendar.settle(tester);
+          expectStandsOn(tester, day);
+        }
       });
 
       for (final key in [
@@ -243,6 +294,11 @@ void main() {
       expect(calendar.selected, june(18));
       expect(lineDay(tester), first);
       expect(isSpoken(tester, first), isTrue);
+      // Return acts where the line is.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(tester.widget<EventEditorSheet>(editor).defaultDate, first);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(calendar.selected, june(18));
       await press(tester, down);
       expectStandsOn(tester, first);
       await press(tester, down);
@@ -294,6 +350,52 @@ void main() {
         const ChangeCalendarFormat(format: CalendarFormat.week),
       );
       expectStandsOn(tester, day);
+    });
+
+    testWidgets('and a format chosen while they turn the page has their day', (
+      tester,
+    ) async {
+      await calendar.pump(tester, day: june(25));
+      await calendar.tabToGrid(tester);
+      await pressInATurn(tester, down);
+      final day = DateTime.utc(2025, 7, 2);
+      expect(calendar.selected, day);
+      expect(calendar.state.focusedDay, june(25), reason: 'not half-way yet');
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.calendarFormatWeek),
+      );
+      expect(calendar.state.format, CalendarFormat.week);
+      expectStandsOn(tester, day);
+      await press(tester, right);
+      expectStandsOn(tester, DateTime.utc(2025, 7, 3));
+    });
+
+    testWidgets('whose page two fingers take back have a day on the one that '
+        'stays', (tester) async {
+      final start = DateTime.utc(2025, 5, 28);
+      await calendar.pump(tester, day: start);
+      await calendar.tabToGrid(tester);
+      await pressInATurn(tester, down);
+      // Not a day of May's page.
+      expect(calendar.selected, june(4));
+      final at = tester.getCenter(calendar.grid);
+      final fingers = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await fingers.panZoomStart(at);
+      for (var i = 1; i <= 10; i++) {
+        await fingers.panZoomUpdate(at, pan: Offset(i * 20, 0));
+        await calendar.frame(tester);
+      }
+      await fingers.panZoomEnd();
+      await calendar.settle(tester);
+      expect(calendar.cell(DateTime.utc(2025, 5, 15)), findsOneWidget);
+      expect(calendar.slot(june(4)), findsNothing);
+      expect(lineDay(tester), start);
+      expect(isSpoken(tester, start), isTrue);
+      await press(tester, right);
+      expectStandsOn(tester, start);
     });
 
     testWidgets('pick the day for the linked views', (tester) async {

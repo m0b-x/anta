@@ -11,8 +11,9 @@ import '../core/mac_layout.dart';
 /// has a use for a second asks whether this is it.
 ///
 /// Quick clicks in one place are a run: the third belongs to the second as the
-/// second does to the first. What a run's first click has opened knows it by
-/// [run], and so is not pressed by the rest of it.
+/// second does to the first. A click that brings something under the pointer,
+/// or takes away what lay there, [spend]s its run, and the rest of it presses
+/// nothing (`SecondClickArea`).
 class SecondClick {
   SecondClick._();
 
@@ -22,16 +23,24 @@ class SecondClick {
   /// that presses twice moves the mouse by a point or two.
   static const double slop = 5;
 
-  /// A shell mounted anew asks before the one it replaces has left.
+  /// How long after the one before it a click may still be its second, from
+  /// press to press as the system counts: one held down for longer is the first
+  /// of no pair. Not Flutter's own time for a double tap, a finger's: this is a
+  /// Mac's until its user sets another, and that setting does not reach the app.
+  static const Duration timeout = Duration(milliseconds: 500);
+
+  /// An area mounted anew asks before the one it replaces has left.
   int _listeners = 0;
 
   int _run = 0;
   int _count = 0;
+  int? _spentRun;
 
-  /// The press under way, and where and when the last click was let go.
+  /// The press under way, when the last one was, and where that was let go if
+  /// it was a click.
   PointerDownEvent? _down;
-  Offset? _lastAt;
   Duration _lastTime = Duration.zero;
+  Offset? _lastAt;
 
   /// The number of the last run.
   int get run => _run;
@@ -39,8 +48,14 @@ class SecondClick {
   /// Which click of its run the last one is, from the moment it is pressed.
   int get count => _count;
 
-  /// Hears every click of the app from now on; the shell's, for a panel lies
-  /// outside its widgets and what is asked here has to know those clicks too.
+  /// Whether what is left of the last run presses nothing.
+  bool get isSpent => _spentRun == _run;
+
+  /// Ends the use of the last run: what is under the pointer now is not what
+  /// its next click would be meant for.
+  void spend() => _spentRun = _run;
+
+  /// Hears every click of the app from now on, wherever it lands.
   void listen() {
     if (_listeners++ > 0) return;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_hear);
@@ -63,7 +78,7 @@ class SecondClick {
     if (lastAt == null || !MacLayout.active || !_isClick(event)) return false;
     final since = _timeOf(event) - _lastTime;
     return !since.isNegative &&
-        since <= kDoubleTapTimeout &&
+        since <= timeout &&
         _isNear(lastAt, event.position);
   }
 
@@ -77,15 +92,14 @@ class SecondClick {
           _count = 1;
         }
         _down = _isClick(event) ? event : null;
+        _lastTime = _timeOf(event);
         _lastAt = null;
       case PointerUpEvent():
         final down = _down;
         if (down == null || down.pointer != event.pointer) return;
         _down = null;
         // Let go elsewhere it was a drag.
-        if (!_isNear(down.position, event.position)) return;
-        _lastAt = event.position;
-        _lastTime = _timeOf(event);
+        if (_isNear(down.position, event.position)) _lastAt = event.position;
       case PointerCancelEvent():
         if (_down?.pointer == event.pointer) _down = null;
       default:

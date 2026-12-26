@@ -7,6 +7,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
+import 'package:anta/widgets/second_click_area.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +53,7 @@ class ShellHarness {
   late final List<NavigatorObserver> _observers = [
     AppNavigator.routeObserver,
     NavigationHistoryObserver(history, shell: controller),
+    SecondClickArea.routes,
     routes,
   ];
 
@@ -113,7 +115,9 @@ class ShellHarness {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: locale,
-      builder: builder,
+      builder: (context, child) => SecondClickArea(
+        child: builder == null ? child! : builder(context, child),
+      ),
       // The route keeps its first builder, so a remount reaches it here.
       onGenerateRoute: (settings) =>
           ShellHomeRoute(settings: settings, builder: (_) => _home),

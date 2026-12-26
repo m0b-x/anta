@@ -295,7 +295,7 @@ class EventSheetsFlow {
     }
     switch (offer) {
       case _SharedEventOffer.addAlert:
-        await _addAlertToShared(context, bloc, current);
+        await _addAlertToShared(context, bloc, current, name);
       case _SharedEventOffer.openNote:
         // Asked again: the note can have left under the open menu.
         final note = await _readPartnersNote(current.noteId);
@@ -345,11 +345,13 @@ class EventSheetsFlow {
   }
 
   /// One more alert of mine on a partner's [event], drafted from the defaults
-  /// and written as its read sheet does both.
+  /// and written as its read sheet does both. The event can leave under the
+  /// open form, and an alert on it would then be kept where nothing shows it.
   Future<void> _addAlertToShared(
     BuildContext context,
     CalendarBloc bloc,
     CalendarEvent event,
+    String name,
   ) async {
     AlertSettings? defaults;
     try {
@@ -370,6 +372,11 @@ class EventSheetsFlow {
       canRemove: false,
     );
     if (result is! AlertEditorSaved || !context.mounted) return;
+    final held = _heldBy(bloc, event);
+    if (held == null || !held.fromPartner) {
+      _sayGone(context, name);
+      return;
+    }
     final own = EventAlerts.alertsFor(event.id);
     bloc.add(
       SetEventAlerts(

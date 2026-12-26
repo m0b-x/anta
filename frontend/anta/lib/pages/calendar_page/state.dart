@@ -1,9 +1,15 @@
 part of '../calendar_page.dart';
 
-/// Whether the grid has the keys, and whether the day that has them shows it.
-typedef _GridFocus = ({bool hasKeys, bool showsLine});
+/// Whether the grid has the keys, whether the day that has them shows it, and
+/// whether the page turns meanwhile: a day at a month's end then stands on two
+/// pages, and has the keys on its own.
+typedef _GridFocus = ({bool hasKeys, bool showsLine, bool isTurning});
 
-const _GridFocus _noGridFocus = (hasKeys: false, showsLine: false);
+const _GridFocus _noGridFocus = (
+  hasKeys: false,
+  showsLine: false,
+  isTurning: false,
+);
 
 /// What the calendar page holds between builds. The page's State is this
 /// class with the mixins of the sibling files applied in the order
@@ -103,12 +109,10 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// The width of the grid's pages when they were last laid out.
   double? _gridWidth;
 
-  /// The last click on a day of the Mac's grid and the run it began, for the
-  /// click that may follow it ([SecondClick]).
-  ({int run, DateTime day})? _dayClick;
-
-  /// The run of the click that last brought the day column up from the grid.
-  int? _dayColumnRun;
+  /// The last click the Mac's grid has answered, by its run and its place in
+  /// that ([SecondClick]), with the day on which the next of them adds an
+  /// event, null where it does nothing.
+  ({int run, int count, DateTime? addsOn})? _gridClick;
 
   /// The Mac's grid as the one stop of its days for the keys.
   final FocusNode _gridKeys = FocusNode(debugLabel: 'CalendarGrid');

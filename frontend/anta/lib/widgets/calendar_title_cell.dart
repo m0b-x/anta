@@ -348,8 +348,10 @@ class CalendarTitleCell extends StatelessWidget {
     return isSelected ? Color.alphaBlend(_selection, ground) : ground;
   }
 
+  /// Stronger under the line of the keys, but not over a tint: an event's ground
+  /// on all three leaves its name less than 4.5 : 1.
   Color get _selection => look.accent.withValues(
-    alpha: hasLine
+    alpha: hasLine && tint.wash == null
         ? CalendarCellMetrics.focusedWash
         : CalendarCellMetrics.selectedWash,
   );
@@ -573,7 +575,7 @@ class CalendarTitleCell extends StatelessWidget {
           Color.alphaBlend(_todayDisc, _ground),
         ),
         CalendarTodayStyle.ring => _readable(accent, _ground),
-        CalendarTodayStyle.filled => CalendarDayCell.onAccent(accent),
+        CalendarTodayStyle.filled => _onDisc,
       };
     }
     final own = isSelected
@@ -586,6 +588,19 @@ class CalendarTitleCell extends StatelessWidget {
 
   Color get _todayDisc =>
       look.accent.withValues(alpha: CalendarCellMetrics.todayTonalWash);
+
+  /// White on the filled disc where white can be read, else black: of the two
+  /// one always can, and the phone's estimate leaves white on a middling accent
+  /// at 3 : 1.
+  Color get _onDisc {
+    final white = MarkerContrast.contrastRatio(
+      1,
+      MarkerContrast.luminanceOf(look.accent),
+    );
+    return white >= MarkerContrast.textMinContrastRatio
+        ? Colors.white
+        : Colors.black;
+  }
 
   Widget _number() {
     final accent = look.accent;

@@ -81,8 +81,8 @@ class _CalendarTable extends StatelessWidget {
 
   /// Long-press quick-add. The grid only reports the day; deciding what to do
   /// with it (pick a template, create, undo) belongs to the page, which owns
-  /// the sheets and the bloc. Null on the Mac.
-  final ValueChanged<DateTime>? onDayLongPressed;
+  /// the sheets and the bloc.
+  final ValueChanged<DateTime> onDayLongPressed;
 
   /// What the package's header calls: the page's own handlers, which its
   /// toolbar's and its menu commands are too. The Mac's grid has no header and
@@ -416,17 +416,22 @@ class _CalendarTable extends StatelessWidget {
   /// The same widgets round every day, or one that becomes the line day would
   /// be built anew under the pointer.
   Widget _withKeys(
-    DateTime day,
-    Widget Function(BuildContext context, bool showsLine) builder,
-  ) => ValueListenableBuilder<_GridFocus>(
+    DateTime day, {
+    required bool isOutside,
+    required Widget Function(BuildContext context, bool showsLine) builder,
+  }) => ValueListenableBuilder<_GridFocus>(
     valueListenable: isSameDay(day, lineDay)
         ? gridFocus
         : const AlwaysStoppedAnimation(_noGridFocus),
-    builder: (context, focus, _) => Semantics(
-      focusable: focus.hasKeys ? true : null,
-      focused: focus.hasKeys ? true : null,
-      child: builder(context, focus.showsLine),
-    ),
+    builder: (context, focus, _) {
+      final isElsewhere = focus.isTurning && isOutside;
+      final hasKeys = focus.hasKeys && !isElsewhere;
+      return Semantics(
+        focusable: hasKeys ? true : null,
+        focused: hasKeys ? true : null,
+        child: builder(context, focus.showsLine && !isElsewhere),
+      );
+    },
   );
 
   /// The line of the keys round a cell with bars, over its [markers], which on
@@ -902,7 +907,8 @@ class _CalendarTable extends StatelessWidget {
               day,
               _withKeys(
                 day,
-                (_, showsLine) => _buildTitleCell(
+                isOutside: isOutside,
+                builder: (_, showsLine) => _buildTitleCell(
                   day,
                   events,
                   showsLine: showsLine,
@@ -924,20 +930,21 @@ class _CalendarTable extends StatelessWidget {
             cellStyle: cellStyle,
           );
           if (!fillsHeight) return markers;
-          final marked = _withMenu(
-            day,
-            _withKeys(
+          return Semantics(
+            // Joins the day's own node, which the package lets say its date
+            // alone.
+            selected: isSameDay(day, state.selectedDay) ? true : null,
+            child: _withMenu(
               day,
-              (context, showsLine) => showsLine
-                  ? _lineRound(context, fit.cellHeight, markers)
-                  : markers,
+              _withKeys(
+                day,
+                isOutside: isOutside,
+                builder: (context, showsLine) => showsLine
+                    ? _lineRound(context, fit.cellHeight, markers)
+                    : markers,
+              ),
             ),
           );
-          // Joins the day's own node, which the package lets say its date
-          // alone.
-          return isSameDay(day, state.selectedDay)
-              ? Semantics(selected: true, child: marked)
-              : marked;
         },
       ),
       onDaySelected: (selectedDay, focusedDay) {
@@ -954,11 +961,8 @@ class _CalendarTable extends StatelessWidget {
           ),
         );
       },
-      onDayLongPressed: switch (onDayLongPressed) {
-        final onLongPressed? =>
-          (selectedDay, focusedDay) => onLongPressed(selectedDay),
-        null => null,
-      },
+      onDayLongPressed: (selectedDay, focusedDay) =>
+          onDayLongPressed(selectedDay),
       onPageChanged: (focusedDay) {
         context.read<CalendarBloc>().add(
           ChangeFocusedDay(focusedDay: focusedDay),
