@@ -899,7 +899,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                       icon: const Icon(Icons.add, size: 20),
                       tooltip: l10n.addBar,
                       onPressed: _addBarProfile,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: FormMetrics.compactButtonDensity,
                     ),
                     AutomationId(
                       identifier: SemanticsIds.markdownProfileMenu,

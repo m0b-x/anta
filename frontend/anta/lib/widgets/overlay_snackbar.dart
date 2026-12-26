@@ -1,13 +1,47 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
+import '../constants/shell_metrics.dart';
 import '../constants/snackbar_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
+import '../services/app_navigator.dart';
+import '../services/page_seat.dart';
+import '../services/shell_controller.dart';
+
+/// What a message sits at the bottom of on the Mac (D20 of
+/// `docs/macos-seam.md`). A kind and never a place: it is settled when the
+/// message is raised, and where that is may move while it shows.
+enum SnackbarArea {
+  /// The pages beside the sidebar.
+  content,
+
+  /// The whole window; the only one off the Mac.
+  window;
+
+  /// The area of what [context] is in: [content] for a seated page and for
+  /// the shell's own chrome, [window] for whatever lies over them.
+  ///
+  /// A context in no page is the navigator's own, through which a page that
+  /// has left speaks: its message joins the pages while they are in front, or
+  /// it would stand apart from every other message of theirs.
+  static SnackbarArea of(BuildContext context) {
+    final shell = AppNavigator.shell;
+    if (shell == null) return window;
+    return switch (PageSeat.of(context)) {
+      ColumnSeat() => content,
+      RouteSeat(:final route) when shell.isHome(route) => content,
+      null when shell.isInFront => content,
+      _ => window,
+    };
+  }
+}
 
 /// A message raised in the navigator's overlay rather than in a `Scaffold`:
 /// the one way a confirmation shows above a modal sheet, and the one way a
@@ -27,6 +61,10 @@ import '../l10n/app_localizations.dart';
 /// was when the keyboard goes down — a bar stranded mid-screen, which the
 /// owner saw after "1 long line was formatted". This body reads the insets in
 /// `build`, so it rides the keyboard up and down for as long as it shows.
+///
+/// The third is the Mac, where every message comes this way: read in `build`
+/// too, its [SnackbarArea] is followed as the sidebar folds and the window is
+/// resized.
 ///
 /// The entry's widget owns the timer that takes it down, so a message still
 /// up when the tree goes away leaves no timer behind — a widget test that
@@ -59,6 +97,7 @@ class OverlaySnackbar {
   /// Raises [content] the way [show] raises a message: [bottomOffset] above
   /// whichever of the keyboard and the system bars is taller at the moment of
   /// every build, with the close button unless [showCloseIcon] is false.
+  /// [area] is [context]'s own unless given.
   static void showContent(
     BuildContext context, {
     required Widget content,
@@ -66,24 +105,33 @@ class OverlaySnackbar {
     double bottomOffset = sheetBottomOffset,
     bool showCloseIcon = true,
     double verticalPadding = SnackbarMetrics.barVerticalPadding,
+    SnackbarArea? area,
   }) {
+    // A page that has left speaks through the navigator's context, which lies
+    // above the overlay; on the Mac there is no Scaffold road to take it.
+    final overlay = MacLayout.active
+        ? Overlay.maybeOf(context) ?? Navigator.of(context).overlay!
+        : Overlay.of(context);
     showContentIn(
-      Overlay.of(context),
+      overlay,
       content: content,
       duration: duration,
       bottomOffset: bottomOffset,
       showCloseIcon: showCloseIcon,
       verticalPadding: verticalPadding,
+      area: area ?? SnackbarArea.of(context),
     );
   }
 
   /// [showContent] into [overlay], taken from a page's context while the
   /// page stood: a message due after the page has left still has the
-  /// navigator's overlay, over whatever page stands there then.
+  /// navigator's overlay, over whatever page stands there then. [area] is
+  /// that page's, taken with it.
   static void showContentIn(
     OverlayState overlay, {
     required Widget content,
     required Duration duration,
+    required SnackbarArea area,
     double bottomOffset = sheetBottomOffset,
     bool showCloseIcon = true,
     double verticalPadding = SnackbarMetrics.barVerticalPadding,
@@ -99,6 +147,7 @@ class OverlaySnackbar {
           bottomOffset: bottomOffset,
           showCloseIcon: showCloseIcon,
           verticalPadding: verticalPadding,
+          area: area,
           onDismiss: () => _remove(shown),
         ),
       ),
@@ -144,6 +193,10 @@ class OverlaySnackbarBody extends StatefulWidget {
   /// the content carries its own target.
   final double verticalPadding;
 
+  /// What the bar is centred in; it follows the sidebar only in
+  /// [SnackbarArea.content].
+  final SnackbarArea area;
+
   const OverlaySnackbarBody({
     super.key,
     required this.content,
@@ -152,6 +205,7 @@ class OverlaySnackbarBody extends StatefulWidget {
     required this.onDismiss,
     this.showCloseIcon = true,
     this.verticalPadding = SnackbarMetrics.barVerticalPadding,
+    this.area = SnackbarArea.window,
   });
 
   @override
@@ -161,17 +215,28 @@ class OverlaySnackbarBody extends StatefulWidget {
 class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
   Timer? _timer;
 
+  /// Where [SnackbarArea.content] starts; null in the window, which starts
+  /// at its own edge.
+  ValueListenable<double>? _contentStart;
+
   @override
   void initState() {
     super.initState();
     _timer = Timer(widget.duration, widget.onDismiss);
+    if (widget.area == SnackbarArea.content) {
+      _contentStart = AppNavigator.shell?.contentStart
+        ?..addListener(_onContentMoved);
+    }
   }
 
   @override
   void dispose() {
+    _contentStart?.removeListener(_onContentMoved);
     _timer?.cancel();
     super.dispose();
   }
+
+  void _onContentMoved() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
@@ -192,84 +257,97 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
           color: colorScheme.onSurface,
           fontSize: AppTheme.menuLabelSize,
         );
+    final isMac = MacLayout.active;
+    final double closeBox = isMac ? ShellMetrics.toolbarButtonSize : 36;
+    final double closeReach = isMac && widget.showCloseIcon
+        ? ShellMetrics.snackbarCloseReach
+        : 0;
     // The overlay sits in a full-bleed route that applies no system inset,
     // so the bar clears the taller of the keyboard and the navigation bar
     // itself — the clearance rule every overlay of this app follows. Read
     // here, in build, the insets re-anchor the bar on every keyboard move.
     final insets = MediaQuery.viewInsetsOf(context).bottom;
     final padding = MediaQuery.viewPaddingOf(context).bottom;
-    return Positioned(
+    return PositionedDirectional(
       bottom: math.max(insets, padding) + widget.bottomOffset,
-      left: 16,
-      right: 16,
+      start: 16 + (_contentStart?.value ?? 0),
+      end: 16,
       // A live region, as a `SnackBar` is: a screen reader announces the
       // message when it appears instead of needing to find it.
-      child: Semantics(
-        container: true,
-        liveRegion: true,
-        // Only the text and the close button take a tap; the rest of the
-        // box lets it through to what lies under. The box sits over whatever
-        // is near the bottom of the screen — a short sheet's header ✕ lay
-        // under its top edge on the device pass, dead for as long as it
-        // showed. Hence a transparency over a [PhysicalModel]: a coloured
-        // [Material] absorbs every hit inside its box.
-        //
-        // The hairline is the transparency's shape: it paints on a foreground
-        // layer that takes no hit, where a `DecoratedBox` would hit-test its
-        // whole box and absorb the strip again.
-        child: Material(
-          type: MaterialType.transparency,
-          shape: RoundedRectangleBorder(borderRadius: borderRadius, side: side),
-          child: PhysicalModel(
-            elevation: barTheme.elevation ?? AppTheme.menuElevation,
-            borderRadius: borderRadius,
-            color: barTheme.backgroundColor ?? colorScheme.menuSurface,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                top: widget.verticalPadding,
-                bottom: widget.verticalPadding,
-                right: widget.showCloseIcon ? 8 : 16,
-              ),
-              child: Row(
-                children: [
-                  // A replace, as `SnackBar` does with its content: a merge
-                  // into the Material's bodyMedium drew a taller line.
-                  Expanded(
-                    child: DefaultTextStyle(
-                      style: textStyle,
-                      child: widget.content,
-                    ),
-                  ),
-                  if (widget.showCloseIcon)
-                    // Its own ink layer, painted above the model's colour.
-                    Material(
-                      type: MaterialType.transparency,
-                      child: IconButton(
-                        icon: Icon(
-                          Icons.close,
-                          color:
-                              barTheme.closeIconColor ??
-                              colorScheme.onSurfaceVariant,
-                          size: 20,
-                        ),
-                        // The app always provides its localizations; a bare
-                        // MaterialApp (a host in a widget test) falls back to
-                        // Material's own close tooltip instead of throwing.
-                        tooltip:
-                            AppLocalizations.of(context)?.close ??
-                            MaterialLocalizations.of(
-                              context,
-                            ).closeButtonTooltip,
-                        onPressed: widget.onDismiss,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
+      child: _atItsWidth(
+        Semantics(
+          container: true,
+          liveRegion: true,
+          // Only the text and the close button take a tap; the rest of the
+          // box lets it through to what lies under. The box sits over whatever
+          // is near the bottom of the screen — a short sheet's header ✕ lay
+          // under its top edge on the device pass, dead for as long as it
+          // showed. Hence a transparency over a [PhysicalModel]: a coloured
+          // [Material] absorbs every hit inside its box.
+          //
+          // The hairline is the transparency's shape: it paints on a foreground
+          // layer that takes no hit, where a `DecoratedBox` would hit-test its
+          // whole box and absorb the strip again.
+          child: Material(
+            type: MaterialType.transparency,
+            shape: RoundedRectangleBorder(
+              borderRadius: borderRadius,
+              side: side,
+            ),
+            child: PhysicalModel(
+              elevation: barTheme.elevation ?? AppTheme.menuElevation,
+              borderRadius: borderRadius,
+              color: barTheme.backgroundColor ?? colorScheme.menuSurface,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  top: widget.verticalPadding - closeReach,
+                  bottom: widget.verticalPadding - closeReach,
+                  right: widget.showCloseIcon ? 8 : 16,
+                ),
+                child: Row(
+                  children: [
+                    // A replace, as `SnackBar` does with its content: a merge
+                    // into the Material's bodyMedium drew a taller line.
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: closeReach),
+                        child: DefaultTextStyle(
+                          style: textStyle,
+                          child: widget.content,
                         ),
                       ),
                     ),
-                ],
+                    if (widget.showCloseIcon)
+                      // Its own ink layer, painted above the model's colour.
+                      Material(
+                        type: MaterialType.transparency,
+                        child: IconButton(
+                          icon: Icon(
+                            Icons.close,
+                            color:
+                                barTheme.closeIconColor ??
+                                colorScheme.onSurfaceVariant,
+                            size: isMac ? ShellMetrics.snackbarCloseGlyph : 20,
+                          ),
+                          // The app always provides its localizations; a bare
+                          // MaterialApp (a host in a widget test) falls back to
+                          // Material's own close tooltip instead of throwing.
+                          tooltip:
+                              AppLocalizations.of(context)?.close ??
+                              MaterialLocalizations.of(
+                                context,
+                              ).closeButtonTooltip,
+                          onPressed: widget.onDismiss,
+                          padding: EdgeInsets.zero,
+                          constraints: BoxConstraints(
+                            minWidth: closeBox,
+                            minHeight: closeBox,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -277,4 +355,17 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
       ),
     );
   }
+
+  /// On the Mac [bar] is centred in its area, and as wide as that leaves it up
+  /// to [ShellMetrics.snackbarMaxWidth].
+  Widget _atItsWidth(Widget bar) => MacLayout.active
+      ? Align(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: ShellMetrics.snackbarMaxWidth,
+            ),
+            child: bar,
+          ),
+        )
+      : bar;
 }

@@ -10,6 +10,8 @@ import '../services/app_navigator.dart';
 import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'leading_nav_pair.dart';
+import 'shell_back_button.dart';
+import 'toolbar_ends.dart';
 
 /// Opens the ancestor breadcrumb under [anchorContext]'s widget.
 ///
@@ -29,7 +31,7 @@ Future<void> showFolderAncestorMenu(
   final glyphColor = Theme.of(anchorContext).colorScheme.onSurfaceVariant;
   final selected = await showMenu<int>(
     context: anchorContext,
-    constraints: const BoxConstraints.tightFor(width: AppTheme.menuWidth),
+    constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
     positionBuilder: (_, constraints) =>
         _anchorUnder(anchorContext, constraints),
     items: [
@@ -97,7 +99,8 @@ RelativeRect _anchorUnder(BuildContext context, BoxConstraints constraints) {
 ///
 /// The root draws the drawer button alone, having nowhere to go back to;
 /// every other folder draws a [LeadingNavPair], which is why [title] has
-/// [LeadingNavPair.width] less room there once the bar is collapsed.
+/// [LeadingNavPair.width] less room there once the bar is collapsed. In a
+/// column of the Mac's shell neither does: a [SeatedToolbar] has the line.
 class FolderSliverAppBar extends StatelessWidget {
   const FolderSliverAppBar({
     super.key,
@@ -160,7 +163,7 @@ class FolderSliverAppBar extends StatelessWidget {
   /// default and ignores `toolbarHeight`, so this is handed to it explicitly
   /// — with the status bar added, which the large variant does not do for a
   /// supplied value — or the toolbar would float above a dead band.
-  static const double collapsedHeight = AppBarMetrics.toolbarHeight;
+  static double get collapsedHeight => AppBarMetrics.toolbarHeight;
 
   final String title;
   final bool isRootPage;
@@ -180,8 +183,35 @@ class FolderSliverAppBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SeatedBar(
+      title: title,
+      builder: (context, seated) =>
+          ToolbarEndsInset(child: _bar(context, seated)),
+    );
+  }
+
+  Widget _bar(BuildContext context, SeatedToolbar? seated) {
     final colorScheme = Theme.of(context).colorScheme;
-    return SliverAppBar.large(
+    // The toolbar copy sits at opacity 0 until the bar collapses, and
+    // `AppBar`'s own heading around it was then left with no label; each
+    // copy is the level-1 heading while it is the one on screen, over the
+    // list's level-2 FOLDERS / NOTES.
+    final collapsedTitle = AppBarHeading(
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: AppBarMetrics.titleFontSize,
+          fontWeight: AppBarMetrics.titleFontWeight,
+        ),
+      ),
+    );
+    // With the extents and the flexible space given, the large variant differs
+    // from the plain one in fading the whole title slot, and in a column the
+    // way back stands there.
+    final bar = seated == null ? SliverAppBar.large : SliverAppBar.new;
+    return bar(
       pinned: true,
       automaticallyImplyLeading: false,
       expandedHeight: expandedHeightFor(
@@ -194,29 +224,27 @@ class FolderSliverAppBar extends StatelessWidget {
       backgroundColor: colorScheme.pageGround,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      leadingWidth: isRootPage ? null : LeadingNavPair.width,
-      leading: isRootPage ? _menuButton() : _leadingPair(),
-      // The toolbar copy sits at opacity 0 until the bar collapses, and
-      // `AppBar`'s own heading around it was then left with no label; each
-      // copy is the level-1 heading while it is the one on screen, over the
-      // list's level-2 FOLDERS / NOTES.
+      actionsIconTheme: seated == null
+          ? IconThemeData(
+              size: AppBarMetrics.glyphSize,
+              color: colorScheme.onSurface,
+            )
+          : null,
+      leadingWidth: seated != null || isRootPage ? null : LeadingNavPair.width,
+      leading: seated != null
+          ? null
+          : isRootPage
+          ? _menuButton()
+          : _leadingPair(),
+      titleSpacing: seated == null ? null : 0,
       excludeHeaderSemantics: true,
-      title: AppBarHeading(
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: AppBarMetrics.titleFontSize,
-            fontWeight: AppBarMetrics.titleFontWeight,
-          ),
-        ),
-      ),
-      actions: actions,
+      title: seated == null
+          ? collapsedTitle
+          : seated.title(
+              _FadedUntilCollapsed(child: collapsedTitle),
+              actions: actions,
+            ),
+      actions: seated == null ? actions : seated.actions(actions),
       flexibleSpace: _FolderFlexibleSpace(
         title: title,
         eyebrow: eyebrow,
@@ -248,6 +276,26 @@ class FolderSliverAppBar extends StatelessWidget {
         onBackLongPress: onShowAncestors,
         backLongPressLabel: AppLocalizations.of(context)!.showAncestors,
       ),
+    );
+  }
+}
+
+/// Shows [child] once the bar has collapsed, as `SliverAppBar.large` does its
+/// whole title slot, whose duration and curve these are.
+class _FadedUntilCollapsed extends StatelessWidget {
+  const _FadedUntilCollapsed({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context
+        .dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>()!;
+    return AnimatedOpacity(
+      opacity: settings.isScrolledUnder! ? 1 : 0,
+      duration: const Duration(milliseconds: 500),
+      curve: const Cubic(0.2, 0.0, 0.0, 1.0),
+      child: child,
     );
   }
 }

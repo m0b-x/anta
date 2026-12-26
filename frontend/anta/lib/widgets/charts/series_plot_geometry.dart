@@ -345,7 +345,7 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
-    double labelPitch = FormMetrics.captionLineHeight,
+    double? labelPitch,
   }) => switch (kind) {
     ChartKind.line => SeriesPlotGeometry.line(
       series: series,
@@ -502,7 +502,7 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
-    double labelPitch = FormMetrics.captionLineHeight,
+    double? labelPitch,
   }) {
     final lines = <SeriesPlotLine>[];
     final slotted = bucket != ChartBucket.day;
@@ -516,7 +516,7 @@ final class SeriesPlotGeometry {
       fit: fit,
       average: average,
       devicePixelRatio: devicePixelRatio,
-      labelPitch: labelPitch,
+      labelPitch: labelPitch ??= FormMetrics.captionLineHeight,
       grid: Path(),
       marks: const [],
       bucket: bucket,
@@ -584,7 +584,7 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
-    double labelPitch = FormMetrics.captionLineHeight,
+    double? labelPitch,
   }) => _barGeometry(
     series: series,
     fit: fit,
@@ -596,7 +596,7 @@ final class SeriesPlotGeometry {
     bucket: bucket,
     weekStart: weekStart,
     devicePixelRatio: devicePixelRatio,
-    labelPitch: labelPitch,
+    labelPitch: labelPitch ?? FormMetrics.captionLineHeight,
   );
 
   /// Where the mark of [day] in the [index]-th of [marks] stands under the

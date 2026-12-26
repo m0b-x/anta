@@ -9,7 +9,7 @@ class FormChip extends StatelessWidget {
   /// once 21:00 has passed) keeps its place, so the chips beside it do not
   /// close up under the finger.
   final VoidCallback? onTap;
-  final double tapTarget;
+  final double? _tapTarget;
 
   /// A `SemanticsIds` value for a chip a device script has to hit by id —
   /// the presence pair, whose labels change with the locale.
@@ -46,14 +46,16 @@ class FormChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.tapTarget = FormMetrics.chipTapTarget,
+    double? tapTarget,
     this.identifier,
     this.glyph,
     this.glyphColor,
     this.singleLine = false,
     this.labelSuffix,
     this.minWidth = 0,
-  });
+  }) : _tapTarget = tapTarget;
+
+  double get tapTarget => _tapTarget ?? FormMetrics.chipTapTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +138,11 @@ class FormChip extends StatelessWidget {
       child: TapTargetPadding(
         minHeight: tapTarget,
         child: enabled
-            ? body
+            // Around the material, which draws its own outline over its child.
+            ? FocusRing(
+                borderRadius: BorderRadius.circular(FormMetrics.chipRadius),
+                child: body,
+              )
             : Opacity(opacity: FormMetrics.disabledOpacity, child: body),
       ),
     );
@@ -275,7 +281,7 @@ class FormChipRow extends FormDividedRow {
     // at the group's inset, with no air of its own because every chip already
     // carries a 48 dp target.
     final line = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(
           left: RowMetrics.groupInset,
@@ -287,7 +293,7 @@ class FormChipRow extends FormDividedRow {
                 children: [
                   if (icon != null) ...[
                     FormGlyph(icon: icon),
-                    const SizedBox(width: FormMetrics.gap),
+                    SizedBox(width: FormMetrics.gap),
                   ],
                   Expanded(
                     child: LayoutBuilder(
@@ -309,7 +315,9 @@ class FormChipRow extends FormDividedRow {
                                 labelText,
                                 style: TextStyle(
                                   fontSize: FormMetrics.labelSize,
-                                  height: 20 / FormMetrics.labelSize,
+                                  height:
+                                      FormMetrics.labelLineHeight /
+                                      FormMetrics.labelSize,
                                   color: colorScheme.onSurface,
                                 ),
                               ),

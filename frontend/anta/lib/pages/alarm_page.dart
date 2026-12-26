@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/alarm_metrics.dart';
@@ -10,6 +9,7 @@ import '../constants/semantics_ids.dart';
 import '../controllers/alert_ring_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/alert_payload.dart';
+import '../services/app_exit_flush.dart';
 import '../services/app_navigator.dart';
 import '../services/event_time_formatter.dart';
 import '../services/lock_screen_state.dart';
@@ -270,7 +270,7 @@ class _AlarmPageState extends State<AlarmPage> with RouteAware {
       content: l10n.alarmDatabaseSwitchedBody,
       actionText: l10n.exitApp,
       icon: Icons.restart_alt_rounded,
-      onAction: () => SystemNavigator.pop(),
+      onAction: forceAppExit,
     );
   }
 
@@ -521,7 +521,7 @@ class _AlarmPageState extends State<AlarmPage> with RouteAware {
                 FormIndentedRow(
                   dividerIndent: FormMetrics.dividerIndentPlain,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: RowMetrics.groupInset,
                       vertical: FormMetrics.descriptionCellPadding,
                     ),
@@ -714,7 +714,7 @@ class _RemoveRow extends StatelessWidget {
     final warning = FormCaption(text: l10n.alarmRemoveAfterCaption);
     final keptLine = FormCaption(text: l10n.alarmKeptEvent);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(
           left: RowMetrics.groupInset,
@@ -728,7 +728,7 @@ class _RemoveRow extends StatelessWidget {
                   : Icons.auto_delete_outlined,
               color: colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(
@@ -742,7 +742,7 @@ class _RemoveRow extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             // The word alone is enough beside the sentence it answers; a
             // screen reader reaches the button on its own and hears what is
             // kept.

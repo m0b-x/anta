@@ -42,7 +42,7 @@ class FormSearchRow extends FormDividedRow {
     final colorScheme = Theme.of(context).colorScheme;
     final textStyle = TextStyle(
       fontSize: FormMetrics.labelSize,
-      height: 20 / FormMetrics.labelSize,
+      height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
       color: colorScheme.onSurface,
     );
     Widget field = TextField(
@@ -87,18 +87,21 @@ class FormSearchRow extends FormDividedRow {
       field = AutomationId(identifier: id, child: field);
     }
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
-        padding: const EdgeInsets.only(left: RowMetrics.groupInset),
+        padding: EdgeInsets.only(
+          left: RowMetrics.groupInset,
+          right: FormMetrics.trailingButtonInset,
+        ),
         child: Row(
           children: [
             const FormGlyph(icon: Icons.search_rounded),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(child: field),
             ListenableBuilder(
               listenable: controller,
               builder: (context, _) => controller.text.isEmpty
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       dimension: FormMetrics.trailingButtonSize,
                     )
                   : FormTrailingButton(

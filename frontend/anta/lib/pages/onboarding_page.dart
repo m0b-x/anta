@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import '../constants/public_holidays.dart';
@@ -8,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/database_import_dialog.dart';
+import '../services/app_exit_flush.dart';
 import '../services/backup_service.dart';
 import '../services/database_manager.dart';
 import '../services/public_holiday_service.dart';
@@ -254,7 +254,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         content: l10n.restartRequiredNewDatabase,
         actionText: l10n.exitApp,
         icon: Icons.restart_alt_rounded,
-        onAction: () => SystemNavigator.pop(),
+        onAction: forceAppExit,
       );
     } catch (e, st) {
       debugPrint('[Onboarding] restore from file failed: $e\n$st');

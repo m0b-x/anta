@@ -178,7 +178,7 @@ class NoteRow extends StatelessWidget {
         },
         child: labelled(
           ConstrainedBox(
-            constraints: const BoxConstraints(
+            constraints: BoxConstraints(
               minHeight: RowMetrics.twoLineMinHeight,
             ),
             child: Padding(
@@ -191,7 +191,7 @@ class NoteRow extends StatelessWidget {
                       size: RowMetrics.glyphSize,
                       color: colorScheme.primary,
                     ),
-                    const SizedBox(width: RowMetrics.gap),
+                    SizedBox(width: RowMetrics.gap),
                   ],
                   Expanded(
                     child: Column(
@@ -227,11 +227,11 @@ class NoteRow extends StatelessWidget {
                     ),
                   ),
                   if (decoration.showsDot) ...[
-                    const SizedBox(width: RowMetrics.gap),
+                    SizedBox(width: RowMetrics.gap),
                     LabelDot(label: metadata.label),
                   ],
                   if (isReorderMode) ...[
-                    const SizedBox(width: RowMetrics.gap),
+                    SizedBox(width: RowMetrics.gap),
                     Semantics(
                       container: true,
                       identifier: SemanticsIds.browserDragHandle(index ?? 0),

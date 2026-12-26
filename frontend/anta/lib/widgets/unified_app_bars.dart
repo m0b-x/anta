@@ -7,10 +7,13 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../services/auto_save_service.dart';
 import '../services/app_navigator.dart';
+import '../services/shell_controller.dart';
 import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'leading_nav_pair.dart';
 import 'search_field_app_bar.dart';
+import 'shell_back_button.dart';
+import 'toolbar_ends.dart';
 
 enum AppBarStyle { main, settings }
 
@@ -36,6 +39,11 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// heading.
   final bool excludeHeaderSemantics;
 
+  /// The page's name as text, for the way back of a page stacked over it in a
+  /// column of the Mac's shell: [title] is a widget and cannot say it. Null
+  /// says nothing.
+  final String? pageTitle;
+
   const UnifiedAppBar({
     super.key,
     this.leading,
@@ -47,6 +55,7 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.leadingWidth,
     this.backgroundColor,
     this.style = AppBarStyle.main,
+    this.pageTitle,
   }) : excludeHeaderSemantics = false;
 
   const UnifiedAppBar.main({
@@ -59,6 +68,7 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.toolbarHeight,
     this.leadingWidth,
     this.backgroundColor,
+    this.pageTitle,
   }) : style = AppBarStyle.main,
        excludeHeaderSemantics = false;
 
@@ -76,6 +86,7 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.leadingWidth,
     this.backgroundColor,
     this.excludeHeaderSemantics = false,
+    this.pageTitle,
   }) : style = AppBarStyle.settings;
 
   @override
@@ -95,22 +106,43 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     final ground =
         backgroundColor ??
         (style == AppBarStyle.settings ? colorScheme.pageGround : null);
-    return AppBar(
-      leading: leading,
-      leadingWidth: leadingWidth,
-      automaticallyImplyLeading: automaticallyImplyLeading,
-      toolbarHeight: preferredSize.height,
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      title: title,
-      excludeHeaderSemantics: excludeHeaderSemantics,
-      actions: actions,
-      elevation: elevation,
-      backgroundColor: ground,
-      surfaceTintColor: ground == null ? null : Colors.transparent,
-      scrolledUnderElevation: ground == null ? null : 0,
+    return SeatedBar(
+      title: pageTitle,
+      builder: (context, seated) {
+        return ToolbarEndsInset(
+          child: AppBar(
+            leading: leading,
+            leadingWidth: leadingWidth,
+            automaticallyImplyLeading:
+                automaticallyImplyLeading && seated == null,
+            toolbarHeight: preferredSize.height,
+            actionsIconTheme: seated == null
+                ? IconThemeData(
+                    size: AppBarMetrics.glyphSize,
+                    color: colorScheme.onSurface,
+                  )
+                : null,
+            // `AppBar`'s heading would take the way back in with the title.
+            title: seated == null
+                ? title
+                : seated.title(
+                    excludeHeaderSemantics || title == null
+                        ? title
+                        : Semantics(header: true, child: title),
+                    actions: actions,
+                    impliesBack: automaticallyImplyLeading,
+                    hasOwnLeading: leading != null,
+                  ),
+            titleSpacing: seated == null ? null : 0,
+            excludeHeaderSemantics: excludeHeaderSemantics || seated != null,
+            actions: seated == null ? actions : seated.actions(actions),
+            elevation: elevation,
+            backgroundColor: ground,
+            surfaceTintColor: ground == null ? null : Colors.transparent,
+            scrolledUnderElevation: ground == null ? null : 0,
+          ),
+        );
+      },
     );
   }
 }
@@ -150,29 +182,36 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {
     final titleText = Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: AppBarMetrics.titleFontSize,
         fontWeight: AppBarMetrics.titleFontWeight,
       ),
       overflow: TextOverflow.ellipsis,
     );
+    // In a column of the Mac's shell the bar draws its own way back, and there
+    // is no drawer.
+    final isSeated = ShellSeat.of(context) != null;
     return UnifiedAppBar.main(
-      automaticallyImplyLeading: false,
+      automaticallyImplyLeading: isSeated,
+      pageTitle: title,
       toolbarHeight: AppBarMetrics.toolbarHeight,
       backgroundColor: Theme.of(context).colorScheme.pageGround,
-      leadingWidth: LeadingNavPair.width,
-      leading: Builder(
-        builder: (context) => LeadingNavPair(
-          onBack: onBackPressed ?? () => AppNavigator.maybePop(context),
-          onMenu: onMenuPressed ?? () => Scaffold.of(context).openDrawer(),
-        ),
-      ),
+      leadingWidth: isSeated ? null : LeadingNavPair.width,
+      leading: isSeated
+          ? null
+          : Builder(
+              builder: (context) => LeadingNavPair(
+                onBack: onBackPressed ?? () => AppNavigator.maybePop(context),
+                onMenu:
+                    onMenuPressed ?? () => Scaffold.of(context).openDrawer(),
+              ),
+            ),
       // The title is the rename button, and says so to a screen reader.
       title: Semantics(
         button: onTitleTap != null,
@@ -445,7 +484,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +493,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: AppBarMetrics.titleFontSize,
         fontWeight: AppBarMetrics.titleFontWeight,
       ),
@@ -462,6 +501,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
     return UnifiedAppBar.settings(
       backgroundColor: backgroundColor,
       toolbarHeight: AppBarMetrics.toolbarHeight,
+      pageTitle: title,
       leading: _impliedBack(context, scaffold),
       // An identifier always starts a node of its own, so the label would
       // leave the node `AppBar` marks as the heading; the title's own node is
@@ -479,15 +519,19 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// here so it carries [SemanticsIds.navBack] — a device script then leaves
   /// every settings page by one id. Only where `AppBar` would draw a back
   /// arrow (a drawer implies its menu button, a full-screen dialog its close
-  /// button, and both stay `AppBar`'s); it pops `null`, as that arrow does.
+  /// button, and both stay `AppBar`'s); it pops `null`, as that arrow does,
+  /// but through [AppNavigator]: a raw pop from a column of the Mac's shell is
+  /// asked of the home route and of every column's `PopScope`. In a column
+  /// itself the bar beneath draws the way back ([SeatedToolbar]).
   static Widget? _impliedBack(BuildContext context, ScaffoldState? scaffold) {
+    if (ShellSeat.of(context) != null) return null;
     if (scaffold?.hasDrawer ?? false) return null;
     final route = ModalRoute.of(context);
     if (!(route?.impliesAppBarDismissal ?? false)) return null;
     if (route is PageRoute && route.fullscreenDialog) return null;
-    return const AutomationId(
+    return AutomationId(
       identifier: SemanticsIds.navBack,
-      child: BackButton(),
+      child: BackButton(onPressed: () => AppNavigator.maybePop(context)),
     );
   }
 }
@@ -516,35 +560,45 @@ class SearchAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final clear = onClear;
+    final field = SearchBarField(
+      controller: controller,
+      focusNode: focusNode,
+      hintText: hintText,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+    );
+    final actions = <Widget>[
+      if (clear != null)
+        SearchBarClearAction(controller: controller, onClear: clear),
+    ];
 
-    return AppBar(
-      toolbarHeight: AppBarMetrics.toolbarHeight,
-      backgroundColor: colorScheme.pageGround,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
+    return SeatedBar(
+      builder: (context, seated) => ToolbarEndsInset(
+        child: AppBar(
+          automaticallyImplyLeading: seated == null,
+          titleSpacing: seated == null ? null : 0,
+          toolbarHeight: AppBarMetrics.toolbarHeight,
+          backgroundColor: colorScheme.pageGround,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          actionsIconTheme: seated == null
+              ? IconThemeData(
+                  size: AppBarMetrics.glyphSize,
+                  color: colorScheme.onSurface,
+                )
+              : null,
+          // [SearchBarField] is the heading itself.
+          excludeHeaderSemantics: true,
+          title: seated == null ? field : seated.title(field, actions: actions),
+          actions: seated == null ? actions : seated.actions(actions),
+        ),
       ),
-      // [SearchBarField] is the heading itself.
-      excludeHeaderSemantics: true,
-      title: SearchBarField(
-        controller: controller,
-        focusNode: focusNode,
-        hintText: hintText,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-      ),
-      actions: [
-        if (clear != null)
-          SearchBarClearAction(controller: controller, onClear: clear),
-      ],
     );
   }
 }

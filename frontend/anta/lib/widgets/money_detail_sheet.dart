@@ -4,6 +4,7 @@ import '../constants/markdown_constants.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/markdown_money_syntax.dart';
 import '../utils/money_display_config.dart';
+import 'form_sheet_presenter.dart';
 
 /// Bottom sheet listing the ledger entries that feed a tapped `$$`
 /// total, `$?` net-change, bare-`$!` target-status, `$^` entry-diff, or
@@ -29,13 +30,9 @@ class MoneyDetailSheet extends StatelessWidget {
     required MoneyLineKind tappedKind,
     required MoneyDisplayConfig config,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderRounded,
       builder: (_) => MoneyDetailSheet(
         entries: entries,
         tappedKind: tappedKind,
@@ -89,8 +86,7 @@ class MoneyDetailSheet extends StatelessWidget {
               ? MarkdownConstants.moneyNegative(dark: dark)
               : primary);
 
-    return DraggableScrollableSheet(
-      expand: false,
+    return FormSheetDraggableBody(
       initialChildSize: 0.5,
       minChildSize: 0.3,
       maxChildSize: 0.85,

@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/event_title.dart';
@@ -52,25 +51,10 @@ class QuickAlarmSheet extends StatefulWidget {
     required DateTime day,
     DateTime Function() now = DateTime.now,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<QuickAlarmDraft>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: QuickAlarmSheet(day: day, now: now),
-      ),
+    return showFormSheet<QuickAlarmDraft>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => QuickAlarmSheet(day: day, now: now),
     );
   }
 
@@ -268,7 +252,7 @@ class _QuickAlarmSheetState extends State<QuickAlarmSheet> {
         value: _minute,
         // The group's own radius: this is the group's first row, and a flash
         // on a tighter corner than the group's clip lost its top corners.
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
         child: FormHeroRow(

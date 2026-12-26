@@ -168,7 +168,7 @@ class _TokenStrip extends StatefulWidget {
 
   const _TokenStrip({required this.slot, required this.chips});
 
-  static const double height = FormMetrics.chipTapTarget;
+  static double get height => FormMetrics.chipTapTarget;
 
   @override
   State<_TokenStrip> createState() => _TokenStripState();

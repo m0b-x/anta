@@ -218,7 +218,7 @@ void main() {
       expect(row.trailingButton!.tooltip, 'Stop sharing');
       expect(
         tester.getSize(find.byTooltip('Stop sharing').first),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
       expect(find.text('Share a folder'), findsOneWidget);
       expect(

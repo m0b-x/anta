@@ -1,9 +1,14 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
+import '../core/mac_layout.dart';
+import '../services/quit_guard.dart';
+
+export 'form_sheet_presenter.dart';
 
 /// The form sheet's shell — the event editor's, and every form sheet after
 /// it (`docs/calendar-language-tier-1-roadmap.md`, D15): the ground and the
@@ -11,16 +16,19 @@ import '../constants/form_metrics.dart';
 /// Hoisted out of the editor so the next sheet with typed text does not grow
 /// a copy of this chrome.
 ///
-/// A form sheet owns its drag because `showModalBottomSheet`'s own drag pops
+/// A form sheet owns its drag because a bottom sheet route's own drag pops
 /// the route without consulting `PopScope`: the route opens with
-/// `enableDrag: false` and the handle and header ([chrome]) are the drag
-/// surface here. The sheet follows the finger; a fling past
-/// [FormMetrics.sheetDismissVelocity] or a drag past
+/// `enableDrag: false` (`FormSheetKind.form`) and the handle and header
+/// ([chrome]) are the drag surface here. The sheet follows the finger; a
+/// fling past [FormMetrics.sheetDismissVelocity] or a drag past
 /// [FormMetrics.sheetDismissFraction] of the sheet's height dismisses —
 /// straight through [onDismiss] while [isClean], else
 /// after a snap back through [onLeave], the same guard that ✕, back, the
 /// system back gesture and the barrier reach through the `PopScope` — and
 /// anything shorter snaps back over [FormMetrics.sheetSnapBackDuration].
+///
+/// In the Mac's panel there is no drag, ⌘↩ invokes [primaryAction], and ⌘Q
+/// waits for [onLeave] unless the form [isClean].
 class FormSheetFrame extends StatefulWidget {
   /// The drag surface: a `FormSheetHandle` over a `FormSheetHeader`.
   final Widget chrome;
@@ -43,6 +51,12 @@ class FormSheetFrame extends StatefulWidget {
   /// Pops the route with its "cancelled" result — the clean drag's exit.
   final VoidCallback onDismiss;
 
+  /// The action the header's Save calls, or null while Save is held — asked
+  /// for at the keystroke rather than handed over, because most forms let
+  /// Save follow the name's controller without a rebuild of the frame. A
+  /// frame whose header confirms nothing leaves it out.
+  final ValueGetter<VoidCallback?>? primaryAction;
+
   /// [MainAxisSize.min] makes the sheet as tall as its content under the box
   /// the route gives it, with a `Flexible` scroll view in [body]: a guarded
   /// form of a handful of rows (the category editor) still needs the drag
@@ -58,6 +72,7 @@ class FormSheetFrame extends StatefulWidget {
     required this.onLeave,
     required this.isClean,
     required this.onDismiss,
+    this.primaryAction,
     this.mainAxisSize = MainAxisSize.max,
   });
 
@@ -74,21 +89,57 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   late final AnimationController _snapBack;
   double _snapFrom = 0;
   bool _leaving = false;
+  late final VoidCallback _releaseQuit;
 
   @override
   void initState() {
     super.initState();
+    _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _isGone,
+      isClean: () => widget.isClean(),
+      isFrontmost: () => ModalRoute.of(context)?.isCurrent ?? true,
+      close: () => widget.onDismiss(),
+      ask: _askBeforeQuit,
+    );
     _snapBack = AnimationController(
       vsync: this,
       duration: FormMetrics.sheetSnapBackDuration,
     )..addListener(_onSnapBackTick);
+    if (MacLayout.active) {
+      FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+    }
   }
 
   @override
   void dispose() {
+    _releaseQuit();
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
     _snapBack.dispose();
     _dragOffset.dispose();
     super.dispose();
+  }
+
+  static const List<SingleActivator> _primaryKeys = [
+    SingleActivator(LogicalKeyboardKey.enter, meta: true),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
+  ];
+
+  /// A handler of the focus manager and not a `Shortcuts` in the frame: with
+  /// no field focused the keyboard belongs to the route, which sits above
+  /// everything the frame could wrap.
+  ///
+  /// An early one, ahead of the focused field: the markdown editor binds ⌘↩
+  /// to a new line and would keep it. For the same reason the key is taken
+  /// also while Save is held, and so are its repeats, which never save.
+  KeyEventResult _onKeyEvent(KeyEvent event) {
+    final pressed = _primaryKeys.any(
+      (key) => key.accepts(event, HardwareKeyboard.instance),
+    );
+    if (!pressed || !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) widget.primaryAction?.call()?.call();
+    return KeyEventResult.handled;
   }
 
   Future<void> _leave() async {
@@ -98,6 +149,37 @@ class _FormSheetFrameState extends State<FormSheetFrame>
     } finally {
       _leaving = false;
     }
+  }
+
+  /// By the route and not by the mount alone, since a form that was popped
+  /// stays mounted while it plays out.
+  bool get _isGone => !mounted || ModalRoute.of(context)?.isActive == false;
+
+  /// Puts the form's own question to a quit; the form gone by it is the yes.
+  ///
+  /// [FormSheetFrame.onLeave] does not say how it went, and a navigation that
+  /// closes the question takes the form with it as a discard does. So the
+  /// question is read as well, off the navigator that it has just opened on.
+  Future<bool> _askBeforeQuit() async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final before = _topOf(navigator);
+    final leaving = _leave();
+    // Already gone, it had nothing to ask, and what is on top now lay below.
+    final question = _isGone ? before : _topOf(navigator);
+    await leaving;
+    if (!identical(question, before) && await question?.popped != true) {
+      return false;
+    }
+    return _isGone;
+  }
+
+  static Route<dynamic>? _topOf(NavigatorState navigator) {
+    Route<dynamic>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top;
   }
 
   void _onDragStart(DragStartDetails details) {
@@ -188,15 +270,18 @@ class _FormSheetFrameState extends State<FormSheetFrame>
               // device — the title lost its own node, and the sheet claimed
               // to scroll. The drag is a pointer-only gesture; ✕ and back
               // are the accessible ways out.
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onVerticalDragStart: _onDragStart,
-                onVerticalDragUpdate: _onDragUpdate,
-                onVerticalDragEnd: _onDragEnd,
-                onVerticalDragCancel: _onDragCancel,
-                child: widget.chrome,
-              ),
+              if (MacLayout.active)
+                widget.chrome
+              else
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: _onDragStart,
+                  onVerticalDragUpdate: _onDragUpdate,
+                  onVerticalDragEnd: _onDragEnd,
+                  onVerticalDragCancel: _onDragCancel,
+                  child: widget.chrome,
+                ),
               ...widget.body,
             ],
           ),

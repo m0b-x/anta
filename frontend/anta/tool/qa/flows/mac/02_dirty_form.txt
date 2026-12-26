@@ -1,0 +1,20 @@
+# A form with something typed in it asks before it is left, by a click on the
+# barrier and by Escape alike: Keep editing keeps the text, Discard closes.
+# - The last letters go in through AppKit, so the field is one a real
+#   keyboard reaches.
+# - The point is 01_panel's: the barrier over a sidebar row.
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:calendar-add-event --wait id:event-title
+tap id:event-title
+type "QA panel "
+window key shift+o
+window key k
+expect id:event-title "QA panel Ok"
+click 200,300 --wait id:unsaved-dialog
+tap id:unsaved-keep-editing --wait-gone id:unsaved-dialog
+expect id:mac-panel "QA panel Ok"
+tap id:event-title
+window key escape --wait id:unsaved-dialog
+tap id:unsaved-discard --wait-gone id:mac-panel
+expect id:calendar-month-title --absent id:unsaved-dialog --absent "QA panel Ok"
+errors --strict

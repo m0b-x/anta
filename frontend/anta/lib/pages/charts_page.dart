@@ -316,7 +316,7 @@ class _ChartsPageState extends State<ChartsPage> {
                         padding: FormMetrics.groupCaptionPadding,
                       ),
                     ),
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FormRowGroup(
                       trailingGap: false,
                       children: [
@@ -407,7 +407,7 @@ class _ChartsPageState extends State<ChartsPage> {
           _rowAt(charts, index, AppLocalizations.of(context)!, lifted: true),
           index,
           animation,
-          borderRadius: const BorderRadius.all(
+          borderRadius: BorderRadius.all(
             Radius.circular(RowMetrics.groupRadius),
           ),
         ),
@@ -549,14 +549,14 @@ class _ChartRow extends StatelessWidget {
     }
 
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
+      constraints: BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(left: RowMetrics.reorderHandleLead),
         child: Row(
           children: [
             handle,
             glyph,
-            const SizedBox(width: RowMetrics.gap),
+            SizedBox(width: RowMetrics.gap),
             Expanded(
               child: _RowTexts(name: title, caption: caption),
             ),
@@ -607,7 +607,7 @@ class _ChartRow extends StatelessWidget {
         type: MaterialType.card,
         clipBehavior: Clip.antiAlias,
         color: colorScheme.rowGroup,
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
         child: row,

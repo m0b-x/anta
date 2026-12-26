@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -48,28 +47,13 @@ class FastingScheduleSheet extends StatefulWidget {
     required CalendarAppearance appearance,
     required ValueChanged<FastingSchedule> onChanged,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: FastingScheduleSheet(
-          initialSchedule: initialSchedule,
-          appearance: appearance,
-          onChanged: onChanged,
-        ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => FastingScheduleSheet(
+        initialSchedule: initialSchedule,
+        appearance: appearance,
+        onChanged: onChanged,
       ),
     );
   }

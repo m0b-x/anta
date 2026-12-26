@@ -33,7 +33,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -48,7 +48,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     super.dispose();
   }
 

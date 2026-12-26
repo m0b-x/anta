@@ -1,0 +1,29 @@
+# A section survives a relaunch: the app comes back on Checks, beside its
+# sidebar, and Root still leads home.
+# - `relaunch` ends the process without asking, and the place is written
+#   400 ms after the last move, which nothing on the screen shows: the settle
+#   lets that write happen (it is a step of its own, since `--wait` replaces
+#   a settle).
+# - The errors are asked for on both sides of it: they die with the process.
+# - The next launch has the frame the window remembers, not the prelude's.
+tap id:sidebar-calendar-checks --settle 1500
+wait id:checks-nav-title
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:checks-nav-title
+expect id:sidebar-calendar-checks id:shell-content
+tap id:sidebar-root --wait id:drawer-recent
+# So does the choice to hide the sidebar, in a window as wide as before.
+tap id:sidebar-hide --wait-gone id:sidebar-list --settle 1000
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:shell-sidebar-show
+expect id:shell-content --absent id:sidebar-list
+shot 04_hidden
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+expect id:sidebar-list --absent id:shell-sidebar-show
+errors --strict

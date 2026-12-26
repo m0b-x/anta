@@ -16,6 +16,7 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/widgets/move_history_sheet.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
 
 /// Move history's sheet as the browser's ⋮ opens it: the entries newest
 /// first, an entry's undo over a real database, Clear through its confirm,
@@ -88,6 +89,17 @@ void main() {
       targetParentName: toName,
     );
   }
+
+  testWidgets('the Mac\'s panel has no pill above the title', (tester) async {
+    await openSheet(tester);
+    final panel = find.bySemanticsIdentifier(SemanticsIds.panel);
+    // The pill's strip is 28 tall; without it the row stands 12 down.
+    expect(
+      tester.getTopLeft(find.text(l10n.moveHistory)).dy -
+          tester.getTopLeft(panel).dy,
+      inInclusiveRange(12, 20),
+    );
+  }, variant: const MacLayoutVariant());
 
   testWidgets('lists the entries newest first, each with its own undo', (
     tester,

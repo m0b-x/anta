@@ -10,12 +10,14 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../core/di/injection.dart';
 import '../database/database.dart';
+import '../services/app_exit_flush.dart';
 import '../services/body_search_indexer.dart';
 import '../services/database_manager.dart';
 import '../services/device_state.dart';
 import '../services/import_export_service.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/file_picker_error.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/database_import_dialog.dart';
@@ -704,7 +706,18 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
   Future<void> _importDatabase(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
 
-    final result = await FilePicker.pickFile(type: FileType.any);
+    final PlatformFile? result;
+    try {
+      result = await FilePicker.pickFile(type: FileType.any);
+    } catch (e, st) {
+      if (isPickerAlreadyOpen(e)) return;
+      // A picker that cannot open throws instead of answering null, and
+      // nothing else would tell the user why no dialog came.
+      debugPrint('[DatabaseSettings] file picker failed: $e\n$st');
+      if (!mounted) return;
+      CustomSnackbar.showError(this.context, l10n.importFailed);
+      return;
+    }
     if (result == null) return;
     final sourcePath = result.path;
     if (sourcePath == null) return;
@@ -823,7 +836,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
           )!.restartRequiredAfterRename,
           actionText: AppLocalizations.of(this.context)!.exitApp,
           icon: Icons.restart_alt_rounded,
-          onAction: () => SystemNavigator.pop(),
+          onAction: forceAppExit,
         );
         return;
       }
@@ -926,7 +939,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
         content: AppLocalizations.of(this.context)!.restartRequiredNewDatabase,
         actionText: AppLocalizations.of(this.context)!.exitApp,
         icon: Icons.restart_alt_rounded,
-        onAction: () => SystemNavigator.pop(),
+        onAction: forceAppExit,
       );
     } catch (e, st) {
       debugPrint('[DatabaseSettings] switch failed: $e\n$st');
@@ -1282,7 +1295,7 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
         actionText: AppLocalizations.of(context)!.exitApp,
         icon: Icons.check_circle_rounded,
         iconColor: Theme.of(context).colorScheme.primary,
-        onAction: () => SystemNavigator.pop(),
+        onAction: forceAppExit,
       );
     } catch (e, st) {
       debugPrint('[DatabaseSettings] delete all data failed: $e\n$st');

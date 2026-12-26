@@ -118,28 +118,20 @@ class GeneratorSheet extends StatefulWidget {
   }) async {
     var draft = initial;
     final day = today ?? DateTime.now();
-    final request = await showModalBottomSheet<GeneratorRequest>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    final request = await showFormSheet<GeneratorRequest>(
+      context,
+      kind: FormSheetKind.form,
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: GeneratorSheet(
-            initial: initial,
-            maxLines: maxLines,
-            appDateFormat: appDateFormat,
-            counters: counters,
-            readCounter: readCounter,
-            onChanged: (config) => draft = config,
-            barShortcuts: barShortcuts,
-            appearance: appearance,
-            today: day,
-          ),
+        child: GeneratorSheet(
+          initial: initial,
+          maxLines: maxLines,
+          appDateFormat: appDateFormat,
+          counters: counters,
+          readCounter: readCounter,
+          onChanged: (config) => draft = config,
+          barShortcuts: barShortcuts,
+          appearance: appearance,
+          today: day,
         ),
       ),
     );
@@ -285,9 +277,7 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
                 children: [
                   if (!pinned)
                     Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: RowMetrics.groupGap,
-                      ),
+                      padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
                       child: preview,
                     ),
                   ..._buildForm(l10n, covered: covered),

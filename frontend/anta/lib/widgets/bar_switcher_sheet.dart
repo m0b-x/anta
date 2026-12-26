@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/markdown_bar_profile.dart';
 import '../services/app_navigator.dart';
 import '../services/markdown_bar_service.dart';
+import 'form_sheet_presenter.dart';
 
 /// A bottom sheet that lets the user search and pick a markdown bar profile.
 ///
@@ -31,13 +33,9 @@ class BarSwitcherSheet extends StatefulWidget {
     required String currentProfileId,
     String? noteId,
   }) {
-    return showModalBottomSheet<BarSwitcherResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+    return showFormSheet<BarSwitcherResult>(
+      context,
+      kind: FormSheetKind.olderRounded,
       builder: (context) =>
           BarSwitcherSheet(currentProfileId: currentProfileId, noteId: noteId),
     );
@@ -115,11 +113,10 @@ class _BarSwitcherSheetState extends State<BarSwitcherSheet> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return DraggableScrollableSheet(
+    return FormSheetDraggableBody(
       initialChildSize: 0.5,
       minChildSize: 0.3,
       maxChildSize: 0.85,
-      expand: false,
       builder: (context, scrollController) {
         // The sheet clears the larger of the keyboard and the system inset,
         // like every other one — but split in two, because the search field
@@ -140,17 +137,18 @@ class _BarSwitcherSheetState extends State<BarSwitcherSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Handle bar
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
+              if (!MacLayout.active)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
               // Title
               Padding(
                 padding: const EdgeInsets.symmetric(

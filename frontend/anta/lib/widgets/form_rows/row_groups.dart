@@ -31,9 +31,18 @@ class FormRowGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final radius = Radius.circular(RowMetrics.groupRadius);
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      rows.add(children[i]);
+      rows.add(
+        FocusRingCorners.wrap(
+          borderRadius: BorderRadius.vertical(
+            top: i == 0 ? radius : Radius.zero,
+            bottom: i == children.length - 1 ? radius : Radius.zero,
+          ),
+          child: children[i],
+        ),
+      );
       if (i < children.length - 1) {
         rows.add(
           Divider(
@@ -106,7 +115,7 @@ class FormSwatchRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final row = Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
         FormMetrics.swatchRowTopPadding,
         RowMetrics.groupInset,
@@ -160,7 +169,7 @@ class FormRowShell extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        child,
+        FocusRingCorners.wrap(borderRadius: borderRadius, child: child),
         if (!last)
           Divider(
             height: 1,
@@ -185,7 +194,7 @@ class FormRowShell extends StatelessWidget {
           );
     if (!last || !trailingGap) return shell;
     return Padding(
-      padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+      padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
       child: shell,
     );
   }

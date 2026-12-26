@@ -279,7 +279,7 @@ mixin _CategoriesList on _CategoriesMenus {
           index,
           animation,
           // The card's own corner, so the shadow follows it.
-          borderRadius: const BorderRadius.all(
+          borderRadius: BorderRadius.all(
             Radius.circular(RowMetrics.groupRadius),
           ),
         ),

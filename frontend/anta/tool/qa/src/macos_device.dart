@@ -162,10 +162,13 @@ class MacosDevice implements Device {
     }
   }
 
+  /// [phoneLayout] keeps the phone's layout on, or the Mac's when false;
+  /// null leaves it to the environment this process runs in.
   @override
   Future<AppLaunch> launchApp({
     required int vmServicePort,
     int? previousVmServicePort,
+    bool? phoneLayout,
   }) async {
     if (!await isInstalled()) {
       throw DeviceFailure(
@@ -182,7 +185,10 @@ class MacosDevice implements Device {
       executable: executablePath,
       arguments: const [],
       posixLogPath: paths.appLog,
-      environment: desktopEngineEnvironment(vmServicePort),
+      environment: {
+        ...desktopEngineEnvironment(vmServicePort),
+        ...phoneLayoutEnvironment(phoneLayout),
+      },
     );
     final pid = await startWrapperDetached(
       paths: paths,
@@ -200,9 +206,16 @@ class MacosDevice implements Device {
     );
   }
 
+  /// What a Dock click does: a hidden window comes back too. `open` starts an
+  /// app that ended meanwhile, and hands on none of this process's variables,
+  /// so the layout goes with it by name.
   @override
-  Future<void> bringToFront() async {
+  Future<void> bringToFront({bool? phoneLayout}) async {
+    final asked = phoneLayoutEnvironment(phoneLayout);
+    final inherited = _env[phoneLayoutVariable];
+    final layout = asked[phoneLayoutVariable] ?? inherited;
     await runner.run('/usr/bin/open', [
+      if (layout != null) ...['--env', '$phoneLayoutVariable=$layout'],
       bundlePath,
     ], timeout: const Duration(seconds: 30));
   }
@@ -220,17 +233,22 @@ class MacosDevice implements Device {
     return macosContainerDocuments(home, packageId);
   }
 
-  @override
-  Future<void> dropResetMarker() async =>
-      dropResetMarkerAt(await documentsDir(), mustExist: true);
+  /// The system lets no other process write the app's container (EPERM), so
+  /// the markers go in from inside the app: `AgentClient.leaveMarkers`.
+  Never _fromOutside() => throw UnsupportedOnPlatform(
+    'writing the QA markers from outside the app',
+    label,
+    instead: 'the running agent leaves them (`qa relaunch --fresh --seed …`)',
+  );
 
   @override
-  Future<void> pushSeed(String localPath) async =>
-      pushSeedTo(await documentsDir(), localPath, mustExist: true);
+  Future<void> dropResetMarker() async => _fromOutside();
 
   @override
-  Future<bool> discardPendingSeed() async =>
-      discardSeedAt(await documentsDir());
+  Future<void> pushSeed(String localPath) async => _fromOutside();
+
+  @override
+  Future<bool> discardPendingSeed() async => _fromOutside();
 
   @override
   Future<List<int>> screencapPng() => throw UnsupportedOnPlatform(

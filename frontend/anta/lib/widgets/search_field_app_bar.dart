@@ -9,6 +9,7 @@ import '../models/item_label.dart';
 import '../models/search_scope.dart';
 import 'app_bar_heading.dart';
 import 'search_surface.dart';
+import 'toolbar_ends.dart';
 
 /// The bar a page wears while it is searching in place: a field where its
 /// title was, the scope chips under it, and a back arrow that leaves search
@@ -59,46 +60,48 @@ class SearchFieldAppBar extends StatelessWidget {
       labelsInUse: labelsInUse,
     );
 
-    return SliverAppBar(
-      pinned: true,
-      automaticallyImplyLeading: false,
-      toolbarHeight: AppBarMetrics.toolbarHeight,
-      backgroundColor: colorScheme.pageGround,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      leading: IconButton(
-        icon: const BackButtonIcon(),
-        iconSize: AppBarMetrics.glyphSize,
-        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-        onPressed: onLeave,
-      ),
-      excludeHeaderSemantics: true,
-      title: SearchBarField(
-        controller: search.textController,
-        focusNode: search.focusNode,
-        hintText: hintText,
-        onChanged: search.onChanged,
-        onSubmitted: search.onSubmitted,
-      ),
-      actions: [
-        SearchBarClearAction(
-          controller: search.textController,
-          onClear: search.clearQuery,
+    return ToolbarEndsInset(
+      child: SliverAppBar(
+        pinned: true,
+        automaticallyImplyLeading: false,
+        toolbarHeight: AppBarMetrics.toolbarHeight,
+        backgroundColor: colorScheme.pageGround,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const BackButtonIcon(),
+          iconSize: AppBarMetrics.glyphSize,
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: onLeave,
         ),
-      ],
-      bottom: !showsChips
-          ? null
-          : PreferredSize(
-              preferredSize: const Size.fromHeight(
-                SearchScopeChips.preferredHeight,
+        excludeHeaderSemantics: true,
+        title: SearchBarField(
+          controller: search.textController,
+          focusNode: search.focusNode,
+          hintText: hintText,
+          onChanged: search.onChanged,
+          onSubmitted: search.onSubmitted,
+        ),
+        actions: [
+          SearchBarClearAction(
+            controller: search.textController,
+            onClear: search.clearQuery,
+          ),
+        ],
+        bottom: !showsChips
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(
+                  SearchScopeChips.preferredHeight,
+                ),
+                child: SearchScopeChips(
+                  folderScope: folderScope,
+                  selected: selectedScope,
+                  labelsInUse: labelsInUse,
+                  selectedLabels: selectedLabels,
+                ),
               ),
-              child: SearchScopeChips(
-                folderScope: folderScope,
-                selected: selectedScope,
-                labelsInUse: labelsInUse,
-                selectedLabels: selectedLabels,
-              ),
-            ),
+      ),
     );
   }
 }
@@ -159,7 +162,7 @@ class SearchBarField extends StatelessWidget {
             fontSize: AppBarMetrics.titleFontSize,
           ),
         ),
-        style: const TextStyle(fontSize: AppBarMetrics.titleFontSize),
+        style: TextStyle(fontSize: AppBarMetrics.titleFontSize),
         onChanged: onChanged,
         onSubmitted: onSubmitted,
       ),

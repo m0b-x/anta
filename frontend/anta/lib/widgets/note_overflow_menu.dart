@@ -91,7 +91,7 @@ class NoteOverflowMenu extends StatelessWidget {
   ) {
     return PopupMenuButton<_NoteMenuAction>(
       icon: const Icon(Icons.more_vert),
-      constraints: const BoxConstraints.tightFor(width: AppTheme.menuWidth),
+      constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
       onSelected: (action) {
         switch (action) {
           case _NoteMenuAction.openFolder:
@@ -125,7 +125,7 @@ class NoteOverflowMenu extends StatelessWidget {
             trailing: l10n.openFolder,
             identifier: SemanticsIds.editorMenuFolder,
           ),
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
           _row(
             colorScheme,
             value: _NoteMenuAction.editTitle,
@@ -171,7 +171,7 @@ class NoteOverflowMenu extends StatelessWidget {
               identifier: SemanticsIds.sharedNoteCopy,
               enabled: onCopyToMine != null,
             ),
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
           // Disabled, it draws as every off row does: red would read as live.
           _row(
             colorScheme,
@@ -181,7 +181,7 @@ class NoteOverflowMenu extends StatelessWidget {
             color: writable ? colorScheme.error : null,
             enabled: writable,
           ),
-          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
           _row(
             colorScheme,
             value: _NoteMenuAction.settings,
@@ -229,7 +229,7 @@ class NoteOverflowMenu extends StatelessWidget {
             alpha: enabled ? 1 : FormMetrics.disabledOpacity,
           ),
         ),
-        const SizedBox(width: FormMetrics.menuRowGap),
+        SizedBox(width: FormMetrics.menuRowGap),
         Expanded(
           child: trailing == null
               ? labelText

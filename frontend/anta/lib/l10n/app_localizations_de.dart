@@ -15074,6 +15074,177 @@ class AppLocalizationsDe extends AppLocalizations {
       'Verknüpfungen konnten nicht gespeichert werden';
 
   @override
+  String get menuFile => 'Ablage';
+
+  @override
+  String get menuEdit => 'Bearbeiten';
+
+  @override
+  String get menuFormat => 'Format';
+
+  @override
+  String get menuView => 'Darstellung';
+
+  @override
+  String get menuGo => 'Gehe zu';
+
+  @override
+  String get menuWindow => 'Fenster';
+
+  @override
+  String get menuHelp => 'Hilfe';
+
+  @override
+  String get menuAboutAnta => 'Über ANTA';
+
+  @override
+  String get menuSettings => 'Einstellungen …';
+
+  @override
+  String get menuHideAnta => 'ANTA ausblenden';
+
+  @override
+  String get menuHideOthers => 'Andere ausblenden';
+
+  @override
+  String get menuQuitAnta => 'ANTA beenden';
+
+  @override
+  String get menuNewNote => 'Neue Notiz';
+
+  @override
+  String get menuNewFolder => 'Neuer Ordner';
+
+  @override
+  String get menuNewEvent => 'Neues Ereignis';
+
+  @override
+  String get menuNewEventFromTemplate => 'Neues Ereignis aus Vorlage';
+
+  @override
+  String get menuCloseWindow => 'Fenster schließen';
+
+  @override
+  String get menuSave => 'Sichern';
+
+  @override
+  String get menuImport => 'Importieren …';
+
+  @override
+  String get menuSendCopy => 'Kopie senden …';
+
+  @override
+  String get menuExportEvents => 'Ereignisse exportieren (.ics) …';
+
+  @override
+  String get menuUndo => 'Widerrufen';
+
+  @override
+  String get menuRedo => 'Wiederholen';
+
+  @override
+  String get menuCut => 'Ausschneiden';
+
+  @override
+  String get menuCopy => 'Kopieren';
+
+  @override
+  String get menuPaste => 'Einsetzen';
+
+  @override
+  String get menuSelectAll => 'Alles auswählen';
+
+  @override
+  String get menuSearchAllNotes => 'Alle Notizen durchsuchen …';
+
+  @override
+  String get menuFindInNote => 'In Notiz suchen …';
+
+  @override
+  String get menuFindAndReplace => 'Suchen und Ersetzen …';
+
+  @override
+  String get menuFindNext => 'Weitersuchen (vorwärts)';
+
+  @override
+  String get menuFindPrevious => 'Weitersuchen (rückwärts)';
+
+  @override
+  String get menuBold => 'Fett';
+
+  @override
+  String get menuItalic => 'Kursiv';
+
+  @override
+  String get menuCheckbox => 'Kontrollkästchen';
+
+  @override
+  String get menuBulletedList => 'Aufzählungsliste';
+
+  @override
+  String get menuNumberedList => 'Nummerierte Liste';
+
+  @override
+  String get menuYourShortcuts => 'Deine Kurzbefehle';
+
+  @override
+  String get menuHideSidebar => 'Seitenleiste ausblenden';
+
+  @override
+  String get menuShowSidebar => 'Seitenleiste einblenden';
+
+  @override
+  String get menuHideDayColumn => 'Tagesspalte ausblenden';
+
+  @override
+  String get menuShowDayColumn => 'Tagesspalte einblenden';
+
+  @override
+  String get menuTwoWeeks => '2 Wochen';
+
+  @override
+  String get menuPreviewNote => 'Notizvorschau';
+
+  @override
+  String get menuZoomIn => 'Vergrößern';
+
+  @override
+  String get menuZoomOut => 'Verkleinern';
+
+  @override
+  String get menuActualSize => 'Originalgröße';
+
+  @override
+  String get menuEnterFullScreen => 'Vollbildmodus';
+
+  @override
+  String get menuExitFullScreen => 'Vollbildmodus aus';
+
+  @override
+  String get menuAllNotes => 'Alle Notizen';
+
+  @override
+  String get menuForward => 'Vorwärts';
+
+  @override
+  String get menuPrevious => 'Vorheriger Zeitraum';
+
+  @override
+  String get menuNext => 'Nächster Zeitraum';
+
+  @override
+  String get menuGoToDate => 'Datum anzeigen …';
+
+  @override
+  String get menuMinimize => 'Minimieren';
+
+  @override
+  String get menuZoomWindow => 'Zoomen';
+
+  @override
+  String get menuBringAllToFront => 'Alle nach vorne bringen';
+
+  @override
   String get generatorTitle => 'Generator';
 
   @override

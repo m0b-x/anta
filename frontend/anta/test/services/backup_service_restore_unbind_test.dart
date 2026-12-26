@@ -41,6 +41,9 @@ class _SuspensionProbeGateway extends NoOpAlertGateway {
   final List<bool> replacing = [];
 
   @override
+  bool get canDeliver => true;
+
+  @override
   Future<String> refreshArmContext() async {
     suspended.add(SyncSuspension.isSuspended);
     replacing.add(await DatabaseReplacing.standing());

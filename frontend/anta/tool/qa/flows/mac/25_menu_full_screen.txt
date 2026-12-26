@@ -1,0 +1,14 @@
+# View's last item says what it will do, through full screen and back, and in
+# full screen in the language picked there. It is chosen and not pressed: its
+# shortcut is fn and F, which AppKit gives it.
+menu View --choose "Enter Full Screen"
+menu View --has "*Exit Full Screen fn F" --timeout 15
+set locale=de
+menu Darstellung --has "*Vollbildmodus aus fn F"
+set locale=en
+menu View --has "*Exit Full Screen fn F"
+menu View --choose "Exit Full Screen"
+menu View --has "*Enter Full Screen fn F" --timeout 15
+window size 1280x800
+expect id:sidebar-list
+errors --strict

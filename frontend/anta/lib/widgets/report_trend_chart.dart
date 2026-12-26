@@ -114,7 +114,7 @@ class ReportTrendChart extends StatelessWidget {
                 )
               : const SizedBox.shrink(),
         ),
-        const SizedBox(width: FormMetrics.gap),
+        SizedBox(width: FormMetrics.gap),
         Text('$peak', style: captionStyle, textAlign: TextAlign.end),
         // The cue rides the peak's line and adds no height (D19): the
         // caption line has no room — "Most on Thursday · usually 6:00 PM –

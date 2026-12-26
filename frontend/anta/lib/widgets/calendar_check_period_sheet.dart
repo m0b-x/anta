@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../bloc/calendar_checks/calendar_check_detail_state.dart';
 import '../bloc/calendar_checks/calendar_checks_event.dart'
     show CheckLeaveOutOutcome;
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
@@ -94,30 +93,18 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
     required Future<CheckLeaveOutOutcome> Function(bool leaveOut) onLeaveOut,
     required void Function(CalendarEvent event, DateTime day) onOpenEvent,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.filler,
       // It opens an event's detail sheet over itself.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: CalendarCheckPeriodSheet(
-            states: states,
-            period: period,
-            kind: kind,
-            eventOf: eventOf,
-            onLeaveOut: onLeaveOut,
-            onOpenEvent: onOpenEvent,
-          ),
+        child: CalendarCheckPeriodSheet(
+          states: states,
+          period: period,
+          kind: kind,
+          eventOf: eventOf,
+          onLeaveOut: onLeaveOut,
+          onOpenEvent: onOpenEvent,
         ),
       ),
     );
@@ -553,7 +540,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+            padding: EdgeInsets.only(bottom: RowMetrics.groupGap),
             child: AutomationId(
               identifier: SemanticsIds.checkPeriodEmpty(i),
               child: FormCaption(

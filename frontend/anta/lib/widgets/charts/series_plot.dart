@@ -611,10 +611,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
                         ),
                       ),
                     if (widget.loading)
-                      const Center(
+                      Center(
                         child: SizedBox.square(
                           dimension: FormMetrics.rowBusyIndicatorSize,
-                          child: CircularProgressIndicator(
+                          child: const CircularProgressIndicator(
                             strokeWidth: FormMetrics.rowBusyIndicatorStroke,
                           ),
                         ),

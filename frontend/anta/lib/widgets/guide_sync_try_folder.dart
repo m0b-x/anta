@@ -281,7 +281,7 @@ class GuideSyncFolderDemo extends GuideTwoPhonesDemo {
           text: ShareCopy.sentence(l10n.sharedNoteLine(l10n.syncGuideDemoYou)),
           identifier: live ? _control('read-only') : null,
         ),
-        const SizedBox(height: RowMetrics.groupGap),
+        SizedBox(height: RowMetrics.groupGap),
         FormRowGroup(
           trailingGap: false,
           children: [

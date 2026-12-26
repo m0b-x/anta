@@ -126,7 +126,7 @@ class _WeekdayCell extends StatelessWidget {
                 letter,
                 style: TextStyle(
                   fontSize: FormMetrics.labelSize,
-                  height: 20 / FormMetrics.labelSize,
+                  height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
                   fontWeight: FontWeight.w500,
                   color: selected
                       ? colorScheme.onPrimary

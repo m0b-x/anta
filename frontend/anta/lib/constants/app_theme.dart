@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/mac_layout.dart';
 import 'app_colors.dart';
+import 'app_spacing.dart';
 import 'form_metrics.dart';
+import 'shell_metrics.dart';
 
 /// The app's palette, declared token by token rather than derived from a seed.
 ///
@@ -117,13 +121,14 @@ abstract final class AppTheme {
 
   /// Menu geometry the mock draws: 236 wide, 44 dp rows, a 15/400 label and
   /// a 20 px glyph in `onSurfaceVariant`. Declared on the theme so both
-  /// overflow menus and the ancestor `showMenu` cannot drift apart.
-  static const double menuWidth = 236.0;
-  static const double menuItemHeight = 44.0;
-  static const double menuIconSize = 20.0;
-  static const double menuLabelSize = 15.0;
-  static const double menuTrailingSize = 13.0;
-  static const double menuDividerHeight = 13.0;
+  /// overflow menus and the ancestor `showMenu` cannot drift apart. The Mac's
+  /// menu is narrower and denser, on the second value of each.
+  static double get menuWidth => MacLayout.active ? 208.0 : 236.0;
+  static double get menuItemHeight => MacLayout.active ? 28.0 : 44.0;
+  static double get menuIconSize => MacLayout.active ? 16.0 : 20.0;
+  static double get menuLabelSize => MacLayout.active ? 13.0 : 15.0;
+  static double get menuTrailingSize => MacLayout.active ? 11.5 : 13.0;
+  static double get menuDividerHeight => MacLayout.active ? 11.0 : 13.0;
   static const double menuVerticalPadding = 6.0;
 
   /// Material's popup menu default, named so the snackbar can float at the
@@ -152,18 +157,60 @@ abstract final class AppTheme {
     );
   }
 
-  static final ThemeData _light = _themeFor(lightScheme);
-  static final ThemeData _dark = _themeFor(darkScheme);
+  /// Keyed by all that a build of the theme reads: the layout for its sizes,
+  /// and the platform, which `ThemeData` fixes as it is built, its density and
+  /// tap target with it. The app only ever fills one key of each brightness;
+  /// a test that turns either would otherwise leave its theme to the next.
+  static final Map<(Brightness, TargetPlatform, bool), ThemeData> _themes = {};
+
+  static ThemeData _cached(ColorScheme scheme) =>
+      _themes[(scheme.brightness, defaultTargetPlatform, MacLayout.active)] ??=
+          _themeFor(scheme);
 
   /// The light theme `MaterialApp` is handed.
   ///
-  /// One instance for the process: `MaterialApp` is rebuilt on every settings
-  /// emission and a fresh `ThemeData` there invalidates every theme-keyed
-  /// cache below it, the editor's render context included.
-  static ThemeData light() => _light;
+  /// One instance per layout and platform for the process: `MaterialApp` is
+  /// rebuilt on every settings emission and a fresh `ThemeData` there
+  /// invalidates every theme-keyed cache below it, the editor's render
+  /// context included.
+  static ThemeData light() => _cached(lightScheme);
 
   /// The dark theme `MaterialApp` is handed.
-  static ThemeData dark() => _dark;
+  static ThemeData dark() => _cached(darkScheme);
+
+  /// The Mac's icon button: a 28 square where Material's own is 40, padded to
+  /// 48. The density is named because macOS's default is compact, which would
+  /// take 8 more off that square.
+  ///
+  /// Its tints are left to Material, which mixes them from the glyph's own
+  /// colour: 8 % under the pointer, 10 % pressed or focused.
+  static ButtonStyle _macIconButton(ColorScheme scheme) => IconButton.styleFrom(
+    padding: EdgeInsets.zero,
+    minimumSize: const Size.square(ShellMetrics.toolbarButtonSize),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(
+        Radius.circular(ShellMetrics.toolbarButtonRadius),
+      ),
+    ),
+  ).copyWith(side: _macFocusLine(scheme));
+
+  /// The line of `FocusRing` as a button's own outline, for the buttons that
+  /// draw theirs from the theme. Null while unfocused, so a button that has an
+  /// outline keeps it.
+  static WidgetStateProperty<BorderSide?> _macFocusLine(ColorScheme scheme) =>
+      WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) &&
+                FocusManager.instance.highlightMode ==
+                    FocusHighlightMode.traditional
+            ? BorderSide(
+                color: scheme.primary,
+                width: ShellMetrics.focusRingWidth,
+              )
+            : null,
+      );
 
   /// `scaffoldBackgroundColor` is deliberately left at its default (`surface`):
   /// the settings pages paint `surfaceContainer` cards onto it and the editor
@@ -174,6 +221,27 @@ abstract final class AppTheme {
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
+      iconButtonTheme: MacLayout.active
+          ? IconButtonThemeData(style: _macIconButton(scheme))
+          : null,
+      // The line alone: a dialog's Cancel and a panel's Done have to show the
+      // focus too.
+      textButtonTheme: MacLayout.active
+          ? TextButtonThemeData(style: ButtonStyle(side: _macFocusLine(scheme)))
+          : null,
+      tooltipTheme: MacLayout.active
+          ? const TooltipThemeData(waitDuration: ShellMetrics.tooltipWait)
+          : null,
+      // In the theme rather than in `AppDialogs`, so that a dialog built
+      // elsewhere — the counter form, the folder picker — has the width too.
+      dialogTheme: MacLayout.active
+          ? const DialogThemeData(
+              constraints: BoxConstraints(
+                minWidth: ShellMetrics.dialogMinWidth,
+                maxWidth: ShellMetrics.dialogMaxWidth,
+              ),
+            )
+          : null,
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         elevation: menuElevation,
@@ -207,6 +275,10 @@ abstract final class AppTheme {
           side: BorderSide(color: scheme.outlineVariant),
         ),
         behavior: SnackBarBehavior.floating,
+        // A bar with a width is centred in its `Scaffold` and keeps only the
+        // vertical half of its margin.
+        width: MacLayout.active ? ShellMetrics.snackbarMaxWidth : null,
+        insetPadding: MacLayout.active ? AppSpacing.snackbarMargin() : null,
       ),
     );
   }

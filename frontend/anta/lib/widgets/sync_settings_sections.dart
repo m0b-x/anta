@@ -599,10 +599,10 @@ class SyncRowBusyIndicator extends StatelessWidget {
   const SyncRowBusyIndicator({super.key});
 
   @override
-  Widget build(BuildContext context) => const ExcludeSemantics(
+  Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox.square(
       dimension: FormMetrics.rowBusyIndicatorSize,
-      child: CircularProgressIndicator(
+      child: const CircularProgressIndicator(
         strokeWidth: FormMetrics.rowBusyIndicatorStroke,
       ),
     ),

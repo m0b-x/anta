@@ -48,6 +48,36 @@ abstract final class AgentOps {
   /// "unknown op".
   static const String platformAlerts = 'platform-alerts';
 
+  /// The Mac app's native window, which nothing in Dart can see: its numbers
+  /// and the app's open windows by class, and with [AgentKeys.action] one of
+  /// [AgentWindowActions] first. [AgentKeys.x] and [AgentKeys.y], a point like
+  /// a tap's, add what AppKit's own hit test answers there. The answer is what
+  /// `MainFlutterWindow.swift` reports, in points from the content's top left;
+  /// the runner has it in debug builds only.
+  static const String window = 'window';
+
+  /// A mouse's click at a point: [AgentKeys.secondary], [AgentKeys.count] and
+  /// [AgentKeys.modifiers] say which. An op of its own rather than fields of
+  /// [tap], which an older driver build would drop and tap plainly; like
+  /// [hover] and [wheel] it answers "unknown op" there, and a usage error on
+  /// a phone, which has no pointer.
+  static const String click = 'click';
+
+  /// Moves the mouse onto a point and leaves it there.
+  static const String hover = 'hover';
+
+  /// Turns the mouse's wheel over a point by [AgentKeys.dx] and
+  /// [AgentKeys.dy], in logical pixels as the framework counts a scroll.
+  static const String wheel = 'wheel';
+
+  /// Leaves the QA markers for the next launch from inside the app: on macOS
+  /// the system lets no other process write its container. With
+  /// [AgentKeys.reset] the reset marker, with [AgentKeys.seed] the seed's
+  /// JSON; a reset without a seed takes back one no launch consumed. Answers
+  /// the markers now waiting ([AgentKeys.pending]) and whether it took one
+  /// back ([AgentKeys.discarded]).
+  static const String markers = 'markers';
+
   /// Scrolls the semantics node [AgentNodeKeys.semanticsId] names into view
   /// with `SemanticsAction.showOnScreen`, the action TalkBack uses, so a row
   /// a sheet has scrolled past is reached without a flow-authored swipe.
@@ -80,6 +110,16 @@ abstract final class AgentKeys {
   static const String pair = 'pair';
   static const String rowId = 'rowId';
 
+  /// `window`'s report: whether the window is the one the keyboard types
+  /// into. Absent from a build that predates it.
+  static const String isKey = 'key';
+
+  /// `window`'s report after [AgentWindowActions.menu]: the native menu bar,
+  /// a map for each menu with its `title` and `items`. An item has a `title`,
+  /// `enabled`, `checked`, the `keys` it draws and `items` of its own when it
+  /// is a submenu, or is a `separator`.
+  static const String menu = 'menu';
+
   /// `move-event`: how far to move the start, and in the answer the minute
   /// of the day it starts at now.
   static const String minutes = 'minutes';
@@ -111,6 +151,34 @@ abstract final class AgentKeys {
   static const String rss = 'rssBytes';
   static const String firstFrame = 'firstFrame';
   static const String cloud = 'cloud';
+
+  /// `info`: whether the app draws the Mac layout (`MacLayout.active`).
+  static const String macLayout = 'macLayout';
+
+  /// `window` and `click`: how many clicks.
+  static const String count = 'count';
+
+  /// `window`: whether ⌃ joins the key; read only without [modifiers].
+  static const String control = 'control';
+
+  /// `click`, and `window`'s click and key: the keys held down, as
+  /// [agentModifierKeys] names them. Absent from a `window` key it means ⌘,
+  /// the one form the action had at first; an empty list means none.
+  static const String modifiers = 'modifiers';
+
+  /// `click`: the other mouse button.
+  static const String secondary = 'secondary';
+
+  /// `wheel`: how far, positive towards the end of the content.
+  static const String dx = 'dx';
+  static const String dy = 'dy';
+
+  /// `markers`: what to leave for the next launch, and in the answer what
+  /// waits now and whether a stale seed was taken back.
+  static const String reset = 'reset';
+  static const String seed = 'seed';
+  static const String pending = 'pending';
+  static const String discarded = 'discarded';
 
   static const String platform = 'platform';
   static const String dpr = 'dpr';
@@ -154,10 +222,96 @@ abstract final class AgentShareKinds {
   static const List<String> all = [event, folder, category];
 }
 
+/// What [AgentOps.window] can do before it reports.
+abstract final class AgentWindowActions {
+  /// A click at the point through AppKit's event queue, [AgentKeys.count]
+  /// times and under [AgentKeys.modifiers]: the agent's own `tap` starts in
+  /// Flutter and so proves nothing about what the window lets through.
+  /// Refused while the window is hidden.
+  static const String click = 'click';
+
+  /// The key [AgentKeys.name], one of [agentWindowKeys], under
+  /// [AgentKeys.modifiers], through AppKit's event queue and with the focused
+  /// field on the platform's own text input: the way a menu's shortcut (⌘Q
+  /// among them), an Escape and a Return go. Refused while the window is not
+  /// key, unless ⌘ is held: the menu bar takes those for the app.
+  static const String key = 'key';
+
+  /// Makes the content [AgentKeys.width] by [AgentKeys.height] points, both
+  /// needed; the report's `content` is the size it got. The window does not
+  /// remember it, and refuses in full screen.
+  static const String size = 'size';
+
+  /// What the close button does, for full screen, where it lies in a window
+  /// of the system's that no [click] reaches. Answers once the window is
+  /// hidden, or fails after [agentWindowHideMs]; in the phone's layout the
+  /// close ends the app, and the answer with it.
+  static const String close = 'close';
+
+  /// `MacWindow.show`, the way back that is not the Dock's.
+  static const String show = 'show';
+
+  /// Cancels every open file panel; it is another process's window, and no
+  /// other op reaches it.
+  static const String cancelPanel = 'cancel-panel';
+
+  /// Adds the menu bar to the report ([AgentKeys.menu]): AppKit's own, which
+  /// is what the system made of the one Flutter handed it.
+  static const String menu = 'menu';
+
+  /// Chooses the item [AgentKeys.name] of the menu [AgentKeys.menu], both by
+  /// title, as a click on it does, and is refused what a click is. A submenu's
+  /// is `Submenu ▸ Item`. For the items with no shortcut and those whose
+  /// shortcut is the system's.
+  static const String choose = 'choose';
+
+  static const List<String> all = [
+    click,
+    key,
+    size,
+    close,
+    show,
+    cancelPanel,
+    menu,
+    choose,
+  ];
+}
+
 abstract final class AgentPerfActions {
   static const String start = 'start';
   static const String stop = 'stop';
   static const String read = 'read';
+}
+
+/// Splits `cmd+shift+s` into the modifiers it holds and its last key;
+/// [refuse] says what is wrong with one that is not such a spec. `cmd++` is
+/// `cmd+shift+=`: a plus sign has no key of its own.
+({List<String> modifiers, String key}) parseChord(
+  String spec, {
+  required Never Function(String message) refuse,
+}) {
+  if (spec.endsWith('++')) {
+    final plus = spec.substring(0, spec.length - 2);
+    return parseChord('$plus+shift+=', refuse: refuse);
+  }
+  final parts = [
+    for (final part in spec.split('+'))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (parts.isEmpty) refuse('a key is needed, got "$spec"');
+  final modifiers = parts.sublist(0, parts.length - 1);
+  for (final modifier in modifiers) {
+    if (!agentModifierKeys.containsKey(modifier.toLowerCase())) {
+      refuse(
+        '"$modifier" is not a modifier; use '
+        '${agentModifierKeys.keys.join(', ')}',
+      );
+    }
+  }
+  return (
+    modifiers: [for (final modifier in modifiers) modifier.toLowerCase()],
+    key: parts.last,
+  );
 }
 
 const Map<String, String> agentModifierKeys = {
@@ -246,6 +400,11 @@ String? agentVersionMismatch(int installed) => installed >= agentProtocolVersion
 /// short cap left a flow's next target unbuilt.
 const int agentSettleCapMs = 150;
 
+/// How long [AgentWindowActions.close] waits for the window to be hidden. The
+/// runner gives an app that does not answer four seconds, and leaving full
+/// screen first takes under two more.
+const int agentWindowHideMs = 8000;
+
 const String driverExtensionMethod = 'ext.flutter.driver';
 
 const List<String> agentTextActions = [
@@ -278,6 +437,34 @@ const Map<String, String> agentKeyAliases = {
   'pagedown': 'pageDown',
   'space': 'space',
 };
+
+/// Every key [AgentWindowActions.key] can press, by the names of the tables in
+/// `MainFlutterWindow.swift`: AppKit takes a key by its place on the board,
+/// and a name without one has none to send.
+const Set<String> agentWindowKeys = {
+  'escape', 'enter', 'tab', 'space', 'backspace', //
+  'arrowUp', 'arrowDown', 'arrowLeft', 'arrowRight', 'pageUp', 'pageDown',
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', //
+  'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '.', //
+  '-', '=', '[', ']',
+};
+
+/// The name [agentWindowKeys] has for the key a person wrote; [refuse] says
+/// that it has none.
+String agentWindowKey(
+  String name, {
+  required Never Function(String message) refuse,
+}) {
+  final key = agentKeyAliases[name.toLowerCase()] ?? name;
+  for (final known in [key, key.toLowerCase()]) {
+    if (agentWindowKeys.contains(known)) return known;
+  }
+  refuse(
+    'no key "$name" to press through AppKit; one of '
+    '${agentWindowKeys.join(' ')}',
+  );
+}
 
 const Set<String> androidOnlyKeys = {
   'home',

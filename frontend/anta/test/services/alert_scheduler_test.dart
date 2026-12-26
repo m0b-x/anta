@@ -173,6 +173,10 @@ class FakeAlertGateway implements AlertGateway {
   @override
   String get backendName => 'fake';
 
+  /// False is a device that rings nothing, as the Mac's binding answers.
+  @override
+  bool canDeliver = true;
+
   /// What this "platform" says a ring will be armed **under** — the token a
   /// real binding reads the phone's alarm volume into. Moving it between two
   /// passes is how a volume slider dragged across the floor is modelled.
@@ -6123,6 +6127,128 @@ void main() {
           '${en.shareFromPartner(en.sharePartnerFallback)}',
         );
       });
+    });
+  });
+
+  // The Mac shows and edits alerts and rings none (`docs/macos-program.md`,
+  // P11): the definitions are written as anywhere, the registry is not.
+  group('a device that cannot deliver', () {
+    late CalendarCheckService checks;
+
+    setUp(() async {
+      CalendarCheckService.reset();
+      checks = await CalendarCheckService.forTesting(db);
+      gateway.canDeliver = false;
+    });
+
+    tearDown(CalendarCheckService.reset);
+
+    CalendarEvent daily() => eventOf(
+      startDate: DateTime.utc(2026, 9, 1),
+      rule: const DailyRecurrence(),
+    );
+
+    Future<EventDigest> monthlyDigest() async =>
+        (await (await EventDigestService.getInstance()).create(
+          const EventDigest(id: '', categoryIds: {'gym'}),
+        ))!;
+
+    test('keeps an alert, a digest and a check, and arms and registers '
+        'none of them', () async {
+      await seed(event: daily());
+      final digest = await monthlyDigest();
+      final check = (await checks.create(
+        CalendarCheck(
+          id: 'draft',
+          rules: const [
+            CheckRule(
+              categoryIds: {'gym'},
+              target: 3,
+              comparison: CheckComparison.atLeast,
+            ),
+          ],
+          result: const CheckNotice(on: true, offset: 1, minute: 540),
+          createdAt: DateTime.utc(2026),
+        ),
+      ))!;
+      final scheduler = schedulerOf();
+
+      await scheduler.reconcileEvent('e1', AlertReconcileReason.eventChanged);
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+
+      expect(gateway.platform, isEmpty);
+      expect(gateway.armContextReads, 0);
+      expect(await registrations(), isEmpty);
+      expect(EventAlerts.alertsFor('e1').single.enabled, isTrue);
+      expect(EventDigests.byId(digest.id)!.enabled, isTrue);
+      expect(CalendarChecks.all.single.id, check.id);
+      expect(CalendarChecks.anyNotifying, isTrue);
+    });
+
+    test('retires what an earlier build registered, and settles none of it '
+        'as missed or delivered', () async {
+      gateway.canDeliver = true;
+      await seed(event: daily());
+      await events.upsert(
+        eventOf(id: 'b1', startDate: DateTime.utc(2026, 10, 4), time: null),
+      );
+      await monthlyDigest();
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      final before = await registrations();
+      expect({
+        for (final row in before) row.kind,
+      }, {AlertKind.scheduled.name, AlertKind.digest.name});
+
+      // The digest's instant and most of the alarms' are behind, the last
+      // alarm by an hour: what used to be listed as delivered and missed.
+      gateway
+        ..canDeliver = false
+        ..resetCalls();
+      now = DateTime(2026, 10, 1, 19);
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+
+      final after = await registrations();
+      expect(after, hasLength(before.length));
+      expect({
+        for (final row in after) row.state,
+      }, {AlertRegistrationState.cancelled.name});
+      expect(gateway.missed, isEmpty);
+      expect(await scheduler.recentEntries(), isEmpty);
+    });
+
+    test('arms no test alarm', () async {
+      final osId = await schedulerOf().scheduleTestAlarm(
+        title: 'Test',
+        delay: const Duration(seconds: 10),
+      );
+
+      expect(osId, isNull);
+      expect(gateway.platform, isEmpty);
+      expect(await registrations(), isEmpty);
+    });
+
+    test('the hub still lists what rings on the phone, and what is switched '
+        'off', () async {
+      await seed(event: daily());
+      await seed(
+        event: eventOf(id: 'e2'),
+        eventAlerts: [alertOf(id: 'a2', eventId: 'e2').copyWith(enabled: false)],
+      );
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+
+      final entries = await scheduler.hubEntries();
+
+      expect(
+        [
+          for (final entry in entries)
+            if (entry.event.id == 'e1') entry.fireAt,
+        ],
+        [for (var day = 15; day < 25; day++) DateTime(2026, 9, day, 18)],
+      );
+      final off = entries.singleWhere((entry) => entry.event.id == 'e2');
+      expect(off.alert.enabled, isFalse);
     });
   });
 

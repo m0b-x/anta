@@ -1,0 +1,19 @@
+# A click on the Dock's icon brings the window back as it was: after a close,
+# with the panel and the text in it, and out of the Dock. While the window is
+# on the screen it changes nothing.
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:calendar-add-event --wait id:event-title
+tap id:event-title
+type "QA reopen"
+window key cmd+w --expect hidden
+window reopen --inset 79
+expect id:mac-panel id:event-title "QA reopen"
+window key cmd+m --expect hidden
+window reopen --inset 79
+expect id:mac-panel id:event-title "QA reopen"
+window reopen --inset 79
+expect id:mac-panel id:event-title "QA reopen"
+tap id:event-close --wait id:unsaved-dialog
+tap id:unsaved-discard --wait-gone id:mac-panel
+expect id:calendar-month-title
+errors --strict

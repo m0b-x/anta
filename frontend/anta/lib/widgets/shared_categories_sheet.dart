@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/share/share_bloc.dart';
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -95,26 +94,14 @@ class SharedCategoriesSheet extends StatelessWidget {
     required ShareBloc bloc,
     required PartnerLook partner,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.filler,
       // A category's own sheet covers this one, and may do so while it is
       // still sliding in: its rows are then read again once that sheet has
       // gone.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: SharedCategoriesSheet(bloc: bloc, partner: partner),
-        ),
+        child: SharedCategoriesSheet(bloc: bloc, partner: partner),
       ),
     );
   }

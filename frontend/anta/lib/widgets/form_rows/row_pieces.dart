@@ -119,7 +119,7 @@ class FormLabelValue extends StatelessWidget {
   /// same text.
   static TextStyle _valueStyle(Color color) => TextStyle(
     fontSize: FormMetrics.labelSize,
-    height: 20 / FormMetrics.labelSize,
+    height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
     fontWeight: FontWeight.w400,
     color: color,
     fontFeatures: const [FontFeature.tabularFigures()],
@@ -245,7 +245,7 @@ class FormLabelValue extends StatelessWidget {
           builder: (context, constraints) => Row(
             children: [
               Expanded(child: labelText),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: _besideGap(constraints.maxWidth),
@@ -297,7 +297,7 @@ class FormLabelValue extends StatelessWidget {
             ? Row(
                 children: [
                   labelText,
-                  const SizedBox(width: FormMetrics.gap),
+                  SizedBox(width: FormMetrics.gap),
                   Expanded(
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
@@ -418,7 +418,8 @@ class FormTrailingButton extends StatelessWidget {
   /// Narrower than the square for a pair that has to fit a pinned row — the
   /// practice band's back and forward (D87) — where two full targets would
   /// wrap the line beside them; the height stays the 48 dp target.
-  final double width;
+  double get width => _width ?? FormMetrics.trailingButtonSize;
+  final double? _width;
 
   const FormTrailingButton({
     super.key,
@@ -428,8 +429,8 @@ class FormTrailingButton extends StatelessWidget {
     this.color,
     this.disabledColor,
     this.identifier,
-    this.width = FormMetrics.trailingButtonSize,
-  });
+    double? width,
+  }) : _width = width;
 
   @override
   Widget build(BuildContext context) {
@@ -449,6 +450,44 @@ class FormTrailingButton extends StatelessWidget {
       return AutomationId(identifier: id, child: button);
     }
     return button;
+  }
+}
+
+/// A row's switch, laid out as well as drawn at [FormMetrics.switchScale]: a
+/// paint-only scale would leave Material's box to set the row's height.
+class _RowSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final MaterialTapTargetSize tapTargetSize;
+
+  const _RowSwitch({
+    required this.value,
+    required this.onChanged,
+    required this.tapTargetSize,
+  });
+
+  /// The height of Material's switch at each of its target sizes, which has
+  /// no public name.
+  static const double _shrunkHeight = 40;
+  static const double _paddedHeight = 48;
+
+  @override
+  Widget build(BuildContext context) {
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      materialTapTargetSize: tapTargetSize,
+    );
+    final scale = FormMetrics.switchScale;
+    if (scale == 1) return toggle;
+    final height = switch (tapTargetSize) {
+      MaterialTapTargetSize.shrinkWrap => _shrunkHeight,
+      MaterialTapTargetSize.padded => _paddedHeight,
+    };
+    return SizedBox(
+      height: height * scale,
+      child: FittedBox(child: toggle),
+    );
   }
 }
 

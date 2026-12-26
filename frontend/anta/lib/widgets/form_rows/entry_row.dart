@@ -183,7 +183,7 @@ class FormEntryRow extends FormDividedRow {
     final Widget end = button != null
         ? IgnorePointer(ignoring: !enabled, child: button)
         : reserveTrailingSlot
-        ? const SizedBox.square(dimension: FormMetrics.trailingButtonSize)
+        ? SizedBox.square(dimension: FormMetrics.trailingButtonSize)
         : const SizedBox(width: FormMetrics.rowEndPadding);
     final firstLine = FormMetrics.entryRowHeight(
       MediaQuery.textScalerOf(context),
@@ -195,7 +195,7 @@ class FormEntryRow extends FormDividedRow {
           )
         : child;
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(left: RowMetrics.groupInset),
         child: Row(
@@ -204,9 +204,11 @@ class FormEntryRow extends FormDividedRow {
               : CrossAxisAlignment.center,
           children: [
             onFirstLine(FormGlyph(icon: glyph)),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(child: field),
             onFirstLine(end),
+            if (button != null || reserveTrailingSlot)
+              SizedBox(width: FormMetrics.trailingButtonInset),
           ],
         ),
       ),

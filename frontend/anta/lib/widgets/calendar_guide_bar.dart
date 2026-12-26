@@ -4,6 +4,7 @@ import 'package:table_calendar/table_calendar.dart' show CalendarFormat;
 import '../constants/app_bar_metrics.dart';
 import 'automation_id.dart';
 import 'calendar_header_menus.dart';
+import 'toolbar_ends.dart';
 
 /// A calendar view's bar over a guide demo: the title as the view menu, then
 /// the view's actions, in the real bars' sizes and colours.
@@ -60,7 +61,7 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
   ];
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
+  Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
   /// The calendar page's funnel: a badge counting the active filters on the
   /// glyph, out of the button's merged node. Null [onPressed] draws it
@@ -100,7 +101,7 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
       size: AppBarMetrics.glyphSize,
       color: colorScheme.onSurface,
     );
-    return AppBar(
+    final bar = AppBar(
       primary: primary,
       automaticallyImplyLeading: automaticallyImplyLeading,
       titleSpacing: CalendarViewMenu.titleSpacing,
@@ -122,5 +123,7 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
       actionsIconTheme: glyphs,
       actions: actions,
     );
+    // On a stage it is a picture in the page, away from the window's buttons.
+    return primary ? ToolbarEndsInset(child: bar) : bar;
   }
 }

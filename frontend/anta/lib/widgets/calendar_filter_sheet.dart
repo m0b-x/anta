@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_priorities.dart';
@@ -125,35 +124,19 @@ class CalendarFilterSheet extends StatefulWidget {
       }
       if (!context.mounted) return null;
     }
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<CalendarGridFilters>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<CalendarGridFilters>(
+      context,
+      kind: FormSheetKind.subSheet,
       // A sub-sheet opened while this one is still sliding in, or while its
       // presets are still loading, covers it before it has settled.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CalendarFilterSheet(
-            initialFilters: filters,
-            sandbox: sandbox,
-            scope: scope,
-            partnerLook: partnerLook,
-            presets: presets,
-            chipRows: chipRows,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: CalendarFilterSheet(
+          initialFilters: filters,
+          sandbox: sandbox,
+          scope: scope,
+          partnerLook: partnerLook,
+          presets: presets,
+          chipRows: chipRows,
         ),
       ),
     );
@@ -606,7 +589,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final all = _presets?.presets ?? const <CalendarFilterPreset>[];
     final rows = widget.chipRows;
     final style = Theme.of(context).textTheme.bodyMedium!.merge(
-      const TextStyle(
+      TextStyle(
         fontSize: FormMetrics.chipFontSize,
         fontWeight: FontWeight.w500,
       ),

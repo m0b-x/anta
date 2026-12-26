@@ -105,7 +105,7 @@ class _GuideBookPageState extends State<GuideBookPage> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (_setup != null && route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
     final locale = Localizations.localeOf(context);
     if (locale == _sectionsLocale) return;
@@ -148,7 +148,7 @@ class _GuideBookPageState extends State<GuideBookPage> with RouteAware {
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _setup?.dispose();
     _searchController.dispose();
     super.dispose();

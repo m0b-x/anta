@@ -15424,6 +15424,177 @@ class AppLocalizationsRo extends AppLocalizations {
   String get linkedViewsSaveFailed => 'Legăturile nu au putut fi salvate';
 
   @override
+  String get menuFile => 'Fișier';
+
+  @override
+  String get menuEdit => 'Editare';
+
+  @override
+  String get menuFormat => 'Format';
+
+  @override
+  String get menuView => 'Vizualizare';
+
+  @override
+  String get menuGo => 'Accesare';
+
+  @override
+  String get menuWindow => 'Fereastră';
+
+  @override
+  String get menuHelp => 'Ajutor';
+
+  @override
+  String get menuAboutAnta => 'Despre ANTA';
+
+  @override
+  String get menuSettings => 'Configurări…';
+
+  @override
+  String get menuHideAnta => 'Ascundeți ANTA';
+
+  @override
+  String get menuHideOthers => 'Ascundeți restul';
+
+  @override
+  String get menuQuitAnta => 'Închideți aplicația ANTA';
+
+  @override
+  String get menuNewNote => 'Notiță nouă';
+
+  @override
+  String get menuNewFolder => 'Folder nou';
+
+  @override
+  String get menuNewEvent => 'Eveniment nou';
+
+  @override
+  String get menuNewEventFromTemplate => 'Eveniment nou din șablon';
+
+  @override
+  String get menuCloseWindow => 'Închideți fereastra';
+
+  @override
+  String get menuSave => 'Salvați';
+
+  @override
+  String get menuImport => 'Importați…';
+
+  @override
+  String get menuSendCopy => 'Trimiteți o copie…';
+
+  @override
+  String get menuExportEvents => 'Exportați evenimentele (.ics)…';
+
+  @override
+  String get menuUndo => 'Infirmați';
+
+  @override
+  String get menuRedo => 'Refaceți';
+
+  @override
+  String get menuCut => 'Tăiați';
+
+  @override
+  String get menuCopy => 'Copiați';
+
+  @override
+  String get menuPaste => 'Lipiți';
+
+  @override
+  String get menuSelectAll => 'Selectați tot';
+
+  @override
+  String get menuSearchAllNotes => 'Căutați în toate notițele…';
+
+  @override
+  String get menuFindInNote => 'Găsiți în notiță…';
+
+  @override
+  String get menuFindAndReplace => 'Găsiți și înlocuiți…';
+
+  @override
+  String get menuFindNext => 'Găsiți următorul';
+
+  @override
+  String get menuFindPrevious => 'Găsiți anteriorul';
+
+  @override
+  String get menuBold => 'Aldin';
+
+  @override
+  String get menuItalic => 'Cursiv';
+
+  @override
+  String get menuCheckbox => 'Casetă de bifat';
+
+  @override
+  String get menuBulletedList => 'Listă cu marcatori';
+
+  @override
+  String get menuNumberedList => 'Listă numerotată';
+
+  @override
+  String get menuYourShortcuts => 'Scurtăturile tale';
+
+  @override
+  String get menuHideSidebar => 'Ascundeți bara laterală';
+
+  @override
+  String get menuShowSidebar => 'Afișați bara laterală';
+
+  @override
+  String get menuHideDayColumn => 'Ascundeți coloana zilei';
+
+  @override
+  String get menuShowDayColumn => 'Afișați coloana zilei';
+
+  @override
+  String get menuTwoWeeks => '2 săptămâni';
+
+  @override
+  String get menuPreviewNote => 'Previzualizați notița';
+
+  @override
+  String get menuZoomIn => 'Zoom înainte';
+
+  @override
+  String get menuZoomOut => 'Zoom înapoi';
+
+  @override
+  String get menuActualSize => 'Dimensiune efectivă';
+
+  @override
+  String get menuEnterFullScreen => 'Afișați pe tot ecranul';
+
+  @override
+  String get menuExitFullScreen => 'Opriți afișarea pe tot ecranul';
+
+  @override
+  String get menuAllNotes => 'Toate notițele';
+
+  @override
+  String get menuForward => 'Înainte';
+
+  @override
+  String get menuPrevious => 'Perioada anterioară';
+
+  @override
+  String get menuNext => 'Perioada următoare';
+
+  @override
+  String get menuGoToDate => 'Afișați data de…';
+
+  @override
+  String get menuMinimize => 'Minimizați';
+
+  @override
+  String get menuZoomWindow => 'Zoom';
+
+  @override
+  String get menuBringAllToFront => 'Aduceți tot în față';
+
+  @override
   String get generatorTitle => 'Generator';
 
   @override

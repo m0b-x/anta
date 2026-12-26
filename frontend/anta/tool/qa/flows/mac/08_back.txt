@@ -1,0 +1,17 @@
+# Back, from a page over the shell and inside it.
+# - A folder opened from Root covers the sidebar today, so its back is the
+#   navigator's own: Root's rows are there again.
+# - With the shell in front there is no page to leave, and back is asked of
+#   the section: Root's selection ends and Root stays.
+# - Once nothing in the section wants it either, back leaves the app as it is.
+tap "Training" --wait-gone id:drawer-recent
+expect id:nav-back --absent "Money"
+key back --wait id:drawer-recent
+expect "Money" "Training" id:sidebar-list
+longpress "Money" --wait id:row-action-select
+tap id:row-action-select --wait id:selection-label
+key back --wait-gone id:selection-label
+expect "Money" id:drawer-recent id:sidebar-list
+key back
+expect "Money" id:drawer-recent id:sidebar-list
+errors --strict

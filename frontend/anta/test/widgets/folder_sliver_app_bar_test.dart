@@ -13,7 +13,7 @@ import 'package:anta/widgets/leading_nav_pair.dart';
 /// that slips past this suite moves every row on the browser by the amount it
 /// changed.
 void main() {
-  const collapseThreshold =
+  final collapseThreshold =
       FolderSliverAppBar.expandedHeightNested -
       FolderSliverAppBar.collapsedHeight +
       8;

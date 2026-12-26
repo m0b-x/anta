@@ -268,11 +268,11 @@ class QaBootstrap {
     final marker = File(p.join(documentsPath, QaMode.resetMarker));
     if (!await marker.exists()) return false;
 
-    if (databaseName == _ownerDatabaseName) {
+    if (isOwnerDatabase(databaseName)) {
       _say(
         'reset',
         false,
-        'reset refused: ANTA_QA_DB is "$_ownerDatabaseName", '
+        'reset refused: ANTA_QA_DB is "$databaseName", '
             'which is the owner database',
       );
       await _deleteQuietly(marker);
@@ -329,11 +329,25 @@ class QaBootstrap {
   /// Imports the seed marker's contents, then removes the marker — including
   /// when the import throws, so a bad fixture costs one launch rather than
   /// every launch after it.
+  ///
+  /// Refused on the owner's database like the reset, and apart from it: a
+  /// seed left without a reset would otherwise be imported into it.
   Future<void> applySeedMarker() async {
     if (!enabled) return;
 
     final marker = File(p.join(documentsPath, QaMode.seedMarker));
     if (!await marker.exists()) return;
+
+    if (isOwnerDatabase(databaseName)) {
+      _say(
+        'seed',
+        false,
+        'seed refused: ANTA_QA_DB is "$databaseName", '
+            'which is the owner database',
+      );
+      await _deleteQuietly(marker);
+      return;
+    }
 
     try {
       final json = await marker.readAsString();
@@ -369,7 +383,11 @@ class QaBootstrap {
   /// The on-disk directory every database lives in. Load-bearing runtime path.
   static const String _databaseDirectory = 'gym_notes';
 
-  /// The database a non-QA build opens by default, and the one a QA reset must
-  /// never delete.
+  /// Whether [name] is the database a non-QA build opens by default, which no
+  /// QA launch may reset or seed. In any case: the file systems of macOS and
+  /// Windows open the same file for `GYM_NOTES`.
+  static bool isOwnerDatabase(String name) =>
+      name.toLowerCase() == _ownerDatabaseName;
+
   static const String _ownerDatabaseName = 'gym_notes';
 }

@@ -239,7 +239,7 @@ final RegExp _breakingSpaces = RegExp(
 bool _chevronFits(BuildContext context, AppLocalizations l10n, double width) {
   final theme = Theme.of(context);
   final style = theme.textTheme.bodyLarge?.merge(
-    const TextStyle(
+    TextStyle(
       fontSize: GuideMetrics.hubTitleFontSize,
       fontWeight: GuideMetrics.hubTitleFontWeight,
     ),

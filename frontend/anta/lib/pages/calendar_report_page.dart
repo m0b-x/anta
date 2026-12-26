@@ -38,6 +38,7 @@ import '../services/app_navigator.dart';
 import '../services/calendar_report_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/category_allowlist.dart';
 import '../utils/event_agenda.dart';
 import '../utils/markdown_color_syntax.dart';
@@ -56,6 +57,7 @@ import '../widgets/report_group_stack.dart';
 import '../widgets/report_more_categories_sheet.dart';
 import '../widgets/report_refold_dim.dart';
 import '../widgets/route_subscription.dart';
+import '../widgets/toolbar_ends.dart';
 
 /// The calendar's third view (A): what happened and what is planned over a
 /// period, folded from the app-wide calendar into one `CalendarReport` by the
@@ -656,7 +658,10 @@ class _ReportViewState extends State<_ReportView>
               // The body pads itself by the larger of the keyboard and the
               // system inset, so it must see the keyboard's.
               resizeToAvoidBottomInset: false,
-              appBar: _buildBar(l10n, colorScheme, shown, hasEvents),
+              appBar: ToolbarEndsBar(
+                title: l10n.reportTitle,
+                child: _buildBar(l10n, colorScheme, shown, hasEvents),
+              ),
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -688,6 +693,8 @@ class _ReportViewState extends State<_ReportView>
       partnerListed: false,
     );
     return AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(
@@ -697,14 +704,8 @@ class _ReportViewState extends State<_ReportView>
         onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
-      iconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
+      iconTheme: ToolbarEndsBar.glyphs(context),
+      actionsIconTheme: ToolbarEndsBar.glyphs(context),
       backgroundColor: colorScheme.pageGround,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,

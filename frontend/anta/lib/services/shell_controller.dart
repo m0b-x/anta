@@ -1,0 +1,989 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import '../models/nav_destination.dart';
+import 'app_navigator.dart';
+import 'page_seat.dart';
+
+/// Where a page opened on the Mac lands.
+///
+/// [section] selects a sidebar row and gives its page the whole content area;
+/// [sectionList] selects it and seats its page in the list column, the detail
+/// beside it empty; [detail] replaces what the detail column shows, and in a
+/// section without a list what lies over its page; [deeper] goes one level
+/// down in the asking column. [root] pushes a route over the whole window, as
+/// on the phone.
+enum PagePlace { root, section, sectionList, detail, deeper }
+
+/// The columns beside the sidebar. A page that has the content area to itself
+/// sits in [detail], the column that is always there; [list] is drawn only
+/// for a section that has one.
+enum ShellColumn { list, detail }
+
+/// The pages opened without a `NavDestination` — launch restore cannot
+/// rebuild them — which a [PlaceRule] still has to be able to name.
+enum UnstampedPage {
+  newNote,
+  search,
+  reportDetail,
+  check,
+  guideTopic,
+  shortcutEditor,
+  vocabularyEditor,
+}
+
+/// Places one kind of page by the column that asked for it, null when none
+/// did: a sidebar row, the launch replay, a platform's tap.
+typedef PlaceRule = PagePlace Function(ShellColumn? from);
+
+PagePlace _section(ShellColumn? from) => PagePlace.section;
+PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
+
+/// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
+/// An absent one is a route over the window, as on the phone, so a surface
+/// moves into the columns with one entry here and no change to its `toX`.
+const Map<Enum, PlaceRule> shellPlaces = {
+  NavDestinationKind.calendar: _section,
+  NavDestinationKind.calendarOverview: _section,
+  NavDestinationKind.calendarReport: _section,
+  NavDestinationKind.calendarChecks: _section,
+  NavDestinationKind.calendarCategories: _section,
+  NavDestinationKind.alerts: _section,
+  NavDestinationKind.allNotes: _section,
+  NavDestinationKind.recentNotes: _section,
+  NavDestinationKind.counterManagement: _section,
+  NavDestinationKind.charts: _section,
+  UnstampedPage.reportDetail: _deeper,
+};
+
+/// One page in a column.
+class ColumnEntry {
+  ColumnEntry(this.page, {this.destination, this.openedFrom});
+
+  final Widget page;
+
+  /// The column that asked for the page, null when none did: a page the list
+  /// opened beside itself takes no keys, and one the detail opened does.
+  final ShellColumn? openedFrom;
+
+  /// What can rebuild [page] at the next launch; null for the root browser
+  /// and for a page nothing can rebuild.
+  final NavDestination? destination;
+
+  /// What the page's bar calls it, for the way back of a page over it. Null
+  /// until the bar has said, and for a bar whose title is no text. Set after
+  /// a frame, never in a build: another bar is listening.
+  final ValueNotifier<String?> title = ValueNotifier<String?>(null);
+
+  final Completer<Object?> _left = Completer<Object?>();
+
+  /// Completes when the entry leaves its column, as a push completes when its
+  /// route is popped: callers await one to refresh what they show.
+  Future<Object?> get left => _left.future;
+
+  /// What [PageSeat.guard] registered, oldest first. Keyed by an identity of
+  /// their own: two tear-offs may compare equal, and one leaving must not take
+  /// the other's out.
+  final Map<Object, _Guard> _guards = {};
+}
+
+typedef _Guard = ({ValueGetter<bool> isClean, LeaveAsk ask});
+
+/// What the user asked for that disposes pages and may have to wait for their
+/// guards. It ends in one of the two calls, or with the page of its [back].
+class _Move {
+  _Move(
+    this.reason, {
+    required this.going,
+    required this.carryOut,
+    required this.drop,
+    this.back,
+  });
+
+  final LeaveReason reason;
+
+  /// The pages it disposes, bottom first, read anew each time: the columns may
+  /// change while it waits. Null once it has nothing left to do.
+  final ValueGetter<List<ColumnEntry>?> going;
+  final VoidCallback carryOut;
+  final VoidCallback drop;
+
+  /// The page a way back takes, and what its callers are told; null for every
+  /// other move.
+  final ({ColumnEntry page, Completer<bool> left})? back;
+
+  bool hasWaited = false;
+
+  /// Whether the page it waited for took itself away from under a question its
+  /// own ask had put up, with nothing else over the shell
+  /// ([_Question.isAllOver]). That one holds the move back until it is closed;
+  /// anything else there may be the user's form, and drops it.
+  bool waitsForFront = false;
+}
+
+/// One guard being asked. Settled by its answer, or before that by the guard
+/// taken back, which has nothing left to keep.
+class _Question {
+  _Question(this.page, this.guard, this.ask);
+
+  /// Names the question to whatever its ask calls, across the ask's awaits.
+  static const Object zoneKey = #antaShellQuestion;
+
+  final ColumnEntry page;
+
+  /// Its key among the page's guards.
+  final Object guard;
+  final LeaveAsk ask;
+
+  /// The routes the ask itself has pushed: a push is heard of in the zone it
+  /// was made in, and the user's tap on another page is in none of this
+  /// question's. One the ask has pushed by somebody else, a bloc's listener,
+  /// goes for the user's.
+  final Set<Route<dynamic>> raised = {};
+
+  /// Whether what lies over [home] is of the ask's own raising, all of it.
+  bool isAllOver(Route<dynamic> home) {
+    final over = AppNavigator.routeObserver.mountedRoutes.where(
+      (route) =>
+          route.isActive &&
+          !identical(route, home) &&
+          identical(route.navigator, home.navigator),
+    );
+    return over.isNotEmpty && over.every(raised.contains);
+  }
+
+  final Completer<bool> _answer = Completer<bool>();
+
+  Future<bool> get answer => _answer.future;
+
+  void settle(bool mayGo) {
+    if (!_answer.isCompleted) _answer.complete(mayGo);
+  }
+}
+
+/// What the Mac's shell shows: the sidebar's selection and each column's
+/// pages.
+///
+/// A notifier and not a bloc, because `AppNavigator`'s helpers and the launch
+/// replay need an answer in the same call, with no context to find one by.
+/// Everything it decides, it decides while its shell is mounted and in front
+/// ([isInFront]); otherwise [place] leaves the page to the root navigator.
+class ShellController extends ChangeNotifier {
+  /// [root] is the root browser, which the content area shows while no
+  /// section is selected. [isSidebarHidden] is the app's own, which outlives
+  /// this; without one the choice lasts as long as the controller. [places] is
+  /// replaced by a test alone.
+  ShellController({
+    required Widget root,
+    ValueNotifier<bool>? isSidebarHidden,
+    @visibleForTesting Map<Enum, PlaceRule> places = shellPlaces,
+  }) : isSidebarHidden = isSidebarHidden ?? ValueNotifier<bool>(false),
+       _ownsSidebarHidden = isSidebarHidden == null,
+       _root = root,
+       _places = places,
+       _detail = [ColumnEntry(root)];
+
+  final Widget _root;
+  final Map<Enum, PlaceRule> _places;
+
+  /// Never both empty: the section's page is at the bottom of [_list], or of
+  /// [_detail] where there is no list.
+  List<ColumnEntry> _list = const [];
+  List<ColumnEntry> _detail;
+  final Map<RouteAware, _Heard> _listeners = {};
+  Object? _shell;
+  ModalRoute<dynamic>? _home;
+  int _revision = 0;
+
+  /// Whether a page route covers the pages, as the shell was told of it.
+  /// Not [PageSeat.isShown], which also knows of a page over a sheet.
+  bool _covered = false;
+
+  /// What happens once the guards have let the pages go: the newest target
+  /// asked for while one is [_asked].
+  _Move? _pending;
+
+  /// The one guard being asked, null while none is.
+  _Question? _asked;
+
+  /// The selected sidebar row; null is Root, the phone's "at home".
+  NavDestination? get section => _sectionPage.destination;
+
+  ColumnEntry get _sectionPage => _pages.first;
+
+  /// Every page, the list column's before the detail's, bottom first.
+  List<ColumnEntry> get _pages => [..._list, ..._detail];
+
+  List<ColumnEntry> _stack(ShellColumn column) => switch (column) {
+    ShellColumn.list => _list,
+    ShellColumn.detail => _detail,
+  };
+
+  /// The pages of [column], bottom first. The list column holds none in a
+  /// section without a list, and the detail none beside a list from which
+  /// nothing is opened.
+  List<ColumnEntry> stackOf(ShellColumn column) =>
+      List.unmodifiable(_stack(column));
+
+  /// What the navigation history records beneath the root's routes: the list
+  /// column's pages, then the detail's. A null is a page that cannot be
+  /// rebuilt, where recording stops. The root browser is left out, as the
+  /// phone's home is: every launch starts there.
+  List<NavDestination?> get path => [
+    for (final entry in _pages.skip(section == null ? 1 : 0)) entry.destination,
+  ];
+
+  /// Moves on every pick, placement and way back, one that changes nothing or
+  /// that a guard refuses included: the launch replay reads it to tell that
+  /// the user went somewhere while it was reading, and Root, where every
+  /// launch starts, is a choice too.
+  int get revision => _revision;
+
+  /// Whether the user hid the sidebar, never set for them by a window too
+  /// narrow for one. In the app it is `SidebarHidden`, which the next launch
+  /// finds again. Not part of what this notifies of, since no page moves by
+  /// it.
+  final ValueNotifier<bool> isSidebarHidden;
+  final bool _ownsSidebarHidden;
+
+  final ValueNotifier<double> _contentStart = ValueNotifier<double>(0);
+
+  /// Where the pages start, from the window's leading edge: past the sidebar
+  /// and its hairline while they stand beside each other, else zero. For what
+  /// is drawn over the window and belongs to the pages, a message.
+  ValueListenable<double> get contentStart => _contentStart;
+
+  /// The shell's to call, after the frame that laid it out.
+  void contentStartsAt(double start) => _contentStart.value = start;
+
+  final _Signal _listAskedAgain = _Signal();
+
+  /// Tells that the list asked for the page the detail shows already. No page
+  /// moves by it, so this notifier is silent, but the keys do: they go to the
+  /// list as when its row opens another page (D40 of `docs/macos-seam.md`).
+  Listenable get listAskedAgain => _listAskedAgain;
+
+  ShellColumn? _landed;
+
+  /// The column the last [place] seated its page in, or found it in already;
+  /// null when it answered null, and while its page waits for a guard. The
+  /// launch replay asks for each page from there.
+  ///
+  /// To be read in the same turn as the [place]: finding a section's page
+  /// there already is the way back to it ([leaveToFirst]), and that writes
+  /// here whoever asked for it, as Root does ([showRoot]).
+  ShellColumn? get landed => _landed;
+
+  /// Whether the shell is the page the user is on: mounted, with no page,
+  /// sheet, dialog or menu over it.
+  bool get isInFront => _home?.isCurrent ?? false;
+
+  /// Whether the home route has something of its own to close before anything
+  /// in a column is left — an open drawer.
+  bool get hasLocalHistory => _home?.willHandlePopInternally ?? false;
+
+  /// Whether a shell is mounted.
+  bool get isAttached => _home != null;
+
+  /// Whether [route] is the one the shell is mounted in.
+  bool isHome(Route<dynamic> route) => identical(route, _home);
+
+  /// [shell], the mounted widget's own state, is in [home] now.
+  void attach(Object shell, ModalRoute<dynamic> home) {
+    // Pages that were over it before it could hear of them. In the same route
+    // it goes on hearing.
+    if (!identical(home, _home)) _covered = !RouteSeat(home).isShown;
+    _shell = shell;
+    _home = home;
+  }
+
+  /// [shell] is gone; until the next [attach] nothing is placed.
+  ///
+  /// By the mount and not by its route: a shell remounted in the same route
+  /// attaches before the old one is disposed, and must keep what it has.
+  void detach(Object shell) {
+    if (!identical(shell, _shell)) return;
+    _shell = null;
+    _home = null;
+    // Its pages go with it, and one may let go only after another controller
+    // has taken this one's place.
+    _listeners.clear();
+    _covered = false;
+    _endRound();
+  }
+
+  @override
+  void dispose() {
+    _endRound();
+    if (_ownsSidebarHidden) isSidebarHidden.dispose();
+    _contentStart.dispose();
+    _listAskedAgain.dispose();
+    super.dispose();
+  }
+
+  /// Gives up what is pending and the question it waits for: an answer that
+  /// comes later touches nothing, and the next move does not wait for it.
+  void _endRound() {
+    _asked = null;
+    _dropPending();
+  }
+
+  /// Tells [page], seated in [seat], what the route observer tells a page on
+  /// a route: `didPush` at once, `didPushNext` when it is covered,
+  /// `didPopNext` when it is shown again, `didPop` when its entry leaves the
+  /// column. One built while it is covered hears only the way back, as on the
+  /// phone, and reads [PageSeat.isShown] until then.
+  void listen(RouteAware page, ColumnSeat seat) {
+    if (identical(_listeners[page]?.seat.entry, seat.entry)) return;
+    // Gone already: a page may be built once more after its `didPop`, and
+    // asks again then.
+    if (!stackOf(seat.column).contains(seat.entry)) return;
+    _listeners[page] = _Heard(seat, covered: _isCovered(seat));
+    page.didPush();
+  }
+
+  /// Tells [page] nothing more, in a delivery under way included.
+  void unlisten(RouteAware page) => _listeners.remove(page);
+
+  /// A page route was pushed on the home itself, the one push a page on the
+  /// phone hears of; the pages shown are told `didPushNext`.
+  void homeCovered() {
+    _covered = true;
+    _tellShown();
+  }
+
+  /// A page route was popped to the home; the pages shown again are told
+  /// `didPopNext`. That includes one that heard of no cover, the page having
+  /// been pushed from a sheet that went first: so it is on the phone.
+  void homeShownAgain() {
+    _covered = false;
+    for (final heard in _listeners.values) {
+      heard.covered = true;
+    }
+    _tellShown();
+  }
+
+  /// The route observer's to call after every change of the routes, a sheet's
+  /// and a dialog's too: the home itself hears of neither, nor of a page
+  /// removed and not popped. [pushed] is the route that came, null when one
+  /// went; to be called in the pusher's own turn, for whose zone it reads.
+  void routesChanged({Route<dynamic>? pushed}) {
+    final asked = _asked;
+    if (pushed != null &&
+        asked != null &&
+        identical(Zone.current[_Question.zoneKey], asked)) {
+      asked.raised.add(pushed);
+    }
+    _endStaleCover();
+    // Not in this call: the navigator is in the middle of its change, and a
+    // guard may open its question.
+    if (_pending?.waitsForFront ?? false) scheduleMicrotask(_goOnInFront);
+  }
+
+  void _goOnInFront() {
+    final move = _pending;
+    if (move == null || !move.waitsForFront || !isInFront) return;
+    move.waitsForFront = false;
+    _advance();
+  }
+
+  /// Ends a cover that no page over the home explains any more: the pages
+  /// under one that was removed would stay covered.
+  void _endStaleCover() {
+    final home = _home;
+    if (!_covered || home == null || !RouteSeat(home).isShown) return;
+    _covered = false;
+    _tellShown();
+  }
+
+  /// By what the pages are told and not by [PageSeat.isShown]: a page pushed
+  /// from a sheet hides them, and tells them nothing.
+  bool _isCovered(ColumnSeat seat) => _covered || !_isTop(seat);
+
+  /// Tells each page that listens that it was covered or uncovered since it
+  /// was last told; with nothing changed, it says nothing.
+  void _tellShown() {
+    for (final MapEntry(key: page, value: heard)
+        in _listeners.entries.toList()) {
+      if (!identical(_listeners[page], heard)) continue;
+      final covered = _isCovered(heard.seat);
+      if (covered == heard.covered) continue;
+      heard.covered = covered;
+      _tell(covered ? page.didPushNext : page.didPopNext);
+    }
+  }
+
+  /// One page's failure is reported and costs neither the others their call
+  /// nor the shell its change, as with a [ChangeNotifier]'s listeners.
+  void _tell(VoidCallback told) {
+    try {
+      told();
+    } catch (e, st) {
+      _report(
+        e,
+        st,
+        'while telling a page that it was covered, shown again or left',
+      );
+    }
+  }
+
+  void _report(Object error, StackTrace stack, String doing) =>
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'anta shell',
+          context: ErrorDescription(doing),
+        ),
+      );
+
+  void _tellGone(ColumnEntry entry) {
+    for (final MapEntry(key: page, value: heard)
+        in _listeners.entries.toList()) {
+      if (!identical(heard.seat.entry, entry)) continue;
+      if (!identical(_listeners[page], heard)) continue;
+      _listeners.remove(page);
+      _tell(page.didPop);
+    }
+  }
+
+  /// Seats [page], stamped [to] or named by [kind], or answers null: push it
+  /// on the root.
+  ///
+  /// Null while anything is over the shell (D4 of `docs/macos-seam.md`), or a
+  /// page asked for from a dialog or a full-window page would open behind it.
+  /// The future completes with null when the page is replaced, and when it is
+  /// never shown: a guard kept what is there ([PageSeat.guard]), or while it
+  /// was asked a newer pick overtook this one or something was opened over
+  /// the shell. A second click on a row does not stack its page twice: where
+  /// the page is on top already nothing changes, the selected section's own
+  /// page is brought back ([showSection]), and the future is completed. The
+  /// page is known by [NavDestination.isSamePlaceAs].
+  ///
+  /// The column that asks is the one [from] is in, or [fromColumn] for a
+  /// caller without a context.
+  Future<T?>? place<T>(
+    BuildContext? from,
+    Widget page,
+    NavDestination? to,
+    UnstampedPage? kind, {
+    ShellColumn? fromColumn,
+  }) {
+    _landed = null;
+    final rule = _places[to?.kind ?? kind];
+    if (rule == null || !isInFront) return null;
+    final asking = from == null ? fromColumn : ShellSeat.of(from)?.seat.column;
+    final place = rule(asking);
+    final ShellColumn column;
+    final NavDestination? there;
+    switch (place) {
+      case PagePlace.root:
+        return null;
+      case PagePlace.section || PagePlace.sectionList:
+        // A section is found again by its destination: in the sidebar, and at
+        // the next launch.
+        if (to == null) return null;
+        if (to.isSamePlaceAs(section)) {
+          showSection();
+          return Future<T?>.value();
+        }
+        column = place == PagePlace.section
+            ? ShellColumn.detail
+            : ShellColumn.list;
+        there = null;
+      case PagePlace.detail:
+        column = ShellColumn.detail;
+        there = _detail.lastOrNull?.destination;
+      case PagePlace.deeper:
+        column = _columnBelow(asking);
+        there = _stack(column).last.destination;
+    }
+    _revision++;
+    if (to != null && to.isSamePlaceAs(there)) {
+      _dropPending();
+      _landed = column;
+      if (place == PagePlace.detail && asking == ShellColumn.list) {
+        _listAskedAgain.send();
+      }
+      return Future<T?>.value();
+    }
+    final entry = ColumnEntry(page, destination: to, openedFrom: asking);
+    switch (place) {
+      case PagePlace.detail:
+        _replaceDetail(entry);
+      case PagePlace.deeper:
+        _cover(entry, column);
+      case _:
+        _select(entry, column);
+    }
+    return entry.left.then((result) => result as T?);
+  }
+
+  /// The column a page goes deeper in, one with a page to lie on: [asking],
+  /// unless its page was gone when it asked.
+  ShellColumn _columnBelow(ShellColumn? asking) {
+    if (asking != null && _stack(asking).isNotEmpty) return asking;
+    return _list.isEmpty ? ShellColumn.detail : ShellColumn.list;
+  }
+
+  /// Selects Root, or brings the root browser back where Root is selected
+  /// ([showSection]). Not a [place]: the root browser has no destination,
+  /// since the phone never pushes it.
+  void showRoot() {
+    if (section == null) {
+      showSection();
+      return;
+    }
+    _revision++;
+    _select(ColumnEntry(_root), ShellColumn.detail);
+  }
+
+  /// Brings the selected section's own page back from under what lies over it
+  /// in its column; the other column keeps what it shows.
+  void showSection() => _toFirst(
+    _list.isEmpty ? ShellColumn.detail : ShellColumn.list,
+    LeaveReason.section,
+  );
+
+  /// Goes back to the first page of [column] in one move, asked for as a pick
+  /// is: a page that refuses keeps them all. With that page on top already it
+  /// changes nothing, and calls off what is pending as any pick does.
+  ///
+  /// The first page is the one there when the guards have answered: should it
+  /// take itself away meanwhile, the next one up is, and stays.
+  void leaveToFirst(ShellColumn column) => _toFirst(column, LeaveReason.back);
+
+  void _toFirst(ShellColumn column, LeaveReason reason) {
+    _revision++;
+    _move(
+      _Move(
+        reason,
+        going: () => _stack(column).skip(1).toList(),
+        carryOut: () {
+          _landed = column;
+          final pages = _stack(column);
+          if (pages.length < 2) return;
+          _showIn(column, [pages.first]);
+        },
+        drop: () {},
+      ),
+    );
+  }
+
+  /// Whether [backSeat] names a page.
+  bool get canGoBack => backSeat != null;
+
+  /// The page a way back takes when no page asks for it, a menu's or the
+  /// mouse's back button (`AppNavigator.goBack`): the detail column's top one
+  /// while another lies beneath it, else the list's. Null while anything is
+  /// over the shell, where the page to go back from is not one of these.
+  ColumnSeat? get backSeat {
+    if (!isInFront) return null;
+    for (final column in [ShellColumn.detail, ShellColumn.list]) {
+      final pages = _stack(column);
+      if (pages.length > 1) return ColumnSeat(this, column, pages.last);
+    }
+    return null;
+  }
+
+  /// Whether the page in [seat] has another beneath it to go back to.
+  bool hasPageBelow(ColumnSeat seat) =>
+      _stack(seat.column).indexOf(seat.entry) > 0;
+
+  /// Goes back one page in [column], handing [result] to whoever opened it,
+  /// and answers whether it did.
+  ///
+  /// Never from a column's only page: another row leaves that one, not a way
+  /// back.
+  ///
+  /// The page may stay for the reasons a page is not [place]d, and it is
+  /// asked once: a second way back from the same page joins the first, with
+  /// the first's result, and both are told whether it went. A page that takes
+  /// itself away meanwhile has gone, and with its own result; one left alone
+  /// in its column meanwhile stays.
+  Future<bool> leaveTop(ShellColumn column, [Object? result]) {
+    final pages = _stack(column);
+    if (pages.length < 2) return Future<bool>.value(false);
+    return _goBack(column, pages.last, result);
+  }
+
+  /// [leaveTop] for the page in [seat]: nothing unless it is the top one, so
+  /// that a page which leaves after an await does not take its successor
+  /// away.
+  Future<bool> leaveSeat(ColumnSeat seat, [Object? result]) =>
+      _isTop(seat) ? leaveTop(seat.column, result) : Future<bool>.value(false);
+
+  /// The page in [seat] takes itself away, whatever is over the window or
+  /// over the page. Any but the section's own: the only page beside a list
+  /// leaves the detail empty.
+  ///
+  /// Not a [_Move], which is what the user asked for: it asks no guard, the
+  /// page's own included, and leaves a pick that waits waiting. The pick only
+  /// loses a question this page was being asked, and goes on: at once, or,
+  /// with what this page's ask had put up still open, once that is closed.
+  /// Under anything else it is dropped, as under an answer ([_advance]).
+  void _leave(ColumnSeat seat, Object? result) {
+    final ColumnSeat(:column, :entry) = seat;
+    final pages = _stack(column);
+    if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
+    _revision++;
+    final asked = _asked;
+    Completer<bool>? wayBack;
+    if (_pending case _Move(:final back?) when identical(back.page, entry)) {
+      _pending = null;
+      wayBack = back.left;
+    }
+    _showIn(column, [
+      for (final page in pages)
+        if (!identical(page, entry)) page,
+    ], result: result);
+    wayBack?.complete(true);
+    if (asked == null || !identical(asked.page, entry)) return;
+    if (_home case final home? when asked.isAllOver(home)) {
+      _pending?.waitsForFront = true;
+    } else {
+      _advance();
+    }
+  }
+
+  bool _isTop(ColumnSeat seat) =>
+      identical(_stack(seat.column).lastOrNull, seat.entry);
+
+  Future<bool> _goBack(ShellColumn column, ColumnEntry top, Object? result) {
+    // Its ask would wait for the move, and the move for its ask.
+    if (_asked case final asked?
+        when identical(asked.page, top) &&
+            identical(Zone.current[_Question.zoneKey], asked)) {
+      assert(false, "a page's ask answers, and asks for no way back");
+      return Future<bool>.value(false);
+    }
+    if (_pending case _Move(:final back?) when identical(back.page, top)) {
+      return back.left.future;
+    }
+    _revision++;
+    final left = Completer<bool>();
+    _move(
+      _Move(
+        LeaveReason.back,
+        going: () => switch (_stack(column)) {
+          // The one beneath may have taken itself away meanwhile.
+          [_, ..., final last] when identical(last, top) => [top],
+          _ => null,
+        },
+        carryOut: () {
+          final pages = _stack(column);
+          _showIn(column, pages.sublist(0, pages.length - 1), result: result);
+          left.complete(true);
+        },
+        drop: () => left.complete(false),
+        back: (page: top, left: left),
+      ),
+    );
+    return left.future;
+  }
+
+  /// Has [guard] stand for [entry]; returns its unregister. One taken back
+  /// while it is asked counts as a yes: its page is gone, or has nothing left
+  /// to keep, and its answer may never come.
+  VoidCallback _register(ColumnEntry entry, _Guard guard) {
+    final key = Object();
+    entry._guards[key] = guard;
+    return () {
+      entry._guards.remove(key);
+      if (_asked case final asked? when identical(asked.guard, key)) {
+        asked.settle(true);
+      }
+    };
+  }
+
+  /// Makes [entry] the section's page, alone in [column]; every page goes.
+  void _select(ColumnEntry entry, ShellColumn column) => _move(
+    _Move(
+      LeaveReason.section,
+      going: () => _pages,
+      carryOut: () {
+        _landed = column;
+        final hasList = column == ShellColumn.list;
+        _show(list: [if (hasList) entry], detail: [if (!hasList) entry]);
+      },
+      drop: () => entry._left.complete(),
+    ),
+  );
+
+  /// Seats [entry] in the detail column in place of all it holds, but for the
+  /// section's own page, which it lies over.
+  void _replaceDetail(ColumnEntry entry) {
+    int kept() => _list.isEmpty ? 1 : 0;
+    _move(
+      _Move(
+        LeaveReason.replaced,
+        going: () => _detail.sublist(kept()),
+        carryOut: () {
+          _landed = ShellColumn.detail;
+          _show(list: _list, detail: [..._detail.take(kept()), entry]);
+        },
+        drop: () => entry._left.complete(),
+      ),
+    );
+  }
+
+  /// Seats [entry] over the top page of [column]. Nothing goes, so it waits
+  /// for nobody, and only calls off what is pending.
+  void _cover(ColumnEntry entry, ShellColumn column) => _move(
+    _Move(
+      LeaveReason.replaced,
+      going: () => const [],
+      carryOut: () {
+        _landed = column;
+        _showIn(column, [..._stack(column), entry]);
+      },
+      drop: () => entry._left.complete(),
+    ),
+  );
+
+  /// Carries [move] out in this call when every page it disposes is clean,
+  /// else once the guards have let go. One that arrives while one is asked
+  /// takes the place of the one waiting.
+  void _move(_Move move) {
+    _dropPending();
+    _pending = move;
+    _advance();
+  }
+
+  void _dropPending() {
+    final dropped = _pending;
+    _pending = null;
+    dropped?.drop();
+  }
+
+  /// Carries out what is pending, or asks the next guard it has to wait for.
+  ///
+  /// Every page is read again each time, those that said yes included:
+  /// something may have been typed into one while another was asked. The move
+  /// follows in the same turn as the check, so nothing can be typed between
+  /// the two.
+  void _advance() {
+    final move = _pending;
+    if (move == null) return;
+    final going = move.going();
+    // A form opened over the page while it was asked would hand its result to
+    // a page that is gone.
+    if (going == null || (move.hasWaited && !isInFront)) {
+      _dropPending();
+      return;
+    }
+    final dirty = _firstDirty(going);
+    if (dirty == null) {
+      // Before the move: its listeners may ask for another.
+      _pending = null;
+      move.carryOut();
+      return;
+    }
+    move.hasWaited = true;
+    if (_asked == null) unawaited(_ask(dirty, move.reason));
+  }
+
+  /// The guard to ask next, the top page's newest first, or null when all of
+  /// [going] are clean.
+  _Question? _firstDirty(List<ColumnEntry> going) {
+    for (final page in going.reversed) {
+      for (final MapEntry(:key, value: guard)
+          in page._guards.entries.toList().reversed) {
+        if (!_isClean(guard)) return _Question(page, key, guard.ask);
+      }
+    }
+    return null;
+  }
+
+  bool _isClean(_Guard guard) {
+    try {
+      return guard.isClean();
+    } catch (e, st) {
+      _report(e, st, 'while asking a page whether it is clean');
+      return false;
+    }
+  }
+
+  Future<void> _ask(_Question question, LeaveReason reason) async {
+    _asked = question;
+    unawaited(_answerOf(question, reason).then(question.settle));
+    final mayGo = await question.answer;
+    // The shell went, or the page did.
+    if (!identical(_asked, question)) return;
+    _asked = null;
+    if (!mayGo || !_keptItsWord(question)) _refuse(question.page);
+    _advance();
+  }
+
+  Future<bool> _answerOf(_Question question, LeaveReason reason) async {
+    try {
+      return await runZoned(
+        () => question.ask(reason),
+        zoneValues: {_Question.zoneKey: question},
+      );
+    } catch (e, st) {
+      _report(e, st, 'while asking a page whether it may go');
+      return false;
+    }
+  }
+
+  /// Whether the page that said yes is clean now. One that is not would be
+  /// asked again for ever, or lose what it still holds.
+  bool _keptItsWord(_Question question) {
+    final guard = question.page._guards[question.guard];
+    if (guard == null || _isClean(guard)) return true;
+    _report(
+      StateError('A page said it may go, and is not clean.'),
+      StackTrace.current,
+      'while asking a page whether it may go',
+    );
+    return false;
+  }
+
+  /// [page] stays, and what is pending with it, unless that is a newer move
+  /// which leaves [page] where it is.
+  void _refuse(ColumnEntry page) {
+    if (_pending?.going()?.contains(page) ?? false) _dropPending();
+  }
+
+  /// [_show] with [pages] in [column] and the other as it is.
+  void _showIn(ShellColumn column, List<ColumnEntry> pages, {Object? result}) =>
+      switch (column) {
+        ShellColumn.list => _show(list: pages, detail: _detail, result: result),
+        ShellColumn.detail => _show(list: _list, detail: pages, result: result),
+      };
+
+  /// Puts [list] and [detail] in the columns. A page in neither is gone, and
+  /// hands [result] to whoever opened it: a page that leaves by itself or by
+  /// a way back goes alone, and every other change hands over null.
+  void _show({
+    required List<ColumnEntry> list,
+    required List<ColumnEntry> detail,
+    Object? result,
+  }) {
+    final gone = [
+      for (final entry in _pages.reversed)
+        if (!list.contains(entry) && !detail.contains(entry)) entry,
+    ];
+    _list = list;
+    _detail = detail;
+    // Nothing waits for the answer of a page that is gone. Before any is told,
+    // for one may pick a place then.
+    if (gone.contains(_asked?.page)) _asked = null;
+    // Before the listeners: they take the pages down, and one hears that it
+    // goes while it is still mounted.
+    gone.forEach(_tellGone);
+    _tellShown();
+    notifyListeners();
+    for (final entry in gone) {
+      entry._left.complete(result);
+    }
+  }
+}
+
+/// Something that happens and has no value.
+class _Signal extends ChangeNotifier {
+  void send() => notifyListeners();
+}
+
+/// What one page that listens was last told.
+class _Heard {
+  _Heard(this.seat, {required this.covered});
+
+  final ColumnSeat seat;
+  bool covered;
+}
+
+/// The seat of [entry], a page in [column] of the Mac's shell.
+class ColumnSeat implements PageSeat {
+  const ColumnSeat(this._controller, this.column, this.entry);
+
+  final ShellController _controller;
+  final ShellColumn column;
+  final ColumnEntry entry;
+
+  /// The columns hold the selected section's pages alone, so the top of each
+  /// is shown, both at once; whether a page is over them is the home route's
+  /// to answer.
+  @override
+  bool get isShown {
+    final home = _controller._home;
+    return home != null && _controller._isTop(this) && RouteSeat(home).isShown;
+  }
+
+  @override
+  bool get isFrontmost => isShown && _controller.isInFront;
+
+  /// The page this one lies on in its column, which a way back shows again;
+  /// null for the column's first page. Whatever is over the window has no say
+  /// in it, unlike in `AppNavigator.canPop`, which a dialog turns to true.
+  ColumnEntry? get below {
+    final pages = _controller._stack(column);
+    final index = pages.indexOf(entry);
+    return index > 0 ? pages[index - 1] : null;
+  }
+
+  /// Tells of every move in the columns, after which [below] may be another
+  /// page: one covered can take itself away.
+  Listenable get moves => _controller;
+
+  /// Whatever is over this page stays and does not keep it, in its column or
+  /// over the window. Never the section's own page: another row leaves that
+  /// one.
+  @override
+  void leave([Object? result]) => _controller._leave(this, result);
+
+  @override
+  VoidCallback guard({
+    required ValueGetter<bool> isClean,
+    required LeaveAsk ask,
+  }) => _controller._register(entry, (isClean: isClean, ask: ask));
+}
+
+/// Marks its subtree as the page in [seat], which is how a context tells it
+/// from a page on a route of its own.
+class ShellSeat extends StatelessWidget {
+  const ShellSeat({super.key, required this.seat, required this.child});
+
+  final ColumnSeat seat;
+  final Widget child;
+
+  /// The seat [context] is in, itself included, or null outside the columns.
+  ///
+  /// Walked for and not inherited: it is asked on a tap, and a dependency
+  /// would rebuild the asking page for an answer that never changes.
+  static ({ColumnSeat seat, Element element})? of(BuildContext context) {
+    ({ColumnSeat seat, Element element})? found;
+    bool visit(Element element) {
+      if (element.widget case ShellSeat(:final seat)) {
+        found = (seat: seat, element: element);
+      }
+      return found == null;
+    }
+
+    if (visit(context as Element)) context.visitAncestorElements(visit);
+    return found;
+  }
+
+  /// The element of the page in [seat], for a caller that has no context in
+  /// it; null while it is not mounted.
+  static Element? elementOf(ColumnSeat seat) {
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget case ShellSeat(seat: final other)) {
+        if (identical(other.entry, seat.entry)) found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    seat._controller._home?.subtreeContext?.visitChildElements(visit);
+    return found;
+  }
+
+  @override
+  Widget build(BuildContext context) => child;
+}

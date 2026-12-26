@@ -353,7 +353,13 @@ mixin _NoteEditorPreview on _NoteEditorState {
     previewScrollProgress: _previewController.progress.value,
   );
 
-  Future<void> _saveCurrentPosition() => _position.save(_positionSnapshot());
+  /// Persists where the reader is. Nothing before the note is on screen: until
+  /// the stored position has been applied the editor stands at its top, and
+  /// a pause or a quit during the load would store that over it.
+  Future<void> _saveCurrentPosition() async {
+    if (_isLoading) return;
+    await _position.save(_positionSnapshot());
+  }
 
   /// Restores the editor cursor position after switching from preview mode.
   /// Uses a delayed callback to account for the keyboard animation.

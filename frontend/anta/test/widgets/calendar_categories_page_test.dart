@@ -469,7 +469,7 @@ void main() {
       expect((handle.enabled, handle.index), (false, null));
       expect(
         tester.getSize(inRow('Gym', find.byType(ReorderHandle))),
-        const Size.square(FormMetrics.dragHandleSlot),
+        Size.square(FormMetrics.dragHandleSlot),
         reason: 'greyed in place, never removed',
       );
       expect(
@@ -687,11 +687,11 @@ void main() {
 
       expect(
         tester.getSize(inRow('Gym', find.byType(ReorderHandle))),
-        const Size.square(FormMetrics.dragHandleSlot),
+        Size.square(FormMetrics.dragHandleSlot),
       );
       expect(
         tester.getSize(inRow('Gym', find.byType(FormTrailingButton))),
-        const Size.square(FormMetrics.trailingButtonSize),
+        Size.square(FormMetrics.trailingButtonSize),
       );
       expect(
         tester
@@ -1495,7 +1495,7 @@ void main() {
                   .first,
             )
             .borderRadius,
-        const BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
+        BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
       );
       await gesture.up();
       await tester.pumpAndSettle();

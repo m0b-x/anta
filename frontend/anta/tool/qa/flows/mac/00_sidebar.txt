@@ -1,0 +1,52 @@
+# Every sidebar row opens its page in the content area, and a second click on
+# the row stacks no page over it: the sidebar is still there after each, which
+# a page over the section would cover.
+# - That the section was not opened anew either is proven for three of them,
+#   by something a fresh opening does not have: Overview's open search,
+#   Report's month before this one, and Root's selection. For the others a
+#   section built again would look the same, and pass.
+expect id:sidebar-list id:shell-content id:drawer-recent
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:sidebar-calendar
+expect id:calendar-month-title id:sidebar-calendar id:shell-content
+tap id:sidebar-calendar-overview --wait id:overview-search-open
+tap id:overview-search-open --wait id:overview-search
+tap id:sidebar-calendar-overview
+expect id:overview-search id:sidebar-calendar-overview
+tap id:sidebar-calendar-report --wait id:report-nav-title
+tap id:report-nav-previous
+text id:report-nav-title --match "^.+" --capture month
+tap id:sidebar-calendar-report
+expect id:report-nav-title "{{var:month}}" id:sidebar-calendar-report
+tap id:sidebar-calendar-checks --wait id:checks-nav-title
+tap id:sidebar-calendar-checks
+expect id:checks-nav-title id:sidebar-calendar-checks
+tap id:sidebar-calendar-categories --wait id:category-section-in-use
+tap id:sidebar-calendar-categories
+expect id:category-section-in-use id:sidebar-calendar-categories
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+tap id:sidebar-alerts
+expect id:settings-bar-alerts id:sidebar-alerts
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+expect id:sidebar-all-notes "January"
+tap id:sidebar-recent
+wait "Recent" --nth 1
+tap id:sidebar-recent
+wait "Recent" --nth 1
+expect id:sidebar-recent "January"
+tap id:sidebar-counters --wait id:settings-bar-counters
+tap id:sidebar-counters
+expect id:settings-bar-counters id:sidebar-counters
+tap id:sidebar-charts --wait id:charts-title
+tap id:sidebar-charts
+expect id:charts-title id:sidebar-charts
+tap id:sidebar-root --wait id:drawer-recent
+shot 00_root
+longpress "Money" --wait id:row-action-select
+tap id:row-action-select --wait id:selection-label
+tap id:sidebar-root
+expect id:selection-label "Money" id:sidebar-root
+errors --strict

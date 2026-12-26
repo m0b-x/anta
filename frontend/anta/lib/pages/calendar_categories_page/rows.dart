@@ -106,7 +106,7 @@ class _CategoryRow extends StatelessWidget {
     Widget body = InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minHeight: RowMetrics.twoLineMinHeight,
         ),
         child: Padding(
@@ -115,7 +115,7 @@ class _CategoryRow extends StatelessWidget {
             children: [
               handle,
               leading,
-              const SizedBox(width: RowMetrics.gap),
+              SizedBox(width: RowMetrics.gap),
               Expanded(child: texts),
             ],
           ),
@@ -305,7 +305,7 @@ class _PartnerCategoryRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
+            constraints: BoxConstraints(
               minHeight: RowMetrics.twoLineMinHeight,
             ),
             child: Padding(
@@ -316,7 +316,7 @@ class _PartnerCategoryRow extends StatelessWidget {
               child: Row(
                 children: [
                   leading,
-                  const SizedBox(width: RowMetrics.gap),
+                  SizedBox(width: RowMetrics.gap),
                   Expanded(
                     child: _RowTexts(name: name, caption: caption),
                   ),

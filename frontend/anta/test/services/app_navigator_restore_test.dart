@@ -8,6 +8,7 @@ import 'package:get_it/get_it.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -31,8 +32,10 @@ import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
 
 import '../database/support/db_test_support.dart';
+import '../widgets/support/shell_harness.dart';
 
 /// Launch restore, against the real database and the app's own
 /// [AppNavigator] — the half of the feature the observer suite cannot reach.
@@ -491,6 +494,341 @@ void main() {
     expect(history.isRecording, isTrue);
 
     await teardownApp(tester);
+  });
+
+  // The sidebar's pages are placed in the shell, not pushed; every other one
+  // is a route over it, as on the phone.
+  group('on the Mac', () {
+    /// The launch's own seat for the replay: the shell mounted, nothing over
+    /// it. Only the routes pushed after it count.
+    Future<ShellHarness> launch(WidgetTester tester) async {
+      final shell = ShellHarness(history: history);
+      await shell.pump(tester);
+      shell.routes.pushed.clear();
+      return shell;
+    }
+
+    List<Object?> pushedOver(ShellHarness shell) => [
+      for (final route in shell.routes.pushed) route.settings.arguments,
+    ];
+
+    testWidgets('a section survives a relaunch, with the note over it', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      final note = await notes.createNote(
+        folderId: training.id,
+        title: 'Wednesday',
+        content: 'squat',
+      );
+      final notePlace = NavDestination.note(
+        noteId: note.id,
+        folderId: training.id,
+      );
+      final before = await launch(tester);
+      await restore(tester);
+      unawaited(before.open(recentPlace));
+      unawaited(before.open(notePlace));
+      await tester.runAsync(history.flush);
+      await teardownApp(tester);
+
+      history.dispose();
+      history = NavigationHistoryService(
+        writeDebounce: const Duration(milliseconds: 10),
+      );
+      GetIt.I.unregister<NavigationHistoryService>();
+      GetIt.I.registerSingleton<NavigationHistoryService>(history);
+      final after = await launch(tester);
+      expect(after.controller.section, isNull);
+
+      await restore(tester);
+
+      expect(after.controller.section, recentPlace);
+      final page = after.controller.stackOf(ShellColumn.detail).single.page;
+      expect((page as AllNotesPage).mode, AllNotesMode.recent);
+      expect(pushedOver(after), [notePlace]);
+      expect(history.stack, [recentPlace, notePlace]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets("a phone's folders and note replay as routes over Root", (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      final note = await notes.createNote(
+        folderId: training.id,
+        title: 'Wednesday',
+        content: 'squat',
+      );
+      final stack = [
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+        NavDestination.note(noteId: note.id, folderId: training.id),
+      ];
+      await settings.saveLastLocationStack(stack);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), stack);
+      expect(history.stack, stack);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets("a phone's calendar views replay as the last one, what stood "
+        'over it as a route', (tester) async {
+      const overview = NavDestination(NavDestinationKind.calendarOverview);
+      const appearance = NavDestination(NavDestinationKind.calendarAppearance);
+      await settings.saveLastLocationStack(const [
+        calendarPlace,
+        overview,
+        appearance,
+      ]);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, overview);
+      expect(pushedOver(shell), [appearance]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a deleted folder beneath a section is not reopened', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      await settings.saveLastLocationStack([
+        allNotesPlace,
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+      ]);
+      await folders.deleteFolder(training.id);
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, allNotesPlace);
+      expect(pushedOver(shell), isEmpty);
+
+      await teardownApp(tester);
+    });
+
+    group('with a list and its detail', () {
+      /// A list section, a folder deeper where it is opened, a note beside a
+      /// list and over a note.
+      final places = <Enum, PlaceRule>{
+        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+        NavDestinationKind.folder: (_) => PagePlace.deeper,
+        NavDestinationKind.note: (from) =>
+            from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail,
+      };
+
+      /// All notes with a folder over it, a note beside them and another over
+      /// that.
+      Future<List<NavDestination>> storeChain(WidgetTester tester) async {
+        final training = await folders.createFolder(name: 'Training');
+        final ids = [
+          for (final title in ['Monday', 'Wednesday'])
+            (await notes.createNote(
+              folderId: training.id,
+              title: title,
+              content: 'squat',
+            )).id,
+        ];
+        return [
+          allNotesPlace,
+          NavDestination.folder(folderId: training.id, title: 'Training'),
+          for (final id in ids)
+            NavDestination.note(noteId: id, folderId: training.id),
+        ];
+      }
+
+      Future<ShellHarness> launchColumns(
+        WidgetTester tester, {
+        Widget root = const StubPage('root'),
+      }) async {
+        final shell = ShellHarness(
+          history: history,
+          places: places,
+          root: root,
+        );
+        await shell.pump(tester);
+        shell.routes.pushed.clear();
+        return shell;
+      }
+
+      List<List<NavDestination?>> columns(ShellHarness shell) => [
+        for (final column in ShellColumn.values)
+          [
+            for (final entry in shell.controller.stackOf(column))
+              entry.destination,
+          ],
+      ];
+
+      testWidgets('both stacks survive a relaunch as they were', (
+        tester,
+      ) async {
+        final [section, folder, note, deeper] = await storeChain(tester);
+        final before = await launchColumns(tester);
+        await restore(tester);
+        unawaited(before.open(section));
+        unawaited(before.open(note));
+        for (final (to, from) in [
+          (folder, ShellColumn.list),
+          (deeper, ShellColumn.detail),
+        ]) {
+          unawaited(
+            AppNavigator.rootPush<void>(
+              const StubPage('over'),
+              destination: to,
+              from: from,
+            ),
+          );
+        }
+        final stacks = [
+          [section, folder],
+          [note, deeper],
+        ];
+        expect(columns(before), stacks);
+        await tester.runAsync(history.flush);
+        await teardownApp(tester);
+
+        history.dispose();
+        history = NavigationHistoryService(
+          writeDebounce: const Duration(milliseconds: 10),
+        );
+        GetIt.I.unregister<NavigationHistoryService>();
+        GetIt.I.registerSingleton<NavigationHistoryService>(history);
+        final after = await launchColumns(tester);
+        await restore(tester);
+
+        expect(columns(after), stacks);
+        expect(pushedOver(after), isEmpty);
+        expect(history.stack, [section, folder, note, deeper]);
+
+        await teardownApp(tester);
+      });
+
+      testWidgets('a chain stops at a page that no longer resolves', (
+        tester,
+      ) async {
+        final [section, folder, note, deeper] = await storeChain(tester);
+        await settings.saveLastLocationStack([section, folder, note, deeper]);
+        await notes.deleteNote(note.noteId!);
+        final shell = await launchColumns(tester);
+
+        await restore(tester);
+
+        expect(columns(shell), [
+          [section, folder],
+          isEmpty,
+        ]);
+
+        await teardownApp(tester);
+      });
+
+      testWidgets('a page that waits for a guard is not overtaken by the ones '
+          'recorded over it', (tester) async {
+        final chain = await storeChain(tester);
+        await settings.saveLastLocationStack(chain);
+        final shell = await launchColumns(tester);
+        final mayGo = Completer<bool>();
+        var isClean = false;
+        ColumnSeat(
+          shell.controller,
+          ShellColumn.detail,
+          shell.controller.stackOf(ShellColumn.detail).single,
+        ).guard(isClean: () => isClean, ask: (_) => mayGo.future);
+
+        await restore(tester);
+        expect(columns(shell), [
+          isEmpty,
+          [null],
+        ]);
+
+        isClean = true;
+        await tester.runAsync(() async => mayGo.complete(true));
+        expect(columns(shell), [
+          [allNotesPlace],
+          isEmpty,
+        ]);
+        expect(pushedOver(shell), isEmpty);
+
+        await teardownApp(tester);
+      });
+    });
+
+    // No route moves, so the revision alone can tell; back at Root by the
+    // time the replay looks, the section alone could not.
+    testWidgets('a sidebar row pressed during resolution cancels the replay', (
+      tester,
+    ) async {
+      final training = await folders.createFolder(name: 'Training');
+      await settings.saveLastLocationStack([
+        NavDestination.folder(folderId: training.id, title: 'Training'),
+      ]);
+      final shell = await launch(tester);
+
+      await tester.runAsync(() async {
+        final replay = AppNavigator.restoreLastLocation();
+        unawaited(shell.open(allNotesPlace));
+        shell.controller.showRoot();
+        await replay;
+      });
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), isEmpty);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
+
+    // Root is what the launch shows already, so the click changes nothing on
+    // the screen and is a choice all the same.
+    testWidgets('Root pressed during resolution cancels the replay', (
+      tester,
+    ) async {
+      await settings.saveLastLocationStack(const [allNotesPlace]);
+      final shell = await launch(tester);
+
+      await tester.runAsync(() async {
+        final replay = AppNavigator.restoreLastLocation();
+        await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sidebarRoot));
+        await replay;
+      });
+
+      expect(shell.controller.section, isNull);
+      expect(pushedOver(shell), isEmpty);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a dialog open when the replay lands cancels it', (
+      tester,
+    ) async {
+      await settings.saveLastLocationStack(const [allNotesPlace]);
+      final shell = await launch(tester);
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.text('page root')),
+          builder: (_) => const AlertDialog(content: Text('dialog')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pushed = shell.routes.pushed.length;
+
+      await restore(tester);
+
+      expect(shell.controller.section, isNull);
+      expect(shell.routes.pushed, hasLength(pushed));
+      expect(find.text('dialog'), findsOneWidget);
+      expect(history.isRecording, isTrue);
+
+      await teardownApp(tester);
+    });
   });
 
   group('a chart\'s page', () {

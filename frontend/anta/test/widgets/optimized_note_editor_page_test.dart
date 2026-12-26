@@ -45,6 +45,7 @@ import 'package:anta/pages/optimized_note_editor_page.dart';
 import '../database/support/db_test_support.dart' show openCountedTwin;
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
 import 'package:anta/services/auto_save_service.dart';
@@ -85,10 +86,12 @@ import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/services/body_search_indexer.dart';
 import 'package:anta/services/tag_catalog_service.dart';
 import 'package:anta/constants/tag_catalog.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 
 import '../services/support/body_index_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The first page-level test in the app.
 ///
@@ -132,6 +135,7 @@ void main() {
   late _TestNoteBloc noteBloc;
   late _RecordingBarBloc barBloc;
   late _FlakyCounterBloc counterBloc;
+  late _CountingRegistry unsavedWork;
 
   final metadata = NoteMetadata(
     id: noteId,
@@ -224,6 +228,8 @@ void main() {
     // The drawer's avatar badge resolves this during its build, and the bar's
     // menu button can now open that drawer.
     GetIt.I.registerSingleton<AuthService>(NoOpAuthService());
+    unsavedWork = _CountingRegistry();
+    GetIt.I.registerSingleton<UnsavedWorkRegistry>(unsavedWork);
   });
 
   tearDownAll(() async {
@@ -281,6 +287,13 @@ void main() {
       await settle(tester, rounds: 1);
     }
     fail('the awaited condition never held');
+  }
+
+  /// Runs the registry's flush, as a quit does, and returns when it is done.
+  Future<void> flushUnsavedWork(WidgetTester tester) async {
+    var done = false;
+    unawaited(unsavedWork.flushAll().then((_) => done = true));
+    await settleUntil(tester, () => done);
   }
 
   /// Unmounts the page before the test body ends. The editor keeps a cursor
@@ -2915,6 +2928,26 @@ void main() {
       await teardownPage(tester);
     });
 
+    // The editor answers the Mac's Esc with a dismissal, which a page, unlike
+    // a panel, must not follow. The test binding sends AppKit's selector for
+    // a key the app left unhandled, as this one is.
+    testWidgets('on the Mac Esc in the text leaves the note open', (
+      tester,
+    ) async {
+      await pushEditorOverFolder(tester);
+      final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+      editor.focusNode!.requestFocus();
+      await settle(tester);
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      await settle(tester);
+      expect(editorFinder.hitTestable(), findsOneWidget);
+      expect(editor.focusNode!.hasFocus, isTrue);
+
+      await teardownPage(tester);
+    }, variant: const MacLayoutVariant());
+
     testWidgets('the drawer half opens the editor drawer', (tester) async {
       await pushEditorOverFolder(tester);
 
@@ -3076,6 +3109,112 @@ void main() {
       await teardownPage(tester);
       await discardNotes(tester, created);
     });
+
+    testWidgets('a quit right after the first words finds the new note in the '
+        'database, with what was typed after its create went out', (
+      tester,
+    ) async {
+      await pushNewNoteEditor(tester);
+      final created = <String>[];
+      final sub = noteBloc.stream.listen((state) {
+        if (state is OptimizedNoteCreated) created.add(state.metadata.id);
+      });
+      addTearDown(sub.cancel);
+
+      final controller = editorOf(tester).controller;
+      controller.text = 'bench press';
+      controller.text = 'bench press 5x5';
+      await flushUnsavedWork(tester);
+
+      expect(
+        noteBloc.dispatched.whereType<CreateOptimizedNote>().single.content,
+        'bench press',
+      );
+      final stored = await tester.runAsync(
+        () => storageService.loadNoteWithContent(created.single),
+      );
+      expect(stored?.content, 'bench press 5x5');
+
+      await teardownPage(tester);
+      await discardNotes(tester, created);
+    });
+
+    testWidgets('a quit stores the caret of a note it has just created', (
+      tester,
+    ) async {
+      await pushNewNoteEditor(tester);
+      final created = <String>[];
+      final sub = noteBloc.stream.listen((state) {
+        if (state is OptimizedNoteCreated) created.add(state.metadata.id);
+      });
+      addTearDown(sub.cancel);
+
+      editorOf(tester).controller
+        ..text = 'warm up\nsquat 5x5'
+        ..selection = const CodeLineSelection.collapsed(index: 1, offset: 5);
+      await flushUnsavedWork(tester);
+
+      final position = await tester.runAsync(
+        () => positions.getPosition(created.single),
+      );
+      expect(position?.editorLineIndex, 1);
+      expect(position?.editorColumnOffset, 5);
+
+      await teardownPage(tester);
+      await tester.runAsync(() => positions.deletePosition(created.single));
+      await discardNotes(tester, created);
+    });
+
+    testWidgets('a quit within the auto-save delay finds the edit in the '
+        'database; a page that is gone is asked no more', (tester) async {
+      final before = unsavedWork.held;
+      await pushEditorOverFolder(tester);
+      expect(unsavedWork.held, before + 1);
+      final controller = editorOf(tester).controller;
+      controller.text = 'typed just before the quit';
+      noteBloc.clearDispatched();
+      await flushUnsavedWork(tester);
+
+      final stored = await tester.runAsync(
+        () => storageService.loadNoteWithContent(menuNote.id),
+      );
+      expect(stored?.content, 'typed just before the quit');
+
+      await teardownPage(tester);
+      expect(unsavedWork.held, before);
+    });
+
+    for (final (name, leave) in [
+      ('a quit', flushUnsavedWork),
+      (
+        'a pause',
+        (WidgetTester tester) async {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          await settle(tester);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        },
+      ),
+    ]) {
+      testWidgets('$name before the note has loaded keeps the stored reading '
+          'position', (tester) async {
+        await savePosition(tester, 2, 3);
+        await pumpPage(tester);
+        await settle(tester);
+
+        await leave(tester);
+
+        final position = await tester.runAsync(
+          () => positions.getPosition(noteId),
+        );
+        expect(position?.editorLineIndex, 2);
+        expect(position?.editorColumnOffset, 3);
+        await teardownPage(tester);
+      });
+    }
 
     testWidgets('U2.2 a rename to a taken title warns in the dialog, and the '
         'reverted save puts the stored title back in the bar', (tester) async {
@@ -7395,8 +7534,10 @@ void main() {
     late String sets;
     late String laps;
     late NoteMetadata created;
+    late Zone outside;
 
     setUpAll(() async {
+      outside = Zone.current;
       counting = CounterBloc(
         counterService: await CounterService.getInstance(),
       );
@@ -8153,6 +8294,51 @@ void main() {
       });
     });
 
+    testWidgets('a quit right after a new note\'s first press finds the count '
+        'on the note', (tester) async {
+      await mount(tester, newNote: true);
+      final landed = <String>[];
+      final sub = noteBloc.stream.listen((state) {
+        if (state is OptimizedNoteCreated) landed.add(state.metadata.id);
+      });
+      addTearDown(sub.cancel);
+
+      barOf(tester).onShortcutPressed(naming('Set {c1} ', [laps]));
+      for (
+        var i = 0;
+        i < 20 && noteBloc.dispatched.whereType<CreateOptimizedNote>().isEmpty;
+        i++
+      ) {
+        await tester.pump();
+      }
+      expect(landed, isEmpty, reason: 'the quit comes before the create lands');
+
+      // Read in the turn the quit is answered: the counters' own debounce
+      // would write the row a moment later in an app that stays. The two
+      // calls on the shared service run outside the test's fake zone, or
+      // the queue they leave behind would never move for the next case.
+      int? row;
+      var answered = false;
+      unawaited(
+        flushBeforeAppExit(
+              unsavedWork: unsavedWork,
+              afterwards: [() => outside.run(counters.flush)],
+            )
+            .then(
+              (_) => outside.run(
+                () => db.counterDao.getValue(laps, landed.single),
+              ),
+            )
+            .then((value) => row = value)
+            .whenComplete(() => answered = true),
+      );
+      await settleUntil(tester, () => answered);
+
+      expect(row, 2);
+      await teardownPage(tester);
+      await tester.runAsync(() => db.noteDao.hardDeleteNote(landed.single));
+    });
+
     group('in a new note, before its create lands', () {
       setUp(() => noteBloc.holdCreates = true);
 
@@ -8438,6 +8624,23 @@ class _RecordingBarBloc extends MarkdownBarBloc {
   void add(MarkdownBarEvent event) {
     events.add(event);
     super.add(event);
+  }
+}
+
+/// The real [UnsavedWorkRegistry], counting who is registered: a page that
+/// left without taking its flush back would answer it harmlessly, and only
+/// the count shows it.
+class _CountingRegistry extends UnsavedWorkRegistry {
+  int held = 0;
+
+  @override
+  VoidCallback register(UnsavedWorkFlush flush) {
+    held++;
+    final leave = super.register(flush);
+    return () {
+      held--;
+      leave();
+    };
   }
 }
 

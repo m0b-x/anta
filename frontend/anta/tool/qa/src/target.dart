@@ -101,7 +101,11 @@ class TargetResolver {
   /// Every node [target] names, in traversal order and hidden ones
   /// included — what a presence check weighs, where [resolve] must pick
   /// one. A `#N` names its one node; a raw point names none.
-  List<UiNode> matchingNodes(String target) {
+  ///
+  /// With [idFragments] false a label found only inside a resource id is
+  /// left out: an absence check is about the text a screen shows, and "None"
+  /// was found in `filter-saved-chip-none` for as long as that chip was up.
+  List<UiNode> matchingNodes(String target, {bool idFragments = true}) {
     final trimmed = target.trim();
     if (trimmed.isEmpty || _pointForm.hasMatch(trimmed)) return const [];
     final indexMatch = _indexForm.firstMatch(trimmed);
@@ -114,7 +118,13 @@ class TargetResolver {
       final wanted = trimmed.substring(3);
       nodes = tree.nodes.where((n) => _hasId(n, wanted)).toList();
     } else {
-      nodes = [for (final match in matchLabel(trimmed)) match.node];
+      nodes = [
+        for (final match in matchLabel(trimmed))
+          if (idFragments ||
+              match.field != MatchField.resourceId ||
+              match.pass != MatchPass.substring)
+            match.node,
+      ];
     }
     return nodes..sort((a, b) => a.index.compareTo(b.index));
   }

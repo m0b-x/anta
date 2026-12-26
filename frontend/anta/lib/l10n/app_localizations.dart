@@ -21760,6 +21760,348 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save the links'**
   String get linkedViewsSaveFailed;
 
+  /// Mac menu bar: the File menu. Every menu… key takes the wording of Apple's own apps in its language
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get menuFile;
+
+  /// Mac menu bar: the Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get menuEdit;
+
+  /// Mac menu bar: the Format menu, a note's text formatting
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get menuFormat;
+
+  /// Mac menu bar: the View menu
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get menuView;
+
+  /// Mac menu bar: the Go menu, as in Finder
+  ///
+  /// In en, this message translates to:
+  /// **'Go'**
+  String get menuGo;
+
+  /// Mac menu bar: the Window menu
+  ///
+  /// In en, this message translates to:
+  /// **'Window'**
+  String get menuWindow;
+
+  /// Mac menu bar: the Help menu
+  ///
+  /// In en, this message translates to:
+  /// **'Help'**
+  String get menuHelp;
+
+  /// Mac menu bar, ANTA menu: opens the About dialog
+  ///
+  /// In en, this message translates to:
+  /// **'About ANTA'**
+  String get menuAboutAnta;
+
+  /// Mac menu bar, ANTA menu: opens the settings
+  ///
+  /// In en, this message translates to:
+  /// **'Settings…'**
+  String get menuSettings;
+
+  /// Mac menu bar, ANTA menu: the system's Hide command
+  ///
+  /// In en, this message translates to:
+  /// **'Hide ANTA'**
+  String get menuHideAnta;
+
+  /// Mac menu bar, ANTA menu: the system's command that hides every other app
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Others'**
+  String get menuHideOthers;
+
+  /// Mac menu bar, ANTA menu: the system's Quit command
+  ///
+  /// In en, this message translates to:
+  /// **'Quit ANTA'**
+  String get menuQuitAnta;
+
+  /// Mac menu bar, File menu: creates a note
+  ///
+  /// In en, this message translates to:
+  /// **'New Note'**
+  String get menuNewNote;
+
+  /// Mac menu bar, File menu: creates a folder
+  ///
+  /// In en, this message translates to:
+  /// **'New Folder'**
+  String get menuNewFolder;
+
+  /// Mac menu bar, File menu: creates a calendar event
+  ///
+  /// In en, this message translates to:
+  /// **'New Event'**
+  String get menuNewEvent;
+
+  /// Mac menu bar, File menu: the submenu that lists the event templates
+  ///
+  /// In en, this message translates to:
+  /// **'New Event from Template'**
+  String get menuNewEventFromTemplate;
+
+  /// Mac menu bar, File menu: hides the window, as its red button does
+  ///
+  /// In en, this message translates to:
+  /// **'Close Window'**
+  String get menuCloseWindow;
+
+  /// Mac menu bar, File menu: writes the note at once
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get menuSave;
+
+  /// Mac menu bar, File menu: opens the import
+  ///
+  /// In en, this message translates to:
+  /// **'Import…'**
+  String get menuImport;
+
+  /// Mac menu bar, File menu: exports what is selected or open to another app
+  ///
+  /// In en, this message translates to:
+  /// **'Send a Copy…'**
+  String get menuSendCopy;
+
+  /// Mac menu bar, File menu: exports the calendar's events as an .ics file
+  ///
+  /// In en, this message translates to:
+  /// **'Export Events (.ics)…'**
+  String get menuExportEvents;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get menuUndo;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get menuRedo;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Cut'**
+  String get menuCut;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get menuCopy;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get menuPaste;
+
+  /// Mac menu bar, Edit menu
+  ///
+  /// In en, this message translates to:
+  /// **'Select All'**
+  String get menuSelectAll;
+
+  /// Mac menu bar, Edit menu: opens the search over every note
+  ///
+  /// In en, this message translates to:
+  /// **'Search All Notes…'**
+  String get menuSearchAllNotes;
+
+  /// Mac menu bar, Edit menu: opens the search inside the open note
+  ///
+  /// In en, this message translates to:
+  /// **'Find in Note…'**
+  String get menuFindInNote;
+
+  /// Mac menu bar, Edit menu: opens the search inside the open note with its replace field
+  ///
+  /// In en, this message translates to:
+  /// **'Find & Replace…'**
+  String get menuFindAndReplace;
+
+  /// Mac menu bar, Edit menu: the next match in the open note
+  ///
+  /// In en, this message translates to:
+  /// **'Find Next'**
+  String get menuFindNext;
+
+  /// Mac menu bar, Edit menu: the match before in the open note
+  ///
+  /// In en, this message translates to:
+  /// **'Find Previous'**
+  String get menuFindPrevious;
+
+  /// Mac menu bar, Format menu
+  ///
+  /// In en, this message translates to:
+  /// **'Bold'**
+  String get menuBold;
+
+  /// Mac menu bar, Format menu
+  ///
+  /// In en, this message translates to:
+  /// **'Italic'**
+  String get menuItalic;
+
+  /// Mac menu bar, Format menu: makes the line a checkbox
+  ///
+  /// In en, this message translates to:
+  /// **'Checkbox'**
+  String get menuCheckbox;
+
+  /// Mac menu bar, Format menu
+  ///
+  /// In en, this message translates to:
+  /// **'Bulleted List'**
+  String get menuBulletedList;
+
+  /// Mac menu bar, Format menu
+  ///
+  /// In en, this message translates to:
+  /// **'Numbered List'**
+  String get menuNumberedList;
+
+  /// Mac menu bar, Format menu: the submenu that lists the user's own markdown shortcuts
+  ///
+  /// In en, this message translates to:
+  /// **'Your Shortcuts'**
+  String get menuYourShortcuts;
+
+  /// Mac menu bar, View menu
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Sidebar'**
+  String get menuHideSidebar;
+
+  /// Mac menu bar, View menu, and the tooltip of the toolbar button: what Hide Sidebar reads while the sidebar is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show Sidebar'**
+  String get menuShowSidebar;
+
+  /// Mac menu bar, View menu: hides the column that lists the picked day beside the calendar's grid
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Day Column'**
+  String get menuHideDayColumn;
+
+  /// Mac menu bar, View menu: what Hide Day Column reads while the day column is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show Day Column'**
+  String get menuShowDayColumn;
+
+  /// Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week
+  ///
+  /// In en, this message translates to:
+  /// **'2 Weeks'**
+  String get menuTwoWeeks;
+
+  /// Mac menu bar, View menu: shows the open note's preview
+  ///
+  /// In en, this message translates to:
+  /// **'Preview Note'**
+  String get menuPreviewNote;
+
+  /// Mac menu bar, View menu: larger text
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom In'**
+  String get menuZoomIn;
+
+  /// Mac menu bar, View menu: smaller text
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom Out'**
+  String get menuZoomOut;
+
+  /// Mac menu bar, View menu: the text back at its own size
+  ///
+  /// In en, this message translates to:
+  /// **'Actual Size'**
+  String get menuActualSize;
+
+  /// Mac menu bar, View menu: the system's command that takes the window into full screen
+  ///
+  /// In en, this message translates to:
+  /// **'Enter Full Screen'**
+  String get menuEnterFullScreen;
+
+  /// Mac menu bar, View menu: what Enter Full Screen reads while the window is in full screen
+  ///
+  /// In en, this message translates to:
+  /// **'Exit Full Screen'**
+  String get menuExitFullScreen;
+
+  /// Mac menu bar, Go menu: opens the list of every note. The sidebar's row in the capitals of a menu
+  ///
+  /// In en, this message translates to:
+  /// **'All Notes'**
+  String get menuAllNotes;
+
+  /// Mac menu bar, Go menu: the opposite of Back
+  ///
+  /// In en, this message translates to:
+  /// **'Forward'**
+  String get menuForward;
+
+  /// Mac menu bar, Go menu: the month, fortnight or week before. Not the word used for Back, which is in the same menu
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get menuPrevious;
+
+  /// Mac menu bar, Go menu: the month, fortnight or week after. Not the word used for Forward, which is in the same menu
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get menuNext;
+
+  /// Mac menu bar, Go menu: asks for a day and shows it
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Date…'**
+  String get menuGoToDate;
+
+  /// Mac menu bar, Window menu: the system's Minimize command
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get menuMinimize;
+
+  /// Mac menu bar, Window menu: the system's Zoom command, which sizes the window
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom'**
+  String get menuZoomWindow;
+
+  /// Mac menu bar, Window menu: the system's command
+  ///
+  /// In en, this message translates to:
+  /// **'Bring All to Front'**
+  String get menuBringAllToFront;
+
   /// Title of the sheet that writes a series of lines into a note, and the name of its button in the markdown bar
   ///
   /// In en, this message translates to:

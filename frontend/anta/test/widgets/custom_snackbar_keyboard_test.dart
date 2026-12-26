@@ -11,6 +11,8 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/utils/custom_snackbar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
+import '../support/mac_layout_variant.dart';
+
 /// A floating [SnackBar] is positioned by the [Scaffold], and the Scaffold only
 /// subtracts the keyboard inset when it was asked to resize for it
 /// (`material/scaffold.dart:3220-3222`). The note editor sets
@@ -601,6 +603,88 @@ void main() {
         await disposeHost(tester);
       }
       expect(SnackbarMetrics.barVerticalPadding, 14);
+    });
+  });
+
+  group('on the Mac a bar', () {
+    // Every message rides the overlay here (D20 of `docs/macos-seam.md`), so
+    // what may not tell is the kind of page it is raised from.
+    for (final resize in [false, true]) {
+      final page = resize ? 'a page that resizes' : 'a page that does not';
+      for (final (name, raise) in <(String, void Function(BuildContext))>[
+        ('a message', show),
+        (
+          'an action bar',
+          (context) => CustomSnackbar.showWithAction(
+            context,
+            message: message,
+            actionLabel: 'Undo',
+            onAction: () {},
+          ),
+        ),
+      ]) {
+        testWidgets('is 480 wide, centred, 16 above the bottom ($name on '
+            '$page)', (tester) async {
+          useMacLayout(tester);
+          await pumpHost(
+            tester,
+            resizeToAvoidBottomInset: resize,
+            onShow: raise,
+            theme: AppTheme.light(),
+          );
+          await showBar(tester);
+
+          final bar = barRect(tester);
+          expect(bar.width, 480);
+          expect(bar.center.dx, 640);
+          expect(bar.bottom, 800 - AppSpacing.lg);
+
+          await disposeHost(tester);
+        });
+      }
+
+      testWidgets('keeps 16 at its sides where there is less room ($page)', (
+        tester,
+      ) async {
+        useMacLayout(tester, surface: const Size(460, 480));
+        await pumpHost(
+          tester,
+          resizeToAvoidBottomInset: resize,
+          onShow: show,
+          theme: AppTheme.light(),
+        );
+        await showBar(tester);
+
+        expect(
+          barRect(tester),
+          isA<Rect>()
+              .having((bar) => bar.left, 'left', AppSpacing.lg)
+              .having((bar) => bar.right, 'right', 460 - AppSpacing.lg)
+              .having((bar) => bar.bottom, 'bottom', 480 - AppSpacing.lg),
+        );
+
+        await disposeHost(tester);
+      });
+    }
+
+    testWidgets('spans a wide window as it did without the Mac layout', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final resize in [false, true]) {
+        await pumpHost(
+          tester,
+          resizeToAvoidBottomInset: resize,
+          onShow: show,
+          theme: AppTheme.light(),
+        );
+        await showBar(tester);
+        expect(barRect(tester).left, AppSpacing.lg);
+        expect(barRect(tester).right, 1280 - AppSpacing.lg);
+        await disposeHost(tester);
+      }
     });
   });
 }

@@ -235,7 +235,7 @@ class GuideShareCategoryRow extends FormDividedRow {
             label: [name, spokenCaption].join('\n'),
             child: ExcludeSemantics(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
+                constraints: BoxConstraints(
                   minHeight: RowMetrics.twoLineMinHeight,
                 ),
                 child: Padding(
@@ -246,7 +246,7 @@ class GuideShareCategoryRow extends FormDividedRow {
                     children: [
                       const ReorderHandle(),
                       leading,
-                      const SizedBox(width: RowMetrics.gap),
+                      SizedBox(width: RowMetrics.gap),
                       Expanded(
                         child: _TwoLines(
                           title: name,
@@ -319,7 +319,7 @@ class GuideShareFolderRow extends FormDividedRow {
     final count = this.count;
     final menu = onMenu;
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: RowMetrics.singleLineMinHeight,
       ),
       child: Padding(
@@ -333,7 +333,7 @@ class GuideShareFolderRow extends FormDividedRow {
               size: RowMetrics.glyphSize,
               color: AppColors.folderIcon(context),
             ),
-            const SizedBox(width: RowMetrics.gap),
+            SizedBox(width: RowMetrics.gap),
             Expanded(
               child: Text(
                 folder.name,
@@ -346,7 +346,7 @@ class GuideShareFolderRow extends FormDividedRow {
                 ),
               ),
             ),
-            if (sign != null) ...[const SizedBox(width: RowMetrics.gap), sign],
+            if (sign != null) ...[SizedBox(width: RowMetrics.gap), sign],
             if (count != null) ...[
               SizedBox(
                 width: sign == null ? RowMetrics.gap : RowMetrics.shareMarkGap,
@@ -426,7 +426,7 @@ class GuideShareNoteRow extends FormDividedRow {
       l10n: l10n,
     );
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
+      constraints: BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
       child: Padding(
         padding: RowMetrics.twoLinePadding,
         child: Align(
@@ -473,7 +473,7 @@ class _CountOnly extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: RowMetrics.countMinWidth),
+          constraints: BoxConstraints(minWidth: RowMetrics.countMinWidth),
           child: Text(
             '$count',
             textAlign: TextAlign.end,
@@ -485,7 +485,7 @@ class _CountOnly extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: RowMetrics.gap + RowMetrics.chevronSize),
+        SizedBox(width: RowMetrics.gap + RowMetrics.chevronSize),
       ],
     );
   }

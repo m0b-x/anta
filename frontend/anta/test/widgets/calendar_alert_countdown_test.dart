@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,7 @@ import 'package:anta/widgets/event_editor_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../services/permission_support.dart';
+import '../support/fake_alert_delivery.dart';
 
 /// What the calendar says after the editor's Save changed an event's alerts:
 /// how long until the next one.
@@ -279,6 +281,48 @@ void main() {
     expect(bar, findsOneWidget);
     expect(tester.widget<OverlaySnackbarBody>(bar).showCloseIcon, isTrue);
   });
+
+  for (final canDeliver in [true, false]) {
+    testWidgets('on a device that ${canDeliver ? 'rings' : 'cannot ring'} the '
+        'same save ${canDeliver ? 'says so' : 'claims nothing'}', (
+      tester,
+    ) async {
+      bindAlertDelivery(canDeliver: canDeliver);
+      await pumpCalendar(tester);
+      await tester.tap(find.byType(CalendarAddFab));
+      await settleSheet(tester);
+      final editor = tester.element(find.byType(EventEditorSheet));
+
+      Navigator.of(editor).pop(
+        EventEditorSaved(
+          legDay.copyWith(id: 'pull-day', title: 'Pull day'),
+          alerts: const [EventAlert(id: 'a1', eventId: 'pull-day')],
+        ),
+      );
+      await settleSheet(tester);
+      bool saved() => (bloc.state as CalendarPageLoaded).allEvents.any(
+        (event) => event.id == 'pull-day',
+      );
+      // The read the line waits on, asked after the save asked for its own: a
+      // line that was coming is up by the time this one is answered.
+      var read = false;
+      unawaited(() async {
+        await (await SettingsService.getInstance()).getAlertSettings();
+        read = true;
+      }());
+      await letTheSaveLand(
+        tester,
+        until: () =>
+            saved() && (canDeliver ? countdown.evaluate().isNotEmpty : read),
+        within: const Duration(seconds: 30),
+      );
+      expect(canDeliver || read, isTrue);
+      await tester.pump();
+
+      expect(saved(), isTrue);
+      expect(countdown, canDeliver ? findsOneWidget : findsNothing);
+    });
+  }
 
   testWidgets('an alert saved from the detail sheet says when it is next due, '
       'over the sheet that reopens, until its close button', (tester) async {

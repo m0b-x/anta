@@ -57,10 +57,15 @@ class CreateOptimizedNote extends OptimizedNoteEvent {
   final String title;
   final String content;
 
+  /// Completed once the note is in the database and the state announcing it
+  /// is out; completed with the error when the create failed.
+  final Completer<void>? completer;
+
   const CreateOptimizedNote({
     required this.folderId,
     required this.title,
     required this.content,
+    this.completer,
   });
 
   @override

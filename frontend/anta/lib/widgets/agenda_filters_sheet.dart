@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_priorities.dart';
 import '../constants/fasting_calendar.dart';
@@ -90,32 +89,16 @@ class AgendaFiltersSheet extends StatefulWidget {
     CalendarAppearance appearance = const CalendarAppearance(),
     PartnerLook partnerLook = const PartnerLook(),
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<UpcomingAgendaFilters>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<UpcomingAgendaFilters>(
+      context,
+      kind: FormSheetKind.subSheet,
       // A sub-sheet opened while this one is still sliding in covers it
       // before it has settled, as the Filters sheet's does.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: AgendaFiltersSheet(
-            initial: filters,
-            appearance: appearance,
-            partnerLook: partnerLook,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: AgendaFiltersSheet(
+          initial: filters,
+          appearance: appearance,
+          partnerLook: partnerLook,
         ),
       ),
     );

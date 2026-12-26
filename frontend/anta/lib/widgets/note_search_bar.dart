@@ -941,7 +941,7 @@ class _OptionsMenu extends StatelessWidget {
       child: PopupMenuButton<String>(
         iconSize: NoteSearchMetrics.iconSize,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: AppTheme.menuWidth),
+        constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
         icon: Stack(
           children: [
             Icon(

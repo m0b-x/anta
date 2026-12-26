@@ -114,26 +114,17 @@ class CalendarCheckEditorSheet extends StatefulWidget {
     required CheckReportInput input,
     required CalendarAppearance appearance,
   }) {
-    return showModalBottomSheet<CalendarCheckEditorResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<CalendarCheckEditorResult>(
+      context,
+      kind: FormSheetKind.form,
       // It opens the rule sheet, the date picker, menus and dialogs over
       // itself.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: CalendarCheckEditorSheet(
-            initial: initial,
-            template: template,
-            input: input,
-            appearance: appearance,
-          ),
+        child: CalendarCheckEditorSheet(
+          initial: initial,
+          template: template,
+          input: input,
+          appearance: appearance,
         ),
       ),
     );
@@ -1000,7 +991,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       // the same with or without a problem.
       labelTrailing: reportLabelEnd(
         state: problem == null
-            ? const SizedBox.square(dimension: FormMetrics.trailingIconSize)
+            ? SizedBox.square(dimension: FormMetrics.trailingIconSize)
             : FormTrailingGlyph(
                 icon: gone
                     ? Icons.link_off_rounded
@@ -1379,6 +1370,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => heldBy == null && !readBack.held ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1549,14 +1541,14 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: RowMetrics.groupGap),
+                      SizedBox(height: RowMetrics.groupGap),
                       FormSectionLabel(text: l10n.alertsNotifications),
                       FormRowGroup(
                         trailingGap: false,
                         children: _buildNotices(l10n, labels),
                       ),
                       if (_isEditing) ...[
-                        const SizedBox(height: RowMetrics.groupGap),
+                        SizedBox(height: RowMetrics.groupGap),
                         FormRowGroup(
                           trailingGap: false,
                           children: [

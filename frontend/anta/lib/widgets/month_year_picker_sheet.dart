@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -48,29 +47,14 @@ class MonthYearPickerSheet extends StatefulWidget {
     required DateTime lastDate,
     required Color accent,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<DateTime>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: MonthYearPickerSheet(
-          initialDate: initialDate,
-          firstDate: firstDate,
-          lastDate: lastDate,
-          accent: accent,
-        ),
+    return showFormSheet<DateTime>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => MonthYearPickerSheet(
+        initialDate: initialDate,
+        firstDate: firstDate,
+        lastDate: lastDate,
+        accent: accent,
       ),
     );
   }
@@ -440,7 +424,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
                       ? _buildTypedEntry(l10n)
                       : _buildWheels(l10n, theme),
                 ),
-                const SizedBox(height: RowMetrics.groupGap),
+                SizedBox(height: RowMetrics.groupGap),
                 FormRowGroup(
                   trailingGap: false,
                   children: [

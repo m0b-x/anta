@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/chart_limits.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -26,25 +25,10 @@ class ChartLineSheet extends StatefulWidget {
     BuildContext context, {
     required ChartReferenceLine? initial,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<ChartReferenceLine>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: ChartLineSheet(initial: initial),
-      ),
+    return showFormSheet<ChartReferenceLine>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => ChartLineSheet(initial: initial),
     );
   }
 

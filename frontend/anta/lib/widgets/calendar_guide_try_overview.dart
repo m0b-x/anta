@@ -626,7 +626,7 @@ class GuideOverviewView extends ChangeNotifier {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             RowMetrics.groupInset,
             RowMetrics.groupGap,
             RowMetrics.groupInset,

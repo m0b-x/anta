@@ -7,7 +7,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../core/di/injection.dart';
 import '../l10n/app_localizations.dart';
-import 'app_dialogs.dart';
+import 'about_anta.dart';
 import '../models/app_user.dart';
 import '../models/dev_options.dart';
 import '../services/app_navigator.dart';
@@ -16,6 +16,7 @@ import '../services/dev_options_service.dart';
 import '../services/permission_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/sync_moment_format.dart';
+import 'app_places.dart';
 import 'drawer_sync_status.dart';
 import 'form_rows.dart';
 import 'user_avatar.dart';
@@ -89,7 +90,7 @@ class _AppDrawerState extends State<AppDrawer> {
   Widget _buildGroupLabel(BuildContext context, String label) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
         RowMetrics.groupGap,
         RowMetrics.groupInset,
@@ -145,78 +146,20 @@ class _AppDrawerState extends State<AppDrawer> {
                   ),
                   children: [
                     if (user != null) _buildAccountRow(context, user),
-                    _buildGroupLabel(context, l10n.calendar),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.calendar_month_rounded,
-                      title: l10n.calendar,
-                      subtitle: l10n.calendarDesc,
-                      identifier: SemanticsIds.drawerCalendar,
-                      onTap: () => _go(context, AppNavigator.toCalendar),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.grid_view_rounded,
-                      title: l10n.calendarOverview,
-                      subtitle: l10n.calendarOverviewDesc,
-                      identifier: SemanticsIds.drawerCalendarOverview,
-                      onTap: () =>
-                          _go(context, AppNavigator.toCalendarOverview),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.bar_chart_rounded,
-                      title: l10n.reportTitle,
-                      subtitle: l10n.calendarReportRowDesc,
-                      identifier: SemanticsIds.drawerCalendarReport,
-                      onTap: () => _go(context, AppNavigator.toCalendarReport),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.fact_check_rounded,
-                      title: l10n.calendarChecks,
-                      subtitle: l10n.calendarChecksRowDesc,
-                      identifier: SemanticsIds.drawerCalendarChecks,
-                      onTap: () => _go(context, AppNavigator.toCalendarChecks),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.category_rounded,
-                      title: l10n.calendarCategories,
-                      subtitle: l10n.calendarCategoriesRowDesc,
-                      identifier: SemanticsIds.drawerCalendarCategories,
-                      onTap: () =>
-                          _go(context, AppNavigator.toCalendarCategories),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.notifications_active_rounded,
-                      title: l10n.alertsTitle,
-                      subtitle: l10n.alertsRowDesc,
-                      identifier: SemanticsIds.drawerAlerts,
-                      onTap: () => _go(context, AppNavigator.toAlerts),
-                    ),
-
-                    _buildGroupLabel(context, l10n.notes),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.pin_rounded,
-                      title: l10n.counterSettings,
-                      // The hub's one-line subtitle: the page's own wraps to an
-                      // 80 dp row and pushes About below the fold on 360 × 780.
-                      subtitle: l10n.settingsRowCountersDesc,
-                      identifier: SemanticsIds.drawerCounters,
-                      onTap: () =>
-                          _go(context, AppNavigator.toCounterManagement),
-                    ),
-                    _buildMenuItem(
-                      context: context,
-                      icon: Icons.show_chart_rounded,
-                      title: l10n.charts,
-                      subtitle: l10n.chartsRowDesc,
-                      identifier: SemanticsIds.drawerCharts,
-                      onTap: () => _go(context, AppNavigator.toCharts),
-                    ),
+                    for (final group in AppPlaceGroup.values) ...[
+                      _buildGroupLabel(context, group.label(l10n)),
+                      for (final place in AppPlace.values)
+                        if (place.group == group)
+                          if (place.drawerId case final identifier?)
+                            _buildMenuItem(
+                              context: context,
+                              icon: place.icon,
+                              title: place.title(l10n),
+                              subtitle: place.drawerSubtitle(l10n),
+                              identifier: identifier,
+                              onTap: () => _go(context, place.open),
+                            ),
+                    ],
 
                     _buildGroupLabel(context, l10n.appGroupLabel),
                     _buildSettingsItem(context, l10n),
@@ -236,7 +179,7 @@ class _AppDrawerState extends State<AppDrawer> {
                       identifier: SemanticsIds.drawerAbout,
                       onTap: () {
                         AppNavigator.pop(context);
-                        _showAboutDialog(context);
+                        showAboutAnta(context);
                       },
                     ),
                   ],
@@ -590,17 +533,6 @@ class _AppDrawerState extends State<AppDrawer> {
       height: FormMetrics.captionLineHeight / RowMetrics.secondLineFontSize,
       fontWeight: FontWeight.w400,
       color: color ?? theme.colorScheme.onSurfaceVariant,
-    );
-  }
-
-  void _showAboutDialog(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    AppDialogs.about(
-      context,
-      icon: Image.asset(kAppIconAsset),
-      name: l10n.appTitle,
-      version: kAppVersion,
-      description: l10n.aboutDescription,
     );
   }
 }

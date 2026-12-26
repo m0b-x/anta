@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart'
     show NoteWriteRefusedException;
 import '../bloc/optimized_note/optimized_note_event.dart';
+import '../constants/app_constants.dart';
 import '../constants/settings_keys.dart';
 import '../models/note_metadata.dart';
 import '../services/auto_save_service.dart';
@@ -89,10 +90,10 @@ class NoteSaveCoordinator {
   /// debounce without spending the retry ladder on it (L8). A plain `bool`
   /// answers without an extra async hop.
   ///
-  /// `leaving` is true for the flush of [saveBeforeExit] and of
-  /// [saveOnLifecyclePause] only — never for a debounced write that happens
-  /// to run meanwhile — so the page can decide which holds a last write may
-  /// pass (record §3.9, M3).
+  /// `leaving` is true for the flush of [saveBeforeExit], of
+  /// [saveOnLifecyclePause] and of [flushToStorage] only — never for a
+  /// debounced write that happens to run meanwhile — so the page can decide
+  /// which holds a last write may pass (record §3.9, M3).
   final FutureOr<bool> Function({required bool leaving})? _beforeWrite;
 
   /// The metadata the page holds for the note, asked at each write and
@@ -106,8 +107,9 @@ class NoteSaveCoordinator {
   /// it stayed: every write started meanwhile is the exit's own flush.
   bool _exiting = false;
 
-  /// The lifecycle flushes still running, counted because a second pause can
-  /// arrive before the first one's write lands (S4b-1 review L9).
+  /// The lifecycle flushes still running — [flushToStorage] among them —
+  /// counted because a second pause can arrive before the first one's write
+  /// lands (S4b-1 review L9).
   int _pauses = 0;
 
   /// Writes started so far, and the first one a running pause owns: a
@@ -130,6 +132,11 @@ class NoteSaveCoordinator {
   /// The fire-and-forget early create currently running, so a pop that
   /// arrives mid-flight can wait for it instead of being dropped.
   Future<void>? _pendingCreate;
+
+  /// Completes once the dispatched create is in the database, or has failed
+  /// — [_pendingCreate] ends at the dispatch. Never an error: the bloc has
+  /// reported it, and the typing path waits for neither.
+  Future<void>? _createStored;
 
   /// The exact title and content the early create dispatched.
   ///
@@ -318,6 +325,68 @@ class NoteSaveCoordinator {
     }
   }
 
+  /// Writes everything and completes once the database holds it: an edited
+  /// note's update, a brand-new note's create, and whatever was typed after
+  /// that create went out. For a caller that ends the process, or lets go of
+  /// the page, as soon as this returns — unlike [flush], which a create
+  /// lets go at its dispatch.
+  ///
+  /// Its writes pass the holds a pause's pass, for the same reason: there
+  /// may be no later write. Those it starts after
+  /// [AppConstants.unsavedWorkFlushLimit] are ordinary ones again. A write
+  /// that fails leaves the text unsaved: [hasChanges] stays up, and for a
+  /// note that exists [saveStatus] says so too. A note whose create failed has
+  /// no status yet — auto-save tracks nothing before there is a row — and is
+  /// created by the next keystroke, pause or flush.
+  Future<void> flushToStorage() async {
+    if (_savesDisabled || _disposed) return;
+    if (_pauses++ == 0) _pauseFirstWrite = _writes + 1;
+    // Its caller waits no longer than this ([UnsavedWorkRegistry.flushAll]).
+    // A window that only hid leaves the app running, and behind a create that
+    // stalls every later write would pass the holds as if it were the last.
+    // A stalled update needs no limit: auto-save starts none beside it.
+    final waitedFor = Timer(
+      AppConstants.unsavedWorkFlushLimit,
+      () => _pauses--,
+    );
+    try {
+      if (_effectiveNoteId == null && _isCreatingNewNote) {
+        // One that was already running and fails is not this flush's attempt:
+        // the one below is.
+        try {
+          await _pendingCreate;
+        } catch (e) {
+          debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
+        }
+        await _createStored;
+      }
+      if (_effectiveNoteId == null) {
+        _startCreateNewNoteEarly();
+        await _pendingCreate;
+        // The page adopts the id from the state the bloc emits before it
+        // completes this, so the forced save below runs under it.
+        await _createStored;
+      }
+      for (var round = 0; round < _flushRounds; round++) {
+        if (_disposed) return;
+        final title = _title();
+        final content = _content();
+        await forceSave();
+        if (_disposed || (_title() == title && _content() == content)) return;
+      }
+    } finally {
+      if (waitedFor.isActive) {
+        waitedFor.cancel();
+        _pauses--;
+      }
+    }
+  }
+
+  /// How often [flushToStorage] writes again because someone typed while its
+  /// write was in flight. Bounded: a quit must not wait for a pause in the
+  /// typing.
+  static const int _flushRounds = 3;
+
   /// The user is leaving the page: [flush], with the write marked as the
   /// exit's own (see [_beforeWrite]) until the page is gone or
   /// [exitAborted] reports it stayed.
@@ -354,7 +423,8 @@ class NoteSaveCoordinator {
     // Awaited, unlike the fire-and-forget lifecycle path: the caller is
     // holding the pop, and the title lookup inside would otherwise finish
     // after this object is disposed and drop the create.
-    await _createNewNoteEarly();
+    // Remembered as well, so a quit landing meanwhile joins it.
+    await (_pendingCreate = _createNewNoteEarly());
   }
 
   /// Stops every write this coordinator could still make, and cancels the
@@ -503,28 +573,47 @@ class NoteSaveCoordinator {
     // that round trip is in flight re-enters this method, and a flag set
     // afterwards would let each of them dispatch its own create — one
     // editor, several notes. The disposed early-returns below leave it
-    // raised on purpose; the coordinator is dead and nothing reads it.
+    // raised on purpose; the coordinator is dead and nothing reads it. A
+    // lookup or a create that failed lowers it, so the next attempt creates
+    // the note instead of leaving it unwritten for the rest of the session.
     _isCreatingNewNote = true;
 
     var titleToCreate = title;
     if (title.isNotEmpty) {
-      final exists = await _titleExists(title: title);
+      final bool exists;
+      try {
+        exists = await _titleExists(title: title);
+      } catch (_) {
+        _isCreatingNewNote = false;
+        _pendingCreate = null;
+        rethrow;
+      }
       if (_disposed) return;
       if (exists) {
         titleToCreate = '';
-        _warnedDuplicateTitle = true;
-        _onDuplicateTitle(title);
+        // Said once, however many attempts the create takes.
+        if (!_warnedDuplicateTitle) {
+          _warnedDuplicateTitle = true;
+          _onDuplicateTitle(title);
+        }
       }
     }
 
     if (_disposed || _savesDisabled) return;
     _createdTitle = titleToCreate;
     _createdContent = content;
+    final stored = Completer<void>();
+    // Only a failure lowers the flag here. A create that landed is lowered by
+    // [noteCreated], with the id: lowering it first would let a second one in.
+    _createStored = stored.future.catchError((Object _) {
+      _isCreatingNewNote = false;
+    });
     _dispatch(
       CreateOptimizedNote(
         folderId: folderId,
         title: titleToCreate,
         content: content,
+        completer: stored,
       ),
     );
   }

@@ -87,6 +87,7 @@ class FormSheetHeader extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     Widget leading = IconButton(
       tooltip: leadingTooltip,
+      iconSize: FormMetrics.headerGlyphSize,
       icon: Icon(leadingIcon),
       color: colorScheme.onSurfaceVariant,
       onPressed: onLeading,
@@ -96,7 +97,7 @@ class FormSheetHeader extends StatelessWidget {
     }
     final titleStyle = theme.textTheme.titleMedium?.copyWith(
       fontSize: FormMetrics.headerTitleSize,
-      fontWeight: FontWeight.w500,
+      fontWeight: AppBarMetrics.titleFontWeight,
       color: colorScheme.onSurface,
     );
     final Widget row;
@@ -104,12 +105,15 @@ class FormSheetHeader extends StatelessWidget {
       row = SizedBox(
         height: FormMetrics.headerHeight,
         child: Padding(
-          padding: EdgeInsets.only(left: 4, right: trailingInset),
+          padding: EdgeInsets.only(
+            left: FormMetrics.headerLeadingInset,
+            right: trailingInset,
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) => Row(
               children: [
                 leading,
-                const SizedBox(width: 4),
+                SizedBox(width: FormMetrics.headerLeadingGap),
                 Expanded(
                   child: _headingOf(
                     Text(
@@ -187,9 +191,10 @@ enum _HeaderSlot { leading, title, action }
 
 /// The opted-in header's layout (`FormSheetHeader.stackTitleAtLargeText`):
 /// ✕, title and action on one 48 dp row while the title fits whole in the
-/// room the ✕ and the action leave it; otherwise the ✕ and the action alone
-/// on that row and the title under them at the form's inset, the way
-/// Material's large top app bar sets its headline under the actions.
+/// room the ✕ and the action leave it — on the Mac with
+/// [FormMetrics.headerTitleActionGap] to spare; otherwise the ✕ and the
+/// action alone on that row and the title under them at the form's inset, the
+/// way Material's large top app bar sets its headline under the actions.
 ///
 /// A render object rather than widgets because the decision needs the
 /// action's laid-out width, and making it here costs no second frame.
@@ -240,14 +245,14 @@ class _StackingHeaderLayout
 
 class _RenderStackingHeader extends RenderBox
     with SlottedContainerRenderObjectMixin<_HeaderSlot, RenderBox> {
-  /// The one-row header's insets: 4 before the ✕ and 4 between it and the
-  /// title.
-  static const double _leadingInset = 4;
-  static const double _gap = 4;
+  /// The one-row header's insets, before the ✕ and between it and the title.
+  static double get _leadingInset => FormMetrics.headerLeadingInset;
+  static double get _gap => FormMetrics.headerLeadingGap;
 
   /// Room left so a title measured to fit exactly is not cut by the
-  /// engine's own rounding.
-  static const double _fitMargin = 0.5;
+  /// engine's own rounding, and on the Mac does not touch the action either.
+  static double get _fitMargin =>
+      MacLayout.active ? FormMetrics.headerTitleActionGap : 0.5;
 
   double _trailingInset;
   TextDirection _textDirection;
@@ -281,11 +286,11 @@ class _RenderStackingHeader extends RenderBox
     double width,
     Size Function(RenderBox child, BoxConstraints constraints) layoutChild,
   ) {
-    const rowHeight = FormMetrics.headerHeight;
+    final rowHeight = FormMetrics.headerHeight;
     final inner = math.max(0.0, width - _leadingInset - _trailingInset);
     final leading = layoutChild(
       _leading,
-      const BoxConstraints(maxHeight: rowHeight),
+      BoxConstraints(maxHeight: rowHeight),
     );
     final action = layoutChild(
       _action,
@@ -329,7 +334,7 @@ class _RenderStackingHeader extends RenderBox
           title.height +
           FormMetrics.headerStackedTitleBottomPadding,
       leading: leadingAt,
-      title: const Offset(RowMetrics.groupInset, rowHeight),
+      title: Offset(RowMetrics.groupInset, rowHeight),
       action: actionAt,
     );
   }
@@ -482,7 +487,7 @@ class FormHeaderTextButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color ?? theme.colorScheme.primary,
-        minimumSize: const Size(0, FormMetrics.headerHeight),
+        minimumSize: Size(0, FormMetrics.headerHeight),
         padding: FormMetrics.headerActionPadding,
         textStyle: theme.textTheme.labelLarge?.copyWith(
           fontSize: FormMetrics.headerActionFontSize,

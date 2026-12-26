@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -64,29 +63,11 @@ class EventLookSheet extends StatefulWidget {
     required CalendarCategory category,
     bool sandbox = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<EventLookDraft>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: EventLookSheet(
-          draft: draft,
-          category: category,
-          sandbox: sandbox,
-        ),
-      ),
+    return showFormSheet<EventLookDraft>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) =>
+          EventLookSheet(draft: draft, category: category, sandbox: sandbox),
     );
   }
 
@@ -246,7 +227,7 @@ class _IconRow extends FormDividedRow {
     final well = InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minHeight: FormMetrics.titleRowMinHeight,
         ),
         child: Padding(
@@ -261,12 +242,12 @@ class _IconRow extends FormDividedRow {
           child: Row(
             children: [
               EventAvatar(icon: icon, color: color),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: FormLabelValue(label: label, value: value),
               ),
               if (button == null) ...[
-                const SizedBox(width: FormMetrics.gap),
+                SizedBox(width: FormMetrics.gap),
                 const FormChevron(),
               ],
             ],

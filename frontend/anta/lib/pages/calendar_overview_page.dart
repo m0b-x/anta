@@ -51,6 +51,7 @@ import '../services/note_money_ledger_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/agenda_day_list_index.dart';
 import '../utils/agenda_month_store.dart';
 import '../utils/category_allowlist.dart';
@@ -77,6 +78,7 @@ import '../widgets/list_scrubber.dart';
 import '../widgets/overview_mode_chips.dart';
 import '../widgets/overview_options_sheet.dart';
 import '../widgets/overview_view_sheet.dart';
+import '../widgets/toolbar_ends.dart';
 
 part 'calendar_overview_page/state.dart';
 part 'calendar_overview_page/queries.dart';
@@ -207,9 +209,9 @@ class _CalendarOverviewPageState extends _OverviewState
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute && !identical(route, _route)) {
-      if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
+      if (_route != null) AppNavigator.unlisten(this);
       _route = route;
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
     final l10n = AppLocalizations.of(context)!;
     final localeChanged = _l10n?.localeName != l10n.localeName;
@@ -234,7 +236,7 @@ class _CalendarOverviewPageState extends _OverviewState
     AlertKeepNotice.instance.removeListener(_serveKeepNotice);
     AppNavigator.pendingOverviewLook.removeListener(_serveOverviewLook);
     WidgetsBinding.instance.removeObserver(this);
-    if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
+    if (_route != null) AppNavigator.unlisten(this);
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -279,6 +281,8 @@ class _CalendarOverviewPageState extends _OverviewState
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final appBar = AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(
@@ -299,14 +303,8 @@ class _CalendarOverviewPageState extends _OverviewState
       toolbarHeight: AppBarMetrics.toolbarHeight,
       // The leading glyph and the actions take their size and colour from
       // here, `onSurface` as the browser's bars draw them.
-      iconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
+      iconTheme: ToolbarEndsBar.glyphs(context),
+      actionsIconTheme: ToolbarEndsBar.glyphs(context),
       // The page's ground, as the browser's bars: a `surface` bar over it is
       // a white band in the light theme.
       backgroundColor: colorScheme.pageGround,
@@ -373,7 +371,10 @@ class _CalendarOverviewPageState extends _OverviewState
               // The language's ground, which the rows' groups are drawn
               // against.
               backgroundColor: colorScheme.pageGround,
-              appBar: appBar,
+              appBar: ToolbarEndsBar(
+                title: l10n.calendarOverview,
+                child: appBar,
+              ),
               body: SafeArea(
                 top: false,
                 child: Column(

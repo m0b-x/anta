@@ -1,0 +1,184 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Geometry of the Mac's shell: the sidebar, the columns beside it, the
+/// toolbars over them and the panels that stand in for sheets.
+///
+/// Plain constants, unlike the metrics the primitives share with the phone:
+/// nothing here is drawn outside the Mac layout.
+abstract final class ShellMetrics {
+  /// The sidebar floats: its card is [sidebarWidth] wide, inset by
+  /// [sidebarInset] in a zone of [sidebarZoneWidth].
+  static const double sidebarWidth = 224;
+  static const double sidebarZoneWidth = 240;
+  static const double sidebarInset = 8;
+  static const double sidebarRadius = 10;
+  static const EdgeInsets sidebarPadding = EdgeInsets.fromLTRB(8, 10, 8, 8);
+
+  static const double sidebarRowHeight = 28;
+  static const double sidebarRowPadding = 8;
+  static const double sidebarRowRadius = 6;
+  static const double sidebarRowGap = 8;
+  static const double sidebarGlyphSize = 16;
+  static const double sidebarChevronSize = 12;
+
+  /// Added per level of the folder tree.
+  static const double sidebarIndent = 20;
+  static const double sidebarLabelSize = 13;
+  static const double sidebarCountSize = 11;
+
+  /// The sidebar over the content, in a window too narrow for it: how long it
+  /// slides, each way, and the shadow that tells it from the page beneath.
+  static const Duration sidebarSlide = Duration(milliseconds: 150);
+  static const double sidebarOverElevation = 8;
+
+  static const double sidebarSectionLabelSize = 11;
+  static const FontWeight sidebarSectionLabelWeight = FontWeight.w600;
+  static const EdgeInsets sidebarSectionLabelPadding = EdgeInsets.fromLTRB(
+    8,
+    12,
+    8,
+    4,
+  );
+
+  static const double listWidth = 300;
+  static const double dayColumnWidth = 320;
+  static const double columnHairline = 1;
+
+  /// The window width under which the shell shows one column fewer.
+  static const double foldWidth = 1000;
+  static const double windowMinWidth = 700;
+  static const double windowMinHeight = 480;
+
+  /// The widest a page of rows grows in a wide detail column.
+  static const double contentMaxWidth = 640;
+
+  /// The list column's rows are flat, with no card around them: the
+  /// selection's fill is [listInset] from the column's edge and the row's
+  /// content [listRowInset] inside that.
+  static const double listInset = 8;
+  static const double listRowInset = 10;
+  static const double listRowRadius = 8;
+
+  /// Also what `AppTheme` holds every icon button of the Mac to.
+  static const double toolbarButtonSize = 28;
+  static const double toolbarButtonRadius = 6;
+  static const EdgeInsetsDirectional toolbarListPadding =
+      EdgeInsetsDirectional.only(start: 18, end: 8);
+  static const EdgeInsetsDirectional toolbarDetailPadding =
+      EdgeInsetsDirectional.only(start: 22, end: 12);
+  static const double toolbarListGap = 2;
+  static const double toolbarDetailGap = 4;
+  static const double toolbarSubtitleSize = 11;
+
+  /// Between the window's own three buttons and the bar of a page over the
+  /// whole window.
+  static const double windowButtonsGap = 12;
+
+  /// The Show Sidebar button on the toolbar line: what lies between the
+  /// window's own three buttons and it, and between it and the bar's content.
+  static const double sidebarShowStart = windowButtonsGap;
+  static const double sidebarShowEnd = 8;
+
+  /// What the leading column's bar keeps clear of while the sidebar is away,
+  /// beyond the window's buttons (`MacWindow.leadingInset`).
+  static const double sidebarShowExtent =
+      sidebarShowStart + toolbarButtonSize + sidebarShowEnd;
+
+  /// The way back from a page stacked in a column: a chevron and the title of
+  /// the page beneath.
+  static const double backHeight = 28;
+  static const double backRadius = 6;
+  static const double backGlyphSize = 18;
+  static const double backGap = 4;
+  static const double backLabelSize = 13;
+
+  /// The most the title takes, at text scale 1 and growing with it, and of its
+  /// bar between the reserved ends; with less room than the least, the chevron
+  /// stands alone.
+  static const double backLabelMaxWidth = 140;
+  static const double backLabelBarShare = 1 / 3;
+  static const double backLabelMinWidth = 40;
+
+  static const EdgeInsetsDirectional backPadding = EdgeInsetsDirectional.only(
+    start: 4,
+    end: 8,
+  );
+
+  /// Between the bar's start and the control, and between the control and the
+  /// bar's own title.
+  static const double backInset = 8;
+  static const double backTitleGap = 4;
+
+  /// The least room the bar's own title keeps beside the label of the way
+  /// back; with less, the chevron stands alone.
+  static const double backTitleMinWidth = 96;
+
+  static const double searchFieldWidth = 200;
+  static const double searchFieldHeight = 28;
+  static const double searchFieldGlyph = 14;
+
+  /// A panel is at most the window's height less [panelWindowMargin].
+  static const double panelWidth = 480;
+  static const double panelRadius = 16;
+  static const double panelTop = 56;
+  static const double panelWindowMargin = 80;
+
+  /// The dim behind a panel, as strong as the one behind the phone's sheets.
+  static const double panelScrimOpacity = 0.32;
+  static const Duration panelFade = Duration(milliseconds: 150);
+
+  /// The line around a panel: in dark its ground and the dimmed window's are
+  /// the same to the eye.
+  static const double panelEdge = 1;
+
+  /// The widest a dialog grows, whatever it asks: a chooser's list and a
+  /// message's lines are read at one width. [dialogMinWidth] is Material's
+  /// own floor, restated because a theme's constraints replace it whole.
+  static const double dialogMaxWidth = 400;
+  static const double dialogMinWidth = 280;
+
+  /// The widest a message grows, a panel's width.
+  static const double snackbarMaxWidth = panelWidth;
+
+  /// What a context menu that has to pass the pointer's height keeps beside
+  /// it: with its edge on the pointer, or a pixel off it, a second click that
+  /// drifts picks the row at that height.
+  static const double menuPointerGap = 4;
+
+  static const double settingsPanelWidth = 760;
+  static const double settingsPanelHeight = 560;
+  static const double settingsColumnWidth = 220;
+
+  static const double popoverWidth = 320;
+  static const double popoverRadius = 14;
+  static const double popoverHeaderHeight = 40;
+
+  /// The line around the sidebar over the content.
+  static const double sidebarOverEdge = 1;
+
+  /// How long what is put away is animated for the sake of a tooltip that was
+  /// open on it: longer than the 75 ms a tooltip fades out in.
+  static const Duration tooltipFade = Duration(milliseconds: 100);
+
+  /// A message's ✕ is the toolbar's button, with this glyph. It would make
+  /// the bar higher than its line of text does, so there the bar's padding is
+  /// [snackbarCloseReach] less, above and below, and the text has it back.
+  static const double snackbarCloseGlyph = 18;
+  static const double snackbarCloseReach = 4;
+
+  /// The line that marks the control with the keyboard's focus, inside the
+  /// control's own shape. `primary` at this width holds 5.6:1 and more on the
+  /// app's grounds, where a tint alone stayed under 1.5:1.
+  static const double focusRingWidth = 2;
+
+  /// How long the pointer rests on a control before its tooltip shows, as the
+  /// system's help tags wait: a pointer crossing a toolbar names nothing.
+  static const Duration tooltipWait = Duration(milliseconds: 600);
+
+  /// The selected row's label: its fill alone is 1.13:1 on the light card, and
+  /// weight is a cue that is not colour.
+  static const FontWeight sidebarSelectedLabelWeight = FontWeight.w600;
+
+  /// The line over the pinned sync row while rows of the list lie under it.
+  static const double sidebarListEdge = 1;
+}

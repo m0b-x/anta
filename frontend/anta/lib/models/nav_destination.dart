@@ -162,6 +162,20 @@ class NavDestination extends Equatable {
   String? get chartId => params[_chartIdKey];
   String get title => params[_titleKey] ?? '';
 
+  /// Whether [other] names the same page. Not equality, which also compares a
+  /// folder's title and the folder a note is in: a renamed folder and a moved
+  /// note are still the page they were.
+  bool isSamePlaceAs(NavDestination? other) =>
+      other != null && kind == other.kind && _targetId == other._targetId;
+
+  String? get _targetId => switch (kind) {
+    NavDestinationKind.folder => folderId,
+    NavDestinationKind.note || NavDestinationKind.counterManagement => noteId,
+    NavDestinationKind.counterPerNote => counterId,
+    NavDestinationKind.chart => chartId,
+    _ => null,
+  };
+
   /// A copy carrying a freshly resolved [title] — restore refreshes folder
   /// titles from the database rather than trusting a name stored days ago.
   NavDestination withTitle(String title) =>

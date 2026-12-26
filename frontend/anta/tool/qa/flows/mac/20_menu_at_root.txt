@@ -1,0 +1,32 @@
+# Every item of the menu bar at Root, as AppKit has it: its title, whether it
+# can be chosen (`*`), its keys.
+# - Edit is read item by item and not whole: AppKit adds lines of its own to
+#   it, and which ones is the system's version's to say.
+# - Nothing is checked: no page publishes a checked command yet.
+# - The first press of a disabled item's shortcut has no field to go to, the
+#   second has: neither may do anything or reach the text. A row is selected
+#   for the first, since whatever left the page would end the selection.
+menu ANTA --is "*About ANTA | *Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others ⌥⌘H | *Quit ANTA ⌘Q"
+menu File --is "New Note ⌘N · New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template | *Close Window ⌘W · Save ⌘S | Import… · Send a Copy… · Export Events (.ics)…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Edit --has "Search All Notes… ⌥⌘F" --has "Find in Note… ⌘F" --has "Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
+menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
+menu View --is "*Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | *Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | *Enter Full Screen fn F"
+menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | *Calendar · *Overview · *Report · *Checks · *Categories · *Alerts | *All Notes · *Recent · *Counters · *Charts"
+menu Window --is "*Minimize ⌘M · *Zoom | *ANTA | *Bring All to Front"
+menu Help --is "*How to use ANTA"
+longpress "Money" --wait id:row-action-select
+tap id:row-action-select --wait id:selection-label
+window key cmd+b
+window key cmd+[
+expect id:selection-label id:sidebar-list
+key back --wait-gone id:selection-label
+expect id:drawer-recent
+
+tap id:search-open --wait id:search-field
+tap id:search-field
+type "squat"
+window key cmd+b
+window key cmd+shift+l
+text id:search-field --match "^squat$"
+errors --strict

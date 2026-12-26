@@ -5,3 +5,8 @@ fixture=tool/qa/fixtures/calendar.json
 reseed=flow
 shard=yes
 prelude=_prelude.txt
+# On the Mac app the flows need the phone's layout, and the two that reach
+# an alarm's own controls run only where the app can ring one.
+layout=phone
+platform=11_tier1_sheets: android,ios
+platform=14_quick_alarm: android,ios

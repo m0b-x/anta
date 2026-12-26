@@ -61,6 +61,7 @@ class _CodeShortcutActions extends StatelessWidget {
   final CodeLineEditingController editingController;
   final _CodeInputController inputController;
   final CodeFindController? findController;
+  final _SelectionOverlayController selectionOverlayController;
   final CodeCommentFormatter? commentFormatter;
   final Map<Type, Action<Intent>>? overrideActions;
   final bool readOnly;
@@ -70,6 +71,7 @@ class _CodeShortcutActions extends StatelessWidget {
     required this.editingController,
     required this.inputController,
     this.findController,
+    required this.selectionOverlayController,
     this.commentFormatter,
     required this.overrideActions,
     required this.readOnly,
@@ -99,6 +101,7 @@ class _CodeShortcutActions extends StatelessWidget {
         actions[intent.runtimeType] = _EscCallbackAction(
           controller: editingController,
           findController: findController,
+          selectionOverlayController: selectionOverlayController,
           onInvoke: (intent) {
             return _onAction(context, intent);
           },
@@ -278,7 +281,11 @@ class _CodeShortcutActions extends StatelessWidget {
       actions.findController?.replaceMode();
     },
     CodeShortcutEscIntent: (intent, actions) {
-      if (actions.findController?.value != null) {
+      if (actions.selectionOverlayController.isToolbarShown) {
+        // The menu alone, as on any desktop: the selection it was opened
+        // for stays, and a second Esc drops it.
+        actions.selectionOverlayController.hideToolbar();
+      } else if (actions.findController?.value != null) {
         actions.findController?.close();
       } else {
         actions.editingController.cancelSelection();
@@ -334,16 +341,20 @@ class _CompoDoNothingCallbackAction<T extends Intent>
 class _EscCallbackAction<T extends Intent> extends CallbackAction<T> {
   final CodeLineEditingController controller;
   final CodeFindController? findController;
+  final _SelectionOverlayController selectionOverlayController;
 
   _EscCallbackAction({
     required this.controller,
     required this.findController,
+    required this.selectionOverlayController,
     required super.onInvoke,
   });
 
   @override
   bool isEnabled(T intent) {
     return !controller.isComposing &&
-        (findController?.value != null || !controller.selection.isCollapsed);
+        (selectionOverlayController.isToolbarShown ||
+            findController?.value != null ||
+            !controller.selection.isCollapsed);
   }
 }

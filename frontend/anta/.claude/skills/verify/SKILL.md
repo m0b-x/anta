@@ -39,13 +39,13 @@ This is the minimum bar for any Dart change. Also analyze `packages/re_editor/li
 
 ```zsh
 flutter test --reporter failures-only                    # whole suite (some 20,000 tests, benchmarks skipped; 11–12 min on the Windows machine, where it runs as the chunks below); no progress lines — failures, what the tests themselves log, and the final count, so read the last line
-flutter test test/goldens --update-goldens               # redraw the visual matrix after an intended visual change
+flutter test test/goldens --update-goldens               # redraw the visual matrix after an intended visual change — this host's set only (`images/` on Windows, `images_macos/` on the Mac; `.claude/rules/tests.md`)
 flutter test test/utils/markdown_money_syntax_test.dart  # single file
 flutter test test/qa --plain-name "escaping"             # single case
 flutter test --tags benchmark --run-skipped              # seeded-volume DB timings
 ```
 
-**The whole suite in chunks.** A foreground call is capped at 600 s and `test/widgets/` alone outruns it on the Windows machine: the call ends with exit 124 and no failure printed, which looks like a hang and is the cap. Wherever the single call ends that way, run these eight from `frontend/anta` in Git Bash, one at a time, each as `timeout 590 flutter test --reporter failures-only <chunk>`, and report the eight count lines added up as one figure with the skips:
+**The whole suite in chunks.** On the Mac two calls do it (2026-12-25: everything but `test/widgets/` and `test/support/` in 2 min 20 s, then `test/widgets/` in 6 min 30 s; a hook refuses `flutter test` in the background). A foreground call is capped at 600 s and `test/widgets/` alone outruns it on the Windows machine: the call ends with exit 124 and no failure printed, which looks like a hang and is the cap. Wherever the single call ends that way, run these eight from `frontend/anta` in Git Bash, one at a time, each as `timeout 590 flutter test --reporter failures-only <chunk>`, and report the eight count lines added up as one figure with the skips:
 
 1. `test/services/`
 2. every other directory but widgets, services and support: `$(ls -d test/*/ | grep -v "^test/widgets/$\|^test/services/$\|^test/support/$" | tr '\n' ' ')`

@@ -19,3 +19,4 @@
 fixture=tool/qa/fixtures/vocabulary.json
 reseed=flow
 shard=yes
+layout=phone

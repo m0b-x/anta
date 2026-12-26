@@ -1278,7 +1278,7 @@ class ShareService {
   /// mine still armed on the platform: what a confirmation or a bar must say
   /// goes off with them (D30). No statement while the calendar holds none
   /// of theirs; one read otherwise, by the rule a leave notice says by
-  /// (`AlertRegistrationDao.armedEventIds`): only an alert still ahead.
+  /// ([AlertScheduler.eventsWithAlertAhead]): only an alert still ahead.
   Future<int> armedOnPartner({String? categoryId}) async {
     final events = await CalendarEventService.getInstance();
     if (!events.mayHoldPartnerEvents) return 0;
@@ -1290,10 +1290,7 @@ class ShareService {
           event.id,
     };
     if (theirs.isEmpty) return 0;
-    return (await _db.alertRegistrationDao.armedEventIds(
-      theirs,
-      DateTime.now(),
-    )).length;
+    return (await AlertScheduler.eventsWithAlertAhead(_db, theirs)).length;
   }
 
   /// The read and the write are one transaction, as the shared reader's

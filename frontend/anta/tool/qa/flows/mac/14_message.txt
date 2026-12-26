@@ -1,0 +1,21 @@
+# A message sits at the bottom of what raised it: in the middle of the content
+# beside the sidebar for the folder root, and of the whole window for a folder
+# opened over it. Both pages refuse a name the seed's folders already have.
+# - No verb reads a middle: the two shots are what shows it, and the widget
+#   suite (mac_snackbar_area_test) what proves it.
+# - The root is told Money and not Training, or its message would be a second
+#   match for the row tapped next.
+tap id:sidebar-root
+tap id:create-folder --wait id:sheet-confirm
+type "Money"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+expect "A folder named \"Money\" already exists here" id:sidebar-list --timeout 5
+shot 14_seated
+tap "Training" --wait id:nav-back
+wait id:sidebar-list --gone
+tap id:create-folder --wait id:sheet-confirm
+type "Week 1"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+expect "A folder named \"Week 1\" already exists here" id:nav-back --absent id:sidebar-list --timeout 5
+shot 14_over_window
+errors --strict

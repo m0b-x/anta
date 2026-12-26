@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
 import '../constants/row_metrics.dart';
@@ -98,39 +97,23 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     bool paused = false,
     bool ended = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<(CheckNotice, CheckNotice)>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<(CheckNotice, CheckNotice)>(
+      context,
+      kind: FormSheetKind.subSheet,
       // It opens the time pad over itself.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CalendarCheckNoticeSheet(
-            result: result,
-            reminder: reminder,
-            resultSet: resultSet,
-            reminderSet: reminderSet,
-            period: period,
-            weekStart: weekStart,
-            canRemind: canRemind,
-            held: held,
-            waits: waits,
-            paused: paused,
-            ended: ended,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: CalendarCheckNoticeSheet(
+          result: result,
+          reminder: reminder,
+          resultSet: resultSet,
+          reminderSet: reminderSet,
+          period: period,
+          weekStart: weekStart,
+          canRemind: canRemind,
+          held: held,
+          waits: waits,
+          paused: paused,
+          ended: ended,
         ),
       ),
     );

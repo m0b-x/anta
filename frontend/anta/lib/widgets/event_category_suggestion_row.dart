@@ -42,7 +42,7 @@ class EventCategorySuggestionRow extends FormDividedRow {
   final VoidCallback onPutBack;
 
   /// From the row's start to its label: the glyph's column.
-  static const double _labelStart = FormMetrics.glyphSize + FormMetrics.gap;
+  static double get _labelStart => FormMetrics.glyphSize + FormMetrics.gap;
 
   const EventCategorySuggestionRow({
     super.key,
@@ -78,7 +78,7 @@ class EventCategorySuggestionRow extends FormDividedRow {
         MediaQuery.textScalerOf(context).scale(FormMetrics.chipFontSize) *
             FormMetrics.chipBesideLabelMinEms;
     const glyph = FormGlyph(icon: Icons.auto_awesome_outlined);
-    const gap = SizedBox(width: FormMetrics.gap);
+    final gap = SizedBox(width: FormMetrics.gap);
     final label = Padding(
       padding: const EdgeInsets.symmetric(
         vertical: FormMetrics.pairVerticalPadding,
@@ -90,7 +90,7 @@ class EventCategorySuggestionRow extends FormDividedRow {
       builder: (context, id, _) => _chip(context, l10n, id),
     );
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsetsDirectional.only(
           start: RowMetrics.groupInset,
@@ -132,7 +132,7 @@ class EventCategorySuggestionRow extends FormDividedRow {
                   ],
                 ),
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: _labelStart),
+                  padding: EdgeInsetsDirectional.only(start: _labelStart),
                   child: chip,
                 ),
               ],

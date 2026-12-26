@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/bloc/import_export/import_export_state.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_event.dart';
@@ -38,6 +40,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/search_scope.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
+import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -69,6 +72,8 @@ import 'package:anta/widgets/user_avatar.dart';
 
 import '../services/support/body_index_support.dart';
 import '../support/fake_share_service.dart';
+import 'support/settings_platform_fakes.dart';
+import 'support/shell_harness.dart';
 
 /// The first page-level test for the browser.
 ///
@@ -262,7 +267,12 @@ void main() {
     List<NavigatorObserver> observers = const [],
     ThemeData? theme,
     TransitionBuilder? builder,
+    bool seated = false,
   }) async {
+    final page = OptimizedFolderContentPage(
+      folderId: folderId,
+      title: title ?? (folderId == null ? 'ANTA' : 'Training'),
+    );
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
@@ -276,10 +286,7 @@ void main() {
           navigatorObservers: [AppNavigator.routeObserver, ...observers],
           theme: theme,
           builder: builder,
-          home: OptimizedFolderContentPage(
-            folderId: folderId,
-            title: title ?? (folderId == null ? 'ANTA' : 'Training'),
-          ),
+          home: seated ? inAColumn(page) : page,
         ),
       ),
     );
@@ -474,6 +481,26 @@ void main() {
 
       await teardownPage(tester);
     });
+
+    for (final nested in [false, true]) {
+      final page = nested ? 'a folder' : 'the root';
+      testWidgets('in a column of the shell $page hosts no drawer and offers '
+          'no way to one', (tester) async {
+        await pumpPage(
+          tester,
+          folderId: nested ? folder.id : null,
+          seated: true,
+        );
+
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(scaffold.drawer, isNull);
+        expect(find.byType(LeadingNavPair), findsNothing);
+        expect(find.byIcon(Icons.menu_rounded), findsNothing);
+        expect(find.byType(FolderOverflowMenu), findsOneWidget);
+
+        await teardownPage(tester);
+      });
+    }
 
     testWidgets('the bar carries exactly search and the overflow menu', (
       tester,
@@ -768,6 +795,42 @@ void main() {
       await teardownPage(tester);
     });
 
+    testWidgets('Settings opens the hub from the root in the shell, where '
+        'there is no drawer', (tester) async {
+      GetIt.I
+        ..registerFactory(
+          () => OptimizedFolderBloc(storageService: folderService),
+        )
+        ..registerFactory(() => OptimizedNoteBloc(storageService: noteService));
+      addTearDown(() {
+        GetIt.I
+          ..unregister<OptimizedFolderBloc>()
+          ..unregister<OptimizedNoteBloc>();
+      });
+      final shell = ShellHarness(
+        root: const OptimizedFolderContentPage(folderId: null, title: 'ANTA'),
+      );
+      await shell.pump(
+        tester,
+        builder: (_, child) => MultiBlocProvider(
+          providers: [
+            BlocProvider<ImportExportBloc>.value(value: exportBloc),
+            BlocProvider(create: (_) => AppSettingsBloc()),
+          ],
+          child: child!,
+        ),
+      );
+      await settle(tester);
+      await openMenu(tester);
+
+      await tester.tap(find.text(l10n.settings));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsHubPage), findsOneWidget);
+
+      await teardownPage(tester);
+    });
+
     testWidgets('Settings opens the drawer through the page, not the menu '
         'route', (tester) async {
       await pumpPage(tester, folderId: folder.id);
@@ -1039,9 +1102,9 @@ void main() {
     // The tall sliver leaves the scroll view and the 48 dp selection bar
     // takes its place outside it, so an uncompensated offset would carry
     // every row up by the difference.
-    const shift =
+    final shift =
         FolderSliverAppBar.expandedHeightNested - SelectionAppBar.height;
-    const rootShift =
+    final rootShift =
         FolderSliverAppBar.expandedHeightRoot - SelectionAppBar.height;
 
     testWidgets('entering selection leaves the rows where they are, and '
@@ -3669,6 +3732,55 @@ void main() {
           find.textContaining(l10n.importSkippedFiles(2)),
           skipped == 0 ? findsNothing : findsOneWidget,
         );
+
+        await teardownPage(tester);
+      });
+    }
+
+    testWidgets('a picker that cannot open says the import failed and asks '
+        'the bloc for nothing', (tester) async {
+      final picker = FakeFilePicker()
+        ..failure = PlatformException(code: 'ENTITLEMENT_NOT_FOUND')
+        ..install();
+      await pumpPage(tester);
+      events.clear();
+
+      await tester.tap(find.byTooltip(l10n.importNoteOrFolder));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(picker.picks, 1);
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.importFileError), findsOneWidget);
+      expect(events.of<ImportExportEvent>(), isEmpty);
+
+      await teardownPage(tester);
+    });
+
+    for (final (name, failure) in [
+      ('a cancelled picker', null),
+      (
+        'a second tap while the picker opens',
+        PlatformException(code: 'already_active'),
+      ),
+    ]) {
+      testWidgets('$name says nothing and asks the bloc for nothing', (
+        tester,
+      ) async {
+        final picker = FakeFilePicker()
+          ..failure = failure
+          ..install();
+        await pumpPage(tester);
+        events.clear();
+
+        await tester.tap(find.byTooltip(l10n.importNoteOrFolder));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(picker.picks, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(events.of<ImportExportEvent>(), isEmpty);
 
         await teardownPage(tester);
       });

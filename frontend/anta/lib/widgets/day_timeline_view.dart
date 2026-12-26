@@ -527,13 +527,13 @@ class _TimelineBlockCard extends StatelessWidget {
   static const double _radius = 6;
 
   /// The content width under which the partner's face is dropped.
-  static const double _faceMinContentWidth =
+  static double get _faceMinContentWidth =>
       _faceSize + DayTimelineView.partnerFaceMinTitleWidth;
 
-  static const double _faceSize = 2 * RowMetrics.partnerAvatarRadius;
+  static double get _faceSize => 2 * RowMetrics.partnerAvatarRadius;
 
   /// The title's end padding that keeps it clear of the face.
-  static const double _faceRoom = _faceSize + DayTimelineView.partnerFaceGap;
+  static double get _faceRoom => _faceSize + DayTimelineView.partnerFaceGap;
 
   @override
   Widget build(BuildContext context) {
@@ -628,7 +628,7 @@ class _TimelineBlockCard extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.only(end: _faceRoom),
+            padding: EdgeInsetsDirectional.only(end: _faceRoom),
             child: title,
           ),
           PositionedDirectional(

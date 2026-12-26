@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_colors.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/fasting_calendar.dart';
@@ -55,29 +54,14 @@ class FastingStyleSheet extends StatefulWidget {
     required ValueChanged<FastingTraditionStyle> onChanged,
     bool sandbox = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: FastingStyleSheet(
-          tradition: tradition,
-          initialStyle: initialStyle,
-          onChanged: onChanged,
-          sandbox: sandbox,
-        ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => FastingStyleSheet(
+        tradition: tradition,
+        initialStyle: initialStyle,
+        onChanged: onChanged,
+        sandbox: sandbox,
       ),
     );
   }
@@ -582,7 +566,7 @@ class _Preview extends StatelessWidget {
         child: Row(
           children: [
             cell,
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(child: row),
           ],
         ),

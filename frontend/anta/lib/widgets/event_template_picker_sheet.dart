@@ -2,12 +2,12 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_templates.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/event_template.dart';
+import '../services/alert_scheduler.dart';
 import '../utils/event_template_summary.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
@@ -46,25 +46,10 @@ class EventTemplatePickerSheet extends StatefulWidget {
   const EventTemplatePickerSheet({super.key});
 
   static Future<EventTemplateChoice?> show(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<EventTemplateChoice>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: const EventTemplatePickerSheet(),
-      ),
+    return showFormSheet<EventTemplateChoice>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => const EventTemplatePickerSheet(),
     );
   }
 
@@ -156,15 +141,17 @@ class _EventTemplatePickerSheetState extends State<EventTemplatePickerSheet> {
                 // The two neutral rows sit below the templates, the alarm
                 // first: it is the row the sheet exists for when there are
                 // no templates at all, which is why the FAB long press
-                // always opens it.
-                FormActionRow(
-                  glyph: Icons.alarm_add_rounded,
-                  label: l10n.quickAlarmRow,
-                  identifier: SemanticsIds.quickAlarmRow,
-                  onTap: () => Navigator.of(
-                    context,
-                  ).pop(const EventTemplateQuickAlarm()),
-                ),
+                // always opens it. A device that cannot ring has no quick
+                // alarm to offer.
+                if (AlertScheduler.deviceCanDeliver)
+                  FormActionRow(
+                    glyph: Icons.alarm_add_rounded,
+                    label: l10n.quickAlarmRow,
+                    identifier: SemanticsIds.quickAlarmRow,
+                    onTap: () => Navigator.of(
+                      context,
+                    ).pop(const EventTemplateQuickAlarm()),
+                  ),
                 FormActionRow(
                   glyph: Icons.edit_calendar_rounded,
                   label: l10n.templateBlankEvent,

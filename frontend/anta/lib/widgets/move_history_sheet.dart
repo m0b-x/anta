@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/move_coordinator.dart';
 import '../services/move_history_service.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
+import 'form_sheet_presenter.dart';
 
 void showMoveHistorySheet(BuildContext context) {
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
+  showFormSheet<void>(
+    context,
+    kind: FormSheetKind.olderTall,
     builder: (_) => const _MoveHistorySheet(),
   );
 }
@@ -66,11 +69,10 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final history = _historyService.history;
 
-    return DraggableScrollableSheet(
+    return FormSheetDraggableBody(
       initialChildSize: 0.45,
       minChildSize: 0.3,
       maxChildSize: 0.75,
-      expand: false,
       builder: (context, scrollController) => Semantics(
         container: true,
         // Without it the title and the empty line would merge into the
@@ -79,15 +81,19 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
         identifier: SemanticsIds.moveHistorySheet,
         child: Column(
           children: [
-            Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
+            if (MacLayout.active)
+              // The title row has no top padding of its own.
+              const SizedBox(height: 12)
+            else
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -210,7 +216,7 @@ class _MoveHistorySheetState extends State<_MoveHistorySheet> {
                       color: colorScheme.primary,
                     ),
                     onPressed: () => MoveCoordinator.undoEntry(context, entry),
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: FormMetrics.compactButtonDensity,
                     tooltip: l10n.undo,
                   ),
                 ),

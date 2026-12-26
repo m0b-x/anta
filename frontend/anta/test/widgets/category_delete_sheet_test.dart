@@ -626,7 +626,7 @@ void main() {
         final builtIns = CalendarCategories.all.where((c) => c.isBuiltIn);
         expect(builtIns, isNotEmpty);
         final robot = CategoryDeleteRobot(tester);
-        const oneLine =
+        final oneLine =
             FormMetrics.titleFontSize * FormMetrics.titleLineHeight * 2.0;
 
         for (final category in builtIns) {

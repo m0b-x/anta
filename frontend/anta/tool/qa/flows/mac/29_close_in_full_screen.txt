@@ -1,0 +1,11 @@
+# A close in full screen leaves full screen and then hides; the window comes
+# back as a window, with its three buttons and the room kept for them.
+tap id:sidebar-counters --wait id:settings-bar-counters
+menu View --choose "Enter Full Screen"
+menu View --has "*Exit Full Screen fn F" --timeout 15
+window --inset 0
+window key cmd+w --expect hidden --timeout 15
+window reopen --inset 79
+menu View --has "*Enter Full Screen fn F" --timeout 15
+expect id:settings-bar-counters
+errors --strict

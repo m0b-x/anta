@@ -1,9 +1,13 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/form_metrics.dart';
+
+import '../support/mac_layout_variant.dart';
 
 /// The palette is the one thing in the app that is *declared* rather than
 /// derived, and the reason is that deriving it does not work: every
@@ -205,6 +209,44 @@ void main() {
           const EdgeInsets.symmetric(vertical: AppTheme.menuVerticalPadding),
         );
       }
+    });
+  });
+
+  group('a tooltip under the pointer', () {
+    Future<void> hover(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Center(
+              child: IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byType(IconButton)));
+      await tester.pump();
+    }
+
+    testWidgets('waits on the Mac before it shows', (tester) async {
+      useMacLayout(tester);
+      await hover(tester);
+      await tester.pump(const Duration(milliseconds: 590));
+      expect(find.text('Close'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(find.text('Close'), findsOneWidget);
+    });
+
+    testWidgets('shows at once off the Mac layout', (tester) async {
+      await hover(tester);
+      expect(find.text('Close'), findsOneWidget);
     });
   });
 }

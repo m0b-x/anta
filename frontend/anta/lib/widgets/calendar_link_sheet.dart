@@ -84,26 +84,17 @@ class CalendarLinkSheet extends StatefulWidget {
     CalendarViewLink? initial,
     Future<void> Function() categoriesReady = awaitCategories,
   }) {
-    return showModalBottomSheet<CalendarLinkSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<CalendarLinkSheetResult>(
+      context,
+      kind: FormSheetKind.form,
       // Start with comes and goes with the draft, and Remove asks in a
       // dialog.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: CalendarLinkSheet(
-            links: links,
-            filters: filters,
-            initial: initial,
-            categoriesReady: categoriesReady,
-          ),
+        child: CalendarLinkSheet(
+          links: links,
+          filters: filters,
+          initial: initial,
+          categoriesReady: categoriesReady,
         ),
       ),
     );
@@ -605,7 +596,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         candidates: _pagesCaptionCandidates(l10n),
         identifier: SemanticsIds.linkSheetPagesCaption,
       ),
-      const SizedBox(height: RowMetrics.groupGap),
+      SizedBox(height: RowMetrics.groupGap),
     ];
   }
 
@@ -614,7 +605,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     if (sides.isEmpty) return const [];
     final taken = _plan?.startWith;
     return [
-      const SizedBox(height: RowMetrics.groupGap),
+      SizedBox(height: RowMetrics.groupGap),
       FormSectionLabel(text: l10n.linkSheetStartWith),
       FormRowGroup(
         trailingGap: false,
@@ -651,6 +642,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _canSave && _settled ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -721,7 +713,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
                     ),
                     ..._startWithRows(l10n),
                     if (_isEditing) ...[
-                      const SizedBox(height: RowMetrics.groupGap),
+                      SizedBox(height: RowMetrics.groupGap),
                       FormRowGroup(
                         trailingGap: false,
                         children: [

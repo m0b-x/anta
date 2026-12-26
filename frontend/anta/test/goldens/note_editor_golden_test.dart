@@ -28,6 +28,7 @@ import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 
 import '../widgets/support/layout_errors.dart';
@@ -108,6 +109,7 @@ void main() {
     GetIt.I.registerSingleton<NoteStorageService>(storageService);
     GetIt.I.registerSingleton<FolderStorageService>(folderService);
     GetIt.I.registerSingleton<AuthService>(NoOpAuthService());
+    GetIt.I.registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry());
   });
 
   tearDownAll(() async {

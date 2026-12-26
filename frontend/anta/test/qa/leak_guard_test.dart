@@ -197,6 +197,24 @@ void main() {
       expect(AgentInfo.fromJson(info()).describe(), contains('cloud=?'));
     });
 
+    test('describe names the layout of the Mac app, which has two', () {
+      String describe(Map<String, dynamic> extra) =>
+          AgentInfo.fromJson({...info(), ...extra}).describe();
+
+      expect(
+        describe({AgentKeys.platform: 'macOS', AgentKeys.macLayout: false}),
+        contains('macLayout=false'),
+      );
+      expect(
+        describe({AgentKeys.platform: 'macOS'}),
+        isNot(contains('macLayout')),
+      );
+      expect(
+        describe({AgentKeys.macLayout: false}),
+        isNot(contains('macLayout')),
+      );
+    });
+
     test('doctor warns about a QA build that opted into the cloud', () {
       final warned = checkAgent(
         vmUri: 'http://127.0.0.1:1/',

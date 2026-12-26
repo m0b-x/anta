@@ -4,6 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:ui' show AppExitResponse;
 import 'bloc/app_settings/app_settings_bloc.dart';
 import 'bloc/calendar/calendar_bloc.dart';
 import 'bloc/optimized_folder/optimized_folder_bloc.dart';
@@ -17,6 +19,7 @@ import 'constants/app_icon_sizes.dart';
 import 'constants/app_spacing.dart';
 import 'constants/app_theme.dart';
 import 'core/di/injection.dart';
+import 'core/mac_layout.dart';
 import 'core/qa/qa_bootstrap.dart';
 import 'core/qa/qa_mode.dart';
 import 'core/qa/qa_overrides.dart';
@@ -31,6 +34,7 @@ import 'services/alert_gateway.dart';
 import 'services/alert_removal_notice.dart';
 import 'services/alert_scheduler.dart';
 import 'services/alert_skip_notice.dart';
+import 'services/app_exit_flush.dart';
 import 'services/app_navigator.dart';
 import 'services/body_search_indexer.dart';
 import 'services/calendar_event_service.dart';
@@ -43,17 +47,27 @@ import 'services/firebase_bootstrap.dart';
 import 'services/import_export_service.dart';
 import 'services/label_appearance_service.dart';
 import 'services/lock_screen_state.dart';
+import 'services/mac_window.dart';
 import 'services/navigation_history_service.dart';
 import 'services/pending_navigation.dart';
 import 'services/permission_service.dart';
+import 'services/quit_guard.dart';
 import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
+import 'services/shell_controller.dart';
+import 'services/sidebar_hidden.dart';
+import 'services/text_zoom.dart';
+import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
 import 'widgets/app_bootstrap.dart';
+import 'widgets/app_menu_bar.dart';
+import 'widgets/app_shell.dart';
 import 'widgets/app_system_bars.dart';
+import 'widgets/app_text_zoom.dart';
 import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
+import 'widgets/mac_title_bar_area.dart';
 import 'widgets/permission_prompt_dialog.dart';
 import 'widgets/share_notice_listener.dart';
 
@@ -255,8 +269,27 @@ Future<void> openDatabaseForLaunch({
   }
 }
 
+/// What a close of the Mac's window waits for, and any other way it is hidden
+/// starts. Only what is unsaved, unlike a quit: the app runs on behind a
+/// hidden window, and with it every other debounced write. Before the services
+/// are up nothing can be unsaved.
+Future<void> _writeUnsaved() async {
+  if (!getIt.isRegistered<UnsavedWorkRegistry>()) return;
+  await getIt<UnsavedWorkRegistry>().flushAll();
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // First, because the launch can show a frame of its own long before the
+  // app's: a migration's, or a failed open's.
+  MacLayout.resolve(
+    phoneLayout: MacLayout.phoneLayoutRequested(Platform.environment),
+  );
+  // Here, so that those frames too are drawn clear of the window's buttons,
+  // and a close during them is answered.
+  if (MacLayout.active) {
+    await MacWindow.instance.attach(onClose: _writeUnsaved);
+  }
   // Before anything can open or reset a database: the app's isolate takes
   // its name, and a check still running from before this launch is asked to
   // close the database first. Nothing is awaited when none runs.
@@ -335,8 +368,26 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool? _showOnboarding;
   bool _didRestoreLocation = false;
 
+  static const _rootBrowser = OptimizedFolderContentPage(
+    folderId: null,
+    title: 'ANTA',
+  );
+
+  /// What the Mac's shell shows; null where the phone's layout is on. Held
+  /// here and not by the shell, because the history below records it and a
+  /// `navigatorObservers` list cannot grow later.
+  final ShellController? _shell = MacLayout.active
+      ? ShellController(
+          root: _rootBrowser,
+          isSidebarHidden: SidebarHidden.instance,
+        )
+      : null;
+
   late final NavigationHistoryObserver _navigationHistoryObserver =
-      NavigationHistoryObserver(getIt<NavigationHistoryService>());
+      NavigationHistoryObserver(
+        getIt<NavigationHistoryService>(),
+        shell: _shell,
+      );
 
   /// Coalesces the resume reconcile. A resume often arrives in bursts — an
   /// inset animation, a permission dialog closing — and the pass walks the
@@ -388,6 +439,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _shell?.dispose();
     _resumeReconcile?.cancel();
     unawaited(_ringing?.cancel());
     unawaited(_ringEnded?.cancel());
@@ -728,6 +780,21 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
   }
 
+  /// A quit on the desktop: no lifecycle state comes before it, so what the
+  /// states below flush is written here, and awaited.
+  @override
+  Future<AppExitResponse> didRequestAppExit() => answerExitRequest(
+    mayQuit: QuitGuard.instance.mayQuit,
+    flush: () => flushBeforeAppExit(
+      unsavedWork: getIt<UnsavedWorkRegistry>(),
+      afterwards: [
+        // The live instance, as below.
+        () async => CounterService.instanceOrNull?.flush(),
+        getIt<NavigationHistoryService>().flush,
+      ],
+    ),
+  );
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
@@ -741,6 +808,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       // moment the whole feature exists for: Android kills paused processes,
       // so a pending stack has to reach SQLite before the window goes away.
       getIt<NavigationHistoryService>().flush();
+    }
+    // ⌘H, a minimised window and one closed or covered whole: `hidden` is the
+    // last state macOS reports, for the engine never sends `paused` there. A
+    // phone passes it too, and flushes at the states around it.
+    if (MacLayout.active && state == AppLifecycleState.hidden) {
+      unawaited(_writeUnsaved());
     }
     // Close the input connection before the OS suspends us. Android can
     // pause the activity mid keyboard inset-animation, and the bottom
@@ -780,6 +853,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Future<void> _checkOnboarding() async {
     final settings = await SettingsService.getInstance();
     final completed = await settings.isOnboardingCompleted();
+    // Before the home shows, which would else be drawn once at another size,
+    // or with a sidebar that then goes.
+    if (MacLayout.active) await TextZoom.instance.restore();
+    if (MacLayout.active) await SidebarHidden.instance.restore();
     if (mounted) {
       setState(() => _showOnboarding = !completed);
     }
@@ -884,6 +961,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               AppNavigator.routeObserver,
               _navigationHistoryObserver,
               ShareNoticeListener.routes,
+              if (MacLayout.active) AppMenuBar.routes,
             ],
             title: 'ANTA',
             debugShowCheckedModeBanner: false,
@@ -904,18 +982,41 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // The share notices' listener goes innermost: it draws nothing,
             // only has to outlive every route, and there it moves no wrapper
             // and is never remounted with what it holds for the next resume.
+            // The title bar's area wraps all that is drawn, so that the Mac's
+            // window can be moved whatever covers the page. The Mac's menu bar
+            // draws nothing and stands above it all, for as long as the app.
             builder: (context, child) => KeyboardInsetGuard(
               onSettled: const WindowInsetsResync().request,
-              child: LockScreenCurtain(
-                child: AppSystemBars(
-                  child: ShareNoticeListener(
-                    alertInFront: _isAlertPending,
-                    child: QaMode.enabled ? QaTextScale(child: child!) : child!,
+              child: AppMenuBar(
+                child: MacTitleBarArea(
+                  child: LockScreenCurtain(
+                    child: AppSystemBars(
+                      child: ShareNoticeListener(
+                        alertInFront: _isAlertPending,
+                        child: AppTextZoom(
+                          child: QaMode.enabled
+                              ? QaTextScale(child: child!)
+                              : child!,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-            home: _buildHome(),
+            // One of the two: with a `home`, the app builds the route itself,
+            // and the Mac's has to refuse a pop. For the default name alone:
+            // any other would mount a second shell on the same controller,
+            // where the phone falls back to `/`.
+            home: _shell == null ? _buildHome() : null,
+            onGenerateRoute: _shell == null
+                ? null
+                : (settings) => settings.name == Navigator.defaultRouteName
+                      ? ShellHomeRoute(
+                          settings: settings,
+                          builder: (_) => _buildHome(),
+                        )
+                      : null,
           );
         },
       ),
@@ -931,6 +1032,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       return OnboardingPage(onComplete: _onOnboardingComplete);
     }
 
-    return const OptimizedFolderContentPage(folderId: null, title: 'ANTA');
+    final shell = _shell;
+    return shell == null ? _rootBrowser : AppShell(controller: shell);
   }
 }

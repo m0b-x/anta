@@ -275,7 +275,7 @@ class GuideSyncPairDemo extends GuideTwoPhonesDemo {
 
   /// The sheet's half under the row, inset as the page's rows are.
   Widget _sheetPart(Widget child) => Padding(
-    padding: const EdgeInsets.fromLTRB(
+    padding: EdgeInsets.fromLTRB(
       RowMetrics.groupInset,
       RowMetrics.groupGap,
       RowMetrics.groupInset,

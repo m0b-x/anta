@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_alerts.dart';
 import '../constants/occurrence_descriptions.dart';
@@ -161,42 +160,27 @@ class SharedEventSheet extends StatefulWidget {
     bool ownAlerts = true,
     String? caption,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<SharedEventExit>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        // The sheet resizes while open — an alert added through the alert
-        // sheet, a change by the partner — so its semantics geometry is
-        // re-read once the route above has left.
-        child: FormSheetSemanticsRefresh(
-          child: SharedEventSheet(
-            event: event,
-            day: day,
-            partner: partner,
-            colorPalette: colorPalette,
-            changes: changes,
-            shareAlerts: shareAlerts,
-            alertSettings: alertSettings,
-            onAlertsChanged: onAlertsChanged,
-            onCopy: onCopy,
-            onOpenWikiLink: onOpenWikiLink,
-            resolveNote: resolveNote,
-            ownAlerts: ownAlerts,
-            caption: caption,
-          ),
+    return showFormSheet<SharedEventExit>(
+      context,
+      kind: FormSheetKind.subSheet,
+      // The sheet resizes while open — an alert added through the alert
+      // sheet, a change by the partner — so its semantics geometry is
+      // re-read once the route above has left.
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: SharedEventSheet(
+          event: event,
+          day: day,
+          partner: partner,
+          colorPalette: colorPalette,
+          changes: changes,
+          shareAlerts: shareAlerts,
+          alertSettings: alertSettings,
+          onAlertsChanged: onAlertsChanged,
+          onCopy: onCopy,
+          onOpenWikiLink: onOpenWikiLink,
+          resolveNote: resolveNote,
+          ownAlerts: ownAlerts,
+          caption: caption,
         ),
       ),
     );
@@ -547,7 +531,7 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
                     ),
                     // A section label has no top padding of its own and the
                     // caption no bottom one: the gap a group would leave.
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                   ],
                   // The Linked note row only for a note in a folder the
                   // partner shares, opened read-only; any other link shows

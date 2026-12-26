@@ -1,0 +1,615 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/services/shell_controller.dart';
+
+/// The controller alone, over a bare navigator: what it places, what it
+/// leaves to the root, and what a caller that awaits a page hears.
+void main() {
+  const calendar = NavDestination(NavDestinationKind.calendar);
+  const alerts = NavDestination(NavDestinationKind.alerts);
+  const page = SizedBox(key: ValueKey('page'));
+  const root = SizedBox(key: ValueKey('root'));
+
+  late ShellController shell;
+
+  /// Stands for the mounted widget's state.
+  const mounted = 'mounted';
+
+  setUp(() => shell = ShellController(root: root));
+  tearDown(() => shell.dispose());
+
+  Route<void> blank() => PageRouteBuilder<void>(
+    pageBuilder: (context, animation, secondaryAnimation) =>
+        const SizedBox.shrink(),
+  );
+
+  /// Attaches [shell] to a home route, and answers its navigator.
+  Future<NavigatorState> mount(WidgetTester tester) async {
+    final home = blank() as ModalRoute<void>;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Navigator(onGenerateRoute: (_) => home),
+      ),
+    );
+    shell.attach(mounted, home);
+    return tester.state<NavigatorState>(find.byType(Navigator));
+  }
+
+  Widget shown() => shell.stackOf(ShellColumn.detail).single.page;
+
+  test('the ten places of the sidebar are sections, a report detail lies over '
+      'what opened it, and nothing else is placed yet', () {
+    const deeper = {UnstampedPage.reportDetail};
+    expect(shellPlaces.keys, {
+      ...deeper,
+      NavDestinationKind.calendar,
+      NavDestinationKind.calendarOverview,
+      NavDestinationKind.calendarReport,
+      NavDestinationKind.calendarChecks,
+      NavDestinationKind.calendarCategories,
+      NavDestinationKind.alerts,
+      NavDestinationKind.allNotes,
+      NavDestinationKind.recentNotes,
+      NavDestinationKind.counterManagement,
+      NavDestinationKind.charts,
+    });
+    for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
+      for (final from in [null, ...ShellColumn.values]) {
+        expect(
+          rule(from),
+          deeper.contains(page) ? PagePlace.deeper : PagePlace.section,
+        );
+      }
+    }
+  });
+
+  testWidgets('starts at Root, with nothing to record', (tester) async {
+    await mount(tester);
+
+    expect(shell.section, isNull);
+    expect(shell.path, isEmpty);
+    expect(shell.revision, 0);
+    expect(shown(), same(root));
+    expect(shell.stackOf(ShellColumn.list), isEmpty);
+  });
+
+  testWidgets('a section replaces what the content shows and is the path', (
+    tester,
+  ) async {
+    await mount(tester);
+    var heard = 0;
+    shell.addListener(() => heard++);
+
+    expect(shell.place<void>(null, page, calendar, null), isNotNull);
+
+    expect(shell.section, calendar);
+    expect(shell.path, [calendar]);
+    expect(shown(), same(page));
+    expect((shell.revision, heard), (1, 1));
+
+    shell.showRoot();
+
+    expect(shell.section, isNull);
+    expect(shell.path, isEmpty);
+    expect(shown(), same(root));
+    expect((shell.revision, heard), (2, 2));
+
+    shell.showRoot();
+    expect(heard, 2, reason: 'Root was already shown');
+    expect(shell.revision, 3, reason: 'and was picked all the same');
+  });
+
+  testWidgets('a page with no rule, an unstamped one, and one a rule sends to '
+      'the root are left to the root', (tester) async {
+    shell.dispose();
+    shell = ShellController(
+      root: root,
+      places: {
+        NavDestinationKind.alerts: (_) => PagePlace.root,
+        UnstampedPage.search: (_) => PagePlace.section,
+      },
+    );
+    await mount(tester);
+
+    expect(shell.place<void>(null, page, calendar, null), isNull);
+    expect(shell.place<void>(null, page, alerts, null), isNull);
+    expect(shell.place<void>(null, page, null, null), isNull);
+    expect(
+      shell.place<void>(null, page, null, UnstampedPage.search),
+      isNull,
+      reason: 'a section is found by its destination, and this has none',
+    );
+    expect(shell.revision, 0);
+  });
+
+  testWidgets('places nothing before it is mounted, after it is gone, or with '
+      'a route over it (D4)', (tester) async {
+    expect(shell.isInFront, isFalse);
+    expect(shell.place<void>(null, page, calendar, null), isNull);
+
+    final navigator = await mount(tester);
+    expect(shell.isInFront, isTrue);
+
+    navigator.push(blank());
+    expect(shell.isInFront, isFalse);
+    expect(shell.place<void>(null, page, calendar, null), isNull);
+
+    navigator.pop();
+    expect(shell.place<void>(null, page, calendar, null), isNotNull);
+
+    shell.detach(mounted);
+    expect(shell.place<void>(null, page, alerts, null), isNull);
+    expect(shell.section, calendar);
+  });
+
+  testWidgets('places nothing under a popup, which is no page route (D4)', (
+    tester,
+  ) async {
+    final navigator = await mount(tester);
+    navigator.push(
+      RawDialogRoute<void>(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const SizedBox.shrink(),
+      ),
+    );
+
+    expect(shell.isInFront, isFalse);
+    expect(shell.place<void>(null, page, calendar, null), isNull);
+    expect((shell.section, shell.revision), (null, 0));
+
+    navigator.pop();
+    expect(shell.place<void>(null, page, calendar, null), isNotNull);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a shell that is gone does not detach the one mounted since', (
+    tester,
+  ) async {
+    await mount(tester);
+    final home = ModalRoute.of(tester.element(find.byType(SizedBox)))!;
+    shell.attach('remounted', home);
+
+    shell.detach(mounted);
+    expect(shell.isInFront, isTrue);
+    expect(shell.isHome(home), isTrue);
+
+    shell.detach('remounted');
+    expect(shell.isAttached, isFalse);
+    expect(shell.isHome(home), isFalse);
+  });
+
+  testWidgets('a listener may place while it is told of a place', (
+    tester,
+  ) async {
+    await mount(tester);
+    final left = <String>[];
+    var redirected = false;
+    shell.addListener(() {
+      if (redirected) return;
+      redirected = true;
+      shell
+          .place<void>(null, root, alerts, null)!
+          .then((_) => left.add('alerts'));
+    });
+
+    shell
+        .place<void>(null, page, calendar, null)!
+        .then((_) => left.add('calendar'));
+    await tester.pump();
+
+    expect(shell.section, alerts);
+    expect(shell.stackOf(ShellColumn.detail), hasLength(1));
+    expect(left, ['calendar']);
+
+    shell.showRoot();
+    await tester.pump();
+    expect(left, ['calendar', 'alerts'], reason: 'each is told once');
+  });
+
+  testWidgets('the future completes with null once the page is replaced, and '
+      'not before', (tester) async {
+    await mount(tester);
+    Object? answer = 'waiting';
+    shell.place<String>(null, page, calendar, null)!.then((v) => answer = v);
+    await tester.pump();
+    expect(answer, 'waiting');
+
+    shell.place<void>(null, root, alerts, null);
+    await tester.pump();
+
+    expect(answer, isNull);
+  });
+
+  testWidgets('the section already shown stays, and one of the same kind with '
+      'other arguments replaces it', (tester) async {
+    await mount(tester);
+    final counters = NavDestination.counterManagement();
+    final ofNote = NavDestination.counterManagement(noteId: 'n1');
+    shell.place<void>(null, page, counters, null);
+
+    var answered = false;
+    shell.place<void>(null, root, counters, null)!.then((_) => answered = true);
+    await tester.pump();
+
+    expect(answered, isTrue, reason: 'nobody waits for a page not opened');
+    expect(shown(), same(page));
+    expect(shell.revision, 2, reason: 'picked twice, shown once');
+
+    shell.place<void>(null, root, ofNote, null);
+
+    expect(shell.section, ofNote);
+    expect(shown(), same(root));
+  });
+
+  testWidgets("a section's only page is not left by going back", (
+    tester,
+  ) async {
+    await mount(tester);
+    shell.place<void>(null, page, calendar, null);
+
+    expect(await shell.leaveTop(ShellColumn.detail), isFalse);
+    expect(shell.section, calendar);
+    expect(shell.revision, 1);
+  });
+
+  group('a list and its detail', () {
+    const allNotes = NavDestination(NavDestinationKind.allNotes);
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+    final other = NavDestination.note(noteId: 'n2', folderId: 'f1');
+    final folder = NavDestination.folder(folderId: 'f1', title: 'Training');
+    final inner = NavDestination.folder(folderId: 'f2', title: 'Legs');
+    const list = ShellColumn.list;
+    const detail = ShellColumn.detail;
+
+    /// All notes has a list, a note is a detail, a folder goes deeper.
+    setUp(() {
+      shell.dispose();
+      shell = ShellController(
+        root: root,
+        places: {
+          ...shellPlaces,
+          NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+          NavDestinationKind.note: (_) => PagePlace.detail,
+          NavDestinationKind.folder: (_) => PagePlace.deeper,
+          UnstampedPage.newNote: (_) => PagePlace.detail,
+          UnstampedPage.search: (_) => PagePlace.sectionList,
+          UnstampedPage.check: (_) => PagePlace.deeper,
+        },
+      );
+    });
+
+    /// Opens [to] from the column [from], and collects what its future
+    /// answers.
+    List<Object?> open(NavDestination to, {ShellColumn? from}) {
+      final answers = <Object?>[];
+      shell
+          .place<Object?>(null, page, to, null, fromColumn: from)!
+          .then(answers.add);
+      return answers;
+    }
+
+    void openUnstamped(UnstampedPage kind, {ShellColumn? from}) =>
+        shell.place<void>(null, page, null, kind, fromColumn: from);
+
+    void expectColumns(
+      List<NavDestination?> inList,
+      List<NavDestination?> inDetail,
+    ) => expect(
+      [
+        for (final column in ShellColumn.values)
+          [for (final entry in shell.stackOf(column)) entry.destination],
+      ],
+      [inList, inDetail],
+    );
+
+    testWidgets('a section with a list takes the list column, and the detail '
+        'is empty beside it', (tester) async {
+      await mount(tester);
+      for (final before in [calendar, null]) {
+        before == null ? shell.showRoot() : open(before);
+        open(note);
+        expectColumns([], [before, note]);
+
+        open(allNotes);
+        expect(shell.section, allNotes);
+        expect(shell.landed, list);
+        expectColumns([allNotes], []);
+      }
+      expect(
+        shell.place<void>(null, page, null, UnstampedPage.search),
+        isNull,
+        reason: 'a section is found by its destination',
+      );
+      expect(shell.landed, isNull);
+
+      open(note);
+      final revision = shell.revision;
+      final again = open(allNotes);
+      await tester.pump();
+      expect(again, [null], reason: 'selected already');
+      expect(shell.revision, revision + 1);
+      expectColumns([allNotes], [note]);
+
+      open(calendar);
+      expectColumns([], [calendar]);
+      open(allNotes);
+      shell.showRoot();
+      expectColumns([], [null]);
+    });
+
+    for (final from in [null, ...ShellColumn.values]) {
+      testWidgets('a detail asked for from ${from?.name ?? 'no column'} '
+          "replaces the detail's pages and leaves the section's", (
+        tester,
+      ) async {
+        await mount(tester);
+        for (final section in [allNotes, calendar]) {
+          final (inList, below) = section == allNotes
+              ? ([section], <NavDestination?>[])
+              : (<NavDestination?>[], [section]);
+          open(section);
+          final first = open(note, from: from);
+          expectColumns(inList, [...below, note]);
+          expect(shell.landed, detail);
+          final deeper = open(folder, from: detail);
+          expectColumns(inList, [...below, note, folder]);
+
+          open(other, from: from);
+          await tester.pump();
+
+          expectColumns(inList, [...below, other]);
+          expect([...first, ...deeper], [null, null]);
+          expect(shell.section, section);
+        }
+      });
+    }
+
+    testWidgets('a page deeper lies over the column that asked, over the list '
+        'when none did, over the content without one', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(folder);
+      expect(shell.landed, list);
+      expectColumns([allNotes, folder], []);
+
+      // By a page that was gone from the detail when it asked.
+      open(inner, from: detail);
+      expectColumns([allNotes, folder, inner], []);
+      open(note);
+      open(folder, from: detail);
+      expect(shell.landed, detail);
+      expectColumns([allNotes, folder, inner], [note, folder]);
+      openUnstamped(UnstampedPage.check, from: list);
+      expectColumns([allNotes, folder, inner, null], [note, folder]);
+
+      open(calendar);
+      for (final from in [null, list, detail]) {
+        openUnstamped(UnstampedPage.check, from: from);
+        expect(shell.landed, detail);
+      }
+      expectColumns([], [calendar, null, null, null]);
+    });
+
+    testWidgets('a second click on a row does not stack or replace its page, '
+        'and a page nothing names is a new one each time', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(note);
+      open(folder, from: list);
+      open(folder, from: detail);
+      final kept = [...shell.stackOf(list), ...shell.stackOf(detail)];
+      for (final from in [list, detail]) {
+        final again = open(folder, from: from);
+        await tester.pump();
+        expect(again, [null]);
+        expect(shell.landed, from);
+      }
+      expect([...shell.stackOf(list), ...shell.stackOf(detail)], kept);
+
+      open(other);
+      final shown = shell.stackOf(detail).single;
+      open(other);
+      expect(shell.stackOf(detail).single, same(shown));
+      open(note);
+      expect(shell.stackOf(detail).single, isNot(same(shown)));
+
+      openUnstamped(UnstampedPage.newNote);
+      final unnamed = shell.stackOf(detail).single;
+      openUnstamped(UnstampedPage.newNote);
+      expect(shell.stackOf(detail).single, isNot(same(unnamed)));
+      openUnstamped(UnstampedPage.check);
+      openUnstamped(UnstampedPage.check);
+      expectColumns([allNotes, folder, null, null], [null]);
+    });
+
+    testWidgets('a renamed folder and a moved note are the pages they were', (
+      tester,
+    ) async {
+      await mount(tester);
+      open(allNotes);
+      open(
+        NavDestination.folder(folderId: 'same', title: 'Old'),
+        from: list,
+      );
+      open(NavDestination.note(noteId: 'same', folderId: 'old'));
+      final kept = [...shell.stackOf(list), ...shell.stackOf(detail)];
+
+      open(
+        NavDestination.folder(folderId: 'same', title: 'New'),
+        from: list,
+      );
+      open(NavDestination.note(noteId: 'same', folderId: 'new'));
+
+      expect([...shell.stackOf(list), ...shell.stackOf(detail)], kept);
+    });
+
+    testWidgets("the section asked for again takes the list back to its first "
+        'page, and the detail keeps what it shows', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      final first = shell.stackOf(list).single;
+      final above = open(folder, from: list);
+      final further = open(inner, from: list);
+      open(note);
+      open(folder, from: detail);
+      final beside = shell.stackOf(detail);
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      final again = open(allNotes);
+      expect(shell.landed, list);
+      await tester.pump();
+
+      expect(shell.stackOf(list), [same(first)]);
+      expect(shell.stackOf(detail), beside);
+      expect([again, above, further], everyElement([null]));
+      expect(heard, 1);
+
+      open(allNotes);
+      expect(heard, 1, reason: 'its page is on top already');
+    });
+
+    testWidgets('the way back is per column, never from its only page, and '
+        'hands the result over', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      final inList = open(folder, from: list);
+      open(note);
+      final inDetail = open(inner, from: detail);
+      final revision = shell.revision;
+
+      expect(await shell.leaveTop(list, 'list'), isTrue);
+      expectColumns([allNotes], [note, inner]);
+      expect(await shell.leaveTop(detail, 'detail'), isTrue);
+      expectColumns([allNotes], [note]);
+      expect(inList, ['list']);
+      expect(inDetail, ['detail']);
+      expect(shell.revision, revision + 2);
+
+      expect(await shell.leaveTop(list), isFalse);
+      expect(await shell.leaveTop(detail), isFalse);
+      expectColumns([allNotes], [note]);
+      expect(shell.revision, revision + 2);
+    });
+
+    testWidgets('with no page to ask from, back goes through the detail and '
+        'then the list, and not under a popup', (tester) async {
+      final navigator = await mount(tester);
+      expect(shell.canGoBack, isFalse);
+      open(allNotes);
+      open(folder, from: list);
+      open(note);
+      open(inner, from: detail);
+      expect(shell.canGoBack, isTrue);
+
+      navigator.push(
+        RawDialogRoute<void>(
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              const SizedBox.shrink(),
+        ),
+      );
+      expect(shell.canGoBack, isFalse);
+      expect(shell.backSeat, isNull);
+      navigator.pop();
+
+      for (final (column, page) in [(detail, inner), (list, folder)]) {
+        final seat = shell.backSeat!;
+        expect((seat.column, seat.entry.destination), (column, page));
+        await shell.leaveSeat(seat);
+      }
+      expectColumns([allNotes], [note]);
+      expect(shell.canGoBack, isFalse);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("a page takes itself away, the detail's only one too, but "
+        "never the section's", (tester) async {
+      await mount(tester);
+      ColumnSeat top(ShellColumn column) =>
+          ColumnSeat(shell, column, shell.stackOf(column).last);
+      open(allNotes);
+      final opened = open(note);
+
+      top(detail).leave('saved');
+      await tester.pump();
+      expect(opened, ['saved']);
+      expectColumns([allNotes], []);
+
+      top(list).leave();
+      expectColumns([allNotes], []);
+      open(calendar);
+      top(detail).leave();
+      expectColumns([], [calendar]);
+      shell.showRoot();
+      top(detail).leave();
+      expectColumns([], [null]);
+    });
+
+    testWidgets("the path is the list's pages and then the detail's, without "
+        'the root browser', (tester) async {
+      await mount(tester);
+      open(folder);
+      expect(shell.section, isNull);
+      expect(shell.path, [folder]);
+
+      open(allNotes);
+      open(note);
+      open(folder, from: list);
+      openUnstamped(UnstampedPage.check, from: detail);
+      open(inner, from: detail);
+      expect(shell.path, [allNotes, folder, note, null, inner]);
+
+      open(calendar);
+      expect(shell.path, [calendar]);
+    });
+  });
+
+  testWidgets('a rule hears the column that asked', (tester) async {
+    final asked = <ShellColumn?>[];
+    shell.dispose();
+    shell = ShellController(
+      root: root,
+      places: {
+        NavDestinationKind.alerts: (from) {
+          asked.add(from);
+          return PagePlace.root;
+        },
+      },
+    );
+    late BuildContext seated;
+    late BuildContext outside;
+    final home =
+        PageRouteBuilder<void>(
+              pageBuilder: (context, animation, secondaryAnimation) {
+                outside = context;
+                return ShellSeat(
+                  seat: ColumnSeat(shell, ShellColumn.list, ColumnEntry(root)),
+                  child: Builder(
+                    builder: (context) {
+                      seated = context;
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                );
+              },
+            )
+            as ModalRoute<void>;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Navigator(onGenerateRoute: (_) => home),
+      ),
+    );
+    shell.attach(mounted, home);
+
+    shell.place<void>(seated, page, alerts, null);
+    shell.place<void>(outside, page, alerts, null);
+    shell.place<void>(null, page, alerts, null);
+    shell.place<void>(null, page, alerts, null, fromColumn: ShellColumn.detail);
+
+    expect(asked, [ShellColumn.list, null, null, ShellColumn.detail]);
+  });
+}

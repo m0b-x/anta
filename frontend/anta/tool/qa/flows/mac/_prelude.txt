@@ -1,0 +1,5 @@
+# The window every flow of the suite starts in. A window behind others stops
+# drawing, so it is brought to the front before anything waits for a frame.
+window show
+window size 1280x800
+wait id:sidebar-list

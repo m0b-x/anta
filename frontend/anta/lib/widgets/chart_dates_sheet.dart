@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
@@ -51,31 +50,15 @@ class ChartDatesSheet extends StatefulWidget {
     // first frame: a failure in between would reach the zone uncaught. The
     // sheet's own await still sees it and reads Not counted.
     counts?.ignore();
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<({String? dates})>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<({String? dates})>(
+      context,
+      kind: FormSheetKind.subSheet,
       // Opened from the setup while it may still be settling.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: ChartDatesSheet(
-            dates: dates,
-            counts: counts,
-            today: today ?? DateTime.now(),
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: ChartDatesSheet(
+          dates: dates,
+          counts: counts,
+          today: today ?? DateTime.now(),
         ),
       ),
     );

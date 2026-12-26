@@ -694,7 +694,7 @@ void main() {
       ]) {
         expect(
           tester.getSize(byId(id)),
-          const Size.square(FormMetrics.trailingButtonSize),
+          Size.square(FormMetrics.trailingButtonSize),
           reason: id,
         );
       }
@@ -810,7 +810,7 @@ void main() {
       ]) {
         expect(
           tester.getSize(byId(id)),
-          const Size.square(FormMetrics.trailingButtonSize),
+          Size.square(FormMetrics.trailingButtonSize),
           reason: id,
         );
       }

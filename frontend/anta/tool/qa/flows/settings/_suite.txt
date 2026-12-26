@@ -25,3 +25,4 @@
 fixture=tool/qa/fixtures/basic.json
 reseed=flow
 shard=yes
+layout=phone

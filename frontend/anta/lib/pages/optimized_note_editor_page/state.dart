@@ -95,6 +95,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// [CounterBloc.shortcutValue].
   final Map<String, int> _unfiledCounterPresses = {};
 
+  /// Completes once the counter service holds the presses the create filed;
+  /// null until there were any. A quit waits for it: the counters are flushed
+  /// right after the page.
+  Future<void>? _pressesFiled;
+
   /// The storage service's change events, for the merges a sync pull brings
   /// into this note ([_onStorageChange]).
   late final StreamSubscription<NoteChange> _storageChanges;
@@ -102,6 +107,9 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// The census dropped — a share act, a merge, the shared reader — for the
   /// sign on a note of mine ([_refreshSharedSign]).
   late final StreamSubscription<void> _shareFactsChanges;
+
+  /// Takes the page's flush back out of the [UnsavedWorkRegistry].
+  late final VoidCallback _unregisterUnsavedWork;
 
   /// Owns the markdown preview render pipeline (parse, chunk cache,
   /// scroll progress, search highlights). Created in [initState] and
@@ -159,11 +167,12 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// Whether the [LoadNoteContent] *this page* dispatched is still
   /// unanswered.
   ///
-  /// One app-wide [OptimizedNoteBloc] serves every editor, and two editors
-  /// can be open over the same note at once — a `[[wiki link]]` from B back
-  /// to A, or the same note reached twice through search. The id guard in
-  /// the content listener cannot tell those two pages apart; this flag can,
-  /// because only the page that asked has it raised (C1).
+  /// One app-wide [OptimizedNoteBloc] serves every editor on a route, and two
+  /// editors can be open over the same note at once — a `[[wiki link]]` from
+  /// B back to A, or the same note reached twice through search. The id guard
+  /// in the content listener cannot tell those two pages apart; this flag
+  /// can, because only the page that asked has it raised (C1). In a column of
+  /// the Mac's shell the bloc is the page's own, and no other's answer comes.
   bool _awaitingContentLoad = false;
 
   /// The folder the note lives in *now*: `widget.folderId` until the note is

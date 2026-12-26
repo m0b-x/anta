@@ -23,6 +23,7 @@ import '../models/recurrence_rule.dart';
 import '../models/share_overview.dart';
 import '../models/share_settings.dart';
 import '../repositories/note_repository.dart';
+import '../services/alert_scheduler.dart';
 import '../services/app_navigator.dart';
 import '../services/calendar_event_service.dart';
 import '../services/category_suggestion_service.dart';
@@ -821,12 +822,16 @@ class EventSheetsFlow {
   /// with, then what it inherits from its category — read against the saved
   /// set, since the bloc may not have written it yet — so an event whose only
   /// alerts are its category's is followed like any other.
+  ///
+  /// Silent on a device that cannot deliver: the alerts are saved for the
+  /// phone, and neither message is about it.
   Future<void> _afterAlertsSaved(
     BuildContext context,
     EventEditorSaved saved, {
     required CalendarEvent? previousEvent,
     required List<EventAlert> previousAlerts,
   }) async {
+    if (!AlertScheduler.deviceCanDeliver) return;
     final own = saved.alerts ?? EventAlerts.alertsFor(saved.event.id);
     final alerts = [...own, ...EventAlerts.inheritedFor(saved.event, own: own)];
     if (alerts.isEmpty) return;

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../database/database_lifecycle.dart';
 import '../models/nav_destination.dart';
 import 'settings_service.dart';
+import 'shell_controller.dart';
 
 /// Keeps the persisted "where the user was" stack in step with the live
 /// navigator.
@@ -136,10 +137,18 @@ class NavigationHistoryService {
 /// `AppNavigator` with a [NavDestination] in its `RouteSettings.arguments`, so
 /// the whole decision is "is this route stamped?". Modal sheets and dialogs
 /// are `PopupRoute`s and are invisible here by construction.
+///
+/// On the Mac the pages of the shell's columns are no routes, so [shell]'s
+/// path comes first: the root is the shell itself, and what is recorded above
+/// it reads the same as a phone's stack.
 class NavigationHistoryObserver extends NavigatorObserver {
-  NavigationHistoryObserver(this._history);
+  NavigationHistoryObserver(this._history, {ShellController? shell})
+    : _shell = shell {
+    _shell?.addListener(_publish);
+  }
 
   final NavigationHistoryService _history;
+  final ShellController? _shell;
 
   /// Page routes above (and including) the root, in push order. Kept as
   /// routes rather than destinations so an unstamped page route still holds
@@ -185,8 +194,11 @@ class NavigationHistoryObserver extends NavigatorObserver {
   /// can honestly rebuild instead of a chain with a hole in it.
   void _publish() {
     final stack = <NavDestination>[];
-    for (var i = 1; i < _pageRoutes.length; i++) {
-      final destination = _pageRoutes[i].settings.arguments;
+    final pages = [
+      ...?_shell?.path,
+      for (final route in _pageRoutes.skip(1)) route.settings.arguments,
+    ];
+    for (final destination in pages) {
       if (destination is! NavDestination) break;
       stack.add(destination);
     }

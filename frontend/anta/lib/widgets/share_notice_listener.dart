@@ -14,6 +14,7 @@ import '../services/kept_share_notices.dart';
 import '../services/share_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
+import 'form_sheet_presenter.dart';
 
 /// The one place the app says a [ShareNotice] (`docs/cloud-share-surfaces-
 /// roadmap.md` §6.14, D23): a bar inside the app, never a system
@@ -427,7 +428,9 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
 
   /// A context inside the page in front, which is what picks the bar's road
   /// (`CustomSnackbar._showSnackBar`): the navigator's own sits above its
-  /// overlay, where the road a non-resizing page takes finds no overlay.
+  /// overlay, where the road a non-resizing page takes finds no overlay. On
+  /// the Mac it picks the bar's `SnackbarArea` too: the home route's stands
+  /// for its columns.
   BuildContext? _pageInFront() {
     final navigator = AppNavigator.navigatorKey.currentState;
     if (navigator == null) return null;
@@ -456,7 +459,7 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
     if (above.isEmpty) return _Road.page;
     final closable = above.every(
       (route) =>
-          route is ModalBottomSheetRoute &&
+          (route is ModalBottomSheetRoute || route is FormPanelRoute) &&
           route.popDisposition != RoutePopDisposition.doNotPop,
     );
     return closable ? _Road.overSheet : null;

@@ -233,7 +233,7 @@ class _ReportDetailTimeBodyState extends State<ReportDetailTimeBody> {
             SliverToBoxAdapter(
               child: empty
                   ? Padding(
-                      padding: const EdgeInsets.only(
+                      padding: EdgeInsets.only(
                         bottom: RowMetrics.groupGap,
                       ),
                       child: Semantics(

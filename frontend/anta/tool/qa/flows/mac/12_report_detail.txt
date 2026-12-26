@@ -1,0 +1,29 @@
+# A report's detail lies over the report in its column, a part of it over
+# that, and the sidebar stays: the bar's way back goes down one page at a
+# time, and the report under them is on the year it was left on.
+# - This year is picked so the page has periods to list on any day: the
+#   seed's weekly Lifting session runs all of 2026 and on.
+# - The way back is clicked through AppKit with the sidebar away, where the
+#   window's own buttons stand on the same line: one of them hit in its place
+#   hides the window, and the next `window click` refuses a hidden one.
+# - The title alone cannot tell two detail pages apart: the category's is
+#   told from the whole report's by the part row that opened it going.
+tap id:sidebar-calendar-report --wait id:report-nav-title
+tap id:report-nav-title --wait id:report-period-this-year
+tap id:report-period-this-year --wait-gone id:report-period-this-year
+scroll-to id:report-trend --in id:report-body --max 30
+text id:report-nav-title --match "^.+" --capture year
+expect id:sidebar-list --absent id:shell-detail-back
+tap id:report-trend --wait id:report-detail-title
+expect id:shell-detail-back id:sidebar-list id:sidebar-calendar-report --absent id:nav-back
+scroll-to id:report-detail-part-qa-category-strength --in id:report-detail-body --max 30
+tap id:report-detail-part-qa-category-strength
+wait id:report-detail-part-qa-category-strength --gone
+expect id:shell-detail-back id:sidebar-list
+shot 12_part
+tap id:sidebar-hide --wait id:shell-sidebar-show
+window click id:shell-detail-back --wait id:report-detail-part-qa-category-strength
+window click id:shell-detail-back --wait-gone id:report-detail-title
+expect id:report-trend id:report-nav-title "{{var:year}}" --absent id:shell-detail-back
+window click id:shell-sidebar-show --wait id:sidebar-list
+errors --strict

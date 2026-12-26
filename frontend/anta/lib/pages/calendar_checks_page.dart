@@ -27,6 +27,7 @@ import '../services/calendar_check_report_service.dart';
 import '../services/calendar_check_service.dart';
 import '../services/check_open_notice.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
 import '../utils/report_labels.dart';
@@ -38,6 +39,7 @@ import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/report_refold_dim.dart';
 import '../widgets/route_subscription.dart';
+import '../widgets/toolbar_ends.dart';
 import '../widgets/value_change_highlight.dart';
 
 /// The calendar's fourth view (`docs/calendar-checks-roadmap.md` Q): the
@@ -569,7 +571,10 @@ class _ChecksViewState extends State<_ChecksView>
           // The body pads itself by the larger of the keyboard and the
           // system inset, so it must see the keyboard's.
           resizeToAvoidBottomInset: false,
-          appBar: _buildBar(l10n, colorScheme, hasEvents),
+          appBar: ToolbarEndsBar(
+            title: l10n.calendarChecks,
+            child: _buildBar(l10n, colorScheme, hasEvents),
+          ),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -605,6 +610,8 @@ class _ChecksViewState extends State<_ChecksView>
     bool hasEvents,
   ) {
     return AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(
@@ -614,14 +621,8 @@ class _ChecksViewState extends State<_ChecksView>
         onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
-      iconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
+      iconTheme: ToolbarEndsBar.glyphs(context),
+      actionsIconTheme: ToolbarEndsBar.glyphs(context),
       backgroundColor: colorScheme.pageGround,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
@@ -799,7 +800,7 @@ class _ChecksViewState extends State<_ChecksView>
               padding: FormMetrics.groupCaptionPadding,
             ),
           ),
-          const SizedBox(height: RowMetrics.groupGap),
+          SizedBox(height: RowMetrics.groupGap),
           FormRowGroup(
             trailingGap: false,
             children: [

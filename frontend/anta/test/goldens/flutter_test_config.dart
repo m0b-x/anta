@@ -18,5 +18,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     current.basedir.resolve('golden_test.dart'),
   );
   await loadGoldenFonts();
+  await loadMacFontStandIn();
   await testMain();
 }

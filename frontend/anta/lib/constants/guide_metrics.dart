@@ -48,7 +48,7 @@ abstract final class GuideMetrics {
   /// rule measures a hub title's words in the style the kit draws them in,
   /// or it would drop the glyphs too early or let a word break. A test holds
   /// the two together, so a change in the kit fails there first.
-  static const double hubTitleFontSize = RowMetrics.titleFontSize;
+  static double get hubTitleFontSize => RowMetrics.titleFontSize;
   static const FontWeight hubTitleFontWeight = FontWeight.w400;
 
   /// The practice page's band under its bar: as tight as a banner can sit

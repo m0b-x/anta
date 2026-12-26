@@ -108,6 +108,7 @@ import 'package:anta/widgets/year_month_tile.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
+import '../support/fake_alert_delivery.dart';
 import 'support/category_editor_robot.dart';
 import 'support/fasting_schedule_robot.dart';
 import 'support/fasting_style_robot.dart';
@@ -726,8 +727,8 @@ void main() {
         final forward = tester.getRect(robot.skipButton);
         final back = tester.getRect(robot.backButton);
 
-        expect(forward.size, const Size.square(FormMetrics.trailingButtonSize));
-        expect(back.size, const Size.square(FormMetrics.trailingButtonSize));
+        expect(forward.size, Size.square(FormMetrics.trailingButtonSize));
+        expect(back.size, Size.square(FormMetrics.trailingButtonSize));
         // On the card's inset at every size; at 1.0 the stage's inset patch
         // ends there too — at 1.3 and 2.0 the stage goes full-bleed.
         expect(
@@ -2550,6 +2551,17 @@ void main() {
       note(robot);
       expectOneSlotHeight();
       await expectNothingSaved();
+    });
+
+    testWidgets('a device that cannot ring teaches no quick alarm', (
+      tester,
+    ) async {
+      bindAlertDelivery(canDeliver: false);
+      final robot = await open(tester, CalendarGuideTopic.alerts);
+
+      expect(robot.control('quick'), findsNothing);
+      expect(robot.control('add'), findsOneWidget);
+      expect(robot.control('permissions'), findsOneWidget);
     });
 
     testWidgets('a report goes with the next action that is no step: an '

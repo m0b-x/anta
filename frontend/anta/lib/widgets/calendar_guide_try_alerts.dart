@@ -10,6 +10,7 @@ import '../models/calendar_guide_content.dart';
 import '../models/calendar_guide_demo.dart';
 import '../models/event_alert.dart';
 import '../pages/alarm_page.dart';
+import '../services/alert_scheduler.dart';
 import '../services/app_navigator.dart';
 import '../services/day_summary_resolver.dart';
 import '../services/event_time_formatter.dart';
@@ -351,12 +352,14 @@ class GuideAlertsDemo extends GuideCardDemo {
               identifier: control('show-alarm'),
               onTap: () => _showAlarm(context, event),
             ),
-            FormActionRow(
-              glyph: Icons.alarm_add_rounded,
-              label: l10n.quickAlarmTitle,
-              identifier: control('quick'),
-              onTap: () => _quickAlarm(context),
-            ),
+            // Taught only where the calendar offers it.
+            if (AlertScheduler.deviceCanDeliver)
+              FormActionRow(
+                glyph: Icons.alarm_add_rounded,
+                label: l10n.quickAlarmTitle,
+                identifier: control('quick'),
+                onTap: () => _quickAlarm(context),
+              ),
             FormActionRow(
               glyph: Icons.open_in_new_rounded,
               label: l10n.calendarGuideOpenPermissions(l10n.permissionsTitle),

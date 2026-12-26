@@ -7,8 +7,10 @@ import '../constants/app_spacing.dart';
 import '../constants/app_icon_sizes.dart';
 import '../constants/font_constants.dart';
 import '../constants/note_search_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/re_editor_search_controller.dart';
+import 'form_sheet_presenter.dart';
 
 /// Bottom sheet listing every search match as line number + source snippet,
 /// so an arbitrary match is one sighted tap away instead of N chevron taps.
@@ -35,15 +37,9 @@ class NoteMatchListSheet extends StatefulWidget {
     required bool hapticsEnabled,
     bool focusJumpField = false,
   }) {
-    return showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(NoteSearchMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<int>(
+      context,
+      kind: FormSheetKind.olderRounded,
       builder: (context) => NoteMatchListSheet(
         searchController: searchController,
         hapticsEnabled: hapticsEnabled,
@@ -160,7 +156,11 @@ class _NoteMatchListSheetState extends State<NoteMatchListSheet> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _Grabber(color: colors.outlineVariant),
+                if (MacLayout.active)
+                  // The header has no top padding of its own.
+                  const SizedBox(height: AppSpacing.md)
+                else
+                  _Grabber(color: colors.outlineVariant),
                 _Header(
                   title: l10n.matchesForQuery(widget.searchController.query),
                   count: l10n.matchCountLabel(count),

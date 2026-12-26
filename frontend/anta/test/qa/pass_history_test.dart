@@ -98,6 +98,15 @@ void main() {
       expect(h.flaky, isFalse);
       expect(h.reds, 2);
     });
+
+    test('a flow that ran in none of them is left out, not green', () {
+      final reports = [
+        _pass(2, {'01_a': _ok, '02_b': _skip}),
+        _pass(1, {'01_a': _ok, '02_b': _skip}),
+      ];
+      expect(flowHistories(reports).single.name, '01_a');
+      expect(historyLines('browser', reports).join('\n'), contains('1 flow'));
+    });
   });
 
   group('historyLines', () {

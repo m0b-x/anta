@@ -11,6 +11,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../services/app_navigator.dart';
+import '../services/shell_controller.dart' show UnstampedPage;
 import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
@@ -95,6 +96,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
     final created = await AppNavigator.push<Vocabulary>(
       context,
       const VocabularyEditorPage(),
+      kind: UnstampedPage.vocabularyEditor,
     );
     if (created == null || !mounted) return;
     _refresh();
@@ -104,6 +106,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
     final updated = await AppNavigator.push<Vocabulary>(
       context,
       VocabularyEditorPage(initial: vocabulary),
+      kind: UnstampedPage.vocabularyEditor,
     );
     if (updated == null || !mounted) return;
     _refresh();
@@ -353,7 +356,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
           index,
           animation,
           // The card's own corner, so the shadow follows it.
-          borderRadius: const BorderRadius.all(
+          borderRadius: BorderRadius.all(
             Radius.circular(RowMetrics.groupRadius),
           ),
         ),
@@ -425,7 +428,7 @@ class _VocabularyRow extends StatelessWidget {
     Widget body = InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minHeight: RowMetrics.twoLineMinHeight,
         ),
         child: Padding(
@@ -434,7 +437,7 @@ class _VocabularyRow extends StatelessWidget {
             children: [
               handle,
               glyph,
-              const SizedBox(width: RowMetrics.gap),
+              SizedBox(width: RowMetrics.gap),
               Expanded(
                 child: _RowTexts(name: vocabulary.name, caption: caption),
               ),
@@ -490,7 +493,7 @@ class _VocabularyRow extends StatelessWidget {
         type: MaterialType.card,
         clipBehavior: Clip.antiAlias,
         color: colorScheme.rowGroup,
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
         child: row,

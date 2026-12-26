@@ -417,7 +417,7 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(width: FormMetrics.gap),
+                SizedBox(width: FormMetrics.gap),
                 const FormChevron(),
               ],
             ),

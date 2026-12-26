@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
@@ -15,6 +16,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/all_notes_page.dart';
+import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -34,6 +36,7 @@ import 'package:anta/widgets/search_field_app_bar.dart';
 import 'package:anta/widgets/search_surface.dart';
 
 import '../services/support/body_index_support.dart';
+import 'support/shell_harness.dart';
 
 /// The flat note lists the root's two smart rows open.
 ///
@@ -177,7 +180,9 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     AllNotesMode mode = AllNotesMode.all,
+    bool seated = false,
   }) async {
+    final page = AllNotesPage(mode: mode);
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
@@ -188,7 +193,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           navigatorObservers: [AppNavigator.routeObserver],
-          home: AllNotesPage(mode: mode),
+          home: seated ? inAColumn(page) : page,
         ),
       ),
     );
@@ -229,6 +234,19 @@ void main() {
       await teardownPage(tester);
     });
 
+    testWidgets('in a column of the shell it hosts no drawer and offers no '
+        'way to one', (tester) async {
+      await pumpPage(tester, seated: true);
+
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.drawer, isNull);
+      expect(find.byType(LeadingNavPair), findsNothing);
+      expect(find.byIcon(Icons.menu_rounded), findsNothing);
+      expect(find.byIcon(Icons.search), findsOneWidget);
+
+      await teardownPage(tester);
+    });
+
     testWidgets('the drawer button opens the drawer this page hosts', (
       tester,
     ) async {
@@ -241,6 +259,48 @@ void main() {
         tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen,
         isTrue,
       );
+
+      await teardownPage(tester);
+    });
+
+    testWidgets('Settings in its menu opens the drawer, and in the shell, '
+        'where there is none, the hub', (tester) async {
+      final item = find.text(l10n.settings);
+      await pumpPage(tester);
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen,
+        isTrue,
+      );
+      await teardownPage(tester);
+
+      GetIt.I.registerFactory(
+        () => OptimizedNoteBloc(storageService: noteService),
+      );
+      addTearDown(() => GetIt.I.unregister<OptimizedNoteBloc>());
+      final shell = ShellHarness();
+      await shell.pump(
+        tester,
+        builder: (_, child) => MultiBlocProvider(
+          providers: [
+            BlocProvider<ImportExportBloc>.value(value: exportBloc),
+            BlocProvider(create: (_) => AppSettingsBloc()),
+          ],
+          child: child!,
+        ),
+      );
+      shell
+          .open(allNotesPlace, page: const AllNotesPage(mode: AllNotesMode.all))
+          .ignore();
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsHubPage), findsOneWidget);
 
       await teardownPage(tester);
     });

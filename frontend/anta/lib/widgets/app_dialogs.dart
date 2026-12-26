@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import 'automation_id.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
@@ -23,6 +24,10 @@ typedef ProgressDialogState = ({int step, double? fraction, bool canCancel});
 ///  - Consistent cancel/action button placement
 ///  - Destructive actions use `colorScheme.error`
 ///  - Loading dialogs are non-dismissible
+///  - On the Mac, Enter gives a dialog's default answer: a confirm's safe one
+///    (see [confirm]), a prompt's text, the value a chooser opened on. A
+///    dialog without one — a bare list, a notice, the About, work in
+///    progress — ignores it
 ///
 /// Usage: `final result = await AppDialogs.confirm(context, ...);`
 class AppDialogs {
@@ -38,6 +43,13 @@ class AppDialogs {
   /// An optional [icon] is displayed above the title when provided.
   /// [confirmIdentifier] replaces the shared [SemanticsIds.sheetConfirm] for
   /// a confirm a device flow must not mistake for another dialog's.
+  ///
+  /// On the Mac Enter cancels, whatever the button's colour: a confirm is
+  /// asked because its action costs something, so the default answer is the
+  /// safe one. No caller can turn that round: a key held in the system's file
+  /// panel reaches the dialog that follows it as a fresh press. Where the
+  /// confirm is red it is the strongest button by far, so there Cancel opens
+  /// with the focus, and its line says which one Enter presses.
   ///
   /// Scrollable: at 200 % in German or Romanian a two-sentence body is taller
   /// than the dialog may grow, and a fixed dialog cut its last line off with
@@ -62,9 +74,16 @@ class AppDialogs {
     );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final marksCancel = isDestructive && MacLayout.active;
+    Widget cancelButton(BuildContext ctx) => TextButton(
+      autofocus: marksCancel,
+      onPressed: () => AppNavigator.pop(ctx, false),
+      child: Text(cancelText ?? l10n.cancel),
+    );
 
-    final result = await showDialog<bool>(
+    final result = await _show<bool>(
       context: context,
+      onEnter: (ctx) => AppNavigator.pop(ctx, false),
       builder: (ctx) => AlertDialog(
         scrollable: true,
         icon: icon != null
@@ -81,10 +100,9 @@ class AppDialogs {
         actions: _actions([
           AutomationId(
             identifier: SemanticsIds.sheetCancel,
-            child: TextButton(
-              onPressed: () => AppNavigator.pop(ctx, false),
-              child: Text(cancelText ?? l10n.cancel),
-            ),
+            child: marksCancel
+                ? _FreshPressOnly(child: cancelButton(ctx))
+                : cancelButton(ctx),
           ),
           AutomationId(
             identifier: confirmIdentifier ?? SemanticsIds.sheetConfirm,
@@ -119,8 +137,9 @@ class AppDialogs {
   /// question differently.
   static Future<bool> confirmDiscard(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final discard = await showDialog<bool>(
+    final discard = await _show<bool>(
       context: context,
+      onEnter: (ctx) => Navigator.of(ctx).pop(false),
       builder: (dialogContext) {
         return AlertDialog(
           // The title merges into the dialog's own title node, so the id
@@ -209,8 +228,9 @@ class AppDialogs {
       if (canConfirm()) AppNavigator.pop(ctx, controller.text);
     }
 
-    final result = await showDialog<String>(
+    final result = await _show<String>(
       context: context,
+      onEnter: confirm,
       builder: (ctx) => AlertDialog(
         title: _title(Text(title)),
         content: ListenableBuilder(
@@ -382,8 +402,10 @@ class AppDialogs {
   /// A non-dismissible dialog with an icon, message and a single action button.
   ///
   /// Useful for "restart required" / "data deleted" screens where the user must
-  /// take an explicit action. [actionIdentifier] puts a `SemanticsIds` value
-  /// on the button, for a flow that must answer this dialog and no other.
+  /// take an explicit action. Enter does not give it: such a dialog can appear
+  /// by itself when a job ends, and its action can quit the app.
+  /// [actionIdentifier] puts a `SemanticsIds` value on the button, for a flow
+  /// that must answer this dialog and no other.
   /// [barrierDismissible] makes it a notice that a tap outside or back also
   /// closes — something to read, not to answer.
   ///
@@ -558,8 +580,11 @@ class AppDialogs {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return showDialog<T>(
+    return _show<T>(
       context: context,
+      onEnter: options.any((option) => option.value == currentValue)
+          ? (ctx) => AppNavigator.pop(ctx, currentValue)
+          : null,
       builder: (ctx) => AlertDialog(
         title: _identifiedTitle(title, identifier),
         contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
@@ -623,8 +648,11 @@ class AppDialogs {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return showDialog<T>(
+    return _show<T>(
       context: context,
+      onEnter: options.any((option) => option.value == currentValue)
+          ? (ctx) => AppNavigator.pop(ctx, currentValue)
+          : null,
       builder: (ctx) => AlertDialog(
         title: _identifiedTitle(title, identifier),
         contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
@@ -718,4 +746,85 @@ class AppDialogs {
       builder: (_) => IconPickerDialog(currentIcon: currentIcon),
     );
   }
+
+  /// `showDialog`, with [onEnter] as what Enter does on the Mac.
+  static Future<T?> _show<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    required void Function(BuildContext dialogContext)? onEnter,
+  }) => showDialog<T>(
+    context: context,
+    builder: onEnter == null || !MacLayout.active
+        ? builder
+        : (ctx) =>
+              _EnterAnswers(onEnter: () => onEnter(ctx), child: builder(ctx)),
+  );
+}
+
+/// Calls [onEnter] on Enter, the numpad's too, for as long as nothing inside
+/// [child] holds the focus.
+///
+/// A focus scope rather than an autofocused button or a shortcut over the
+/// dialog: a field keeps its own Enter, a button reached with Tab is what
+/// Enter presses, and a field that loses the focus to a click beside it hands
+/// it back here instead of to nobody. Only a fresh press counts, never the
+/// repeat of the Enter that opened the dialog.
+class _EnterAnswers extends StatelessWidget {
+  const _EnterAnswers({required this.onEnter, required this.child});
+
+  final VoidCallback onEnter;
+  final Widget child;
+
+  static const _enter = SingleActivator(
+    LogicalKeyboardKey.enter,
+    includeRepeats: false,
+  );
+  static const _numpadEnter = SingleActivator(
+    LogicalKeyboardKey.numpadEnter,
+    includeRepeats: false,
+  );
+
+  @override
+  Widget build(BuildContext context) => FocusScope(
+    autofocus: true,
+    includeSemantics: false,
+    onKeyEvent: (node, event) {
+      final keyboard = HardwareKeyboard.instance;
+      if (!node.hasPrimaryFocus ||
+          !(_enter.accepts(event, keyboard) ||
+              _numpadEnter.accepts(event, keyboard))) {
+        return KeyEventResult.ignored;
+      }
+      onEnter();
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
+}
+
+/// Keeps the repeats of a held Enter or Space from [child], a button that has
+/// the focus as its dialog opens: the key that opened the dialog would press
+/// it at once, for a button takes a repeat as it does a press.
+class _FreshPressOnly extends StatelessWidget {
+  const _FreshPressOnly({required this.child});
+
+  final Widget child;
+
+  static final _presses = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    onKeyEvent: (_, event) =>
+        event is KeyRepeatEvent && _presses.contains(event.logicalKey)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored,
+    child: child,
+  );
 }

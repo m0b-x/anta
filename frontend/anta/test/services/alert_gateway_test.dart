@@ -54,6 +54,10 @@ void main() {
     expect(gateway.tracksPending, isFalse);
   });
 
+  test('it says this device rings nothing', () {
+    expect(gateway.canDeliver, isFalse);
+  });
+
   test('a schedule is accepted and holds nothing', () async {
     expect(await gateway.schedule(fire, payload), isTrue);
     expect(

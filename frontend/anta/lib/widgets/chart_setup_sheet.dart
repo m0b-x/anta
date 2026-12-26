@@ -109,29 +109,20 @@ class ChartSetupSheet extends StatefulWidget {
     required ChartCalendarAppearance calendarAppearance,
     DateTime? today,
   }) {
-    return showModalBottomSheet<SavedChart>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<SavedChart>(
+      context,
+      kind: FormSheetKind.form,
       // It opens a value's sheet, the note picker and menus over itself.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: FractionallySizedBox(
-          heightFactor: FormMetrics.sheetHeightFactor,
-          child: ChartSetupSheet(
-            initial: initial,
-            fromNote: fromNote,
-            resolveNotes: resolveNotes,
-            pickNote: pickNote,
-            readPreview: readPreview,
-            countDates: countDates,
-            calendarAppearance: calendarAppearance,
-            today: today,
-          ),
+        child: ChartSetupSheet(
+          initial: initial,
+          fromNote: fromNote,
+          resolveNotes: resolveNotes,
+          pickNote: pickNote,
+          readPreview: readPreview,
+          countDates: countDates,
+          calendarAppearance: calendarAppearance,
+          today: today,
         ),
       ),
     );
@@ -975,6 +966,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _canSave ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

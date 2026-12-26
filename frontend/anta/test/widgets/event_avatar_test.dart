@@ -52,7 +52,7 @@ void main() {
     testWidgets('is today\'s CircleAvatar in the 40 dp box', (tester) async {
       await pump(tester, const EventAvatar(icon: Icons.event, color: yellow));
 
-      expect(boxOf(tester).size, const Size.square(EventAvatar.radius * 2));
+      expect(boxOf(tester).size, Size.square(EventAvatar.radius * 2));
       final circle = tester.widget<CircleAvatar>(find.byType(CircleAvatar));
       expect(circle.radius, EventAvatar.radius);
       expect(
@@ -77,7 +77,7 @@ void main() {
           theme: theme,
         );
 
-        expect(boxOf(tester).size, const Size.square(EventAvatar.radius * 2));
+        expect(boxOf(tester).size, Size.square(EventAvatar.radius * 2));
         expect(find.byType(CircleAvatar), findsNothing);
         final ink = MarkerContrast.atLeast(yellow, theme.colorScheme.rowGroup);
         final ring = tester.widget<DecoratedBox>(
@@ -118,7 +118,7 @@ void main() {
         );
 
         final box = boxOf(tester);
-        expect(box.size, const Size.square(EventAvatar.radius * 2));
+        expect(box.size, Size.square(EventAvatar.radius * 2));
         final face = tester.getRect(find.byType(UserAvatar));
         expect(face.width, RowMetrics.partnerAvatarRadius * 2);
         expect(face.center.dy - box.top, closeTo(centre, 1));
@@ -151,7 +151,7 @@ void main() {
       expect(halo, findsOneWidget);
       expect(
         tester.getSize(halo),
-        const Size.square(
+        Size.square(
           2 * (RowMetrics.partnerAvatarRadius + RowMetrics.shareBadgeHalo),
         ),
       );
@@ -183,7 +183,7 @@ void main() {
       final sign = tester.widget<Icon>(find.byIcon(Icons.group_rounded));
       expect(sign.size, RowMetrics.shareMarkSize);
       expect(find.byType(UserAvatar), findsNothing);
-      expect(boxOf(tester).size, const Size.square(EventAvatar.radius * 2));
+      expect(boxOf(tester).size, Size.square(EventAvatar.radius * 2));
     });
   });
 

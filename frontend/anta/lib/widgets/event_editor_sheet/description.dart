@@ -141,7 +141,7 @@ mixin _EventEditorDescription on _EventEditorState {
     }
     final revealed = _descriptionScroll.revealInAncestors(
       _descriptionController.selection.extent,
-      margin: const EdgeInsets.symmetric(
+      margin: EdgeInsets.symmetric(
         vertical: FormMetrics.descriptionCellPadding,
       ),
       duration: _caretRevealDuration,

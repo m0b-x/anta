@@ -1,0 +1,26 @@
+# The mouse's wheel scrolls a list, and the pointer resting on an icon button
+# shows its tooltip.
+# - The wheel: next year's list opens on New Year's Day. Far down that row is
+#   not built, so its coming back is the wheel's doing. This year's list would
+#   open on today, which in January is beside it.
+# - The tooltip: its bubble is a second node of the button's words. The
+#   button is one without an id: an id merges the two. The bubble's rectangle
+#   reads as off screen, where `wait` and `expect` count nothing as present;
+#   `text` reads it, and fails when there is none. The bubble comes only
+#   after the pointer has rested for the tooltip's wait (600 ms on the Mac),
+#   and nothing can poll for it, so the hover holds for twice that.
+tap id:sidebar-calendar-overview --wait id:overview-view-list
+tap id:overview-view-list --wait id:overview-list
+tap id:overview-nav-next
+expect id:overview-list "New Year's Day"
+wheel id:overview-list --dy 5000
+expect id:overview-list --absent "New Year's Day"
+wheel id:overview-list --dy=-5000
+expect id:overview-list "New Year's Day"
+tap id:sidebar-all-notes --wait "Search all notes"
+wait "Search all notes" --nth 1 --gone
+hover "Search all notes" --settle 1200
+text "Search all notes" --nth 1
+hover id:sidebar-all-notes
+wait "Search all notes" --nth 1 --gone
+errors --strict

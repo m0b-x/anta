@@ -1,0 +1,37 @@
+# Under a panel the menus keep what is the window's, and the field with the
+# keys keeps Edit's six; with the panel gone everything is back.
+# - Select All is proved by a Backspace: Cut and Paste would take the
+#   clipboard of whoever sits at the Mac. Without it the Backspace takes the
+#   last letter alone, so it is the letters before that one that must go.
+# - Close Window hides the window and keeps the panel with its text.
+tap id:sidebar-calendar --wait id:calendar-month-title
+menu Edit --has "Copy ⌘C" --has "Select All ⌘A"
+tap id:calendar-add-event --wait id:event-title
+tap id:event-title
+type "QA menu"
+menu ANTA --is "About ANTA | Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others ⌥⌘H | *Quit ANTA ⌘Q"
+menu File --has "*Close Window ⌘W" --has "New Note ⌘N"
+menu Edit --has "*Undo ⌘Z" --has "*Redo ⇧⌘Z" --has "*Cut ⌘X" --has "*Copy ⌘C" --has "*Paste ⌘V" --has "*Select All ⌘A"
+menu Edit --has "Search All Notes… ⌥⌘F"
+menu View --is "Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | Zoom In ⌘+ · Zoom Out ⌘- · Actual Size ⌘0 | *Enter Full Screen fn F"
+menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | Calendar · Overview · Report · Checks · Categories · Alerts | All Notes · Recent · Counters · Charts"
+menu Window --has "*ANTA"
+menu Help --is "How to use ANTA"
+menu Edit --choose "Select All"
+window key backspace
+expect id:event-title --absent "QA men"
+type "QA again"
+
+menu File --choose "Close Window"
+window --expect hidden
+menu Window --choose "ANTA"
+window --expect visible
+window click id:event-title
+expect id:mac-panel "QA again"
+tap id:event-close --wait id:unsaved-dialog
+menu File --has "*Close Window ⌘W"
+menu Edit --has "Copy ⌘C"
+tap id:unsaved-discard --wait-gone id:mac-panel
+menu View --has "*Zoom In ⌘+"
+menu Go --has "*Calendar"
+errors --strict

@@ -23,8 +23,7 @@ class FormActionRow extends FormDividedRow {
   /// The glyph trails the label instead of leading it.
   final bool _trailingGlyph;
 
-  @override
-  final double dividerIndent;
+  final double? _dividerIndent;
 
   const FormActionRow({
     super.key,
@@ -33,9 +32,10 @@ class FormActionRow extends FormDividedRow {
     required this.onTap,
     this.destructive = false,
     this.identifier,
-    this.dividerIndent = FormMetrics.dividerIndentGlyph,
+    double? dividerIndent,
     this.singleLine = false,
-  }) : expanded = null,
+  }) : _dividerIndent = dividerIndent,
+       expanded = null,
        semanticsLabel = null,
        _trailingGlyph = false;
 
@@ -45,7 +45,8 @@ class FormActionRow extends FormDividedRow {
   /// it reads as the group's continuation rather than as one more action.
   ///
   /// [labelIndent] is where the label starts, and the hairline under it: the
-  /// glyph indent in a group whose other rows carry a glyph and no avatar.
+  /// glyph indent in a group whose other rows carry a glyph and no avatar,
+  /// and the title column where none is given.
   const FormActionRow.disclosure({
     super.key,
     required this.glyph,
@@ -54,11 +55,18 @@ class FormActionRow extends FormDividedRow {
     this.expanded,
     this.semanticsLabel,
     this.identifier,
-    double labelIndent = FormMetrics.dividerIndentTitle,
+    double? labelIndent,
   }) : destructive = false,
-       dividerIndent = labelIndent,
+       _dividerIndent = labelIndent,
        singleLine = false,
        _trailingGlyph = true;
+
+  @override
+  double get dividerIndent =>
+      _dividerIndent ??
+      (_trailingGlyph
+          ? FormMetrics.dividerIndentTitle
+          : FormMetrics.dividerIndentGlyph);
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +82,7 @@ class FormActionRow extends FormDividedRow {
       ),
     );
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: _trailingGlyph
             ? EdgeInsets.only(
@@ -89,12 +97,12 @@ class FormActionRow extends FormDividedRow {
           children: _trailingGlyph
               ? [
                   text,
-                  const SizedBox(width: FormMetrics.gap),
+                  SizedBox(width: FormMetrics.gap),
                   FormTrailingGlyph(icon: glyph, color: color),
                 ]
               : [
                   FormGlyph(icon: glyph, color: color),
-                  const SizedBox(width: FormMetrics.gap),
+                  SizedBox(width: FormMetrics.gap),
                   text,
                 ],
         ),
@@ -114,7 +122,9 @@ class FormActionRow extends FormDividedRow {
         child: ExcludeSemantics(
           child: Opacity(
             opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-            child: InkWell(onTap: onTap, child: row),
+            child: FocusRing(
+              child: InkWell(onTap: onTap, child: row),
+            ),
           ),
         ),
       );
@@ -128,7 +138,9 @@ class FormActionRow extends FormDividedRow {
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-        child: InkWell(onTap: onTap, child: row),
+        child: FocusRing(
+          child: InkWell(onTap: onTap, child: row),
+        ),
       ),
     );
     if (identifier case final id?) {

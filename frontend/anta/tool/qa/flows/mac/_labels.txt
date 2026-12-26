@@ -1,0 +1,18 @@
+# The labels the Mac flows may target, one per line (the rule is in
+# browser/_labels.txt). basic.json's ledger folder and its one note: an
+# import gives both a fresh id, so they are named by their titles.
+Money
+January
+# Its folder with a folder in it.
+Training
+# Flutter's own menu over a text field, whose rows take no id.
+Copy
+# A row of the root's own menu, which has no id.
+Settings
+# All notes' search button, which has no id: 09_pointer says why it is the
+# one to hover over.
+Search all notes
+# The titles of the two note lists, which have no id of their own: each is
+# read as the second match (--nth 1), after the sidebar row of that name.
+All notes
+Recent

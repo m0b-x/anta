@@ -890,7 +890,7 @@ class _YearHeader extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: Align(
                   alignment: AlignmentDirectional.bottomEnd,

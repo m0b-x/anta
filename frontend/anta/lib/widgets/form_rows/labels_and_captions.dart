@@ -84,7 +84,7 @@ class FormSectionLabel extends StatelessWidget {
                         builder: (context, constraints) => Row(
                           children: [
                             Expanded(child: label),
-                            const SizedBox(width: FormMetrics.gap),
+                            SizedBox(width: FormMetrics.gap),
                             ConstrainedBox(
                               constraints: BoxConstraints(
                                 maxWidth: _besideGap(constraints.maxWidth),
@@ -130,7 +130,7 @@ class FormSectionLabel extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: label),
-                          const SizedBox(width: FormMetrics.gap),
+                          SizedBox(width: FormMetrics.gap),
                           Text(capitals(count), style: countStyle),
                         ],
                       ),

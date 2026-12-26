@@ -3,7 +3,7 @@ part of '../calendar_overview_page.dart';
 /// The chip row's height at the default text scale — its gap under the bar
 /// and one run of chips, each on its 48 dp target — which is the
 /// keyboard's travel the row folds over.
-const double _chipRowHeight = FormMetrics.bodyTop + FormMetrics.chipTapTarget;
+double get _chipRowHeight => FormMetrics.bodyTop + FormMetrics.chipTapTarget;
 
 /// The bar and what sits under it: the views and filter buttons, the mode
 /// chips, the Search row and Back's ladder, the totals and the list's

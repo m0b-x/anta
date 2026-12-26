@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,13 +21,18 @@ import 'package:anta/l10n/app_localizations_ro.dart';
 import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_editor_mode.dart';
 import 'package:anta/pages/vocabulary_editor_page.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/mac_window.dart';
+import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/vocabulary_service.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import '../widgets/support/layout_errors.dart';
+import '../widgets/support/shell_harness.dart';
 
 /// The WCAG ratio of two opaque colours, as the contrast suite computes it.
 double contrastOf(Color a, Color b) {
@@ -104,6 +111,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        navigatorObservers: [AppNavigator.routeObserver],
         locale: locale,
         theme: theme,
         builder: (context, child) => MediaQuery(
@@ -907,6 +915,119 @@ void main() {
         expect(await stored(tester), before);
       });
     }
+
+    group('a quit of the Mac app', () {
+      /// The window's end, which has to answer before a question is put.
+      void answerForWindow(WidgetTester tester) {
+        const channel = MethodChannel(MacWindow.channelName);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+
+      Future<void> pumpOnMac(WidgetTester tester) async {
+        useMacLayout(tester);
+        answerForWindow(tester);
+        await pumpEditor(tester, initial: exercises);
+      }
+
+      Future<void> rename(WidgetTester tester) async {
+        await tester.enterText(
+          fieldOf(SemanticsIds.vocabularyEditorName),
+          'Gym',
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<List<bool>> quit(WidgetTester tester) async {
+        final answers = <bool>[];
+        unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+        await tester.pumpAndSettle();
+        return answers;
+      }
+
+      testWidgets('passes a clean page and asks a dirty one: keep holds it, '
+          'discard lets it go and writes nothing', (tester) async {
+        final before = await stored(tester);
+        await pumpOnMac(tester);
+        expect(await quit(tester), [true]);
+
+        await rename(tester);
+        final kept = await quit(tester);
+        expect(kept, isEmpty);
+        await tapId(tester, SemanticsIds.unsavedKeepEditing);
+        expect(kept, [false]);
+        expect(find.byType(VocabularyEditorPage), findsOneWidget);
+
+        final discarded = await quit(tester);
+        await tapId(tester, SemanticsIds.unsavedDiscard);
+        expect(discarded, [true]);
+        expect(find.byType(VocabularyEditorPage), findsNothing);
+        expect(QuitGuard.instance.isEmpty, isTrue);
+        expect(await stored(tester), before);
+      });
+
+      testWidgets('is refused under the question already open, which stays '
+          'one', (tester) async {
+        await pumpOnMac(tester);
+        await rename(tester);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+
+        expect(await quit(tester), [false]);
+        expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
+        await tapId(tester, SemanticsIds.unsavedKeepEditing);
+        expect(find.byType(VocabularyEditorPage), findsOneWidget);
+      });
+
+      testWidgets('is not let go by a navigation that closes the page under '
+          'the question', (tester) async {
+        await pumpOnMac(tester);
+        await rename(tester);
+        final answers = await quit(tester);
+        expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
+
+        Navigator.of(
+          tester.element(find.byType(VocabularyEditorPage)),
+        ).popUntil((route) => route.isFirst);
+        await tester.pumpAndSettle();
+        expect(find.byType(VocabularyEditorPage), findsNothing);
+        expect(answers, [false]);
+      });
+
+      testWidgets('asks again where the page could not leave on its yes', (
+        tester,
+      ) async {
+        // The only page of a section stays, as the shell's home does.
+        final shell = ShellHarness();
+        await shell.pump(tester);
+        answerForWindow(tester);
+        unawaited(
+          shell.open(
+            calendarPlace,
+            page: VocabularyEditorPage(initial: exercises),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await rename(tester);
+
+        for (var i = 0; i < 2; i++) {
+          final answers = await quit(tester);
+          expect(byId(SemanticsIds.unsavedDialog), findsOneWidget);
+          await tapId(tester, SemanticsIds.unsavedDiscard);
+          expect(answers, [true]);
+          expect(find.byType(VocabularyEditorPage), findsOneWidget);
+        }
+      });
+
+      testWidgets('off the Mac layout knows nothing of the page', (
+        tester,
+      ) async {
+        await pumpEditor(tester, initial: exercises);
+        await rename(tester);
+        expect(QuitGuard.instance.isEmpty, isTrue);
+      });
+    });
 
     testWidgets('a clean page leaves at once', (tester) async {
       final results = await pumpEditor(tester, initial: exercises);

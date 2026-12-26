@@ -15,7 +15,7 @@ mixin _OverviewBody on _OverviewChrome {
   /// until then — so a label is never drawn twice (C, the fix pass).
   Widget _buildPinnedLabel(AgendaHeaderSlots headers) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
         RowMetrics.groupGap,
         RowMetrics.groupInset,
@@ -337,7 +337,7 @@ mixin _OverviewBody on _OverviewChrome {
               // The group gap above the first group: the grid's last row of
               // cells ends flush, and a rounded group straight under it
               // read as part of the grid.
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 RowMetrics.groupGap,
                 RowMetrics.groupInset,

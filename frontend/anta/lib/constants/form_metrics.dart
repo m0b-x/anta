@@ -2,11 +2,20 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/mac_layout.dart';
 import 'app_theme.dart';
 import 'row_metrics.dart';
 
+/// Every number a form, a sheet and their menus are drawn to.
+///
+/// The numbers in the comments are the phone's; the Mac's answer beside them
+/// (`AppBarMetrics` says how).
 abstract final class FormMetrics {
   static const double sheetRadius = 28;
+
+  /// The radius of the sheets from before the language
+  /// (`FormSheetKind.olderRounded`).
+  static const double olderSheetRadius = 16;
 
   /// The tallest any calendar sheet gets: the form sheets' fixed height, the
   /// box of both fillers and the clamp on every sub-sheet. One number, so the
@@ -21,11 +30,24 @@ abstract final class FormMetrics {
   static const double sheetDismissVelocity = 700;
   static const double sheetDismissFraction = 0.25;
   static const Duration sheetSnapBackDuration = Duration(milliseconds: 150);
-  static const double handleStripHeight = 22;
+
+  /// The strip the grip sits in; a panel on the Mac is not dragged and has
+  /// none.
+  static double get handleStripHeight => MacLayout.active ? 0 : 22;
   static const double handleWidth = 32;
   static const double handleHeight = 4;
-  static const double headerHeight = 48;
-  static const double headerTitleSize = 17;
+  static double get headerHeight => MacLayout.active ? 52 : 48;
+  static double get headerTitleSize => MacLayout.active ? 15 : 17;
+
+  /// The header's ✕ or back arrow: Material's button glyph on the phone, the
+  /// toolbar's glyph on the Mac.
+  static double get headerGlyphSize => MacLayout.active ? 18 : 24;
+
+  /// Before that button and between it and the title. The phone's 48 dp
+  /// target brings air of its own; the Mac's 28 one stands in on its own, so
+  /// its glyph lines up with the form's inset.
+  static double get headerLeadingInset => MacLayout.active ? 10 : 4;
+  static double get headerLeadingGap => MacLayout.active ? 8 : 4;
 
   /// The lines the title may take once a header that opts in
   /// (`FormSheetHeader.stackTitleAtLargeText`) has set it on a line of its
@@ -36,10 +58,14 @@ abstract final class FormMetrics {
   /// first row does not read as the title's second line.
   static const double headerStackedTitleBottomPadding = 8;
 
+  /// The least between that title and the action on one row, on the Mac: a
+  /// title that only just fitted ended a point from Save.
+  static const double headerTitleActionGap = 8;
+
   /// The header's text action — a sub-sheet's Done, the detail sheet's Edit.
   /// The trailing inset is tighter than the editor's 12 because a text
   /// button carries its own horizontal padding where a filled one does not.
-  static const double headerActionFontSize = 14;
+  static double get headerActionFontSize => MacLayout.active ? 13 : 14;
   static const EdgeInsets headerActionPadding = EdgeInsets.symmetric(
     horizontal: 12,
   );
@@ -57,9 +83,12 @@ abstract final class FormMetrics {
   static const double bodyTop = 8;
   static const double bodyBottom = 24;
 
-  static const double rowMinHeight = RowMetrics.singleLineMinHeight;
-  static const double twoLineRowMinHeight = RowMetrics.twoLineMinHeight;
-  static const double titleRowMinHeight = 56;
+  /// A form row's floor. The browser's one-line row on the phone; the Mac's
+  /// form rows stand taller than its list rows, since each holds a control.
+  static double get rowMinHeight =>
+      MacLayout.active ? 40 : RowMetrics.singleLineMinHeight;
+  static double get twoLineRowMinHeight => RowMetrics.twoLineMinHeight;
+  static double get titleRowMinHeight => MacLayout.active ? 52 : 56;
 
   /// The title row's own geometry (`FormTitleRow`, and the Look sheet's Icon
   /// row, the same 56 dp avatar row with a label · value pair in the field's
@@ -67,18 +96,18 @@ abstract final class FormMetrics {
   /// the row 56; the inset that drops the field's first 26 px line onto the
   /// avatar's centre line; and the gap between the field and the counter
   /// under it.
-  static const double titleRowVerticalPadding = 8;
-  static const double titleFieldTopInset = 7;
+  static double get titleRowVerticalPadding => MacLayout.active ? 11 : 8;
+  static double get titleFieldTopInset => MacLayout.active ? 5 : 7;
   static const double titleCounterTopInset = 2;
 
   /// The value a sheet leads with — the quick alarm's time — and the line it
   /// sits on.
-  static const double heroValueSize = 40;
-  static const double heroValueLineHeight = 46;
+  static double get heroValueSize => MacLayout.active ? 34 : 40;
+  static double get heroValueLineHeight => MacLayout.active ? 42 : 46;
 
   /// The hero row (`FormHeroRow`): the two-line row's padding around a
   /// [heroValueLineHeight] line, the 2 dp line gap and an 18 px caption line.
-  static const double heroRowMinHeight = 84;
+  static double get heroRowMinHeight => MacLayout.active ? 72 : 84;
 
   /// The stepper row's value box (`FormStepperRow`). A floor rather than the
   /// text's own width, so the minus button does not slide under the thumb as
@@ -93,24 +122,26 @@ abstract final class FormMetrics {
   /// The box a row's leading widget sits in — an `EventAvatar`'s diameter —
   /// so a row that carries one keeps the title row's 56 dp shape and its
   /// divider indent whatever the widget draws.
-  static const double rowLeadingSize = 40;
+  static double get rowLeadingSize => MacLayout.active ? 30 : 40;
 
   /// The event title as the editor's field and the detail sheet's heading
   /// draw it, so Edit and Back never resize the one line the eye is on.
-  static const double titleFontSize = 20;
+  static double get titleFontSize => MacLayout.active ? 16 : 20;
   static const double titleLineHeight = 1.3;
-  static const double glyphSize = RowMetrics.glyphSize;
-  static const double chevronSize = RowMetrics.chevronSize;
-  static const double gap = RowMetrics.gap;
-  static const double labelSize = RowMetrics.titleFontSize;
+
+  /// A field's glyph: the browser's on the phone, a step under it on the Mac,
+  /// where a form's glyphs name fields and a list's name the user's things.
+  static double get glyphSize => MacLayout.active ? 16 : RowMetrics.glyphSize;
+  static double get chevronSize => RowMetrics.chevronSize;
+  static double get gap => RowMetrics.gap;
+  static double get labelSize => RowMetrics.titleFontSize;
 
   /// The line a 15 px label sits on. The search row pads its field to the
   /// row's height around it, so a tap anywhere in the 48 dp row focuses the
   /// field rather than only its 20 px of text.
-  static const double labelLineHeight = 20;
-  static const EdgeInsets searchFieldPadding = EdgeInsets.symmetric(
-    vertical: (rowMinHeight - labelLineHeight) / 2,
-  );
+  static double get labelLineHeight => MacLayout.active ? 17 : 20;
+  static EdgeInsets get searchFieldPadding =>
+      EdgeInsets.symmetric(vertical: (rowMinHeight - labelLineHeight) / 2);
 
   /// How tall a row to type into stands on one line of text.
   static double entryRowHeight(TextScaler scaler) =>
@@ -122,18 +153,18 @@ abstract final class FormMetrics {
   /// The room a text field keeps around its caret when it scrolls itself
   /// into view — `TextField`'s own default, named so a row can hand it on.
   static const EdgeInsets fieldScrollPadding = EdgeInsets.all(20);
-  static const double captionSize = RowMetrics.secondLineFontSize;
+  static double get captionSize => RowMetrics.secondLineFontSize;
 
   /// The line every caption sits on (`FormCaption` and the rows' own caption
   /// lines in `form_rows.dart`): tighter than the body's, so a title and its
   /// caption line fit one 48 dp target together — the period nav's title over
   /// its count.
-  static const double captionLineHeight = 18;
+  static double get captionLineHeight => MacLayout.active ? 15 : 18;
 
   /// The settings kit's rows on the browser's heights: a label line over a
   /// caption line inside this much air is a [twoLineRowMinHeight] row, and a
   /// one-line row still reaches [rowMinHeight] through the tile's minimum.
-  static const double settingsRowVerticalPadding =
+  static double get settingsRowVerticalPadding =>
       (twoLineRowMinHeight - labelLineHeight - captionLineHeight) / 2;
 
   /// Developer options' denser rows (`SettingsSectionStyle.compact`): a
@@ -150,7 +181,7 @@ abstract final class FormMetrics {
 
   /// A settings row the kit draws without a tile — a segmented choice, a
   /// slider — padded as a tile pads its text, so the titles line up.
-  static const EdgeInsetsDirectional settingsControlRowPadding =
+  static EdgeInsetsDirectional get settingsControlRowPadding =>
       EdgeInsetsDirectional.fromSTEB(
         RowMetrics.groupInset,
         settingsRowVerticalPadding,
@@ -176,8 +207,8 @@ abstract final class FormMetrics {
   /// Material 3 tile's, a 24 dp glyph and 16 dp — held in the kit's
   /// `ListTileTheme`, so a row that measures its own text column
   /// (`SettingsYieldingTile`) starts its title where its neighbours do.
-  static const double settingsLeadingWidth = 24;
-  static const double settingsTitleGap = 16;
+  static double get settingsLeadingWidth => MacLayout.active ? 16 : 24;
+  static double get settingsTitleGap => MacLayout.active ? 12 : 16;
 
   /// The column a kit tile's title starts in, from the group's edge: a
   /// settings row that belongs to the row above it (a tradition's look row,
@@ -185,7 +216,7 @@ abstract final class FormMetrics {
   /// title here, under that row's title — with a glyph its text column was
   /// 144 dp at text scale 2.0 on a 360 dp phone, narrower than one German
   /// word. [subRowInset] is the form rows' column, four short of it.
-  static const double settingsSubRowInset =
+  static double get settingsSubRowInset =>
       RowMetrics.groupInset + settingsLeadingWidth + settingsTitleGap;
 
   /// Narrower than this beside its title — at text scale 1.0, scaled with
@@ -225,26 +256,42 @@ abstract final class FormMetrics {
     RowMetrics.groupInset,
     4,
   );
-  static const double counterSize = 12;
+  static double get counterSize => MacLayout.active ? 11 : 12;
 
   /// The colour dot before a row's value — what Icon & color reads back —
   /// at the browser's label dot, so a colour dot is one size on every row
   /// that shows one.
   static const double valueDotSize = RowMetrics.labelDotSize;
-  static const double trailingIconSize = 20;
-  static const double trailingButtonSize = 48;
+  static double get trailingIconSize => MacLayout.active ? 16 : 20;
+  static double get trailingButtonSize => MacLayout.active ? 28 : 48;
+
+  /// After a row's trailing button: nothing on the phone, whose 48 dp target
+  /// centres its glyph clear of the edge. The Mac's 28 target would leave its
+  /// glyph 6 from the edge, so 6 more puts it on the chevrons' 12.
+  static double get trailingButtonInset => MacLayout.active ? 6 : 0;
+
+  /// The density of an icon button drawn tighter than Material's 48. The
+  /// Mac's theme already holds every icon button to 28, and a button's own
+  /// compact density would win over the theme's and take 8 off that floor.
+  static VisualDensity get compactButtonDensity =>
+      MacLayout.active ? VisualDensity.standard : VisualDensity.compact;
+
+  /// What a row's switch is scaled by, in layout as well as in paint:
+  /// Material's box is 40 high, so unscaled it would set the height of the
+  /// Mac's 40 and 50 rows.
+  static double get switchScale => MacLayout.active ? 0.75 : 1;
 
   /// The drag handle's target at a reorderable row's start — the trailing
   /// button's size mirrored, so a row that can be lifted keeps its two other
   /// targets exactly where every other row has them. The text column after
   /// it is [dividerIndentGlyph]: the glyph rows' column, so the search row
   /// and the action row above and below line up with the names.
-  static const double dragHandleSlot = trailingButtonSize;
+  static double get dragHandleSlot => trailingButtonSize;
 
   /// The handle's ≡ inside [dragHandleSlot]: Material's default icon size,
   /// a step above [trailingIconSize] so the grip reads as something to hold
   /// rather than one more button.
-  static const double dragHandleGlyphSize = 24;
+  static double get dragHandleGlyphSize => MacLayout.active ? 18 : 24;
 
   /// The "clear the search to reorder" line under a reorderable list's search
   /// field: its lock glyph, the gap to the words and the air under them —
@@ -256,7 +303,7 @@ abstract final class FormMetrics {
   /// A colour dot's painted circle (`ColorSwatchDot`), inside the trailing
   /// button's 48 dp target: 44, so the circles read as dots while a field of
   /// them still keeps Material's target floor.
-  static const double swatchDiameter = 44;
+  static double get swatchDiameter => MacLayout.active ? 20 : 44;
 
   /// Between the strip's dots — the Look sheet's own number, hoisted (Tier 3,
   /// D13): 2, so eighteen colours fit three runs of a phone's width.
@@ -266,9 +313,13 @@ abstract final class FormMetrics {
   /// already carries 2 dp of air around its circle, so the row needs less
   /// above than a text row and a little more below, where the next hairline
   /// would otherwise sit on the last run's targets.
-  static const double swatchRowTopPadding = 8;
-  static const double swatchRowBottomPadding = 12;
-  static const double subRowInset = RowMetrics.dividerIndentWithGlyph;
+  static double get swatchRowTopPadding => MacLayout.active ? 5 : 8;
+  static double get swatchRowBottomPadding => MacLayout.active ? 6 : 12;
+
+  /// Where a glyph row's text starts: the group's inset, [glyphSize] and
+  /// [gap]. The Mac's own number because its [glyphSize] is.
+  static double get subRowInset =>
+      MacLayout.active ? 42 : RowMetrics.dividerIndentWithGlyph;
   static const double rowEndPadding = 12;
   static const double pairVerticalPadding = 6;
   static const double pairRunSpacing = 2;
@@ -299,9 +350,9 @@ abstract final class FormMetrics {
   /// The description cell shared by the editor (a re_editor surface) and the
   /// detail sheet (a markdown preview): 15 px over a 22 px line, 13 dp above
   /// and below, so one line is exactly a 48 dp row.
-  static const double descriptionFontSize = 15;
-  static const double descriptionLineHeight = 22;
-  static const double descriptionCellPadding = 13;
+  static double get descriptionFontSize => MacLayout.active ? 13 : 15;
+  static double get descriptionLineHeight => MacLayout.active ? 18 : 22;
+  static double get descriptionCellPadding => MacLayout.active ? 11 : 13;
 
   /// Under a description cell's caption — the editor's over-the-limit line,
   /// the detail sheet's inert-box line — so the two cells end alike.
@@ -343,7 +394,7 @@ abstract final class FormMetrics {
 
   /// The nav's chevrons and Today glyph: Material's button glyph, larger than
   /// a row's trailing 20 because they are the row's only controls.
-  static const double periodNavGlyphSize = 24;
+  static double get periodNavGlyphSize => MacLayout.active ? 18 : 24;
 
   /// Either side of a mini month grid (`AgendaMonthGrid`, the overview's and
   /// the day list's Month mode): a sliver, so the seven columns keep nearly
@@ -363,9 +414,9 @@ abstract final class FormMetrics {
     0,
   );
 
-  static const double dividerIndentGlyph = RowMetrics.dividerIndentWithGlyph;
+  static double get dividerIndentGlyph => subRowInset;
   static const double dividerIndentPlain = RowMetrics.dividerIndentPlain;
-  static const double dividerIndentTitle = 70;
+  static double get dividerIndentTitle => MacLayout.active ? 56 : 70;
 
   /// `FormMeterRow`'s track: thin enough to read as a share under the text,
   /// not as a bar chart beside it, and unscaled, so large text grows only
@@ -402,15 +453,15 @@ abstract final class FormMetrics {
   /// A chip's height while its label's line fits it, which is up to 160 %
   /// text; past that it is the chip's minimum and the chip grows with the
   /// line, so a label is never cut.
-  static const double chipHeight = 32;
+  static double get chipHeight => MacLayout.active ? 28 : 32;
   static const double chipRadius = 8;
-  static const double chipFontSize = 14;
-  static const double chipTapTarget = 48;
+  static double get chipFontSize => MacLayout.active ? 12 : 14;
+  static double get chipTapTarget => MacLayout.active ? 36 : 48;
   static const EdgeInsets chipPadding = EdgeInsets.symmetric(horizontal: 14);
 
   /// A chip's leading glyph (`FormChip.glyph`) and its air to the label:
   /// Material's chip avatar size and gap.
-  static const double chipGlyphSize = 18;
+  static double get chipGlyphSize => MacLayout.active ? 14 : 18;
   static const double chipGlyphGap = 8;
 
   /// The label a one-line chip must have room for before it stands beside
@@ -419,12 +470,8 @@ abstract final class FormMetrics {
   /// 140 % on a 360 dp phone — a chip beside the label would be an ellipsis
   /// and little else, so it takes the line under it.
   static const double chipBesideLabelMinEms = 4.5;
-  static const EdgeInsets chipRowPadding = EdgeInsets.fromLTRB(
-    subRowInset,
-    8,
-    12,
-    12,
-  );
+  static EdgeInsets get chipRowPadding =>
+      EdgeInsets.fromLTRB(subRowInset, 8, 12, 12);
   static const double chipSpacing = 8;
 
   /// The seven days of `FormWeekdayRow`: circles under the 48 dp target in
@@ -449,14 +496,14 @@ abstract final class FormMetrics {
   /// at least one saved filter whatever the names.
   static const int savedFilterChipsPerRunMin = 2;
 
-  static const double menuRowHeight = 44;
-  static const double menuIconSize = 20;
+  static double get menuRowHeight => MacLayout.active ? 28 : 44;
+  static double get menuIconSize => MacLayout.active ? 16 : 20;
   static const double menuRadius = 12;
 
   /// Between a menu row's glyph, its label and a trailing value, in a menu
   /// that draws its own rows (the note's ⋮) — the space `FormMenuItemRow`
   /// keeps.
-  static const double menuRowGap = 12;
+  static double get menuRowGap => MacLayout.active ? 10 : 12;
 
   /// The lines a label or a trailing value of the ⋮ menus' own rows wraps to
   /// before it is cut: at German 2.0 one line kept only the first word or
@@ -491,13 +538,13 @@ abstract final class FormMetrics {
   /// Above and below a menu item that carries a caption under its label —
   /// the Sharing page's Alerts menu — so the two lines read as one choice
   /// with air between choices, where the one-line row's 44 dp has none.
-  static const double menuCaptionRowVerticalPadding = 10;
+  static double get menuCaptionRowVerticalPadding => MacLayout.active ? 6 : 10;
 
   /// What a captioned menu item is taken to be at text scale 1 when the menu
   /// decides above or below its anchor: the label over a caption of one or
   /// two lines, measured 58–76 dp at 280 wide (slice C §1). An estimate, like
   /// [menuRowHeight]'s; the route shifts a taller menu to stay on screen.
-  static const double menuCaptionRowHeight = 66;
+  static double get menuCaptionRowHeight => MacLayout.active ? 50 : 66;
 
   /// The text scale a confirm dialog's title and its action labels stop
   /// growing at: past them a German or Romanian title, or a one-word label
@@ -614,7 +661,7 @@ abstract final class FormMetrics {
 
   /// The spinner that stands in a settings row's leading glyph while its
   /// request runs: the glyph's box, so the row does not move.
-  static const double rowBusyIndicatorSize = 24;
+  static double get rowBusyIndicatorSize => MacLayout.active ? 16 : 24;
   static const double rowBusyIndicatorStroke = 2;
 
   /// A row whose own switch is off: still a control, so lighter than

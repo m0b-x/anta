@@ -31,12 +31,14 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/utils/custom_snackbar.dart';
 import 'package:anta/utils/share_copy.dart';
+import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/share_notice_listener.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The app's one voice for share notices (share surfaces §6.14, D23): the
 /// words for each notice in each language, when they are said — at once in
@@ -793,6 +795,35 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final guarded in [false, true]) {
+      testWidgets('on the Mac ${guarded ? 'a panel that may hold a draft makes '
+                    'it wait' : 'it is said over a panel'}', (tester) async {
+        await pumpApp(tester);
+        unawaited(
+          showFormSheet<void>(
+            AppNavigator.navigatorKey.currentContext!,
+            kind: FormSheetKind.subSheet,
+            builder: (_) => PopScope(
+              canPop: !guarded,
+              child: const SizedBox(height: 600, child: Text('sheet')),
+            ),
+          ),
+        );
+        await settleBar(tester);
+        expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
+        await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+        if (guarded) {
+          expect(arrived, findsNothing);
+          AppNavigator.navigatorKey.currentState!.pop();
+          await settleBar(tester);
+          expect(find.text('sheet'), findsNothing);
+        }
+        expect(arrived.hitTestable(), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      }, variant: const MacLayoutVariant());
+    }
 
     testWidgets('under a dialog it waits, and is said when the dialog has '
         'gone', (tester) async {

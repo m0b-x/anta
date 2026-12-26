@@ -185,35 +185,20 @@ class CategoryEditorSheet extends StatefulWidget {
         AppNavigator.toSyncSettings,
     Future<ShareAvailability> Function()? rereadShare,
   }) {
-    return showModalBottomSheet<CategoryEditorResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself, so a dragged sheet
-      // uncovers nothing of the route's.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return showFormSheet<CategoryEditorResult>(
+      context,
+      kind: FormSheetKind.contentForm,
       // Content-tall: a sub-sheet's answer resizes the sheet while that
       // route is still leaving.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CategoryEditorSheet(
-            initial: initial,
-            initialName: initialName,
-            sandbox: sandbox,
-            share: share,
-            shareEventCount: shareEventCount,
-            openSyncSettings: openSyncSettings,
-            rereadShare: rereadShare,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: CategoryEditorSheet(
+          initial: initial,
+          initialName: initialName,
+          sandbox: sandbox,
+          share: share,
+          shareEventCount: shareEventCount,
+          openSyncSettings: openSyncSettings,
+          rereadShare: rereadShare,
         ),
       ),
     );
@@ -994,6 +979,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
       onLeave: _leave,
       isClean: () => !_saving && !_isDirty && _written == null,
       onDismiss: () => Navigator.of(context).pop(_answerOf(_written)),
+      primaryAction: () => _canSave ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1056,7 +1042,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
                     ),
                     // A section label has no top padding of its own and the
                     // caption no bottom one: the gap a group would leave.
-                    const SizedBox(height: RowMetrics.groupGap),
+                    SizedBox(height: RowMetrics.groupGap),
                     FormSectionLabel(text: l10n.categoryReportSection),
                     FormRowGroup(
                       children: [

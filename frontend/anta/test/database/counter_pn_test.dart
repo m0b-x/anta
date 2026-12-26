@@ -209,8 +209,16 @@ void main() {
         'state of its own stamp', () async {
       await shareFirstValue();
       await tap(b, 3);
+      // Nothing of B's tap has reached A, so only the wall clock can put A's
+      // stamp above it, and both taps fit in one millisecond: B's clock,
+      // moved by the merge above, then stays ahead on its counter.
+      await Future<void>.delayed(const Duration(milliseconds: 2));
       await tap(a, 2);
       final envelope = await envelopeOf(a);
+      expect(
+        envelope.hlc.compareTo((await rowOf(b)).hlcTimestamp),
+        greaterThan(0),
+      );
 
       await binding.mergeRemote(b, legacyOf(envelope));
 

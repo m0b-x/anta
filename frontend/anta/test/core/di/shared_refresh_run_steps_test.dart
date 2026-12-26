@@ -29,6 +29,7 @@ import 'package:anta/services/sync_availability.dart';
 import 'package:anta/utils/pairing_error.dart';
 
 import '../../services/pairing_support.dart';
+import '../../support/fake_alert_delivery.dart';
 import '../../support/fake_push.dart';
 import '../../support/fake_shared_refresh_scheduler.dart';
 import '../../support/fake_sync_gateway.dart';
@@ -206,11 +207,15 @@ void main() {
   bool runNameHeld() =>
       IsolateNameServer.lookupPortByName(kSharedRefreshRunPort) != null;
 
+  // The run exists on Android alone, whose gateway delivers; this host's own
+  // binding does not. Both cases bind it, since the scheduler keeps the
+  // gateway of the first pass that builds it.
   group('the alert pass a run plans from (planSuccessor)', () {
     test('an empty calendar is no refusal: nothing can arm, nothing is '
         'worth a check or a read', () async {
       final steps = AppSharedRefreshRunSteps(null);
       await steps.open();
+      bindAlertDelivery(canDeliver: true);
 
       expect(await steps.planSuccessor(), (check: false, poke: false));
     });
@@ -219,6 +224,7 @@ void main() {
         'under: no pass runs, and the step says so with null', () async {
       final steps = AppSharedRefreshRunSteps(null);
       await steps.open();
+      bindAlertDelivery(canDeliver: true);
       final db = getIt<AppDatabase>();
       await db.syncDao.setValue(SyncDao.keyAlertStraysPending, 'marker');
       addTearDown(() => db.syncDao.deleteValue(SyncDao.keyAlertStraysPending));

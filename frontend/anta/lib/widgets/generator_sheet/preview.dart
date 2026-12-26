@@ -179,7 +179,7 @@ class _GeneratorPreview extends StatelessWidget {
               ),
               Container(
                 height: _cardHeight(context),
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: RowMetrics.groupInset,
                   vertical: FormMetrics.descriptionCellPadding,
                 ),
@@ -208,7 +208,7 @@ class _GeneratorPreview extends StatelessWidget {
 
   /// One line box whatever is in it: a row without a number, an empty line, an
   /// emoji and a line break's mark each stood on a baseline of their own.
-  static const StrutStyle _strut = StrutStyle(
+  static StrutStyle get _strut => StrutStyle(
     fontSize: FormMetrics.descriptionFontSize,
     height: FormMetrics.descriptionLineHeight / FormMetrics.descriptionFontSize,
     forceStrutHeight: true,
@@ -247,7 +247,7 @@ class _PreviewRows extends StatelessWidget {
     );
     final gutter = widest.width;
     widest.dispose();
-    const strut = _GeneratorPreview._strut;
+    final strut = _GeneratorPreview._strut;
     return Column(
       children: [
         for (final row in rows)

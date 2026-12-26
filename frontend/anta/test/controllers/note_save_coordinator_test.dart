@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart'
     show NoteWriteRefusedException;
 import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/controllers/note_save_coordinator.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/services/auto_save_service.dart';
@@ -182,6 +183,32 @@ void main() {
         async.flushMicrotasks();
 
         expect(h.creates.single.content, '  - a');
+
+        h.dispose();
+      });
+    });
+
+    test('a create that failed is started again by the next keystroke, and '
+        'a title already reported as taken is not reported twice', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.taken.add('taken');
+        h.title = 'Taken';
+        h.type('a');
+        async.flushMicrotasks();
+        h.createGate!.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+        expect(h.coordinator.isCreatingNewNote, isFalse);
+
+        h.createGate = Completer<void>()..complete();
+        h.type('ab');
+        async.flushMicrotasks();
+
+        expect(h.creates.map((c) => c.content), ['a', 'ab']);
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+        expect(h.warnings, ['Taken']);
 
         h.dispose();
       });
@@ -858,6 +885,398 @@ void main() {
     });
   });
 
+  group('flushToStorage', () {
+    /// Runs the flush and says whether it has completed.
+    bool Function() flushing(_Harness h) {
+      var done = false;
+      unawaited(h.coordinator.flushToStorage().then((_) => done = true));
+      return () => done;
+    }
+
+    test('an edited note: completes once its update has landed', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(h.updates.single.content, 'v1');
+        expect(done(), isFalse);
+
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('a new note: completes once its create has landed, not at its '
+        'dispatch', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        // Never announced, as when the quit beats the text listener.
+        h.content = 'draft';
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(h.creates.single.content, 'draft');
+        expect(done(), isFalse);
+
+        h.createGate!.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.updates, isEmpty, reason: 'the create carried all of it');
+
+        h.dispose();
+      });
+    });
+
+    test('text typed after the create went out is written under the new id '
+        'before it completes', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('first');
+        async.flushMicrotasks();
+        h.type('first and second');
+
+        final done = flushing(h);
+        h.createGate!.complete();
+        async.flushMicrotasks();
+
+        expect(h.creates.single.content, 'first');
+        expect(h.updates.single.noteId, 'new-id');
+        expect(h.updates.single.content, 'first and second');
+        expect(done(), isFalse);
+
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('a create still inside its title lookup is joined', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..lookupGate = Completer<void>()
+          ..createGate = (Completer<void>()..complete())
+          ..coordinator.start();
+        h.title = 'Named';
+        h.type('draft');
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(h.creates, isEmpty);
+        expect(done(), isFalse);
+
+        h.lookupGate!.complete();
+        async.flushMicrotasks();
+        expect(h.creates, hasLength(1));
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('a create that fails still lets it complete, and leaves no '
+        'unhandled error on the typing path', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+
+        final done = flushing(h);
+        h.createGate!.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('a create that failed before the flush is started again, and its '
+        'note adopted', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+        h.createGate!.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+        expect(h.creates, hasLength(1));
+
+        h.createGate = Completer<void>()..complete();
+        final done = flushing(h);
+        async.flushMicrotasks();
+
+        expect(done(), isTrue);
+        expect(h.creates, hasLength(2));
+        expect(h.creates.last.content, 'draft');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create it joined and that fails is tried once more by the same '
+        'flush', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = Completer<void>()
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+
+        final done = flushing(h);
+        final first = h.createGate!;
+        h.createGate = Completer<void>()..complete();
+        first.completeError(StateError('disk full'));
+        async.flushMicrotasks();
+
+        expect(done(), isTrue);
+        expect(h.creates, hasLength(2));
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create whose title lookup threw is started again', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..failLookups = 1
+          ..createGate = (Completer<void>()..complete())
+          ..coordinator.start();
+        h
+          ..title = 'Named'
+          ..content = 'draft';
+
+        Object? error;
+        unawaited(
+          h.coordinator.flushToStorage().catchError((Object e) {
+            error = e;
+          }),
+        );
+        async.flushMicrotasks();
+        expect(error, isStateError);
+        expect(h.creates, isEmpty);
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.creates.single.title, 'Named');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
+    test('a create that landed is not started again', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..createGate = (Completer<void>()..complete())
+          ..coordinator.start();
+        h.type('draft');
+        async.flushMicrotasks();
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.events, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('text typed while its own write is in flight is written too', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+        final done = flushing(h);
+        async.flushMicrotasks();
+
+        h.type('v2');
+        final first = h.updateGate!;
+        h.updateGate = null;
+        first.complete();
+        async.flushMicrotasks();
+
+        expect(h.updates.map((u) => u.content), ['v1', 'v2']);
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('someone who never stops typing does not keep it', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        // Every write is met by another keystroke.
+        var stroke = 0;
+        h.gate = (_) {
+          h.type('v${++stroke}');
+          return true;
+        };
+        h.type('v0 edited');
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+
+        h.dispose();
+      });
+    });
+
+    test('an empty new note leaves nothing behind', () {
+      fakeAsync((async) {
+        final h = _Harness()..coordinator.start();
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.events, isEmpty);
+
+        h.dispose();
+      });
+    });
+
+    test('its write passes a hold, as a pause\'s does, and a later debounced '
+        'one does not', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..mayWrite = false
+          ..coordinator.start();
+        h.type('v1');
+        flushing(h);
+        async.flushMicrotasks();
+        expect(h.updates.single.content, 'v1');
+
+        h.type('v2');
+        async.elapse(_Harness.debounce);
+        expect(h.leavingAsked, [true, false]);
+        expect(h.updates, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('a write that never completes counts as leaving only as long as its '
+        'caller waits', () {
+      fakeAsync((async) {
+        final h = _Harness()..coordinator.start();
+        h.content = 'draft';
+        final done = flushing(h);
+        async.flushMicrotasks();
+        // The page adopts the id, and the create itself is never answered.
+        h.coordinator.noteCreated('new-id');
+        h.mayWrite = false;
+
+        h.type('v1');
+        async.elapse(_Harness.debounce);
+        expect(h.leavingAsked, [true]);
+        expect(h.updates.single.content, 'v1');
+
+        async.elapse(AppConstants.unsavedWorkFlushLimit);
+        h.type('v2');
+        async.elapse(_Harness.debounce);
+        expect(done(), isFalse);
+        expect(h.leavingAsked, [true, false]);
+        expect(h.updates, hasLength(1));
+
+        h.dispose();
+      });
+    });
+
+    test('a slow one still lands after the limit, and gives its privilege '
+        'back once', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+        final done = flushing(h);
+        async.elapse(AppConstants.unsavedWorkFlushLimit * 2);
+        expect(done(), isFalse);
+
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.coordinator.hasChanges.value, isFalse);
+
+        // A flush after it has the privilege, and no later write does.
+        h
+          ..updateGate = null
+          ..mayWrite = false
+          ..type('v2');
+        flushing(h);
+        async.flushMicrotasks();
+        h.type('v3');
+        async.elapse(_Harness.debounce);
+        expect(h.leavingAsked, [true, true, false]);
+
+        h.dispose();
+      });
+    });
+
+    test('behind a debounced write and a pause\'s own, it still waits for the '
+        'text to land', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start();
+        h.type('v1');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.content, 'v1');
+
+        h.type('v2');
+        h.coordinator.saveOnLifecyclePause();
+        final done = flushing(h);
+        final first = h.updateGate!;
+        final second = h.updateGate = Completer<void>();
+        first.complete();
+        async.flushMicrotasks();
+        expect(h.updates.last.content, 'v2');
+        expect(done(), isFalse);
+
+        second.complete();
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.updates, hasLength(2));
+
+        h.dispose();
+      });
+    });
+
+    test('with the saves disabled it writes nothing', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.type('v1');
+        h.coordinator.disableSaves();
+
+        final done = flushing(h);
+        async.flushMicrotasks();
+        expect(done(), isTrue);
+        expect(h.events, isEmpty);
+
+        h.dispose();
+      });
+    });
+  });
+
   group('noteCreated', () {
     test('adopts the id and tracks, so the next change updates', () {
       fakeAsync((async) {
@@ -1291,6 +1710,10 @@ class _Harness {
         lookups.add((title: title, excludeId: excludeId));
         final gate = lookupGate;
         if (gate != null) await gate.future;
+        if (failLookups > 0) {
+          failLookups--;
+          throw StateError('lookup failed');
+        }
         return taken.contains(title.trim().toLowerCase());
       },
       dispatch: _dispatch,
@@ -1338,6 +1761,9 @@ class _Harness {
   /// while it is parked there.
   Completer<void>? lookupGate;
 
+  /// How many of the next `titleExists` lookups throw.
+  int failLookups = 0;
+
   final List<OptimizedNoteEvent> events = <OptimizedNoteEvent>[];
   final List<_Lookup> lookups = <_Lookup>[];
   final List<String> warnings = <String>[];
@@ -1364,6 +1790,11 @@ class _Harness {
   /// is a tombstone a delete merged from another device (record §3.9, M2).
   bool refuseUpdates = false;
 
+  /// When set, a create is answered as the bloc answers one — the page
+  /// adopts the id, then the completer — once this completes; with an error,
+  /// the create failed. Left null, a create is never answered.
+  Completer<void>? createGate;
+
   List<CreateOptimizedNote> get creates =>
       events.whereType<CreateOptimizedNote>().toList();
 
@@ -1374,6 +1805,18 @@ class _Harness {
   /// completer, which is what unblocks the auto-save write.
   void _dispatch(OptimizedNoteEvent event) {
     events.add(event);
+    if (event is CreateOptimizedNote) {
+      createGate?.future.then(
+        (_) {
+          coordinator.noteCreated('new-id');
+          event.completer?.complete();
+        },
+        onError: (Object e) {
+          event.completer?.completeError(e, StackTrace.current);
+        },
+      );
+      return;
+    }
     if (event is! UpdateOptimizedNote) return;
     void answer() {
       if (refuseUpdates) {

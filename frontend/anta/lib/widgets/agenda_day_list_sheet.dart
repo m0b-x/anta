@@ -127,37 +127,25 @@ class AgendaDayListSheet extends StatefulWidget {
     bool hapticFeedback = false,
     PartnerLook partnerLook = const PartnerLook(),
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<AgendaDayListResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<AgendaDayListResult>(
+      context,
       // The form sheet's fixed box rather than a content-tall sub-sheet: a
       // sheet that changed height between List, Month and Year would move
       // under the finger (the Dates sheet's and the icon picker's shape).
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: AgendaDayListSheet(
-          list: list,
-          resolve: resolve,
-          resolveMarks: resolveMarks,
-          yearBounds: yearBounds,
-          appearance: appearance,
-          today: today,
-          windowStart: windowStart,
-          windowEnd: windowEnd,
-          initialMode: initialMode,
-          onModeChanged: onModeChanged,
-          hapticFeedback: hapticFeedback,
-          partnerLook: partnerLook,
-        ),
+      kind: FormSheetKind.filler,
+      builder: (_) => AgendaDayListSheet(
+        list: list,
+        resolve: resolve,
+        resolveMarks: resolveMarks,
+        yearBounds: yearBounds,
+        appearance: appearance,
+        today: today,
+        windowStart: windowStart,
+        windowEnd: windowEnd,
+        initialMode: initialMode,
+        onModeChanged: onModeChanged,
+        hapticFeedback: hapticFeedback,
+        partnerLook: partnerLook,
       ),
     );
   }
@@ -713,7 +701,7 @@ class _AgendaDayListSheetState extends State<AgendaDayListSheet> {
               // The group gap above the first group: the grid's last row of
               // cells ends flush, and a rounded group straight under it
               // read as part of the grid.
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 RowMetrics.groupGap,
                 RowMetrics.groupInset,

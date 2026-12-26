@@ -50,8 +50,7 @@ class FormSwitchRow extends FormDividedRow {
   /// [onDisabledTap] runs, whose [onDisabledTapHint] says where a tap goes.
   final String? semanticsHint;
 
-  @override
-  final double dividerIndent;
+  final double? _dividerIndent;
 
   const FormSwitchRow({
     super.key,
@@ -62,13 +61,17 @@ class FormSwitchRow extends FormDividedRow {
     required this.value,
     required this.onChanged,
     this.identifier,
-    this.dividerIndent = FormMetrics.dividerIndentGlyph,
+    double? dividerIndent,
     this.subtitleTemplates,
     this.subtitleFitsTemplates = false,
     this.onDisabledTap,
     this.onDisabledTapHint,
     this.semanticsHint,
-  }) : assert(glyph == null || leading == null, 'one mark before the label');
+  }) : assert(glyph == null || leading == null, 'one mark before the label'),
+       _dividerIndent = dividerIndent;
+
+  @override
+  double get dividerIndent => _dividerIndent ?? FormMetrics.dividerIndentGlyph;
 
   /// The most lines any of [templates] wraps to at [width], as a [Text] in
   /// [style] would draw it here — at least one.
@@ -126,7 +129,7 @@ class FormSwitchRow extends FormDividedRow {
                   label,
                   style: TextStyle(
                     fontSize: FormMetrics.labelSize,
-                    height: 20 / FormMetrics.labelSize,
+                    height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
                     fontWeight: FontWeight.w500,
                     color: colorScheme.onSurface,
                   ),
@@ -185,7 +188,7 @@ class FormSwitchRow extends FormDividedRow {
           children: [
             if (glyph case final icon?) ...[
               dim(FormGlyph(icon: icon)),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
             ],
             if (leading case final mark?) ...[
               dim(
@@ -196,14 +199,14 @@ class FormSwitchRow extends FormDividedRow {
                   ),
                 ),
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
             ],
             Expanded(child: text),
-            const SizedBox(width: FormMetrics.gap),
-            Switch(
+            SizedBox(width: FormMetrics.gap),
+            _RowSwitch(
               value: value,
               onChanged: enabled ? onChanged : null,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ],
         ),
@@ -211,9 +214,11 @@ class FormSwitchRow extends FormDividedRow {
     );
     Widget well = Opacity(
       opacity: enabled || reasonStaysWhole ? 1 : FormMetrics.disabledOpacity,
-      child: InkWell(
-        onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
-        child: row,
+      child: FocusRing(
+        child: InkWell(
+          onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
+          child: row,
+        ),
       ),
     );
     if (disabledTap != null) {
@@ -258,49 +263,53 @@ class FormRadioRow extends FormDividedRow {
     return Semantics(
       inMutuallyExclusiveGroup: true,
       selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: FormMetrics.rowMinHeight,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.only(
-              left: RowMetrics.groupInset,
-              right: 14,
+      child: FocusRing(
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: FormMetrics.rowMinHeight,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: FormMetrics.pairVerticalPadding,
-                    ),
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: FormMetrics.labelSize,
-                        height: 20 / FormMetrics.labelSize,
-                        fontWeight: selected
-                            ? FontWeight.w500
-                            : FontWeight.w400,
-                        color: colorScheme.onSurface,
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left: RowMetrics.groupInset,
+                right: 14,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: FormMetrics.pairVerticalPadding,
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: FormMetrics.labelSize,
+                          height:
+                              FormMetrics.labelLineHeight /
+                              FormMetrics.labelSize,
+                          fontWeight: selected
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                          color: colorScheme.onSurface,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: FormMetrics.gap),
-                SizedBox.square(
-                  dimension: FormMetrics.trailingIconSize,
-                  child: selected
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: FormMetrics.trailingIconSize,
-                          color: colorScheme.primary,
-                        )
-                      : null,
-                ),
-              ],
+                  SizedBox(width: FormMetrics.gap),
+                  SizedBox.square(
+                    dimension: FormMetrics.trailingIconSize,
+                    child: selected
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: FormMetrics.trailingIconSize,
+                            color: colorScheme.primary,
+                          )
+                        : null,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -403,7 +412,7 @@ class FormCheckRow extends FormDividedRow {
         label,
         style: TextStyle(
           fontSize: FormMetrics.labelSize,
-          height: 20 / FormMetrics.labelSize,
+          height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
           fontWeight: exclusive && checked ? FontWeight.w500 : FontWeight.w400,
           color: colorScheme.onSurface,
         ),
@@ -428,11 +437,16 @@ class FormCheckRow extends FormDividedRow {
 
     final Widget control;
     if (!exclusive) {
-      control = Checkbox(
-        value: checked,
-        onChanged: enabled ? (_) => toggle() : null,
-        materialTapTargetSize: MaterialTapTargetSize.padded,
-        visualDensity: VisualDensity.standard,
+      // Boxed to the slot, which the checkbox's own padded 48 dp target would
+      // otherwise set whatever the slot is.
+      control = SizedBox.square(
+        dimension: FormMetrics.trailingButtonSize,
+        child: Checkbox(
+          value: checked,
+          onChanged: enabled ? (_) => toggle() : null,
+          materialTapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
+        ),
       );
     } else {
       final glyphBox = SizedBox.square(
@@ -468,24 +482,27 @@ class FormCheckRow extends FormDividedRow {
           left: dragHandle == null
               ? RowMetrics.groupInset
               : FormMetrics.dividerIndentGlyph - FormMetrics.dragHandleSlot,
+          right: button == null ? FormMetrics.trailingButtonInset : 0,
         ),
         child: Row(
           children: [
             if (leading case final avatar?) ...[
               dim(avatar),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
             ] else if (glyph case final icon?) ...[
               dim(FormGlyph(icon: icon)),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
             ],
             Expanded(child: text),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             dim(control),
           ],
         ),
       ),
     );
-    Widget well = InkWell(onTap: enabled ? toggle : null, child: row);
+    Widget well = FocusRing(
+      child: InkWell(onTap: enabled ? toggle : null, child: row),
+    );
     if (semanticsHint case final hint?) {
       // Inside the merge below, so the hint lands on the row's one node.
       well = Semantics(hint: hint, child: well);
@@ -512,6 +529,7 @@ class FormCheckRow extends FormDividedRow {
         ?dragHandle,
         Expanded(child: well),
         ?button,
+        if (button != null) SizedBox(width: FormMetrics.trailingButtonInset),
       ],
     );
   }

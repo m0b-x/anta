@@ -1,0 +1,24 @@
+# The keys reach Flutter without a click in the window: from the launch on,
+# and after a close and a reopen. Every tap here goes through Flutter, which
+# hands no keys to anybody; no step may be a `window click`.
+# - An Escape and a cmd+. that nothing on the page wants come first: they used
+#   to go round between AppKit and Flutter for ever and closed whatever opened
+#   next. The panel left alone for two seconds is what shows that they ended.
+errors --strict
+relaunch
+window show
+wait id:sidebar-list
+window key escape
+window key cmd+.
+tap id:sidebar-calendar --wait id:calendar-month-title
+tap id:calendar-month-title --wait id:mac-panel --settle 2000
+expect id:mac-panel
+window key escape --wait-gone id:mac-panel
+
+window close
+window reopen
+window key escape
+tap id:calendar-month-title --wait id:mac-panel --settle 2000
+expect id:mac-panel
+window key escape --wait-gone id:mac-panel
+errors --strict

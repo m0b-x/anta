@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -47,32 +46,16 @@ class ChartTimeframeSheet extends StatefulWidget {
     required CalendarAppearance appearance,
     DateTime? today,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<ChartSpan>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<ChartSpan>(
+      context,
+      kind: FormSheetKind.subSheet,
       // It opens the day picker over itself, and from the setup it is opened
       // from a sheet.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: ChartTimeframeSheet(
-            initial: initial,
-            appearance: appearance,
-            today: today ?? DateTime.now(),
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: ChartTimeframeSheet(
+          initial: initial,
+          appearance: appearance,
+          today: today ?? DateTime.now(),
         ),
       ),
     );

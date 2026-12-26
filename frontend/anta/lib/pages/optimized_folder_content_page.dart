@@ -43,6 +43,7 @@ import '../services/move_history_service.dart';
 import '../services/note_storage_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../services/shell_controller.dart';
 import '../widgets/infinite_scroll_list.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
@@ -50,6 +51,7 @@ import '../widgets/content_rows.dart';
 import '../widgets/folder_overflow_menu.dart';
 import '../widgets/folder_row.dart';
 import '../widgets/folder_sliver_app_bar.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/label_swatch_strip.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
@@ -59,6 +61,7 @@ import '../widgets/selection_action_bar.dart';
 import '../widgets/selection_app_bar.dart';
 import '../utils/bloc_helpers.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/file_picker_error.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
 import '../widgets/app_dialogs.dart';
@@ -148,7 +151,7 @@ class _SmartRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
+          constraints: BoxConstraints(
             minHeight: RowMetrics.singleLineMinHeight,
           ),
           child: Padding(
@@ -160,7 +163,7 @@ class _SmartRow extends StatelessWidget {
                   size: RowMetrics.glyphSize,
                   color: colorScheme.primary,
                 ),
-                const SizedBox(width: RowMetrics.gap),
+                SizedBox(width: RowMetrics.gap),
                 Expanded(
                   child: Text(
                     label,
@@ -173,7 +176,7 @@ class _SmartRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: RowMetrics.gap),
+                SizedBox(width: RowMetrics.gap),
                 RowCountChevron(count: count),
               ],
             ),
@@ -907,7 +910,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final route = ModalRoute.of(context);
     _route = route;
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -923,7 +926,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// folder, in its orders: a folder opened above it moved them, and each
   /// answers changes only for what it is aimed at. Both reads go straight to
   /// Loaded, so the rows and the count stay drawn while they run, and the
-  /// notes come back as deep as the page had them.
+  /// notes come back as deep as the page had them. In a column of the Mac's
+  /// shell the page has two blocs of its own, which nothing above it moves.
   ///
   /// A bloc already aimed here is skipped, unless a reload was turned away
   /// while the page was covered ([_staleWhileCovered]): then nothing it
@@ -974,7 +978,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _selectionSub?.cancel();
     _folderChangesSub?.cancel();
     _noteChangesSub?.cancel();
@@ -1367,14 +1371,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
-  /// Whether this page may aim the app-wide folder and note blocs at its own
+  /// Whether this page may aim the folder and note blocs it reads at its own
   /// folder now; a page under another one may not.
   ///
-  /// One bloc serves every stacked browser page and reloads only the parent
-  /// it has open, so a covered page that loads its own — the import listener
-  /// and the share refresh run on every mounted page, a first load can end
-  /// after a child was pushed over it or after it was popped — takes the
-  /// bloc from the page in front, which then stops hearing its own changes.
+  /// On a route one app-wide bloc serves every stacked browser page and
+  /// reloads only the parent it has open, so a covered page that loads its
+  /// own — the import listener and the share refresh run on every mounted
+  /// page, a first load can end after a child was pushed over it or after it
+  /// was popped — takes the bloc from the page in front, which then stops
+  /// hearing its own changes. In a column of the Mac's shell each page has
+  /// blocs of its own, and takes none from another.
   /// A dialog, a menu or a sheet over the page leaves it in front: they are
   /// popup routes, and the observer records page routes only. A reload
   /// turned away marks the page stale for [didPopNext].
@@ -1423,7 +1429,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final scaffold = Scaffold(
       key: _scaffoldKey,
       backgroundColor: colorScheme.pageGround,
-      drawer: isSelecting || _searching ? null : const AppDrawer(),
+      // None in a column of the Mac's shell, where the sidebar is the drawer.
+      drawer: isSelecting || _searching || ShellSeat.of(context) != null
+          ? null
+          : const AppDrawer(),
       drawerEnableOpenDragGesture:
           !isSelecting && !_searching && _folderSwipeEnabled,
       appBar: isSelecting
@@ -1513,8 +1522,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                               onMoveHistory: () =>
                                   showMoveHistorySheet(context),
                               onImport: _pickAndImport,
-                              onSettings: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
+                              // Seated in the Mac's shell the page has no
+                              // drawer to list the settings: they open.
+                              onSettings: () {
+                                if (ShellSeat.of(context) == null) {
+                                  _scaffoldKey.currentState?.openDrawer();
+                                } else {
+                                  unawaited(
+                                    AppNavigator.toSettingsHub(context),
+                                  );
+                                }
+                              },
                               onRenameFolder: isRootPage
                                   ? null
                                   : _renameCurrentFolder,
@@ -1540,7 +1558,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                       PinnedHeaderSliver(child: _buildPartnerLine(context)),
                       // The air one group leaves the next, so the band does
                       // not sit tight on the first section's label.
-                      const SliverToBoxAdapter(
+                      SliverToBoxAdapter(
                         child: SizedBox(height: RowMetrics.groupGap),
                       ),
                     ],
@@ -1897,8 +1915,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _showQuickSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1938,14 +1957,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// The two sort sheets are twins and scroll for the same reason: seven
   /// note orders plus a header come to roughly 450 dp, which is over
-  /// [showModalBottomSheet]'s 9/16 cap on a 360x800 phone and well over it on
-  /// a 360x640 one. Scrolling is how every other tall sheet in the app copes
+  /// [FormSheetKind.olderPlain]'s 9/16 cap on a 360x800 phone and well over it
+  /// on a 360x640 one. Scrolling is how every other tall sheet in the app copes
   /// (see `showRowActionSheet`); a fixed [Column] simply overflows.
   void _showFolderSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -2026,8 +2046,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _showNoteSortOptions() {
     final l10n = AppLocalizations.of(context)!;
 
-    showModalBottomSheet(
-      context: context,
+    showFormSheet<void>(
+      context,
+      kind: FormSheetKind.olderPlain,
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -3204,10 +3225,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// import event. Routing by extension keeps the UI thin: the bloc and
   /// service decide how to actually parse the file.
   Future<void> _pickAndImport() async {
-    final result = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: const ['zip', 'json', 'md', 'txt'],
-    );
+    final PlatformFile? result;
+    try {
+      result = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['zip', 'json', 'md', 'txt'],
+      );
+    } catch (e, st) {
+      if (isPickerAlreadyOpen(e)) return;
+      // A picker that cannot open throws instead of answering null, and
+      // nothing else would tell the user why no dialog came.
+      debugPrint('[FolderPage] file picker failed: $e\n$st');
+      if (!mounted) return;
+      CustomSnackbar.showError(
+        context,
+        AppLocalizations.of(context)!.importFileError,
+      );
+      return;
+    }
     if (result == null) return;
     final path = result.path;
     if (path == null || !mounted) return;

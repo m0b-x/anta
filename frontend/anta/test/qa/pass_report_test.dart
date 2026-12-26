@@ -149,6 +149,7 @@ void main() {
         'passed': 1,
         'failed': 1,
         'skipped': 1,
+        'notHere': 0,
       });
 
       final flows = (json['flows'] as List).cast<Map<String, dynamic>>();
@@ -289,6 +290,39 @@ void main() {
       expect(lines[4], 'verb      count    p50    p95    max  (ms)');
       expect(lines[5], 'expect        1    120    120    120');
       expect(lines.length, 9);
+    });
+
+    test('a flow the manifest keeps off the platform is said and not counted, '
+        'and survives the file', () {
+      const away = FlowRecord(
+        name: '14_quick_alarm',
+        status: FlowStatus.skipped,
+        notHere: 'runs on android, ios only',
+      );
+      final report = PassReport.decode(
+        _report(device: 'macos', flows: [_report().flows.first, away]).encode(),
+      );
+      expect(report.flows.last.notHere, 'runs on android, ios only');
+      expect(report.allPassed, isTrue);
+      expect(report.toJson()['summary'], {
+        'flows': 2,
+        'passed': 1,
+        'failed': 0,
+        'skipped': 0,
+        'notHere': 1,
+      });
+      final lines = summaryLines(report, reportPath: 'r.json');
+      expect(lines[1], startsWith('skip  14_quick_alarm '));
+      expect(lines[1], endsWith('  runs on android, ios only'));
+      expect(
+        lines[2],
+        startsWith('pass: 1/1 green, 1 not for this platform in '),
+      );
+      expect(
+        _report(flows: const [away]).allPassed,
+        isFalse,
+        reason: 'nothing ran, so nothing is proven',
+      );
     });
 
     test(
@@ -450,6 +484,7 @@ void main() {
           'passed': 2,
           'failed': 1,
           'skipped': 0,
+          'notHere': 0,
         });
         expect((json['flows'] as List).map((f) => (f as Map)['name']), [
           '01_a',
@@ -507,6 +542,35 @@ void main() {
         expect(merged.allPassed, isTrue);
       },
     );
+
+    test('a record of a flow not for its platform gives way to any other, '
+        'whichever report comes last', () {
+      FlowRecord flow(FlowStatus status, {String? notHere}) =>
+          FlowRecord(name: '01_ring', status: status, notHere: notHere);
+      final away = _report(
+        device: 'macos',
+        flows: [flow(FlowStatus.skipped, notHere: 'runs on android only')],
+      );
+      for (final ran in [
+        FlowStatus.failed,
+        FlowStatus.passed,
+        FlowStatus.skipped,
+      ]) {
+        final here = _report(flows: [flow(ran)]);
+        for (final reports in [
+          [here, away],
+          [away, here],
+        ]) {
+          final merged = mergeReports(reports).flows.single;
+          expect((merged.status, merged.notHere), (ran, null));
+          expect(duplicateFlowNames(reports), isEmpty);
+        }
+      }
+      expect(
+        mergeReports([away, away]).flows.single.notHere,
+        'runs on android only',
+      );
+    });
 
     test('a partial shard makes the merge partial; the flag reads back', () {
       final killed = PassReport.decode(

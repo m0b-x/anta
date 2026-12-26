@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:async';
+import 'dart:collection';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/calendar_report/calendar_report_bloc.dart';
+import '../core/mac_layout.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_guide_content.dart';
 import '../models/counter.dart';
@@ -25,8 +27,10 @@ import '../services/counter_service.dart';
 import '../services/dev_options_service.dart';
 import '../services/folder_storage_service.dart';
 import '../services/navigation_history_service.dart';
+import '../services/page_seat.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../pages/settings_hub_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
@@ -90,6 +94,46 @@ abstract final class AppNavigator {
   /// [popToFolder] address a route several levels down.
   static final AppRouteObserver routeObserver = AppRouteObserver();
 
+  static ShellController? _shell;
+
+  /// The Mac's shell while it is mounted, and always null off [MacLayout]:
+  /// the phone's every push and pop goes to the navigator alone.
+  ///
+  /// The five push helpers ask it first, and an answer of null means "push on
+  /// the root". The gate is read here and not only by the shell that sets it,
+  /// so one left set cannot reach a phone.
+  static ShellController? get shell => MacLayout.active ? _shell : null;
+  static set shell(ShellController? value) => _shell = value;
+
+  /// Tells [page] when it is covered, shown again and left, through its
+  /// `RouteAware` callbacks. On a page route that is [routeObserver]'s own
+  /// `subscribe`, `didPush` from inside it included; in a column of the Mac's
+  /// shell, where the route is every column's home, it is
+  /// [ShellController.listen]. A page in a popup hears nothing.
+  ///
+  /// [context] comes to depend on its route, so it is asked where that is
+  /// already so: in the `didChangeDependencies` of a page that reads its
+  /// route, or of `RouteSubscription`'s leaf. Asked again there it does
+  /// nothing.
+  static void listen(RouteAware page, BuildContext context) {
+    final shell = AppNavigator.shell;
+    final seat = shell == null ? null : ShellSeat.of(context)?.seat;
+    if (shell != null && seat != null) {
+      shell.listen(page, seat);
+      return;
+    }
+    if (ModalRoute.of(context) case final PageRoute<dynamic> route) {
+      routeObserver.subscribe(page, route);
+    }
+  }
+
+  /// Ends [listen], wherever [page] sat. The shell's gate is not asked: a
+  /// page is let go of in its `dispose`, whatever has changed by then.
+  static void unlisten(RouteAware page) {
+    _shell?.unlisten(page);
+    routeObserver.unsubscribe(page);
+  }
+
   static NavigatorState get _navigator => navigatorKey.currentState!;
 
   /// Stamps a route with the destination that can rebuild it.
@@ -103,18 +147,22 @@ abstract final class AppNavigator {
     return RouteSettings(name: destination.kind.name, arguments: destination);
   }
 
+  /// [kind] names a page that has no [destination], so the Mac's shell can
+  /// place it too; the phone reads neither for that.
   static Future<T?> push<T>(
     BuildContext context,
     Widget page, {
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.push<T>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(context, page, destination, kind) ??
+        Navigator.push<T>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => page,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   static Future<T?> pushNoAnimation<T>(
@@ -122,78 +170,185 @@ abstract final class AppNavigator {
     Widget page, {
     Duration reverseTransitionDuration = const Duration(milliseconds: 150),
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.push<T>(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => page,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: reverseTransitionDuration,
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(context, page, destination, kind) ??
+        Navigator.push<T>(
+          context,
+          PageRouteBuilder(
+            pageBuilder: (context, animation, secondaryAnimation) => page,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: reverseTransitionDuration,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
+  /// With the Mac's shell in front the route to replace is the home itself,
+  /// and the sidebar and every column with it: the page goes over it instead,
+  /// or into its section. No route ends there, so there is nobody to hand
+  /// [result] to, and none may be given.
   static Future<T?> pushReplacement<T, TO>(
     BuildContext context,
     Widget page, {
     TO? result,
     NavDestination? destination,
+    UnstampedPage? kind,
   }) {
-    return Navigator.pushReplacement<T, TO>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-      result: result,
+    assert(
+      !_shellInFront || result == null,
+      'nothing over the shell is replaced, so the result would be lost',
     );
+    final placed = shell?.place<T>(context, page, destination, kind);
+    if (placed != null) return placed;
+    final route = MaterialPageRoute<T>(
+      builder: (_) => page,
+      settings: _settingsFor(destination),
+    );
+    if (_shellInFront) return Navigator.push<T>(context, route);
+    return Navigator.pushReplacement<T, TO>(context, route, result: result);
   }
 
+  /// Whether the Mac's shell is the page in front, where a pop must never
+  /// reach the navigator: its only route is the home, and an empty navigator
+  /// is a blank window.
+  static bool get _shellInFront => shell?.isInFront ?? false;
+
+  /// Closes what [context] is in. From a column of the Mac's shell that is
+  /// the drawer open over it, else its page, by [PageSeat.leave].
+  ///
+  /// This and [maybePop] are the only ways back from a column: a raw
+  /// `maybePop` there asks the home route, so every column's `PopScope` hears
+  /// that it holds a page nobody was leaving, and a raw `pop` is refused by
+  /// the home (`ShellHomeRoute`) and leaves nothing.
   static void pop<T>(BuildContext context, [T? result]) {
-    Navigator.pop(context, result);
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront || shell.hasLocalHistory) {
+      Navigator.pop(context, result);
+      return;
+    }
+    final seat = ShellSeat.of(context)?.seat;
+    assert(seat != null, 'the home route is never popped');
+    seat?.leave(result);
   }
 
-  static Future<bool> maybePop<T>(BuildContext context, [T? result]) {
-    return Navigator.of(context).maybePop(result);
+  /// [pop] that asks the page's `PopScope`s first. In a column they are asked
+  /// here: they hang on the home route, which the shell holds and which
+  /// cannot say whose they are.
+  static Future<bool> maybePop<T>(BuildContext context, [T? result]) async {
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront) {
+      return Navigator.of(context).maybePop(result);
+    }
+    if (shell.hasLocalHistory) {
+      // Outright: the scope that holds the home would hold the drawer too.
+      Navigator.pop(context);
+      return true;
+    }
+    final seated = ShellSeat.of(context);
+    if (seated == null) return false;
+    if (_heldByPage(seated.element, result)) return true;
+    // Not `PageSeat.leave`: this is the user's way back, dropped like any pick
+    // when a form was opened from the page while its guard was asked.
+    return shell.leaveSeat(seated.seat, result);
   }
 
+  /// [maybePop] for a caller with no context in a column of the Mac's shell: a
+  /// menu's Back, the mouse's back button. It leaves the page of
+  /// [ShellController.backSeat], and answers false where there is none
+  /// ([ShellController.canGoBack]).
+  static Future<bool> goBack() async {
+    final seat = shell?.backSeat;
+    final page = seat == null ? null : ShellSeat.elementOf(seat);
+    return page != null && await maybePop<void>(page);
+  }
+
+  /// Whether a `PopScope` under [seat] holds its page, having told them all,
+  /// as a route does with its own.
+  static bool _heldByPage(Element seat, Object? result) {
+    final scopes = <PopEntry<Object?>>[];
+    void visit(Element element) {
+      if (element is StatefulElement) {
+        if (element.state case final PopEntry<Object?> scope) scopes.add(scope);
+      }
+      element.visitChildren(visit);
+    }
+
+    seat.visitChildren(visit);
+    if (scopes.every((scope) => scope.canPopNotifier.value)) return false;
+    for (final scope in scopes) {
+      scope.onPopInvokedWithResult(false, result);
+    }
+    return true;
+  }
+
+  /// Back to the root browser. From a page over the Mac's shell that is Root
+  /// too, whatever section the page was opened from; in a column in front it
+  /// is the column's first page, and a way back to the guards it asks.
   static void popUntilFirst(BuildContext context) {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    final shell = AppNavigator.shell;
+    if (shell == null || !shell.isInFront) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      // After the pops: a guard may open its question in this very call, and
+      // the pops would close it unanswered.
+      shell?.showRoot();
+      return;
+    }
+    if (ShellSeat.of(context)?.seat case final seat?) {
+      shell.leaveToFirst(seat.column);
+    }
   }
 
   static bool canPop(BuildContext context) {
+    final shell = AppNavigator.shell;
+    if (shell != null && shell.isInFront && !shell.hasLocalHistory) {
+      final seat = ShellSeat.of(context)?.seat;
+      return seat != null && shell.hasPageBelow(seat);
+    }
     return Navigator.canPop(context);
   }
 
-  static Future<T?> rootPush<T>(Widget page, {NavDestination? destination}) {
-    return _navigator.push<T>(
-      MaterialPageRoute(
-        builder: (_) => page,
-        settings: _settingsFor(destination),
-      ),
-    );
+  /// [from] is the column of the Mac's shell that asks, for a caller that
+  /// knows it and has no context in it; the phone does not read it.
+  static Future<T?> rootPush<T>(
+    Widget page, {
+    NavDestination? destination,
+    UnstampedPage? kind,
+    ShellColumn? from,
+  }) {
+    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
+        _navigator.push<T>(
+          MaterialPageRoute(
+            builder: (_) => page,
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   /// Pushes onto the root navigator with no transition. Restore replays a
   /// whole chain at once, and three stacked slide-ins on cold launch read as
-  /// a slideshow rather than as an app that never left.
+  /// a slideshow rather than as an app that never left. [from] is
+  /// [rootPush]'s.
   static Future<T?> rootPushInstant<T>(
     Widget page, {
     NavDestination? destination,
+    UnstampedPage? kind,
+    ShellColumn? from,
   }) {
-    return _navigator.push<T>(
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => page,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        settings: _settingsFor(destination),
-      ),
-    );
+    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
+        _navigator.push<T>(
+          PageRouteBuilder(
+            pageBuilder: (context, animation, secondaryAnimation) => page,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: const Duration(milliseconds: 150),
+            settings: _settingsFor(destination),
+          ),
+        );
   }
 
   static void rootPop<T>([T? result]) {
-    _navigator.pop(result);
+    assert(!_shellInFront, 'the home route is never popped');
+    if (!_shellInFront) _navigator.pop(result);
   }
 
   // --- Page-specific navigation ---
@@ -309,6 +464,9 @@ abstract final class AppNavigator {
   /// The root case is deliberately not `popUntilFirst`: `popUntil` pops one
   /// route at a time, each with its own transition (flutter#59990), so five
   /// levels up would play five of them.
+  ///
+  /// On the Mac `home` is the shell, which shows the root browser only while
+  /// Root is selected, so Root is selected too.
   static Future<void> popToAncestor(
     BuildContext context, {
     String? folderId,
@@ -332,23 +490,35 @@ abstract final class AppNavigator {
       return Future<void>.value();
     }
     _collapseOnto(navigator, routes, index);
+    // After the pop, as in [popUntilFirst].
+    shell?.showRoot();
     return Future<void>.value();
   }
 
-  /// The page routes [routeObserver] recorded that are still live on
-  /// [navigator], bottom-first. A navigator torn down without popping leaves
-  /// its routes in the observer, so both checks are load-bearing.
-  static List<Route<dynamic>> _livePageRoutes(NavigatorState navigator) {
-    return routeObserver.pageRoutes
-        .where(
-          (route) => route.isActive && identical(route.navigator, navigator),
-        )
-        .toList();
-  }
+  static List<Route<dynamic>> _livePageRoutes(NavigatorState navigator) =>
+      routeObserver.livePages(navigator);
 
   static bool _isStamped(Route<dynamic> route, NavDestinationKind kind) {
     final destination = route.settings.arguments;
     return destination is NavDestination && destination.kind == kind;
+  }
+
+  /// Whether [route] shows the page of [kind]: what every lookup for a live
+  /// page asks, so that the Mac's section counts as the bottom one. A section
+  /// is no route of its own; its page sits in the home, below all the others,
+  /// and is gone back to and served there like a stamped route.
+  ///
+  /// Live and not shown, which is the seat's to say ([PageSeat.isShown]).
+  /// Only the section's own page is found: the kinds looked for are all
+  /// sections, and a page opened beside one or over it is not.
+  ///
+  /// [_isOnTop] keeps to [_isStamped]: a section picked again is the shell's
+  /// to answer, by its arguments and not by its kind alone.
+  static bool _shows(Route<dynamic> route, NavDestinationKind kind) {
+    final shell = AppNavigator.shell;
+    return shell != null && shell.isHome(route)
+        ? shell.section?.kind == kind
+        : _isStamped(route, kind);
   }
 
   /// The route name of a calendar [toCalendarOccurrence] pushed over the
@@ -357,7 +527,7 @@ abstract final class AppNavigator {
   static const String occurrenceCalendarRouteName = 'calendar-occurrence';
 
   static bool _isCalendar(Route<dynamic> route) =>
-      _isStamped(route, NavDestinationKind.calendar) ||
+      _shows(route, NavDestinationKind.calendar) ||
       route.settings.name == occurrenceCalendarRouteName;
 
   /// Whether the calendar page on [route] is the one a published
@@ -387,6 +557,26 @@ abstract final class AppNavigator {
       navigator.removeRoute(routes[i]);
     }
     navigator.pop();
+  }
+
+  /// [_collapseOnto] for a page found by [_shows]. The Mac's section is found
+  /// as the home route, and its page is then brought back from under what lies
+  /// over it in its column as well: what is handed to it there would
+  /// otherwise reach a page nobody sees.
+  ///
+  /// Not from under a sheet or a dialog the collapse left standing: it may be
+  /// the form of a page that would go.
+  static void _goBackOnto(
+    NavigatorState navigator,
+    List<Route<dynamic>> routes,
+    int index,
+  ) {
+    _collapseOnto(navigator, routes, index);
+    // After the pop, as in [popUntilFirst].
+    final shell = AppNavigator.shell;
+    if (shell != null && shell.isInFront && shell.isHome(routes[index])) {
+      shell.showSection();
+    }
   }
 
   /// The root browser's "All notes" row. Stamped: it holds no query and no
@@ -431,6 +621,7 @@ abstract final class AppNavigator {
       destination: noteId == null
           ? null
           : NavDestination.note(noteId: noteId, folderId: folderId),
+      kind: noteId == null ? UnstampedPage.newNote : null,
     );
   }
 
@@ -485,6 +676,7 @@ abstract final class AppNavigator {
         folderName: folderName,
         initialQuery: query,
       ),
+      kind: UnstampedPage.search,
     );
   }
 
@@ -497,26 +689,22 @@ abstract final class AppNavigator {
     return routes.isNotEmpty && _isStamped(routes.last, kind);
   }
 
-  /// Whether [context]'s route is the top live page of its navigator — a
+  /// Whether [context]'s page is the one on screen ([PageSeat.isShown]) — a
   /// sheet or a dialog over it does not count, another page does. What a
   /// page asks before it pushes on its own, unasked, over whatever the
   /// person went on to open. With no page known it answers yes, as
   /// [servesSharingRequest] does.
-  static bool isTopPage(BuildContext context) {
-    final routes = _livePageRoutes(Navigator.of(context));
-    return routes.isEmpty || identical(routes.last, ModalRoute.of(context));
-  }
+  static bool isTopPage(BuildContext context) =>
+      PageSeat.of(context)?.isShown ??
+      _livePageRoutes(Navigator.of(context)).isEmpty;
 
   /// [isTopPage] for a page that holds its [route] (`RouteSubscription`'s
   /// `onRoute`) and must not read `ModalRoute.of` itself. Answers from the
   /// stack, so it holds for a page built with a page already above it — a
-  /// launch restore pushes the whole chain before the first frame.
-  static bool isTopPageRoute(Route<dynamic> route) {
-    final navigator = route.navigator;
-    if (navigator == null) return true;
-    final routes = _livePageRoutes(navigator);
-    return routes.isEmpty || identical(routes.last, route);
-  }
+  /// launch restore pushes the whole chain before the first frame. Yes for a
+  /// route in no navigator.
+  static bool isTopPageRoute(Route<dynamic> route) =>
+      route.navigator == null || RouteSeat(route).isShown;
 
   static Future<void> toDatabaseSettings(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.databaseSettings)) {
@@ -746,6 +934,9 @@ abstract final class AppNavigator {
   /// launch reopens the overview it came from rather than replaying a
   /// calendar over it, while the name lets the next warm tap find it and
   /// serve it in place instead of stacking a third.
+  ///
+  /// Such a view as the Mac's section is not above anything: the calendar
+  /// takes its place in the content column, as its sidebar row would.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -773,7 +964,7 @@ abstract final class AppNavigator {
       }
       if (index >= 0) {
         pendingCalendarOccurrence.value = (day: day, eventId: eventId);
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -798,13 +989,7 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere(
-        (route) =>
-            _isCalendar(route) ||
-            _isStamped(route, NavDestinationKind.calendarOverview) ||
-            _isStamped(route, NavDestinationKind.calendarReport) ||
-            _isStamped(route, NavDestinationKind.calendarChecks),
-      );
+      final index = routes.lastIndexWhere(_isCalendarView);
       if (index >= 0) {
         final target = routes[index];
         navigator.popUntil((route) => identical(route, target));
@@ -827,13 +1012,11 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere((route) {
-        final destination = route.settings.arguments;
-        return destination is NavDestination &&
-            destination.kind == NavDestinationKind.calendar;
-      });
+      final index = routes.lastIndexWhere(
+        (route) => _shows(route, NavDestinationKind.calendar),
+      );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         QuickAlarmRequest.instance.publish();
         return Future<void>.value();
       }
@@ -935,6 +1118,7 @@ abstract final class AppNavigator {
         value: bloc,
         child: CalendarReportDetailPage(subject: subject),
       ),
+      kind: UnstampedPage.reportDetail,
     );
   }
 
@@ -945,7 +1129,11 @@ abstract final class AppNavigator {
     BuildContext context,
     CalendarGuideTopic topic,
   ) {
-    return push<void>(context, CalendarGuideTopicPage(topic: topic));
+    return push<void>(
+      context,
+      CalendarGuideTopicPage(topic: topic),
+      kind: UnstampedPage.guideTopic,
+    );
   }
 
   /// The guide reads nothing and writes nothing, so the calendar and the
@@ -1001,16 +1189,26 @@ abstract final class AppNavigator {
     GuideBook book,
     GuideTopic topic,
   ) {
-    return push<void>(context, GuideTopicPage(book: book, topic: topic));
+    return push<void>(
+      context,
+      GuideTopicPage(book: book, topic: topic),
+      kind: UnstampedPage.guideTopic,
+    );
   }
 
   /// The report page (D35): a feature beside the calendar and the overview,
   /// stamped so a relaunch restores it — without [look], which is for this
-  /// visit only, so a restored report reads its own settings.
+  /// visit only, so a restored report reads its own settings. A report that is
+  /// the Mac's section in front stays, and hears [look] as a live one does.
   static Future<void> toCalendarReport(
     BuildContext context, {
     ReportLook? look,
   }) {
+    if (look != null &&
+        _shellInFront &&
+        shell?.section?.kind == NavDestinationKind.calendarReport) {
+      pendingReportLook.value = look;
+    }
     return push(
       context,
       CalendarReportPage(look: look),
@@ -1049,6 +1247,7 @@ abstract final class AppNavigator {
         value: bloc,
         child: CalendarCheckDetailPage(id: id),
       ),
+      kind: UnstampedPage.check,
     );
   }
 
@@ -1107,9 +1306,9 @@ abstract final class AppNavigator {
 
   static bool _isCalendarView(Route<dynamic> route) =>
       _isCalendar(route) ||
-      _isStamped(route, NavDestinationKind.calendarOverview) ||
-      _isStamped(route, NavDestinationKind.calendarReport) ||
-      _isStamped(route, NavDestinationKind.calendarChecks);
+      _shows(route, NavDestinationKind.calendarOverview) ||
+      _shows(route, NavDestinationKind.calendarReport) ||
+      _shows(route, NavDestinationKind.calendarChecks);
 
   /// Returns to the [target] view when it sits beneath the page [context]
   /// belongs to with only calendar views above it (D36.1), playing one
@@ -1133,9 +1332,9 @@ abstract final class AppNavigator {
       final route = routes[i];
       final isTarget = target == NavDestinationKind.calendar
           ? _isCalendar(route)
-          : _isStamped(route, target);
+          : _shows(route, target);
       if (isTarget) {
-        _collapseOnto(navigator, routes, i);
+        _goBackOnto(navigator, routes, i);
         return Future<void>.value();
       }
       if (!_isCalendarView(route)) break;
@@ -1170,12 +1369,9 @@ abstract final class AppNavigator {
     final routes = _livePageRoutes(navigator);
     final current = ModalRoute.of(context);
     final index = routes.indexWhere((route) => identical(route, current));
-    if (index > 0) {
-      final beneath = routes[index - 1].settings.arguments;
-      if (beneath is NavDestination && beneath.kind == kind) {
-        _collapseOnto(navigator, routes, index - 1);
-        return Future<void>.value();
-      }
+    if (index > 0 && _shows(routes[index - 1], kind)) {
+      _goBackOnto(navigator, routes, index - 1);
+      return Future<void>.value();
     }
     return push();
   }
@@ -1194,13 +1390,11 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
-      final index = routes.lastIndexWhere((route) {
-        final destination = route.settings.arguments;
-        return destination is NavDestination &&
-            destination.kind == NavDestinationKind.alerts;
-      });
+      final index = routes.lastIndexWhere(
+        (route) => _shows(route, NavDestinationKind.alerts),
+      );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1231,10 +1425,10 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarChecks),
+        (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
-        if (routes.last.isCurrent) _collapseOnto(navigator, routes, index);
+        if (routes.last.isCurrent) _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1258,7 +1452,7 @@ abstract final class AppNavigator {
     if (!route.isActive) return false;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarChecks),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarChecks),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1291,10 +1485,10 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarOverview),
+        (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1313,7 +1507,7 @@ abstract final class AppNavigator {
     if (navigator == null) return true;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarOverview),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarOverview),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1365,11 +1559,11 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
-        (route) => _isStamped(route, NavDestinationKind.calendarReport),
+        (route) => _shows(route, NavDestinationKind.calendarReport),
       );
       if (index >= 0) {
         pendingReportLook.value = look;
-        _collapseOnto(navigator, routes, index);
+        _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1405,7 +1599,7 @@ abstract final class AppNavigator {
     if (navigator == null) return true;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
-      (candidate) => _isStamped(candidate, NavDestinationKind.calendarReport),
+      (candidate) => _shows(candidate, NavDestinationKind.calendarReport),
     );
     return index < 0 || identical(routes[index], route);
   }
@@ -1604,6 +1798,7 @@ abstract final class AppNavigator {
     return push(
       context,
       ShortcutEditorPage(shortcut: shortcut, onSave: onSave),
+      kind: UnstampedPage.shortcutEditor,
     );
   }
 
@@ -1696,13 +1891,29 @@ abstract final class AppNavigator {
     // what gets remembered.
     if (_navigationFingerprint() != before) return;
 
+    // A dialog or a menu over the Mac's shell is no page route, so nothing
+    // above saw it; but nothing is placed under one either, and a remembered
+    // section would open over it as a full-window page.
+    final shell = AppNavigator.shell;
+    if (shell != null && !shell.isInFront) return;
+
+    // On the Mac a sidebar page is placed, not pushed, and one more replaces
+    // it: a phone's calendar with the overview over it opens the overview.
+    // Each page asks from the column the one before it landed in, or one that
+    // was deeper in the detail would come back in its place.
+    ShellColumn? from;
     for (final entry in resolved) {
       unawaited(
         rootPushInstant<Object?>(
           _pageFor(entry),
           destination: entry.destination,
+          from: from,
         ),
       );
+      from = shell?.landed;
+      // In front still and landed nowhere: it waits for a guard, and the next
+      // one would overtake it.
+      if (shell != null && shell.isInFront && from == null) return;
     }
   }
 
@@ -1712,11 +1923,14 @@ abstract final class AppNavigator {
   /// A `NavigatorState` exposes no history, so this reads the live page routes
   /// [routeObserver] kept: their count plus the identity of the topmost one,
   /// which together survive a push-then-pop that would leave the count alone.
-  static (int, Route<dynamic>?) _navigationFingerprint() {
+  /// The shell's revision stands beside them, since a sidebar row moves no
+  /// route.
+  static (int, Route<dynamic>?, int?) _navigationFingerprint() {
     final navigator = navigatorKey.currentState;
-    if (navigator == null) return (0, null);
+    final revision = shell?.revision;
+    if (navigator == null) return (0, null, revision);
     final routes = _livePageRoutes(navigator);
-    return (routes.length, routes.isEmpty ? null : routes.last);
+    return (routes.length, routes.isEmpty ? null : routes.last, revision);
   }
 
   /// Resolves as long a prefix of [planned] as still exists, stopping at the
@@ -1907,6 +2121,30 @@ class _RestoredEntry {
 /// sheets and dialogs are `PopupRoute`s and never enter the list.
 class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   final List<Route<dynamic>> _pageRoutes = [];
+  final Set<ModalRoute<dynamic>> _mountedRoutes = {};
+
+  /// Every route whose content may still be on screen, popups and one still
+  /// playing its exit included, in no order: what [PageSeat.of] finds a
+  /// context's own route among.
+  late final Iterable<ModalRoute<dynamic>> mountedRoutes = UnmodifiableSetView(
+    _mountedRoutes,
+  );
+
+  /// Keeps [route] until it is disposed, which no observer is told of and its
+  /// [TransitionRoute.completed] is. Not until its pop: it plays its exit
+  /// after that. And no longer, for it holds its builder and all that caught.
+  void _keepMounted(Route<dynamic>? route) {
+    if (route is! ModalRoute<dynamic>) return;
+    if (!_mountedRoutes.add(route)) return;
+    unawaited(route.completed.whenComplete(() => _mountedRoutes.remove(route)));
+  }
+
+  /// The page routes still live on [navigator], bottom-first. A navigator
+  /// torn down without popping leaves its routes behind, so both checks are
+  /// load-bearing.
+  List<Route<dynamic>> livePages(NavigatorState navigator) => pageRoutes
+      .where((route) => route.isActive && identical(route.navigator, navigator))
+      .toList();
 
   /// The page routes currently on the navigator, bottom-first.
   ///
@@ -1925,19 +2163,35 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PageRoute) _pageRoutes.add(route);
+    _keepMounted(route);
     super.didPush(route, previousRoute);
+    AppNavigator.shell?.routesChanged(pushed: route);
   }
 
+  /// The assert does not prevent the pop, which has happened by now: that is
+  /// the home route's own to refuse (`ShellHomeRoute`). It finds a shell
+  /// mounted in a route that does not.
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    assert(
+      !(AppNavigator.shell?.isHome(route) ?? false),
+      'the home route is never popped',
+    );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
+    AppNavigator.shell?.routesChanged();
   }
 
+  /// The assert finds the home removed, which no route can refuse.
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    assert(
+      !(AppNavigator.shell?.isHome(route) ?? false),
+      'the home route is never removed',
+    );
     _pageRoutes.remove(route);
     super.didRemove(route, previousRoute);
+    AppNavigator.shell?.routesChanged();
   }
 
   @override
@@ -1949,7 +2203,12 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
       } else {
         _pageRoutes.removeAt(index);
       }
+    } else if (newRoute is PageRoute) {
+      // It took the place of a popup, which is on top when it is replaced.
+      _pageRoutes.add(newRoute);
     }
+    _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    AppNavigator.shell?.routesChanged(pushed: newRoute);
   }
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/database/daos/sync_dao.dart';
@@ -9,6 +10,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/share_notice.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/services/alert_gateway.dart';
 import 'package:anta/services/alert_scheduler.dart';
@@ -22,13 +24,19 @@ import 'package:anta/services/event_skip_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/sync/app_sync_apply_hooks.dart';
+import 'package:anta/services/sync/sync_apply_hooks.dart';
 import 'package:anta/services/sync/sync_binding_service.dart';
+import 'package:anta/services/sync/sync_table_binding.dart';
 
 import '../../database/support/db_test_support.dart';
+import '../../support/fake_alert_delivery.dart';
 
 /// Arms everything and remembers what it was asked to cancel.
 class _RecordingGateway extends NoOpAlertGateway {
   final List<int> cancelled = [];
+
+  @override
+  bool get canDeliver => true;
 
   @override
   Future<void> cancel(int osId) async => cancelled.add(osId);
@@ -112,8 +120,8 @@ void main() {
   );
 
   /// A bound database holding the partner's event `theirs` and my own
-  /// `mine`, an alert of mine armed on each.
-  Future<List<int>> seedArmed() async {
+  /// `mine`, an alert of mine on each.
+  Future<void> seed() async {
     await settings.setSyncBinding(
       const SyncBinding(
         spaceId: 'space-1',
@@ -138,6 +146,11 @@ void main() {
     );
     await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner');
     await events.reload();
+  }
+
+  /// [seed], its alerts armed.
+  Future<List<int>> seedArmed() async {
+    await seed();
     await (await AlertScheduler.getInstance()).reconcileAll(
       AlertReconcileReason.launch,
     );
@@ -181,5 +194,70 @@ void main() {
     await SyncBindingService.forTesting(db, settings).unbind();
 
     expect(told, 0);
+  });
+
+  // The Mac arms nothing, and what it takes away rings on the phone.
+  group('a device that cannot ring', () {
+    Future<void> pass() async => (await AlertScheduler.getInstance())
+        .reconcileAll(AlertReconcileReason.launch);
+
+    setUp(() {
+      bindAlertDelivery(canDeliver: false);
+      AlertScheduler.forTesting(
+        db: db,
+        gateway: GetIt.I<AlertGateway>(),
+        databaseName: 'gym_notes',
+        clock: () => DateTime(2026, 9, 15, 12),
+      );
+    });
+
+    test('a pair the partner ended says which events left with an alert of '
+        'mine ahead, their rows gone already', () async {
+      await seed();
+      await pass();
+      expect(await db.alertRegistrationDao.pending(), isEmpty);
+      final notices = <ShareNotice>[];
+      final hooks = AppSyncApplyHooks(
+        armedEvents: (ids) => AppSyncApplyHooks.armedEventsIn(db, ids),
+        pairEnding: (_) async => (byPartner: true, name: 'Ana'),
+        reconcileAlerts: () async {},
+        notify: notices.add,
+      );
+      await db.sharedRowDao.removeAll();
+
+      await hooks.afterRun(
+        const {SyncInvalidation.calendar, SyncInvalidation.alerts},
+        shared: const SharedReadChanges(
+          left: [
+            (id: 'theirs', title: 'Leg day'),
+            (id: 'quiet', title: 'Dinner'),
+          ],
+          endedPair: 'pair-1',
+        ),
+      );
+
+      expect(notices, const [
+        ShareLeftWithAlert([
+          (id: 'theirs', title: 'Leg day'),
+        ], partnerName: 'Ana'),
+      ]);
+      expect(events.events.map((event) => event.id), ['mine']);
+    });
+
+    // Read before the rows go, or nothing is left to plan the notice from.
+    for (final shared in [true, false]) {
+      test('its pass ${shared ? 'reads' : 'leaves'} the calendar '
+          '${shared ? 'in while a partner shares with it' : 'unread while '
+                    'nobody does'}', () async {
+        await seed();
+        if (!shared) await db.syncDao.deleteValue(SyncDao.keySharedOwner);
+        CalendarEventService.reset();
+
+        await pass();
+
+        expect(CalendarEventService.isLive, shared);
+        if (shared) await (await AppDatabase.getInstance()).close();
+      });
+    }
   });
 }

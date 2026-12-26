@@ -482,7 +482,7 @@ class ReportGroupRows {
 /// [FormMeterRow]'s caption role, to measure a caption ahead of the row;
 /// merged over the ambient style, which a bare style would measure in the
 /// box font.
-const TextStyle reportCaptionStyle = TextStyle(
+TextStyle get reportCaptionStyle => TextStyle(
   fontSize: FormMetrics.captionSize,
   height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
 );

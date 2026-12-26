@@ -2007,7 +2007,7 @@ void main() {
         );
         await robot.tapAt(0.5);
         final box = tester.getRect(robot.closeButton);
-        expect(box.size, const Size.square(FormMetrics.trailingButtonSize));
+        expect(box.size, Size.square(FormMetrics.trailingButtonSize));
         final readout = tester.getRect(robot.readout);
         expect(readout.intersect(box), box);
         // 4 dp in: the box's outermost corner lies under the card's rounded
@@ -4145,14 +4145,14 @@ void main() {
       for (final mark in find.byType(ComputedLineSample).evaluate()) {
         final kind = (mark.widget as ComputedLineSample).kind;
         final box = find.byWidget(mark.widget);
-        expect(tester.getSize(box), const Size.square(FormMetrics.glyphSize));
+        expect(tester.getSize(box), Size.square(FormMetrics.glyphSize));
         final canvas = _RecordingCanvas();
         tester
             .widget<CustomPaint>(
               find.descendant(of: box, matching: find.byType(CustomPaint)),
             )
             .painter!
-            .paint(canvas, const Size.square(FormMetrics.glyphSize));
+            .paint(canvas, Size.square(FormMetrics.glyphSize));
         expect(canvas.paints.single.strokeWidth, 1.75, reason: '$kind');
         if (kind == ComputedLineKind.extremes) {
           final dots = canvas.arguments.single[1]! as Float32List;

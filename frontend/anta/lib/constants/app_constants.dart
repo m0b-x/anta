@@ -62,6 +62,18 @@ class AppConstants {
   /// or the second takes the first down early.
   static const Duration snackbarTransitions = Duration(milliseconds: 500);
 
+  /// How long one holder of unsaved work — an open editor — may take to
+  /// write it before whoever waits goes on without it. Ordinarily a few
+  /// milliseconds; the time is for a write queued behind another one, or
+  /// held while a synced change is filed.
+  static const Duration unsavedWorkFlushLimit = Duration(seconds: 3);
+
+  /// How long the app holds back a quit while it writes. Longer than
+  /// [unsavedWorkFlushLimit], so an editor that stalls still leaves time for
+  /// the counters and the remembered location, which are written after it;
+  /// short enough that a quit never reads as a hang.
+  static const Duration appExitFlushLimit = Duration(seconds: 5);
+
   // ============================================================
   // UI CONSTANTS
   // ============================================================

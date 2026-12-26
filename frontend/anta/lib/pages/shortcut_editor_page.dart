@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../bloc/counter/counter_bloc.dart';
 import '../constants/app_colors.dart';
+import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../models/custom_markdown_shortcut.dart';
@@ -1103,7 +1104,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 icon: const Icon(Icons.close, size: 18),
                 tooltip: l10n.removeCounterBinding,
                 onPressed: () => _removeCounterBinding(index),
-                visualDensity: VisualDensity.compact,
+                visualDensity: FormMetrics.compactButtonDensity,
               ),
             ],
           ),

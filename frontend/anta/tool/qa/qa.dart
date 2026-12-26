@@ -24,6 +24,7 @@ import 'src/guest_state.dart';
 import 'src/interrupt.dart';
 import 'src/ios_device.dart';
 import 'src/log_parse.dart';
+import 'src/mac_menu.dart';
 import 'src/macos_device.dart';
 import 'src/pass_history.dart';
 import 'src/pass_report.dart';
@@ -163,6 +164,11 @@ class QaCommandRunner extends CommandRunner<int> {
     addCommand(ShotCommand());
     addCommand(DumpCommand());
     addCommand(TapCommand());
+    addCommand(ClickCommand());
+    addCommand(HoverCommand());
+    addCommand(WheelCommand());
+    addCommand(WindowCommand());
+    addCommand(MenuCommand());
     addCommand(LongPressCommand());
     addCommand(TextCommand());
     addCommand(WaitCommand());
@@ -989,6 +995,11 @@ class QaContext {
   /// The scale a screenshot takes when its verb is not told one: `qa pass`
   /// sets [passShotScale] for its run.
   double? shotScaleOverride;
+
+  /// The layout a launch of the Mac app takes when its verb is not told one:
+  /// `qa pass` sets what its suite needs, for every launch of its run. Null
+  /// leaves it to the environment.
+  bool? phoneLayout;
 
   /// A screenshot from the layer that has one: the device's own capture
   /// where the platform offers it, the agent's render of the Flutter view
@@ -2019,6 +2030,7 @@ abstract class LaunchingCommand extends QaCommand {
   Future<int> launch(
     String command, {
     List<String> extraArgs = const [],
+    Map<String, String> environment = const {},
   }) async {
     final ctx = context;
     final device = await ctx.device();
@@ -2037,6 +2049,7 @@ abstract class LaunchingCommand extends QaCommand {
       paths: ctx.paths,
       flutterExecutable: findFlutter(),
       arguments: args,
+      environment: environment,
       onProgress: ctx.verbose ? (line) => warn('  $line') : null,
       onHeartbeat: (elapsed, lastLine) => warn(
         'still waiting for flutter $command (${elapsed.inSeconds} s)'
@@ -2166,15 +2179,49 @@ mixin QaMarkers on QaCommand {
       }
     }
     if (wantsSeed) {
-      final path = ctx.paths.resolve(argResults!['seed'] as String);
-      final prepared = prepareSeed(
+      final (path, prepared) = _prepareSeed(ctx, device);
+      await device.pushSeed(prepared.path);
+      out('qa_seed.json pushed from $path${prepared.describe()}');
+    }
+  }
+
+  (String, PreparedSeed) _prepareSeed(QaContext ctx, Device device) {
+    final path = ctx.paths.resolve(argResults!['seed'] as String);
+    return (
+      path,
+      prepareSeed(
         ctx.paths,
         path,
         deviceId: device.id,
         settings: argResults!['setting'] as List<String>,
+      ),
+    );
+  }
+
+  /// [applyMarkers] for the Mac app, whose container the system lets nobody
+  /// else write: its own agent leaves them for the next launch, which applies
+  /// them with the code every platform's does.
+  Future<void> applyMarkersFromInside(
+    QaContext ctx,
+    Device device,
+    AgentClient agent,
+  ) async {
+    if (!wantsFresh && !wantsSeed) return;
+    if (!(await agent.info(refresh: true)).qaMode) {
+      throw DeviceFailure(
+        'the running app is not a QA build — it reads the owner database and '
+        'is not seeded; `qa run -d macos` builds and starts a QA one',
       );
-      await device.pushSeed(prepared.path);
-      out('qa_seed.json pushed from $path${prepared.describe()}');
+    }
+    final seed = wantsSeed ? _prepareSeed(ctx, device) : null;
+    final discarded = await agent.leaveMarkers(
+      reset: wantsFresh,
+      seed: seed == null ? null : File(seed.$2.path).readAsStringSync(),
+    );
+    if (wantsFresh) out('qa_reset marker dropped by the app');
+    if (discarded) out('removed a pending qa_seed.json no launch had consumed');
+    if (seed != null) {
+      out('qa_seed.json handed to the app from ${seed.$1}${seed.$2.describe()}');
     }
   }
 
@@ -2259,19 +2306,54 @@ mixin QaMarkers on QaCommand {
   }
 }
 
+/// Shared by `run`, `relaunch`, `launch` and `pass`: the switch that keeps the
+/// phone's layout on the Mac build, which the app reads once as it starts.
+mixin PhoneLayoutOption on QaCommand {
+  void addPhoneLayoutOption(ArgParser parser) {
+    parser.addFlag(
+      'phone-layout',
+      defaultsTo: null,
+      help:
+          'macOS: start the app in the phone\'s layout instead of the Mac\'s '
+          '(--no-phone-layout: the Mac\'s). Holds for this launch only, on '
+          '`pass` for every launch of the pass; without the flag '
+          '$phoneLayoutVariable decides, and on `pass` first the suite\'s '
+          'layout=. Ignored on Android and iOS.',
+    );
+  }
+
+  /// What the flag asks of a launch on [device]; null when it was not given,
+  /// and on a phone, which has no other layout.
+  bool? phoneLayoutFor(Device device) {
+    final asked = argResults!['phone-layout'] as bool?;
+    if (device.kind == DeviceKind.macos) return asked ?? context.phoneLayout;
+    if (asked == null) return null;
+    out(
+      'note: --${asked ? '' : 'no-'}phone-layout ignored — ${device.label} '
+      'has the phone\'s layout only',
+    );
+    return null;
+  }
+}
+
 /// Starts the installed build with a deterministic VM service port and waits
 /// until the agent answers, so the next verb has somewhere to talk to.
 mixin InstalledLaunch on QaCommand {
   Future<AgentClient?> launchInstalled(
     QaContext ctx, {
     Duration vmTimeout = const Duration(seconds: 45),
+    bool? phoneLayout,
   }) async {
     // Whatever ends this launch early — the launch itself throwing after the
     // force-stop included — must not leave the old app's closed client
     // cached as the agent or the driver for the next step.
     var adopted = false;
     try {
-      final agent = await _launchInstalled(ctx, vmTimeout: vmTimeout);
+      final agent = await _launchInstalled(
+        ctx,
+        vmTimeout: vmTimeout,
+        phoneLayout: phoneLayout,
+      );
       adopted = agent != null;
       return agent;
     } finally {
@@ -2282,16 +2364,22 @@ mixin InstalledLaunch on QaCommand {
   Future<AgentClient?> _launchInstalled(
     QaContext ctx, {
     required Duration vmTimeout,
+    required bool? phoneLayout,
   }) async {
     final device = await ctx.device();
     final port = await pickFreePort();
-    final previous = Uri.tryParse(await ctx.recordedVmUri() ?? '')?.port;
-    final launch = await device.launchApp(
-      vmServicePort: port,
-      previousVmServicePort: previous == null || previous == 0
-          ? null
-          : previous,
-    );
+    final recorded = Uri.tryParse(await ctx.recordedVmUri() ?? '')?.port;
+    final previous = recorded == 0 ? null : recorded;
+    final launch = device is MacosDevice
+        ? await device.launchApp(
+            vmServicePort: port,
+            previousVmServicePort: previous,
+            phoneLayout: phoneLayout,
+          )
+        : await device.launchApp(
+            vmServicePort: port,
+            previousVmServicePort: previous,
+          );
     if (device is AndroidDevice) {
       final warning = await recordLaunch(
         device.adb,
@@ -2424,9 +2512,10 @@ mixin InstalledLaunch on QaCommand {
   }
 }
 
-class RunAppCommand extends LaunchingCommand with QaMarkers {
+class RunAppCommand extends LaunchingCommand with QaMarkers, PhoneLayoutOption {
   RunAppCommand() {
     addMarkerOptions(argParser);
+    addPhoneLayoutOption(argParser);
   }
 
   @override
@@ -2442,10 +2531,24 @@ class RunAppCommand extends LaunchingCommand with QaMarkers {
     final ctx = context;
     await clearPreviousRun(ctx);
     final device = await ctx.device();
-    await applyMarkers(ctx, device);
+    final mac = device.kind == DeviceKind.macos;
+    if (!mac) await applyMarkers(ctx, device);
     await device.forceStop();
     final started = DateTime.now();
-    final code = await launch('run');
+    final environment = phoneLayoutEnvironment(phoneLayoutFor(device));
+    var code = await launch('run', environment: environment);
+    if (mac && (wantsFresh || wantsSeed)) {
+      // Only the app this run started is sure to have this tree's agent, so
+      // the markers go in after the build and a second, already built start
+      // applies them. Not a hot restart: the tool never finishes one on macOS.
+      final agent = await ctx.agent();
+      agent.vm.driverWait = const Duration(seconds: 15);
+      await applyMarkersFromInside(ctx, device, agent);
+      await ctx.forgetAgent();
+      await clearPreviousRun(ctx);
+      await device.forceStop();
+      code = await launch('run', environment: environment);
+    }
     if (device is AndroidDevice) await _recordInstalled(ctx, device, started);
     await reportQaMarkers(
       ctx: ctx,
@@ -2477,9 +2580,10 @@ class RunAppCommand extends LaunchingCommand with QaMarkers {
 }
 
 class RelaunchCommand extends QaCommand
-    with PostActions, QaMarkers, InstalledLaunch {
+    with PostActions, QaMarkers, InstalledLaunch, PhoneLayoutOption {
   RelaunchCommand() {
     addMarkerOptions(argParser);
+    addPhoneLayoutOption(argParser);
     addPostActionOptions(argParser);
     argParser.addFlag(
       awaitQuietFlag.substring(2),
@@ -2504,10 +2608,15 @@ class RelaunchCommand extends QaCommand
     final ctx = context;
     final device = await ctx.device();
     await ctx.requireInstalled(device);
-    await applyMarkers(ctx, device);
+    final phoneLayout = phoneLayoutFor(device);
+    if (device.kind != DeviceKind.macos) {
+      await applyMarkers(ctx, device);
+    } else if (wantsFresh || wantsSeed) {
+      await applyMarkersFromInside(ctx, device, await _runningAgent(ctx));
+    }
     final stamp = logcatStamp(DateTime.now());
     await device.forceStop();
-    await launchInstalled(ctx);
+    await launchInstalled(ctx, phoneLayout: phoneLayout);
     await reportQaMarkers(
       ctx: ctx,
       stamp: stamp,
@@ -2525,6 +2634,17 @@ class RelaunchCommand extends QaCommand
     }
     await runPostActions();
     return 0;
+  }
+
+  /// The agent of the Mac app that is up, or of one started for the markers
+  /// alone: an app that is not running has nobody inside to leave them.
+  Future<AgentClient> _runningAgent(QaContext ctx) async {
+    if (await ctx.agentInfoOrNull(refresh: true) != null) return ctx.agent();
+    final device = await ctx.device();
+    out('no app is up to leave the markers — starting it once for them');
+    await device.forceStop();
+    await launchInstalled(ctx);
+    return ctx.agent();
   }
 }
 
@@ -2807,8 +2927,10 @@ class DtdCommand extends QaCommand {
   }
 }
 
-class LaunchCommand extends QaCommand with PostActions, InstalledLaunch {
+class LaunchCommand extends QaCommand
+    with PostActions, InstalledLaunch, PhoneLayoutOption {
   LaunchCommand() {
+    addPhoneLayoutOption(argParser);
     addPostActionOptions(argParser);
   }
 
@@ -2825,9 +2947,26 @@ class LaunchCommand extends QaCommand with PostActions, InstalledLaunch {
     final ctx = context;
     final device = await ctx.device();
     await ctx.requireInstalled(device);
-    if (await device.appPid() != null) {
+    final phoneLayout = phoneLayoutFor(device);
+    var running = await device.appPid() != null;
+    if (running && phoneLayout != null) {
+      final info = await ctx.agentInfoOrNull(refresh: true);
+      if (info?.macLayout == phoneLayout) {
+        out(
+          'the app is in ${SuiteLayout.of(phoneLayout: !phoneLayout).words} '
+          'layout, which it reads once as it starts — starting it again',
+        );
+        await device.forceStop();
+        running = false;
+      }
+    }
+    if (running) {
       final recorded = await ctx.recordedVmUri();
-      await device.bringToFront();
+      if (device is MacosDevice) {
+        await device.bringToFront(phoneLayout: phoneLayout);
+      } else {
+        await device.bringToFront();
+      }
       out('brought ${device.packageId} to the front on ${device.label}');
       if (await ctx.rejoinAgent() != null) {
         final now = await ctx.recordedVmUri();
@@ -2838,7 +2977,7 @@ class LaunchCommand extends QaCommand with PostActions, InstalledLaunch {
         }
       }
     } else {
-      await launchInstalled(ctx);
+      await launchInstalled(ctx, phoneLayout: phoneLayout);
     }
     await runPostActions();
     return 0;
@@ -2978,9 +3117,11 @@ abstract class TargetCommand extends QaCommand {
     );
   }
 
-  Future<TargetLookup> target({bool reveal = true}) async {
+  /// The target of the verb's own words, or [named] where they say more than
+  /// one.
+  Future<TargetLookup> target({bool reveal = true, String? named}) async {
     final lookup = await context.lookup(
-      requireRest('a target'),
+      named ?? requireRest('a target'),
       nth: intOption('nth'),
       reveal: reveal,
     );
@@ -2989,12 +3130,110 @@ abstract class TargetCommand extends QaCommand {
     if (note != null) warn('note: $note');
     return lookup;
   }
+
+  /// The target of [lookup], once it is somewhere a pointer reaches: acted on
+  /// where it lies off screen, a verb would report what never happened.
+  ResolvedTarget onScreen(TargetLookup lookup) {
+    final node = lookup.resolved.node;
+    if (node != null && node.outOfView) {
+      throw TargetFailure(
+        '${node.describe()} is off screen — `scroll-to` it first',
+      );
+    }
+    return lookup.resolved;
+  }
+
+  /// Where a press on [lookup] lands, and what to call it: a node that takes
+  /// no click is pressed through the ancestor that does.
+  (int, int, String) pressPoint(TargetLookup lookup) {
+    final node = onScreen(lookup).node;
+    final tree = lookup.tree;
+    if (tree != null && node != null && !node.clickable) {
+      final clickable = tree.clickableSelfOrAncestor(node);
+      if (clickable != null && clickable.index != node.index) {
+        return (
+          clickable.bounds.centreX,
+          clickable.bounds.centreY,
+          '${node.label} via ${clickable.describe()}',
+        );
+      }
+    }
+    return (lookup.resolved.x, lookup.resolved.y, lookup.description);
+  }
 }
 
-class TapCommand extends TargetCommand with PostActions {
-  TapCommand() {
+/// `--quits`, for an action that ends the Mac app: the app takes its answer
+/// with it, so the step waits for the process to go instead.
+mixin EndsApp on QaCommand {
+  /// How long `--quits` waits for the app to be gone.
+  Duration get quitPatience;
+
+  void addQuitsFlag(ArgParser parser, String what) => parser.addFlag(
+    'quits',
+    negatable: false,
+    help:
+        '$what Waits for the process to go and fails when it stays; takes no '
+        '--wait, --shot or --dump, which would ask an app that is gone.',
+  );
+
+  /// The options of [addPostActionOptions], all of which need a living app.
+  static const List<String> _afterActing = [
+    'wait',
+    'wait-gone',
+    'wait-timeout',
+    'settle',
+    'shot',
+    'dump',
+  ];
+
+  /// Whether `--quits` was given, once nothing beside it speaks against it.
+  bool readQuits() {
+    if (!(argResults!['quits'] as bool)) return false;
+    for (final after in _afterActing) {
+      if (!argResults!.wasParsed(after)) continue;
+      throw UsageFailure(
+        '--$after asks the app, which --quits has ended: put it in a step '
+        'of its own, before the quit or after the next `launch`',
+      );
+    }
+    return true;
+  }
+
+  /// Runs [act] and waits for the app to be gone; [did] is what it was, as
+  /// the verb reports it.
+  Future<int> endApp(Future<void> Function() act, {required String did}) async {
+    final ctx = context;
+    final device = await ctx.device();
+    try {
+      await act();
+    } on ConnectionLost {
+      // Expected. Any other failure is of an action that never happened.
+    }
+    final gone = await pollUntil<bool>(
+      timeout: quitPatience,
+      interval: const Duration(milliseconds: 100),
+      probe: () async => await device.appPid() == null ? true : null,
+    );
+    if (gone == null) {
+      throw TargetFailure(
+        '$did: the app is still up ${quitPatience.inSeconds} s later (does it '
+        'ask something?)',
+      );
+    }
+    await ctx.forgetAgent();
+    out('$did: the app has quit');
+    return 0;
+  }
+}
+
+class TapCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
+  TapCommand({this.quitPatience = const Duration(seconds: 15)}) {
+    addQuitsFlag(argParser, 'macOS: the tap ends the app.');
     addPostActionOptions(argParser);
   }
+
+  @override
+  final Duration quitPatience;
 
   @override
   String get name => 'tap';
@@ -3005,28 +3244,465 @@ class TapCommand extends TargetCommand with PostActions {
   @override
   Future<int> run() async {
     final ctx = context;
+    final quits = readQuits();
+    // Elsewhere the process outlives the app's screen.
+    if (quits) await macAgent('tap --quits');
     final lookup = await target();
     warnIfForeign(lookup.tree);
-    final node = lookup.resolved.node;
-    var point = (lookup.resolved.x, lookup.resolved.y);
-    var description = lookup.description;
-    final tree = lookup.tree;
-    if (node != null && node.outOfView) {
-      throw TargetFailure(
-        '${node.describe()} is off screen — `scroll-to` it first',
-      );
-    }
-    if (tree != null && node != null && !node.clickable) {
-      final clickable = tree.clickableSelfOrAncestor(node);
-      if (clickable != null && clickable.index != node.index) {
-        point = (clickable.bounds.centreX, clickable.bounds.centreY);
-        description = '${node.label} via ${clickable.describe()}';
-      }
-    }
-    await (await ctx.driver()).tap(point.$1, point.$2);
-    out('tapped ${point.$1},${point.$2}  $description');
+    final (x, y, description) = pressPoint(lookup);
+    final driver = await ctx.driver();
+    final did = 'tapped $x,$y  $description';
+    if (quits) return endApp(() => driver.tap(x, y), did: did);
+    await driver.tap(x, y);
+    out(did);
     await runPostActions();
     return 0;
+  }
+}
+
+/// The verbs only the Mac app takes: a phone has no pointer and no window.
+mixin MacVerb on QaCommand {
+  /// The Mac app's agent, for this verb or for the one [form] of it that no
+  /// phone has.
+  Future<AgentClient> macAgent([String? form]) async {
+    final device = await context.device();
+    if (device.kind != DeviceKind.macos) {
+      throw UnsupportedOnPlatform(
+        '`${form ?? name}`',
+        device.label,
+        instead: 'it drives the Mac app\'s pointer and window (-d macos)',
+      );
+    }
+    return context.agent();
+  }
+
+  void addHeldKeysOption(ArgParser parser) => parser.addOption(
+    'mod',
+    help:
+        'Keys held during the click, joined by +: cmd, shift, alt, ctrl '
+        '(--mod cmd+shift).',
+  );
+
+  /// What `--mod` holds, read as a chord whose key is the click, so one list
+  /// says what a modifier is.
+  List<String> heldKeys() {
+    final mod = argResults!['mod'] as String?;
+    if (mod == null || mod.isEmpty) return const [];
+    return parseChord(
+      '$mod+click',
+      refuse: (message) => throw UsageFailure('--mod: $message'),
+    ).modifiers;
+  }
+}
+
+class ClickCommand extends TargetCommand with PostActions, MacVerb {
+  ClickCommand() {
+    argParser
+      ..addFlag(
+        'secondary',
+        negatable: false,
+        help: 'The other mouse button: a context menu.',
+      )
+      ..addFlag(
+        'double',
+        negatable: false,
+        help: 'Two clicks, as one gesture.',
+      );
+    addHeldKeysOption(argParser);
+    addPostActionOptions(argParser);
+  }
+
+  @override
+  String get name => 'click';
+
+  @override
+  String get description =>
+      'macOS: click a target with the mouse — plain, --secondary, --double or '
+      'with --mod keys held. A plain click is what `tap` does there.';
+
+  @override
+  Future<int> run() async {
+    final agent = await macAgent();
+    final secondary = argResults!['secondary'] as bool;
+    final twice = argResults!['double'] as bool;
+    final modifiers = heldKeys();
+    final (x, y, description) = pressPoint(await target());
+    await agent.click(
+      x,
+      y,
+      secondary: secondary,
+      count: twice ? 2 : 1,
+      modifiers: modifiers,
+    );
+    final how = [
+      if (modifiers.isNotEmpty) modifiers.join('+'),
+      if (secondary) 'secondary',
+      if (twice) 'double',
+    ];
+    out(
+      '${how.isEmpty ? '' : '${how.join(' ')} '}clicked $x,$y  $description',
+    );
+    await runPostActions();
+    return 0;
+  }
+}
+
+class HoverCommand extends TargetCommand with PostActions, MacVerb {
+  HoverCommand() {
+    addPostActionOptions(argParser);
+  }
+
+  @override
+  String get name => 'hover';
+
+  @override
+  String get description =>
+      'macOS: move the mouse onto a target and leave it there.';
+
+  @override
+  Future<int> run() async {
+    final agent = await macAgent();
+    final resolved = onScreen(await target());
+    await agent.hover(resolved.x, resolved.y);
+    out('hovering ${resolved.x},${resolved.y}  ${resolved.description}');
+    await runPostActions();
+    return 0;
+  }
+}
+
+class WheelCommand extends TargetCommand with PostActions, MacVerb {
+  WheelCommand() {
+    argParser
+      ..addOption(
+        'dy',
+        help:
+            'Points to scroll down the content; negative scrolls up '
+            '(--dy=-300). Defaults to 300 when --dx is not given either.',
+      )
+      ..addOption('dx', help: 'Points to scroll to the right.');
+    addPostActionOptions(argParser);
+  }
+
+  @override
+  String get name => 'wheel';
+
+  @override
+  String get description => 'macOS: turn the mouse wheel over a target.';
+
+  @override
+  Future<int> run() async {
+    final agent = await macAgent();
+    final dx = intOption('dx') ?? 0;
+    final dy = intOption('dy') ?? (dx == 0 ? 300 : 0);
+    final resolved = onScreen(await target());
+    await agent.wheel(resolved.x, resolved.y, dx: dx, dy: dy);
+    out(
+      'wheel dx=$dx dy=$dy over ${resolved.x},${resolved.y}  '
+      '${resolved.description}',
+    );
+    await runPostActions();
+    return 0;
+  }
+}
+
+/// `1280x800` as a window's content, in points.
+(int, int) parseWindowSize(String raw) {
+  final match = RegExp(r'^(\d{2,5})[x×](\d{2,5})$').firstMatch(raw.trim());
+  if (match == null) {
+    throw UsageFailure(
+      'a size is WIDTHxHEIGHT in points, e.g. 1280x800 (got "$raw")',
+    );
+  }
+  return (int.parse(match.group(1)!), int.parse(match.group(2)!));
+}
+
+/// The native window, by the agent's `window` op: what a flow can ask of it
+/// without writing JSON.
+class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
+  WindowCommand({this.quitPatience = const Duration(seconds: 15)}) {
+    addQuitsFlag(argParser, 'With `key`: the key ends the app (cmd+q).');
+    addHeldKeysOption(argParser);
+    argParser
+      ..addOption(
+        'expect',
+        allowed: _states,
+        help:
+            'Exit 2 unless the window is so: in the Dock it is hidden too. '
+            'With an action, once that is done.',
+      )
+      ..addOption(
+        'inset',
+        help:
+            'Exit 2 unless the window\'s buttons end so many points from its '
+            'edge: 0 in full screen.',
+      )
+      ..addOption(
+        'timeout',
+        defaultsTo: '5',
+        help: 'Seconds to keep re-checking what --expect and --inset ask.',
+      );
+    addPostActionOptions(argParser);
+  }
+
+  static const String _visible = 'visible';
+  static const String _hidden = 'hidden';
+  static const List<String> _states = [_hidden, _visible];
+
+  /// The one action that is the tool's own: it reaches the app through the
+  /// system, as a click on the Dock's icon does.
+  static const String _reopen = 'reopen';
+
+  @override
+  final Duration quitPatience;
+
+  @override
+  String get name => 'window';
+
+  @override
+  String get description =>
+      'macOS: the native window — `window` (its state), `window show`, '
+      '`window close` (what the close button does: the window hides), '
+      '`window reopen` (what a click on the Dock\'s icon does), '
+      '`window size 1280x800`, `window key escape|cmd+q|…` and '
+      '`window click <target>` (through AppKit, where `key` and `click` start '
+      'inside Flutter). `--expect hidden|visible` checks it.';
+
+  @override
+  Future<int> run() async {
+    final rest = argResults!.rest;
+    final action = rest.firstOrNull;
+    final quits = readQuits();
+    if (quits && action != AgentWindowActions.key) {
+      throw UsageFailure('--quits goes with `window key <chord>`');
+    }
+    final expected = argResults!['expect'] as String?;
+    final inset = intOption('inset');
+    final seconds = intOption('timeout') ?? 5;
+    if (quits && (expected != null || inset != null)) {
+      throw UsageFailure('--quits leaves no window for --expect and --inset');
+    }
+    final clicks = action == AgentWindowActions.click;
+    if (!clicks) {
+      for (final option in const ['mod', 'nth']) {
+        if (!argResults!.wasParsed(option)) continue;
+        throw UsageFailure('--$option goes with `window click <target>`');
+      }
+    }
+    String argument(String what) => rest.length == 2
+        ? rest.last
+        : throw UsageFailure('window $action needs $what');
+    final clicked = clicks ? argument('one target, e.g. id:nav-back') : null;
+    final held = clicks ? heldKeys() : const <String>[];
+    // Read before the device is asked for anything, like any usage error.
+    final (int, int)? size = action == AgentWindowActions.size
+        ? parseWindowSize(argument('a size, e.g. 1280x800'))
+        : null;
+    final chord = action == AgentWindowActions.key
+        ? parseChord(
+            argument('a key, e.g. escape or cmd+q'),
+            refuse: _refuseKey,
+          )
+        : null;
+    if (chord != null) agentWindowKey(chord.key, refuse: _refuseKey);
+    if (size == null && chord == null && !clicks) {
+      const plain = [
+        AgentWindowActions.show,
+        AgentWindowActions.close,
+        _reopen,
+      ];
+      if (rest.length > 1 || (action != null && !plain.contains(action))) {
+        throw UsageFailure(
+          'window takes nothing, show, close, reopen, size <WxH>, key <chord> '
+          'or click <target> (got "${rest.join(' ')}")',
+        );
+      }
+    }
+    final agent = await macAgent();
+    if (quits) {
+      return endApp(
+        () => agent.window(action, _keyArguments(chord!)),
+        did: 'sent ${rest.last}',
+      );
+    }
+    final point = clicked == null
+        ? null
+        : pressPoint(await target(named: clicked));
+    if (action == _reopen) await (await context.device()).bringToFront();
+    var report = await agent.window(action == _reopen ? null : action, {
+      if (point case (final x, final y, _)) ...{
+        AgentKeys.x: x,
+        AgentKeys.y: y,
+        AgentKeys.modifiers: held,
+      },
+      if (size != null) ...{
+        AgentKeys.width: size.$1,
+        AgentKeys.height: size.$2,
+      },
+      if (chord != null) ..._keyArguments(chord),
+    });
+    final asked = expected ?? (action == _reopen ? _visible : null);
+    List<String> misses() => [
+      if (asked != null && (report['visible'] == true) != (asked == _visible))
+        'is not $asked',
+      if (inset != null && (report['leadingInset'] as num).round() != inset)
+        'has no leadingInset of $inset',
+    ];
+    // A close is written before it hides, and a reopen comes by the system.
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    while (misses().isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await pause(const Duration(milliseconds: 100));
+      report = await agent.window();
+    }
+    final content = (report['content'] as List).cast<num>();
+    final got = '${content[0].round()}x${content[1].round()}';
+    if (point case (final x, final y, final description)) {
+      out(
+        '${held.isEmpty ? '' : '${held.join('+')} '}clicked $x,$y through '
+        'AppKit  $description',
+      );
+    }
+    out(
+      '${chord != null ? 'sent ${rest.last}  ' : ''}'
+      'window: ${report['visible'] == true ? 'visible' : 'hidden'}'
+      '${report[AgentKeys.isKey] == false ? ', not key' : ''}  $got'
+      '${report['fullScreen'] == true ? '  full screen' : ''}'
+      '  leadingInset=${report['leadingInset']}',
+    );
+    if (size != null && got != '${size.$1}x${size.$2}') {
+      throw DeviceFailure(
+        'asked for ${size.$1}x${size.$2} and got $got: the screen is too '
+        'small, or the size is under the window\'s least',
+      );
+    }
+    final wanted = switch (action) {
+      AgentWindowActions.show => true,
+      AgentWindowActions.close => false,
+      _ => null,
+    };
+    if (wanted != null && report['visible'] != wanted) {
+      throw TargetFailure(
+        'the window is still ${wanted ? 'hidden' : 'visible'} after '
+        '`window $action`',
+      );
+    }
+    if (misses() case final left when left.isNotEmpty) {
+      throw TargetFailure('the window ${left.join(' and ')} after ${seconds}s');
+    }
+    await runPostActions();
+    return 0;
+  }
+
+  static Never _refuseKey(String message) =>
+      throw UsageFailure('window key: $message');
+
+  static Map<String, Object?> _keyArguments(
+    ({List<String> modifiers, String key}) chord,
+  ) => {AgentKeys.name: chord.key, AgentKeys.modifiers: chord.modifiers};
+}
+
+/// The Mac's menu bar as AppKit has it: printed, or compared.
+class MenuCommand extends QaCommand with MacVerb {
+  MenuCommand() {
+    argParser
+      ..addOption(
+        'is',
+        help:
+            'The whole menu must read so: ` · ` between two items, ` | ` for '
+            'a separator, `*` before one that can be chosen, `✓` before one '
+            'that is checked, its keys after it.',
+      )
+      ..addMultiOption(
+        'has',
+        splitCommas: false,
+        help:
+            'An item the menu must have, word for word as it prints. '
+            'Repeatable.',
+      )
+      ..addOption(
+        'choose',
+        help:
+            'Chooses the item of this title, as a click on it does, a '
+            'submenu\'s as "Submenu ▸ Item"; exit 2 while it is disabled.',
+      )
+      ..addOption(
+        'timeout',
+        defaultsTo: '5',
+        help:
+            'Seconds to keep re-checking: the bar follows the app a moment '
+            'later.',
+      );
+  }
+
+  @override
+  String get name => 'menu';
+
+  @override
+  String get description =>
+      'macOS: the native menu bar — `menu` (every menu), `menu View` (one of '
+      'them), `menu Go --has "*Back ⌘["` and `menu Help --is "*How to use '
+      'ANTA"` (exit 2 when it reads otherwise), `menu Go --choose Calendar`.';
+
+  @override
+  Future<int> run() async {
+    final rest = argResults!.rest;
+    final whole = argResults!['is'] as String?;
+    final has = argResults!['has'] as List<String>;
+    final chosen = argResults!['choose'] as String?;
+    final compares = whole != null || has.isNotEmpty;
+    final needsMenu = compares || chosen != null;
+    if (rest.length > 1 || (needsMenu && rest.isEmpty)) {
+      throw UsageFailure(
+        'menu takes one menu\'s title${needsMenu ? ', and needs it here' : ''} '
+        '(got "${rest.join(' ')}")',
+      );
+    }
+    if (chosen != null && compares) {
+      throw UsageFailure('--choose goes without --is and --has');
+    }
+    final wanted = rest.firstOrNull;
+    final seconds = intOption('timeout') ?? 5;
+    final agent = await macAgent();
+    if (chosen != null) {
+      await agent.window(AgentWindowActions.choose, {
+        AgentKeys.menu: wanted,
+        AgentKeys.name: chosen,
+      });
+      out('chose $wanted ▸ $chosen');
+      return 0;
+    }
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    while (true) {
+      final report = await agent.window(AgentWindowActions.menu);
+      final menus = [
+        for (final menu in report[AgentKeys.menu] as List)
+          MacMenu.of(menu as Map<String, dynamic>),
+      ];
+      final menu = menus.where((menu) => menu.title == wanted).firstOrNull;
+      final misses = [
+        if (wanted != null && menu == null)
+          'no menu "$wanted"; there are '
+              '${menus.map((menu) => menu.title).join(', ')}',
+        if (menu != null) ...[
+          if (whole != null && '$menu' != whole) 'is not "$whole"',
+          for (final item in has)
+            if (!menu.items.contains(item)) 'has no "$item"',
+        ],
+      ];
+      if (misses.isEmpty) {
+        for (final shown in menu == null ? menus : [menu]) {
+          out('${shown.title}: $shown');
+        }
+        return 0;
+      }
+      if (!DateTime.now().isBefore(deadline)) {
+        throw TargetFailure(
+          'the menu bar is not as asked after ${seconds}s:\n  '
+          '${misses.join('\n  ')}'
+          '${menu == null ? '' : '\n${menu.title}: $menu'}',
+        );
+      }
+      await pause(const Duration(milliseconds: 200));
+    }
   }
 }
 
@@ -3725,7 +4401,8 @@ class ExpectCommand extends QaCommand {
 /// past in the tree, and a check that counted it missing made flows fail on
 /// the fold. An ambiguous label is present when any of its matches is. So
 /// `--absent` means no node matches at all, not merely off screen, and an
-/// ambiguous label is never absent.
+/// ambiguous label is never absent. A label that is only part of a resource
+/// id is no match for it: the id is not on the screen.
 ///
 /// With [ordered], each present target's first present match must come
 /// after the previous one's in the dump's traversal order; a list's rows
@@ -3765,7 +4442,7 @@ List<String> expectMisses(
     }
   }
   for (final target in absent) {
-    final matches = resolver.matchingNodes(target);
+    final matches = resolver.matchingNodes(target, idFragments: false);
     if (matches.isEmpty) continue;
     misses.add(
       matches.every((n) => n.outOfView)
@@ -4356,6 +5033,10 @@ class _FlowAttempt {
   int? reseedMs;
   int? preludeMs;
   FlowFailure? failure;
+
+  /// Why the app's layout is not the one the flows need; set, it ends the
+  /// pass, since every flow after this one would find the same.
+  String? wrongLayout;
   final List<StepRecord> steps = [];
 
   Future<T> run<T>(Future<T> Function() body) =>
@@ -4394,10 +5075,12 @@ class _FlowAttempt {
 /// `qa pass calendar` — a whole suite in one call, every flow from the
 /// state its `_suite.txt` names, with a `report.json` an agent can triage
 /// and `--shard i/n` to spread one suite over several devices.
-class PassCommand extends QaCommand with StepLoop, FleetChildren {
+class PassCommand extends QaCommand
+    with StepLoop, FleetChildren, PhoneLayoutOption {
   /// [abandonGrace] is how long a cancelled attempt gets to return; a test
   /// shortens it.
   PassCommand({this.abandonGrace = abandonedFlowGrace}) {
+    addPhoneLayoutOption(argParser);
     argParser
       ..addMultiOption(
         'only',
@@ -4499,7 +5182,8 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
   String get invocation =>
       'qa pass <suite>[/<flow>] [--only <flow>]… [--shard i/n] [--no-reseed] '
       '[--no-recycle] [--stop-on-fail] [--keep-state] [--flow-ceiling <s>] '
-      '[--max-minutes <m>] [--json <path>] [--label <text>]\n'
+      '[--max-minutes <m>] [--[no-]phone-layout] [--json <path>] '
+      '[--label <text>]\n'
       '       qa pass --summary <report.json>\n'
       '       qa pass --merge <a.json> <b.json>…\n'
       '       qa pass --history <suite> [--last <n>]';
@@ -4671,9 +5355,35 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
         ? null
         : Duration(milliseconds: (maxMinutes * 60000).round());
 
+    // A fleet serial says its platform before its guest is up, and a suite
+    // that is not for it must not boot one.
+    if (fleetIndexOfSerial(ctx.explicitDevice ?? '') != null) {
+      refuseElsewhere(manifest, DeviceKind.android);
+    }
     final boot = await _bootOwnGuest(ctx);
     if (!boot.ready) return exitDevice;
     final device = await ctx.device();
+    refuseElsewhere(manifest, device.kind);
+    if (selected.every((f) => manifest.skipReason(f, device.kind) != null)) {
+      throw UsageFailure(
+        'nothing to run on ${device.label}: '
+        '${selected.map((f) => '$f ${manifest.skipReason(f, device.kind)}').join('; ')}',
+      );
+    }
+    final asked = phoneLayoutFor(device);
+    final layout = device.kind != DeviceKind.macos
+        ? null
+        : manifest.layout ??
+              (asked == null ? null : SuiteLayout.of(phoneLayout: asked));
+    if (layout != null && asked != null && asked != layout.isPhone) {
+      throw UsageFailure(
+        '"$suite" says layout=${layout.name} in its '
+        '${SuiteManifest.fileName}: its flows need ${layout.words} layout, not '
+        '${SuiteLayout.of(phoneLayout: asked).words}',
+      );
+    }
+    // Every launch of this process takes it, a flow's own `relaunch` too.
+    ctx.phoneLayout = layout?.isPhone;
     final started = DateTime.now();
     final passDir = Directory(
       paths.passDirFor(suite, shotStamp(started), device.id),
@@ -4881,6 +5591,8 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
           selected: selected,
           manifest: manifest,
           reseed: reseed,
+          kind: device.kind,
+          layout: layout,
           prelude: prelude,
           passDir: passDir.path,
           flowCeiling: flowCeiling,
@@ -4962,6 +5674,7 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
       qaRunner.lineSink = null;
       ctx.shotsDirOverride = null;
       ctx.shotScaleOverride = null;
+      ctx.phoneLayout = null;
       await log.flush();
       await log.close();
     }
@@ -5255,6 +5968,8 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
     required List<String> selected,
     required SuiteManifest manifest,
     required ReseedMode reseed,
+    required DeviceKind kind,
+    required SuiteLayout? layout,
     required List<String>? prelude,
     required String passDir,
     required Duration flowCeiling,
@@ -5297,11 +6012,23 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
       '$stopReason',
     );
 
+    // The suite's own seed goes in before the first flow that runs here.
+    final first = selected.indexWhere(
+      (name) => manifest.skipReason(name, kind) == null,
+    );
     for (var index = 0; index < selected.length; index++) {
       // After a Ctrl+C nothing new starts — no flow, reseed or prelude —
       // and the records stay what had finished.
       if (interrupted()) break;
       final name = selected[index];
+      final notHere = manifest.skipReason(name, kind);
+      if (notHere != null) {
+        out('=== flow ${index + 1}/${selected.length}: $name — $notHere');
+        add(
+          FlowRecord(name: name, status: FlowStatus.skipped, notHere: notHere),
+        );
+        continue;
+      }
       if (stopReason.isNotEmpty) {
         add(FlowRecord(name: name, status: FlowStatus.skipped));
         continue;
@@ -5342,10 +6069,10 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
 
       final reseeds =
           reseed == ReseedMode.flow ||
-          (reseed == ReseedMode.suite && index == 0);
+          (reseed == ReseedMode.suite && index == first);
       final runsPrelude =
           prelude != null &&
-          (reseeds || (reseed == ReseedMode.none && index == 0));
+          (reseeds || (reseed == ReseedMode.none && index == first));
       final attempt = _FlowAttempt(parent: CancelToken.current);
       final prefix = qaRunner.outputPrefix;
       final running = attempt.run(
@@ -5356,6 +6083,9 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
           suiteDir: suiteDir,
           manifest: manifest,
           reseeds: reseeds,
+          // Read after each launch, and once where the flows run on the app
+          // as it stands.
+          layout: reseeds || index == first ? layout : null,
           prelude: runsPrelude ? prelude : null,
         ),
       );
@@ -5546,6 +6276,11 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
 
       add(record);
       onFlowDone?.call(List.unmodifiable(records));
+      if (attempt.wrongLayout case final wrong?) {
+        stopReason = infraStop = wrong;
+        skipRest(index + 1);
+        continue;
+      }
       if (asked != null) {
         final avd = fleetName(guest!.index);
         stopReason = infraStop =
@@ -5594,6 +6329,7 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
     required String suiteDir,
     required SuiteManifest manifest,
     required bool reseeds,
+    required SuiteLayout? layout,
     required List<String>? prelude,
   }) async {
     if (reseeds) {
@@ -5619,6 +6355,25 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
           line: line,
           exitCode: code,
           message: message ?? _lastLine(printed) ?? 'exit $code',
+        );
+        return true;
+      }
+    }
+
+    if (layout != null) {
+      final info = await context.agentInfoOrNull(refresh: true);
+      if (attempt.abandoned) return false;
+      final wrong = info == null
+          ? 'no agent answered to say which layout the app is in'
+          : layoutMismatch(needed: layout, macLayout: info.macLayout);
+      if (wrong != null) {
+        warn('pass: $wrong');
+        attempt.wrongLayout = wrong;
+        attempt.failure = FlowFailure(
+          step: 0,
+          line: 'layout=${layout.name}',
+          exitCode: exitDevice,
+          message: wrong,
         );
         return true;
       }
@@ -5803,6 +6558,16 @@ class PassCommand extends QaCommand with StepLoop, FleetChildren {
     }
     return null;
   }
+}
+
+/// Refuses a pass of a suite whose manifest says it does not run on [kind].
+void refuseElsewhere(SuiteManifest manifest, DeviceKind kind) {
+  final why = manifest.refusal(kind);
+  if (why == null) return;
+  throw UsageFailure(
+    '"${manifest.suite}" $why (platform= in its ${SuiteManifest.fileName}), '
+    'not on ${kind.label}',
+  );
 }
 
 /// What `pass`, `--summary`, `--merge` and `fleet pass` exit with: 0 all
@@ -7239,6 +8004,7 @@ class FleetPassCommand extends FleetSubcommand {
     }
     final suite = rest.single;
     final manifest = SuiteManifest.load(ctx.paths.flowsDir, suite);
+    refuseElsewhere(manifest, DeviceKind.android);
     // Checked here as `pass` checks them, so a bad value is one refusal
     // before any guest is touched, not one per shard after the recycle.
     final flowCeiling = argResults!['flow-ceiling'] as String?;
@@ -7622,6 +8388,15 @@ class ErrorsCommand extends QaCommand {
         'clear',
         negatable: false,
         help: "Clear the agent's in-app error buffer after printing it.",
+      )
+      ..addFlag(
+        'strict',
+        negatable: false,
+        help:
+            "Exit 2 when the agent's in-app error buffer holds a line that is "
+            'not known noise. The logs are printed and not judged: they match '
+            '[qa] lines too, and run.log outlives a flow. The buffer dies with '
+            'the process, so ask before a relaunch or a quit.',
       );
   }
 
@@ -7671,16 +8446,21 @@ class ErrorsCommand extends QaCommand {
         ? await device.qaLogText(since: since)
         : await device.readLog();
     sources[device.logName] = errorLines(platformLog, limit: limit);
-    final agent = await ctx.agentOrNull();
+    // Strict, a buffer nobody could read is no clean one: the failure stands.
+    final strict = argResults!['strict'] as bool;
+    var judged = const <String>[];
+    final agent = strict ? await ctx.agent() : await ctx.agentOrNull();
     if (agent != null) {
       try {
         final captured = await agent.errors(
           clear: argResults!['clear'] as bool,
         );
+        judged = partitionKnownNoise(captured).$1;
         sources['agent'] = captured.length > limit
             ? captured.sublist(captured.length - limit)
             : captured;
       } on QaException catch (e) {
+        if (strict) rethrow;
         warn('agent: ${e.message}');
       }
     }
@@ -7708,6 +8488,12 @@ class ErrorsCommand extends QaCommand {
         );
       }
     });
+    if (strict && judged.isNotEmpty) {
+      throw TargetFailure(
+        'the app reported ${judged.length} error(s): '
+        '${redactSecrets(judged.first)}',
+      );
+    }
     return 0;
   }
 }

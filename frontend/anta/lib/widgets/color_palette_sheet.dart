@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_palette.dart';
 import '../constants/row_metrics.dart';
@@ -39,25 +38,10 @@ class ColorPaletteSheet extends StatefulWidget {
   const ColorPaletteSheet({super.key});
 
   static Future<void> show(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight:
-              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
-        ),
-        child: const ColorPaletteSheet(),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
+      builder: (_) => const ColorPaletteSheet(),
     );
   }
 

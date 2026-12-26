@@ -1,0 +1,23 @@
+# Go chooses the sections; a page over the window disables them and enables
+# Back, which leaves it, by its item and by its shortcut.
+# - Back inside a column has no flow yet: nothing in the app is placed over
+#   another page of a column.
+menu Go --choose "Calendar"
+wait id:calendar-month-title
+menu Go --has "Back ⌘["
+menu Go --choose "Counters"
+wait id:settings-bar-counters
+menu Go --choose "All Notes"
+wait "All notes" --nth 1
+
+window key cmd+, --wait id:settings-bar-hub
+menu Go --has "*Back ⌘[" --has "Calendar" --has "All Notes"
+menu ANTA --has "*Settings… ⌘,"
+menu Go --choose "Back"
+wait id:settings-bar-hub --gone
+wait id:sidebar-list
+menu Go --has "Back ⌘[" --has "*Calendar"
+window key cmd+, --wait id:settings-bar-hub
+window key cmd+[ --wait-gone id:settings-bar-hub
+expect id:sidebar-list
+errors --strict

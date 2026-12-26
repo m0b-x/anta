@@ -49,7 +49,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
                         style: TextButton.styleFrom(
                           minimumSize: const Size(0, _scopeStripHeight),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          textStyle: const TextStyle(
+                          textStyle: TextStyle(
                             fontSize: FormMetrics.captionSize,
                             fontWeight: FontWeight.w500,
                           ),
@@ -86,7 +86,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
         ).scale(FormMetrics.descriptionFontSize) *
         FormMetrics.descriptionLineHeight /
         FormMetrics.descriptionFontSize;
-    const maxBox = FormMetrics.descriptionLineHeight * _descriptionMaxLines;
+    final maxBox = FormMetrics.descriptionLineHeight * _descriptionMaxLines;
     final Widget surface;
     if (previewing) {
       final text = _descriptionController.text;
@@ -141,7 +141,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
           Stack(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   RowMetrics.groupInset,
                   FormMetrics.descriptionCellPadding,
                   0,

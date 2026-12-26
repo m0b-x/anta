@@ -589,10 +589,10 @@ void main() {
             )
             .first,
       );
-      const round = Radius.circular(RowMetrics.groupRadius);
+      final round = Radius.circular(RowMetrics.groupRadius);
       expect(
         card.borderRadius,
-        const BorderRadius.vertical(top: round, bottom: round),
+        BorderRadius.vertical(top: round, bottom: round),
       );
       expect(find.byType(Divider), findsNothing);
     });
@@ -816,7 +816,7 @@ void main() {
     testWidgets('the header\'s name, a routine\'s title and the disclosure '
         'label all start at x 70', (tester) async {
       await pump(tester, groupOf([routine, ...gymDays(6)]));
-      const x = RowMetrics.groupInset + FormMetrics.dividerIndentTitle;
+      final x = RowMetrics.groupInset + FormMetrics.dividerIndentTitle;
       final name = find.descendant(
         of: find.byType(FormMeterRow),
         matching: find.text('Gym'),

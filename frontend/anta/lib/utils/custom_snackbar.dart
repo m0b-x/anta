@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
 import '../constants/snackbar_metrics.dart';
+import '../core/mac_layout.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/overlay_snackbar.dart';
 
@@ -151,6 +152,10 @@ class CustomSnackbar {
   /// build and re-anchors itself; the Scaffold road stays for every page that
   /// resizes, where the Scaffold already keeps the bar above the keyboard.
   ///
+  /// On the Mac every message takes the overlay road, whatever its page's
+  /// `Scaffold` does: a `SnackBar`'s width is fixed at show time as its margin
+  /// is, and there the sidebar folds and the window is resized under it.
+  ///
   /// Safe-area padding needs no term of its own on either road: the Scaffold
   /// pulls a floating bar up by `minViewPadding.bottom`, and the overlay body
   /// clears `max(viewInsets, viewPadding)` itself, so both roads put a bar
@@ -170,8 +175,7 @@ class CustomSnackbar {
     hide(context);
     // Raised from inside a modal sheet, the bar has to be the overlay's: the
     // Scaffold's would be drawn under the sheet.
-    if (overSheet ||
-        _hostScaffold(context)?.widget.resizeToAvoidBottomInset == false) {
+    if (overSheet || _takesOverlay(context)) {
       OverlaySnackbar.showContent(
         context,
         content: content,
@@ -181,6 +185,8 @@ class CustomSnackbar {
             : margin.bottom,
         showCloseIcon: showCloseIcon,
         verticalPadding: verticalPadding ?? SnackbarMetrics.barVerticalPadding,
+        // Over the sheet, which lies over the window, whoever raised it.
+        area: overSheet ? SnackbarArea.window : null,
       );
       return;
     }
@@ -226,11 +232,19 @@ class CustomSnackbar {
   /// behind a write — is still said, over the page beneath, on the road
   /// this page's bar would have taken.
   static SnackbarHost hostOf(BuildContext context) => SnackbarHost._(
-    overlay: Overlay.maybeOf(context),
+    // The navigator's own context lies above its overlay, and on the Mac there
+    // is no Scaffold road to take it, as in [OverlaySnackbar.showContent].
+    overlay:
+        Overlay.maybeOf(context) ??
+        (MacLayout.active ? Navigator.maybeOf(context)?.overlay : null),
     messenger: ScaffoldMessenger.maybeOf(context),
-    overlayRoad:
-        _hostScaffold(context)?.widget.resizeToAvoidBottomInset == false,
+    overlayRoad: _takesOverlay(context),
+    area: SnackbarArea.of(context),
   );
+
+  static bool _takesOverlay(BuildContext context) =>
+      MacLayout.active ||
+      _hostScaffold(context)?.widget.resizeToAvoidBottomInset == false;
 
   /// The [Scaffold] that will lay this bar out, looked up in both directions.
   ///
@@ -270,14 +284,17 @@ final class SnackbarHost {
   final OverlayState? _overlay;
   final ScaffoldMessengerState? _messenger;
   final bool _overlayRoad;
+  final SnackbarArea _area;
 
   const SnackbarHost._({
     required OverlayState? overlay,
     required ScaffoldMessengerState? messenger,
     required bool overlayRoad,
+    required SnackbarArea area,
   }) : _overlay = overlay,
        _messenger = messenger,
-       _overlayRoad = overlayRoad;
+       _overlayRoad = overlayRoad,
+       _area = area;
 
   /// [CustomSnackbar.showError]'s bar, raised through what was taken;
   /// nothing once the app has gone.
@@ -297,6 +314,7 @@ final class SnackbarHost {
         duration: AppConstants.snackbarErrorDuration,
         bottomOffset: margin.bottom,
         showCloseIcon: true,
+        area: _area,
       );
       return;
     }

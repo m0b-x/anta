@@ -1,0 +1,31 @@
+# A page pushed from a section covers the sidebar, and back returns to the
+# section: by the page's own arrow, by `key back`, and by a real click on the
+# arrow, which the window's own three buttons must not lie over.
+# - The agent's tap starts past the window and cannot tell; `window click`
+#   goes through AppKit. A close button hit in the arrow's place hides the
+#   window, and the next `window click` refuses a hidden one. The settle lets
+#   the page slide to where the arrow rests.
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+tap id:alerts-settings-open --wait id:settings-bar-alert-settings
+wait id:sidebar-list --gone
+tap id:nav-back --wait-gone id:settings-bar-alert-settings
+expect id:settings-bar-alerts id:sidebar-list id:shell-content
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap "January" --wait id:editor-body
+wait id:sidebar-list --gone
+key back --wait-gone id:editor-body
+wait "All notes" --nth 1
+expect id:sidebar-list id:shell-content
+tap id:sidebar-sync --wait id:nav-back --settle 1000
+shot 03_over_window
+window click id:nav-back --wait id:sidebar-list
+window click id:sidebar-alerts --wait id:settings-bar-alerts
+# Settings in a seated page's own menu is that page too: no drawer is there
+# to open.
+tap id:sidebar-root --wait id:folder-more
+tap id:folder-more --wait "Settings"
+tap "Settings" --wait id:settings-bar-hub
+key back --wait-gone id:settings-bar-hub
+expect id:sidebar-list id:folder-more
+errors --strict

@@ -59,6 +59,7 @@ import '../../services/sync/sync_engine.dart';
 import '../../services/sync/sync_gateway.dart';
 import '../../services/sync/sync_space_service.dart';
 import '../../services/sync/sync_status_service.dart';
+import '../../services/unsaved_work_registry.dart';
 import '../../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../../bloc/optimized_note/optimized_note_bloc.dart';
 import '../../bloc/import_export/import_export_bloc.dart';
@@ -186,6 +187,8 @@ Future<void> _registerServices() async {
     NavigationHistoryService(),
     dispose: (s) => s.dispose(),
   );
+
+  getIt.registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry());
 
   getIt.registerSingleton<FolderNameIndex>(
     FolderNameIndex(folderService: folderStorageService),
@@ -351,8 +354,8 @@ void _registerSharedRefresh({required bool canSync}) {
 /// `AlertAvailability` is what keeps the plugins off every other platform
 /// and out of every test: desktop, web and `flutter test` all get the no-op
 /// binding, which is why no suite stubs an alarm channel. Alerts are still
-/// planned, diffed and recorded there — they simply reach no operating
-/// system.
+/// edited, listed and synced there; none is armed or registered
+/// ([AlertGateway.canDeliver]).
 ///
 /// Initialization is **not** awaited. `Alarm.init()` and the notification
 /// plugin's own setup talk to the platform, and nothing between here and the

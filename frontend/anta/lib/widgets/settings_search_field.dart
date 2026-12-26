@@ -82,7 +82,7 @@ class _SettingsSearchFieldState extends State<SettingsSearchField> {
         shape: StadiumBorder(side: BorderSide(color: colors.outlineVariant)),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+        constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
         child: Padding(
           // While empty the hint runs to the end, so it keeps the start's
           // inset there; the clear button brings its own.
@@ -97,7 +97,7 @@ class _SettingsSearchFieldState extends State<SettingsSearchField> {
                 size: FormMetrics.glyphSize,
                 color: colors.onSurfaceVariant,
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: AutomationId(
                   identifier: widget.identifier,

@@ -35,11 +35,11 @@ class ComputedLineSample extends StatelessWidget {
 
   /// The sample as a form row's glyph, in a glyph's box and as fixed in size
   /// (L86): square, so the trend is a rising curve.
-  const ComputedLineSample.glyph({
+  ComputedLineSample.glyph({
     super.key,
     required this.kind,
     required this.ink,
-  }) : size = const Size.square(FormMetrics.glyphSize),
+  }) : size = Size.square(FormMetrics.glyphSize),
        strokeWidth = ChartMetrics.setupSampleStroke,
        scale = 1,
        trendRise = ChartMetrics.setupTrendRise;

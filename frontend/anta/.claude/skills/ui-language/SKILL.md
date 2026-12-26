@@ -47,6 +47,7 @@ Around them: a bar reads `AppBarMetrics` (48 dp toolbar, 22 px glyphs, a 17 / 50
 
 - Every number comes from `FormMetrics` or `RowMetrics` — and, for what only a takeover page has, `AlarmMetrics`. A new number gets a name there first; a literal in a widget file is a defect to fix, not a precedent to copy.
 - Colours are roles, never tokens; **no `Card`, no elevation, no shadow in a form or a sheet**; placeholders, hints and counters are `onSurfaceVariant`, never `outline`; disabled is 38 %, never hidden; no `AppSpacing` scale on a language surface, `fabClearance` aside (`references/metrics.md`).
+- On the Mac (`MacLayout.active`) a sheet is a panel, a row's actions a menu at the pointer, a bar sits in a column and a message under what raised it — through the shared entries, never a branch of a surface's own: `showFormSheet`, `showRowActions`, the unified bars or `ToolbarEndsBar`, `AppDialogs`, `CustomSnackbar`, the role metrics by name (`anta-context/references/mac-shell.md`). The shared rows, chips and buttons show where the keys are by themselves; an `InkWell` of a surface's own is wrapped in `FocusRing`.
 
 ## Row primitives
 
@@ -71,6 +72,7 @@ Rules the rows encode — keep them when you extend one:
 
 Two shapes, and one box they share. Copy the one that fits; do not invent a third.
 
+- **Every sheet opens through `showFormSheet(context, kind:, builder:)`** (`form_sheet_presenter.dart`; a test refuses `showModalBottomSheet` in any other file). The kind carries the shape's route flags and its height, so the builder returns the sheet's content and never a box around it; on the Mac the same call is a panel.
 - **Form sheet** (typed text, a docked bar): `FormSheetFrame`, never a copy of its drag code; ✕, back and the barrier reach one `_leave()`, which asks `AppDialogs.confirmDiscard` only when the form is dirty.
 - **Sub-sheet** (the rest): content-tall under the `sheetHeightFactor` clamp, unguarded.
 - **Filler** (a grid, a matrix, a live-search list, a body that switches views): the form sheet's box, route drag, no `PopScope`, no `FormSheetFrame`, no header hairline.

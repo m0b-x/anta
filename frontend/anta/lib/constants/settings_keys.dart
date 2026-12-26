@@ -457,6 +457,17 @@ class SettingsKeys {
   static const String restoreLocationMode = 'restore_location_mode';
   static const String defaultRestoreLocationMode = 'everything';
 
+  /// The Mac app's text zoom (`TextZoom`), one of its steps. In the app's
+  /// preferences and never in a database, which is switched, shared whole and
+  /// restored (D36 of `docs/macos-seam.md`): it is this machine's window's
+  /// alone. No phone reads it, so it is none of `DeviceState.keys` either.
+  static const String macTextZoom = 'mac_text_zoom';
+  static const double defaultMacTextZoom = 1.0;
+
+  /// Whether the user hid the Mac app's sidebar (`SidebarHidden`): kept where
+  /// [macTextZoom] is, for the same reason, and read by no phone either.
+  static const String macSidebarHidden = 'mac_sidebar_hidden';
+
   /// Retired in favour of [lastLocationStack], which can express a chain of
   /// any depth instead of one folder plus one note. Kept only so
   /// `SettingsService` can migrate an existing install's value on first read

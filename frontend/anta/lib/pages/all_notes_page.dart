@@ -24,6 +24,7 @@ import '../services/folder_storage_service.dart';
 import '../services/note_storage_service.dart';
 import '../services/label_appearance_service.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/bloc_helpers.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/content_rows.dart';
@@ -97,7 +98,8 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   double _offsetBeforeSwap = 0;
 
   /// The rows the last state carrying data produced, so a transient Loading
-  /// on the shared bloc does not blank the list on its way back.
+  /// on the bloc — the app's, shared with every page, or in a column of the
+  /// Mac's shell the page's own — does not blank the list on its way back.
   List<NoteMetadata> _lastNotes = const [];
 
   /// Folder id → path segments, root-first, for every row on screen.
@@ -145,7 +147,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route is PageRoute) {
-      AppNavigator.routeObserver.subscribe(this, route);
+      AppNavigator.listen(this, context);
     }
   }
 
@@ -169,7 +171,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   @override
   void dispose() {
-    AppNavigator.routeObserver.unsubscribe(this);
+    AppNavigator.unlisten(this);
     _noteChangesSub?.cancel();
     _reloadDebounce?.cancel();
     _partnerLook.dispose();
@@ -205,9 +207,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     if (mounted) setState(() {});
   }
 
-  /// A note written anywhere changes this list, and the shared bloc's own
-  /// refresh reloads at its default page size rather than at this page's, so
-  /// the reload is dispatched here instead of relied on.
+  /// A note written anywhere changes this list, and the bloc's own refresh —
+  /// the shared one's, or in a column of the Mac's shell the page's own —
+  /// reloads at its default page size rather than at this page's, so the
+  /// reload is dispatched here instead of relied on.
   void _scheduleReload() {
     if (!mounted) return;
     _reloadDebounce?.cancel();
@@ -341,7 +344,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     final scaffold = Scaffold(
       key: _scaffoldKey,
       backgroundColor: Theme.of(context).colorScheme.pageGround,
-      drawer: _searching ? null : const AppDrawer(),
+      // None in a column of the Mac's shell, where the sidebar is the drawer.
+      drawer: _searching || ShellSeat.of(context) != null
+          ? null
+          : const AppDrawer(),
       drawerEnableOpenDragGesture: !_searching && _swipeEnabled,
       body: RefreshIndicator(
         edgeOffset: _searching
@@ -414,14 +420,21 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// not already show. It exists at all so the drawer keeps the third of its
   /// three routes here — the app-bar convention ends every overflow menu with
   /// Settings, and `PopupMenuButton.onSelected` runs after the menu route is
-  /// gone, so the drawer opens through this page's own key.
+  /// gone, so the drawer opens through this page's own key. Seated in the
+  /// Mac's shell the page has no drawer, and the row opens the settings.
   Widget _buildOverflowMenu(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return PopupMenuButton<void>(
       icon: const Icon(Icons.more_vert),
-      itemBuilder: (context) => [
+      itemBuilder: (_) => [
         PopupMenuItem<void>(
-          onTap: () => _scaffoldKey.currentState?.openDrawer(),
+          onTap: () {
+            if (ShellSeat.of(context) == null) {
+              _scaffoldKey.currentState?.openDrawer();
+            } else {
+              unawaited(AppNavigator.toSettingsHub(context));
+            }
+          },
           child: Row(
             children: [
               const Icon(Icons.settings_outlined, size: 20),

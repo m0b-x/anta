@@ -249,14 +249,14 @@ class FormPickerRow extends FormDividedRow {
               child: Center(child: avatar),
             ),
           ),
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
         ] else if (glyph case final icon?) ...[
           dim(FormGlyph(icon: icon, color: glyphColor)),
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
         ],
         Expanded(child: text),
         if (button == null && showChevron) ...[
-          const SizedBox(width: FormMetrics.gap),
+          SizedBox(width: FormMetrics.gap),
           dim(const FormChevron()),
         ],
       ],
@@ -312,7 +312,9 @@ class FormPickerRow extends FormDividedRow {
               ),
             ],
           );
-    Widget well = InkWell(onTap: tap, child: body);
+    Widget well = FocusRing(
+      child: InkWell(onTap: tap, child: body),
+    );
     if (semanticsLabel != null) {
       well = Semantics(
         label: semanticsLabel,
@@ -351,6 +353,7 @@ class FormPickerRow extends FormDividedRow {
         ?dragHandle,
         Expanded(child: well),
         ?button,
+        if (button != null) SizedBox(width: FormMetrics.trailingButtonInset),
       ],
     );
   }
@@ -460,11 +463,11 @@ class FormPickerSwitchRow extends FormDividedRow {
     } else if (dimOff && !value) {
       row = Opacity(opacity: FormMetrics.switchedOffOpacity, child: row);
     }
-    final Widget toggle = Switch(
+    final Widget toggle = _RowSwitch(
       value: value,
       onChanged: changed,
       // A target of its own beside the row's, so the full 48 dp.
-      materialTapTargetSize: MaterialTapTargetSize.padded,
+      tapTargetSize: MaterialTapTargetSize.padded,
     );
     if (oneNode) {
       final content = Row(

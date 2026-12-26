@@ -16,6 +16,8 @@ import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../models/vocabulary_editor_mode.dart';
 import '../models/vocabulary_line.dart';
+import '../services/page_seat.dart';
+import '../services/quit_guard.dart';
 import '../services/settings_service.dart';
 import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
@@ -106,17 +108,27 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   /// the leave guard lets that pop through.
   bool _leaving = false;
 
+  late final VoidCallback _releaseQuit;
+
   bool get _isEditing => widget.initial != null;
 
   @override
   void initState() {
     super.initState();
+    _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _leaving || !mounted,
+      isClean: () => !_draft.isDirty.value && !_saving,
+      isFrontmost: () => PageSeat.of(context)?.isFrontmost ?? true,
+      close: _leave,
+      ask: _askBeforeQuit,
+    );
     _scroll.addListener(_onScroll);
     unawaited(_loadMode());
   }
 
   @override
   void dispose() {
+    _releaseQuit();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _name.dispose();
@@ -553,13 +565,30 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   void _leave([Vocabulary? result]) {
     _leaving = true;
-    Navigator.of(context).pop(result);
+    // By the seat: in a column of the Mac's shell the route is the home's,
+    // which refuses the pop.
+    final seat = PageSeat.of(context);
+    if (seat == null) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    seat.leave(result);
+    // The only page of a section does not leave, and keeps its guard.
+    if (seat.isShown) _leaving = false;
   }
 
-  Future<void> _confirmLeave() async {
+  /// Asks, and leaves on a yes; whether it was one.
+  Future<bool> _confirmLeave() async {
     final discard = await AppDialogs.confirmDiscard(context);
-    if (discard && mounted) _leave();
+    if (!discard || !mounted) return false;
+    _leave();
+    return true;
   }
+
+  /// Puts the same question to a quit. Refused outright while a save is in
+  /// flight, as a pop is. Only its answer is a yes, not the page gone:
+  /// something else may close both.
+  Future<bool> _askBeforeQuit() async => !_saving && await _confirmLeave();
 
   // ── Build ────────────────────────────────────────────────────────────
 
@@ -791,7 +820,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
           type: MaterialType.card,
           clipBehavior: Clip.antiAlias,
           color: colorScheme.rowGroup,
-          borderRadius: const BorderRadius.all(
+          borderRadius: BorderRadius.all(
             Radius.circular(RowMetrics.groupRadius),
           ),
           child: _rowAt(
@@ -804,7 +833,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         index,
         animation,
         // The card's own corner, so the shadow follows it.
-        borderRadius: const BorderRadius.all(
+        borderRadius: BorderRadius.all(
           Radius.circular(RowMetrics.groupRadius),
         ),
       ),
@@ -813,7 +842,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   Widget _composerDock(AppLocalizations l10n) {
     final colorScheme = Theme.of(context).colorScheme;
-    const captionPadding = EdgeInsets.only(
+    final captionPadding = EdgeInsets.only(
       left: FormMetrics.dividerIndentGlyph,
       right: FormMetrics.rowEndPadding,
       bottom: FormMetrics.rowCaptionBottomPadding,
@@ -1107,7 +1136,7 @@ class _TextCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    const style = TextStyle(
+    final style = TextStyle(
       fontSize: FormMetrics.descriptionFontSize,
       height:
           FormMetrics.descriptionLineHeight / FormMetrics.descriptionFontSize,
@@ -1122,7 +1151,7 @@ class _TextCell extends StatelessWidget {
             onTap: focusNode.requestFocus,
             excludeFromSemantics: true,
             child: Padding(
-              padding: const EdgeInsets.all(FormMetrics.descriptionCellPadding),
+              padding: EdgeInsets.all(FormMetrics.descriptionCellPadding),
               child: AutomationId(
                 identifier: SemanticsIds.vocabularyEditorText,
                 child: Semantics(

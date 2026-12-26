@@ -55,6 +55,22 @@ Future<void> loadMonospaceStandIn() async {
   await mono.load();
 }
 
+/// Roboto registered as `.AppleSystemUIFont` as well, the family Material's
+/// typography names on macOS (`Typography.blackRedwoodCity`): the system
+/// answers to that name in the app, and nothing does in a test. Every host
+/// draws a Mac golden with the same faces that way.
+///
+/// Not part of [loadGoldenFonts]: suites outside `test/goldens/` load those
+/// and measure the Mac layout in the test font.
+Future<void> loadMacFontStandIn() async {
+  final dir = _fontDirectory();
+  final system = FontLoader('.AppleSystemUIFont');
+  for (final face in _robotoFaces) {
+    system.addFont(_read(dir, face));
+  }
+  await system.load();
+}
+
 Future<ByteData> _read(Directory dir, String face) async {
   final bytes = await File('${dir.path}/$face').readAsBytes();
   return ByteData.sublistView(bytes);

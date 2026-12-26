@@ -292,7 +292,7 @@ class EventDescriptionCell extends FormDividedRow {
     final edit = onEdit;
     final empty = text.isEmpty;
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           RowMetrics.groupInset,

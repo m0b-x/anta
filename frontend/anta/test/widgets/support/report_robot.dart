@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -19,8 +20,10 @@ import 'package:anta/pages/calendar_report_detail_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_report_service.dart';
+import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
+import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -56,6 +59,7 @@ class ReportRobot {
     ValueListenable<EdgeInsets>? viewInsets,
     bool? alwaysUse24HourFormat,
     bool stamped = false,
+    ShellController? shell,
   }) async {
     final page = CalendarReportPage.forTesting(
       look: look,
@@ -113,8 +117,14 @@ class ReportRobot {
           },
           // [stamped] puts the page on a route stamped as the real push
           // stamps it, which a digest's tap collapses onto.
-          home: stamped ? null : page,
-          onGenerateRoute: stamped
+          // [shell] is the Mac's home, and the page a section of it.
+          home: stamped || shell != null ? null : page,
+          onGenerateRoute: shell != null
+              ? (settings) => ShellHomeRoute(
+                  settings: settings,
+                  builder: (_) => AppShell(controller: shell),
+                )
+              : stamped
               ? (settings) => MaterialPageRoute<void>(
                   settings: RouteSettings(
                     name: settings.name,
@@ -128,6 +138,15 @@ class ReportRobot {
         ),
       ),
     );
+    if (shell != null) {
+      unawaited(
+        AppNavigator.rootPush<void>(
+          page,
+          destination: const NavDestination(NavDestinationKind.calendarReport),
+        ),
+      );
+      await tester.pump();
+    }
     for (var i = 0; i < 30; i++) {
       if (isReady) break;
       await tester.pump(const Duration(milliseconds: 20));

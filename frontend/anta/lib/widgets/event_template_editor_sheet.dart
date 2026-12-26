@@ -62,19 +62,10 @@ class EventTemplateEditorSheet extends StatefulWidget {
     EventTemplate? initial,
     EventTemplate? draft,
   }) {
-    return showModalBottomSheet<EventTemplate>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // The frame owns the drag (the route's own would pop past the guard)
-      // and paints the ground and the radius itself.
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: FormMetrics.sheetHeightFactor,
-        child: EventTemplateEditorSheet(initial: initial, draft: draft),
-      ),
+    return showFormSheet<EventTemplate>(
+      context,
+      kind: FormSheetKind.form,
+      builder: (_) => EventTemplateEditorSheet(initial: initial, draft: draft),
     );
   }
 
@@ -882,6 +873,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
       // [_leave], which refuses it, instead of popping past the write.
       isClean: () => !_saving && !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
+      primaryAction: () => _canSave ? _onSave : null,
       chrome: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -980,7 +972,7 @@ class _DescriptionRow extends FormDividedRow {
     final colorScheme = Theme.of(context).colorScheme;
     final empty = preview.isEmpty;
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(
           left: RowMetrics.groupInset,
@@ -989,7 +981,7 @@ class _DescriptionRow extends FormDividedRow {
         child: Row(
           children: [
             const FormGlyph(icon: Icons.notes_rounded),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -1013,7 +1005,7 @@ class _DescriptionRow extends FormDividedRow {
                 ),
               ),
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             const FormChevron(),
           ],
         ),

@@ -63,32 +63,16 @@ class OverviewViewSheet extends StatefulWidget {
     required CalendarWeekStart weekStart,
     required ValueChanged<OverviewView> onApply,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<void>(
+      context,
+      kind: FormSheetKind.subSheet,
       // Every save and delete resizes the sheet on a dialog's answer.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: OverviewViewSheet(
-            current: current,
-            today: today,
-            weekStart: weekStart,
-            onApply: onApply,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: OverviewViewSheet(
+          current: current,
+          today: today,
+          weekStart: weekStart,
+          onApply: onApply,
         ),
       ),
     );
@@ -377,7 +361,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
         borderRadius: BorderRadius.circular(FormMetrics.menuRadius),
       ),
       menuPadding: FormMetrics.menuPadding,
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minWidth: AppTheme.menuWidth,
         maxWidth: AppTheme.menuMaxWidth,
       ),

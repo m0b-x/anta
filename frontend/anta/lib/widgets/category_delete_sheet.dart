@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
@@ -77,32 +76,16 @@ class CategoryDeleteSheet extends StatefulWidget {
       return null;
     }
     if (!context.mounted) return null;
-    final colorScheme = Theme.of(context).colorScheme;
-    return showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: colorScheme.pageGround,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(FormMetrics.sheetRadius),
-        ),
-      ),
+    return showFormSheet<bool>(
+      context,
+      kind: FormSheetKind.subSheet,
       // The Move row grows when a longer target wraps under its label, set
       // while the picker's route is still leaving.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: CategoryDeleteSheet(
-            category: category,
-            impact: impact,
-            share: share,
-          ),
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: CategoryDeleteSheet(
+          category: category,
+          impact: impact,
+          share: share,
         ),
       ),
     );

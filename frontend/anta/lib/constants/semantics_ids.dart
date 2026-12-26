@@ -17,6 +17,11 @@ abstract final class SemanticsIds {
   static const String navBack = 'nav-back';
   static const String navMenu = 'nav-menu';
 
+  /// The Mac's stand-in for a bottom sheet, whichever sheet it holds, and the
+  /// dimmed window behind it, which closes it.
+  static const String panel = 'mac-panel';
+  static const String panelBarrier = 'mac-panel-barrier';
+
   /// The browser's create bar. `createNote` only exists below the root — a
   /// note cannot live at the database root, where that half is the importer.
   static const String createNote = 'create-note';
@@ -189,6 +194,43 @@ abstract final class SemanticsIds {
   /// the destinations themselves have never lived in the drawer.
   static const String drawerAllNotes = 'drawer-all-notes';
   static const String drawerRecent = 'drawer-recent';
+
+  /// The Mac's sidebar, top to bottom: the drawer's places and the two note
+  /// lists, Root, and the sync status pinned under the list. Ids of its own
+  /// beside the drawer's, since a page in the content column can still open
+  /// its drawer and a flow must name one of the two.
+  static const String sidebarList = 'sidebar-list';
+  static const String sidebarCalendar = 'sidebar-calendar';
+  static const String sidebarCalendarOverview = 'sidebar-calendar-overview';
+  static const String sidebarCalendarReport = 'sidebar-calendar-report';
+  static const String sidebarCalendarChecks = 'sidebar-calendar-checks';
+  static const String sidebarCalendarCategories = 'sidebar-calendar-categories';
+  static const String sidebarAlerts = 'sidebar-alerts';
+  static const String sidebarAllNotes = 'sidebar-all-notes';
+  static const String sidebarRecent = 'sidebar-recent';
+  static const String sidebarCounters = 'sidebar-counters';
+  static const String sidebarCharts = 'sidebar-charts';
+  static const String sidebarRoot = 'sidebar-root';
+  static const String sidebarSync = 'sidebar-sync';
+
+  /// The button that hides the sidebar, in its top strip. The one that brings
+  /// it back is the shell's, [shellSidebarShow].
+  static const String sidebarHide = 'sidebar-hide';
+
+  /// The columns beside the sidebar, so a flow can look for a page's control
+  /// inside one: [shellContent] where there is one, [shellList] and
+  /// [shellDetail] where there are two.
+  static const String shellContent = 'shell-content';
+  static const String shellList = 'shell-list';
+  static const String shellDetail = 'shell-detail';
+
+  /// On the toolbar line while the sidebar is away.
+  static const String shellSidebarShow = 'shell-sidebar-show';
+
+  /// The way back from a page stacked in a column, by its column: two pages
+  /// may each have one at once. [shellDetailBack] where there is one column.
+  static const String shellListBack = 'shell-list-back';
+  static const String shellDetailBack = 'shell-detail-back';
 
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.

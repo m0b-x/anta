@@ -174,6 +174,26 @@ mixin _NoteEditorMount on _NoteEditorInputs {
     unawaited(_editorSettings.flushPendingWrites());
   }
 
+  /// What [_saveOnLifecycleEvent] writes, for a caller that waits: the note
+  /// is in the database when this completes, also one that was never saved.
+  Future<void> _flushUnsavedWork() => Future.wait([
+    _flushNoteThenItsOwn(),
+    _editorSettings.flushPendingWrites(),
+  ]);
+
+  /// The text first, and then what is stored under the note's id, which a
+  /// new note has only once its create has landed: the reading position and
+  /// the counter presses made before it.
+  Future<void> _flushNoteThenItsOwn() async {
+    try {
+      await _saves.flushToStorage();
+    } finally {
+      if (mounted) {
+        await Future.wait([_saveCurrentPosition(), ?_pressesFiled]);
+      }
+    }
+  }
+
   /// Debounced reaction to preview scroll progress changes; persists the
   /// position so a hot reload / app suspend / page rebuild keeps the
   /// reader anchored.

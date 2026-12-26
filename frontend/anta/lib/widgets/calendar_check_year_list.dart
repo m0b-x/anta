@@ -645,7 +645,7 @@ class CalendarCheckYearList {
   /// style, bold under the bold-text setting.
   static TextStyle _labelStyleOf(BuildContext context) => _ambient(
     context,
-    const TextStyle(
+    TextStyle(
       fontSize: FormMetrics.labelSize,
       height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
       fontWeight: FontWeight.w500,

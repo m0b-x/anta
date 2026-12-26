@@ -369,7 +369,7 @@ void main() {
     final back = inBar(
       find.descendant(of: find.byType(BackButton), matching: find.byType(Icon)),
     );
-    expect(tester.getSize(back), const Size.square(AppBarMetrics.glyphSize));
+    expect(tester.getSize(back), Size.square(AppBarMetrics.glyphSize));
     for (final icon in const [
       Icons.bookmarks_outlined,
       Icons.filter_alt_outlined,
@@ -377,7 +377,7 @@ void main() {
     ]) {
       expect(
         tester.getSize(inBar(find.byIcon(icon))),
-        const Size.square(AppBarMetrics.glyphSize),
+        Size.square(AppBarMetrics.glyphSize),
         reason: '$icon',
       );
     }

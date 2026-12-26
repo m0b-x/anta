@@ -27,6 +27,7 @@ CLAUDE.md is in your context: the architecture flow, the non-negotiable rules, t
 - **Permissions** (notifications, alarms, the Android 13+ flow): `references/permissions.md`.
 - **Note charts** (charts drawn from the numbers written in notes, issue #2; record `docs/note-charts-roadmap.md`, look in `docs/note-charts-specs/`): the drawer's Charts list `lib/pages/charts_page.dart` and a chart's page `lib/pages/chart_page.dart`, the hand-drawn plot kit in `lib/widgets/charts/`, `ChartService` (the `charts` table, v61, synced and in the backup) and `ChartDataService` (reads the notes; nothing but the definition is stored), the Chart action on a note (`NoteChartDoor`). A chart never writes a note, reads only while it is the current route, and never reads a partner's note: `references/note-charts.md`.
 - **Theme**: explicit `AppTheme` + `SurfaceRoles` (a seed cannot reproduce the approved palette); folder icons are `primary`, the mock carries one accent — guarded by `test/constants/app_theme_test.dart`.
+- **The Mac layout** (the macOS port; program `docs/macos-program.md`, the seam's record `docs/macos-seam.md`): one gate, `MacLayout.active` (`lib/core/mac_layout.dart`), and with it false nothing differs. With it on the home is `AppShell` (`lib/widgets/app_shell.dart`) over `ShellController` (`lib/services/shell_controller.dart`) — a sidebar from `AppPlace`, pages seated in columns through the same `AppNavigator.toX` calls, sheets as panels, the menu bar's commands answered by pages (`AppCommands`). How a page joins it: `references/mac-shell.md`.
 
 ## Good defaults for a new tracking feature
 
@@ -44,6 +45,7 @@ Prefer note markdown content, a counter or a setting over a new table; a new tab
 | `references/sync-and-accounts.md` | identity, pairing, the sync gateway seams | anything under the sync bloc or services |
 | `references/permissions.md` | the permission system and its Android rules | notification or alarm permission work |
 | `references/note-charts.md` | charts from a note's numbers: the model and the `charts` table, the reader, the two blocs, the plot kit, the pages, sheets and doors, the rules a change keeps, the tests | any change to a chart, to how it reads notes, or to the Chart action |
+| `references/mac-shell.md` | how a page joins the Mac layout: the gate, where a page lands, what it asks of its seat, its bar, sheets and messages, commands and the menu bar, the window, tests and the device | any page, sheet, bar, message or command that has to work on the Mac; before porting a surface |
 | `references/docs-index.md` | one line per design record in `docs/` | looking for the record of a past decision |
 
 The calendar's facts live under `calendar-events/references/`, the markdown engine's under `markdown-engine/references/`, persistence under `drift-migrations/references/`, the QA harness under `qa-emulator/references/`, the UI language under `ui-language/references/`.

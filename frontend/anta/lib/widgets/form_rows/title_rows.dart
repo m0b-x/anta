@@ -179,11 +179,11 @@ class _FormTitleRowBodyState extends State<_FormTitleRowBody> {
       excludeFromSemantics: true,
       onTap: _focusField,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
+        constraints: BoxConstraints(
           minHeight: FormMetrics.titleRowMinHeight,
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
+          padding: EdgeInsets.symmetric(
             horizontal: RowMetrics.groupInset,
             vertical: FormMetrics.titleRowVerticalPadding,
           ),
@@ -194,10 +194,10 @@ class _FormTitleRowBodyState extends State<_FormTitleRowBody> {
                 dimension: FormMetrics.rowLeadingSize,
                 child: Center(child: row.leading),
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(
+                  padding: EdgeInsets.only(
                     top: FormMetrics.titleFieldTopInset,
                   ),
                   child: Column(
@@ -251,7 +251,7 @@ class _FormTitleRowBodyState extends State<_FormTitleRowBody> {
                                         ),
                                       ),
                                       if (counter != null) ...[
-                                        const SizedBox(width: FormMetrics.gap),
+                                        SizedBox(width: FormMetrics.gap),
                                         counter,
                                       ],
                                     ],
@@ -297,15 +297,16 @@ class FormReadTitleRow extends FormDividedRow {
   /// by default, [FormMetrics.glyphSize] for a surface that trades the avatar
   /// for its glyph at large text — the 18 dp it frees keeps a one-word name
   /// whole at 2.0 on a small phone (the categories page's rule).
-  final double leadingSize;
+  double get leadingSize => _leadingSize ?? FormMetrics.rowLeadingSize;
+  final double? _leadingSize;
 
   const FormReadTitleRow({
     super.key,
     required this.leading,
     required this.title,
     this.caption,
-    this.leadingSize = FormMetrics.rowLeadingSize,
-  });
+    double? leadingSize,
+  }) : _leadingSize = leadingSize;
 
   @override
   double get dividerIndent =>
@@ -324,7 +325,7 @@ class FormReadTitleRow extends FormDividedRow {
         ),
         child: Padding(
           padding: captionText == null
-              ? const EdgeInsets.symmetric(
+              ? EdgeInsets.symmetric(
                   horizontal: RowMetrics.groupInset,
                   vertical: FormMetrics.titleRowVerticalPadding,
                 )
@@ -337,7 +338,7 @@ class FormReadTitleRow extends FormDividedRow {
                   child: Center(child: leading),
                 ),
               ),
-              const SizedBox(width: FormMetrics.gap),
+              SizedBox(width: FormMetrics.gap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -423,7 +424,7 @@ class FormHeroRow extends FormDividedRow {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: FormMetrics.heroRowMinHeight,
       ),
       child: Padding(
@@ -436,7 +437,7 @@ class FormHeroRow extends FormDividedRow {
         child: Row(
           children: [
             FormGlyph(icon: glyph),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,7 +486,7 @@ class FormHeroRow extends FormDividedRow {
                 ],
               ),
             ),
-            const SizedBox(width: FormMetrics.gap),
+            SizedBox(width: FormMetrics.gap),
             const FormChevron(),
           ],
         ),
@@ -498,7 +499,9 @@ class FormHeroRow extends FormDividedRow {
       hint: tooltip,
       onTap: onTap,
       child: ExcludeSemantics(
-        child: InkWell(onTap: onTap, child: row),
+        child: FocusRing(
+          child: InkWell(onTap: onTap, child: row),
+        ),
       ),
     );
     if (identifier case final id?) {
