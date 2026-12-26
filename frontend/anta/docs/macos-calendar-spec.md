@@ -24,7 +24,7 @@ One bar over both columns, not one per column: at 700 with the sidebar folded th
 | Day column's toggle | the sidebar's glyph mirrored (window with its trailing column), `onSurfaceVariant`, no ground | 28 × 28, glyph 18, 12 from the edge; the same glyph in both states | the painter of `SidebarToggleButton`, given a side |
 
 - **What gives way**, by one sum of measured widths, in this order: (1) the switch leaves the centre; (2) the title goes; (3) Saved filters moves into More, as its first entry with its glyph and its words; (4) the add button drops its date and keeps the glyph. Filter, More, the switch's words and the toggle never go.
-- At 700 × 480 with the sidebar folded and the system font: `en` and `de` keep everything at 1.0; `ro` drops the title; from 1.3 `de` drops the title; at 2.0 `ro` reaches step 3 or 4. At 1000 and over nothing goes.
+- At 700 × 480 with the sidebar folded and the system font: `en` and `de` keep everything at 1.0; `ro` drops the title; from 1.3 `en` and `de` drop it too, and `ro` reaches step 3. At 1000 and over nothing goes.
 - **Semantics.** Title: header, level 1. Switch: the ids `calendar-format-month`, `-two-weeks`, `-week` on the segments' labels (they leave the title menu, which the Mac does not draw). Add: label and tooltip `addEvent` with the spoken long date, id `calendar-add-event`. Toggle: tooltip `menuHideDayColumn` or `menuShowDayColumn` by state, `toggled` in the semantics, new id `calendar-day-column-toggle`. Kept: `calendar-saved-filters-open`, `calendar-filter-open`, `calendar-more`.
 - Buttons' hover, pressed and focus states are the toolbar's of the notes and editor specs. A filled button has no focus line from the theme yet: it takes a 2 px line in `onSurface`, 2 outside its edge.
 
