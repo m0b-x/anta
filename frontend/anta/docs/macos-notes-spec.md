@@ -92,12 +92,13 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 
 | Element | Value |
 | --- | --- |
-| Chevron | `chevron_right_rounded` / `expand_more_rounded`, drawn at 16 (new `sidebarChevronGlyph`) centred in the 12 slot (`sidebarChevronSize`), `onSurfaceVariant`; its target is the row's first 28 pt, and it unfolds without opening the folder |
+| Chevron | `chevron_right_rounded` / `expand_more_rounded`, drawn at 16 (new `sidebarChevronGlyph`) centred in the 12 slot (`sidebarChevronSize`), `onSurfaceVariant`, and `onSurface` while the pointer is at it; its target is the row's first 28 pt, and it unfolds without opening the folder |
 | Glyph | `folder_outlined` 16 (`sidebarGlyphSize`) `primary`, on Root and on the selected row too |
-| Label | 13 / w400 `onSurface`, one line, ellipsis, tooltip with the full name |
+| Label | 13 / w400 `onSurface`, no letter spacing, one line, ellipsis; the whole of it in a tooltip where it is cut, a heading's too |
 | Count | 11 (`sidebarCountSize`), tabular, `onSurfaceVariant`, 8 after the label, end 8; the same number the list shows for that folder; 0 is shown. All notes has one too. Root has none |
 | Selected | fill `secondaryContainer`; label and count `onSecondaryContainer` |
 | Hovered / focused | as the sidebar's other rows |
+| The list of them | scrolls as wide as the card, its bar in the 8 beside the rows; 8 under the last row, and round a row that is brought into sight (new `sidebarListClearance`) |
 
 ## 5. A selection
 
@@ -166,7 +167,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Row | button; `selected` for the current and for the selected row | `browser-row-<id>`, `browser-drag-handle-<n>` |
 | A row's menu | the phone's action ids, and `row-action-label`; on a partner's folder one entry, off, whose label says why | `row-action-reason` |
 | Sidebar folder | button, "name, count", `selected`, and `expanded` where it holds others | `sidebar-root`; `sidebar-folder-<id>` |
-| Its chevron | button, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
+| Its chevron | button, `expanded`, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
 | Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
 
 New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels.
