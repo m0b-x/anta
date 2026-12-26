@@ -15099,6 +15099,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuShowDayColumn => 'Show Day Column';
 
   @override
+  String calendarMoreEvents(int count) {
+    return '+$count more';
+  }
+
+  @override
   String get menuTwoWeeks => '2 Weeks';
 
   @override

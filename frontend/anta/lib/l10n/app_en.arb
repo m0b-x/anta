@@ -18595,6 +18595,13 @@
   "@menuShowDayColumn": {
     "description": "Mac menu bar, View menu: what Hide Day Column reads while the day column is hidden"
   },
+  "calendarMoreEvents": "+{count} more",
+  "@calendarMoreEvents": {
+    "description": "Last line of a day in the Mac calendar's grid: how many of the day's events the cell has no room to name. Very little width: a cell too narrow for it shows the number alone",
+    "placeholders": {
+      "count": { "type": "int", "example": "3" }
+    }
+  },
   "menuTwoWeeks": "2 Weeks",
   "@menuTwoWeeks": {
     "description": "Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week"

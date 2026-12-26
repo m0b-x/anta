@@ -3983,6 +3983,7 @@
   "menuShowSidebar": "Afișați bara laterală",
   "menuHideDayColumn": "Ascundeți coloana zilei",
   "menuShowDayColumn": "Afișați coloana zilei",
+  "calendarMoreEvents": "+încă {count}",
   "menuTwoWeeks": "2 săptămâni",
   "menuPreviewNote": "Previzualizați notița",
   "menuZoomIn": "Zoom înainte",

@@ -22012,6 +22012,12 @@ abstract class AppLocalizations {
   /// **'Show Day Column'**
   String get menuShowDayColumn;
 
+  /// Last line of a day in the Mac calendar's grid: how many of the day's events the cell has no room to name. Very little width: a cell too narrow for it shows the number alone
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String calendarMoreEvents(int count);
+
   /// Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week
   ///
   /// In en, this message translates to:

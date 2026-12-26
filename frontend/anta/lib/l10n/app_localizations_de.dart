@@ -15200,6 +15200,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuShowDayColumn => 'Tagesspalte einblenden';
 
   @override
+  String calendarMoreEvents(int count) {
+    return '+$count weitere';
+  }
+
+  @override
   String get menuTwoWeeks => '2 Wochen';
 
   @override

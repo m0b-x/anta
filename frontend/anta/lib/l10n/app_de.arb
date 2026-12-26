@@ -5108,6 +5108,7 @@
   "menuShowSidebar": "Seitenleiste einblenden",
   "menuHideDayColumn": "Tagesspalte ausblenden",
   "menuShowDayColumn": "Tagesspalte einblenden",
+  "calendarMoreEvents": "+{count} weitere",
   "menuTwoWeeks": "2 Wochen",
   "menuPreviewNote": "Notizvorschau",
   "menuZoomIn": "Vergrößern",
