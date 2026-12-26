@@ -30,13 +30,17 @@ class TextZoom extends ValueNotifier<double> {
   bool get canZoomIn => value < steps.last;
   bool get canZoomOut => value > steps.first;
 
-  /// Takes up what an earlier launch kept. A value that is no step, another
+  /// Whether this launch picked a size itself, which is newer than any kept.
+  bool _isPicked = false;
+
+  /// Takes up what an earlier launch kept, unless a size was picked meanwhile:
+  /// the menu is there before the first page. A value that is no step, another
   /// build's, is left aside. Never throws: the launch waits for it.
   Future<void> restore() async {
     try {
       final preferences = await SharedPreferences.getInstance();
       final kept = preferences.getDouble(SettingsKeys.macTextZoom);
-      if (steps.contains(kept)) value = kept!;
+      if (!_isPicked && steps.contains(kept)) value = kept!;
     } catch (e, st) {
       debugPrint('[TextZoom] not restored: $e\n$st');
     }
@@ -53,7 +57,10 @@ class TextZoom extends ValueNotifier<double> {
   void reset() => _pick(actualSize);
 
   Future<void> _pick(double step) async {
-    if (step == value) return;
+    // The first is kept even when it changes nothing: Actual Size picked
+    // before [restore] is through is not the size that was kept.
+    if (_isPicked && step == value) return;
+    _isPicked = true;
     value = step;
     try {
       final preferences = await SharedPreferences.getInstance();

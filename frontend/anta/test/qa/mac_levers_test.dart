@@ -195,6 +195,56 @@ void main() {
       },
     );
 
+    test('window reopen goes by the system and not by the app, and waits for '
+        'the window', () async {
+      final mac = _Mac()..visible = false;
+      var asked = 0;
+      mac.onRequest = (mac) {
+        expect(mac.reopened, 1);
+        if (++asked == 2) mac.visible = true;
+      };
+      expect(await mac.run(['window', 'reopen']), 0);
+      expect(
+        mac.sent,
+        everyElement(isNot(contains(AgentKeys.action))),
+        reason: 'the agent only reports',
+      );
+      expect(mac.said.single, startsWith('window: visible  1280x800'));
+
+      mac
+        ..visible = false
+        ..onRequest = null;
+      expect(await mac.run(['window', 'reopen', '--timeout', '0']), exitTarget);
+      expect(mac.said.last, contains('is not visible'));
+    });
+
+    test('window --expect and --inset judge what it is, once an action is '
+        'done', () async {
+      final mac = _Mac();
+      Future<int?> window(List<String> words) =>
+          mac.run(['window', ...words, '--timeout', '0']);
+      expect(await window(['--expect', 'visible']), 0);
+      expect(await window(['--expect', 'hidden']), exitTarget);
+      expect(mac.said.last, contains('is not hidden'));
+      expect(await window(['--inset', '79']), 0);
+      expect(await window(['--inset', '0']), exitTarget);
+      expect(mac.said.last, contains('no leadingInset of 0'));
+
+      // Hidden a moment after the key: Dart writes first.
+      var asked = 0;
+      mac.onRequest = (mac) => mac.visible = ++asked < 3;
+      expect(
+        await mac.run(['window', 'key', 'cmd+w', '--expect', 'hidden']),
+        0,
+      );
+      expect(
+        mac.sent.where((sent) => sent.containsKey(AgentKeys.action)),
+        hasLength(1),
+        reason: 'the key is pressed once',
+      );
+      expect(mac.said.last, startsWith('sent cmd+w  window: hidden'));
+    });
+
     test(
       'window refuses what it does not know before it asks the app',
       () async {
@@ -208,6 +258,9 @@ void main() {
           ['window', 'key', 'q+cmd'],
           ['window', 'key', 'f5'],
           ['window', 'show', '--quits'],
+          ['window', 'key', 'cmd+q', '--quits', '--expect', 'hidden'],
+          ['window', 'reopen', 'now'],
+          ['window', '--inset', 'wide'],
           ['window', 'click'],
           ['window', 'click', '10,20', '--mod', 'q'],
           ['window', 'show', '--mod', 'cmd'],
@@ -488,6 +541,9 @@ class _Mac implements VmServiceClient {
   final List<String> said = [];
 
   bool visible = true;
+
+  /// How often the system was asked to open the app again.
+  int reopened = 0;
   List<num> content = const [1280, 800];
   bool qaMode = true;
   bool key = true;
@@ -644,6 +700,9 @@ class _Device implements Device {
 
   @override
   Future<int?> appPid() async => app.running ? 1 : null;
+
+  @override
+  Future<void> bringToFront() async => app.reopened++;
 
   @override
   String get logName => 'app.log';

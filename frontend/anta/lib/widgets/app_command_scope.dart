@@ -72,7 +72,10 @@ class _AppCommandScopeState extends State<AppCommandScope> {
       return route.isCurrent ? AppCommandPlace.popup : null;
     }
     if (!(seat?.isShown ?? true)) return null;
-    if (FocusScope.of(context, createDependency: false).hasFocus) {
+    // By what the scope around it remembers and not by `hasFocus`: a popup has
+    // taken the keys, and of a hidden window the root scope has them.
+    final keys = FocusScope.of(context, createDependency: false);
+    if (identical(keys.enclosingScope?.focusedChild, keys)) {
       return AppCommandPlace.keyedPage;
     }
     return seat is ColumnSeat && seat.column == ShellColumn.list

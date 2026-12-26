@@ -1,0 +1,17 @@
+# A click on the Dock's icon right after a close: the hide still to come is
+# called off, and the window stays.
+# - The close is made in full screen, where the hide waits for the way out:
+#   that takes a second, and in a window there is no moment to be in time for.
+# - `--expect visible` straight after the close is what shows that the hide was
+#   still to come; the settle after the reopen outlasts the way out.
+tap id:sidebar-counters --wait id:settings-bar-counters
+menu View --choose "Enter Full Screen"
+menu View --has "*Exit Full Screen fn F" --timeout 15
+window --inset 0
+menu File --choose "Close Window"
+window --expect visible
+window reopen --settle 4000
+menu View --has "*Enter Full Screen fn F" --timeout 15
+window --expect visible --inset 79
+expect id:settings-bar-counters
+errors --strict

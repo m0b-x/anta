@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/core/qa/qa_mode.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -150,6 +153,45 @@ void main() {
     });
     expect(answer[AgentKeys.errorKind], AgentErrorKinds.device);
     expect(answer[AgentKeys.error], contains('in full screen'));
+  }, variant: _mac);
+
+  testWidgets('back goes the road of the menu\'s Back while that is enabled, '
+      'and else pops what is in front', (tester) async {
+    MacLayout.debugActive = true;
+    addTearDown(() => MacLayout.debugActive = null);
+    var wentBack = 0;
+    var isEnabled = true;
+    addTearDown(
+      AppCommands.instance.publishBase({
+        AppCommandId.goBack: AppCommandBinding(
+          invoke: () => wentBack++,
+          isEnabled: () => isEnabled,
+        ),
+      }),
+    );
+    final navigator = GlobalKey<NavigatorState>();
+    PageRoute<void> page(String name) => PageRouteBuilder(
+      pageBuilder: (_, _, _) => Text(name, textDirection: TextDirection.ltr),
+    );
+    await tester.pumpWidget(
+      WidgetsApp(
+        navigatorKey: navigator,
+        color: const Color(0xFF000000),
+        onGenerateRoute: (_) => page('home'),
+      ),
+    );
+    unawaited(navigator.currentState!.push(page('over it')));
+    await tester.pumpAndSettle();
+    const back = {AgentKeys.op: AgentOps.key, AgentKeys.name: 'back'};
+
+    expect((await ask(tester, back))[AgentKeys.popped], isTrue);
+    expect(wentBack, 1);
+    expect(navigator.currentState!.canPop(), isTrue);
+
+    isEnabled = false;
+    expect((await ask(tester, back))[AgentKeys.popped], isTrue);
+    expect(wentBack, 1);
+    expect(navigator.currentState!.canPop(), isFalse);
   }, variant: _mac);
 
   group('the markers', () {

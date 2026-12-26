@@ -3422,8 +3422,35 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
   WindowCommand({this.quitPatience = const Duration(seconds: 15)}) {
     addQuitsFlag(argParser, 'With `key`: the key ends the app (cmd+q).');
     addHeldKeysOption(argParser);
+    argParser
+      ..addOption(
+        'expect',
+        allowed: _states,
+        help:
+            'Exit 2 unless the window is so: in the Dock it is hidden too. '
+            'With an action, once that is done.',
+      )
+      ..addOption(
+        'inset',
+        help:
+            'Exit 2 unless the window\'s buttons end so many points from its '
+            'edge: 0 in full screen.',
+      )
+      ..addOption(
+        'timeout',
+        defaultsTo: '5',
+        help: 'Seconds to keep re-checking what --expect and --inset ask.',
+      );
     addPostActionOptions(argParser);
   }
+
+  static const String _visible = 'visible';
+  static const String _hidden = 'hidden';
+  static const List<String> _states = [_hidden, _visible];
+
+  /// The one action that is the tool's own: it reaches the app through the
+  /// system, as a click on the Dock's icon does.
+  static const String _reopen = 'reopen';
 
   @override
   final Duration quitPatience;
@@ -3435,9 +3462,10 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
   String get description =>
       'macOS: the native window — `window` (its state), `window show`, '
       '`window close` (what the close button does: the window hides), '
+      '`window reopen` (what a click on the Dock\'s icon does), '
       '`window size 1280x800`, `window key escape|cmd+q|…` and '
       '`window click <target>` (through AppKit, where `key` and `click` start '
-      'inside Flutter).';
+      'inside Flutter). `--expect hidden|visible` checks it.';
 
   @override
   Future<int> run() async {
@@ -3446,6 +3474,12 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
     final quits = readQuits();
     if (quits && action != AgentWindowActions.key) {
       throw UsageFailure('--quits goes with `window key <chord>`');
+    }
+    final expected = argResults!['expect'] as String?;
+    final inset = intOption('inset');
+    final seconds = intOption('timeout') ?? 5;
+    if (quits && (expected != null || inset != null)) {
+      throw UsageFailure('--quits leaves no window for --expect and --inset');
     }
     final clicks = action == AgentWindowActions.click;
     if (!clicks) {
@@ -3471,11 +3505,15 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
         : null;
     if (chord != null) agentWindowKey(chord.key, refuse: _refuseKey);
     if (size == null && chord == null && !clicks) {
-      const plain = [AgentWindowActions.show, AgentWindowActions.close];
+      const plain = [
+        AgentWindowActions.show,
+        AgentWindowActions.close,
+        _reopen,
+      ];
       if (rest.length > 1 || (action != null && !plain.contains(action))) {
         throw UsageFailure(
-          'window takes nothing, show, close, size <WxH>, key <chord> or '
-          'click <target> (got "${rest.join(' ')}")',
+          'window takes nothing, show, close, reopen, size <WxH>, key <chord> '
+          'or click <target> (got "${rest.join(' ')}")',
         );
       }
     }
@@ -3489,7 +3527,8 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
     final point = clicked == null
         ? null
         : pressPoint(await target(named: clicked));
-    final report = await agent.window(action, {
+    if (action == _reopen) await (await context.device()).bringToFront();
+    var report = await agent.window(action == _reopen ? null : action, {
       if (point case (final x, final y, _)) ...{
         AgentKeys.x: x,
         AgentKeys.y: y,
@@ -3501,6 +3540,19 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
       },
       if (chord != null) ..._keyArguments(chord),
     });
+    final asked = expected ?? (action == _reopen ? _visible : null);
+    List<String> misses() => [
+      if (asked != null && (report['visible'] == true) != (asked == _visible))
+        'is not $asked',
+      if (inset != null && (report['leadingInset'] as num).round() != inset)
+        'has no leadingInset of $inset',
+    ];
+    // A close is written before it hides, and a reopen comes by the system.
+    final deadline = DateTime.now().add(Duration(seconds: seconds));
+    while (misses().isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await pause(const Duration(milliseconds: 100));
+      report = await agent.window();
+    }
     final content = (report['content'] as List).cast<num>();
     final got = '${content[0].round()}x${content[1].round()}';
     if (point case (final x, final y, final description)) {
@@ -3532,6 +3584,9 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
         'the window is still ${wanted ? 'hidden' : 'visible'} after '
         '`window $action`',
       );
+    }
+    if (misses() case final left when left.isNotEmpty) {
+      throw TargetFailure('the window ${left.join(' and ')} after ${seconds}s');
     }
     await runPostActions();
     return 0;
@@ -3566,8 +3621,8 @@ class MenuCommand extends QaCommand with MacVerb {
       ..addOption(
         'choose',
         help:
-            'Chooses the item of this title, as a click on it does; exit 2 '
-            'while it is disabled.',
+            'Chooses the item of this title, as a click on it does, a '
+            'submenu\'s as "Submenu ▸ Item"; exit 2 while it is disabled.',
       )
       ..addOption(
         'timeout',

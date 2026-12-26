@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +12,7 @@ import 'package:anta/services/text_zoom.dart';
 import 'package:anta/widgets/app_text_zoom.dart';
 
 import '../support/mac_layout_variant.dart';
+import '../support/scripted_prefs_store.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -67,6 +70,40 @@ void main() {
         final zoom = TextZoom();
         await zoom.restore();
         expect(zoom.value, value, reason: '$stored');
+      }
+    });
+
+    test('one that cannot be kept still zooms', () async {
+      ScriptedPrefsStore.install().failWrite = (_) => true;
+      final zoom = TextZoom()..zoomIn();
+      await pumpEventQueue();
+      expect(zoom.value, 1.15);
+      zoom.zoomIn();
+      await pumpEventQueue();
+      expect(zoom.value, 1.3);
+    });
+
+    test('one picked before the kept one is read stays, and is kept in its '
+        'place', () async {
+      for (final (pick, value) in <(void Function(TextZoom), double)>[
+        ((zoom) => zoom.zoomIn(), 1.15),
+        ((zoom) => zoom.reset(), 1.0),
+      ]) {
+        final read = Completer<void>();
+        final store = ScriptedPrefsStore.install({
+          SettingsKeys.macTextZoom: 1.5,
+        });
+        store.onRead = (_) => read.future;
+        // Asked for before, as the launch does: whoever asks first is told
+        // last, and the restore would find the pick already there.
+        unawaited(SharedPreferences.getInstance());
+        final zoom = TextZoom();
+        final restored = zoom.restore();
+        pick(zoom);
+        read.complete();
+        await restored;
+        expect(zoom.value, value);
+        expect(await kept(), value);
       }
     });
 

@@ -260,8 +260,9 @@ abstract final class AgentWindowActions {
   static const String menu = 'menu';
 
   /// Chooses the item [AgentKeys.name] of the menu [AgentKeys.menu], both by
-  /// title, as a click on it does, and is refused what a click is. For the
-  /// items with no shortcut and those whose shortcut is the system's.
+  /// title, as a click on it does, and is refused what a click is. A submenu's
+  /// is `Submenu ▸ Item`. For the items with no shortcut and those whose
+  /// shortcut is the system's.
   static const String choose = 'choose';
 
   static const List<String> all = [

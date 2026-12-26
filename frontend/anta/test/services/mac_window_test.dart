@@ -258,6 +258,26 @@ void main() {
       );
     });
 
+    test('ends an Escape nobody wanted, and passes every other key on', () {
+      final keyDown = body(swift, 'func keyDown(with event: NSEvent)');
+      expect(keyDown, contains('guard Self.phoneLayout || !cancels else'));
+      expect(keyDown, contains('super.keyDown(with: event)'));
+    });
+
+    test('gives Flutter the keys only when nobody has them', () {
+      expect(
+        body(swift, 'func windowDidBecomeKey('),
+        contains('giveFlutterTheKeys()'),
+      );
+      expect(
+        body(swift, 'func giveFlutterTheKeys()'),
+        contains(
+          'guard !Self.phoneLayout, '
+          'firstResponder == nil || firstResponder === self',
+        ),
+      );
+    });
+
     test('waits for a close longer than a write may take', () {
       final patience = RegExp(
         r'closePatience: TimeInterval = (\d+)',

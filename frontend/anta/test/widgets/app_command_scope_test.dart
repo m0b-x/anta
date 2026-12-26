@@ -232,6 +232,54 @@ void main() {
     expect(answering(), 'list');
   });
 
+  testWidgets('a page beneath a popup is disabled and still says what is '
+      'checked, the one that had the keys before the one beside it', (
+    tester,
+  ) async {
+    final detail = node();
+    AppCommandScope checking(String name, {required bool isChecked}) =>
+        AppCommandScope(
+          commands: {
+            AppCommandId.showMonth: AppCommandBinding(
+              invoke: () => ran.add(name),
+              isChecked: () => isChecked,
+            ),
+            AppCommandId.closeWindow: run(name),
+          },
+          child: Scaffold(
+            body: name == 'detail' ? TextField(focusNode: detail) : null,
+          ),
+        );
+    await openBoth(
+      tester,
+      list: checking('list', isChecked: false),
+      detail: checking('detail', isChecked: true),
+    );
+    addTearDown(
+      commands.publishBase({
+        AppCommandId.closeWindow: AppCommandBinding(
+          invoke: () => ran.add('app'),
+          worksInPopups: true,
+        ),
+      }),
+    );
+    detail.requestFocus();
+    await tester.pump();
+    AppCommandState state() =>
+        commands.bindingOf(AppCommandId.showMonth)!.read();
+    expect(state().isEnabled, isTrue);
+    expect(state().isChecked, isTrue);
+
+    await openSheet(tester);
+    expect(state().isEnabled, isFalse);
+    expect(state().isChecked, isTrue);
+    expect(answering(AppCommandId.showMonth), isNull);
+    expect(answering(AppCommandId.closeWindow), 'app');
+    await back(tester);
+    expect(state().isEnabled, isTrue);
+    expect(answering(AppCommandId.showMonth), 'detail');
+  });
+
   testWidgets('the keys stay with the detail\'s page while the list goes into '
       'a folder and back', (tester) async {
     final detail = node();

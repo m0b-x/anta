@@ -169,17 +169,28 @@ class _MacMenuBarState extends State<_MacMenuBar> {
     return KeyEventResult.handled;
   }
 
-  /// Runs [id], or the line of its submenu that [choose] finds.
+  /// Runs [id], or the line of its submenu that [choose] finds. Asked again
+  /// first, for the menu may be older than what it says.
   ///
   /// The menu bar outlives the window. Closed or in the Dock the window comes
-  /// back first, or the choice would seem to do nothing, and a new note would
-  /// be made where nobody sees it. Whether it is there is the window's to say:
-  /// the app's lifecycle turns to hidden a moment after it.
-  void _run(AppCommandId id, {VoidCallback? Function()? choose}) {
+  /// back before a command that will run, or the choice would seem to do
+  /// nothing, and a new note would be made where nobody sees it. Whether it is
+  /// there is the window's to say: the app's lifecycle turns to hidden a
+  /// moment after it.
+  void _run(
+    AppCommandId id, {
+    VoidCallback? Function(List<AppCommandChild> children)? choose,
+  }) {
+    final binding = widget.commands.bindingOf(id);
+    if (binding == null) return;
+    final state = binding.read();
+    if (!state.isEnabled) return;
+    final run = choose == null ? binding.invoke : choose(state.children);
+    if (run == null) return;
     if (id != AppCommandId.closeWindow && id != AppCommandId.showWindow) {
       unawaited(widget.window.bringBack());
     }
-    choose == null ? widget.commands.invoke(id) : choose()?.call();
+    run();
   }
 
   /// Reads the menus anew and answers whether they differ. Only then are they
@@ -268,13 +279,10 @@ class _MacMenuBarState extends State<_MacMenuBar> {
       label: label,
       onSelected: () => _run(
         id,
-        choose: () {
-          final children =
-              widget.commands.bindingOf(id)?.read().children ?? const [];
-          return index < children.length && children[index].label == label
-              ? children[index].invoke
-              : null;
-        },
+        choose: (children) =>
+            index < children.length && children[index].label == label
+            ? children[index].invoke
+            : null,
       ),
     );
   }

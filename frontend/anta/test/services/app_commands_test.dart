@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/core/mac_layout.dart';
@@ -129,6 +131,55 @@ void main() {
     expect(told, 2);
   });
 
+  test('a telling lost with its zone keeps no later one back', () async {
+    // As a widget test ends with its queue, microtasks and all.
+    runZoned(
+      commands.refresh,
+      zoneSpecification: ZoneSpecification(scheduleMicrotask: (_, _, _, _) {}),
+    );
+    commands.refresh();
+    await pumpEventQueue();
+    expect(told, 1);
+  });
+
+  group('what throws while it is asked costs its own answers, and is '
+      'reported:', () {
+    final reported = <Object>[];
+    setUp(() {
+      reported.clear();
+      final report = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = report);
+    });
+
+    test('where a page stands', () {
+      commands
+        ..publish({
+          AppCommandId.save: run('gone'),
+        }, place: () => throw StateError('gone'))
+        ..publish({
+          AppCommandId.save: run('list'),
+        }, place: () => AppCommandPlace.listPage);
+      expect(answering(), 'list');
+      expect(reported, [isStateError]);
+    });
+
+    test('what has the keys', () async {
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      node
+          .attach(_GoneContext())
+          .reparent(parent: FocusManager.instance.rootScope);
+      node.requestFocus();
+      await pumpEventQueue();
+      expect(node.hasPrimaryFocus, isTrue);
+
+      commands.publish({AppCommandId.save: run('save')});
+      expect(answering(), 'save');
+      expect(reported, [isStateError]);
+    });
+  });
+
   test('a published map is read live', () {
     final answers = {AppCommandId.save: run('first')};
     commands.publish(answers);
@@ -195,4 +246,13 @@ void main() {
     expect(ran, isEmpty);
     expect(told, 0);
   });
+}
+
+/// The context of a widget on its way out, which refuses to look around.
+class _GoneContext implements BuildContext {
+  @override
+  bool get mounted => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('gone');
 }

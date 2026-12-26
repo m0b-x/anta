@@ -250,6 +250,31 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   func windowDidBecomeKey(_ notification: Notification) {
     // The system can move the buttons while the app is not looking.
     updateLeadingInset()
+    giveFlutterTheKeys()
+  }
+
+  /// Hands the keys to Flutter when nothing in the window has them. AppKit does
+  /// it at launch and Flutter after a text field, so this is for whatever way
+  /// back those two miss; whoever holds the keys, a native field too, stays.
+  private func giveFlutterTheKeys() {
+    guard !Self.phoneLayout, firstResponder == nil || firstResponder === self,
+      let flutter = contentViewController?.view.subviews.first(where: \.acceptsFirstResponder)
+    else { return }
+    makeFirstResponder(flutter)
+  }
+
+  /// Ends an Escape or a ⌘. that nothing in the app wanted, which Flutter hands
+  /// back to the window. AppKit would now look for a Cancel button by a key
+  /// event of its own making, and Flutter, not knowing that one, would take it
+  /// for a new press and hand it back as well: over and over, for as long as
+  /// the app runs, closing whatever opens next.
+  override func keyDown(with event: NSEvent) {
+    let escape: UInt16 = 53
+    let cancels =
+      event.keyCode == escape
+      || event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "."
+    guard Self.phoneLayout || !cancels else { return }
+    super.keyDown(with: event)
   }
 
   func windowWillEnterFullScreen(_ notification: Notification) {
@@ -494,13 +519,20 @@ extension MainFlutterWindow {
     case "probeChoose":
       let menu = arguments["menu"] as? String ?? ""
       let title = arguments["item"] as? String ?? ""
-      guard let submenu = NSApp.mainMenu?.item(withTitle: menu)?.submenu,
-        let item = submenu.item(withTitle: title)
-      else { return refuse(result, "target", "no \"\(title)\" in the menu \"\(menu)\"") }
-      guard item.isEnabled else {
-        return refuse(result, "target", "\"\(title)\" in the menu \"\(menu)\" is disabled")
+      var owner = NSApp.mainMenu?.item(withTitle: menu)?.submenu
+      var chosen: NSMenuItem?
+      // Down to the item, through a submenu where the title names one.
+      for (depth, part) in title.components(separatedBy: " ▸ ").enumerated() {
+        if depth > 0 { owner = chosen?.submenu }
+        chosen = owner?.item(withTitle: part)
+        guard let chosen else {
+          return refuse(result, "target", "no \"\(title)\" in the menu \"\(menu)\"")
+        }
+        guard chosen.isEnabled else {
+          return refuse(result, "target", "\"\(part)\" in the menu \"\(menu)\" is disabled")
+        }
       }
-      submenu.performActionForItem(at: submenu.index(of: item))
+      if let owner, let chosen { owner.performActionForItem(at: owner.index(of: chosen)) }
       result(nil)
     default:
       return false
@@ -534,6 +566,7 @@ extension MainFlutterWindow {
       "contentMin": [contentMinSize.width, contentMinSize.height].map(Double.init),
       "visible": isVisible,
       "key": isKeyWindow,
+      "firstResponder": firstResponder.map { "\(type(of: $0))" },
       "fullScreen": styleMask.contains(.fullScreen),
       "movable": isMovable,
       "leadingInset": Double(leadingInset),

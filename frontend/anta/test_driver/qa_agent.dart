@@ -10,6 +10,7 @@ import 'package:anta/core/qa/qa_overrides.dart';
 import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/core/di/injection.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:alarm/alarm.dart';
 import 'package:anta/services/alert_gateway.dart';
@@ -1479,9 +1480,18 @@ class QaAgent {
     return {AgentKeys.name: logical, 'handled': handled};
   }
 
-  /// With the Mac's shell in front the navigator has only the home, which
-  /// never pops: back is then asked of the column, as a page's own is.
+  /// The Mac's Go ▸ Back where that is enabled, so that a flow goes the road a
+  /// person does. Else what only a phone's back has: it closes a popup, and
+  /// ends what the page in front holds open, a selection say. That page is
+  /// asked in its column, for the navigator has only the home there, which
+  /// never pops.
   Future<bool> _back() async {
+    final menus = AppCommands.instance.bindingOf(AppCommandId.goBack);
+    if (menus != null && menus.read().isEnabled) {
+      menus.invoke();
+      await _settle();
+      return true;
+    }
     final navigators = find.byType(Navigator);
     if (navigators.evaluate().isEmpty) return false;
     final root = _controller.state<NavigatorState>(navigators.first);

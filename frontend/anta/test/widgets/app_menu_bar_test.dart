@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/mac_window.dart';
@@ -429,6 +430,111 @@ void main() {
     expect(enabled('Edit', 'Paste'), isFalse);
   });
 
+  testWidgets('what a text that takes no typing cannot do is disabled, and '
+      'does not run on its page', (tester) async {
+    useMacLayout(tester);
+    final (area, field) = (FocusNode(), FocusNode());
+    addTearDown(area.dispose);
+    addTearDown(field.dispose);
+    const six = ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All'];
+    List<String> usable() => [
+      for (final title in six)
+        if (enabled('Edit', title)) title,
+    ];
+    await tester.pumpWidget(
+      app(
+        home: AppCommandScope(
+          commands: {
+            for (final id in const [
+              AppCommandId.undo,
+              AppCommandId.redo,
+              AppCommandId.cut,
+              AppCommandId.copy,
+              AppCommandId.paste,
+              AppCommandId.selectAll,
+            ])
+              id: AppCommandBinding(invoke: () {}),
+          },
+          child: Scaffold(
+            body: Column(
+              children: [
+                SelectionArea(focusNode: area, child: const Text('squat')),
+                SelectableText('ABCD', focusNode: field),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(usable(), six);
+    for (final text in [area, field]) {
+      text.requestFocus();
+      await tester.pumpAndSettle();
+      expect(text.hasPrimaryFocus, isTrue);
+      expect(usable(), ['Copy', 'Select All']);
+    }
+  });
+
+  testWidgets('a field beneath a popup that takes no keys answers nothing', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    final field = FocusNode();
+    addTearDown(field.dispose);
+    await tester.pumpWidget(
+      app(
+        home: Scaffold(body: TextField(focusNode: field)),
+      ),
+    );
+    field.requestFocus();
+    await tester.pumpAndSettle();
+    expect(enabled('Edit', 'Paste'), isTrue);
+
+    unawaited(
+      showGeneralDialog<void>(
+        context: AppNavigator.navigatorKey.currentContext!,
+        requestFocus: false,
+        pageBuilder: (_, _, _) => const Text('menu'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(field.hasPrimaryFocus, isTrue);
+    expect(enabled('Edit', 'Paste'), isFalse);
+    AppNavigator.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(enabled('Edit', 'Paste'), isTrue);
+  });
+
+  testWidgets('a text whose action throws when it is asked costs that item '
+      'and no other', (tester) async {
+    useMacLayout(tester);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    final reported = <Object>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    await tester.pumpWidget(
+      app(
+        home: Actions(
+          actions: {CopySelectionTextIntent: _FailingAction()},
+          child: Scaffold(
+            body: SelectionArea(focusNode: focus, child: const Text('squat')),
+          ),
+        ),
+      ),
+    );
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    FlutterError.onError = report;
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(reported, isNotEmpty);
+    expect(reported, everyElement(isStateError));
+    expect(enabled('Edit', 'Copy'), isFalse);
+    expect(enabled('Edit', 'Select All'), isTrue);
+    expect(enabled('File', 'Close Window'), isTrue);
+  });
+
   testWidgets('the keys going from field to field set no menu', (tester) async {
     useMacLayout(tester);
     final (one, two) = (FocusNode(), FocusNode());
@@ -644,6 +750,119 @@ void main() {
     expect(zoom.value, 1.15);
   });
 
+  testWidgets('one that was disabled since the menu was drawn runs nothing and '
+      'leaves the window closed', (tester) async {
+    await pumpShell(tester);
+    var isEnabled = true;
+    var children = [(label: 'Swim', invoke: () => log.add('swim'))];
+    addTearDown(
+      commands.publish({
+        AppCommandId.newNote: AppCommandBinding(
+          invoke: () => log.add('note'),
+          isEnabled: () => isEnabled,
+        ),
+        AppCommandId.newEventFromTemplate: AppCommandBinding.submenu(
+          children: () => children,
+        ),
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(enabled('File', 'New Note'), isTrue);
+    log.clear();
+    isEnabled = false;
+    children = [(label: 'Run', invoke: () => log.add('run'))];
+    await choose(tester, ['File', 'New Note']);
+    await choose(tester, ['File', 'New Event from Template', 'Swim']);
+    expect(log, isEmpty);
+  });
+
+  testWidgets('of a hidden window the page and the field that had the keys '
+      'last still answer', (tester) async {
+    final field = FocusNode();
+    addTearDown(field.dispose);
+    await pumpShell(
+      tester,
+      places: {
+        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+        NavDestinationKind.note: (_) => PagePlace.detail,
+      },
+    );
+    Future<void> open(NavDestination place, String name, Widget child) async {
+      unawaited(
+        AppNavigator.rootPush<void>(
+          AppCommandScope(
+            commands: {
+              AppCommandId.save: AppCommandBinding(invoke: () => log.add(name)),
+              if (name == 'detail')
+                AppCommandId.bold: AppCommandBinding(
+                  invoke: () => log.add('bold'),
+                  isEnabled: () => AppCommands.hasKeys(field),
+                ),
+            },
+            child: Scaffold(body: child),
+          ),
+          destination: place,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open(allNotesPlace, 'list', const SizedBox());
+    await open(
+      NavDestination.note(noteId: 'n1', folderId: 'f1'),
+      'detail',
+      TextField(focusNode: field),
+    );
+    expect(enabled('Format', 'Bold'), isFalse);
+    field.requestFocus();
+    await tester.pumpAndSettle();
+    expect(enabled('Format', 'Bold'), isTrue);
+
+    // The app on macOS listens from its start; a test's focus manager is
+    // built before it is one.
+    FocusManager.instance.listenToApplicationLifecycleChangesIfSupported();
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    final set = timesSet;
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    // No frame comes while it is hidden.
+    await tester.idle();
+    expect(field.hasFocus, isFalse);
+    expect(FocusManager.instance.primaryFocus, FocusManager.instance.rootScope);
+    log.clear();
+    for (final path in [
+      ['File', 'Save'],
+      ['Format', 'Bold'],
+    ]) {
+      await messenger.handlePlatformMessage(
+        SystemChannels.menu.name,
+        SystemChannels.menu.codec.encodeMethodCall(
+          MethodCall('Menu.selectedCallback', line(path)['id']),
+        ),
+        (_) {},
+      );
+    }
+    expect(log, [
+      MacWindow.bringBackMethod,
+      'detail',
+      MacWindow.bringBackMethod,
+      'bold',
+    ]);
+    expect(commands.bindingOf(AppCommandId.paste)!.read().isEnabled, isTrue);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(field.hasFocus, isTrue);
+    expect(timesSet, set, reason: 'nothing in the menus has changed');
+  });
+
   testWidgets('neither Settings nor the guide opens over the onboarding, and '
       'both do once it has given way to the shell', (tester) async {
     onboarding = true;
@@ -766,6 +985,14 @@ void main() {
     expect(restored, isPositive);
     expect(restored, lessThan(source.indexOf('_showOnboarding = !completed')));
   });
+}
+
+class _FailingAction extends Action<CopySelectionTextIntent> {
+  @override
+  bool isEnabled(CopySelectionTextIntent intent) => throw StateError('gone');
+
+  @override
+  void invoke(CopySelectionTextIntent intent) {}
 }
 
 /// The shortcut of [line] as a menu draws it, letters as AppKit is handed them.

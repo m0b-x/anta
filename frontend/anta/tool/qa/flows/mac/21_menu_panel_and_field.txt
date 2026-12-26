@@ -1,7 +1,8 @@
 # Under a panel the menus keep what is the window's, and the field with the
 # keys keeps Edit's six; with the panel gone everything is back.
 # - Select All is proved by a Backspace: Cut and Paste would take the
-#   clipboard of whoever sits at the Mac.
+#   clipboard of whoever sits at the Mac. Without it the Backspace takes the
+#   last letter alone, so it is the letters before that one that must go.
 # - Close Window hides the window and keeps the panel with its text.
 tap id:sidebar-calendar --wait id:calendar-month-title
 menu Edit --has "Copy ⌘C" --has "Select All ⌘A"
@@ -18,11 +19,13 @@ menu Window --has "*ANTA"
 menu Help --is "How to use ANTA"
 menu Edit --choose "Select All"
 window key backspace
-expect id:event-title --absent "QA menu"
+expect id:event-title --absent "QA men"
 type "QA again"
 
 menu File --choose "Close Window"
+window --expect hidden
 menu Window --choose "ANTA"
+window --expect visible
 window click id:event-title
 expect id:mac-panel "QA again"
 tap id:event-close --wait id:unsaved-dialog
