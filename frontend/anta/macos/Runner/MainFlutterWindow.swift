@@ -267,13 +267,14 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   /// back to the window. AppKit would now look for a Cancel button by a key
   /// event of its own making, and Flutter, not knowing that one, would take it
   /// for a new press and hand it back as well: over and over, for as long as
-  /// the app runs, closing whatever opens next.
+  /// the app runs, closing whatever opens next. In both layouts: the phone's on
+  /// this build is for development, and the loop spins a core there as well.
   override func keyDown(with event: NSEvent) {
     let escape: UInt16 = 53
     let cancels =
       event.keyCode == escape
       || event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "."
-    guard Self.phoneLayout || !cancels else { return }
+    guard !cancels else { return }
     super.keyDown(with: event)
   }
 

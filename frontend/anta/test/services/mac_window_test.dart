@@ -258,9 +258,10 @@ void main() {
       );
     });
 
-    test('ends an Escape nobody wanted, and passes every other key on', () {
+    test('ends an Escape nobody wanted in either layout, and passes every '
+        'other key on', () {
       final keyDown = body(swift, 'func keyDown(with event: NSEvent)');
-      expect(keyDown, contains('guard Self.phoneLayout || !cancels else'));
+      expect(keyDown, contains('guard !cancels else'));
       expect(keyDown, contains('super.keyDown(with: event)'));
     });
 
