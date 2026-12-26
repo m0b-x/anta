@@ -61,6 +61,7 @@ import 'services/text_zoom.dart';
 import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
 import 'widgets/app_bootstrap.dart';
+import 'widgets/app_dialogs.dart';
 import 'widgets/app_menu_bar.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/app_system_bars.dart';
@@ -792,6 +793,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         () async => CounterService.instanceOrNull?.flush(),
         getIt<NavigationHistoryService>().flush,
       ],
+      quitAnyway: () async {
+        final context = AppNavigator.navigatorKey.currentContext;
+        return context == null || await AppDialogs.confirmQuitAnyway(context);
+      },
     ),
   );
 

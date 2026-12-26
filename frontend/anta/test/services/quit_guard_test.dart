@@ -204,6 +204,33 @@ void main() {
     expect(log, isEmpty);
   });
 
+  test('a question of its own is put behind a window that shows, not raised '
+      'twice, and passed by a forced quit', () async {
+    final quit = QuitGuard();
+    var asked = 0;
+    final first = quit.ask(() {
+      asked++;
+      return Completer<bool>().future;
+    });
+    await pumpEventQueue();
+    expect(log, ['show']);
+
+    expect(await quit.ask(() async => true), isFalse);
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', 'show', alert, 'show', alert]);
+    expect(asked, 1);
+
+    quit.force();
+    expect(await first, isTrue);
+  });
+
+  test('a question of its own has its answer passed on', () async {
+    final quit = QuitGuard();
+    for (final yes in [false, true]) {
+      expect(await quit.ask(() async => yes), yes);
+    }
+  });
+
   test('off the Mac layout nothing is registered', () async {
     MacLayout.debugActive = false;
     final quit = QuitGuard();

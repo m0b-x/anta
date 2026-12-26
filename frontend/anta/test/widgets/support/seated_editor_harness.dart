@@ -14,6 +14,8 @@ import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -34,6 +36,7 @@ import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
+import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 
@@ -60,6 +63,7 @@ class NoteShelf extends Fake implements NoteStorageService {
   Completer<void>? createGate;
   Completer<void>? updateGate;
   Completer<void>? titleGate;
+  Completer<void>? loadGate;
 
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
@@ -101,19 +105,42 @@ class NoteShelf extends Fake implements NoteStorageService {
     return metadata;
   }
 
-  /// A sync pull merged [body] into [id] from another device.
-  void merge(String id, String body) {
-    put(id, body, title: _rows[id]!.title);
-    _changes.add(
-      NoteChange(
-        type: NoteChangeType.updated,
-        noteId: id,
-        folderId: editorFolder,
-        remote: true,
-        remoteContent: body,
-      ),
-    );
+  /// A sync pull merged [body] into [id] from another device, under [title]
+  /// where that renamed it, and announces it.
+  void merge(String id, String body, {String? title}) {
+    // One that is alive again elsewhere is so here.
+    _deleted.remove(id);
+    announceMerged(put(id, body, title: title ?? _rows[id]!.title), body);
   }
+
+  /// What `NoteRepository.announceMerged` sends once the merge that stored
+  /// [merged] with [body] has committed: whatever the row holds by now.
+  void announceMerged(NoteMetadata merged, String body) => _changes.add(
+    NoteChange(
+      type: NoteChangeType.updated,
+      noteId: merged.id,
+      folderId: merged.folderId,
+      note: Note(
+        id: merged.id,
+        folderId: merged.folderId,
+        title: merged.title,
+        preview: merged.preview,
+        contentLength: merged.contentLength,
+        chunkCount: merged.chunkCount,
+        isCompressed: merged.isCompressed,
+        position: 0,
+        label: 0,
+        createdAt: merged.createdAt,
+        updatedAt: merged.updatedAt,
+        hlcTimestamp: '',
+        deviceId: 'other',
+        version: 2,
+        isDeleted: false,
+      ),
+      remote: true,
+      remoteContent: body,
+    ),
+  );
 
   /// A sync pull merged the delete of [id] from another device.
   void mergeDelete(String id) {
@@ -138,7 +165,10 @@ class NoteShelf extends Fake implements NoteStorageService {
   Future<void> initialize() async {}
 
   @override
-  Future<LazyNote?> loadNoteWithContent(String noteId) async => _rows[noteId];
+  Future<LazyNote?> loadNoteWithContent(String noteId) async {
+    await loadGate?.future;
+    return _rows[noteId];
+  }
 
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
@@ -173,16 +203,13 @@ class NoteShelf extends Fake implements NoteStorageService {
     String? title,
     String? content,
     NoteMetadata? current,
-    ({String title, String content})? onlyOver,
+    String? onlyOver,
   }) async {
     await updateGate?.future;
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
-    if (onlyOver != null &&
-        (row.title != onlyOver.title || row.content != onlyOver.content)) {
-      return null;
-    }
+    if (onlyOver != null && row.content != onlyOver) return null;
     final body = content ?? row.content!;
     writes.add(body);
     return put(
@@ -274,6 +301,10 @@ class SeatedEditorHarness {
   late ShellHarness shell;
   late UnsavedWorkRegistry unsavedWork;
 
+  /// Not the app's own: a question that a failed case left open would refuse
+  /// every quit after it.
+  late QuitGuard _quitGuard;
+
   static late Directory _directory;
   static late AppDatabase _database;
 
@@ -315,6 +346,12 @@ class SeatedEditorHarness {
     shelf = NoteShelf();
     notes.forEach((id, body) => shelf.put(id, body, title: 'Title of $id'));
     unsavedWork = UnsavedWorkRegistry();
+    _quitGuard = QuitGuard();
+    // Lets go of what the case's writer holds or listens for.
+    addTearDown(switchDatabase);
+    await SettingsService.getInstance();
+    await CounterService.getInstance();
+    await MarkdownBarService.getInstance();
     final position = await NotePositionService.getInstance();
     for (final id in notes.keys) {
       await position.deletePosition(id);
@@ -389,11 +426,13 @@ class SeatedEditorHarness {
     await tester.pump();
   }
 
-  /// [pickNote], and answers the note's editor once it takes text.
+  /// [pickNote], and answers the note's editor once it takes text, or at once
+  /// where its text is not to be [loaded] yet ([NoteShelf.loadGate]).
   Future<Editor> openNote(
     WidgetTester tester, {
     required String? id,
     Finder? from,
+    bool loaded = true,
   }) async {
     final before = _pages.evaluate().toSet();
     await pickNote(tester, id: id, from: from);
@@ -401,6 +440,7 @@ class SeatedEditorHarness {
     await settleUntil(tester, () => _pages.evaluate().any(isNew));
     final page = _pages.evaluate().singleWhere(isNew);
     final editor = Editor._(page as StatefulElement);
+    if (!loaded) return editor;
     await settleUntil(tester, () => editor.isReady);
     // A route has slid in by then, and nothing has been typed yet.
     await tester.pump(const Duration(milliseconds: 500));
@@ -459,28 +499,61 @@ class SeatedEditorHarness {
 
   /// `inactive` alone: another app is in front.
   void windowLosesKeys(WidgetTester tester) {
-    addTearDown(
-      () => tester.binding.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      ),
-    );
+    addTearDown(() => windowComesBack(tester));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
   }
 
-  /// The answer the app gives a quit, from the same two steps `main.dart`
-  /// takes: the forms are asked, then the unsaved work is flushed.
-  Future<AppExitResponse?> askToQuit(WidgetTester tester) async {
+  /// By the state between, which a listener insists on.
+  void windowComesBack(WidgetTester tester) {
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+  }
+
+  /// The answer the app gives a quit, from the same steps `main.dart` takes:
+  /// the forms are asked, the unsaved work is flushed, and the user is told of
+  /// what could not be. [anyway] is what they say to that; without one the
+  /// case has no such question to expect, and fails on it.
+  Future<AppExitResponse?> askToQuit(
+    WidgetTester tester, {
+    bool? anyway,
+  }) async {
     AppExitResponse? answer;
     unawaited(
       answerExitRequest(
-        mayQuit: QuitGuard.instance.mayQuit,
-        flush: () =>
-            flushBeforeAppExit(unsavedWork: unsavedWork, afterwards: const []),
+        mayQuit: _quitGuard.mayQuit,
+        flush: () => flushBeforeAppExit(
+          unsavedWork: unsavedWork,
+          afterwards: const [],
+          guard: _quitGuard,
+          quitAnyway: () => AppDialogs.confirmQuitAnyway(
+            AppNavigator.navigatorKey.currentContext!,
+          ),
+        ),
       ).then((response) => answer = response),
     );
+    final l10n = AppLocalizationsEn();
+    final question = find.text(l10n.quitUnsavedTitle);
+    await settleUntil(
+      tester,
+      () => answer != null || question.evaluate().isNotEmpty,
+    );
+    expect(question, anyway == null ? findsNothing : findsOneWidget);
+    if (anyway == null) return answer;
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.quitUnsavedBody), findsOneWidget);
+    await tester.tap(find.text(anyway ? l10n.quitAnyway : l10n.cancel));
     await settleUntil(tester, () => answer != null);
+    await tester.pumpAndSettle();
     return answer;
   }
+
+  /// Another database takes the place of the one the pages were opened in,
+  /// whose services [begin] opens again for the case after this one.
+  void switchDatabase() => DatabaseLifecycle.notifyDatabaseSwitching();
 
   /// Unmounts the app before the body ends: a page's timers end in its
   /// `dispose`, and the binding counts what is left. The last pump is for a

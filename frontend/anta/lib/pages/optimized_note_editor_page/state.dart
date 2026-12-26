@@ -114,9 +114,34 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// Takes the page's guard back from its seat ([PageSeat.guard]).
   VoidCallback? _releaseGuard;
 
-  /// The database this page's text belongs to; another may be open by the time
-  /// the page hands it on.
-  final int _database = LateNoteWriter.openDatabase;
+  /// The database this page's text belongs to.
+  final int _database = DatabaseLifecycle.generation;
+
+  /// Whether that one is still open: asked before anything the page writes,
+  /// files or hands on. A page left standing over another one stores nothing
+  /// more, for a note there may well have the same id; its saves are off from
+  /// the first time this answers no, so it is in nobody's way either.
+  bool _isInItsDatabase() {
+    if (_database == DatabaseLifecycle.generation) return true;
+    if (!_outlivedItsDatabase) {
+      _outlivedItsDatabase = true;
+      debugPrint('[NoteEditor] its database closed, nothing more is written');
+      _saves.disableSaves();
+    }
+    return false;
+  }
+
+  bool _outlivedItsDatabase = false;
+
+  /// Answers a write [_isInItsDatabase] let nowhere: its asker waits for it.
+  void _refuseWrite(OptimizedNoteEvent event) {
+    final completer = switch (event) {
+      CreateOptimizedNote(:final completer) => completer,
+      UpdateOptimizedNote(:final completer) => completer,
+      _ => null,
+    };
+    completer?.completeError(StateError('its database closed'));
+  }
 
   /// Whether the page is in a column of the Mac's shell. Settled once: a page
   /// never changes between a column and a route.
@@ -314,9 +339,5 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   // A first load replays a remote update that arrived before it landed
   // through these two, which the remote-change mixin defines further down.
   void _queueRemote(Future<void> Function() handle);
-  Future<void> _adoptRemoteUpdate(NoteChange change);
-
-  // What a quit asks of the text the remote-change mixin owes, which the mixin
-  // after it defines with the other ways out.
-  Future<bool> _fileOwedBeforeQuit();
+  Future<void> _adoptRemoteUpdate(_Arrival arrival);
 }

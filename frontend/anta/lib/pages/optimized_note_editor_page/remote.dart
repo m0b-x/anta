@@ -1,5 +1,24 @@
 part of '../optimized_note_editor_page.dart';
 
+/// Makes the text a merge brought a note of its own beside the merged one,
+/// under [title] and in [folderId] where the change does not say. Outside the
+/// page, whose claim may outlive it.
+KeptNote Function(NoteChange change, String text) _conflictCopier(
+  AppLocalizations strings, {
+  required String title,
+  required String folderId,
+}) => (change, text) {
+  final merged = change.note;
+  final mergedTitle = merged?.title ?? title;
+  final at = DateTime.now();
+  return (
+    folderId: merged?.folderId ?? folderId,
+    title: (copy) => conflictCopyTitle(strings, mergedTitle, at, copy: copy),
+    content: text,
+    label: ItemLabel.fromStorage(merged?.label ?? 0),
+  );
+};
+
 /// The open-editor rule for a change a sync pull brings (record §3.9):
 /// holding writes while it is handled, filing what must be kept and
 /// retrying what did not land, adopting a remote edit, and leaving — or
@@ -20,7 +39,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // too; this is the belt for a claim the partner's folder would refuse.
     if (_readOnly) return false;
     if (noteId != (_saves.effectiveNoteId ?? widget.noteId)) return false;
-    if (!_bodyIsUnsaved) return false;
+    if (!_bodyIsUnsaved || !_isInItsDatabase()) return false;
     _owesConflictCopy = true;
     return true;
   }
@@ -29,14 +48,20 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   bool _shows(String noteId) =>
       noteId == (_saves.effectiveNoteId ?? widget.noteId);
 
-  /// The claim [_claimsConflictFiling] made, until [_adoptRemoteUpdate] has
-  /// filed on it.
+  /// The claim [_claimsConflictFiling] made, until the change is announced
+  /// that it was made to. One whose merge was rolled back never is, so nothing
+  /// waits for it: a page that goes first leaves a listener behind
+  /// ([LateNoteWriter.fileArriving]).
   bool _owesConflictCopy = false;
 
   /// The updates announced and not yet dealt with, oldest first. A page
   /// disposed meanwhile hands over the copies they would have come to: their
   /// handlers stop with it.
-  final List<NoteChange> _arriving = [];
+  final List<_Arrival> _arriving = [];
+
+  /// The note another device's delete was announced for last: why its text
+  /// has to be kept elsewhere ([_keptNotice]).
+  String? _deletedElsewhere;
 
   /// The language a copy is named in, for [dispose], which can look nothing up.
   AppLocalizations? _strings;
@@ -73,9 +98,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// gone meanwhile never makes.
   ({NoteMetadata note, String content})? _keptAs;
 
-  /// Takes the page back out of the [QuitGuard], where it stands from the
-  /// first text it had to file.
-  VoidCallback? _releaseQuit;
+  /// Completed while the Mac's shell has the page asked whether it can go
+  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold
+  /// then, one that is waiting in it too. What a hold protects is another
+  /// device's text, and that goes to the [LateNoteWriter] with the page.
+  Completer<void> _askedToLeave = Completer<void>();
 
   /// The open-editor rule (record §3.9) for a change a sync pull merged
   /// into this page's note. Filtered here, off the typing path: only a
@@ -88,16 +115,25 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         // Before the first load lands the handler has no text to defend or
         // replace, and the load may carry the body from before the merge:
         // kept, and replayed once the load is in ([_adoptFirstLoad]).
-        if (!_contentLoaded) _updatedWhileLoading = change;
-        _arriving.add(change);
+        final arrival = _Arrival(
+          change,
+          claimed: _owesConflictCopy,
+          mark: _saves.bodyWrites,
+        );
+        _owesConflictCopy = false;
+        _deletedElsewhere = null;
+        if (!_contentLoaded) _updatedWhileLoading = arrival;
+        _arriving.add(arrival);
         _queueRemote(() async {
           try {
-            await _adoptRemoteUpdate(change);
+            await _adoptRemoteUpdate(arrival);
           } finally {
-            _arriving.remove(change);
+            _arriving.remove(arrival);
           }
         });
       case NoteChangeType.deleted:
+        _owesConflictCopy = false;
+        _deletedElsewhere = change.noteId;
         _queueRemote(() => _onRemoteDelete(change));
       case NoteChangeType.created:
       case NoteChangeType.moved:
@@ -136,8 +172,13 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// keep-as-new filing: the write would land on the tombstone, which
   /// refuses it silently, and the text would be gone (M3).
   FutureOr<bool> _writesMayProceed({required bool leaving}) {
+    // Off in another database, where the coordinator drops what it asks for.
+    if (!_isInItsDatabase() || _askedToLeave.isCompleted) return true;
     if (_remoteBusy == 0 && _unfiled.isEmpty) return true;
-    return _awaitRemoteWork(leaving: leaving);
+    return Future.any([
+      _awaitRemoteWork(leaving: leaving),
+      _askedToLeave.future.then((_) => true),
+    ]);
   }
 
   Future<bool> _awaitRemoteWork({required bool leaving}) async {
@@ -180,104 +221,48 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// holds; without one the filing keeps the page's own text, as after a
   /// delete elsewhere.
   Future<void> _fileOrHold(Future<void> Function() run, {KeptNote? copy}) {
-    _releaseQuit ??= QuitGuard.instance.register(
-      isGone: () => !mounted,
-      isClean: () => _remoteBusy == 0 && _unfiled.isEmpty,
-      // It asks nothing of its user, so it files from under anything.
-      isFrontmost: () => true,
-      // It stands in no other form's way, clean or not.
-      close: () {},
-      ask: _fileOwedBeforeQuit,
-    );
     final filing = _Filing(run, copy: copy);
     // Listed before it runs: a write asking meanwhile is held by it.
     _unfiled.add(filing);
     return _attempt(filing);
   }
 
-  /// One turn of the synced changes still being handled, and one more try at
-  /// everything they left to file; whether nothing is left of either.
-  Future<bool> _fileOwed() async {
-    if (_owesConflictCopy && _arriving.isEmpty) {
-      // The merge took the claim and has not announced the text yet. One that
-      // was rolled back never will.
-      if (await _nextRemoteUpdate(_saves.effectiveNoteId!) == null) {
-        _owesConflictCopy = false;
-      }
-    }
-    await _remoteWork;
-    if (mounted) await _retryUnfiled();
-    return _unfiled.isEmpty && _remoteBusy == 0;
-  }
-
-  /// The next update of [noteId] another device's merge announces, null when
-  /// none comes for as long as a flush waits for a page.
-  Future<NoteChange?> _nextRemoteUpdate(String noteId) =>
-      GetIt.I<NoteStorageService>().changes
-          .where(
-            (change) =>
-                change.remote &&
-                change.type == NoteChangeType.updated &&
-                change.noteId == noteId,
-          )
-          .cast<NoteChange?>()
-          .timeout(
-            AppConstants.unsavedWorkFlushLimit,
-            onTimeout: (sink) => sink
-              ..add(null)
-              ..close(),
-          )
-          .first;
-
-  /// The conflict copies this page owes and has not filed, for `dispose` to
-  /// hand on. Each waits for the attempt that may still file it.
-  List<Future<KeptNote?> Function()> _takeOwedCopies() {
-    if (_unfiled.isEmpty && _arriving.isEmpty && !_owesConflictCopy) {
-      return const [];
-    }
-    final noteId = _saves.effectiveNoteId ?? widget.noteId;
-    final live = _contentController.text;
-    final dirty = _bodyIsUnsaved || _owesConflictCopy;
-    KeptNote? owedFor(NoteChange change) =>
-        dirty ? _conflictCopyOf(change, live: live) : null;
-    return [
-      for (final filing in _unfiled)
-        if (filing.copy case final copy?)
-          () async {
-            await filing.attempt;
-            return _unfiled.contains(filing) ? copy : null;
-          },
-      for (final change in _arriving)
-        if (owedFor(change) case final copy?) () async => copy,
-      if (_owesConflictCopy && _arriving.isEmpty && noteId != null)
+  /// The conflict copies this page has not filed, for whoever does once it is
+  /// gone. Each waits for the attempt that may still file it.
+  List<Future<KeptNote?> Function()> _owedCopies() => [
+    for (final filing in _unfiled)
+      if (filing.copy case final copy?)
         () async {
-          final change = await _nextRemoteUpdate(noteId);
-          return change == null ? null : owedFor(change);
+          await filing.attempt;
+          return _unfiled.contains(filing) ? copy : null;
         },
-    ];
-  }
+    for (final arrival in _arriving)
+      if (_isOwed(arrival) || _bodyIsUnsaved)
+        if (_conflictCopyOf(arrival.change) case final copy?) () async => copy,
+  ];
+
+  /// Whether the text of [arrival] is this page's to file, whatever the page
+  /// reads now: the merge was told so, or the page wrote its own over it.
+  bool _isOwed(_Arrival arrival) =>
+      arrival.claimed || _saves.hasWrittenBodySince(arrival.mark);
 
   /// The arriving text of [change] as a note of its own; null when there is
   /// nothing to keep. An unreadable body gives nothing to compare or to keep,
   /// one equal to the baseline changed something else, and one equal to the
-  /// [live] text is what the user typed too: a copy would be a duplicate.
-  KeptNote? _conflictCopyOf(NoteChange change, {required String live}) {
+  /// live text is what the user typed too: a copy would be a duplicate.
+  KeptNote? _conflictCopyOf(NoteChange change) {
     final arriving = change.remoteContent;
     if (arriving == null ||
-        arriving == live ||
+        !_shows(change.noteId) ||
+        arriving == _contentController.text ||
         _saves.isSavedContent(arriving)) {
       return null;
     }
-    final merged = change.note;
-    final title = merged?.title ?? _titleController.text;
-    final strings = _strings!;
-    final at = DateTime.now();
-    return (
-      folderId: merged?.folderId ?? _folderId,
-      title: (copy) => conflictCopyTitle(strings, title, at, copy: copy),
-      content: arriving,
-      label: ItemLabel.fromStorage(merged?.label ?? 0),
-    );
+    return _conflictCopier(
+      _strings!,
+      title: _titleController.text,
+      folderId: _folderId,
+    )(change, arriving);
   }
 
   /// Runs [filing] once — a retry asked while an attempt is still running
@@ -286,6 +271,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       filing.attempt ??= _run(filing).whenComplete(() => filing.attempt = null);
 
   Future<void> _run(_Filing filing) async {
+    if (!_isInItsDatabase()) {
+      _unfiled.remove(filing);
+      return;
+    }
     try {
       await filing.run();
       _unfiled.remove(filing);
@@ -363,7 +352,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// ([_adoptLoadedContent]) — splicing the body in instead would mean a
   /// second whole-document edit path on the typing path (R9).
   @override
-  Future<void> _adoptRemoteUpdate(NoteChange change) async {
+  Future<void> _adoptRemoteUpdate(_Arrival arrival) async {
+    final change = arrival.change;
+    // The page has moved on to the note that keeps its text.
+    if (!_shows(change.noteId)) return;
     final folderId = change.note?.folderId;
     if (folderId != null && folderId != _folderId) {
       setState(() {
@@ -373,12 +365,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       unawaited(_loadFolderName());
       unawaited(_refreshSharedSign());
     }
-    // The claim this page made to the merge ([_claimsConflictFiling]),
-    // consumed here: it files even when the save it was racing landed in the
+    // An owed copy is filed even when the save it was racing landed in the
     // meantime and left the page reading clean (R129).
-    final owed = _owesConflictCopy;
-    _owesConflictCopy = false;
-    if (!owed && !_hasUnsavedText) {
+    if (!_isOwed(arrival) && !_hasUnsavedText) {
       final reloaded = await _reloadContentIfChanged();
       if (!mounted || reloaded == false) return;
       if (reloaded == true) {
@@ -394,19 +383,13 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         return;
       }
       // Nothing was read, or a keystroke landed during the read.
-      if (!_hasUnsavedText) return;
+      if (!_isOwed(arrival) && !_hasUnsavedText) return;
     }
-    final copy = _conflictCopyOf(change, live: _contentController.text);
+    final copy = _conflictCopyOf(change);
     if (copy == null) return;
     final arriving = copy.content;
-    final mergedTitle = change.note?.title;
-    if (!owed && _saves.isSavedContent(_contentController.text)) {
-      _adoptLoadedContent(
-        arriving,
-        keepCaret: true,
-        titlePending: true,
-        storedTitle: mergedTitle,
-      );
+    if (!_isOwed(arrival) && _saves.isSavedContent(_contentController.text)) {
+      _adoptLoadedContent(arriving, keepCaret: true, titlePending: true);
       if (_isCurrentRoute) {
         CustomSnackbar.show(
           context,
@@ -418,7 +401,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
     final l10n = AppLocalizations.of(context)!;
     // The filing's from here on, and not to be handed over twice.
-    _arriving.remove(change);
+    _arriving.remove(arrival);
     await _fileOrHold(copy: copy, () async {
       await createNoteWithFreeTitle(
         GetIt.I<NoteStorageService>(),
@@ -429,7 +412,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       );
       // A page gone meanwhile leaves the merged row as it is.
       if (!mounted) return;
-      _saves.adoptStoredContent(arriving, title: mergedTitle);
+      // Not where the page's own text is over the arriving one already.
+      if (_shows(change.noteId) && !_saves.hasWrittenBodySince(arrival.mark)) {
+        _saves.adoptStoredContent(arriving);
+      }
       if (_isCurrentRoute) {
         CustomSnackbar.show(
           context,
@@ -473,7 +459,8 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       deleted?.folderId ?? change.folderId ?? _folderId,
     );
-    if (!mounted) return;
+    // Asked again: a leave keeps the text without waiting for its turn.
+    if (!mounted || !_shows(change.noteId) || _holdsDeletedNotesText) return;
     final l10n = AppLocalizations.of(context)!;
     // Kept across retries: a step after the create that throws must not
     // make the retry create a second note (S4b-1 review L11).
@@ -512,12 +499,19 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       if (_isCurrentRoute) {
         CustomSnackbar.show(
           context,
-          l10n.syncNoteKeptAsNew,
+          _keptNotice(l10n, change.noteId),
           withToolbarOffset: true,
         );
       }
     });
   }
+
+  /// What is said of a text that became a new note because [noteId] did not
+  /// take it: that another device deleted that one, only where it did.
+  String _keptNotice(AppLocalizations l10n, String? noteId) =>
+      noteId != null && noteId == _deletedElsewhere
+      ? l10n.syncNoteKeptAsNew
+      : l10n.noteTextKeptAsNew;
 
   /// The row of [noteId] refused the text as a tombstone, and no synced delete
   /// has come to say why, as when the note was deleted on this device beside

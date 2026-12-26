@@ -353,7 +353,7 @@ class NoteRepository {
     int? chunkCount,
     bool? isCompressed,
     String? content,
-    ({String title, String content})? onlyOver,
+    String? onlyOver,
   }) async {
     final note = await _noteDao.updateNote(
       id: id,

@@ -207,6 +207,51 @@ void main() {
       }
     });
 
+    /// Quits over an owner whose flush stores what it holds or, for as long as
+    /// it [fails], does not; and says how often the user was asked.
+    Future<(AppExitResponse, int)> quit({
+      required bool fails,
+      bool mac = true,
+      bool yes = false,
+      QuitGuard? guard,
+    }) async {
+      MacLayout.debugActive = mac;
+      var written = false;
+      var asked = 0;
+      final answer = await flushBeforeAppExit(
+        unsavedWork: UnsavedWorkRegistry()
+          ..registerHolder(
+            () async => fails ? throw StateError('disk full') : written = true,
+            isWritten: () => written,
+          ),
+        afterwards: const [],
+        guard: guard ?? QuitGuard(window: MacWindow()),
+        quitAnyway: () async {
+          asked++;
+          return yes;
+        },
+      );
+      return (answer, asked);
+    }
+
+    test('a quit of the Mac app that could not store everything asks once, '
+        'and does as it is told', () async {
+      expect(await quit(fails: true), (AppExitResponse.cancel, 1));
+      expect(await quit(fails: true, yes: true), (AppExitResponse.exit, 1));
+    });
+
+    test('one that stored everything asks nothing', () async {
+      expect(await quit(fails: false), (AppExitResponse.exit, 0));
+      expect(calls, isEmpty);
+    });
+
+    test('an exit off the Mac layout, and a forced one, ask nothing whatever '
+        'was stored', () async {
+      expect(await quit(fails: true, mac: false), (AppExitResponse.exit, 0));
+      final forced = QuitGuard(window: MacWindow())..force();
+      expect(await quit(fails: true, guard: forced), (AppExitResponse.exit, 0));
+    });
+
     test('nothing in the app ends it past the helper', () {
       final past = [
         for (final file in Directory('lib').listSync(recursive: true))
@@ -249,6 +294,7 @@ void main() {
 
     expect(method, contains('mayQuit: QuitGuard.instance.mayQuit'));
     expect(method, contains('flushBeforeAppExit('));
+    expect(method, contains('AppDialogs.confirmQuitAnyway(context)'));
     expect(method, contains('getIt<UnsavedWorkRegistry>()'));
     expect(method, contains('CounterService.instanceOrNull?.flush()'));
     expect(method, contains('getIt<NavigationHistoryService>().flush'));

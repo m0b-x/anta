@@ -22,7 +22,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
 
   /// The last remote update of this note that arrived before the first
   /// load landed, when its handler had nothing to compare against.
-  NoteChange? _updatedWhileLoading;
+  _Arrival? _updatedWhileLoading;
 
   /// The first load. Above [AppConstants.asyncLineBuildThreshold] the line
   /// split runs off the UI isolate; anything adopted during that await is
@@ -33,14 +33,9 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// A remote update that arrived before the load landed is replayed
   /// through the normal remote path once it has: the loaded body may be the
   /// one from before the merge, and the next save would bury the merge.
-  ///
-  /// [storedTitle] is the title the row was read with.
-  Future<void> _adoptFirstLoad(
-    String content, {
-    required String storedTitle,
-  }) async {
+  Future<void> _adoptFirstLoad(String content) async {
     if (content.length <= AppConstants.asyncLineBuildThreshold) {
-      _adoptLoadedContent(content, storedTitle: storedTitle);
+      _adoptLoadedContent(content);
     } else {
       final before = _adoptions;
       CodeLines? codeLines;
@@ -52,11 +47,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         );
       }
       if (!mounted || _adoptions != before) return;
-      _adoptLoadedContent(
-        content,
-        codeLines: codeLines,
-        storedTitle: storedTitle,
-      );
+      _adoptLoadedContent(content, codeLines: codeLines);
     }
     final missed = _updatedWhileLoading;
     _updatedWhileLoading = null;
@@ -87,14 +78,12 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// stays pending and the next write carries it (record §3.9, M6).
   ///
   /// [codeLines], when given, are [content] already split into lines (the
-  /// first load of a large note, [_adoptFirstLoad]). [storedTitle] is the
-  /// title the row holds with it, where it may not be the one the page shows.
+  /// first load of a large note, [_adoptFirstLoad]).
   void _adoptLoadedContent(
     String content, {
     bool keepCaret = false,
     bool titlePending = false,
     CodeLines? codeLines,
-    String? storedTitle,
   }) {
     _adoptions++;
     final previous = keepCaret ? _contentController.selection : null;
@@ -151,9 +140,9 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // rewrites what was just read back, with a new `updatedAt`, version and
     // HLC.
     if (titlePending) {
-      _saves.adoptStoredContent(content, title: storedTitle);
+      _saves.adoptStoredContent(content);
     } else {
-      _saves.contentLoaded(storedTitle: storedTitle);
+      _saves.contentLoaded();
     }
     _pushPreviewContent(content);
     _markEditorReady();

@@ -83,7 +83,16 @@ class QuitGuard {
   ///
   /// Without a limit, for a question waits for its user. A second quit
   /// meanwhile is refused and shows the question again.
-  Future<bool> mayQuit() async {
+  Future<bool> mayQuit() => _askAlone(_askForms);
+
+  /// Puts [question], which is no form's, to the user under the rules of
+  /// [mayQuit]: a second quit does not raise it again, and [force] passes it.
+  Future<bool> ask(AsyncValueGetter<bool> question) => _askAlone(() async {
+    await _window.show();
+    return question();
+  });
+
+  Future<bool> _askAlone(AsyncValueGetter<bool> question) async {
     if (_forced.isCompleted) return true;
     if (_asking) {
       await _window.show();
@@ -91,7 +100,7 @@ class QuitGuard {
     }
     _asking = true;
     try {
-      return await Future.any([_askForms(), _forced.future]);
+      return await Future.any([question(), _forced.future]);
     } finally {
       _asking = false;
     }

@@ -22,6 +22,8 @@ class UnsavedWorkRegistry {
   /// that compare equal, and one leaving must not take the other's out.
   final Map<Object, UnsavedWorkFlush> _flushes = {};
 
+  final Map<Object, ValueGetter<bool>> _written = {};
+
   /// Adds [flush] to what [flushAll] waits for, until the returned function
   /// is called — from the owner's `dispose`, and safe to call twice.
   VoidCallback register(UnsavedWorkFlush flush) {
@@ -29,6 +31,25 @@ class UnsavedWorkRegistry {
     _flushes[key] = flush;
     return () => _flushes.remove(key);
   }
+
+  /// [register] for an owner that can say whether all it holds is stored:
+  /// [isWritten] is what [hasUnwritten] asks it.
+  VoidCallback registerHolder(
+    UnsavedWorkFlush flush, {
+    required ValueGetter<bool> isWritten,
+  }) {
+    final leave = register(flush);
+    final key = Object();
+    _written[key] = isWritten;
+    return () {
+      leave();
+      _written.remove(key);
+    };
+  }
+
+  /// Whether ending the app now would lose something: asked after [flushAll],
+  /// which does not say what failed.
+  bool get hasUnwritten => _written.values.any((isWritten) => !isWritten());
 
   /// Runs every registered flush, started in the order they registered, and
   /// completes when each has finished, failed or run out of

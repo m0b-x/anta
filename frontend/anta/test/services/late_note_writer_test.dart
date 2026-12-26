@@ -3,22 +3,19 @@ import 'dart:io';
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/item_label.dart';
+import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/services/duplicate_name_exception.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/late_note_writer.dart';
-import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/note_storage_service.dart';
-import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
-
-import '../support/mac_layout_variant.dart';
 
 /// What a page left unwritten, written behind it: where it lands, under which
 /// title, what it is never written over, and what becomes of a write that
@@ -29,21 +26,20 @@ void main() {
   late _Notes notes;
   late _Folders folders;
   late UnsavedWorkRegistry unsavedWork;
-  late int quitsHeld;
   late LateNoteWriter writer;
 
   setUp(() {
     notes = _Notes()..put('a', 'alpha', title: 'Log');
     folders = _Folders();
     unsavedWork = UnsavedWorkRegistry();
-    quitsHeld = 0;
     writer = LateNoteWriter(
       notes: notes,
       folders: folders,
       unsavedWork: unsavedWork,
-      onQuitHeld: () => quitsHeld++,
     );
   });
+  // Whatever a case left listening or held goes with its database.
+  tearDown(DatabaseLifecycle.notifyDatabaseSwitching);
 
   /// Hands over a page whose note held 'alpha' under 'Log' when it last
   /// loaded or saved it.
@@ -51,7 +47,7 @@ void main() {
     String? noteId = 'a',
     String title = 'Log',
     String content = 'alpha typed',
-    int? database,
+    VoidCallback? onKept,
   }) => writer.write(
     (
       title: title,
@@ -60,12 +56,11 @@ void main() {
         noteId: noteId,
         title: title != 'Log',
         body: content != 'alpha',
-        isBaseline: (String title, String content) =>
-            title == 'Log' && content == 'alpha',
+        isBaseline: (String content) => content == 'alpha',
       ),
     ),
     folderId: 'f',
-    database: database ?? LateNoteWriter.openDatabase,
+    onKept: onKept,
   );
 
   void openEditorOn(String id) {
@@ -90,11 +85,36 @@ void main() {
       });
     });
 
-    test('a title alone leaves the body alone', () {
+    test('the text lands on a note renamed since, which keeps its name', () {
       fakeAsync((async) {
-        write(title: 'Squat log', content: 'alpha');
+        notes.put('a', 'alpha', title: 'Renamed elsewhere');
+        write();
         async.flushMicrotasks();
-        expect(notes.rows, {'a': ('Squat log', 'alpha')});
+        expect(notes.rows, {'a': ('Renamed elsewhere', 'alpha typed')});
+      });
+    });
+
+    test('and with it a title that is its own old one, given away since, is '
+        'not taken back', () {
+      fakeAsync((async) {
+        notes
+          ..put('a', 'alpha', title: 'Renamed elsewhere')
+          ..put('b', '', title: 'Log');
+        writer.write((
+          title: 'Log',
+          content: 'alpha typed',
+          settled: () async => (
+            noteId: 'a',
+            title: true,
+            body: true,
+            isBaseline: (String content) => content == 'alpha',
+          ),
+        ), folderId: 'f');
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Renamed elsewhere', 'alpha typed'),
+          'b': ('Log', ''),
+        });
       });
     });
 
@@ -117,6 +137,61 @@ void main() {
     });
   });
 
+  group('a title alone', () {
+    void rename() => write(title: 'Squat log', content: 'alpha');
+
+    test('leaves the body alone, which another device changed', () {
+      fakeAsync((async) {
+        notes.put('a', 'merged', title: 'Log');
+        rename();
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Squat log', 'merged')});
+      });
+    });
+
+    test('goes to its note though the page never loaded the text', () {
+      fakeAsync((async) {
+        writer.write((
+          title: 'Squat log',
+          content: '',
+          settled: () async => (
+            noteId: 'a',
+            title: true,
+            body: false,
+            isBaseline: (String content) => content.isEmpty,
+          ),
+        ), folderId: 'f');
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Squat log', 'alpha')});
+      });
+    });
+
+    test('is let go under an open editor, and where its note is deleted', () {
+      fakeAsync((async) {
+        openEditorOn('a');
+        rename();
+        notes
+          ..put('b', 'beta', title: 'Log')
+          ..deleted.add('b');
+        write(noteId: 'b', title: 'Squat log', content: 'alpha');
+        async.elapse(const Duration(minutes: 1));
+        expect(notes.updates, 0);
+        expect(notes.rows, {'a': ('Log', 'alpha'), 'b': ('Log', 'beta')});
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
+    test('that is taken meanwhile leaves the old one', () {
+      fakeAsync((async) {
+        notes.put('b', '', title: 'Squat log');
+        rename();
+        async.flushMicrotasks();
+        expect(notes.updates, 0);
+        expect(notes.rows['a'], ('Log', 'alpha'));
+      });
+    });
+  });
+
   group('else the text becomes a note beside the row, as where', () {
     test('the row was changed before the first read', () {
       fakeAsync((async) {
@@ -126,18 +201,6 @@ void main() {
         expect(notes.rows, {
           'a': ('Log', 'merged'),
           'new-1': ('Log (2)', 'alpha typed'),
-        });
-      });
-    });
-
-    test('the row was renamed', () {
-      fakeAsync((async) {
-        notes.put('a', 'alpha', title: 'Renamed');
-        write();
-        async.flushMicrotasks();
-        expect(notes.rows, {
-          'a': ('Renamed', 'alpha'),
-          'new-1': ('Log', 'alpha typed'),
         });
       });
     });
@@ -219,6 +282,51 @@ void main() {
     });
   });
 
+  group('its notice', () {
+    test('is given once the text is a note, and only then', () {
+      fakeAsync((async) {
+        var notices = 0;
+        void notice() => notices++;
+        write(onKept: notice);
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+        expect(notices, 0);
+
+        notes
+          ..put('a', 'merged', title: 'Log')
+          ..failsCreates = true;
+        write(onKept: notice);
+        async.flushMicrotasks();
+        expect(notices, 0);
+
+        notes.failsCreates = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows, hasLength(2));
+        expect(notices, 1);
+      });
+    });
+
+    test('that throws makes no second note', () {
+      fakeAsync((async) {
+        notes.put('a', 'merged', title: 'Log');
+        var notices = 0;
+        write(
+          onKept: () {
+            notices++;
+            throw StateError('no overlay');
+          },
+        );
+        async.elapse(const Duration(minutes: 1));
+        expect(notes.rows, {
+          'a': ('Log', 'merged'),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+        expect(notices, 1);
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+  });
+
   group('a note never stored', () {
     test('is created, untitled where its title is taken', () {
       fakeAsync((async) {
@@ -251,7 +359,7 @@ void main() {
     test('is filed under the first free title, in a folder that is there', () {
       fakeAsync((async) {
         folders.nearest = 'above';
-        writer.file(() async => copy(), database: LateNoteWriter.openDatabase);
+        writer.file(() async => copy());
         async.flushMicrotasks();
         expect(notes.rows['new-1'], ('Log, copy 2', 'theirs'));
         expect(notes.folderOf['new-1'], 'above');
@@ -260,7 +368,92 @@ void main() {
 
     test('is not filed again once the page did', () {
       fakeAsync((async) {
-        writer.file(() async => null, database: LateNoteWriter.openDatabase);
+        writer.file(() async => null);
+        async.flushMicrotasks();
+        expect(notes.rows, hasLength(1));
+      });
+    });
+  });
+
+  group('a text a merge is still to announce', () {
+    void listen() => writer.fileArriving(
+      'a',
+      held: 'alpha typed',
+      copy: (change, text) => (
+        folderId: change.folderId ?? 'f',
+        title: (copy) => 'Log, theirs $copy',
+        content: text,
+        label: ItemLabel.none,
+      ),
+    );
+
+    void announce(
+      String? text, {
+      String id = 'a',
+      bool remote = true,
+      NoteChangeType type = NoteChangeType.updated,
+    }) => notes.announce(
+      NoteChange(type: type, noteId: id, remote: remote, remoteContent: text),
+    );
+
+    test('is filed when it comes, once, and nothing is held until then', () {
+      fakeAsync((async) {
+        listen();
+        async.elapse(const Duration(hours: 1));
+        expect(unsavedWork.hasUnwritten, isFalse);
+        expect(async.pendingTimers, isEmpty);
+
+        announce('not of this note', id: 'b');
+        announce('typed here', remote: false);
+        announce(null, type: NoteChangeType.moved);
+        async.flushMicrotasks();
+        expect(notes.rows, hasLength(1));
+
+        announce('theirs');
+        announce('theirs, later');
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Log', 'alpha'),
+          'new-1': ('Log, theirs 1', 'theirs'),
+        });
+        expect(notes.isHeard, isFalse);
+      });
+    });
+
+    test('is no copy where it is what the page had last, or a delete', () {
+      fakeAsync((async) {
+        listen();
+        announce('alpha typed');
+        async.flushMicrotasks();
+        listen();
+        announce(null, type: NoteChangeType.deleted);
+        async.flushMicrotasks();
+        expect(notes.rows, hasLength(1));
+        expect(notes.isHeard, isFalse);
+      });
+    });
+
+    test('is held like any other once it is here', () {
+      fakeAsync((async) {
+        notes.failsCreates = true;
+        listen();
+        announce('theirs');
+        async.flushMicrotasks();
+        expect(unsavedWork.hasUnwritten, isTrue);
+
+        notes.failsCreates = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows['new-1'], ('Log, theirs 1', 'theirs'));
+      });
+    });
+
+    test('is not listened for in the next database', () {
+      fakeAsync((async) {
+        listen();
+        expect(notes.isHeard, isTrue);
+        DatabaseLifecycle.notifyDatabaseSwitching();
+        expect(notes.isHeard, isFalse);
+        announce('theirs');
         async.flushMicrotasks();
         expect(notes.rows, hasLength(1));
       });
@@ -325,35 +518,18 @@ void main() {
       });
     });
 
-    testWidgets('holds a quit of the Mac app, which tries once more', (
-      tester,
-    ) async {
-      useMacLayout(tester);
-      const window = MethodChannel(MacWindow.channelName);
-      final messenger = tester.binding.defaultBinaryMessenger
-        ..setMockMethodCallHandler(window, (call) async => null);
-      addTearDown(() => messenger.setMockMethodCallHandler(window, null));
-      notes.fails = true;
-      write();
-      await tester.pump(const Duration(seconds: 20));
-      expect(notes.updates, 4);
+    test('is unwritten work until it lands', () {
+      fakeAsync((async) {
+        notes.fails = true;
+        write();
+        async.elapse(const Duration(minutes: 1));
+        expect(unsavedWork.hasUnwritten, isTrue);
 
-      Future<bool?> askToQuit() async {
-        bool? answer;
-        unawaited(QuitGuard.instance.mayQuit().then((may) => answer = may));
-        await tester.pump();
-        return answer;
-      }
-
-      expect(await askToQuit(), isFalse);
-      expect(notes.updates, 5);
-      expect(quitsHeld, 1);
-
-      notes.fails = false;
-      expect(await askToQuit(), isTrue);
-      expect(notes.rows['a'], ('Log', 'alpha typed'));
-      expect(quitsHeld, 1);
-      expect(QuitGuard.instance.isEmpty, isTrue);
+        notes.fails = false;
+        unawaited(unsavedWork.flushAll());
+        async.flushMicrotasks();
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
     });
   });
 
@@ -425,16 +601,6 @@ void main() {
       });
     });
 
-    test('before the hand-over has the text let go at once', () {
-      fakeAsync((async) {
-        final database = LateNoteWriter.openDatabase;
-        DatabaseLifecycle.notifyDatabaseSwitching();
-        write(database: database);
-        async.elapse(const Duration(minutes: 1));
-        expect(notes.updates, 0);
-      });
-    });
-
     test('is heard again for a text held after it', () {
       fakeAsync((async) {
         DatabaseLifecycle.notifyDatabaseSwitching();
@@ -479,6 +645,13 @@ class _Notes extends Fake implements NoteStorageService {
   Completer<void>? gate;
   Completer<void>? readGate;
   int _created = 0;
+
+  final _changes = StreamController<NoteChange>.broadcast(sync: true);
+  void announce(NoteChange change) => _changes.add(change);
+  bool get isHeard => _changes.hasListener;
+
+  @override
+  Stream<NoteChange> get changes => _changes.stream;
 
   void put(String id, String content, {required String title}) =>
       rows[id] = (title, content);
@@ -559,7 +732,7 @@ class _Notes extends Fake implements NoteStorageService {
     String? title,
     String? content,
     NoteMetadata? current,
-    ({String title, String content})? onlyOver,
+    String? onlyOver,
   }) async {
     updates++;
     await gate?.future;
@@ -567,9 +740,7 @@ class _Notes extends Fake implements NoteStorageService {
     if (deleted.contains(noteId)) return null;
     if (title != null) await _refuseTaken(title, except: noteId);
     final row = rows[noteId]!;
-    if (onlyOver != null && row != (onlyOver.title, onlyOver.content)) {
-      return null;
-    }
+    if (onlyOver != null && row.$2 != onlyOver) return null;
     put(noteId, content ?? row.$2, title: title ?? row.$1);
     return _metadata(noteId);
   }

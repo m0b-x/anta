@@ -9,12 +9,9 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../database/database.dart';
 import '../../database/database_lifecycle.dart';
-import '../../l10n/app_localizations.dart';
-import '../../utils/custom_snackbar.dart';
 import '../qa/qa_mode.dart';
 import '../../repositories/note_repository.dart';
 import '../../repositories/folder_repository.dart';
-import '../../services/app_navigator.dart';
 import '../../services/folder_storage_service.dart';
 import '../../services/note_storage_service.dart';
 import '../../services/folder_search_service.dart';
@@ -199,14 +196,6 @@ Future<void> _registerServices() async {
       notes: noteStorageService,
       folders: folderStorageService,
       unsavedWork: getIt<UnsavedWorkRegistry>(),
-      onQuitHeld: () {
-        final context = AppNavigator.navigatorKey.currentContext;
-        if (context == null) return;
-        CustomSnackbar.showError(
-          context,
-          AppLocalizations.of(context)!.saveStatusError,
-        );
-      },
     ),
   );
 

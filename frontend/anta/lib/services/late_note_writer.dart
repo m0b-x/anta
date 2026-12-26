@@ -5,12 +5,12 @@ import 'package:flutter/widgets.dart';
 import '../constants/app_constants.dart';
 import '../database/database_lifecycle.dart';
 import '../models/item_label.dart';
+import '../models/note_change.dart';
 import '../models/note_metadata.dart';
 import '../utils/text_fit.dart';
 import 'duplicate_name_exception.dart';
 import 'folder_storage_service.dart';
 import 'note_storage_service.dart';
-import 'quit_guard.dart';
 import 'sync/open_note_registry.dart';
 import 'unsaved_work_registry.dart';
 
@@ -24,10 +24,9 @@ typedef LateNoteTarget = ({
   bool title,
   bool body,
 
-  /// Whether a row holding this title and content is the one the page's text
-  /// was based on: as the page last loaded it, saved it, or took it over from
-  /// another device.
-  bool Function(String title, String content) isBaseline,
+  /// Whether [content] is the text the page's own was based on: as it last
+  /// loaded it, saved it, or took it over from another device.
+  bool Function(String content) isBaseline,
 });
 
 /// What a note page still held unwritten in the moment it was disposed.
@@ -56,31 +55,30 @@ typedef KeptNote = ({
 ///
 /// The app's and not a page's, since it outlives the page and its bloc; so it
 /// writes through the storage service. Nobody is left to notice a conflict, so
-/// it never writes over a row it cannot prove is the page's own, nor under an
-/// open editor, nor into another database than the text was typed in: such a
-/// text becomes a new note, where a duplicate is the lesser harm.
+/// it never writes a text over one it cannot prove the page's own was based
+/// on, nor under an open editor: such a text becomes a new note, where a
+/// duplicate is the lesser harm. A title is no text: it goes to its note alone,
+/// or nowhere.
+///
+/// What is handed over belongs to the database that is open then, and is let go
+/// when that closes.
 ///
 /// Each text is held until it has landed. A try that failed is followed by
 /// [retryDelays], then by one whenever the app goes to the background or comes
-/// back and at every flush of the [UnsavedWorkRegistry]; and a quit of the Mac
-/// app is refused while a text will not land.
+/// back and at every flush of the [UnsavedWorkRegistry], which counts it as
+/// unwritten meanwhile.
 class LateNoteWriter {
   LateNoteWriter({
     required NoteStorageService notes,
     required FolderStorageService folders,
     required UnsavedWorkRegistry unsavedWork,
-    VoidCallback? onQuitHeld,
   }) : _notes = notes,
        _folders = folders,
-       _unsavedWork = unsavedWork,
-       _onQuitHeld = onQuitHeld;
+       _unsavedWork = unsavedWork;
 
   final NoteStorageService _notes;
   final FolderStorageService _folders;
   final UnsavedWorkRegistry _unsavedWork;
-
-  /// Says that a quit was refused: no page is left that could.
-  final VoidCallback? _onQuitHeld;
 
   /// Auto-save's own ladder: a disk that is full or locked for a moment.
   static const List<Duration> retryDelays = [
@@ -89,13 +87,11 @@ class LateNoteWriter {
     Duration(seconds: 8),
   ];
 
-  /// Which database is open. A page takes it as it opens and names it with
-  /// what it hands over, for by then another one may be.
-  static int get openDatabase => DatabaseLifecycle.generation;
-
   final Set<_LateWork> _held = {};
   AppLifecycleListener? _lifecycle;
-  VoidCallback? _releaseQuit;
+
+  /// What [fileArriving] listens to, by note.
+  final Map<String, StreamSubscription<NoteChange>> _awaited = {};
 
   /// Starts at once and answers nobody: the page that hands [note] over, from
   /// its `dispose`, is gone. [folderId] is where a note that was never stored
@@ -104,21 +100,46 @@ class LateNoteWriter {
   void write(
     UnwrittenNote note, {
     required String folderId,
-    required int database,
     VoidCallback? onKept,
-  }) => _hold(_LateText(_notes, _folders, note, folderId, onKept), database);
+  }) => _hold(_LateText(_notes, _folders, note, folderId, onKept));
 
   /// [write] for a text that is a note of its own and still has to be filed.
   /// [owed] waits for whatever may yet file it, and answers null when that
   /// did.
-  void file(Future<KeptNote?> Function() owed, {required int database}) =>
-      _hold(_LateFiling(_notes, _folders, owed), database);
+  void file(Future<KeptNote?> Function() owed) =>
+      _hold(_LateFiling(_notes, _folders, owed));
 
-  void _hold(_LateWork work, int database) {
-    if (database != openDatabase) {
-      debugPrint('[LateNoteWriter] a text of another database was let go');
-      return;
-    }
+  /// Files the text a merge into [noteId] is about to announce: the page told
+  /// that merge it would (`OpenNoteRegistry`), and went before it heard what
+  /// came. [copy] makes the text a note; one equal to [held], which the page
+  /// had last, is there already.
+  ///
+  /// Until then nothing is held, only listened for. A merge that was rolled
+  /// back is never announced, and nobody can tell it from one that is late.
+  void fileArriving(
+    String noteId, {
+    required String held,
+    required KeptNote Function(NoteChange change, String text) copy,
+  }) {
+    DatabaseLifecycle.registerResetHandler(_letGo);
+    final (length, hash) = (held.length, held.hashCode);
+    unawaited(_awaited.remove(noteId)?.cancel());
+    _awaited[noteId] = _notes.changes.listen((change) {
+      if (!change.remote || change.noteId != noteId) return;
+      if (change.type != NoteChangeType.updated &&
+          change.type != NoteChangeType.deleted) {
+        return;
+      }
+      unawaited(_awaited.remove(noteId)?.cancel());
+      final text = change.remoteContent;
+      if (text == null || (text.length, text.hashCode) == (length, hash)) {
+        return;
+      }
+      file(() async => copy(change, text));
+    });
+  }
+
+  void _hold(_LateWork work) {
     if (_held.isEmpty) _watch();
     _held.add(work);
     work.start(_unsavedWork, onLanded: () => _landed(work));
@@ -131,43 +152,27 @@ class LateNoteWriter {
 
   void _watch() {
     DatabaseLifecycle.registerResetHandler(_letGo);
-    void tryAgain() => unawaited(_tryAll());
+    void tryAgain() {
+      for (final work in _held.toList()) {
+        unawaited(work.attempt());
+      }
+    }
+
     _lifecycle = AppLifecycleListener(onHide: tryAgain, onShow: tryAgain);
-    _releaseQuit = QuitGuard.instance.register(
-      isGone: () => false,
-      isClean: () => _held.isEmpty,
-      isFrontmost: () => true,
-      close: () {},
-      ask: _tryBeforeQuit,
-    );
   }
 
   void _unwatch() {
     _lifecycle?.dispose();
     _lifecycle = null;
-    _releaseQuit?.call();
-    _releaseQuit = null;
-  }
-
-  Future<void> _tryAll() async {
-    await Future.wait([for (final work in _held.toList()) work.attempt()]);
-  }
-
-  /// One more try for each, no longer than a flush gives it: a write that
-  /// hangs must not leave a quit without any answer.
-  Future<bool> _tryBeforeQuit() async {
-    await _tryAll().timeout(
-      AppConstants.unsavedWorkFlushLimit,
-      onTimeout: () {},
-    );
-    if (_held.isEmpty) return true;
-    _onQuitHeld?.call();
-    return false;
   }
 
   /// The database these texts were typed in is closing, and the next one is
   /// not theirs.
   void _letGo() {
+    for (final awaited in _awaited.values) {
+      unawaited(awaited.cancel());
+    }
+    _awaited.clear();
     if (_held.isEmpty) return;
     debugPrint(
       '[LateNoteWriter] database switched, ${_held.length} unwritten let go',
@@ -199,7 +204,8 @@ abstract class _LateWork {
     required VoidCallback onLanded,
   }) {
     _onLanded = onLanded;
-    _release = unsavedWork.register(attempt);
+    // Registered no longer than it is unwritten.
+    _release = unsavedWork.registerHolder(attempt, isWritten: () => false);
     unawaited(attempt());
   }
 
@@ -218,19 +224,29 @@ abstract class _LateWork {
     _retry?.cancel();
     try {
       await write();
-      if (_cancelled) return;
-      _release();
-      _onLanded();
     } catch (e, st) {
       if (_cancelled) return;
       debugPrint('[LateNoteWriter] not written: $e\n$st');
       const delays = LateNoteWriter.retryDelays;
       if (_retries >= delays.length) return;
       _retry = Timer(delays[_retries++], () => unawaited(attempt()));
+      return;
+    }
+    if (_cancelled) return;
+    _release();
+    _onLanded();
+    try {
+      tellLanded();
+    } catch (e, st) {
+      debugPrint('[LateNoteWriter] landed without its notice: $e\n$st');
     }
   }
 
   Future<void> write();
+
+  /// Says what [write] came to. After it and not a part of it: a notice that
+  /// throws must not have the text written a second time.
+  void tellLanded() {}
 
   /// Throws once the database was switched, before a write could reach the
   /// next one.
@@ -277,6 +293,9 @@ class _LateText extends _LateWork {
   /// that back. A later try must not find the text on the row and rest there.
   bool _beside = false;
 
+  /// The text is a new note now.
+  bool _kept = false;
+
   @override
   Future<void> write() async {
     final target = await _target;
@@ -285,28 +304,44 @@ class _LateText extends _LateWork {
     if (_beside) return _keepBeside(id);
 
     final row = await notes.getNoteMetadata(id);
+    if (!target.body) return _writeTitle(row, target);
     if (row == null) return _keepBeside(id);
     final body = (await notes.loadNoteWithContent(id))?.content ?? '';
-    final title = target.title
-        ? await _allowedTitle(row.folderId, row.title, except: id)
-        : row.title;
-    final content = target.body ? note.content : body;
-    if (title == row.title && content == body) return;
+    if (body == note.content) return _writeTitle(row, target);
 
+    final title = await _titleOver(row, target);
     ensureHeld();
-    if (OpenNoteRegistry.isOpen(id) || !target.isBaseline(row.title, body)) {
+    if (OpenNoteRegistry.isOpen(id) || !target.isBaseline(body)) {
       return _keepBeside(id);
     }
     final written = await notes.updateNote(
       noteId: id,
-      title: title == row.title ? null : title,
-      content: content == body ? null : content,
-      onlyOver: (title: row.title, content: body),
+      title: title,
+      content: note.content,
+      onlyOver: body,
     );
     if (written == null || OpenNoteRegistry.isOpen(id)) {
       _beside = true;
       return _keepBeside(id);
     }
+  }
+
+  /// The title alone, whatever text the note holds: it is based on none, and
+  /// is not worth a note of its own. Let go where the note is gone, and where
+  /// an editor has it open, which shows the title it will save.
+  Future<void> _writeTitle(NoteMetadata? row, LateNoteTarget target) async {
+    if (row == null) return;
+    final title = await _titleOver(row, target);
+    ensureHeld();
+    if (title == null || OpenNoteRegistry.isOpen(row.id)) return;
+    await notes.updateNote(noteId: row.id, title: title);
+  }
+
+  /// The title still to be written over [row]'s, null for none.
+  Future<String?> _titleOver(NoteMetadata row, LateNoteTarget target) async {
+    if (!target.title) return null;
+    final title = await _allowedTitle(row.folderId, row.title, except: row.id);
+    return title == row.title ? null : title;
   }
 
   /// The title under the rule every save follows: a taken one keeps the old.
@@ -348,7 +383,12 @@ class _LateText extends _LateWork {
       content: note.content,
       label: other?.label ?? ItemLabel.none,
     ));
-    onKept?.call();
+    _kept = true;
+  }
+
+  @override
+  void tellLanded() {
+    if (_kept) onKept?.call();
   }
 }
 

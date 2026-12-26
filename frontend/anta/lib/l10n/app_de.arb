@@ -2255,6 +2255,10 @@
     "description": "Indicator label when the last save attempt failed"
   },
   "noteKeptOpenUnsaved": "Die Notiz konnte nicht gespeichert werden und bleibt geöffnet",
+  "noteTextKeptAsNew": "Dein Text wurde als neue Notiz behalten",
+  "quitUnsavedTitle": "Nicht alles ist gespeichert",
+  "quitUnsavedBody": "Ein Teil des Textes konnte nicht gespeichert werden. Wenn du jetzt beendest, geht er verloren.",
+  "quitAnyway": "Trotzdem beenden",
   "toolbarLayout": "Toolbar-Layout",
   "shortcuts": "Kurzbefehle",
   "utilities": "Werkzeuge",

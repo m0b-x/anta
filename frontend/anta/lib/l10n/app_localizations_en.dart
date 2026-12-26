@@ -3856,6 +3856,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save this note, so it stays open';
 
   @override
+  String get noteTextKeptAsNew => 'Your text was kept as a new note';
+
+  @override
+  String get quitUnsavedTitle => 'Not everything is saved';
+
+  @override
+  String get quitUnsavedBody =>
+      'Some text couldn\'t be saved. If you quit now, it is lost.';
+
+  @override
+  String get quitAnyway => 'Quit anyway';
+
+  @override
   String get toolbarLayout => 'Toolbar Layout';
 
   @override

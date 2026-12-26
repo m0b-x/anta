@@ -33,7 +33,6 @@ import '../services/dev_options_service.dart';
 import '../services/late_note_writer.dart';
 import '../services/note_position_service.dart';
 import '../services/page_seat.dart';
-import '../services/quit_guard.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
 import '../services/unsaved_work_registry.dart';
@@ -104,6 +103,7 @@ import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../database/database_lifecycle.dart';
 
 part 'optimized_note_editor_page/state.dart';
 part 'optimized_note_editor_page/preview.dart';
@@ -261,6 +261,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       lineInFenceBody: _render.lineInFenceBody,
       blockStateAt: _render.blockStateAt,
     );
+    final write = context.read<OptimizedNoteBloc>().add;
     _saves = NoteSaveCoordinator(
       folderId: widget.folderId,
       noteId: widget.noteId,
@@ -273,7 +274,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
             title: title,
             excludeId: excludeId,
           ),
-      dispatch: context.read<OptimizedNoteBloc>().add,
+      dispatch: (event) =>
+          _isInItsDatabase() ? write(event) : _refuseWrite(event),
       onDuplicateTitle: _showDuplicateTitleWarning,
       onLastWriteRefused: _fileRefusedText,
       beforeWrite: _writesMayProceed,
@@ -288,8 +290,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       noteId: widget.noteId,
       loadPosition: (id) async =>
           (await NotePositionService.getInstance()).getPosition(id),
-      savePosition: (id, position) async =>
-          (await NotePositionService.getInstance()).savePosition(id, position),
+      savePosition: (id, position) async {
+        final positions = await NotePositionService.getInstance();
+        if (_isInItsDatabase()) await positions.savePosition(id, position);
+      },
       onRestore: _applyRestoredPosition,
     );
 
@@ -319,8 +323,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _counterBloc = context.read<CounterBloc>();
     _counterBloc.add(SetNoteContext(noteId: widget.noteId));
     ShareLeaveVoice.open(this, _leavesWithThisRun);
-    _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().register(
+    _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().registerHolder(
       _flushAndFile,
+      // More than a leave asks: no writer outlives the app.
+      isWritten: () => _isWritten && _owedCopies().isEmpty,
     );
     // Does nothing on a route, whose guard is the `PopScope`.
     _releaseGuard = PageSeat.of(
@@ -485,7 +491,6 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     // First, while the controllers still hold the text.
     _handOverUnwritten();
     _releaseGuard?.call();
-    _releaseQuit?.call();
     _unregisterUnsavedWork();
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
@@ -585,12 +590,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
                 _adoptShareFlags(state.note.metadata);
-                unawaited(
-                  _adoptFirstLoad(
-                    state.note.content ?? '',
-                    storedTitle: state.note.metadata.title,
-                  ),
-                );
+                unawaited(_adoptFirstLoad(state.note.content ?? ''));
               } else if (state is OptimizedNoteError &&
                   state.errorType == NoteErrorType.notFound) {
                 // The note was gone before it could load — un-shared under
@@ -880,6 +880,20 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       ),
     );
   }
+}
+
+/// An update another device's merge announced, as the page stood then.
+class _Arrival {
+  _Arrival(this.change, {required this.claimed, required this.mark});
+
+  final NoteChange change;
+
+  /// The merge left the conflict copy to this page
+  /// ([_NoteEditorRemote._claimsConflictFiling]).
+  final bool claimed;
+
+  /// [NoteSaveCoordinator.bodyWrites] then: a later one is over the merge.
+  final int mark;
 }
 
 /// One thing a remote change left the editor to file (record §3.9): a

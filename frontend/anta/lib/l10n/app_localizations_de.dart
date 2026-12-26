@@ -3886,6 +3886,19 @@ class AppLocalizationsDe extends AppLocalizations {
       'Die Notiz konnte nicht gespeichert werden und bleibt geöffnet';
 
   @override
+  String get noteTextKeptAsNew => 'Dein Text wurde als neue Notiz behalten';
+
+  @override
+  String get quitUnsavedTitle => 'Nicht alles ist gespeichert';
+
+  @override
+  String get quitUnsavedBody =>
+      'Ein Teil des Textes konnte nicht gespeichert werden. Wenn du jetzt beendest, geht er verloren.';
+
+  @override
+  String get quitAnyway => 'Trotzdem beenden';
+
+  @override
   String get toolbarLayout => 'Toolbar-Layout';
 
   @override

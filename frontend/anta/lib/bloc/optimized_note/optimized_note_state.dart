@@ -103,7 +103,7 @@ final class OptimizedNoteCreated extends OptimizedNoteState {
   /// The completer of the `CreateOptimizedNote` this answers, by which the
   /// page that asked knows its own note from another's: one bloc serves every
   /// editor on a route. Null for a create nobody waits for.
-  final Completer<Object?>? request;
+  final Completer<NoteMetadata?>? request;
 
   const OptimizedNoteCreated({required this.metadata, this.request});
 

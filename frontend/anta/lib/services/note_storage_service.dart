@@ -243,14 +243,14 @@ class NoteStorageService {
   /// never answers "not shared" for a note that is.
   ///
   /// With [onlyOver] the write is refused, null again, unless the note still
-  /// holds exactly that: for a writer with nobody left to notice what it
+  /// holds exactly that text: for a writer with nobody left to notice what it
   /// would write over.
   Future<NoteMetadata?> updateNote({
     required String noteId,
     String? title,
     String? content,
     NoteMetadata? current,
-    ({String title, String content})? onlyOver,
+    String? onlyOver,
   }) async {
     await initialize();
 

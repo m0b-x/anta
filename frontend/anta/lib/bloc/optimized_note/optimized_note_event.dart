@@ -61,7 +61,7 @@ class CreateOptimizedNote extends OptimizedNoteEvent {
   /// the state announcing it is out; completed with the error when the create
   /// failed. That state carries it back ([OptimizedNoteCreated.request]), and
   /// an asker whose bloc closed meanwhile has the id from here alone.
-  final Completer<Object?>? completer;
+  final Completer<NoteMetadata?>? completer;
 
   const CreateOptimizedNote({
     required this.folderId,

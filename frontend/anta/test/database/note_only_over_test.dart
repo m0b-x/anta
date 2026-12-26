@@ -30,29 +30,26 @@ void main() {
   Future<String?> body() async =>
       (await notes.loadNoteWithContent(id))?.content;
 
-  test('a row that still holds the title and the text is written', () async {
+  test('a row that still holds the text is written, whatever its title is by '
+      'now', () async {
+    await notes.updateNote(noteId: id, title: 'Renamed');
     final written = await notes.updateNote(
       noteId: id,
       content: 'alpha typed',
-      onlyOver: (title: 'Log', content: 'alpha'),
+      onlyOver: 'alpha',
     );
-    expect(written, isNotNull);
+    expect(written!.title, 'Renamed');
     expect(await body(), 'alpha typed');
   });
 
-  test('one that holds another text or title is not', () async {
-    for (final other in const [
-      (title: 'Log', content: 'alph'),
-      (title: 'log', content: 'alpha'),
-    ]) {
-      final written = await notes.updateNote(
-        noteId: id,
-        title: 'Typed',
-        content: 'alpha typed',
-        onlyOver: other,
-      );
-      expect(written, isNull, reason: '$other');
-    }
+  test('one that holds another text is not, nor its title', () async {
+    final written = await notes.updateNote(
+      noteId: id,
+      title: 'Typed',
+      content: 'alpha typed',
+      onlyOver: 'alph',
+    );
+    expect(written, isNull);
     final row = await notes.loadNoteWithContent(id);
     expect(row!.content, 'alpha');
     expect(row.metadata.title, 'Log');

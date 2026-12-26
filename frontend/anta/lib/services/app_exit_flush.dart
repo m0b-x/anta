@@ -38,8 +38,12 @@ Future<void> forceAppExit({QuitGuard? guard}) {
 
 /// Writes what is still unsaved, then lets the app go.
 ///
-/// Always [AppExitResponse.exit], and within [limit] whatever the writes do:
-/// a quit the user asked for must not turn into an app that stays.
+/// Within [limit] whatever the writes do. What [unsavedWork] has not stored by
+/// then would be lost with the app: on the Mac [quitAnyway] puts that to the
+/// user, once and with the window in front, and a no is the one answer that
+/// keeps the app. Else the answer is always [AppExitResponse.exit], for a quit
+/// the user asked for must not turn into an app that stays; and an exit the
+/// app itself demands ([forceAppExit]) is not asked about.
 ///
 /// [afterwards] runs once [unsavedWork] is done with, for the counters: a new
 /// note's create releases the presses made before the note had an id, and
@@ -48,6 +52,8 @@ Future<void> forceAppExit({QuitGuard? guard}) {
 Future<AppExitResponse> flushBeforeAppExit({
   required UnsavedWorkRegistry unsavedWork,
   required List<UnsavedWorkFlush> afterwards,
+  AsyncValueGetter<bool>? quitAnyway,
+  QuitGuard? guard,
   Duration limit = AppConstants.appExitFlushLimit,
 }) async {
   Future<void> flush() async {
@@ -59,5 +65,10 @@ Future<AppExitResponse> flushBeforeAppExit({
     limit,
     onTimeout: () => debugPrint('[AppExit] left with a flush still running'),
   );
-  return AppExitResponse.exit;
+  if (quitAnyway == null || !MacLayout.active || !unsavedWork.hasUnwritten) {
+    return AppExitResponse.exit;
+  }
+  return await (guard ?? QuitGuard.instance).ask(quitAnyway)
+      ? AppExitResponse.exit
+      : AppExitResponse.cancel;
 }

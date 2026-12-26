@@ -497,7 +497,7 @@ void main() {
   });
 
   group('a create someone waits for', () {
-    CreateOptimizedNote create(Completer<void> done) => CreateOptimizedNote(
+    CreateOptimizedNote create(Completer<NoteMetadata?> done) => CreateOptimizedNote(
       folderId: 'f1',
       title: '',
       content: 'draft',
@@ -511,7 +511,7 @@ void main() {
       final sub = bloc.stream.listen(heard.add);
       addTearDown(sub.cancel);
 
-      final done = Completer<void>();
+      final done = Completer<NoteMetadata?>();
       bloc.add(create(done));
       await done.future;
 
@@ -523,7 +523,7 @@ void main() {
       final bloc = buildBloc();
       addTearDown(bloc.close);
 
-      final done = Completer<void>();
+      final done = Completer<NoteMetadata?>();
       bloc.add(create(done));
 
       await expectLater(done.future, throwsStateError);

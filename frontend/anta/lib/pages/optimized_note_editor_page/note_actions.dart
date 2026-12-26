@@ -4,66 +4,54 @@ part of '../optimized_note_editor_page.dart';
 /// opening its folder, moving, labelling, copying, deleting, exporting,
 /// opening its chart, renaming, and jumping to an edge.
 mixin _NoteEditorNoteActions on _NoteEditorRemote {
-  Future<void> _saveBeforeExit() async {
-    _contentFocusNode.unfocus();
-    await _writeOut(exiting: true);
-  }
-
   /// The reading position, then the note, awaited until the database has it.
   /// A new note gets there in two writes: its create, then what was typed
   /// while that was out. Its position and its counters' presses go last, for
   /// they are stored under the id the create gave it.
-  ///
-  /// [exiting] marks the write as the page's last, which may pass a conflict
-  /// copy that would not be filed ([_writesMayProceed]).
-  Future<void> _writeOut({required bool exiting}) async {
+  Future<void> _saveBeforeExit() async {
+    _contentFocusNode.unfocus();
     final isNew = _saves.effectiveNoteId == null;
     try {
       await _saveCurrentPosition();
     } catch (e) {
       debugPrint('[NoteEditor] position not saved before exit: $e');
     }
-    if (exiting) await _saves.saveBeforeExit();
-    if (isNew || !exiting) await _saves.flush();
-    if (!isNew || !mounted) return;
+    await _saves.saveBeforeExit();
+    if (!isNew) return;
+    await _saves.flush();
+    if (!mounted) return;
     await Future.wait([_saveCurrentPosition(), ?_pressesFiled]);
   }
 
-  /// Whether the page can go now and leave no text behind: its own, and what
-  /// it owes another device's. A synced change still being handled may turn
-  /// out to be the delete of this very note, or come to such a copy.
+  /// Whether the page's own title and text are stored, in its note or, where
+  /// that is gone, in a new one. What it owes of another device's text is no
+  /// part of it: [_handOverUnwritten] passes that on.
   bool get _isWritten =>
-      _saves.isWritten &&
-      _unfiled.isEmpty &&
-      !_owesConflictCopy &&
-      _remoteBusy == 0;
+      _readOnly || (_saves.isWritten && !_holdsDeletedNotesText);
 
   /// How often [_writeToLeave] writes again because someone typed meanwhile.
   static const int _leaveRounds = 3;
 
   /// What the Mac's shell asks before it takes the page out of its column:
-  /// the way out's steps without the pop, and true only once all of it is
-  /// stored. The page stays on false, so unlike an exit it keeps the keys, and
-  /// its writes keep every hold: what is owed is filed first, and one that
-  /// cannot be is a reason to stay.
+  /// the way out's steps without the pop, and true once [_isWritten]. The page
+  /// stays on false, so unlike an exit it keeps the keys.
   ///
   /// [_isExiting] is not set: the page may stay after its yes too, and its
   /// note deleted elsewhere meanwhile still has to close it.
   Future<bool> _writeToLeave() async {
+    if (!_askedToLeave.isCompleted) _askedToLeave.complete();
     try {
       for (var round = 0; round < _leaveRounds && !_isWritten; round++) {
-        if (!await _fileOwed() && _unfiled.isNotEmpty) break;
+        await _flushNoteThenItsOwn();
         // Gone by itself, and what it held is [_handOverUnwritten]'s.
         if (!mounted) return true;
-        await _writeOut(exiting: false);
+        if (_saves.writeFailed || !await _keepOwnText()) break;
         if (!mounted) return true;
-        if (_saves.writeFailed) break;
-        // Filed by the next round, or after the last one.
-        if (_saves.isRefused) _fileRefusedText(_saves.effectiveNoteId!);
       }
-      if (mounted) await _fileOwed();
     } catch (e) {
       debugPrint('[NoteEditor] not written before leaving: $e');
+    } finally {
+      _askedToLeave = Completer<void>();
     }
     if (!mounted || _isWritten) return true;
     CustomSnackbar.showError(
@@ -74,68 +62,81 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     return false;
   }
 
+  /// The text of a note that is gone, kept as a new one now, ahead of what
+  /// another device's changes left to file; whether none is left to keep.
+  Future<bool> _keepOwnText() async {
+    if (_saves.isRefused) {
+      await _keepTextAsNewNote(
+        NoteChange(
+          type: NoteChangeType.deleted,
+          noteId: _saves.effectiveNoteId!,
+          folderId: _folderId,
+        ),
+      );
+    }
+    for (final filing in List.of(_unfiled)) {
+      if (filing.keepsText && _unfiled.contains(filing)) await _attempt(filing);
+    }
+    return !_holdsDeletedNotesText;
+  }
+
   /// What the [UnsavedWorkRegistry] runs: the page's writes, then what a synced
   /// change left to file, or the row of a deleted note refused, and whatever
   /// was typed over that.
   Future<void> _flushAndFile() async {
     await _flushUnsavedWork();
-    if (!mounted ||
-        (_remoteBusy == 0 && _unfiled.isEmpty && !_owesConflictCopy)) {
-      return;
-    }
-    await _fileOwed();
+    if (!mounted || (_remoteBusy == 0 && _unfiled.isEmpty)) return;
+    await _remoteWork;
+    if (mounted) await _retryUnfiled();
     if (mounted) await _flushUnsavedWork();
   }
 
-  /// A quit's turn at what the page still has to file, with the notice up when
-  /// that fails again. The page is still there afterwards, whatever the quit
-  /// comes to.
-  @override
-  Future<bool> _fileOwedBeforeQuit() async {
-    for (final filing in _unfiled) {
-      filing.failed = false;
-    }
-    await _fileOwed();
-    if (!mounted || _unfiled.isEmpty) return true;
-    _raiseFilingFailure(
-      _unfiled.firstWhere((f) => f.keepsText, orElse: () => _unfiled.first),
-    );
-    return false;
-  }
-
   /// From `dispose`: whatever is unwritten even now goes to a writer that
-  /// outlives the page. After an exit or a yes to the shell there is nothing;
-  /// a seat taken away unasked, a route removed without a pop and an exit
-  /// whose write failed leave it. So does a conflict copy still owed, for the
-  /// arriving text would be lost under the page's own.
+  /// outlives the page. Of the page's own text there is nothing after an exit
+  /// or a yes to the shell; a seat taken away unasked, a route removed without
+  /// a pop and an exit whose write failed leave it. Another device's text goes
+  /// there whichever way the page went, for it would be lost under the page's
+  /// own: a copy not filed, one a change still to be handled would have come
+  /// to, and the one a merge was promised that is not announced yet.
   ///
   /// The app always has the writer. A suite that takes its tree down with
   /// text typed, and wants none of it written, registers none.
   void _handOverUnwritten() {
     final note = _saves.takeUnwritten();
-    final copies = _readOnly ? const [] : _takeOwedCopies();
-    if (note == null && copies.isEmpty) return;
+    final copies = _owedCopies();
+    if (note == null && copies.isEmpty && !_owesConflictCopy) return;
+    if (!_isInItsDatabase()) return;
     if (!GetIt.I.isRegistered<LateNoteWriter>()) {
       debugPrint('[NoteEditor] closed unwritten, and no LateNoteWriter is up');
       return;
     }
     final writer = GetIt.I<LateNoteWriter>();
-    for (final copy in copies) {
-      writer.file(copy, database: _database);
+    final strings = _strings!;
+    final noteId = _saves.effectiveNoteId;
+    copies.forEach(writer.file);
+    if (_owesConflictCopy && noteId != null) {
+      writer.fileArriving(
+        noteId,
+        held: _contentController.text,
+        copy: _conflictCopier(
+          strings,
+          title: _titleController.text,
+          folderId: _folderId,
+        ),
+      );
     }
     if (note == null) return;
-    final strings = _strings;
-    final onKept = _isExiting && _saves.isRefused && strings != null
-        ? () => _sayKeptAsNew(strings)
-        : null;
+    final notice = _keptNotice(strings, noteId);
     writer.write(
       (
         title: note.title,
         content: note.content,
         settled: () async {
           final target = await note.settled();
-          await _remoteWork;
-          await _filing;
+          // Nothing else can still store it: a page that is gone files no more.
+          for (final filing in List.of(_unfiled)) {
+            if (filing.keepsText) await filing.attempt;
+          }
           final kept = _keptAs;
           if (kept == null || kept.note.id == target.noteId) return target;
           // Stored after the page went, so the coordinator never heard of it.
@@ -143,22 +144,17 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
             noteId: kept.note.id,
             title: note.title != kept.note.title,
             body: note.content != kept.content,
-            isBaseline: (title, content) =>
-                title == kept.note.title && content == kept.content,
+            isBaseline: (content) => content == kept.content,
           );
         },
       ),
       folderId: _folderId,
-      database: _database,
-      onKept: onKept,
+      // The notice a page still up shows itself, over whatever is in front.
+      onKept: () {
+        final context = AppNavigator.navigatorKey.currentContext;
+        if (context != null) CustomSnackbar.show(context, notice);
+      },
     );
-  }
-
-  /// The notice a page still up shows itself, over whatever is in front now.
-  static void _sayKeptAsNew(AppLocalizations strings) {
-    final context = AppNavigator.navigatorKey.currentContext;
-    if (context == null) return;
-    CustomSnackbar.show(context, strings.syncNoteKeptAsNew);
   }
 
   /// The way out's last word on the text of a note deleted elsewhere that
@@ -241,7 +237,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     await _saves.flush();
     if (!mounted) return null;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
-    final metadata = noteId == null
+    final metadata = noteId == null || !_isInItsDatabase()
         ? null
         : await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
     if (metadata == null && mounted) {
@@ -354,7 +350,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   Future<void> _labelNote() async {
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return;
-    final current = await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
+    final current = _isInItsDatabase()
+        ? await GetIt.I<NoteStorageService>().getNoteMetadata(noteId)
+        : null;
     if (!mounted) return;
     if (current == null) {
       CustomSnackbar.showError(
@@ -397,7 +395,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       if (!confirmed || !mounted) return;
     }
     _saves.disableSaves();
-    if (noteId != null) {
+    if (noteId != null && _isInItsDatabase()) {
       context.read<OptimizedNoteBloc>().add(DeleteOptimizedNote(noteId));
     }
     AppNavigator.pop(context);

@@ -100,6 +100,32 @@ void main() {
     expect(asked, 1);
   });
 
+  test('it holds something unwritten for as long as an owner says so, and no '
+      'longer than that owner stays', () async {
+    final registry = UnsavedWorkRegistry()..register(() async {});
+    expect(registry.hasUnwritten, isFalse);
+
+    var written = false;
+    var flushes = 0;
+    final leave = registry.registerHolder(
+      () async => flushes++,
+      isWritten: () => written,
+    );
+    expect(registry.hasUnwritten, isTrue);
+    await registry.flushAll();
+    expect(flushes, 1);
+    expect(registry.hasUnwritten, isTrue, reason: 'its flush stored nothing');
+
+    written = true;
+    expect(registry.hasUnwritten, isFalse);
+    written = false;
+    leave();
+    leave();
+    expect(registry.hasUnwritten, isFalse);
+    await registry.flushAll();
+    expect(flushes, 1);
+  });
+
   test('an owner may leave from within its own flush', () async {
     final registry = UnsavedWorkRegistry();
     var flushed = false;

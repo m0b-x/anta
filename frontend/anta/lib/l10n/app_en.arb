@@ -4779,6 +4779,22 @@
   "@noteKeptOpenUnsaved": {
     "description": "Mac layout: a note in a column could not be written, so it was not replaced or closed"
   },
+  "noteTextKeptAsNew": "Your text was kept as a new note",
+  "@noteTextKeptAsNew": {
+    "description": "Snackbar when a note's unsaved text could not go to its note and was saved as a new one"
+  },
+  "quitUnsavedTitle": "Not everything is saved",
+  "@quitUnsavedTitle": {
+    "description": "Mac: title of the dialog at a quit with text that could not be saved"
+  },
+  "quitUnsavedBody": "Some text couldn't be saved. If you quit now, it is lost.",
+  "@quitUnsavedBody": {
+    "description": "Mac: text of the dialog at a quit with text that could not be saved"
+  },
+  "quitAnyway": "Quit anyway",
+  "@quitAnyway": {
+    "description": "Mac: confirming button of the dialog at a quit with text that could not be saved"
+  },
   "toolbarLayout": "Toolbar Layout",
   "@toolbarLayout": {
     "description": "Section header for toolbar ratio adjuster"

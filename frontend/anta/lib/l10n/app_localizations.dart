@@ -6523,6 +6523,30 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save this note, so it stays open'**
   String get noteKeptOpenUnsaved;
 
+  /// Snackbar when a note's unsaved text could not go to its note and was saved as a new one
+  ///
+  /// In en, this message translates to:
+  /// **'Your text was kept as a new note'**
+  String get noteTextKeptAsNew;
+
+  /// Mac: title of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Not everything is saved'**
+  String get quitUnsavedTitle;
+
+  /// Mac: text of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Some text couldn\'t be saved. If you quit now, it is lost.'**
+  String get quitUnsavedBody;
+
+  /// Mac: confirming button of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Quit anyway'**
+  String get quitAnyway;
+
   /// Section header for toolbar ratio adjuster
   ///
   /// In en, this message translates to:
