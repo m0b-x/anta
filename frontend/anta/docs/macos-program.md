@@ -210,7 +210,7 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | merged, pull request #30 | `docs/macos-seam.md` | done; what ran on no device is its §9 | `e83283a2` |
 | W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | `feature/31-macos-notes` | `docs/macos-notes.md` | building; its own record keeps the slice | |
 | W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1; W2's places (P23) | #32 | `feature/32-macos-editor` | `docs/macos-editor.md` | building; its own record keeps the slice | |
-| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | | | `docs/macos-calendar.md` | plan | |
+| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | `feature/33-macos-calendar` | `docs/macos-calendar.md` | plan and spec in; starts when a builder is free | |
 | W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
 | W7 | Alerts (area 8; P11) | W1 | | | | | |
