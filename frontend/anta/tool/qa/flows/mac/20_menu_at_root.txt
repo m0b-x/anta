@@ -11,7 +11,7 @@ menu File --is "New Note ⌘N · New Folder ⇧⌘N · New Event ⌥⌘N · New 
 menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
 menu Edit --has "Search All Notes… ⌥⌘F" --has "Find in Note… ⌘F" --has "Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
 menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
-menu View --is "Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | *Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | *Enter Full Screen fn F"
+menu View --is "*Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | *Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | *Enter Full Screen fn F"
 menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | *Calendar · *Overview · *Report · *Checks · *Categories · *Alerts | *All Notes · *Recent · *Counters · *Charts"
 menu Window --is "*Minimize ⌘M · *Zoom | *ANTA | *Bring All to Front"
 menu Help --is "*How to use ANTA"
