@@ -196,15 +196,34 @@ class AppDatabase extends _$AppDatabase {
   @visibleForTesting
   static void resetSwitchAnnouncementForTesting() => _switchUnannounced = false;
 
-  /// The database last opened, under the name its file has now: what a next
-  /// open is compared with for [DatabaseLifecycle.identity]. Outlives the
-  /// close, unlike [_currentDatabaseName]; null once everything was deleted.
-  static String? _lastOpened;
+  /// The [DatabaseLifecycle.identity] of each database opened in this run of
+  /// the app, under the name its file has now.
+  static final Map<String, int> _identities = {};
+
+  /// The one of [name], made where it opens for the first time. With nothing
+  /// open before, what the app stands on may be no database's yet, and is this
+  /// one's then: whoever began ahead of the open belongs to it.
+  static int _identityOf(String name, {required bool isFirstOpen}) {
+    final now = DatabaseLifecycle.identity.value;
+    return _identities[name] ??=
+        isFirstOpen && !_identities.containsValue(now)
+        ? now
+        : DatabaseLifecycle.newIdentity();
+  }
 
   /// The file of [oldName] is called [newName] now, and is the same database
   /// when it opens again.
   static void followRename(String oldName, String newName) {
-    if (_lastOpened == oldName) _lastOpened = newName;
+    final identity = _identities.remove(oldName);
+    if (identity != null) _identities[newName] = identity;
+  }
+
+  /// The file of [name] is deleted, and a database that opens under that name
+  /// later is another one. For after the delete, never before: one that fails
+  /// leaves the database what it was.
+  static void forgetDeleted(String name) {
+    final identity = _identities.remove(name);
+    if (identity != null) DatabaseLifecycle.notifyDatabaseGone(identity);
   }
 
   /// The open (or opening) instance when it is [name], else `null` — never
@@ -277,11 +296,9 @@ class AppDatabase extends _$AppDatabase {
       rethrow;
     }
     // Only now that it is open: one that would not open replaced nothing.
-    final last = _lastOpened;
-    _lastOpened = name;
-    if (last != null && last != name) {
-      DatabaseLifecycle.notifyDatabaseReplaced();
-    }
+    DatabaseLifecycle.notifyDatabaseOpened(
+      _identityOf(name, isFirstOpen: previous == null),
+    );
     // The handle goes with the notice: a handler that asked for the database
     // instead would join this open, which completes only once this returns.
     if (_switchUnannounced) {
@@ -354,11 +371,9 @@ class AppDatabase extends _$AppDatabase {
     // that would write into the directory being deleted.
     final opening = _opening;
     if (opening != null) await _dropOpen(opening);
-    // Whatever opens next is another database, under the same name too.
-    _lastOpened = null;
-    DatabaseLifecycle.notifyDatabaseReplaced();
 
-    if (!gymNotesDir.existsSync()) return;
+    void forgetAll() => _identities.keys.toList().forEach(forgetDeleted);
+    if (!gymNotesDir.existsSync()) return forgetAll();
 
     // Listed whole before the first delete, so the order below is the
     // order of the deletes and not the directory's.
@@ -397,10 +412,13 @@ class AppDatabase extends _$AppDatabase {
     }
     for (final database in databases) {
       delete(database);
+      forgetDeleted(p.basenameWithoutExtension(database.path));
       for (final sidecar in sidecarsOf[database]!) {
         delete(sidecar);
       }
     }
+    // And any whose file was gone before.
+    forgetAll();
     if (byName[_deviceIdFile] case final deviceId?) delete(deviceId);
     // Whatever appeared meanwhile goes with the folder, as it always did.
     gymNotesDir.deleteSync(recursive: true);

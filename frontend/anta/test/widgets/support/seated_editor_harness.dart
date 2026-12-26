@@ -30,6 +30,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/database_manager.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/late_note_writer.dart';
 import 'package:anta/services/loading_service.dart';
@@ -53,8 +54,21 @@ const String editorFolder = 'folder-1';
 /// gate holds a write or a title lookup until the test lets it go, all on the
 /// fake clock.
 class NoteShelf extends Fake implements NoteStorageService {
-  final Map<String, LazyNote> _rows = {};
-  final Set<String> _deleted = {};
+  /// The notes of each database a case has the app switch to, by its name.
+  final Map<String, (Map<String, LazyNote>, Set<String>)> _shelves = {};
+  Map<String, LazyNote> _rows = {};
+  Set<String> _deleted = {};
+
+  /// Turns to the notes of [database], which starts with the ones there are
+  /// where it is the [first], and else empty.
+  void _turnTo(String database, {bool first = false}) {
+    final (rows, deleted) = _shelves[database] ??= first
+        ? (_rows, _deleted)
+        : ({}, {});
+    _rows = rows;
+    _deleted = deleted;
+    isClosed = false;
+  }
 
   /// Synchronous for no reason but the order: a listener hears of a merge in
   /// the call that made it.
@@ -329,8 +343,8 @@ class FolderShelf extends Fake implements FolderStorageService {
 class SeatedEditorHarness {
   SeatedEditorHarness._(this._bars, this.counters);
 
-  final MarkdownBarBloc _bars;
-  final CounterBloc counters;
+  MarkdownBarBloc _bars;
+  CounterBloc counters;
 
   late NoteShelf shelf;
   late FolderShelf folders;
@@ -353,6 +367,11 @@ class SeatedEditorHarness {
           const MethodChannel('plugins.flutter.io/path_provider'),
           (call) async => _directory.path,
         );
+    final (bars, counters) = await _openServices();
+    return SeatedEditorHarness._(bars, counters);
+  }
+
+  static Future<(MarkdownBarBloc, CounterBloc)> _openServices() async {
     _database = await AppDatabase.getInstance();
     await _database.customSelect('SELECT 1').get();
     await NotePositionService.getInstance();
@@ -361,14 +380,43 @@ class SeatedEditorHarness {
       counterService: await CounterService.getInstance(),
     )..add(const LoadCounters());
     await counters.stream.firstWhere((state) => state is CounterLoaded);
-    return SeatedEditorHarness._(
+    return (
       MarkdownBarBloc(barService: await MarkdownBarService.getInstance()),
       counters,
     );
   }
 
+  /// The database [open] opened, and every case begins with.
+  static const String _home = 'gym_notes';
+
+  static Future<AppDatabase> _activate(String database) async {
+    final databases = await DatabaseManager.getInstance();
+    await databases.setActiveDatabaseName(database);
+    return AppDatabase.getInstance();
+  }
+
+  /// The databases [switchTo] has taken the app to, out of [_home].
+  final Set<String> _visited = {};
+  bool get _isAway => _visited.isNotEmpty;
+
+  /// Back where [begin] expects the app, the blocs of the pages with it.
+  Future<void> _comeHome() async {
+    await _bars.close();
+    await counters.close();
+    // [switchDatabase] has ended the identity of any of them, and no file.
+    for (final name in {_home, ..._visited}) {
+      AppDatabase.forgetDeleted(name);
+    }
+    await _activate(_home);
+    final (bars, itsCounters) = await _openServices();
+    _bars = bars;
+    counters = itsCounters;
+    _visited.clear();
+  }
+
   /// From `tearDownAll`.
   Future<void> close() async {
+    if (_isAway) await _comeHome();
     await _bars.close();
     await counters.close();
     await GetIt.I.reset();
@@ -379,6 +427,7 @@ class SeatedEditorHarness {
   /// From `setUp`: an empty shelf, holding the notes [notes] names.
   Future<void> begin({required Map<String, String> notes}) async {
     await GetIt.I.reset();
+    if (_isAway) await _comeHome();
     shelf = NoteShelf();
     notes.forEach((id, body) => shelf.put(id, body, title: 'Title of $id'));
     unsavedWork = UnsavedWorkRegistry();
@@ -621,8 +670,34 @@ class SeatedEditorHarness {
     return answer;
   }
 
+  /// The app switches to the database [name], as for a download into a new one:
+  /// the old one closed, that one opened, and the shelf on its notes. The first
+  /// of a case has the notes [begin] put there; its pages are opened in it.
+  Future<void> switchTo(WidgetTester tester, String name) async {
+    final first = !_isAway;
+    _visited.add(name);
+    void closed() => shelf.isClosed = true;
+    void opened(AppDatabase _) => shelf._turnTo(name, first: first);
+    DatabaseLifecycle.registerResetHandler(closed);
+    DatabaseLifecycle.registerSwitchedHandler(opened);
+    // All of it in real time: a database opened on the fake clock is one the
+    // next case could never close.
+    await tester.runAsync(() => _activate(name));
+    DatabaseLifecycle.unregisterSwitchedHandler(opened);
+    await settle(tester);
+  }
+
+  /// The file of the database [name] is deleted, which is not open.
+  Future<void> deleteDatabase(WidgetTester tester, String name) async {
+    await tester.runAsync(
+      () async => (await DatabaseManager.getInstance()).deleteDatabase(name),
+    );
+    shelf._shelves.remove(name);
+  }
+
   /// Another database takes the place of the one the pages were opened in,
-  /// whose services [begin] opens again for the case after this one.
+  /// which is deleted. Its services [begin] opens again for the case after
+  /// this one.
   void switchDatabase() {
     DatabaseLifecycle.notifyDatabaseSwitching();
     DatabaseLifecycle.notifyDatabaseReplaced();

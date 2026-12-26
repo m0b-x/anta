@@ -120,17 +120,12 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// The database this page's text belongs to.
   final int _database = DatabaseLifecycle.identity.value;
 
-  /// Whether the app still stands on that one: asked before anything the page
-  /// writes, files or hands on. A page left standing over another one stores
-  /// nothing more, for a note there may well have the same id. Closed for a
-  /// moment and opened again, under a new name too, it is still the same.
+  /// Whether the app stands on that one: asked before anything the page reads
+  /// of its note, writes or files. A page left standing over another one stores
+  /// nothing until its own is back, for a note there may well have the same id.
+  /// Closed for a moment and opened again, under a new name too, it is still
+  /// the same.
   bool _isInItsDatabase() => _database == DatabaseLifecycle.identity.value;
-
-  void _onDatabaseReplaced() {
-    if (_isInItsDatabase()) return;
-    debugPrint('[NoteEditor] its database is not open, nothing is written');
-    _saves.loseStore();
-  }
 
   /// Answers a write [_isInItsDatabase] let nowhere: its asker waits for it.
   void _refuseWrite(OptimizedNoteEvent event) {

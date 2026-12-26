@@ -183,7 +183,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// then.
   Future<bool?> _reloadContentIfChanged() async {
     if (!_contentLoaded) return null;
-    if (_hasUnsavedText) return null;
+    if (_hasUnsavedText || !_isInItsDatabase()) return null;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return null;
 
@@ -191,7 +191,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       noteId,
     );
-    if (!mounted || lazy == null) return null;
+    if (!mounted || lazy == null || !_isInItsDatabase()) return null;
     // Re-checked after the await: a keystroke landing during the read makes
     // the editor's text the newer one again, and one that is stored by now
     // even reads clean.

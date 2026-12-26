@@ -356,7 +356,7 @@ void main() {
     });
 
     test('leaves it the same database, open again, whether the rename is done '
-        'or fails; only another one replaces it', () async {
+        'or fails, and so does another one opened in between', () async {
       await AppDatabase.getInstance();
       final identity = DatabaseLifecycle.identity.value;
 
@@ -376,7 +376,27 @@ void main() {
 
       await manager.setActiveDatabaseName('work');
       await AppDatabase.getInstance();
-      expect(DatabaseLifecycle.identity.value, identity + 1);
+      final other = DatabaseLifecycle.identity.value;
+      expect(other, isNot(identity));
+
+      // Renamed while the other is open, it is found under the new name.
+      await manager.renameDatabase('training', 'gym_notes');
+      expect(DatabaseLifecycle.identity.value, other);
+      await manager.setActiveDatabaseName('gym_notes');
+      await AppDatabase.getInstance();
+      expect(DatabaseLifecycle.identity.value, identity);
+    });
+
+    test('and one made under the name it left is another', () async {
+      await AppDatabase.getInstance();
+      final identity = DatabaseLifecycle.identity.value;
+      await manager.renameDatabase('gym_notes', 'training');
+
+      await manager.createDatabase('gym_notes');
+      await manager.setActiveDatabaseName('gym_notes');
+      await AppDatabase.getInstance();
+      expect(DatabaseLifecycle.identity.value, isNot(identity));
+      expect(DatabaseLifecycle.isGone(identity), isFalse);
     });
 
     test('another database is renamed with nothing closed', () async {
@@ -391,6 +411,44 @@ void main() {
       expect(resets, 0);
       expect(identical(await AppDatabase.getInstance(), open), isTrue);
     });
+  });
+
+  test('deleting a database ends it, told as it happens, and one made under '
+      'its name is another; a delete that fails ends nothing', () async {
+    final gone = <int>[];
+    final heard = DatabaseLifecycle.gone.listen(gone.add);
+    addTearDown(heard.cancel);
+    await manager.setActiveDatabaseName('work');
+    await AppDatabase.getInstance();
+    final work = DatabaseLifecycle.identity.value;
+    await manager.setActiveDatabaseName('gym_notes');
+    await AppDatabase.getInstance();
+    final open = DatabaseLifecycle.identity.value;
+
+    if (!Platform.isWindows) {
+      final folder = File(await manager.getDatabasePath('work')).parent.path;
+      await Process.run('chmod', ['555', folder]);
+      try {
+        await expectLater(
+          manager.deleteDatabase('work'),
+          throwsA(isA<FileSystemException>()),
+        );
+      } finally {
+        await Process.run('chmod', ['755', folder]);
+      }
+      expect(gone, isEmpty);
+      expect(DatabaseLifecycle.isGone(work), isFalse);
+    }
+
+    await manager.deleteDatabase('work');
+    expect(gone, [work]);
+    expect(DatabaseLifecycle.isGone(work), isTrue);
+    expect(DatabaseLifecycle.identity.value, open);
+
+    await manager.createDatabase('work');
+    await manager.setActiveDatabaseName('work');
+    await AppDatabase.getInstance();
+    expect(DatabaseLifecycle.identity.value, isNot(anyOf(work, open)));
   });
 
   test('a rename carries the kept notices\' name: they are looked for by '

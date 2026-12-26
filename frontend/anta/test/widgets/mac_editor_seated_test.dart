@@ -732,6 +732,189 @@ void main() {
           expect(app.shelf.created, isEmpty);
         });
 
+        group('away in another database and back in its own,', () {
+          /// The note [id] of a database of its own, which [switchTo] leaves
+          /// for one that has another note under that id.
+          Future<Editor> openOwn(WidgetTester tester, String? id) async {
+            await app.switchTo(tester, 'mine');
+            await pump(tester);
+            return app.openNote(tester, id: id);
+          }
+
+          Future<void> leaveOwn(WidgetTester tester) async {
+            await app.switchTo(tester, 'other');
+            app.shelf.put('a', 'another alpha');
+          }
+
+          for (final times in const [1, 2]) {
+            testInShell('${times == 1 ? 'once' : 'twice'}, writes nothing '
+                'there and all of it here, unasked', (tester) async {
+              final editor = await openOwn(tester, 'a');
+              var text = 'alpha';
+              for (var time = 0; time < times; time++) {
+                await editor.type(tester, ' before');
+                await leaveOwn(tester);
+                expect(editor.saveStatus, SaveStatus.error);
+                await editor.type(tester, ' away');
+                await outlastAutoSave(tester);
+                expect(editor.saveStatus, SaveStatus.error);
+                expect(app.unsavedWork.hasUnwritten, isTrue);
+                expect(app.shelf.bodyOf('a'), 'another alpha');
+
+                await app.switchTo(tester, 'mine');
+                text = '$text before away';
+                expect(app.shelf.bodyOf('a'), text);
+                expect(editor.saveStatus, SaveStatus.saved);
+                expect(app.unsavedWork.hasUnwritten, isFalse);
+              }
+              await editor.type(tester, ' after');
+              expect(editor.saveStatus, SaveStatus.unsaved);
+              await outlastAutoSave(tester);
+              expect(app.shelf.bodyOf('a'), '$text after');
+              expect(editor.saveStatus, SaveStatus.saved);
+              expect(editor.text, '$text after');
+              expect(app.shelf.created, isEmpty);
+            });
+          }
+
+          testInShell('with nothing typed reads saved again, and neither '
+              'shows nor writes the other note', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await leaveOwn(tester);
+            // The way back to a page has it read its note again.
+            final over = await app.openNote(
+              tester,
+              id: 'b',
+              from: detailPage(),
+              loaded: false,
+            );
+            unawaited(AppNavigator.goBack());
+            await settleUntil(tester, () => !over.isMounted);
+            await settle(tester);
+            expect(editor.text, 'alpha');
+
+            await app.switchTo(tester, 'mine');
+            expect(editor.saveStatus, SaveStatus.saved);
+            await outlastAutoSave(tester);
+            expect(app.shelf.writes, isEmpty);
+          });
+
+          testInShell('a new note begun there is created here', (tester) async {
+            final editor = await openOwn(tester, null);
+            await leaveOwn(tester);
+            await editor.type(tester, 'typed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.created, isEmpty);
+
+            await app.switchTo(tester, 'mine');
+            expect(app.shelf.createdBodies, ['typed']);
+            await editor.type(tester, ' on');
+            await outlastAutoSave(tester);
+            expect(app.shelf.createdBodies, ['typed on']);
+          });
+
+          testInShell('gone in between has its text written behind it', (
+            tester,
+          ) async {
+            final editor = await openOwn(tester, 'a');
+            await leaveOwn(tester);
+            await editor.type(tester, ' typed');
+            PageSeat.of(editor.page)!.leave();
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            await app.hideWindow(tester);
+            app.windowComesBack(tester);
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'another alpha');
+            expect(app.shelf.created, isEmpty);
+            expect(app.unsavedWork.hasUnwritten, isTrue);
+
+            await app.switchTo(tester, 'mine');
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.created, isEmpty);
+            expect(app.unsavedWork.hasUnwritten, isFalse);
+          });
+
+          for (final merges in const [true, false]) {
+            testInShell('its claim is settled by the note, the merge '
+                '${merges ? 'committed' : 'rolled back'} and announced to '
+                'nobody', (tester) async {
+              final editor = await openOwn(tester, 'a');
+              await editor.type(tester, ' typed');
+              expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+              if (merges) app.shelf.commitMerge('a', 'theirs');
+              await leaveOwn(tester);
+              expect(OpenNoteRegistry.claimsConflictFiling('a'), isFalse);
+
+              await app.switchTo(tester, 'mine');
+              await outlastAutoSave(tester);
+              expect(app.shelf.bodyOf('a'), 'alpha typed');
+              expect(app.shelf.createdBodies, merges ? ['theirs'] : isEmpty);
+              expect(editor.text, 'alpha typed');
+              expect(await app.askToQuit(tester), AppExitResponse.exit);
+            });
+          }
+
+          testInShell('shows what a merge brought as it was left', (
+            tester,
+          ) async {
+            final editor = await openOwn(tester, 'a');
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+            app.shelf.merge('a', 'another still');
+            await settle(tester);
+            expect(editor.text, 'alpha');
+
+            await app.switchTo(tester, 'mine');
+            expect(editor.text, 'theirs');
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'theirs');
+            expect(app.shelf.created, isEmpty);
+          });
+
+          testInShell('has a change it was handling as it was left handled '
+              'then', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            final gate = app.shelf.createGate = Completer<void>();
+            app.shelf.merge('a', 'theirs');
+            await settle(tester);
+            app.shelf.merge('a', 'theirs again');
+            await leaveOwn(tester);
+            app.shelf.isClosed = true;
+            gate.complete();
+            await settle(tester);
+            app.shelf.isClosed = false;
+            await outlastAutoSave(tester);
+            expect(app.shelf.created, isEmpty);
+
+            await app.switchTo(tester, 'mine');
+            await outlastAutoSave(tester);
+            expect(
+              app.shelf.createdBodies,
+              unorderedEquals(['theirs', 'theirs again']),
+            );
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+          });
+
+          testInShell('stays over a new database under the old name, its own '
+              'deleted: nothing of it lands there', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            await leaveOwn(tester);
+            await app.deleteDatabase(tester, 'mine');
+            await app.switchTo(tester, 'mine');
+            app.shelf.put('a', 'alpha');
+            await outlastAutoSave(tester);
+            expect(editor.saveStatus, SaveStatus.error);
+            PageSeat.of(editor.page)!.leave();
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha');
+            expect(app.shelf.created, isEmpty);
+            expect(app.unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+
         testInShell('deleted on this device under it keeps its text as a new '
             'note, and goes', (tester) async {
           await pump(tester);

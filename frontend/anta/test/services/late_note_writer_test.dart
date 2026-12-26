@@ -798,6 +798,177 @@ void main() {
     });
   });
 
+  group('while another database is open,', () {
+    late int own;
+    late int other;
+    setUp(() {
+      own = DatabaseLifecycle.identity.value;
+      other = DatabaseLifecycle.newIdentity();
+    });
+    // The database of each case is deleted, and not the one it was over.
+    tearDown(() => DatabaseLifecycle.notifyDatabaseGone(own));
+
+    void leave() => DatabaseLifecycle.notifyDatabaseOpened(other);
+    void comeBack() => DatabaseLifecycle.notifyDatabaseOpened(own);
+
+    test('a text held waits, unwritten, and lands unasked once its own is '
+        'back', () {
+      fakeAsync((async) {
+        notes.fails = true;
+        write();
+        async.flushMicrotasks();
+        expect(notes.updates, 1);
+
+        for (var times = 0; times < 2; times++) {
+          leave();
+          unawaited(unsavedWork.flushAll());
+          async.flushMicrotasks();
+          expect(async.pendingTimers, isEmpty);
+          expect(notes.updates, 1 + times);
+          expect(unsavedWork.hasUnwritten, isTrue);
+
+          comeBack();
+          async.flushMicrotasks();
+          expect(notes.updates, 2 + times);
+        }
+
+        // The tries begin anew: the disk is another one's fault by now.
+        async.elapse(const Duration(minutes: 1));
+        expect(notes.updates, 6);
+        leave();
+        notes.fails = false;
+        comeBack();
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
+    test('a text handed over for the first waits for it', () {
+      fakeAsync((async) {
+        leave();
+        writer.write(
+          (
+            title: 'Log',
+            content: 'alpha typed',
+            settled: () async => (
+              noteId: 'a',
+              title: false,
+              body: true,
+              untold: false,
+              isBaseline: (String content) => content == 'alpha',
+            ),
+          ),
+          folderId: 'f',
+          database: own,
+        );
+        async.elapse(const Duration(minutes: 1));
+        expect(notes.updates, 0);
+        expect(unsavedWork.hasUnwritten, isTrue);
+
+        comeBack();
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+      });
+    });
+
+    test('what a try read there decides nothing, though its own is back', () {
+      fakeAsync((async) {
+        final gate = notes.readGate = Completer<void>();
+        // The other database holds no such note.
+        notes.deleted.add('a');
+        write();
+        async.flushMicrotasks();
+        leave();
+        comeBack();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha')});
+
+        notes
+          ..readGate = null
+          ..deleted.clear();
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+      });
+    });
+
+    test('a text is let go only once its own database is deleted', () {
+      fakeAsync((async) {
+        notes.fails = true;
+        write();
+        async.flushMicrotasks();
+        leave();
+        DatabaseLifecycle.notifyDatabaseGone(DatabaseLifecycle.newIdentity());
+        expect(unsavedWork.hasUnwritten, isTrue);
+
+        DatabaseLifecycle.notifyDatabaseGone(own);
+        expect(unsavedWork.hasUnwritten, isFalse);
+        expect(DatabaseLifecycle.identity.value, other);
+        notes.fails = false;
+        unawaited(unsavedWork.flushAll());
+        async.elapse(const Duration(minutes: 1));
+        expect(notes.updates, 1);
+      });
+    });
+
+    group('a merge still to be announced is settled by the row once its own is '
+        'back:', () {
+      void listen({int? database}) => writer.awaitMerge((
+        noteId: 'a',
+        held: 'mine',
+        claimed: true,
+        copy: (change, text) => (
+          folderId: 'f',
+          title: (copy) => copy == 1 ? 'Kept' : 'Kept $copy',
+          content: text,
+          label: ItemLabel.none,
+        ),
+        keptBeside: null,
+        onKept: null,
+      ), database: database);
+
+      for (final afterLeaving in [false, true]) {
+        final when = afterLeaving ? 'after it left' : 'before it left';
+
+        test('the text is kept where the note holds another, listened for '
+            '$when', () {
+          fakeAsync((async) {
+            if (!afterLeaving) listen();
+            leave();
+            if (afterLeaving) listen(database: own);
+            notes.put('a', 'theirs', title: 'Log');
+            async.elapse(const Duration(minutes: 1));
+            expect(notes.isHeard, isFalse);
+            expect(notes.rows, hasLength(1));
+            expect(unsavedWork.hasUnwritten, isTrue);
+
+            comeBack();
+            async.flushMicrotasks();
+            expect(notes.rows, {
+              'a': ('Log', 'theirs'),
+              'new-1': ('Kept', 'mine'),
+            });
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+
+        test('nothing is where the note holds it, listened for $when', () {
+          fakeAsync((async) {
+            if (!afterLeaving) listen();
+            leave();
+            if (afterLeaving) listen(database: own);
+            notes.put('a', 'mine', title: 'Log');
+            comeBack();
+            async.flushMicrotasks();
+            expect(notes.rows, {'a': ('Log', 'mine')});
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+      }
+    });
+  });
+
   // A page without the writer only logs what it lets go, and no test runs the
   // app's registrations.
   test('the app registers the writer', () {

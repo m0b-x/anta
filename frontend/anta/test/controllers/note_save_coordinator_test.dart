@@ -1574,6 +1574,55 @@ void main() {
     });
   });
 
+  group('the database of the note', () {
+    test('gone and back: nothing is written or reads as saved while it is '
+        'away, and what is held lands unasked, a turn after it is back', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.type('before');
+        h.coordinator.loseStore();
+        h.type('meanwhile');
+        async.elapse(const Duration(minutes: 1));
+        expect(h.updates, isEmpty);
+        expect(h.coordinator.saveStatus.value, SaveStatus.error);
+
+        h.coordinator.regainStore();
+        expect(h.updates, isEmpty);
+        async.flushMicrotasks();
+        expect(h.updates.single.content, 'meanwhile');
+        async.elapse(_Harness.debounce);
+        expect(h.coordinator.saveStatus.value, SaveStatus.saved);
+
+        h.type('after');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.last.content, 'after');
+
+        h.dispose();
+      });
+    });
+
+    test('back with nothing held writes nothing, and one gone for good or a '
+        'page closed on the way neither', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator
+          ..regainStore()
+          ..loseStore()
+          ..regainStore();
+        async.flushMicrotasks();
+        expect(h.updates, isEmpty);
+        expect(h.coordinator.saveStatus.value, SaveStatus.saved);
+
+        h.coordinator.loseStore();
+        h.type('v1');
+        h.coordinator.regainStore();
+        h.dispose();
+        async.flushMicrotasks();
+        expect(h.updates, isEmpty);
+      });
+    });
+  });
+
   group('dispose', () {
     test('a pending save never reaches the bloc', () {
       fakeAsync((async) {

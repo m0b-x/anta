@@ -128,8 +128,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// The open-editor rule (record §3.9) for a change a sync pull merged
   /// into this page's note. Filtered here, off the typing path: only a
   /// remote `updated` or `deleted` of this note reaches the handlers.
+  ///
+  /// None while another database is open: a note of that one may have the same
+  /// id, and what became of this one is read off its row on the way back
+  /// ([_settleByRow]).
   void _onStorageChange(NoteChange change) {
-    if (!change.remote) return;
+    if (!change.remote || !_isInItsDatabase()) return;
     if (change.noteId != (_saves.effectiveNoteId ?? widget.noteId)) return;
     final claimed = _claim != null;
     switch (change.type) {
@@ -162,28 +166,112 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   void _queueArrival(_Arrival arrival) {
     _arriving.add(arrival);
     _queueRemote(() async {
+      // One that ran before the database left may have made a filing of it.
+      if (!_arriving.contains(arrival)) return;
+      final departures = _departures;
       try {
         await _adoptRemoteUpdate(arrival);
       } finally {
-        _arriving.remove(arrival);
+        if (departures == _departures) _arriving.remove(arrival);
       }
     });
   }
 
   /// Holds writes from this moment — synchronously, inside the change event
   /// — until [handle] has run; nothing it throws escapes to the zone.
+  ///
+  /// It runs in the page's own database: over another one it waits for that to
+  /// be back, and one the other opened under is run again.
   void _queueRemote(Future<void> Function() handle) {
     _remoteBusy++;
     _remoteWork = _remoteWork.then((_) async {
+      final departures = _departures;
       try {
-        if (mounted) await _retryUnfiled();
-        if (mounted) await handle();
+        if (_isInItsDatabase()) {
+          if (mounted) await _retryUnfiled();
+          if (mounted) await handle();
+        }
       } catch (error, stack) {
         debugPrint('[NoteEditor] synced change not handled: $error\n$stack');
       } finally {
         _remoteBusy--;
       }
+      if (!mounted) return;
+      if (!_isInItsDatabase()) {
+        _untilBack.add(handle);
+      } else if (departures != _departures) {
+        _queueRemote(handle);
+      }
     });
+  }
+
+  /// How often another database has opened under the page: whether one did
+  /// during an await, whose answer may be of that one then.
+  int _departures = 0;
+
+  /// What [_queueRemote] could not run over another database, oldest first.
+  final List<Future<void> Function()> _untilBack = [];
+
+  void _onDatabaseReplaced() {
+    if (!_isInItsDatabase()) {
+      _departures++;
+      debugPrint('[NoteEditor] its database is not open, nothing is written');
+      _saves.loseStore();
+      return;
+    }
+    // Queued ahead of the page's own writes, which wait for them.
+    final waiting = List.of(_untilBack);
+    _untilBack.clear();
+    waiting.forEach(_queueRemote);
+    _queueRemote(_settleByRow);
+    _saves.regainStore();
+  }
+
+  /// Back in the page's database: a merge that was under way as it was left
+  /// was announced to nobody, so the row says what became of the note, and of
+  /// the claim made for that merge. A text there that is neither the one the
+  /// page knew nor its own arrived with it.
+  Future<void> _settleByRow() async {
+    final noteId = _saves.effectiveNoteId;
+    if (noteId == null || !_contentLoaded || _readOnly) return;
+    final departures = _departures;
+    final storage = GetIt.I<NoteStorageService>();
+    final note = await storage.getNoteMetadata(noteId);
+    final body = note == null
+        ? null
+        : (await storage.loadNoteWithContent(noteId))?.content ?? '';
+    if (!mounted || departures != _departures || !_shows(noteId)) return;
+    final claimed = _claim != null;
+    _endClaim();
+    if (body == null) {
+      if (!claimed && !_hasUnsavedText) return;
+      return _keepTextAsNewNote(
+        NoteChange(
+          type: NoteChangeType.deleted,
+          noteId: noteId,
+          folderId: _folderId,
+        ),
+      );
+    }
+    if (isSameText(body, _contentController.text) ||
+        _isBaseline(body) ||
+        _unfiled.any((f) => f.arrival?.change.remoteContent == body)) {
+      return;
+    }
+    _queueArrival(
+      _Arrival(
+        NoteChange(
+          type: NoteChangeType.updated,
+          noteId: noteId,
+          folderId: note!.folderId,
+          remote: true,
+          remoteContent: body,
+        ),
+        claimed: claimed,
+        writes: _saves.bodyWrites,
+        landings: _saves.bodyLandings,
+      ),
+    );
   }
 
   /// The save coordinator's gate: true at once while no remote change is
@@ -311,10 +399,8 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       filing.attempt ??= _run(filing).whenComplete(() => filing.attempt = null);
 
   Future<void> _run(_Filing filing) async {
-    if (!_isInItsDatabase()) {
-      _unfiled.remove(filing);
-      return;
-    }
+    // Still listed: it is run once the page's database is back.
+    if (!_isInItsDatabase()) return;
     try {
       await filing.run();
       _unfiled.remove(filing);

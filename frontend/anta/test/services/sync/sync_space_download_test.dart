@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,10 +15,14 @@ import 'package:anta/database/migrations/database_schema.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/database_manager.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/late_note_writer.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/sync/sync_binding_service.dart';
 import 'package:anta/services/sync/sync_gateway.dart';
 import 'package:anta/services/sync/sync_space_service.dart';
 import 'package:anta/services/sync/sync_suspension.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 
 import '../../support/fake_sync_gateway.dart';
 
@@ -157,6 +162,66 @@ void main() {
     expect(AppDatabase.openInstanceOf('phone'), isNotNull);
     expect(await manager.databaseExists('Tablet'), isFalse);
     expect(manager.spaceRegistry.claims(), isEmpty);
+  });
+
+  test('a failure leaves the database started from the one it was: a text a '
+      'gone page left for it waits while the new one is open, and lands', () async {
+    final phone = await AppDatabase.getInstance();
+    getIt.registerSingleton<AppDatabase>(phone);
+    registerRepositorySingletons();
+    addTearDown(getIt.reset);
+    final notes = NoteStorageService(repository: getIt<NoteRepository>());
+    final folder = await getIt<FolderRepository>().createFolder(name: 'Held');
+    final note = await notes.createNote(
+      folderId: folder.id,
+      title: 'Log',
+      content: 'alpha',
+    );
+    final identity = DatabaseLifecycle.identity.value;
+    final unsavedWork = UnsavedWorkRegistry();
+    final settled = Completer<LateNoteTarget>();
+    final landed =
+        LateNoteWriter(
+          notes: notes,
+          folders: FolderStorageService(
+            repository: getIt<FolderRepository>(),
+            noteRepository: getIt<NoteRepository>(),
+          ),
+          unsavedWork: unsavedWork,
+        ).write((
+          title: 'Log',
+          content: 'alpha typed',
+          settled: () => settled.future,
+        ), folderId: folder.id);
+    final space = await createSpace('Tablet');
+
+    await expectLater(
+      SyncSpaceService(
+        gateway: gateway,
+        binding: () async {
+          if (manager.getActiveDatabaseName() != 'phone') {
+            expect(DatabaseLifecycle.identity.value, isNot(identity));
+            settled.complete((
+              noteId: note.id,
+              title: false,
+              body: true,
+              untold: false,
+              isBaseline: (String content) => content == 'alpha',
+            ));
+            await pumpEventQueue();
+            expect(unsavedWork.hasUnwritten, isTrue);
+          }
+          return failingBind();
+        },
+      ).downloadIntoNewDatabase(space, accountUid: _uid),
+      throwsA(isA<SyncSpaceException>()),
+    );
+
+    expect(DatabaseLifecycle.identity.value, identity);
+    expect(await landed, isFalse);
+    expect(unsavedWork.hasUnwritten, isFalse);
+    expect((await notes.loadNoteWithContent(note.id))!.content, 'alpha typed');
+    expect(await notes.getNoteCount(folder.id), 1);
   });
 
   test('a space another database of this install holds is refused before '

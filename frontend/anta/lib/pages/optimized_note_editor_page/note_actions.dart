@@ -30,8 +30,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       _readOnly || (_saves.isWritten && !_holdsDeletedNotesText);
 
   /// Whether the shell can take the page out of its column. Over another
-  /// database too: nothing of it can be stored any more, and a page that
-  /// stayed for that would never go.
+  /// database too: nothing of it can be stored there, a page that stayed for
+  /// that might never go, and what it holds waits in the [LateNoteWriter].
   bool get _mayLeave => _isWritten || !_isInItsDatabase();
 
   /// How often [_writeToLeave] writes again because someone typed meanwhile.
@@ -94,7 +94,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// is dealt with before the write too, for that leaves the text to be written
   /// over the merged one.
   Future<void> _flushAndFile() async {
-    while (_claim != null) {
+    // Over another database there is nothing to wait for.
+    while (_claim != null && _isInItsDatabase()) {
       await _claim!.future;
       await _remoteWork;
     }
@@ -114,13 +115,16 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// texts would be lost under the other: a copy not filed, a change still to
   /// be handled, and the claim on one that is not announced yet.
   ///
+  /// Over another database as well, where the writer holds it all until the
+  /// page's own is back; of a database that was deleted nothing is left to keep.
+  ///
   /// The app always has the writer. A suite that takes its tree down with
   /// text typed, and wants none of it written, registers none.
   void _handOverUnwritten() {
     final note = _saves.takeUnwritten();
     final undealtWith = _undealtWith();
     if (note == null && undealtWith.isEmpty && _claim == null) return;
-    if (!_isInItsDatabase()) return;
+    if (DatabaseLifecycle.isGone(_database)) return;
     if (!GetIt.I.isRegistered<LateNoteWriter>()) {
       debugPrint('[NoteEditor] closed unwritten, and no LateNoteWriter is up');
       return;
@@ -145,6 +149,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
             ),
             folderId: _folderId,
             onKept: tellKept,
+            database: _database,
           );
     LateMerge mergeInto(String id, {required bool claimed}) => (
       noteId: id,
@@ -172,10 +177,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
                 await filing.attempt;
                 return !_unfiled.contains(filing);
               },
+        database: _database,
       );
     }
     if (_claim != null && noteId != null) {
-      writer.awaitMerge(mergeInto(noteId, claimed: true));
+      writer.awaitMerge(
+        mergeInto(noteId, claimed: true),
+        database: _database,
+      );
     }
   }
 
@@ -214,6 +223,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// (A6 review R109).
   Future<bool> _keptDeletedNotesText() async {
     if (_remoteBusy == 0 && !_holdsDeletedNotesText) return true;
+    // Over another database it cannot be filed, and waits behind the page.
+    if (!_isInItsDatabase()) return true;
     // This try is its own news: the filing's notice bookkeeping is re-armed
     // so `_run` raises it once, instead of the exit raising the same error a
     // second time beside it (L6).

@@ -907,6 +907,7 @@ class DatabaseManager {
     final path = await getDatabasePath(name);
     final file = File(path);
     await file.delete();
+    AppDatabase.forgetDeleted(name);
 
     // Also delete related files if they exist
     final wal = File('$path-wal');

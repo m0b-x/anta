@@ -533,12 +533,29 @@ class NoteSaveCoordinator {
   }
 
   /// The database this note lives in was replaced by another under the page:
-  /// nothing is written from here on, and unlike after [disableSaves] nothing
-  /// reads as saved either. [saveStatus] stays on the error, and what is typed
-  /// stays unwritten.
+  /// nothing is written until [regainStore], and unlike after [disableSaves]
+  /// nothing reads as saved either. [saveStatus] stays on the error, and what
+  /// is typed stays unwritten.
   void loseStore() {
     _storeLost = true;
     _relaySaveStatus();
+  }
+
+  /// The database of [loseStore] is open again: what was held for it is
+  /// written, whatever the auto-save switch says, for no timer of it is left
+  /// that would. A turn later: the repositories turn to the database once the
+  /// notice this is called from is over.
+  void regainStore() {
+    if (!_storeLost) return;
+    _storeLost = false;
+    _relaySaveStatus();
+    scheduleMicrotask(() async {
+      try {
+        if (!_disposed) await flush();
+      } catch (e) {
+        debugPrint('[NoteSaveCoordinator] not written on the way back: $e');
+      }
+    });
   }
 
   SaveStatus get _shownStatus =>

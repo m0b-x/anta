@@ -87,9 +87,10 @@ typedef LateMerge = ({
 /// duplicate is the lesser harm. A title is no text: it goes to its note alone,
 /// or nowhere.
 ///
-/// What is handed over belongs to the database that is open then. It is kept
-/// while that one is closed and opened again, as for a rename, and let go when
-/// another takes its place.
+/// What is handed over belongs to one database, the page's. It is written there
+/// and nowhere else: kept while that one is closed, or another is open, and
+/// tried again once it is back. Only a database that is deleted takes with it
+/// what is held for it.
 ///
 /// Each text is held until it has landed. A try that failed is followed by
 /// [retryDelays], then by one whenever the app goes to the background or comes
@@ -118,20 +119,30 @@ class LateNoteWriter {
   final Set<_LateWork> _held = {};
   AppLifecycleListener? _lifecycle;
 
-  /// What [awaitMerge] listens for, by note.
+  /// What [awaitMerge] listens for, by note, in the database that is open.
   final Map<String, _AwaitedMerge> _awaited = {};
 
-  /// Starts at once: the page that hands [note] over, from its `dispose`, is
-  /// gone. [folderId] is where a note that was never stored goes, or the
-  /// nearest folder above it that is still there. [onKept] is called once the
-  /// text of one that was stored has become a new note, and the answer, once
-  /// the text has landed, is whether it did.
+  /// Starts at once, where [database] is the one that is open
+  /// (`DatabaseLifecycle.identity`; the page's, null for the one open now): the
+  /// page that hands [note] over, from its `dispose`, is gone. [folderId] is
+  /// where a note that was never stored goes, or the nearest folder above it
+  /// that is still there. [onKept] is called once the text of one that was
+  /// stored has become a new note, and the answer, once the text has landed, is
+  /// whether it did.
   Future<bool> write(
     UnwrittenNote note, {
     required String folderId,
     VoidCallback? onKept,
+    int? database,
   }) {
-    final text = _LateText(_notes, _folders, note, folderId, onKept);
+    final text = _LateText(
+      _notes,
+      _folders,
+      database ?? DatabaseLifecycle.identity.value,
+      note,
+      folderId,
+      onKept,
+    );
     _hold(text);
     return text.keptBeside.future;
   }
@@ -145,17 +156,37 @@ class LateNoteWriter {
     NoteChange change, {
     required String? arrived,
     Future<bool> Function()? filed,
-  }) => _hold(_LateMerge(_notes, _folders, merge, change, arrived, filed));
+    int? database,
+  }) => _hold(
+    _LateMerge(
+      _notes,
+      _folders,
+      database ?? DatabaseLifecycle.identity.value,
+      merge,
+      change,
+      arrived,
+      filed,
+    ),
+  );
 
   /// [fileMerge] for one the page took on (`OpenNoteRegistry`) and went before
   /// it was announced. Until it is, nothing is held, only listened for; and a
   /// claim that is released was over a merge that wrote nothing.
-  void awaitMerge(LateMerge merge) {
-    _belongToDatabase();
+  ///
+  /// Not over another database: the announcement does not come there, and what
+  /// the note holds once its own is back says which text was left out
+  /// ([_settleByRow]).
+  void awaitMerge(LateMerge merge, {int? database}) {
+    final now = DatabaseLifecycle.identity.value;
+    if (database != null && database != now) {
+      return _settleByRow(merge, database);
+    }
+    _followDatabase();
     final noteId = merge.noteId;
     _awaited.remove(noteId)?.cancel();
     _awaited[noteId] = (
-      held: merge.held,
+      merge: merge,
+      database: now,
       changes: _notes.changes.listen((change) {
         if (!change.remote || change.noteId != noteId) return;
         if (change.type != NoteChangeType.updated &&
@@ -182,11 +213,24 @@ class LateNoteWriter {
   /// again and shows [text], the very one it stands for. Whether there was one.
   bool takeBack(String noteId, String text) {
     final awaited = _awaited[noteId];
-    if (awaited == null || !isSameText(awaited.held, text)) return false;
+    if (awaited == null || !isSameText(awaited.merge.held, text)) return false;
     _awaited.remove(noteId);
     awaited.cancel();
     return true;
   }
+
+  /// The merge of [awaitMerge] with nobody to announce it: the page's text is
+  /// kept unless the note holds it.
+  void _settleByRow(LateMerge merge, int database) => fileMerge(
+    merge,
+    NoteChange(
+      type: NoteChangeType.updated,
+      noteId: merge.noteId,
+      remote: true,
+    ),
+    arrived: null,
+    database: database,
+  );
 
   void _hold(_LateWork work) {
     if (_held.isEmpty) _watch();
@@ -200,7 +244,7 @@ class LateNoteWriter {
   }
 
   void _watch() {
-    _belongToDatabase();
+    _followDatabase();
     void tryAgain() {
       for (final work in _held.toList()) {
         unawaited(work.attempt());
@@ -215,32 +259,44 @@ class LateNoteWriter {
     _lifecycle = null;
   }
 
-  void _belongToDatabase() => DatabaseLifecycle.identity
-    ..removeListener(_letGo)
-    ..addListener(_letGo);
+  /// Kept from the first text on: the writer lives as long as the app.
+  StreamSubscription<int>? _gone;
 
-  /// The database these texts were typed in was replaced, and the one there now
-  /// is not theirs.
-  void _letGo() {
-    DatabaseLifecycle.identity.removeListener(_letGo);
-    for (final awaited in _awaited.values) {
-      awaited.cancel();
-    }
+  void _followDatabase() {
+    if (_gone != null) return;
+    DatabaseLifecycle.identity.addListener(_onDatabaseReplaced);
+    _gone = DatabaseLifecycle.gone.listen(_letGo);
+  }
+
+  void _onDatabaseReplaced() {
+    final awaited = _awaited.values.toList();
     _awaited.clear();
-    if (_held.isEmpty) return;
-    debugPrint(
-      '[LateNoteWriter] database switched, ${_held.length} unwritten let go',
-    );
-    for (final work in _held) {
-      work.cancel();
+    for (final merge in awaited) {
+      merge.cancel();
+      _settleByRow(merge.merge, merge.database);
     }
-    _held.clear();
-    _unwatch();
+    for (final work in _held.toList()) {
+      work.followDatabase();
+    }
+  }
+
+  /// [database] is deleted, and what was typed in it with it.
+  void _letGo(int database) {
+    final lost = _held.where((work) => work.database == database).toList();
+    if (lost.isEmpty) return;
+    debugPrint(
+      '[LateNoteWriter] database deleted, ${lost.length} unwritten let go',
+    );
+    for (final work in lost) {
+      work.cancel();
+      _landed(work);
+    }
   }
 }
 
 typedef _AwaitedMerge = ({
-  String held,
+  LateMerge merge,
+  int database,
   StreamSubscription<NoteChange> changes,
   StreamSubscription<String> releases,
 });
@@ -254,15 +310,24 @@ extension on _AwaitedMerge {
 
 /// One text on its way to the database, tried until it is there.
 abstract class _LateWork {
-  _LateWork(this.notes, this.folders);
+  _LateWork(this.notes, this.folders, this.database);
 
   final NoteStorageService notes;
   final FolderStorageService folders;
+
+  /// The one the text belongs to, by its `DatabaseLifecycle.identity`.
+  final int database;
+
+  bool get _isAway => database != DatabaseLifecycle.identity.value;
 
   int _retries = 0;
   Timer? _retry;
   Future<void>? _running;
   bool _cancelled = false;
+
+  /// Whether another database was open at any time since the try under way
+  /// began: what it has read may be that one's.
+  bool _wasAway = false;
   late final VoidCallback _release;
   late final VoidCallback _onLanded;
 
@@ -282,17 +347,33 @@ abstract class _LateWork {
     _release();
   }
 
+  /// Another database has opened: a text that is not its own waits, with no
+  /// timer, and one that is has its tries all over again.
+  void followDatabase() {
+    _retry?.cancel();
+    if (_isAway) {
+      _wasAway = true;
+      return;
+    }
+    _retries = 0;
+    // The repositories turn to it once this notice is over.
+    scheduleMicrotask(() => unawaited(attempt()));
+  }
+
   /// Joins a try under way, and never throws: a text that did not land is
   /// still held.
-  Future<void> attempt() =>
-      _running ??= _run().whenComplete(() => _running = null);
+  Future<void> attempt() async {
+    if (_cancelled || _isAway) return;
+    return _running ??= _run().whenComplete(() => _running = null);
+  }
 
   Future<void> _run() async {
     _retry?.cancel();
+    _wasAway = false;
     try {
       await write();
     } catch (e, st) {
-      if (_cancelled) return;
+      if (_cancelled || _isAway) return;
       debugPrint('[LateNoteWriter] not written: $e\n$st');
       const delays = LateNoteWriter.retryDelays;
       if (_retries >= delays.length) return;
@@ -315,10 +396,10 @@ abstract class _LateWork {
   /// throws must not have the text written a second time.
   void tellLanded() {}
 
-  /// Throws once the database was switched, before a write could reach the
-  /// next one.
+  /// Throws once another database was open during this try: before a write could
+  /// reach that one, and before anything is decided by what it holds.
   void ensureHeld() {
-    if (_cancelled) throw StateError('let go with its database');
+    if (_cancelled || _wasAway) throw StateError('its database was not open');
   }
 
   Future<void> keep(KeptNote note) async {
@@ -342,6 +423,7 @@ class _LateMerge extends _LateWork {
   _LateMerge(
     super.notes,
     super.folders,
+    super.database,
     this.merge,
     this.change,
     this.arrived,
@@ -363,6 +445,7 @@ class _LateMerge extends _LateWork {
     final body = row == null
         ? null
         : (await notes.loadNoteWithContent(row.id))?.content ?? '';
+    ensureHeld();
     final isOver = body != null && isSameText(body, merge.held);
     // A note deleted since holds neither, and a page that had begun to file
     // the other device's text would have gone on.
@@ -395,7 +478,14 @@ class _LateMerge extends _LateWork {
 }
 
 class _LateText extends _LateWork {
-  _LateText(super.notes, super.folders, this.note, this.folderId, this.onKept);
+  _LateText(
+    super.notes,
+    super.folders,
+    super.database,
+    this.note,
+    this.folderId,
+    this.onKept,
+  );
 
   final UnwrittenNote note;
   final String folderId;
@@ -425,9 +515,11 @@ class _LateText extends _LateWork {
     if (id == null) return _create();
 
     final row = await notes.getNoteMetadata(id);
+    ensureHeld();
     if (!target.body) return _writeTitle(row, target);
     if (_beside || row == null) return _keepBeside(id, row, target);
     final body = (await notes.loadNoteWithContent(id))?.content ?? '';
+    ensureHeld();
     if (isSameText(body, note.content)) return _writeTitle(row, target);
 
     final title = await _titleOver(row, target);
@@ -445,6 +537,7 @@ class _LateText extends _LateWork {
       content: note.content,
       onlyOver: body,
     );
+    if (written == null) ensureHeld();
     if (written == null || OpenNoteRegistry.isOpen(id)) {
       _beside = true;
       return _keepBeside(id, row, target);
