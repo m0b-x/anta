@@ -35,7 +35,7 @@ The lead's, 2026-12-26, from the program's §5.1, §5.2 and §5.4, the survey's 
 | C11 | The grid takes the keys as one stop: Tab reaches it and leaves it, and the selected day carries the focus line (seam D43) | Row 31; 42 stops would bury the day column behind the grid |
 | C12 | An event's details open as a popover anchored to what was clicked — a title in the grid, a card in the day column — one at a time; a click outside closes it and does nothing else; Edit opens the form as a panel. Until the presenter has an anchor the details are the panel every sheet is | §5.4; program §5.2 lets a first build ship a sheet as a panel. Row 44: one slot per page, which a second click must not find taken |
 | C13 | An event clicked on another page arrives here with its day selected and its details open (P19), and still does when a page with unsaved input stood over the calendar | Seam §6: that return is dropped today (`app_navigator.dart:966, 1019`) |
-| C14 | What the page did on `didPopNext` — settings, the filters' links, the partner re-read, a stale reload, the linked date — it does when it is shown again and when the settings say they changed | Row 45: a section that comes back, or Settings in a panel, pops nothing. The settings' signal is W3's (its E1): the first of the two streams to need it builds it |
+| C14 | What the page did on `didPopNext` — settings, the filters' links, the partner re-read, a stale reload, the linked date — it does whenever it is shown again: it hears through `AppNavigator.listen`, and a section that comes back is a page built anew | Row 45. Settings as a panel is the program's P22: the shell tells the pages beneath, and this page builds no listener of its own |
 
 ## 4. The spec
 
