@@ -87,8 +87,8 @@ All text in a cell is clamped. `line` = ceil(11 × scale × 1.3): 15 at 1.0, 19 
 | Weekend highlight, strong fasting | the phone's colour for each | nothing |
 | Today, `tonal` | `accent` w700 on a 24 disc of `accent` 16 % | nothing |
 | Today, `ring` | `accent` w700 in a 24 ring, 1.6 | nothing |
-| Today, `filled` | the phone's on-accent colour w700 on a full 24 disc | nothing |
-| Selected | `onSurface` w700, no disc | wash `accent` 9 %, line 1 in `accent`, inside a margin of 1.5, radius 6. With the keys on the grid: wash 16 %, line 2 in `primary` |
+| Today, `filled` | w700 on a full 24 disc of `accent`: white where it reaches 4.5 : 1 there, else black | nothing |
+| Selected | `onSurface` w700, no disc | wash `accent` 9 %, line 1 in `accent`, inside a margin of 1.5, radius 6. With the keys on the grid: wash 16 % on a day without a tint, line 2 in `primary` |
 | Today and selected | as today | as selected: both show |
 | Outside the month | `onSurface` 65 % | a wash, a stripe or a chip's ground at the phone's 35 %; every text at 65 % (35 % is 2.2 : 1) |
 
@@ -171,7 +171,7 @@ Each was taken as drawn by the lead on 2026-12-26 and can be reversed on its own
 | H | No weekend bar beside titles | a grey bar in every weekend cell |
 | I | Bars keep the phone's filled selected day | the tinted cell in both looks |
 | J | Text outside the month at 65 % | the phone's 35 % |
-| K | Selected line 1, focused 2 with a deeper wash | 1.5 for both |
+| K | Selected line 1, focused 2 with a deeper wash where the day has no tint | 1.5 for both |
 | L | The day column's switch as the toolbar's, 28 / 12 | the phone's 32 / 14 |
 | M | The popover without an arrow | an arrow at the anchor, a shape the app does not draw |
 | N | The details sheet's own header, 52, in the popover | `popoverHeaderHeight`, 40 |
