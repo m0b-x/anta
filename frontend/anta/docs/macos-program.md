@@ -1,6 +1,6 @@
 # ANTA for macOS — program record (2026-12-25)
 
-**Status: BUILD — W1, the seam (#29), on `feature/29-macos-seam`; M0 is on `main` (`346d4cf4`).** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
+**Status: BUILD — M0 and W1, the seam, are on `main` (#29, pull request #30, merged at `e83283a2` by the lead under P20); W2, notes (#31), and W3, the editor (#32), build next, side by side.** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
 
 Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · §4 Survey · §5 Shared contracts (§5.1 the shell, §5.2 how a phone pattern arrives on the Mac, §5.3 sizes, §5.4 the calendar, §5.5 commands, §5.6 must not change, §5.7 hot files, §5.8 the other pages) · §6 Workstreams · §7 Open decisions · §8 Deferred
 
@@ -46,6 +46,7 @@ The mock is https://claude.ai/artifact/JNEfvM2h13KqQGgzrNWZ5w — thirteen board
 | P18 | The guides and the wording | The guides stay pictures of the phone and open from Help; a string outside them that names a touch gesture, the ☰ menu or "the phone" gets a Mac form | A Mac edition of the guides in this port (§8) | 120 of the 136 gesture strings are guide text and the stages draw the phone (survey, 10: §7) |
 | P19 | An event clicked outside the Calendar | As on the phone (`AppNavigator.toCalendarOccurrence`): the Calendar shows its day with the event's details open, and Go ▸ Back returns to the page as it was left | The details as a popover in place on Alerts, Overview, Report and Checks (§8) | No new behaviour, and one home for an event's details, whose actions are the calendar bloc's |
 | P20 | Who merges a workstream's pull request | The lead, once its review is answered and its device pass is green, with a merge commit, and then carries on with the next workstream | The owner merges each one | The owner's word, 2026-12-25: "poti face merge la ce branch pe ce branch vrei, ai permisiuni nelimitate atata timp cat duci proiectul la sfarsit". Read as this program's merges and the plain push of `main` they need, never a force push, and not as a change to the standing rule for other work |
+| P21 | `main` moves while a workstream is open | The branch takes `main` in by a merge before its pull request, and that merge is where the new code meets the seam. First case: the markdown bar's Generator (pull request #27) into W1 at `31638511` — its sheet through the presenter, five metrics held in a `const` that are getters now; its Mac form is W3's (`docs/macos-seam.md` §6) | Holding the port's pull request until the new feature has its Mac form; a rebase | A pushed branch is not rewritten, and the port's tree never lags the phone's by a feature. The lead's, 2026-12-26 |
 
 ## 4. Survey
 
@@ -204,9 +205,9 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | Id | Scope | Depends on | Issue | Branch | Record | Status | Last hash |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | done, both reviews answered; not yet seen on a Mac build (§8) | `346d4cf4` |
-| W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | `feature/29-macos-seam` | `docs/macos-seam.md` | building; its own record keeps the slice | |
-| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | | | `docs/macos-notes.md` | plan | |
-| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | | | `docs/macos-editor.md` | plan | |
+| W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | merged, pull request #30 | `docs/macos-seam.md` | done; what ran on no device is its §9 | `e83283a2` |
+| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | `feature/31-macos-notes` | `docs/macos-notes.md` | building; its own record keeps the slice | |
+| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1 | #32 | `feature/32-macos-editor` | `docs/macos-editor.md` | building; its own record keeps the slice | |
 | W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | | | | | |
 | W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
@@ -220,6 +221,7 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 
 - **The owner's no to any of P9–P19.** Two differ from what the owner last read: a narrow window never turns into the phone layout (P9; the question had offered the Mac's sizes under 700), and closing the window hides it (P12; the default had been to quit).
 - **Per surface.** Each area's Unknowns in the survey file go to that surface's workstream and its `designer` pass; §5.8 and the boards answer the ones they draw.
+- **The phone's passes on the Mac.** `qa fleet create` asks for an x86_64 system image, so the Mac has no fleet guest: a phone pass there runs on its one emulator, where three `browser` flows written for the fleet's screen are red and the pair suites cannot run (`docs/macos-seam.md` §9). A — the fleet learns the arm64 image (a download of about 1.5 GB, two guests), and the program's passes run whole on the Mac. B — those flows and the pair suites run on the Windows machine before W11 closes. B until the owner says.
 
 ## 8. Deferred
 
