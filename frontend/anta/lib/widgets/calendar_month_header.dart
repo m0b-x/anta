@@ -45,37 +45,45 @@ class CalendarMonthHeader extends StatelessWidget {
   static final Map<String, DateFormat> _fullFormats = {};
   static final Map<String, DateFormat> _shortFormats = {};
 
-  /// The longest of a year's twelve names in each form, kept for paging
-  /// through a few years: a page turned lays nothing out.
-  static final LruCache<Object, ({double full, double short})> _nameWidths =
-      LruCache(maxSize: 8);
+  /// The words a turned page does not make wider, kept for paging through a few
+  /// years: the longest of a year's twelve names in each form, and Today. Only
+  /// the net, another sum every month, is laid out as it comes.
+  static final LruCache<Object, ({double full, double short, double today})>
+  _wordWidths = LruCache(maxSize: 8);
 
-  static ({double full, double short}) _nameWidthsOf(
-    BuildContext context, {
+  static ({double full, double short, double today}) _wordWidthsOf(
+    BuildContext context,
+    AppLocalizations l10n, {
     required int year,
     required DateFormat full,
     required DateFormat short,
-    required TextStyle style,
+    required TextStyle nameStyle,
+    required TextStyle todayStyle,
   }) {
     final key = (
       year,
-      full.locale,
+      l10n.localeName,
       MediaQuery.textScalerOf(context),
       MediaQuery.boldTextOf(context),
-      style,
+      nameStyle,
+      todayStyle,
     );
-    final known = _nameWidths.get(key);
+    final known = _wordWidths.get(key);
     if (known != null) return known;
     double longest(DateFormat format) => [
       for (var month = DateTime.january; month <= DateTime.december; month++)
         singleLineWidth(
           context,
           format.format(DateTime.utc(year, month)),
-          style,
+          nameStyle,
         ),
     ].reduce(math.max);
-    final widths = (full: longest(full), short: longest(short));
-    _nameWidths.put(key, widths);
+    final widths = (
+      full: longest(full),
+      short: longest(short),
+      today: singleLineWidth(context, l10n.upcomingToday, todayStyle),
+    );
+    _wordWidths.put(key, widths);
     return widths;
   }
 
@@ -115,31 +123,31 @@ class CalendarMonthHeader extends StatelessWidget {
       fontSize: ShellMetrics.toolbarSwitchLabelSize,
       fontWeight: ShellMetrics.toolbarSwitchLabelWeight,
     );
-    final todayWidth =
-        singleLineWidth(context, l10n.upcomingToday, todayStyle) +
-        2 * ShellMetrics.calendarTodayPadding;
+    final words = _wordWidthsOf(
+      context,
+      l10n,
+      year: month.year,
+      full: full,
+      short: short,
+      nameStyle: titleStyle,
+      todayStyle: todayStyle,
+    );
+    final todayWidth = words.today + 2 * ShellMetrics.calendarTodayPadding;
     final room =
         width -
         ShellMetrics.calendarHeaderGap -
         2 * (ShellMetrics.toolbarButtonSize + ShellMetrics.toolbarDetailGap) -
         todayWidth;
-    final names = _nameWidthsOf(
-      context,
-      year: month.year,
-      full: full,
-      short: short,
-      style: titleStyle,
-    );
     // For the year's longest name and not for the one shown, so that turning a
     // page never swaps the form.
-    final isFull = names.full + _titleExtent <= room;
+    final isFull = words.full + _titleExtent <= room;
     final netStyle = theme.textTheme.bodySmall!.copyWith(
       fontWeight: FontWeight.w600,
       color: net?.color,
     );
     final fittingNet = switch (net) {
       final net?
-          when (isFull ? names.full : names.short) +
+          when (isFull ? words.full : words.short) +
                   _titleExtent +
                   ShellMetrics.calendarHeaderGap +
                   singleLineWidth(context, net.text, netStyle) <=

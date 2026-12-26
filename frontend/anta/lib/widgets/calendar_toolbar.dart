@@ -118,6 +118,11 @@ WidgetStateProperty<BorderSide?> toolbarFocusLine(
       : null,
 );
 
+/// The bar's parts as keys. One that gives way would otherwise hand its place
+/// to the next, which is then built anew: without the keys it had, and with a
+/// menu left open that answers nobody.
+enum _ToolbarPart { title, format, savedFilters, filter, more, add, dayColumn }
+
 /// The Mac Calendar's one toolbar, over the grid and the day column alike: the
 /// page's name, the grid's format, the filters, More, the add button and the
 /// day column's toggle. The title slot of an `AppBar` without a spacing of its
@@ -253,11 +258,14 @@ class CalendarToolbar extends StatelessWidget {
         switchWidth: widths.format,
         addWidth: widths.add,
       );
+      Widget part(_ToolbarPart part, Widget child) =>
+          KeyedSubtree(key: ValueKey(part), child: child);
       return Row(
         children: [
           SizedBox(width: start),
           if (fit.hasTitle)
             SizedBox(
+              key: const ValueKey(_ToolbarPart.title),
               width: widths.title,
               child: AppBarHeading(
                 child: Text(
@@ -272,24 +280,29 @@ class CalendarToolbar extends StatelessWidget {
           SizedBox(
             width: fit.switchStart - start - (fit.hasTitle ? widths.title : 0),
           ),
-          SizedBox(width: fit.switchWidth, child: _formatSwitch(context, l10n)),
+          SizedBox(
+            key: const ValueKey(_ToolbarPart.format),
+            width: fit.switchWidth,
+            child: _formatSwitch(context, l10n),
+          ),
           const Spacer(),
           if (fit.hasSavedFilters) ...[
-            savedFilters,
+            part(_ToolbarPart.savedFilters, savedFilters),
             const SizedBox(width: ShellMetrics.toolbarDetailGap),
           ],
-          filter,
+          part(_ToolbarPart.filter, filter),
           const SizedBox(width: ShellMetrics.toolbarDetailGap),
-          more(withSavedFilters: !fit.hasSavedFilters),
+          part(_ToolbarPart.more, more(withSavedFilters: !fit.hasSavedFilters)),
           const SizedBox(width: ShellMetrics.toolbarActionGap),
           _CalendarAddButton(
+            key: const ValueKey(_ToolbarPart.add),
             day: selectedDay,
             appearance: appearance,
             width: fit.namesDay ? widths.add : null,
             onPressed: onAdd,
           ),
           const SizedBox(width: ShellMetrics.toolbarActionGap),
-          dayColumnToggle,
+          part(_ToolbarPart.dayColumn, dayColumnToggle),
           SizedBox(width: end),
         ],
       );
@@ -339,6 +352,7 @@ class CalendarToolbar extends StatelessWidget {
 /// (`calendarAddFabColors`): it names the day it adds to.
 class _CalendarAddButton extends StatelessWidget {
   const _CalendarAddButton({
+    super.key,
     required this.day,
     required this.appearance,
     required this.width,

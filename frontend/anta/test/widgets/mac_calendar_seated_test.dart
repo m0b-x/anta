@@ -281,7 +281,6 @@ void main() {
 
     /// Swipes the grid on to its next page and calls [look] after each step,
     /// on both sides of the moment that page's month becomes the shown one.
-    /// The header's arrow has no such moment: it moves the month first.
     Future<void> swipeOn(WidgetTester tester, VoidCallback look) async {
       final gesture = await tester.startGesture(
         tester.getCenter(calendar.grid),
@@ -356,6 +355,64 @@ void main() {
       });
       expect(months, {2, 3});
     });
+
+    for (final (name, turn) in [
+      ('an arrow', (WidgetTester tester) => tester.tap(calendar.next)),
+      (
+        'a date picked',
+        (WidgetTester tester) async =>
+            calendar.bloc.add(SeatedCalendar.select(DateTime.utc(2025, 7, 16))),
+      ),
+    ]) {
+      testWidgets('a day and its bars keep one strength while $name turns the '
+          'page', (tester) async {
+        await calendar.pump(tester);
+        // Inside the page of June, outside on that of July.
+        await calendar.dispatch(
+          tester,
+          CreateCalendarEvent(
+            event: SeatedCalendar.checkup.copyWith(
+              id: 'last',
+              startDate: DateTime.utc(2025, 6, 30),
+            ),
+          ),
+        );
+        // Away from it: a selected day never fades, on whichever page it is.
+        await calendar.dispatch(
+          tester,
+          SeatedCalendar.select(SeatedCalendar.june),
+        );
+        final inFocus = <int>{};
+        await turn(tester);
+        for (var i = 0; i < 16; i++) {
+          await calendar.answer(tester);
+          await calendar.frame(tester, const Duration(milliseconds: 20));
+          for (final element in find.byType(CalendarDayCell).evaluate()) {
+            final cell = element.widget as CalendarDayCell;
+            late Element stack;
+            element.visitAncestorElements((ancestor) {
+              stack = ancestor;
+              return ancestor.widget is! Stack;
+            });
+            for (final bars in collectAllElementsFrom(
+              stack,
+              skipOffstage: true,
+            ).map((element) => element.widget).whereType<CalendarDayBars>()) {
+              expect(
+                bars.opacity,
+                cell.isOutside ? CalendarDayCell.outsideAlpha : 1,
+                reason: 'on ${cell.day}, ${calendar.state.focusedDay} in focus',
+              );
+            }
+            if (isSameDay(cell.day, SeatedCalendar.six)) {
+              inFocus.add(calendar.state.focusedDay.month);
+            }
+          }
+        }
+        expect(inFocus, contains(7), reason: 'June left before July came');
+        await calendar.settle(tester);
+      });
+    }
 
     testWidgets('pushed over the whole window, the grid stands beside the day '
         'column too, whose command the page answers', (tester) async {

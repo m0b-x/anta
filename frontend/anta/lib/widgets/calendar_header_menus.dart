@@ -6,6 +6,7 @@ import '../constants/app_bar_metrics.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_view_links.dart';
 import '../models/calendar_view_page.dart';
@@ -297,7 +298,6 @@ class CalendarOverflowMenu extends StatelessWidget {
     this.onListOptions,
     this.offersSavedFilters = false,
     this.onSavedFilters,
-    this.buttonPadding = const EdgeInsets.all(8),
     this.identifier = SemanticsIds.calendarMore,
   });
 
@@ -330,10 +330,6 @@ class CalendarOverflowMenu extends StatelessWidget {
   /// Null disables that entry: the calendar has not loaded.
   final VoidCallback? onSavedFilters;
 
-  /// Around the glyph, the menu button's own by default. It overrides the
-  /// theme's, so the Mac's toolbar says none, or its 28 would be 34.
-  final EdgeInsets buttonPadding;
-
   void _select(_OverflowAction action) {
     switch (action) {
       case _OverflowAction.savedFilters:
@@ -359,7 +355,9 @@ class CalendarOverflowMenu extends StatelessWidget {
     return AutomationId(
       identifier: identifier,
       child: PopupMenuButton<_OverflowAction>(
-        padding: buttonPadding,
+        // A menu button has 8 of its own whatever the theme says: in a bar of
+        // the Mac's, where a button is 28, it would make this one 34.
+        padding: MacLayout.active ? EdgeInsets.zero : const EdgeInsets.all(8),
         icon: const Icon(Icons.more_vert),
         iconSize: AppBarMetrics.glyphSize,
         constraints: _menuConstraints,

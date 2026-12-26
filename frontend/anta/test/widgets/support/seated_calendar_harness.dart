@@ -187,13 +187,15 @@ class SeatedCalendar {
     await next;
   }
 
-  /// Replaces the bloc by a new one over the same store, as a launch does.
-  /// Called before the page is pumped.
-  Future<void> relaunch(WidgetTester tester) => real(tester, () async {
-    await bloc.close();
-    bloc = CalendarBloc(service: await CalendarEventService.getInstance());
-    await _dispatch(const LoadCalendarEvents());
-  });
+  /// Replaces the bloc by a new one over the same store, as a launch does, or
+  /// without [loads] by one that has yet to read it. Called before the page is
+  /// pumped.
+  Future<void> relaunch(WidgetTester tester, {bool loads = true}) =>
+      real(tester, () async {
+        await bloc.close();
+        bloc = CalendarBloc(service: await CalendarEventService.getInstance());
+        if (loads) await _dispatch(const LoadCalendarEvents());
+      });
 
   static SelectCalendarDay select(DateTime day) => SelectCalendarDay(
     day: day,
@@ -327,11 +329,14 @@ class SeatedCalendar {
     await tester.pump(duration);
   }
 
-  /// A real turn, in which the bloc and the database answer, then two frames.
+  /// Lets the bloc and the database answer, which they do on real time, and
+  /// draws nothing.
+  Future<void> answer(WidgetTester tester) =>
+      real(tester, () => Future<void>.delayed(const Duration(milliseconds: 2)));
+
+  /// An [answer], then two frames.
   Future<void> _turn(WidgetTester tester) async {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2)),
-    );
+    await answer(tester);
     await frame(tester, const Duration(microseconds: 1));
     await frame(tester);
   }

@@ -64,6 +64,15 @@ class _CalendarTable extends StatelessWidget {
   final ValueChanged<BuildContext> onPickDate;
   final VoidCallback onToday;
 
+  /// Handed the grid's pages as they are built, for arrows that are not the
+  /// package's. Null where they are, on the phone.
+  final ValueChanged<PageController>? onPagesCreated;
+
+  /// How a page turns, whoever asks for it: the package's own defaults, by
+  /// name for the arrows of [onPagesCreated].
+  static const Duration turnDuration = Duration(milliseconds: 300);
+  static const Curve turnCurve = Curves.easeOut;
+
   /// The page's side of the shared date, told of a tapped day; the page
   /// reports the month or week shown itself.
   final LinkedDateFollower linkedDate;
@@ -86,6 +95,7 @@ class _CalendarTable extends StatelessWidget {
     required this.onDayLongPressed,
     required this.onPickDate,
     required this.onToday,
+    this.onPagesCreated,
     required this.linkedDate,
   });
 
@@ -137,6 +147,15 @@ class _CalendarTable extends StatelessWidget {
               DateTime.daysPerWeek)
           .ceil(),
   };
+
+  /// The month whose page [context] lies on, in the month format. The package
+  /// hands it to the builders of a cell and not to the one of its markers, so
+  /// it is counted from the number a `PageView` gives each of its pages for
+  /// the screen reader.
+  static DateTime _monthOfPage(BuildContext context) {
+    final page = context.findAncestorWidgetOfExactType<IndexedSemantics>()!;
+    return DateTime.utc(_firstDay.year, _firstDay.month + page.index);
+  }
 
   /// What a row of [rowHeight] has room for, where it is as high as its
   /// markers need.
@@ -353,24 +372,26 @@ class _CalendarTable extends StatelessWidget {
       appearance.maxDayBars,
       appearance.markerStyle,
     );
+    final weekRows = _weekRowsAround(state.focusedDay);
     final rowHeight = rowsHeight == null
         ? _rowHeightFor(stripHeight)
-        : rowsHeight / _weekRowsAround(state.focusedDay);
+        : rowsHeight / weekRows;
     final overflowHeight = rowsHeight == null
         ? 0.0
         : CalendarDayBars.overflowHeightOf(context);
     final fit = rowsHeight == null
         ? _fitOfOwnHeight(rowHeight, stripHeight)
         : _fitOfSharedHeight(rowHeight, overflowHeight);
-    // A neighbour coming in under a swipe can have another count of weeks,
-    // and so rows of its own height.
-    double railHeightAround(DateTime focused) =>
-        rowsHeight == null || isSameDay(focused, state.focusedDay)
-        ? fit.railHeight
-        : _fitOfSharedHeight(
-            rowsHeight / _weekRowsAround(focused),
-            overflowHeight,
-          ).railHeight;
+    // A neighbour coming in as the page turns can have another count of
+    // weeks, and so rows of its own height.
+    _RowFit fitAround(DateTime focused) {
+      if (rowsHeight == null) return fit;
+      final its = _weekRowsAround(focused);
+      return its == weekRows
+          ? fit
+          : _fitOfSharedHeight(rowsHeight / its, overflowHeight);
+    }
+
     // Paint-side, and resolved here for the same reason `accent` is: the
     // user picks it per theme, so it takes a `Brightness` read the 42 cells
     // would otherwise each repeat for one shared answer.
@@ -403,6 +424,9 @@ class _CalendarTable extends StatelessWidget {
       // synchronously from inside `RenderAnimatedSize.performLayout`, which
       // then re-dirties itself mid-layout and throws.
       formatAnimationDuration: const Duration(milliseconds: 1),
+      pageAnimationDuration: turnDuration,
+      pageAnimationCurve: turnCurve,
+      onCalendarCreated: onPagesCreated,
       eventLoader: calendarBloc.eventsForDay,
       startingDayOfWeek: _startingDayOfWeek,
       weekendDays: CalendarWeekend.days,
@@ -484,7 +508,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeightAround(focusedDay),
+          railHeight: fitAround(focusedDay).railHeight,
           cellStyle: cellStyle,
         ),
         todayBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -493,7 +517,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeightAround(focusedDay),
+          railHeight: fitAround(focusedDay).railHeight,
           cellStyle: cellStyle,
         ),
         selectedBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -502,7 +526,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeightAround(focusedDay),
+          railHeight: fitAround(focusedDay).railHeight,
           cellStyle: cellStyle,
         ),
         outsideBuilder: (context, day, focusedDay) => _buildDayCell(
@@ -511,7 +535,7 @@ class _CalendarTable extends StatelessWidget {
           now: now,
           accent: accent,
           bloc: calendarBloc,
-          railHeight: railHeightAround(focusedDay),
+          railHeight: fitAround(focusedDay).railHeight,
           cellStyle: cellStyle,
         ),
         headerTitleBuilder: (context, day) {
@@ -593,26 +617,23 @@ class _CalendarTable extends StatelessWidget {
           );
         },
         markerBuilder: (context, day, events) {
-          Widget markers(_RowFit fit) => _buildMarkers(
+          // By its page's month and not by the one in focus, which changes
+          // while the pages still slide: a month on its way out would go pale
+          // under numbers that do not.
+          final month = rowsHeight != null && fadesOutside
+              ? _monthOfPage(context)
+              : state.focusedDay;
+          return _buildMarkers(
             day,
             events,
-            fit: fit,
+            fit: fitAround(month),
             // The cell's own answer, from the gate the builder table applies:
             // the two must agree, or a day fades by halves.
             isOutside:
                 fadesOutside &&
-                (day.month != state.focusedDay.month ||
-                    day.year != state.focusedDay.year),
+                (day.month != month.month || day.year != month.year),
             surface: colorScheme.surface,
             cellStyle: cellStyle,
-          );
-          if (rowsHeight == null) return markers(fit);
-          // Which page the day is on the package does not say here, and a
-          // neighbour's rows have a height of their own: the row does.
-          return LayoutBuilder(
-            builder: (context, constraints) => markers(
-              _fitOfSharedHeight(constraints.maxHeight, overflowHeight),
-            ),
           );
         },
       ),

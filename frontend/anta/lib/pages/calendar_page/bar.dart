@@ -128,9 +128,6 @@ mixin _CalendarBar on _CalendarArrangement {
             _hasEvents(previous) != _hasEvents(current),
         builder: (context, state) {
           return CalendarOverflowMenu(
-            buttonPadding: MacLayout.active
-                ? EdgeInsets.zero
-                : const EdgeInsets.all(8),
             offersSavedFilters: withSavedFilters,
             onSavedFilters: !_isLoaded(state)
                 ? null

@@ -127,6 +127,7 @@ mixin _CalendarArrangement on _CalendarNavigation {
         onDayLongPressed: (day) => _quickAddFromTemplate(context, day),
         onPickDate: _openMonthYearPicker,
         onToday: _goToToday,
+        onPagesCreated: fillsHeight ? (pages) => _gridPages = pages : null,
         linkedDate: _linkedDate,
       );
       if (!fillsHeight) return table;

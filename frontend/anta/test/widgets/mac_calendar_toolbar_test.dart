@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -11,18 +13,23 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_state.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/calendar_templates.dart';
 import 'package:anta/constants/semantics_ids.dart';
-import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_view_links.dart';
-import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/event_template.dart';
+import 'package:anta/models/upcoming_agenda_filters.dart';
+import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/sidebar_hidden.dart';
+import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/calendar_month_header.dart';
 import 'package:anta/widgets/calendar_toolbar.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
@@ -330,64 +337,134 @@ void main() {
       );
     });
 
-    testWidgets('a filter puts its count over the glyph, clear of it, inside '
-        'the bar', (tester) async {
-      await calendar.pump(tester);
-      await calendar.dispatch(
-        tester,
-        const ChangeCalendarFilters(
-          filters: CalendarGridFilters(timing: CalendarEventTiming.timed),
+    for (final (filters, count) in [
+      (const CalendarGridFilters(timing: CalendarEventTiming.timed), 1),
+      (
+        // Every one there is.
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'other'},
+          priorities: {1},
+          eventType: AgendaEventType.recurring,
+          timing: CalendarEventTiming.timed,
+          trackedOnly: true,
+          linkedNotesOnly: true,
+          moneyOnly: true,
+          withDescriptionOnly: true,
+          countedOnly: true,
+          missedOnly: true,
+          hideEnded: true,
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
         ),
-      );
-      final badge = tester.widget<Badge>(
-        find.descendant(of: bar, matching: find.byType(Badge)),
-      );
-      expect(badge.offset, ShellMetrics.toolbarBadgeOffset);
-      expect(
-        tester.getRect(find.descendant(of: bar, matching: find.text('1'))).top,
-        greaterThanOrEqualTo(0),
-      );
-    });
+        14,
+      ),
+    ]) {
+      for (final zoom in [1.0, 2.0]) {
+        testWidgets('a count of $count filters at a text zoom of $zoom leaves '
+            "half of their glyph free, and More's three dots, and is whole", (
+          tester,
+        ) async {
+          await calendar.pump(tester, zoom: zoom);
+          await calendar.dispatch(
+            tester,
+            ChangeCalendarFilters(filters: filters),
+          );
+          final badge = find.descendant(of: bar, matching: find.byType(Badge));
+          final pill = tester.getRect(
+            find.descendant(of: badge, matching: find.byType(Container)),
+          );
+          final glyph = tester.getRect(
+            find.descendant(of: badge, matching: find.byType(Icon)),
+          );
+          final more = tester.getRect(
+            find.descendant(
+              of: calendar.byId(SemanticsIds.calendarMore),
+              matching: find.byType(Icon),
+            ),
+          );
+          final figures = tester.getRect(
+            find.descendant(of: badge, matching: find.text('$count')),
+          );
+          expect(pill.left, greaterThanOrEqualTo(glyph.center.dx));
+          expect(pill.right, lessThan(more.center.dx - 2));
+          expect(pill.expandToInclude(figures), pill);
+          expect(pill.top, greaterThanOrEqualTo(0));
+        });
+      }
+    }
 
-    /// The bar alone in the Mac's layout, as it stands before the calendar
-    /// has loaded, or with [day].
-    Future<void> pumpBar(
-      WidgetTester tester, {
-      DateTime? day,
+    /// Pumps [appBar] alone, on a window of the Mac's of [width].
+    Future<void> pumpAlone(
+      WidgetTester tester,
+      AppBar appBar, {
       double width = 1000,
-    }) async {
+    }) {
       useMacLayout(tester, surface: Size(width, 480));
-      await tester.pumpWidget(
+      return tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            appBar: AppBar(
-              automaticallyImplyLeading: false,
-              titleSpacing: 0,
-              title: CalendarToolbar(
-                format: month,
-                onFormatSelected: day == null ? null : (_) {},
-                selectedDay: day,
-                appearance: const CalendarAppearance(),
-                onAdd: (_) {},
-                savedFilters: const SizedBox.square(dimension: 28),
-                filter: const SizedBox.square(dimension: 28),
-                more: ({required withSavedFilters}) => SizedBox.square(
-                  key: ValueKey(withSavedFilters),
-                  dimension: 28,
-                ),
-                dayColumnToggle: const SizedBox.square(
-                  key: ValueKey('toggle'),
-                  dimension: 28,
-                ),
-              ),
-            ),
-          ),
+          home: Scaffold(appBar: appBar),
         ),
       );
     }
+
+    /// The bar as it stands before the calendar has loaded, or with [day].
+    Future<void> pumpBar(
+      WidgetTester tester, {
+      DateTime? day,
+      double width = 1000,
+      Widget? more,
+    }) => pumpAlone(
+      tester,
+      width: width,
+      AppBar(
+        automaticallyImplyLeading: false,
+        titleSpacing: 0,
+        title: CalendarToolbar(
+          format: month,
+          onFormatSelected: day == null ? null : (_) {},
+          selectedDay: day,
+          appearance: const CalendarAppearance(),
+          onAdd: (_) {},
+          savedFilters: const SizedBox.square(dimension: 28),
+          filter: const SizedBox.square(dimension: 28),
+          more: ({required withSavedFilters}) =>
+              more ??
+              SizedBox.square(key: ValueKey(withSavedFilters), dimension: 28),
+          dayColumnToggle: const SizedBox.square(
+            key: ValueKey('toggle'),
+            dimension: 28,
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('More is as wide as a button beside it in any bar', (
+      tester,
+    ) async {
+      await pumpAlone(
+        tester,
+        AppBar(
+          actions: [
+            IconButton(onPressed: () {}, icon: const Icon(Icons.search)),
+            CalendarOverflowMenu(
+              onAlerts: () {},
+              onCategories: () {},
+              onExport: () {},
+              onGuide: () {},
+              onSettings: () {},
+            ),
+          ],
+        ),
+      );
+      final buttons = find.byType(IconButton);
+      expect(buttons, findsNWidgets(2));
+      expect(tester.getSize(buttons.first), const Size(28, 28));
+      expect(tester.getSize(buttons.last), const Size(28, 28));
+    });
 
     testWidgets('as it narrows, its title goes, then Saved filters into More, '
         'then the day, and nothing ever overflows', (tester) async {
@@ -407,6 +484,81 @@ void main() {
         (false, false, true),
         (false, false, false),
       ]);
+    });
+
+    testWidgets('a part that goes leaves the others what they were, with the '
+        'keys or an open menu', (tester) async {
+      final more = PopupMenuButton<void>(
+        padding: EdgeInsets.zero,
+        itemBuilder: (_) => const [],
+      );
+      List<State> states() => [
+        for (final part in [
+          formatSwitch,
+          find.byType(PopupMenuButton<void>),
+          find.byType(FilledButton),
+        ])
+          tester.state(part),
+      ];
+      await pumpBar(tester, day: SeatedCalendar.june, width: 800, more: more);
+      final before = states();
+      for (var width = 796.0; width >= 300; width -= 4) {
+        await pumpBar(
+          tester,
+          day: SeatedCalendar.june,
+          width: width,
+          more: more,
+        );
+        expect(states(), before, reason: 'at $width');
+      }
+    });
+
+    testWidgets("on a page over the whole window it follows the window's "
+        'buttons and the way back, and its switch stands in the middle of the '
+        'window', (tester) async {
+      const channel = MethodChannel(MacWindow.channelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Future<void> buttonsEndAt(double inset) =>
+          messenger.handlePlatformMessage(
+            MacWindow.channelName,
+            channel.codec.encodeMethodCall(
+              MethodCall(MacWindow.leadingInsetChangedMethod, inset),
+            ),
+            (_) {},
+          );
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      await calendar.real(
+        tester,
+        () => MacWindow.instance.attach(onClose: () async {}),
+      );
+      await buttonsEndAt(79);
+      addTearDown(() async {
+        await buttonsEndAt(0);
+        messenger.setMockMethodCallHandler(channel, null);
+        channel.setMethodCallHandler(null);
+      });
+
+      await calendar.pumpShell(tester);
+      unawaited(
+        calendar.shell.navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const CalendarPage()),
+        ),
+      );
+      await calendar.waitFor(tester, () => bar.evaluate().isNotEmpty);
+      await calendar.settle(tester);
+      // The buttons and a gap of 12, then the way back's slot of 56.
+      expect(tester.getCenter(find.byType(BackButton)).dx, 91 + 28);
+      expect(tester.getRect(title(const Locale('en'))).left, 91 + 56 + 4);
+      expect(
+        tester.getCenter(formatSwitch).dx,
+        moreOrLessEquals(640, epsilon: 0.5),
+      );
+      expect(
+        tester
+            .getRect(calendar.byId(SemanticsIds.calendarDayColumnToggle))
+            .right,
+        moreOrLessEquals(1280 - 12, epsilon: 0.01),
+      );
     });
 
     testWidgets('with no day yet the add button is its glyph alone, disabled, '
@@ -611,22 +763,77 @@ void main() {
       ]);
     });
 
-    testWidgets('two clicks on Next in one turn of the page go two months on', (
-      tester,
-    ) async {
-      await calendar.pump(tester);
-      final at = tester.getCenter(calendar.next);
-      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
-      await calendar.waitFor(
-        tester,
-        () => calendar.state.focusedDay.month == 7,
+    /// Clicks [target] and lets the turn it starts run for [forAsLong], short
+    /// of the half-way at which the next page's month is the shown one.
+    Future<void> clickInATurn(
+      WidgetTester tester,
+      Finder target, [
+      Duration forAsLong = const Duration(milliseconds: 40),
+    ]) async {
+      await tester.tapAt(
+        tester.getCenter(target),
+        kind: PointerDeviceKind.mouse,
       );
-      await calendar.frame(tester, const Duration(milliseconds: 60));
-      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await calendar.answer(tester);
+      await calendar.frame(tester);
+      await calendar.frame(tester, forAsLong);
+      await calendar.answer(tester);
+    }
+
+    testWidgets('three clicks on Next in one turn of the page go three months '
+        'on, through each of them once', (tester) async {
+      await calendar.pump(tester);
+      final shown = <int>[];
+      final heard = calendar.bloc.stream.listen((state) {
+        final month = (state as CalendarPageLoaded).focusedDay.month;
+        if (shown.isEmpty || shown.last != month) shown.add(month);
+      });
+      addTearDown(heard.cancel);
+      for (var i = 0; i < 3; i++) {
+        await clickInATurn(tester, calendar.next);
+      }
       await calendar.settle(tester);
-      expect(calendar.state.focusedDay, DateTime.utc(2025, 8));
-      expect(calendar.cell(DateTime.utc(2025, 8, 15)), findsOneWidget);
+      expect(shown, [7, 8, 9]);
+      expect(calendar.state.focusedDay, DateTime.utc(2025, 9));
+      expect(calendar.cell(DateTime.utc(2025, 9, 15)), findsOneWidget);
+      expect(name(tester).data, 'September 2025');
+
+      // Counted from where the grid stands once the turn is over.
+      await calendar.click(tester, calendar.previous);
       expect(name(tester).data, 'August 2025');
+    });
+
+    testWidgets('clicks past the last page there is move nothing and are not '
+        'saved up: one on Previous at once goes back', (tester) async {
+      final day = DateTime.utc(2100, 12, 20);
+      await calendar.pump(tester, day: day);
+      final at = tester.getRect(calendar.cell(day));
+      for (var i = 0; i < 2; i++) {
+        await clickInATurn(tester, calendar.next);
+        expect(tester.getRect(calendar.cell(day)), at);
+      }
+      await clickInATurn(tester, calendar.previous);
+      await calendar.settle(tester);
+      expect(name(tester).data, 'November 2100');
+    });
+
+    testWidgets('Today pressed while the page turns away from it brings it '
+        'back', (tester) async {
+      await calendar.pump(tester);
+      final today = calendar.byId(SemanticsIds.calendarToday);
+      await calendar.click(tester, today);
+      final home = calendar.state;
+      await clickInATurn(tester, calendar.next);
+      expect(calendar.state, home, reason: 'the turn is not half-way yet');
+      await clickInATurn(tester, today);
+      await calendar.settle(tester);
+      expect(calendar.state, home);
+      expect(
+        tester
+            .widget<CalendarDayCell>(calendar.cell(home.selectedDay))
+            .isOutside,
+        isFalse,
+      );
     });
 
     testWidgets('the weekdays stand in 24 at 11, and the week numbers, when '
@@ -782,11 +989,62 @@ void main() {
       });
     }
 
-    testWidgets('Previous stops at the first month there is', (tester) async {
-      await calendar.pump(tester, day: DateTime.utc(1900, 1, 10));
-      await run(tester, AppCommandId.goToPrevious);
-      expect(calendar.state.focusedDay, DateTime.utc(1900));
-      expect(tester.takeException(), isNull);
+    for (final (format, start) in [
+      (month, CalendarWeekStart.monday),
+      (twoWeeks, CalendarWeekStart.monday),
+      (week, CalendarWeekStart.monday),
+      (week, CalendarWeekStart.sunday),
+    ]) {
+      for (final (id, day) in [
+        (AppCommandId.goToPrevious, DateTime.utc(1900, 1, 10)),
+        (AppCommandId.goToNext, DateTime.utc(2100, 12, 20)),
+      ]) {
+        testWidgets('${id.name} stops at the end of the calendar in '
+            '${format.name} from ${start.name}', (tester) async {
+          await calendar.real(
+            tester,
+            () => calendar.settings.setCalendarWeekStart(start),
+          );
+          await calendar.pump(tester, day: day, format: format);
+          final end = id == AppCommandId.goToNext
+              ? CalendarBounds.latest
+              : CalendarBounds.earliest;
+          final atEnd = calendar.cell(end);
+          for (var i = 0; atEnd.evaluate().isEmpty && i < 3; i++) {
+            await run(tester, id);
+          }
+          expect(atEnd, findsOneWidget);
+          final last = calendar.state;
+          await run(tester, id);
+          expect(calendar.state, last);
+          expect(atEnd, findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('are disabled until the calendar has loaded', (tester) async {
+      await calendar.relaunch(tester, loads: false);
+      await calendar.pumpShell(tester);
+      unawaited(AppNavigator.toCalendar(calendar.shell.navigator.context));
+      await calendar.frame(tester);
+      await calendar.frame(tester);
+      expect(calendar.bloc.state, isNot(isA<CalendarPageLoaded>()));
+      Map<AppCommandId, bool?> enabled() => {
+        for (final id in ids) id: command(id)?.read().isEnabled,
+      };
+      // Putting the day column away needs no events.
+      expect(enabled(), {
+        for (final id in ids) id: id == AppCommandId.hideDayColumn,
+      });
+
+      calendar.bloc.add(const LoadCalendarEvents());
+      await calendar.waitFor(
+        tester,
+        () => calendar.bloc.state is CalendarPageLoaded,
+      );
+      await calendar.settle(tester);
+      expect(enabled(), {for (final id in ids) id: true});
     });
 
     testWidgets('Today selects today, and Go to Date opens Pick a date', (

@@ -81,6 +81,13 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
 
   final KeyboardInsetTracker _insetTracker = KeyboardInsetTracker();
 
+  /// The grid's pages, which the Mac's arrows turn; the package owns them.
+  PageController? _gridPages;
+
+  /// The page an arrow's turn is on its way to, null while the grid stands or
+  /// moves for another reason.
+  int? _turningTo;
+
   bool _routeCovered = false;
 
   /// Memoized day-bar resolver. Its providers are stateless and depend only

@@ -35,6 +35,9 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   void _goToToday() {
     final today = DateTime.now();
     final normalized = DateTime.utc(today.year, today.month, today.day);
+    // A turn under way has not told the bloc yet: to it today can be where it
+    // stands already, and the grid would slide on.
+    if (_turningTo != null) _slideTo(_gridPages!.page!.round());
     _linkedDate.wentHome();
     // Home is shown as an arrival (D22): the focus move that follows finds
     // today's unit already recorded and reports nothing.
@@ -52,28 +55,37 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     );
   }
 
-  /// Turns the grid by [pages] of its format, onto the day the package itself
-  /// focuses when one of them is swiped: the first of a month, the same
-  /// weekday of a week. The selected day stays, as under a swipe.
+  /// Turns the grid by [pages] of its format, from the page a turn under way
+  /// is going to, so that quick presses all count. The selected day stays.
+  ///
+  /// It is the pages that move, as under a swipe and under the package's own
+  /// arrows, and the bloc hears of the month they show. Told of the target
+  /// first, it would hear of each month passed on the way as a step back.
   void _turnPage(int pages) {
-    final bloc = context.read<CalendarBloc>();
-    final state = bloc.state;
-    if (state is! CalendarPageLoaded) return;
-    final from = state.focusedDay;
-    final to = switch (state.format) {
-      CalendarFormat.month => DateTime.utc(from.year, from.month + pages),
-      CalendarFormat.twoWeeks => DateTime.utc(
-        from.year,
-        from.month,
-        from.day + pages * 2 * DateTime.daysPerWeek,
-      ),
-      CalendarFormat.week => DateTime.utc(
-        from.year,
-        from.month,
-        from.day + pages * DateTime.daysPerWeek,
-      ),
-    };
-    bloc.add(ChangeFocusedDay(focusedDay: CalendarBounds.clamp(to)));
+    final grid = _gridPages;
+    if (grid == null || !grid.hasClients) return;
+    _slideTo((_turningTo ?? grid.page!.round()) + pages);
+  }
+
+  void _slideTo(int page) {
+    final grid = _gridPages!;
+    final position = grid.position;
+    final last = (position.maxScrollExtent / position.viewportDimension)
+        .round();
+    final target = page.clamp(0, last);
+    _turningTo = target;
+    unawaited(
+      grid
+          .animateToPage(
+            target,
+            duration: _CalendarTable.turnDuration,
+            curve: _CalendarTable.turnCurve,
+          )
+          // Also where another move ends it, which may be the next turn's.
+          .whenComplete(() {
+            if (_turningTo == target) _turningTo = null;
+          }),
+    );
   }
 
   void _changeFormat(CalendarFormat format) =>
