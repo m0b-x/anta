@@ -45,6 +45,7 @@ import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
+import 'package:anta/utils/position_plan.dart';
 
 import 'shell_harness.dart';
 
@@ -287,6 +288,10 @@ class NotesLibrary {
   Completer<void>? nextPageGate;
   bool failsNextPages = false;
 
+  /// Holds back every read of notes that is asked for while it is set, until
+  /// it is completed.
+  Completer<void>? notesGate;
+
   /// Whether the partner shares anything here. Root's folders of theirs are
   /// then read apart from the person's own, and wait for [partnerGate].
   bool holdsShared = false;
@@ -362,6 +367,10 @@ class NotesLibrary {
   void renameFolder(String id, String name, {bool remote = true}) =>
       _changeFolder(folders[id]!.copyWith(name: name), remote: remote);
 
+  /// Another device's drag of the folder [id] to where [position] puts it.
+  void placeFolder(String id, int position) =>
+      _changeFolder(folders[id]!.copyWith(position: position), remote: true);
+
   void _changeFolder(Folder folder, {required bool remote}) {
     final id = folder.id;
     folders[id] = folder;
@@ -425,6 +434,12 @@ class NotesLibrary {
   void retitle(String id, String title) => _announce(
     NoteChangeType.updated,
     notes[id] = notes[id]!.copyWith(title: title),
+  );
+
+  /// Another device's drag of the note [id] to where [position] puts it.
+  void placeNote(String id, int position) => _announce(
+    NoteChangeType.updated,
+    notes[id] = notes[id]!.copyWith(position: position),
   );
 
   /// Moves the note [id] to another folder.
@@ -515,7 +530,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
       case FoldersSortOrder.nameDesc:
         all.setAll(0, all.reversed.toList());
       case FoldersSortOrder.positionAsc:
-        all.sort((a, b) => a.position.compareTo(b.position));
+        all.sort((a, b) => _byPosition(a.id, a.position, b.id, b.position));
       default:
         break;
     }
@@ -770,6 +785,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       pageSize: pageSize,
       sort: sortOrder,
     ));
+    if (_library.notesGate case final gate?) await gate.future;
     if (page > 1) {
       if (_library.failsNextPages) throw StateError('page $page is not read');
       if (_library.nextPageGate case final gate?) await gate.future;
@@ -784,7 +800,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       case NotesSortOrder.titleAsc:
         all.sort((a, b) => a.title.compareTo(b.title));
       case NotesSortOrder.positionAsc:
-        all.sort((a, b) => a.position.compareTo(b.position));
+        all.sort((a, b) => _byPosition(a.id, a.position, b.id, b.position));
       default:
         break;
     }
@@ -880,6 +896,13 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     return BulkMoveResult(moved: moved);
   }
 
+  /// Answers as for a note that was taken back, so that no editor opens.
+  @override
+  Future<NoteMetadata?> copyToMine(String noteId, String targetFolderId) async {
+    _library.acts.add('copy $noteId $targetFolderId');
+    return null;
+  }
+
   @override
   Future<void> deleteNotes(List<String> noteIds) async {
     for (final id in noteIds) {
@@ -896,13 +919,22 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   void dispose() {}
 }
 
-/// Keeps what a drag wrote, and gives the rows it wrote their positions, above
-/// those that were not in it.
+/// The order made by hand, as the tables are read in it: rows at one position
+/// stand by their ids.
+int _byPosition(String a, int aPosition, String b, int bPosition) =>
+    aPosition == bPosition ? a.compareTo(b) : aPosition.compareTo(bPosition);
+
+/// Plans a drag as the real one does, over the positions the library holds,
+/// and keeps the orders it was given and the rows it moved for each.
 class RecordingReorders extends Fake implements MixedReorderService {
   RecordingReorders._(this._library);
 
   final NotesLibrary _library;
   final List<List<String>> written = [];
+
+  /// The rows that got another position, which is what a drag stores and what
+  /// the other devices are told of.
+  final List<Set<String>> moved = [];
 
   /// Holds the writes back until it is completed.
   Completer<void>? gate;
@@ -917,19 +949,70 @@ class RecordingReorders extends Fake implements MixedReorderService {
   }) async {
     if (gate case final gate?) await gate.future;
     written.add([for (final item in items) item.id]);
-    for (final (index, item) in items.indexed) {
-      final position = index - items.length;
-      switch (item) {
-        case FolderItem():
-          _library.folders[item.id] = _library.folders[item.id]!.copyWith(
-            position: position,
-          );
-        case NoteItem():
-          _library.notes[item.id] = _library.notes[item.id]!.copyWith(
-            position: position,
-          );
-      }
-    }
+    final folders = _plan(
+      {
+        for (final folder in _library.folders.values)
+          if (folder.parentId == parentId && !folder.fromPartner)
+            folder.id: folder.position,
+      },
+      dragged: [
+        for (final item in items)
+          if (item is FolderItem) item.id,
+      ],
+      isDescending: foldersDescending,
+      isOnTop: windowAtTop.contains(MovableItemKind.folder),
+    );
+    final notes = _plan(
+      {
+        for (final note in _library.notes.values)
+          if (note.folderId == parentId && !note.fromPartner)
+            note.id: note.position,
+      },
+      dragged: [
+        for (final item in items)
+          if (item is NoteItem) item.id,
+      ],
+      isDescending: notesDescending,
+      isOnTop: windowAtTop.contains(MovableItemKind.note),
+    );
+    moved.add({...folders.keys, ...notes.keys});
+    folders.forEach(
+      (id, position) => _library.folders[id] = _library.folders[id]!.copyWith(
+        position: position,
+      ),
+    );
+    notes.forEach(
+      (id, position) =>
+          _library.notes[id] = _library.notes[id]!.copyWith(position: position),
+    );
+  }
+
+  /// The new positions of the rows that need one, in a group that is [stored].
+  static Map<String, int> _plan(
+    Map<String, int> stored, {
+    required List<String> dragged,
+    required bool isDescending,
+    required bool isOnTop,
+  }) {
+    if (dragged.isEmpty) return const {};
+    final sign = isDescending ? -1 : 1;
+    final current =
+        [
+          for (final MapEntry(key: id, value: position) in stored.entries)
+            (id: id, position: position),
+        ]..sort(
+          (a, b) =>
+              _byPosition(a.id, sign * a.position, b.id, sign * b.position),
+        );
+    return planGappedPositions(
+      current: current,
+      order: spliceLoadedOrder(
+        displayOrder: [for (final row in current) row.id],
+        loadedOrder: dragged,
+        windowAtTop: isOnTop,
+      ),
+      descending: isDescending,
+    );
   }
 }
 

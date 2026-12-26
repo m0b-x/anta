@@ -9,6 +9,7 @@ import '../bloc/import_export/import_export_bloc.dart';
 import '../bloc/import_export/import_export_event.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart';
 import '../bloc/optimized_note/optimized_note_event.dart';
+import '../constants/app_colors.dart';
 import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -30,6 +31,7 @@ import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'app_dialogs.dart';
 import 'content_rows.dart';
+import 'cut_text_tooltip.dart';
 import 'flat_row.dart';
 import 'label_dot.dart';
 import 'label_swatch_strip.dart';
@@ -170,6 +172,7 @@ class NoteRow extends StatelessWidget {
     final onRow = isFlat && isFilled
         ? colorScheme.onSecondaryContainer
         : colorScheme.onSurface;
+    Widget inFull(Text text) => isFlat ? CutTextTooltip(child: text) : text;
 
     final row = ContentRowShell(
       position: groupPosition,
@@ -241,25 +244,29 @@ class NoteRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (path != null)
+                          inFull(
+                            Text(
+                              path.isEmpty ? ' ' : path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: RowMetrics.pathLaneFontSize,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        inFull(
                           Text(
-                            path.isEmpty ? ' ' : path,
+                            metadata.title.isEmpty
+                                ? l10n.untitledNote
+                                : metadata.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: RowMetrics.pathLaneFontSize,
-                              color: colorScheme.onSurfaceVariant,
+                              fontSize: RowMetrics.titleFontSize,
+                              fontWeight: FontWeight.w500,
+                              color: onRow,
                             ),
-                          ),
-                        Text(
-                          metadata.title.isEmpty
-                              ? l10n.untitledNote
-                              : metadata.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: RowMetrics.titleFontSize,
-                            fontWeight: FontWeight.w500,
-                            color: onRow,
                           ),
                         ),
                         const SizedBox(height: RowMetrics.lineGap),
@@ -267,7 +274,11 @@ class NoteRow extends StatelessWidget {
                           context,
                           l10n,
                           colorScheme,
-                          mark,
+                          mark?.inlineFace(
+                            ground: isFlat && isFilled
+                                ? colorScheme.rowGroup
+                                : null,
+                          ),
                           onRow,
                         ),
                       ],
@@ -304,14 +315,9 @@ class NoteRow extends StatelessWidget {
 
     Widget result = row;
     if (isSelecting && isSelected) {
-      result = LongPressDraggable<Set<MovableItemRef>>(
-        data: selection!.items,
-        delay: const Duration(milliseconds: 250),
-        feedback: Material(
-          color: Colors.transparent,
-          child: DragFeedbackChip(count: selection!.count),
-        ),
-        childWhenDragging: Opacity(opacity: 0.4, child: row),
+      result = SelectionDraggable(
+        items: selection!.items,
+        flat: flat,
         child: row,
       );
     }
@@ -341,13 +347,12 @@ class NoteRow extends StatelessWidget {
   /// The date, then the preview it introduces. One [Text.rich] rather than
   /// two widgets so the pair shares a single line and a single ellipsis: the
   /// date is what the row always says, and the preview is what fills whatever
-  /// is left of the line. The partner's face, when [mark] draws one, leads
-  /// it.
+  /// is left of the line. The partner's [face], when there is one, leads it.
   Widget _buildSecondLine(
     BuildContext context,
     AppLocalizations l10n,
     ColorScheme colorScheme,
-    RowShareMark? mark,
+    InlineSpan? face,
     Color dateColor,
   ) {
     final date = formatRowDate(
@@ -366,7 +371,7 @@ class NoteRow extends StatelessWidget {
     return Text.rich(
       TextSpan(
         children: [
-          ?mark?.inlineFace(),
+          ?face,
           TextSpan(
             text: date,
             style: TextStyle(fontWeight: FontWeight.w500, color: dateColor),
@@ -491,6 +496,7 @@ class NoteRow extends StatelessWidget {
           context,
           metadata: metadata,
           currentFolderId: folderId,
+          isThere: isThere,
         ),
       ),
       RowAction(
@@ -520,6 +526,7 @@ class NoteRow extends StatelessWidget {
               context,
               metadata,
               partnerName: partnerLook?.name,
+              isThere: isThere,
             ),
           ),
         ),

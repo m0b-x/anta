@@ -350,48 +350,51 @@ class FolderOverflowMenu extends StatelessWidget {
       maxLines: FormMetrics.menuLabelLines,
       overflow: TextOverflow.ellipsis,
     );
-    final row = Row(
-      children: [
-        Icon(
-          icon,
-          size: AppTheme.menuIconSize,
-          // A disabled row's glyph dims with its label, as the note
-          // menu's does.
-          color: (color ?? colorScheme.onSurfaceVariant).withValues(
-            alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+    final row = Padding(
+      padding: FormMetrics.menuRowPadding,
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: AppTheme.menuIconSize,
+            // A disabled row's glyph dims with its label, as the note
+            // menu's does.
+            color: (color ?? colorScheme.onSurfaceVariant).withValues(
+              alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+            ),
           ),
-        ),
-        SizedBox(width: FormMetrics.menuRowGap),
-        Expanded(
-          child: trailing == null
-              ? labelText
-              // The value sits on the row's end while both fit, and goes
-              // under the label at large text rather than either being
-              // cut (German 2.0's "Sortieren nach / Zuletzt aktualisiert").
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: FormMetrics.menuRowGap,
-                  children: [
-                    labelText,
-                    Text(
-                      trailing,
-                      textAlign: TextAlign.end,
-                      maxLines: FormMetrics.menuLabelLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTheme.menuTrailingSize,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        if (count > 0) ...[
           SizedBox(width: FormMetrics.menuRowGap),
-          MenuCountPill(count: count),
+          Expanded(
+            child: trailing == null
+                ? labelText
+                // The value sits on the row's end while both fit, and goes
+                // under the label at large text rather than either being
+                // cut (German 2.0's "Sortieren nach / Zuletzt aktualisiert").
+                : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: FormMetrics.menuRowGap,
+                    children: [
+                      labelText,
+                      Text(
+                        trailing,
+                        textAlign: TextAlign.end,
+                        maxLines: FormMetrics.menuLabelLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.menuTrailingSize,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+          if (count > 0) ...[
+            SizedBox(width: FormMetrics.menuRowGap),
+            MenuCountPill(count: count),
+          ],
         ],
-      ],
+      ),
     );
     return PopupMenuItem<_FolderMenuAction>(
       value: value,

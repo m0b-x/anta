@@ -78,9 +78,17 @@ class OpenNote extends ChangeNotifier {
     if (_beyond?.id == noteId) unawaited(_readBeyond(noteId));
   }
 
-  List<Folder> arrangeFolders(List<Folder> rows, {required Object? read}) =>
-      folders.arrange(rows, read: read, isHeld: _id != null);
+  /// [isCustom] says that the person put the rows in their order. That one is
+  /// never held: a save moves nothing in it, while another device's drag does,
+  /// and the next drag here would write the order before it back.
+  List<Folder> arrangeFolders(
+    List<Folder> rows, {
+    required Object? read,
+    required bool isCustom,
+  }) => folders.arrange(rows, read: read, isHeld: _id != null && !isCustom);
 
+  /// [isCustom] as for [arrangeFolders].
+  ///
   /// [hasMore] says that [rows] are not all there are: the order they are read
   /// in may then have put the open note among those that are not loaded, as
   /// one sorted by the oldest first is at its first save. Its row stays for as
@@ -88,12 +96,13 @@ class OpenNote extends ChangeNotifier {
   List<NoteMetadata> arrangeNotes(
     List<NoteMetadata> rows, {
     required Object? read,
+    required bool isCustom,
     required bool hasMore,
     required bool Function(NoteMetadata note) holds,
   }) => notes.arrange(
     rows,
     read: read,
-    isHeld: _id != null,
+    isHeld: _id != null && !isCustom,
     beyond: !hasMore
         ? null
         : (row) {

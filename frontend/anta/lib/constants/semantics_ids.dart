@@ -65,6 +65,10 @@ abstract final class SemanticsIds {
   /// strip; it opens a menu of the colours, whose ids are [labelSwatch]'s.
   static const String rowActionLabel = 'row-action-label';
 
+  /// The one line of that menu on a partner's folder, which has no action: it
+  /// says why, as the sheet does over its own.
+  static const String rowActionReason = 'row-action-reason';
+
   /// The band under a row sheet's title that holds the colour strip, in the
   /// browser's row sheets and in the sync guide's demo sheet. On a
   /// partner's row the band holds the read-only line and no strip, so the id

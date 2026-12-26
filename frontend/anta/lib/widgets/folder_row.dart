@@ -28,6 +28,7 @@ import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'app_dialogs.dart';
 import 'content_rows.dart';
+import 'cut_text_tooltip.dart';
 import 'flat_row.dart';
 import 'folder_overflow_menu.dart' show FolderShareEntry;
 import 'label_dot.dart';
@@ -132,6 +133,7 @@ class FolderRow extends StatelessWidget {
     final isFlat = flat != null;
     // The Mac's list has the handle on the rows that are picked alone.
     final hasHandle = isReorderMode && (!isFlat || isSelected);
+    Widget inFull(Text text) => isFlat ? CutTextTooltip(child: text) : text;
 
     Widget buildRow({bool isDropTarget = false}) => ContentRowShell(
       position: groupPosition,
@@ -204,16 +206,18 @@ class FolderRow extends StatelessWidget {
                         ),
                   SizedBox(width: RowMetrics.gap),
                   Expanded(
-                    child: Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: RowMetrics.titleFontSize,
-                        fontWeight: FontWeight.w400,
-                        color: isFlat && (isSelected || isDropTarget)
-                            ? colorScheme.onSecondaryContainer
-                            : colorScheme.onSurface,
+                    child: inFull(
+                      Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: RowMetrics.titleFontSize,
+                          fontWeight: FontWeight.w400,
+                          color: isFlat && (isSelected || isDropTarget)
+                              ? colorScheme.onSecondaryContainer
+                              : colorScheme.onSurface,
+                        ),
                       ),
                     ),
                   ),
@@ -234,14 +238,9 @@ class FolderRow extends StatelessWidget {
 
     Widget wrapDraggable(Widget row) {
       if (!(isSelecting && isSelected)) return row;
-      return LongPressDraggable<Set<MovableItemRef>>(
-        data: selection!.items,
-        delay: const Duration(milliseconds: 250),
-        feedback: Material(
-          color: Colors.transparent,
-          child: DragFeedbackChip(count: selection!.count),
-        ),
-        childWhenDragging: Opacity(opacity: 0.4, child: row),
+      return SelectionDraggable(
+        items: selection!.items,
+        flat: flat,
         child: row,
       );
     }
@@ -350,16 +349,13 @@ class FolderRow extends StatelessWidget {
   /// Select too, which leads only to writes — and the reason said once at
   /// its top in place of the colour strip, a label being a write (§16.8).
   Future<void> _showActionSheet(BuildContext context) async {
-    final l10n = AppLocalizations.of(context)!;
     await showRowActionSheet(
       context,
       title: folder.name,
       headerBuilder: (sheetContext) => folder.fromPartner
           ? SharedReadOnlyLine(
               partner: partnerLook?.partner,
-              text: l10n.shareOnlyPartnerChanges(
-                ShareCopy.partnerName(l10n, partnerLook?.name),
-              ),
+              text: _onlyTheirs(sheetContext),
               banded: false,
             )
           : LabelSwatchStrip(
@@ -373,20 +369,36 @@ class FolderRow extends StatelessWidget {
     );
   }
 
+  /// Why nothing on the partner's folder writes.
+  String _onlyTheirs(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return l10n.shareOnlyPartnerChanges(
+      ShareCopy.partnerName(l10n, partnerLook?.name),
+    );
+  }
+
   /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
-  /// the sheet's strip, is an entry of it.
+  /// the sheet's strip, is an entry of it. The partner's folder has no action
+  /// that is on, and says so: a click that opened nothing would look broken.
   void _openMenu(Offset at) => onMenu?.call(
     at,
-    (page, isThere) => _actions(
-      page,
-      isThere: isThere,
-      onLabel: () => unawaited(
-        flat?.rings.whileMenu(
-          folder.id,
-          () => _chooseLabel(page, at: at, isThere: isThere),
-        ),
-      ),
-    ),
+    (page, isThere) => folder.fromPartner
+        ? [
+            RowAction.reason(
+              label: _onlyTheirs(page),
+              identifier: SemanticsIds.rowActionReason,
+            ),
+          ]
+        : _actions(
+            page,
+            isThere: isThere,
+            onLabel: () => unawaited(
+              flat?.rings.whileMenu(
+                folder.id,
+                () => _chooseLabel(page, at: at, isThere: isThere),
+              ),
+            ),
+          ),
   );
 
   Future<void> _chooseLabel(
@@ -451,6 +463,7 @@ class FolderRow extends StatelessWidget {
           context,
           folder: folder,
           currentParentId: parentId,
+          isThere: isThere,
         ),
       ),
       if (share != null && !theirs)

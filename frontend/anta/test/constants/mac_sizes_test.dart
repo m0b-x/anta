@@ -320,6 +320,12 @@ final List<_Size> _sizes = [
   ('FormMetrics.menuIconSize', () => FormMetrics.menuIconSize, 20.0, 16.0),
   ('FormMetrics.menuRowGap', () => FormMetrics.menuRowGap, 12.0, 10.0),
   (
+    'FormMetrics.menuRowPadding, above and below',
+    () => FormMetrics.menuRowPadding.vertical,
+    0.0,
+    8.0,
+  ),
+  (
     'FormMetrics.menuCaptionRowVerticalPadding',
     () => FormMetrics.menuCaptionRowVerticalPadding,
     10.0,

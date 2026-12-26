@@ -96,10 +96,14 @@ void main() {
     expect(read('c b a'), ['c', 'b', 'a']);
   });
 
-  test('a drag\'s result is the order that is held', () {
-    read('a b c');
-    order.drew(['c', 'a', 'b']);
-    expect(read('a2 b2 c2'), ['c2', 'a2', 'b2']);
+  test('a row that was drawn twice, by a page that came as the rows moved, is '
+      'drawn once from then on', () {
+    read('a b b', isHeld: false);
+    expect(read('a b c'), ['a', 'b', 'c']);
+
+    order.release();
+    read('a b1 b1 c', isHeld: false);
+    expect(read('a c', beyond: (_) => 'b2'), ['a', 'b2', 'c']);
   });
 
   group('a row the read left out', () {

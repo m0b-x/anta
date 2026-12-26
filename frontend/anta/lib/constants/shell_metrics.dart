@@ -65,13 +65,23 @@ abstract final class ShellMetrics {
   static const double listInset = 8;
   static const double listRowInset = 10;
   static const double listRowRadius = 8;
+
+  /// The air above and below shows once larger text has the row grow.
   static const EdgeInsets listSingleLinePadding = EdgeInsets.symmetric(
     horizontal: listRowInset,
+    vertical: 4,
   );
   static const EdgeInsets listTwoLinePadding = EdgeInsets.symmetric(
     horizontal: listRowInset,
     vertical: 6,
   );
+
+  /// Where what stands over the rows starts, to be in line with their text.
+  static const double listTextInset = listInset + listRowInset;
+
+  /// From the pointer to what a selection is dragged by: clear of the arrow,
+  /// and of the name of the folder it points at.
+  static const Offset dragChipOffset = Offset(12, 8);
 
   /// On either side of a selected row's drag handle: the slot ends this far
   /// inside the fill, in place of [listRowInset].

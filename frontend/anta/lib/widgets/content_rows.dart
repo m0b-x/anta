@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import '../models/movable_item.dart';
 import 'flat_row.dart';
 import 'focus_ring.dart';
 import 'form_menu_item.dart';
@@ -322,9 +324,9 @@ class ContentSectionHeader extends StatelessWidget {
     final header = Padding(
       padding: isFlat && MacLayout.active
           ? const EdgeInsets.fromLTRB(
-              ShellMetrics.listInset + ShellMetrics.listRowInset,
+              ShellMetrics.listTextInset,
               0,
-              ShellMetrics.listInset + ShellMetrics.listRowInset,
+              ShellMetrics.listTextInset,
               RowMetrics.sectionLabelBottomPadding,
             )
           : const EdgeInsets.fromLTRB(
@@ -440,9 +442,9 @@ class FlatRowHandle extends StatelessWidget {
   );
 }
 
-/// One row of a row's long-press sheet.
+/// One row of a row's long-press sheet, or one entry of its menu on the Mac.
 class RowAction {
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final bool isDestructive;
   final VoidCallback onSelected;
@@ -462,8 +464,11 @@ class RowAction {
   /// A tick at the row's end — a folder shared by its own mark.
   final bool checked;
 
+  /// Whether it is words and no action ([RowAction.reason]).
+  final bool isReason;
+
   const RowAction({
-    required this.icon,
+    required IconData this.icon,
     required this.label,
     required this.onSelected,
     this.isDestructive = false,
@@ -471,7 +476,20 @@ class RowAction {
     this.enabled = true,
     this.caption,
     this.checked = false,
-  });
+  }) : isReason = false;
+
+  /// [label] in the place of the actions, for a menu: why the row has none.
+  /// The sheet has them all, dimmed, and says why at its top.
+  const RowAction.reason({required this.label, required this.identifier})
+    : icon = null,
+      onSelected = _nothing,
+      isDestructive = false,
+      enabled = false,
+      caption = null,
+      checked = false,
+      isReason = true;
+
+  static void _nothing() {}
 }
 
 /// The sheet a long-press on a folder or note row raises, now that neither
@@ -617,9 +635,10 @@ Future<void> showRowActionSheet(
 ///
 /// Labels only, as the Mac's context menus are: no icon, caption or tick, and
 /// a line before a destructive one that follows one that is not. An action
-/// that is off is left out, where the sheet dims it — the menu has no
-/// caption to say why it is off, and one with nothing left does not open. The
-/// chosen action runs once the menu is closing, as it does from the sheet,
+/// that is off is left out, where the sheet dims it, for the menu has no
+/// caption to say why it is off: a row all of whose actions are off passes a
+/// [RowAction.reason], and with nothing left at all the menu does not open.
+/// The chosen action runs once the menu is closing, as it does from the sheet,
 /// and not at all when the row of [context] has left under the open menu (a
 /// sync took its note): its callbacks speak for a row that is gone. Where
 /// [context] is a page's, [isThere] says whether the row is still one of its
@@ -632,10 +651,10 @@ Future<void> showRowActionMenu(
 }) async {
   final offered = [
     for (final action in actions)
-      if (action.enabled) action,
+      if (action.enabled || action.isReason) action,
   ];
   if (offered.isEmpty) return;
-  final error = Theme.of(context).colorScheme.error;
+  final colorScheme = Theme.of(context).colorScheme;
   final chosen = await showFormMenu<RowAction>(
     context,
     at: at,
@@ -644,16 +663,24 @@ Future<void> showRowActionMenu(
     menuWidth: AppTheme.menuWidth,
     items: [
       for (final (index, action) in offered.indexed)
-        FormMenuItem(
-          value: action,
-          label: action.label,
-          identifier: action.identifier,
-          color: action.isDestructive ? error : null,
-          dividerBefore:
-              action.isDestructive &&
-              index > 0 &&
-              !offered[index - 1].isDestructive,
-        ),
+        if (action.isReason)
+          FormMenuItem.reason(
+            value: action,
+            label: action.label,
+            identifier: action.identifier,
+            color: colorScheme.onSurfaceVariant,
+          )
+        else
+          FormMenuItem(
+            value: action,
+            label: action.label,
+            identifier: action.identifier,
+            color: action.isDestructive ? colorScheme.error : null,
+            dividerBefore:
+                action.isDestructive &&
+                index > 0 &&
+                !offered[index - 1].isDestructive,
+          ),
     ],
   );
   if (!context.mounted || !(isThere?.call() ?? true)) return;
@@ -669,10 +696,34 @@ typedef RowActionsBuilder =
 /// Opens the menu of a flat row at the pointer's global position [at].
 typedef RowMenuOpener = void Function(Offset at, RowActionsBuilder actions);
 
-/// This row's actions, on either layout, so that no surface asks which one it
-/// is on: the context menu at the pointer when the Mac hands over a position
-/// ([ContentRowShell.onSecondaryClick]'s), the sheet in every other case — on
-/// the phone, and for the Mac's long press, which has no [at].
+/// Opens the menu of the flat row [id] from its [page], and rings the row for
+/// as long as it is open.
+///
+/// From the page's own context, for a row that is scrolled away under its open
+/// menu is unmounted, and is still in the list: [isThere] says so.
+void openRowMenu(
+  BuildContext page, {
+  required String id,
+  required RingedRows rings,
+  required Offset at,
+  required RowActionsBuilder actions,
+  required ValueGetter<bool> isThere,
+}) => unawaited(
+  rings.whileMenu(
+    id,
+    () => showRowActionMenu(
+      page,
+      at: at,
+      actions: actions(page, isThere),
+      isThere: isThere,
+    ),
+  ),
+);
+
+/// A row's actions on either layout, for a surface that does not ask which one
+/// it is on: the context menu at the pointer when the Mac hands over a position
+/// ([ContentRowShell.onSecondaryClick]'s), the sheet in every other case. A row
+/// of the Mac's list column takes no long press, and has [openRowMenu].
 ///
 /// The menu has no room for [headerBuilder]'s controls: what they do has to
 /// be reachable another way on the Mac.
@@ -731,7 +782,7 @@ class SharedReadOnlyLine extends StatelessWidget {
 
   /// Whether the ground under the line is the row group's, as a list's is in a
   /// column of the Mac's shell. That is the dark band's own tone, which would
-  /// not show on it.
+  /// not show on it. The line starts there with the text of the flat rows.
   final bool onRowGroup;
 
   /// A `SemanticsIds` value for the line's one node.
@@ -760,7 +811,12 @@ class SharedReadOnlyLine extends StatelessWidget {
         child: ColoredBox(
           color: banded ? band : Colors.transparent,
           child: Padding(
-            padding: RowMetrics.sharedLinePadding,
+            padding: onRowGroup
+                ? RowMetrics.sharedLinePadding.copyWith(
+                    left: ShellMetrics.listTextInset,
+                    right: ShellMetrics.listTextInset,
+                  )
+                : RowMetrics.sharedLinePadding,
             child: Row(
               children: [
                 UserAvatar(
@@ -785,6 +841,54 @@ class SharedReadOnlyLine extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A selected row by which all that is selected, [items], is dragged onto a
+/// folder, after a long press.
+///
+/// The chip that stands for it starts at the row's corner on the phone, clear
+/// of the finger. A mouse has the whole row to take it by, and would have it
+/// a column's width away: on the Mac's [flat] row it is beside the pointer.
+class SelectionDraggable extends StatelessWidget {
+  final Set<MovableItemRef> items;
+  final FlatRow? flat;
+  final Widget child;
+
+  const SelectionDraggable({
+    super.key,
+    required this.items,
+    required this.child,
+    this.flat,
+  });
+
+  static Offset _besidePointer(
+    Draggable<Object> draggable,
+    BuildContext context,
+    Offset position,
+  ) => -ShellMetrics.dragChipOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    final rings = flat?.rings;
+    // A folder that left under the drag heard of no leaving, and would have
+    // the lines beside it hidden when it comes back.
+    void endDrop() => rings?.dropTarget = null;
+    return LongPressDraggable<Set<MovableItemRef>>(
+      data: items,
+      delay: const Duration(milliseconds: 250),
+      dragAnchorStrategy: flat == null
+          ? childDragAnchorStrategy
+          : _besidePointer,
+      onDragCompleted: endDrop,
+      onDraggableCanceled: (_, _) => endDrop(),
+      feedback: Material(
+        color: Colors.transparent,
+        child: DragFeedbackChip(count: items.length),
+      ),
+      childWhenDragging: Opacity(opacity: 0.4, child: child),
+      child: child,
     );
   }
 }

@@ -1982,9 +1982,13 @@ void main() {
   });
 
   group('a mouse', () {
-    inTheList('held on a row does nothing', (tester, seated) async {
+    inTheList('held on a row does nothing until it is let go, which opens the '
+        'row', (tester, seated) async {
       await seated.openFolder(tester, 'winter');
-      for (final row in [FolderRow, NoteRow]) {
+      for (final (row, column, before, after) in [
+        (NoteRow, ShellColumn.detail, <String>[], ['w1']),
+        (FolderRow, ShellColumn.list, ['winter'], ['winter', 'week']),
+      ]) {
         final press = await tester.startGesture(
           tester.getCenter(find.byType(row)),
           kind: PointerDeviceKind.mouse,
@@ -1994,9 +1998,10 @@ void main() {
 
         expect(_id(SemanticsIds.rowActionSelect), findsNothing);
         expect(find.byType(SelectionAppBar), findsNothing);
-        expect(_stack(seated, ShellColumn.detail), isEmpty);
-        await press.cancel();
+        expect(_stack(seated, column), before);
+        await press.up();
         await settle(tester);
+        expect(_stack(seated, column), after);
       }
     });
 

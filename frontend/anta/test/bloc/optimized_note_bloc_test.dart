@@ -347,6 +347,56 @@ void main() {
     });
   });
 
+  group('another order, asked for while the list is read in the one before', () {
+    for (final (what, event) in [
+      ('refresh', const RefreshNotes(folderId: 'f1')),
+      (
+        'load',
+        const LoadNotesPaginated(
+          folderId: 'f1',
+          pageSize: 20,
+          sortOrder: NotesSortOrder.createdAsc,
+        ),
+      ),
+    ]) {
+      for (final isFirst in [true, false]) {
+        test('is not answered by that $what, which comes '
+            '${isFirst ? 'before' : 'after'} its own', () async {
+          final bloc = await openedOnPageOne();
+          final before = storage.loadGate = Completer<void>();
+          bloc.add(event);
+          await pumpEventQueue();
+          final own = storage.loadGate = Completer<void>();
+          bloc.add(
+            const LoadNotesPaginated(
+              folderId: 'f1',
+              pageSize: 20,
+              sortOrder: NotesSortOrder.titleAsc,
+            ),
+          );
+          await pumpEventQueue();
+          storage.loadGate = null;
+
+          final answers = <OptimizedNoteState>[];
+          final states = bloc.stream.listen(answers.add);
+          final rows = storage.all;
+          final otherRows = rows.reversed.toList();
+          // A read answers with what is stored as it is let go.
+          storage.all = isFirst ? otherRows : rows;
+          (isFirst ? before : own).complete();
+          await pumpEventQueue();
+          storage.all = isFirst ? rows : otherRows;
+          (isFirst ? own : before).complete();
+          await pumpEventQueue();
+          expect(answers, hasLength(1));
+          expect(idsIn(bloc.state).first, rows.first.id);
+          await states.cancel();
+          await bloc.close();
+        });
+      }
+    }
+  });
+
   group('a list of the person\'s own (Recent, share surfaces D17)', () {
     test('asks its load-more and its refresh for her own notes too, and a '
         'list of everything stops asking', () async {

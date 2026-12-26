@@ -2981,36 +2981,36 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               return const SliverToBoxAdapter(child: SizedBox.shrink());
             }
 
-            final grouped = groupFoldersThenNotes(
-              folders: folders,
-              notes: notes,
-            );
-            var display = _syncLocal<ContentItem>(
-              _localMixed,
-              grouped,
-              (i) => i.id,
-            );
-            // A drag's order is the list's until it is read back, and what the
-            // rows are held in from then on ([_handleReorderMixed]).
-            if (_openNote case final openNote? when !_reorderPending) {
+            // Arranged before a pending drag looks for its order in what was
+            // read: the kind it left alone may be held in another order than
+            // it is read in, and the drag would wait for good.
+            if (_openNote case final openNote?) {
               _visibleFolders = openNote.arrangeFolders(
                 folders,
                 read: folderState.paginatedFolders,
+                isCustom: _foldersSortOrder.isCustom,
               );
               _visibleNotes = openNote.arrangeNotes(
                 notes,
                 read: _notesReadIn(noteState),
+                isCustom: _notesSortOrder.isCustom,
                 hasMore: NoteStateHelper.hasMoreForFolder(
                   noteState,
                   widget.folderId,
                 ),
                 holds: (note) => note.folderId == widget.folderId,
               );
-              display = groupFoldersThenNotes(
-                folders: _visibleFolders,
-                notes: _visibleNotes,
-              );
             }
+
+            final grouped = groupFoldersThenNotes(
+              folders: _visibleFolders,
+              notes: _visibleNotes,
+            );
+            final display = _syncLocal<ContentItem>(
+              _localMixed,
+              grouped,
+              (i) => i.id,
+            );
             _localMixed = display;
 
             final hasMore = widget.folderId != null
@@ -3288,30 +3288,22 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// The menu of the flat row [id], which speaks for the row alone, or for all
   /// that is picked where the row is of it; null where rows are cards.
-  ///
-  /// From this page's own context, for a row that is scrolled away under its
-  /// open menu is unmounted, and is still in the list.
   RowMenuOpener? _menuOf(String id) {
     final rings = _rings;
     if (rings == null) return null;
     return (at, actions) {
-      bool isThere() =>
-          _visibleNotes.any((note) => note.id == id) ||
-          _visibleFolders.any((folder) => folder.id == id) ||
-          _partnerFolders.any((folder) => folder.id == id);
       final isPicked = _selection.items.any((ref) => ref.id == id);
-      unawaited(
-        rings.whileMenu(
-          id,
-          () => showRowActionMenu(
-            context,
-            at: at,
-            actions: isPicked
-                ? _selectionActions(id, at: at)
-                : actions(context, isThere),
-            isThere: isPicked ? null : isThere,
-          ),
-        ),
+      openRowMenu(
+        context,
+        id: id,
+        rings: rings,
+        at: at,
+        actions: isPicked ? (_, _) => _selectionActions(id, at: at) : actions,
+        isThere: () =>
+            isPicked ||
+            _visibleNotes.any((note) => note.id == id) ||
+            _visibleFolders.any((folder) => folder.id == id) ||
+            _partnerFolders.any((folder) => folder.id == id),
       );
     };
   }
@@ -3427,16 +3419,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       // confirm it and end the pending state.
       _reorderPending = changed.isNotEmpty;
     });
-    if (_openNote case final openNote?) {
-      openNote.folders.drew([
-        for (final item in reordered)
-          if (item is FolderItem) item.folder,
-      ]);
-      openNote.notes.drew([
-        for (final item in reordered)
-          if (item is NoteItem) item.metadata,
-      ]);
-    }
     if (changed.isEmpty) return;
 
     // Drags are written one after another. A drop made while an earlier
@@ -3478,16 +3460,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final previousSorts = (folders: _foldersSortOrder, notes: _notesSortOrder);
     final flipped = <MovableItemKind>{};
     if (changed.contains(MovableItemKind.folder) &&
-        _foldersSortOrder != FoldersSortOrder.positionAsc &&
-        _foldersSortOrder != FoldersSortOrder.positionDesc) {
+        !_foldersSortOrder.isCustom) {
       _foldersSortOrder = FoldersSortOrder.positionAsc;
       _keepRootSort();
       flipped.add(MovableItemKind.folder);
     }
     if (widget.folderId != null &&
         changed.contains(MovableItemKind.note) &&
-        _notesSortOrder != NotesSortOrder.positionAsc &&
-        _notesSortOrder != NotesSortOrder.positionDesc) {
+        !_notesSortOrder.isCustom) {
       _notesSortOrder = NotesSortOrder.positionAsc;
       flipped.add(MovableItemKind.note);
     }

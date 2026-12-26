@@ -41,6 +41,9 @@ class FormMenuItem<T> {
   /// a colour.
   final Widget? mark;
 
+  /// Whether it is words and no choice ([FormMenuItem.reason]).
+  final bool isReason;
+
   const FormMenuItem({
     required this.value,
     required this.label,
@@ -51,7 +54,22 @@ class FormMenuItem<T> {
     this.caption,
     this.dividerBefore = false,
     this.mark,
-  });
+  }) : isReason = false;
+
+  /// [label] in the place of the choices, saying why the menu has none: inert
+  /// as an item that is off, and in [color] rather than dimmed, for it is there
+  /// to be read.
+  const FormMenuItem.reason({
+    required this.value,
+    required this.label,
+    required Color this.color,
+    this.identifier,
+  }) : icon = null,
+       enabled = false,
+       caption = null,
+       dividerBefore = false,
+       mark = null,
+       isReason = true;
 }
 
 /// One choice of a group only one of which is on — a page, a grid format, a
@@ -307,8 +325,8 @@ FormMenuItemRow _rowOf<T>(FormMenuItem<T> item, {required bool checked}) =>
       label: item.label,
       caption: item.caption,
       checked: checked,
-      enabled: item.enabled,
-      color: item.enabled ? item.color : null,
+      enabled: item.enabled || item.isReason,
+      color: item.enabled || item.isReason ? item.color : null,
       mark: item.mark,
     );
 
@@ -958,7 +976,7 @@ class FormMenuItemRow extends StatelessWidget {
         ),
       );
     } else {
-      text = labelText;
+      text = Padding(padding: FormMetrics.menuRowPadding, child: labelText);
     }
     final row = Row(
       children: [

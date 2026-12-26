@@ -667,6 +667,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           notes = openNote.arrangeNotes(
             notes,
             read: _pageFrom(state),
+            isCustom: false,
             hasMore: _hasMore(state),
             holds: (_) => true,
           );
@@ -748,26 +749,18 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     );
   }
 
-  /// The menu of the flat row [id]; null where rows are cards. From this
-  /// page's own context, for a row that is scrolled away under its open menu
-  /// is unmounted, and is still in the list.
+  /// The menu of the flat row [id]; null where rows are cards.
   RowMenuOpener? _menuOf(String id) {
     final rings = _rings;
     if (rings == null) return null;
-    return (at, actions) {
-      bool isThere() => _lastNotes.any((note) => note.id == id);
-      unawaited(
-        rings.whileMenu(
-          id,
-          () => showRowActionMenu(
-            context,
-            at: at,
-            actions: actions(context, isThere),
-            isThere: isThere,
-          ),
-        ),
-      );
-    };
+    return (at, actions) => openRowMenu(
+      context,
+      id: id,
+      rings: rings,
+      at: at,
+      actions: actions,
+      isThere: () => _lastNotes.any((note) => note.id == id),
+    );
   }
 
   Widget _buildEmptyState(BuildContext context) {

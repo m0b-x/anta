@@ -171,8 +171,9 @@ void main() {
       }
     });
 
-    testWidgets('leaves a partner\'s note its copy, and a partner\'s folder '
-        'nothing to open', (tester) async {
+    testWidgets('leaves a partner\'s note its copy, and says why a partner\'s '
+        'folder has nothing', (tester) async {
+      final semantics = tester.ensureSemantics();
       final seated = await pump(
         tester,
         library: (library) => library
@@ -181,9 +182,25 @@ void main() {
           ..addFolder('plan', 'Plan', parentId: 'hers', fromPartner: true)
           ..addNote('h1', 'Her note', folderId: 'hers', fromPartner: true),
       );
-      Future<void> expectNothing(String folder) async {
+      Future<void> expectReason(String folder) async {
         await SeatedListHarness.openRowMenu(tester, _row(folder));
-        expect(_entries(tester), isEmpty);
+        final why = l10n.shareOnlyPartnerChanges(l10n.sharePartnerFallback);
+        expect(_entries(tester), [SemanticsIds.rowActionReason]);
+        expect(_words(tester), [why]);
+        expect(_ringed(tester), [folder]);
+        expect(
+          tester.getSemantics(_id(SemanticsIds.rowActionReason)),
+          isSemantics(label: why, hasEnabledState: true, isEnabled: false),
+        );
+        // At full strength, for it says why.
+        final words = find.text(why);
+        expect(
+          tester.widget<Text>(words).style!.color,
+          Theme.of(tester.element(words)).colorScheme.onSurfaceVariant,
+        );
+        await _choose(tester, SemanticsIds.rowActionReason);
+        expect(_words(tester), [why]);
+        await _escape(tester);
         expect(_ringed(tester), isEmpty);
       }
 
@@ -194,9 +211,9 @@ void main() {
       }
 
       await seated.openRoot(tester);
-      await expectNothing('hers');
+      await expectReason('hers');
       await seated.openFolder(tester, 'hers');
-      await expectNothing('plan');
+      await expectReason('plan');
       await expectCopy();
       await seated.openAllNotes(tester);
       await expectCopy();
@@ -204,7 +221,52 @@ void main() {
       await SeatedListHarness.openRowMenu(tester, _row('h1'));
       await _choose(tester, SemanticsIds.rowActionCopyToMine);
       expect(_id(SemanticsIds.folderPickerConfirm), findsOneWidget);
+      semantics.dispose();
     });
+
+    for (final zoom in [1.0, 2.0]) {
+      testWidgets('keeps air around the words of an entry, as the list\'s '
+          'other menus do, at $zoom', (tester) async {
+        final seated = await pump(tester, textScale: zoom);
+        final entries = find.byWidgetPredicate(
+          (widget) => widget is PopupMenuItem,
+        );
+        Future<void> expectAir(int atLeast) async {
+          expect(entries, findsAtLeastNWidgets(atLeast));
+          final words = find.descendant(
+            of: entries,
+            matching: find.byType(Text),
+          );
+          for (var i = 0; i < words.evaluate().length; i++) {
+            final text = words.at(i);
+            final box = tester.getRect(text);
+            final entry = tester.getRect(
+              find.ancestor(of: text, matching: entries),
+            );
+            final reason = tester.widget<Text>(text).data;
+            expect(
+              box.top - entry.top,
+              greaterThanOrEqualTo(4),
+              reason: reason,
+            );
+            expect(
+              entry.bottom - box.bottom,
+              greaterThanOrEqualTo(4),
+              reason: reason,
+            );
+          }
+          await _escape(tester);
+        }
+
+        await seated.openFolder(tester, 'week');
+        await SeatedListHarness.openRowMenu(tester, _row('d1'));
+        await expectAir(7);
+        await _choose(tester, SemanticsIds.folderMore);
+        await expectAir(6);
+        await _choose(tester, SemanticsIds.shellListPath);
+        await expectAir(3);
+      });
+    }
 
     testWidgets('rings its row and leaves it as it was: not open, not '
         'selected, without the keys', (tester) async {
@@ -527,6 +589,7 @@ void main() {
             await settle(tester);
           },
         ),
+        ('s41', SemanticsIds.rowActionMove, () => _pickMoney(tester)),
       ]) {
         await SeatedListHarness.openRowMenu(tester, _row(id));
         await _choose(tester, entry);
@@ -535,7 +598,18 @@ void main() {
         await answer();
         expect(seated.library.acts, isEmpty, reason: entry);
         expect(_ringed(tester), isEmpty, reason: entry);
+        expect(find.text(l10n.noteMoveFailed), findsNothing);
       }
+
+      // Another device's move is not one to undo by the one that was asked for
+      // before it was seen.
+      await SeatedListHarness.openRowMenu(tester, _row('s40'));
+      await _choose(tester, SemanticsIds.rowActionMove);
+      seated.library.moveNote('s40', to: 'week');
+      await settle(tester);
+      await _pickMoney(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(seated.library.notes['s40']!.folderId, 'week');
 
       for (final (id, entry, answer) in [
         (
@@ -549,6 +623,7 @@ void main() {
           SemanticsIds.rowActionDelete,
           () => _choose(tester, SemanticsIds.sheetConfirm),
         ),
+        ('autumn', SemanticsIds.rowActionMove, () => _pickMoney(tester)),
       ]) {
         if (id != 'winter') {
           seated.library.addFolder(id, id, parentId: 'training');
@@ -561,7 +636,63 @@ void main() {
         await settle(tester);
         await answer();
         expect(seated.library.acts, isEmpty, reason: entry);
+        expect(find.text(l10n.folderMoveFailed), findsNothing);
       }
+    });
+
+    testWidgets('a partner\'s note that is taken back while a folder is '
+        'picked for its copy is not copied', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..holdsShared = true
+          ..addFolder('hers', 'Hers', fromPartner: true)
+          ..addNote('h1', 'Her note', folderId: 'hers', fromPartner: true)
+          ..addNote('h2', 'Her plan', folderId: 'hers', fromPartner: true),
+      );
+      await seated.openFolder(tester, 'hers');
+      for (final (id, isTaken) in [('h1', true), ('h2', false)]) {
+        await SeatedListHarness.openRowMenu(tester, _row(id));
+        await _choose(tester, SemanticsIds.rowActionCopyToMine);
+        if (isTaken) seated.library.removeNote(id);
+        await settle(tester);
+        await _pickMoney(tester);
+        expect(seated.library.acts, isTaken ? isEmpty : ['copy h2 money']);
+      }
+    });
+
+    testWidgets('a list that leaves by itself acts no more', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..holdsShared = true
+          ..addFolder('hers', 'Hers', fromPartner: true)
+          ..addNote('h1', 'Her note', folderId: 'hers', fromPartner: true),
+      );
+      await seated.openFolder(tester, 'hers');
+      await SeatedListHarness.openRowMenu(tester, _row('h1'));
+      seated.library.partnerTakesBack('hers');
+      await settle(tester);
+      expect(_row('h1'), findsNothing);
+      await _choose(tester, SemanticsIds.rowActionCopyToMine);
+      expect(_id(SemanticsIds.folderPickerConfirm), findsNothing);
+      expect(seated.library.acts, isEmpty);
+    });
+
+    testWidgets('a click beside it closes it and does nothing else', (
+      tester,
+    ) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await SeatedListHarness.openRowMenu(tester, _row('s45'));
+      await tester.tapAt(
+        tester.getCenter(_row('s40')) + const Offset(-100, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(_entries(tester), isEmpty);
+      expect(_ringed(tester), isEmpty);
+      expect(seated.controller.stackOf(ShellColumn.detail), isEmpty);
     });
   });
 }

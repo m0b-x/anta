@@ -49,9 +49,6 @@ class HeldOrder<T> {
     }
   }
 
-  /// The person put the rows in the order of [rows].
-  void drew(List<T> rows) => _drawn = rows;
-
   /// The rows to draw of [rows], which [read] brought: in place while
   /// [isHeld], else as they are.
   ///
@@ -75,10 +72,13 @@ class HeldOrder<T> {
     for (final (rank, row) in rows.indexed) {
       ranks.putIfAbsent(_idOf(row), () => rank);
     }
-    final known = {for (final row in _drawn) _idOf(row)};
+    // Each row once. A next page repeats one where another came in above it,
+    // and a held order would carry the copy along for good.
+    final known = <String>{};
     final placed = [
       for (final row in _drawn)
-        if (ranks[_idOf(row)] case final rank?) rows[rank],
+        if (ranks[_idOf(row)] case final rank? when known.add(_idOf(row)))
+          rows[rank],
     ];
     for (final (rank, row) in rows.indexed) {
       if (known.add(_idOf(row))) {
@@ -87,7 +87,7 @@ class HeldOrder<T> {
     }
     if (beyond == null) return placed;
     for (final (index, row) in _drawn.indexed) {
-      if (ranks.containsKey(_idOf(row))) continue;
+      if (!known.add(_idOf(row))) continue;
       if (beyond(row) case final kept?) {
         placed.insert(_placeAfter(_drawn.take(index), among: placed), kept);
       }

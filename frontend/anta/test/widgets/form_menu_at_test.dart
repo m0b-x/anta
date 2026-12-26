@@ -161,8 +161,8 @@ void main() {
     ('a wrapped label at 2.0', wrapping, 2.0),
   ]) {
     for (final (where, at, corner) in <(String, Offset, Offset Function(Rect))>[
-      ('the left edge', const Offset(20, 300), (menu) => menu.topLeft),
-      ('the right edge', const Offset(1260, 300), (menu) => menu.topRight),
+      ('the left edge', const Offset(20, 260), (menu) => menu.topLeft),
+      ('the right edge', const Offset(1260, 260), (menu) => menu.topRight),
       ('the top edge', const Offset(600, 20), (menu) => menu.topLeft),
       ('the bottom edge', const Offset(600, 780), (menu) => menu.bottomLeft),
       ('the top left corner', const Offset(20, 20), (menu) => menu.topLeft),

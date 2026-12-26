@@ -75,6 +75,13 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
       _currentSortOrder == sortOrder &&
       !_currentOwnOnly;
 
+  /// Whether the list of [folderId] was asked for in another order since a
+  /// read in [sortOrder] set out. Events run concurrently, so that read can be
+  /// answered before the one in the new order, or after it, and then it would
+  /// be the old order that stays: it is no answer any more.
+  bool _isReordered(String? folderId, NotesSortOrder sortOrder) =>
+      _currentFolderId == folderId && _currentSortOrder != sortOrder;
+
   Future<void> _onReturnToNotes(
     ReturnToNotes event,
     Emitter<OptimizedNoteState> emit,
@@ -199,6 +206,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
               ownOnly: event.ownOnly,
             );
 
+      if (_isReordered(event.folderId, event.sortOrder)) return;
       _lastPaginatedNotes = paginatedNotes;
 
       emit(
@@ -488,11 +496,13 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
     Emitter<OptimizedNoteState> emit,
   ) async {
     final folderId = event.folderId ?? _currentFolderId;
+    final sortOrder = _currentSortOrder;
     final paginatedNotes = await _loadLoadedPages(
       folderId: folderId,
       pages: folderId == _currentFolderId ? _currentPage : 1,
     );
 
+    if (_isReordered(folderId, sortOrder)) return;
     _lastPaginatedNotes = paginatedNotes;
 
     emit(

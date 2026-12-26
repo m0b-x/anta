@@ -69,9 +69,11 @@ class MoveCoordinator {
     BuildContext context, {
     required model.Folder folder,
     required String? currentParentId,
+    ValueGetter<bool>? isThere,
   }) {
     return moveItems(
       context,
+      isThere: isThere,
       items: [
         MovableItemRef(
           kind: MovableItemKind.folder,
@@ -87,11 +89,13 @@ class MoveCoordinator {
     BuildContext context, {
     required NoteMetadata metadata,
     required String currentFolderId,
+    ValueGetter<bool>? isThere,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final name = metadata.title.isEmpty ? l10n.untitledNote : metadata.title;
     return moveItems(
       context,
+      isThere: isThere,
       items: [
         MovableItemRef(
           kind: MovableItemKind.note,
@@ -109,9 +113,14 @@ class MoveCoordinator {
 
   /// Open the folder picker, then move every [items] entry to the chosen
   /// destination. If [items] is empty, no-op.
+  ///
+  /// Where [context] outlives the row that asked, [isThere] says whether what
+  /// it stands for is still in its list once the folder is picked: a note that
+  /// a sync took or moved meanwhile is left where it is.
   static Future<void> moveItems(
     BuildContext context, {
     required List<MovableItemRef> items,
+    ValueGetter<bool>? isThere,
   }) async {
     if (items.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
@@ -147,6 +156,7 @@ class MoveCoordinator {
       allowRoot: allowRoot,
     );
     if (picked == null || !context.mounted) return;
+    if (!(isThere?.call() ?? true)) return;
 
     final targetParentId = picked.isEmpty ? null : picked;
     if (!allowRoot && targetParentId == null) return; // safety net

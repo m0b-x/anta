@@ -1,25 +1,34 @@
 import 'dart:async';
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/label_appearance.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/controllers/open_note.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/app_user.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/label_style.dart';
+import 'package:anta/models/partner_look.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
+import 'package:anta/widgets/flat_row.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/label_dot.dart';
 import 'package:anta/widgets/note_row.dart';
+import 'package:anta/widgets/user_avatar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_list_harness.dart';
 import 'support/shell_harness.dart';
@@ -81,6 +90,16 @@ void main() {
 
         expectSize('week', 36);
         expectSize('w1', 50);
+        for (final (id, first, air) in [
+          ('week', 'Week 1', 4.0),
+          ('w1', 'Warm-up', 6.0),
+        ]) {
+          expect(
+            tester.getRect(find.text(first)).top - _fillRect(tester, id).top,
+            greaterThanOrEqualTo(air),
+            reason: id,
+          );
+        }
         final text = column.left + 18;
         for (final label in [l10n.folders, l10n.notes]) {
           expect(
@@ -150,7 +169,7 @@ void main() {
     }
 
     testWidgets('has its label as a dot at the end, and as a stripe the row\'s '
-        'corners clip', (tester) async {
+        'corners clip and a ring is drawn over', (tester) async {
       final seated = await pump(
         tester,
         library: (library) => library.notes['w1'] = library.notes['w1']!
@@ -168,6 +187,129 @@ void main() {
       final surface = tester.widget<Material>(_surface('w1'));
       expect(surface.clipBehavior, Clip.antiAlias);
       expect(surface.borderRadius, BorderRadius.circular(8));
+
+      await SeatedListHarness.openRowMenu(tester, _row('w1'));
+      expect(_ringed(tester), ['w1']);
+      final colorScheme = Theme.of(tester.element(_row('w1'))).colorScheme;
+      expect(
+        _row('w1'),
+        paints
+          ..rrect(color: AppColors.labelColor(ItemLabel.red, Brightness.light))
+          // The stripe's own edge.
+          ..drrect()
+          ..drrect(color: colorScheme.primary),
+      );
+    });
+
+    testWidgets('says in full what is cut in it, to a pointer that rests on '
+        'the words', (tester) async {
+      const title = 'Everything I want to remember about the last long run';
+      const folder = 'Preparation for the spring half marathon and after';
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('long', folder, parentId: 'training')
+          ..addFolder('deep', 'Week 1', parentId: 'long')
+          ..addNote('cut', title, folderId: 'winter')
+          ..addNote('below', 'Tempo', folderId: 'deep'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      Future<void> expectSaid(String words, {required bool isCut}) async {
+        await mouse.moveTo(tester.getCenter(find.text(words)));
+        await settle(tester);
+        await tester.pump(ShellMetrics.tooltipWait);
+        await settle(tester);
+        expect(
+          find.text(words),
+          isCut ? findsNWidgets(2) : findsOneWidget,
+          reason: words,
+        );
+        await mouse.moveTo(Offset.zero);
+        await settle(tester);
+        expect(find.text(words), findsOneWidget);
+      }
+
+      await seated.openFolder(tester, 'training');
+      await expectSaid(folder, isCut: true);
+      await expectSaid('Winter block', isCut: false);
+      await seated.openFolder(tester, 'winter');
+      await expectSaid(title, isCut: true);
+      await expectSaid('Warm-up', isCut: false);
+      await seated.openAllNotes(tester);
+      await expectSaid('Training › $folder › Week 1', isCut: true);
+      await expectSaid('Tempo', isCut: false);
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('shows the partner\'s face on the open note as at rest, in '
+          '${brightness.name}', (tester) async {
+        useMacLayout(tester);
+        final rings = RingedRows();
+        addTearDown(rings.dispose);
+        final note = NotesLibrary().notes['s45']!.copyWith(fromPartner: true);
+        Future<Color?> discOf(FlatRow? flat) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: brightness == Brightness.dark
+                  ? AppTheme.dark()
+                  : AppTheme.light(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: Scaffold(
+                body: NoteRow(
+                  metadata: note,
+                  folderId: 'hers',
+                  groupPosition: RowGroupPosition.single,
+                  onReturn: () {},
+                  partnerLook: const PartnerLook(partner: AppUser(uid: 'ana')),
+                  flat: flat,
+                ),
+              ),
+            ),
+          );
+          return tester
+              .widget<CircleAvatar>(find.byType(CircleAvatar))
+              .backgroundColor;
+        }
+
+        FlatRow flat({required bool isCurrent}) =>
+            FlatRow(id: note.id, rings: rings, isCurrent: isCurrent);
+        final atRest = await discOf(flat(isCurrent: false));
+        final colors = Theme.of(
+          tester.element(find.byType(NoteRow)),
+        ).colorScheme;
+        expect(atRest, colors.primaryContainer);
+        expect(await discOf(null), atRest);
+        final open = await discOf(flat(isCurrent: true));
+        expect(open, colors.rowGroup);
+        expect(open, isNot(colors.secondaryContainer));
+      });
+    }
+
+    testWidgets('starts where the partner\'s line over it does', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..holdsShared = true
+          ..addFolder('hers', 'Hers', fromPartner: true)
+          ..addNote('h1', 'Her note', folderId: 'hers', fromPartner: true),
+      );
+      await seated.openFolder(tester, 'hers');
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        tester
+            .getRect(
+              find.descendant(
+                of: _id(SemanticsIds.browserPartnerLine),
+                matching: find.byType(UserAvatar),
+              ),
+            )
+            .left,
+        tester.getRect(find.text('Her note')).left,
+      );
     });
   });
 
@@ -323,9 +465,14 @@ void main() {
           kind: PointerDeviceKind.mouse,
         );
         await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-        await drag.moveTo(tester.getCenter(_row('winter')));
+        final folder = tester.getCenter(_row('winter'));
+        await drag.moveTo(folder);
         await settle(tester);
 
+        expect(
+          tester.getRect(find.byType(DragFeedbackChip)).topLeft,
+          folder + const Offset(12, 8),
+        );
         expect(_ringed(tester), ['winter']);
         expect(_fill(tester, 'winter'), colors.secondaryContainer);
         expect(
@@ -342,6 +489,40 @@ void main() {
         expect(_hiddenLines(tester), ['s45']);
         await drag.up();
         await settle(tester);
+      });
+
+      testWidgets('of a drop goes with the drag, though its folder has left '
+          'under it, in ${brightness.name}', (tester) async {
+        final seated = await pump(
+          tester,
+          brightness: brightness,
+          library: (library) => library
+            ..addFolder('autumn', 'Autumn block', parentId: 'training')
+            ..addFolder('yoga', 'Yoga', parentId: 'training'),
+        );
+        await seated.openFolder(tester, 'training');
+        await _select(tester, 's45');
+        final drag = await tester.startGesture(
+          tester.getCenter(find.text('Session 45')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        await drag.moveTo(tester.getCenter(_row('winter')));
+        await settle(tester);
+        expect(_ringed(tester), ['winter']);
+
+        final winter = seated.library.folders['winter']!;
+        seated.library.partnerTakesBack('winter');
+        await settle(tester);
+        await drag.moveTo(const Offset(900, 400));
+        await settle(tester);
+        await drag.up();
+        await settle(tester);
+        seated.library.folders['winter'] = winter;
+        seated.library.renameFolder('winter', winter.name);
+        await settle(tester);
+        expect(_folders(tester), ['autumn', 'winter', 'yoga']);
+        expect(_hiddenLines(tester), ['s45']);
       });
 
       testWidgets('of the keys is the ring alone, between lines that are not '
@@ -593,6 +774,55 @@ void main() {
       expect(_notes(tester).take(3), ['s1', 's10', 's11']);
     });
 
+    testWidgets('is given up for another sort, though a save is still being '
+        'read in the one before it', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      final save = seated.library.notesGate = Completer<void>();
+      seated.library.saveNote('s44');
+      await settle(tester);
+      final sort = seated.library.notesGate = Completer<void>();
+      await _sortNotes(tester, SemanticsIds.browserSortNoteTitleAsc);
+      save.complete();
+      await settle(tester);
+      expect(_notes(tester), isEmpty);
+      sort.complete();
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s1', 's10', 's11']);
+    });
+
+    testWidgets('is never held where the person made it by hand: another '
+        'device\'s drag is seen, and the next one here leaves it', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          library.addFolder('autumn', 'Autumn', parentId: 'training');
+          _sortByHand(library, 'training');
+        },
+      );
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's44');
+      expect(_folders(tester), ['autumn', 'winter']);
+      expect(_notes(tester).take(4), ['s45', 's44', 's43', 's42']);
+
+      seated.library
+        ..placeNote('s41', -5000)
+        ..placeFolder('winter', -5000);
+      await settle(tester);
+      expect(_folders(tester), ['winter', 'autumn']);
+      expect(_notes(tester).take(4), ['s41', 's45', 's44', 's43']);
+
+      await _select(tester, 's45');
+      await _dragHandleOf(tester, 's45');
+      expect(_notes(tester).take(4), ['s41', 's44', 's43', 's45']);
+      expect(seated.library.reorders.moved, [
+        {'s45'},
+      ]);
+    });
+
     testWidgets('is a drag\'s from then on', (tester) async {
       final seated = await pump(tester);
       await seated.openFolder(tester, 'training');
@@ -636,17 +866,39 @@ void main() {
         library: (library) =>
             library.addFolder('autumn', 'Autumn', parentId: 'training'),
       );
-      List<String> folders() => [
-        for (final row in tester.widgetList<FolderRow>(find.byType(FolderRow)))
-          row.folder.name,
-      ];
       await seated.openFolder(tester, 'training');
       await _click(tester, 's45');
       seated.library.renameFolder('autumn', 'Zones');
       await settle(tester);
-      expect(folders(), ['Zones', 'Winter block']);
+      expect(_folders(tester), ['autumn', 'winter']);
+      expect(find.text('Zones'), findsOneWidget);
       await _click(tester, 's44');
-      expect(folders(), ['Winter block', 'Zones']);
+      expect(_folders(tester), ['winter', 'autumn']);
+    });
+
+    testWidgets('of the notes outlasts a drag of a folder, and is given up '
+        'after it as before', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) =>
+            library.addFolder('autumn', 'Autumn', parentId: 'training'),
+      );
+      await seated.openFolder(tester, 'training');
+      await _openStub(tester, seated, 's44');
+      seated.library.saveNote('s44');
+      await settle(tester);
+      await _select(tester, 'autumn');
+      await _dragHandleOf(tester, 'autumn');
+      expect(_folders(tester), ['winter', 'autumn']);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+
+      // Another device puts it back.
+      final winter = seated.library.folders['winter']!.position;
+      seated.library.placeFolder('autumn', winter - 1);
+      await settle(tester);
+      expect(_folders(tester), ['autumn', 'winter']);
+      await _closeStub(tester);
+      expect(_notes(tester).take(3), ['s44', 's45', 's43']);
     });
 
     testWidgets('keeps the open note in the list where its sort puts it past '
@@ -756,6 +1008,34 @@ List<String> _notes(WidgetTester tester) => [
   ))
     row.metadata.id,
 ];
+
+List<String> _folders(WidgetTester tester) => [
+  for (final row in tester.widgetList<FolderRow>(find.byType(FolderRow)))
+    row.folder.id,
+];
+
+/// Has the folder [id] show both its groups in the order made by hand, which
+/// is the one they stand in now.
+void _sortByHand(NotesLibrary library, String id) {
+  library.folders[id] = library.folders[id]!.copyWith(
+    noteSortOrder: NotesSortOrder.positionAsc.name,
+    subfolderSortOrder: FoldersSortOrder.positionAsc.name,
+  );
+  final folders = [
+    for (final folder in library.folders.values)
+      if (folder.parentId == id) folder,
+  ]..sort((a, b) => a.name.compareTo(b.name));
+  for (final (index, folder) in folders.indexed) {
+    library.folders[folder.id] = folder.copyWith(position: index * 1024);
+  }
+  final notes = [
+    for (final note in library.notes.values)
+      if (note.folderId == id) note,
+  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  for (final (index, note) in notes.indexed) {
+    library.notes[note.id] = note.copyWith(position: index * 1024);
+  }
+}
 
 List<Rect> _rowRects(WidgetTester tester) => [
   for (final id in _rows(tester)) tester.getRect(_row(id)),
