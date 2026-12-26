@@ -4401,7 +4401,8 @@ class ExpectCommand extends QaCommand {
 /// past in the tree, and a check that counted it missing made flows fail on
 /// the fold. An ambiguous label is present when any of its matches is. So
 /// `--absent` means no node matches at all, not merely off screen, and an
-/// ambiguous label is never absent.
+/// ambiguous label is never absent. A label that is only part of a resource
+/// id is no match for it: the id is not on the screen.
 ///
 /// With [ordered], each present target's first present match must come
 /// after the previous one's in the dump's traversal order; a list's rows
@@ -4441,7 +4442,7 @@ List<String> expectMisses(
     }
   }
   for (final target in absent) {
-    final matches = resolver.matchingNodes(target);
+    final matches = resolver.matchingNodes(target, idFragments: false);
     if (matches.isEmpty) continue;
     misses.add(
       matches.every((n) => n.outOfView)

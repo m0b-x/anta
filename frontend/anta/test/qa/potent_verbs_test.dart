@@ -124,6 +124,17 @@ void main() {
       expect(parsed['absent'], ['Dec 11, 2026', 'Rename']);
     });
 
+    test('an --absent text is not found inside a resource id', () {
+      expect(
+        expectMisses(tree, present: [], absent: ['open', 'drawer']),
+        isEmpty,
+      );
+      expect(expectMisses(tree, present: [], absent: ['notes']), [
+        'unexpected "notes" is on screen',
+      ]);
+      expect(expectMisses(tree, present: ['drawer'], absent: []), isEmpty);
+    });
+
     test('absent targets that are on screen are unexpected', () {
       expect(
         expectMisses(tree, present: [], absent: ['id:search-open', 'Nope']),
