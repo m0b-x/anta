@@ -190,7 +190,50 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   void _showDay(DateTime day) {
     if (_sheetGuard.isOpen) return;
     _selectInGrid(day);
+    if (DayColumnHidden.instance.value) {
+      _dayColumnRun = SecondClick.instance.run;
+    }
     DayColumnHidden.instance.value = false;
+  }
+
+  /// A click on a day beside what its cell names. A day of a neighbouring month
+  /// turns the page to it: the click meant the day, and nothing it opens has to
+  /// stay under the pointer, as a title's details do.
+  void _clickDay(DateTime day) {
+    final clicked = EventAgenda.dateOnly(day);
+    _dayClick = (run: SecondClick.instance.run, day: clicked);
+    _linkedDate.picked(clicked);
+    context.read<CalendarBloc>().add(
+      SelectCalendarDay(
+        day: clicked,
+        focusedDay: clicked,
+        source: CalendarSelectionSource.grid,
+      ),
+    );
+  }
+
+  /// A click that belongs to the one before it: the second on a day adds an
+  /// event there. The day is the first click's, for the page it has turned can
+  /// have brought another one under the pointer.
+  void _clickAgain() {
+    final clicks = SecondClick.instance;
+    final first = _dayClick;
+    if (first == null || first.run != clicks.run || clicks.count != 2) return;
+    _addEvent(context, first.day);
+  }
+
+  /// A right click on a day, or on an event in it. Neither turns the page: the
+  /// menu stands at the day that was clicked.
+  void _openDayMenu(DateTime day, Offset at) {
+    if (_sheetGuard.isOpen) return;
+    _selectInGrid(day);
+    unawaited(_showAddMenu(context, day, at));
+  }
+
+  void _openTitleMenu(CalendarEvent event, DateTime day, Offset at) {
+    if (_sheetGuard.isOpen) return;
+    _selectInGrid(day);
+    unawaited(_sheets.openMenu(context, event, day, at: at));
   }
 
   void _changeFormat(CalendarFormat format) =>

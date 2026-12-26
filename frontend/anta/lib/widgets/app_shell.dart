@@ -17,6 +17,7 @@ import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
+import '../utils/second_click.dart';
 import 'app_sidebar.dart';
 import 'put_away.dart';
 import 'route_subscription.dart';
@@ -124,6 +125,7 @@ class _AppShellState extends State<AppShell>
   void initState() {
     super.initState();
     _follow(widget.controller);
+    SecondClick.instance.listen();
     _withdrawCommands = AppCommands.instance.publish({
       AppCommandId.hideSidebar: AppCommandBinding(
         invoke: _toggleSidebar,
@@ -167,6 +169,7 @@ class _AppShellState extends State<AppShell>
 
   @override
   void dispose() {
+    SecondClick.instance.stopListening();
     _withdrawCommands();
     _shut();
     _leave(widget.controller);

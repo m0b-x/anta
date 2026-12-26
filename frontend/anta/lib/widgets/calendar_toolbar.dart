@@ -17,6 +17,7 @@ import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'calendar_add_fab.dart';
 import 'calendar_header_menus.dart';
+import 'click_areas.dart';
 import 'toolbar_ends.dart';
 
 /// What of the calendar's toolbar stands in the width it has, and where its
@@ -139,6 +140,7 @@ class CalendarToolbar extends StatelessWidget {
     required this.selectedDay,
     required this.appearance,
     required this.onAdd,
+    this.onAddMenu,
     required this.savedFilters,
     required this.filter,
     required this.more,
@@ -157,6 +159,9 @@ class CalendarToolbar extends StatelessWidget {
   final CalendarAppearance appearance;
 
   final ValueChanged<DateTime> onAdd;
+
+  /// A right click on the add button, with where it was.
+  final void Function(DateTime day, Offset at)? onAddMenu;
 
   final Widget savedFilters;
   final Widget filter;
@@ -318,6 +323,7 @@ class CalendarToolbar extends StatelessWidget {
             appearance: appearance,
             width: fit.namesDay ? widths.add : null,
             onPressed: onAdd,
+            onMenu: onAddMenu,
           ),
           const SizedBox(width: ShellMetrics.toolbarActionGap),
           part(_ToolbarPart.dayColumn, dayColumnToggle),
@@ -375,6 +381,7 @@ class _CalendarAddButton extends StatelessWidget {
     required this.appearance,
     required this.width,
     required this.onPressed,
+    required this.onMenu,
   });
 
   /// Null disables the button: there is nothing to add to before the load.
@@ -387,6 +394,7 @@ class _CalendarAddButton extends StatelessWidget {
   final double? width;
 
   final ValueChanged<DateTime> onPressed;
+  final void Function(DateTime day, Offset at)? onMenu;
 
   static final Map<String, DateFormat> _spokenDayFormats = {};
 
@@ -424,50 +432,56 @@ class _CalendarAddButton extends StatelessWidget {
       identifier: SemanticsIds.calendarAddEvent,
       child: Tooltip(
         message: words,
-        child: FilledButton(
-          style:
-              FilledButton.styleFrom(
-                backgroundColor: colors.background,
-                foregroundColor: colors.foreground,
-                padding: named
-                    ? ShellMetrics.toolbarAddPadding
-                    : EdgeInsets.zero,
-                minimumSize: Size.zero,
-                fixedSize: Size(
-                  named ? width : ShellMetrics.toolbarButtonSize,
-                  ShellMetrics.toolbarButtonSize,
+        child: SecondaryClickArea(
+          onPressed: switch ((onMenu, day)) {
+            (final onMenu?, final day?) => (at) => onMenu(day, at),
+            _ => null,
+          },
+          child: FilledButton(
+            style:
+                FilledButton.styleFrom(
+                  backgroundColor: colors.background,
+                  foregroundColor: colors.foreground,
+                  padding: named
+                      ? ShellMetrics.toolbarAddPadding
+                      : EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  fixedSize: Size(
+                    named ? width : ShellMetrics.toolbarButtonSize,
+                    ShellMetrics.toolbarButtonSize,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.standard,
+                  textStyle: labelStyle(context),
+                ).copyWith(
+                  side: toolbarFocusLine(
+                    scheme.onSurface,
+                    align: ShellMetrics.toolbarFilledFocusAlign,
+                  ),
                 ),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.standard,
-                textStyle: labelStyle(context),
-              ).copyWith(
-                side: toolbarFocusLine(
-                  scheme.onSurface,
-                  align: ShellMetrics.toolbarFilledFocusAlign,
-                ),
-              ),
-          onPressed: day == null ? null : () => onPressed(day),
-          child: Semantics(
-            label: words,
-            excludeSemantics: true,
-            child: named
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      glyph,
-                      const SizedBox(width: ShellMetrics.toolbarAddGap),
-                      Text(
-                        AgendaListView.shortDayLabel(
-                          l10n,
-                          day,
-                          EventAgenda.dateOnly(DateTime.now()),
+            onPressed: day == null ? null : () => onPressed(day),
+            child: Semantics(
+              label: words,
+              excludeSemantics: true,
+              child: named
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        glyph,
+                        const SizedBox(width: ShellMetrics.toolbarAddGap),
+                        Text(
+                          AgendaListView.shortDayLabel(
+                            l10n,
+                            day,
+                            EventAgenda.dateOnly(DateTime.now()),
+                          ),
+                          maxLines: 1,
+                          softWrap: false,
                         ),
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
-                    ],
-                  )
-                : glyph,
+                      ],
+                    )
+                  : glyph,
+            ),
           ),
         ),
       ),

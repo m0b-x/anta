@@ -31,13 +31,60 @@ mixin _CalendarActions on _CalendarFilters {
     // of the long press for a user who never saved a template (§5.8).
     final choice = await EventTemplatePickerSheet.show(context);
     if (choice == null || !context.mounted) return;
+    await _addChosen(context, choice, normalized);
+  }
+
+  /// The Mac's right click on [day] or on the add button: what the phone's
+  /// long press offers, as a menu at the global point [at].
+  Future<void> _showAddMenu(BuildContext context, DateTime day, Offset at) =>
+      _sheetGuard.run<void>(() async {
+        final l10n = AppLocalizations.of(context)!;
+        final choice = await showFormMenu<EventTemplateChoice>(
+          context,
+          at: at,
+          isChoice: false,
+          selected: null,
+          menuWidth: AppTheme.menuWidth,
+          items: [
+            FormMenuItem(
+              value: const EventTemplateBlank(),
+              label: l10n.templateBlankEvent,
+              identifier: SemanticsIds.calendarDayMenuNew,
+            ),
+            // The picker's own condition.
+            if (AlertScheduler.deviceCanDeliver)
+              FormMenuItem(
+                value: const EventTemplateQuickAlarm(),
+                label: l10n.quickAlarmRow,
+                identifier: SemanticsIds.calendarDayMenuAlarm,
+              ),
+            for (final (index, template) in CalendarTemplates.all.indexed)
+              FormMenuItem(
+                value: EventTemplatePicked(template),
+                label: template.name,
+                identifier: SemanticsIds.calendarDayMenuTemplate(template.id),
+                dividerBefore: index == 0,
+              ),
+          ],
+        );
+        if (choice == null || !context.mounted) return;
+        await _addChosen(context, choice, EventAgenda.dateOnly(day));
+      });
+
+  /// What was chosen for [day], a UTC date, inside the sheet slot its picker
+  /// holds.
+  Future<void> _addChosen(
+    BuildContext context,
+    EventTemplateChoice choice,
+    DateTime day,
+  ) async {
     switch (choice) {
       case EventTemplateBlank():
-        await _sheets.editorSheet(context, day: normalized);
+        await _sheets.editorSheet(context, day: day);
       case EventTemplateQuickAlarm():
-        await _quickAlarmBody(context, normalized);
+        await _quickAlarmBody(context, day);
       case EventTemplatePicked(:final template):
-        _addFromTemplate(context, template, normalized);
+        _addFromTemplate(context, template, day);
     }
   }
 

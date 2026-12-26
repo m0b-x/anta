@@ -1112,7 +1112,7 @@ void main() {
       expect(row('leg'), findsNothing);
     });
 
-    testWidgets('today: a second click on a day does nothing', (tester) async {
+    testWidgets('a click on the selected day changes nothing', (tester) async {
       await calendar.pump(tester);
       final one = calendar.cell(SeatedCalendar.one);
       await calendar.click(tester, one);
@@ -1122,31 +1122,18 @@ void main() {
       expect(calendar.panel, findsNothing);
     });
 
-    testWidgets('today: a secondary click on a day does nothing, not even '
-        'select it', (tester) async {
-      await calendar.pump(tester);
-      await calendar.click(
-        tester,
-        calendar.cell(SeatedCalendar.one),
-        buttons: kSecondaryButton,
-      );
-      expect(calendar.selected, SeatedCalendar.june);
-      expect(calendar.panel, findsNothing);
-      expect(find.byType(PopupMenuItem), findsNothing);
-    });
-
-    testWidgets('a click on a day of the next month selects it and stays on '
-        'the month', (tester) async {
+    testWidgets('a click on a day of the next month selects it and turns the '
+        'page to it', (tester) async {
       await calendar.pump(tester);
       final outside = DateTime.utc(2025, 7, 2);
       await calendar.click(tester, calendar.cell(outside));
       expect(calendar.selected, outside);
-      expect(calendar.state.focusedDay, DateTime.utc(2025, 6, 30));
-      expect(calendar.cell(SeatedCalendar.june), findsOneWidget);
+      expect(calendar.state.focusedDay, outside);
+      expect(calendar.cell(SeatedCalendar.june), findsNothing);
+      expect(calendar.cell(DateTime.utc(2025, 7, 18)), findsOneWidget);
     });
 
-    testWidgets('holding the mouse on a day opens the templates and does not '
-        'select it', (tester) async {
+    testWidgets('holding the mouse on a day opens nothing', (tester) async {
       await calendar.pump(tester);
       final gesture = await tester.startGesture(
         tester.getCenter(calendar.cell(SeatedCalendar.one)),
@@ -1155,7 +1142,8 @@ void main() {
       await calendar.frame(tester, const Duration(milliseconds: 600));
       await gesture.up();
       await calendar.settle(tester);
-      expect(find.byType(EventTemplatePickerSheet), findsOneWidget);
+      expect(find.byType(EventTemplatePickerSheet), findsNothing);
+      expect(calendar.panel, findsNothing);
       expect(calendar.selected, SeatedCalendar.june);
     });
 

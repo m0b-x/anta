@@ -695,6 +695,14 @@ abstract final class SemanticsIds {
   static String calendarMoreEvents(DateTime day) =>
       'calendar-more-events-${_isoDate(day)}';
 
+  /// The lines of a right click's menu on the Mac: on a day, `new`, `alarm`
+  /// and a template by its id; on an event, what is done to it.
+  static const String calendarDayMenuNew = 'calendar-day-menu-new';
+  static const String calendarDayMenuAlarm = 'calendar-day-menu-alarm';
+  static String calendarDayMenuTemplate(String templateId) =>
+      'calendar-day-menu-template-$templateId';
+  static String calendarEventMenu(String name) => 'calendar-event-menu-$name';
+
   /// The bottom panel's mode segments (`day`, `timeline`, `upcoming`), keyed
   /// by `CalendarPanelMode.name`.
   static String panelMode(String mode) => 'panel-mode-$mode';

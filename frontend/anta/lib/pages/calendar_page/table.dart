@@ -71,10 +71,18 @@ class _CalendarTable extends StatelessWidget {
   final void Function(CalendarEvent event, DateTime day) onTitlePressed;
   final ValueChanged<DateTime> onMorePressed;
 
+  /// A click on a day where it does more than the package's own, on the Mac.
+  /// Null is the phone's tap, which selects the day and leaves the page.
+  final ValueChanged<DateTime>? onDayClicked;
+
+  /// A right click on a day, and on an event named in it, with where it was.
+  final void Function(DateTime day, Offset at)? onDayMenu;
+  final void Function(CalendarEvent event, DateTime day, Offset at) onTitleMenu;
+
   /// Long-press quick-add. The grid only reports the day; deciding what to do
   /// with it (pick a template, create, undo) belongs to the page, which owns
-  /// the sheets and the bloc.
-  final ValueChanged<DateTime> onDayLongPressed;
+  /// the sheets and the bloc. Null on the Mac.
+  final ValueChanged<DateTime>? onDayLongPressed;
 
   /// What the package's header calls: the page's own handlers, which its
   /// toolbar's and its menu commands are too. The Mac's grid has no header and
@@ -114,6 +122,9 @@ class _CalendarTable extends StatelessWidget {
     required this.titlesOutputCache,
     required this.onTitlePressed,
     required this.onMorePressed,
+    this.onDayClicked,
+    this.onDayMenu,
+    required this.onTitleMenu,
     required this.onDayLongPressed,
     required this.onPickDate,
     required this.onToday,
@@ -381,6 +392,16 @@ class _CalendarTable extends StatelessWidget {
               null,
         );
 
+  /// [drawn] of [day] with the day's menu, on the cell and on the markers over
+  /// it alike: the package stacks the two, and the upper one takes the click.
+  Widget _withMenu(DateTime day, Widget drawn) => SecondaryClickArea(
+    onPressed: switch (onDayMenu) {
+      final onMenu? => (at) => onMenu(EventAgenda.dateOnly(day), at),
+      null => null,
+    },
+    child: drawn,
+  );
+
   /// Builds the whole cell of [day] where the cells have titles, in a row of
   /// [rowHeight].
   Widget _buildTitleCell(
@@ -409,6 +430,7 @@ class _CalendarTable extends StatelessWidget {
       railMarks: railOutputCache[key] ?? const [],
       railLabel: railLabel,
       onEventPressed: (event) => onTitlePressed(event, key),
+      onEventMenu: (event, at) => onTitleMenu(event, key, at),
       onMorePressed: () => onMorePressed(key),
     );
   }
@@ -623,14 +645,17 @@ class _CalendarTable extends StatelessWidget {
       bool isOutside = false,
     }) => titleLook != null
         ? const SizedBox.expand()
-        : _buildDayCell(
+        : _withMenu(
             day,
-            isOutside: isOutside,
-            now: now,
-            accent: accent,
-            bloc: calendarBloc,
-            fit: fitAround(focusedDay),
-            cellStyle: cellStyle,
+            _buildDayCell(
+              day,
+              isOutside: isOutside,
+              now: now,
+              accent: accent,
+              bloc: calendarBloc,
+              fit: fitAround(focusedDay),
+              cellStyle: cellStyle,
+            ),
           );
 
     final calendar = TableCalendar<CalendarEvent>(
@@ -815,22 +840,28 @@ class _CalendarTable extends StatelessWidget {
               fadesOutside &&
               (day.month != month.month || day.year != month.year);
           if (titleLook != null) {
-            return _buildTitleCell(
+            return _withMenu(
               day,
-              events,
-              look: titleLook,
-              rowHeight: rowsHeight! / _weekRowsAround(month),
-              isOutside: isOutside,
-              now: now,
+              _buildTitleCell(
+                day,
+                events,
+                look: titleLook,
+                rowHeight: rowsHeight! / _weekRowsAround(month),
+                isOutside: isOutside,
+                now: now,
+              ),
             );
           }
-          final markers = _buildMarkers(
+          final markers = _withMenu(
             day,
-            events,
-            fit: fitAround(month),
-            isOutside: isOutside,
-            surface: colorScheme.surface,
-            cellStyle: cellStyle,
+            _buildMarkers(
+              day,
+              events,
+              fit: fitAround(month),
+              isOutside: isOutside,
+              surface: colorScheme.surface,
+              cellStyle: cellStyle,
+            ),
           );
           // Joins the day's own node, which the package lets say its date
           // alone.
@@ -840,6 +871,10 @@ class _CalendarTable extends StatelessWidget {
         },
       ),
       onDaySelected: (selectedDay, focusedDay) {
+        if (onDayClicked case final onClicked?) {
+          onClicked(selectedDay);
+          return;
+        }
         linkedDate.picked(selectedDay);
         context.read<CalendarBloc>().add(
           SelectCalendarDay(
@@ -849,8 +884,11 @@ class _CalendarTable extends StatelessWidget {
           ),
         );
       },
-      onDayLongPressed: (selectedDay, focusedDay) =>
-          onDayLongPressed(selectedDay),
+      onDayLongPressed: switch (onDayLongPressed) {
+        final onLongPressed? =>
+          (selectedDay, focusedDay) => onLongPressed(selectedDay),
+        null => null,
+      },
       onPageChanged: (focusedDay) {
         context.read<CalendarBloc>().add(
           ChangeFocusedDay(focusedDay: focusedDay),

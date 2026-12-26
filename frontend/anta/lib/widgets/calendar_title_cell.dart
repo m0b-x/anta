@@ -19,6 +19,7 @@ import '../utils/single_line_width.dart';
 import 'calendar_day_bars.dart';
 import 'calendar_day_cell.dart';
 import 'calendar_day_rail.dart';
+import 'click_areas.dart';
 
 /// What of a day a row has room for: the first [titles] of its events, with
 /// "+N more" for the rest, over [bars] of its bars.
@@ -270,6 +271,7 @@ class CalendarTitleCell extends StatelessWidget {
     this.railMarks = const [],
     this.railLabel,
     required this.onEventPressed,
+    this.onEventMenu,
     required this.onMorePressed,
   });
 
@@ -277,6 +279,10 @@ class CalendarTitleCell extends StatelessWidget {
   /// the click is the package's, which selects the day.
   final ValueChanged<CalendarEvent> onEventPressed;
   final VoidCallback onMorePressed;
+
+  /// A right click on an event's name, with where it was. Anywhere else in the
+  /// cell it is for whoever draws the cell.
+  final void Function(CalendarEvent event, Offset at)? onEventMenu;
 
   final DateTime day;
   final CalendarTitleLook look;
@@ -698,12 +704,18 @@ class CalendarTitleCell extends StatelessWidget {
       ].join(', '),
       onTap: open,
       excludeSemantics: true,
-      child: _PointerArea(
-        onTap: open,
-        tooltip: [event.title, when, ?partner].join('\n'),
-        builder: (_, pointer) => Padding(
-          padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
-          child: _chip(title, _overlay(pointer)),
+      child: SecondaryClickArea(
+        onPressed: switch (onEventMenu) {
+          final onMenu? => (at) => onMenu(event, at),
+          null => null,
+        },
+        child: _PointerArea(
+          onTap: open,
+          tooltip: [event.title, when, ?partner].join('\n'),
+          builder: (_, pointer) => Padding(
+            padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
+            child: _chip(title, _overlay(pointer)),
+          ),
         ),
       ),
     );

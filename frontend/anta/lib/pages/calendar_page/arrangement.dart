@@ -63,8 +63,12 @@ mixin _CalendarArrangement on _CalendarNavigation {
       ),
       CalendarDayColumn(
         isHidden: DayColumnHidden.instance.value,
-        // It covers no grid, so there is nothing to expand.
-        child: _dayPanel(expanded: null, onToggleExpanded: null),
+        // "+N more" can bring it under the pointer, between two quick clicks.
+        child: FollowingClickArea(
+          isCaught: () => SecondClick.instance.run == _dayColumnRun,
+          // It covers no grid, so there is nothing to expand.
+          child: _dayPanel(expanded: null, onToggleExpanded: null),
+        ),
       ),
     ],
   );
@@ -128,7 +132,14 @@ mixin _CalendarArrangement on _CalendarNavigation {
         titlesOutputCache: _titlesOutputCache,
         onTitlePressed: (event, day) => _openTitle(context, event, day),
         onMorePressed: _showDay,
-        onDayLongPressed: (day) => _quickAddFromTemplate(context, day),
+        onDayClicked: fillsHeight ? _clickDay : null,
+        onDayMenu: fillsHeight ? _openDayMenu : null,
+        onTitleMenu: _openTitleMenu,
+        // A mouse has a right click for it, and the button held down is a drag
+        // on its way.
+        onDayLongPressed: fillsHeight
+            ? null
+            : (day) => _quickAddFromTemplate(context, day),
         onPickDate: _openMonthYearPicker,
         onToday: _goToToday,
         onPagesCreated: fillsHeight ? (pages) => _gridPages = pages : null,
@@ -148,7 +159,9 @@ mixin _CalendarArrangement on _CalendarNavigation {
           Expanded(
             child: NotificationListener<ScrollMetricsNotification>(
               onNotification: _keepPageOverWidth,
-              child: table,
+              // Round the whole of it: while a page turns the days take no
+              // click.
+              child: FollowingClickArea(onClick: _clickAgain, child: table),
             ),
           ),
         ],
@@ -179,6 +192,10 @@ mixin _CalendarArrangement on _CalendarNavigation {
               onEditEvent: (eventId, day) => _editEvent(context, eventId, day),
               onShowEvent: (event, day) =>
                   _sheets.openDetail(context, event, day),
+              onEventMenu: !MacLayout.active
+                  ? null
+                  : (event, day, at) =>
+                        _sheets.openMenu(context, event, day, at: at),
               onOpenNote: (event) => _sheets.openLinkedNote(context, event),
               colorPalette: _colorPalette,
               showRecurrenceLabels: _appearance.showRecurrenceLabels,

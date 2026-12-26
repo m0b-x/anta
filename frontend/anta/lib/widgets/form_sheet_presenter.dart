@@ -7,6 +7,8 @@ import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
+import '../utils/second_click.dart';
+import 'click_areas.dart';
 
 /// What a sheet is on the phone: which route flags it opens with, and who
 /// bounds its height. On the Mac every kind is the same panel, and the kind
@@ -162,6 +164,11 @@ Future<T?> _showPanel<T>(
 ///
 /// Esc and a click beside the card both reach the navigator's `maybePop`, so
 /// a `FormSheetFrame`'s guard asks here exactly as it does on the phone.
+///
+/// The second click of the pair that opened it is swallowed wherever it lands:
+/// the card fades in under the pointer, and the click would close it on its
+/// ground or press the row that came to stand there. Every other click acts
+/// from the first frame.
 class FormPanelRoute<T> extends PopupRoute<T> {
   FormPanelRoute({
     required this.builder,
@@ -178,6 +185,15 @@ class FormPanelRoute<T> extends PopupRoute<T> {
 
   /// The opener's themes, which the root navigator sits above.
   final CapturedThemes capturedThemes;
+
+  /// The run of clicks the opening one is of; none of that number comes again
+  /// where a key has opened it.
+  final int _openingRun = SecondClick.instance.run;
+
+  Widget _withoutOpeningClicks(Widget child) => FollowingClickArea(
+    isCaught: () => SecondClick.instance.run == _openingRun,
+    child: child,
+  );
 
   @override
   final Color barrierColor;
@@ -198,7 +214,7 @@ class FormPanelRoute<T> extends PopupRoute<T> {
   Widget buildModalBarrier() => BlockSemantics(
     child: Semantics(
       identifier: SemanticsIds.panelBarrier,
-      child: super.buildModalBarrier(),
+      child: _withoutOpeningClicks(super.buildModalBarrier()),
     ),
   );
 
@@ -252,13 +268,14 @@ class FormPanelRoute<T> extends PopupRoute<T> {
         ),
       ),
     );
+    final window = _withoutOpeningClicks(panel);
     // The card stands clear of the window's edges, so what the title bar
     // takes from the top is no inset of the card's.
     return capturedThemes.wrap(
       MediaQuery.removeViewPadding(
         context: context,
         removeTop: true,
-        child: panel,
+        child: window,
       ),
     );
   }

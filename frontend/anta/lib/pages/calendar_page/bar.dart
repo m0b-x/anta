@@ -44,6 +44,7 @@ mixin _CalendarBar on _CalendarArrangement {
           selectedDay: _selectedDayOf(state),
           appearance: _appearance,
           onAdd: (day) => _addEvent(context, day),
+          onAddMenu: (day, at) => unawaited(_showAddMenu(context, day, at)),
           savedFilters: _savedFiltersButton(l10n),
           filter: _filterButton(l10n),
           more: _moreButton,

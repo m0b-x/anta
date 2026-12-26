@@ -81,6 +81,10 @@ class UpcomingAgendaView extends StatefulWidget {
   final void Function(String eventId, DateTime day) onEditEvent;
   final ValueChanged<CalendarEvent> onOpenNote;
 
+  /// As `DaySummaryPanel.onEventMenu`, with the row's own day.
+  final void Function(CalendarEvent event, DateTime day, Offset at)?
+  onEventMenu;
+
   /// Forwarded to the agenda rows so event descriptions render with the
   /// user's custom markdown colours.
   final MarkdownColorPalette colorPalette;
@@ -137,6 +141,7 @@ class UpcomingAgendaView extends StatefulWidget {
     required this.onDaySelected,
     required this.onEditEvent,
     required this.onOpenNote,
+    this.onEventMenu,
     required this.appearance,
     this.partnerLook = const PartnerLook(),
     this.onResetAnchor,
@@ -1334,6 +1339,7 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
                 onDaySelected: widget.onDaySelected,
                 onEditEvent: widget.onEditEvent,
                 onOpenNote: widget.onOpenNote,
+                onEventMenu: widget.onEventMenu,
                 onShowDayList: _showDayList,
                 emptyTitle: l10n.upcomingNoEvents,
                 emptyHint: l10n.upcomingNoEventsHint,

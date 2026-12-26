@@ -20,6 +20,8 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_selection_source.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
@@ -287,22 +289,75 @@ class SeatedCalendar {
     await tester.runAsync(body);
   }
 
+  /// Joins the Calendar and the Overview by their period. Called before the
+  /// page is pumped.
+  Future<void> linkToOverview(WidgetTester tester) => real(
+    tester,
+    () => settings.setCalendarViewLinks(
+      CalendarViewLinks.of([
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          period: true,
+        ),
+      ]),
+    ),
+  );
+
   /// Dispatches [event] and waits until the page has drawn its answer.
   Future<void> dispatch(WidgetTester tester, CalendarPageEvent event) async {
     bloc.add(event);
     await settle(tester);
   }
 
-  /// Clicks at [at] as a mouse does, or as [kind].
+  /// Clicks at [at] as a mouse does, or as [kind], at the test's own time, and
+  /// draws nothing: of two, the second belongs to the first by it.
+  Future<void> press(
+    WidgetTester tester,
+    Offset at, {
+    PointerDeviceKind kind = PointerDeviceKind.mouse,
+    int buttons = kPrimaryButton,
+  }) async {
+    final time = Duration(
+      microseconds: tester.binding.clock.now().microsecondsSinceEpoch,
+    );
+    final gesture = await tester.createGesture(kind: kind, buttons: buttons);
+    await gesture.down(at, timeStamp: time);
+    await gesture.up(timeStamp: time);
+    if (kind == PointerDeviceKind.mouse) await gesture.removePointer();
+  }
+
+  /// A [press], and all it leads to.
   Future<void> clickAt(
     WidgetTester tester,
     Offset at, {
     PointerDeviceKind kind = PointerDeviceKind.mouse,
     int buttons = kPrimaryButton,
   }) async {
-    await tester.tapAt(at, kind: kind, buttons: buttons);
+    await press(tester, at, kind: kind, buttons: buttons);
     await settle(tester);
   }
+
+  /// Clicks at [at] and, [apart] later, once more, or there and at [thenAt].
+  /// The first has its answer and its frames before the second comes, as it
+  /// has on a Mac.
+  Future<void> pairAt(
+    WidgetTester tester,
+    Offset at, {
+    Offset? thenAt,
+    Duration apart = const Duration(milliseconds: 100),
+  }) async {
+    await press(tester, at);
+    await answer(tester);
+    await frame(tester, Duration.zero);
+    await frame(tester, apart);
+    await press(tester, thenAt ?? at);
+    await settle(tester);
+  }
+
+  /// Beside the number of [day], where a cell has none of its titles.
+  Offset beside(WidgetTester tester, DateTime day) =>
+      tester.getTopLeft(slot(day)) + const Offset(12, 12);
 
   Future<void> click(
     WidgetTester tester,

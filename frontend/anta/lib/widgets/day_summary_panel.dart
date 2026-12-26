@@ -13,6 +13,7 @@ import '../models/partner_look.dart';
 import '../utils/mark_verb_labels.dart';
 import '../utils/markdown_color_syntax.dart';
 import 'automation_id.dart';
+import 'click_areas.dart';
 import 'event_alert_badge.dart';
 import 'event_avatar.dart';
 import 'markdown_inline_text.dart';
@@ -34,6 +35,10 @@ class DaySummaryPanel extends StatelessWidget {
   /// Called when the user taps an entry that carries a [CalendarEvent].
   /// Non-event entries (weekend, holiday) are non-interactive.
   final ValueChanged<CalendarEvent>? onEventTap;
+
+  /// Called with where the Mac's right click on such an entry was; null on the
+  /// phone, whose row has no menu.
+  final void Function(CalendarEvent event, Offset at)? onEventMenu;
 
   /// Called when the user taps the "open linked note" affordance on an
   /// event that has a linked note (`event.noteId != null`).
@@ -66,6 +71,7 @@ class DaySummaryPanel extends StatelessWidget {
     required this.day,
     required this.entries,
     this.onEventTap,
+    this.onEventMenu,
     this.onOpenNote,
     this.onSuppressHoliday,
     this.onToggleMissed,
@@ -362,7 +368,13 @@ class DaySummaryPanel extends StatelessWidget {
                     ? card
                     : AutomationId(
                         identifier: SemanticsIds.eventRow(event.id),
-                        child: card,
+                        child: SecondaryClickArea(
+                          onPressed: switch (onEventMenu) {
+                            final onMenu? => (at) => onMenu(event, at),
+                            null => null,
+                          },
+                          child: card,
+                        ),
                       );
               },
             ),

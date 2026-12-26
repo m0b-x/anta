@@ -19,6 +19,7 @@ import '../services/event_time_formatter.dart';
 import '../utils/day_timeline_layout.dart';
 import '../utils/marker_contrast.dart';
 import 'agenda_list_view.dart';
+import 'click_areas.dart';
 import 'user_avatar.dart';
 
 /// "Timeline" mode of the calendar's bottom panel: the selected day drawn as
@@ -39,6 +40,9 @@ class DayTimelineView extends StatefulWidget {
   /// Null draws every block and chip inert, with no tap in semantics: the
   /// guide's stages show the timeline without opening anything from it.
   final ValueChanged<CalendarEvent>? onEventTap;
+
+  /// As `DaySummaryPanel.onEventMenu`.
+  final void Function(CalendarEvent event, Offset at)? onEventMenu;
 
   /// Whether occurrences marked as missed are dimmed or dropped. Hidden mode
   /// filters [events] before the layout is computed, so a dropped event costs
@@ -62,6 +66,7 @@ class DayTimelineView extends StatefulWidget {
     required this.day,
     required this.events,
     this.onEventTap,
+    this.onEventMenu,
     this.missedDisplay = CalendarMissedDisplay.faded,
     this.isMissed,
     this.partnerLook = const PartnerLook(),
@@ -273,20 +278,23 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                               opacity: _isMissed(block.event)
                                   ? CalendarColors.missedEventAlpha
                                   : 1.0,
-                              child: _TimelineBlockCard(
-                                block: block,
-                                color: _colorFor(block.event),
-                                text: blockText,
-                                fromPartner: block.event.fromPartner
-                                    ? partnerLabel
-                                    : null,
-                                look: block.event.fromPartner
-                                    ? widget.partnerLook
-                                    : null,
-                                onTap: switch (widget.onEventTap) {
-                                  final onTap? => () => onTap(block.event),
-                                  null => null,
-                                },
+                              child: _withMenu(
+                                block.event,
+                                _TimelineBlockCard(
+                                  block: block,
+                                  color: _colorFor(block.event),
+                                  text: blockText,
+                                  fromPartner: block.event.fromPartner
+                                      ? partnerLabel
+                                      : null,
+                                  look: block.event.fromPartner
+                                      ? widget.partnerLook
+                                      : null,
+                                  onTap: switch (widget.onEventTap) {
+                                    final onTap? => () => onTap(block.event),
+                                    null => null,
+                                  },
+                                ),
                               ),
                             ),
                           ),
@@ -372,15 +380,27 @@ class _DayTimelineViewState extends State<DayTimelineView> {
         side: side,
       );
     }
-    return ActionChip(
-      avatar: avatar,
-      label: label,
-      visualDensity: VisualDensity.compact,
-      backgroundColor: background,
-      side: side,
-      onPressed: () => onTap(event),
+    return _withMenu(
+      event,
+      ActionChip(
+        avatar: avatar,
+        label: label,
+        visualDensity: VisualDensity.compact,
+        backgroundColor: background,
+        side: side,
+        onPressed: () => onTap(event),
+      ),
     );
   }
+
+  /// [drawn], a block or a chip of [event], with its menu.
+  Widget _withMenu(CalendarEvent event, Widget drawn) => SecondaryClickArea(
+    onPressed: switch (widget.onEventMenu) {
+      final onMenu? => (at) => onMenu(event, at),
+      null => null,
+    },
+    child: drawn,
+  );
 
   /// Vertical offset of a minute-of-day inside the grid. The single source
   /// of truth for placement, so gridlines, blocks and the now-line can never

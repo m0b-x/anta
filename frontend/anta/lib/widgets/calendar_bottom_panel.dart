@@ -69,6 +69,11 @@ class CalendarBottomPanel extends StatefulWidget {
   /// now differ per occurrence.
   final void Function(CalendarEvent event, DateTime day) onShowEvent;
 
+  /// Opens the menu of an event where the Mac's right click on its row was,
+  /// for the row's day. Null on the phone, whose rows have none.
+  final void Function(CalendarEvent event, DateTime day, Offset at)?
+  onEventMenu;
+
   /// Opens the linked note. Deliberately still day-less — a note link belongs
   /// to the event, not to one of its occurrences.
   final ValueChanged<CalendarEvent> onOpenNote;
@@ -119,6 +124,7 @@ class CalendarBottomPanel extends StatefulWidget {
     required this.onToggleExpanded,
     required this.onEditEvent,
     required this.onShowEvent,
+    this.onEventMenu,
     required this.onOpenNote,
     required this.onSuppressHoliday,
     required this.onToggleMissed,
@@ -445,6 +451,13 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
       ? bloc.allEventsForDay(day)
       : bloc.eventsForDay(day);
 
+  /// The menu of an event on [day], for the two modes that show one day.
+  void Function(CalendarEvent event, Offset at)? _menuOn(DateTime day) =>
+      switch (widget.onEventMenu) {
+        final onMenu? => (event, at) => onMenu(event, day, at),
+        null => null,
+      };
+
   /// Builds the active panel. Day and timeline both render the selected day
   /// through the bloc's memoized `eventsForDay`; upcoming works off the
   /// whole event list and does its own range scan.
@@ -467,6 +480,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           // The panel renders exactly one day, so the occurrence is known
           // here — DaySummaryPanel itself stays day-less.
           onEventTap: (event) => widget.onShowEvent(event, loaded.selectedDay),
+          onEventMenu: _menuOn(loaded.selectedDay),
           onOpenNote: widget.onOpenNote,
           onSuppressHoliday: () => widget.onSuppressHoliday(loaded.selectedDay),
           onToggleMissed: (event, missed) =>
@@ -482,6 +496,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           // Same tap semantics as the day panel: show first, edit from
           // there. Both render the same day's events, so they must agree.
           onEventTap: (event) => widget.onShowEvent(event, loaded.selectedDay),
+          onEventMenu: _menuOn(loaded.selectedDay),
           missedDisplay: widget.missedDisplay,
           partnerLook: widget.partnerLook,
           tail: tail,
@@ -509,6 +524,7 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           },
           onEditEvent: widget.onEditEvent,
           onOpenNote: widget.onOpenNote,
+          onEventMenu: widget.onEventMenu,
           colorPalette: widget.colorPalette,
           showRecurrenceLabels: widget.showRecurrenceLabels,
           appearance: widget.appearance,

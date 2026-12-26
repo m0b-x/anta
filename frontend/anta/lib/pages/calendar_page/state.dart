@@ -95,6 +95,13 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// The width of the grid's pages when they were last laid out.
   double? _gridWidth;
 
+  /// The last click on a day of the Mac's grid and the run it began, for the
+  /// click that may follow it ([SecondClick]).
+  ({int run, DateTime day})? _dayClick;
+
+  /// The run of the click that last brought the day column up from the grid.
+  int? _dayColumnRun;
+
   bool _routeCovered = false;
 
   /// Memoized day-bar resolver. Its providers are stateless and depend only

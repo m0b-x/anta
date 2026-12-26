@@ -43,6 +43,60 @@ enum EventDetailAction {
   showDates,
 }
 
+/// What can be done to one of my events on one day, wherever it is offered.
+enum EventOffer {
+  edit,
+  editDescription,
+  showDates,
+  addDate,
+
+  /// The day's mark, kept or missed.
+  mark,
+  cancel,
+  restore,
+  skip,
+  openNote,
+}
+
+/// What [event] offers on [day], in the order of the detail sheet's rows. The
+/// sheet draws a row for each and the Mac's context menu a line, so neither
+/// can offer what the other does not.
+///
+/// [canMark] and [canCancel] are whether the surface writes a mark and a
+/// one-off's cancel; [isCancelled] is what it knows of the cancel ahead of
+/// the store.
+List<EventOffer> eventOffersOn(
+  CalendarEvent event,
+  DateTime day, {
+  bool canMark = true,
+  bool canCancel = true,
+  bool? isCancelled,
+}) {
+  final isOneOff = event.rule is OneTimeRecurrence;
+  final isSkipped = EventSkips.isSkipped(event.id, day);
+  final isRestorable = canCancel && isOneOff && (isCancelled ?? isSkipped);
+  return [
+    EventOffer.edit,
+    EventOffer.editDescription,
+    // A one-off has a date to add another to, and no set to look at.
+    if (event.rule is SpecificDatesRecurrence) EventOffer.showDates,
+    if (event.explicitDates != null) EventOffer.addDate,
+    if (isRestorable)
+      EventOffer.restore
+    else ...[
+      if (canMark && EventPresence.appliesTo(event)) EventOffer.mark,
+      if (canCancel && isOneOff) EventOffer.cancel,
+      // Skipping a series' day closes the sheet with an action rather than
+      // writing there: the occurrence stops existing, so the day panel behind
+      // the sheet — and the sheet itself — would be describing something
+      // that is gone. A one-off without the wiring offers neither.
+      if (!isOneOff && EventSkips.appliesTo(event) && !isSkipped)
+        EventOffer.skip,
+    ],
+    if (event.noteId != null) EventOffer.openNote,
+  ];
+}
+
 /// Read-only view of a single [CalendarEvent] — the editor's twin.
 ///
 /// Tapping a day-panel row lands here rather than straight in the edit form:
@@ -295,6 +349,15 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
   /// wired the write. A series keeps Skip this day, which closes the sheet.
   bool get _cancelOffered =>
       widget.onCancelChanged != null && widget.event.rule is OneTimeRecurrence;
+
+  /// What the rows below offer, one list with the Mac's context menu.
+  List<EventOffer> get _offers => eventOffersOn(
+    widget.event,
+    widget.day,
+    canMark: widget.onPresenceChanged != null,
+    canCancel: widget.onCancelChanged != null,
+    isCancelled: _cancelled,
+  );
 
   /// Whether this one-off is cancelled, seeded from the facade — a sheet the
   /// Report opens on a cancelled one-off opens Cancelled — and updated
@@ -615,8 +678,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     );
   }
 
-  List<Widget> _buildOccurrenceRows(AppLocalizations l10n) {
-    final event = widget.event;
+  List<Widget> _buildOccurrenceRows(
+    AppLocalizations l10n,
+    List<EventOffer> offers,
+  ) {
     // A cancelled one-off: Cancelled where the presence pair stood, at its
     // height (an invisible template under it), and Restore where Cancel did,
     // so the finger that cancelled rests on the inert row rather than on the
@@ -624,7 +689,7 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     // so Restore takes Cancel's and carries the Cancelled word as its value:
     // one row for one row. Restore always stands on Cancel's template, the
     // longer label in every language, so the slot keeps its height.
-    if (_cancelled) {
+    if (offers.contains(EventOffer.restore)) {
       void restore() => _setCancelled(false);
       if (!_presenceVisible) {
         return [
@@ -678,16 +743,9 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
       ];
     }
     return [
-      if (_presenceVisible) _presenceRow(l10n),
-      if (_cancelOffered)
-        _cancelRow(l10n)
-      // Skipping a series' day closes the sheet with an action rather than
-      // writing here: the occurrence stops existing, so the day panel behind
-      // this sheet — and the sheet itself — would be describing something
-      // that is gone. A one-off without the wiring offers neither.
-      else if (event.rule is! OneTimeRecurrence &&
-          EventSkips.appliesTo(event) &&
-          !EventSkips.isSkipped(event.id, widget.day))
+      if (offers.contains(EventOffer.mark)) _presenceRow(l10n),
+      if (offers.contains(EventOffer.cancel)) _cancelRow(l10n),
+      if (offers.contains(EventOffer.skip))
         FormActionRow(
           glyph: Icons.event_busy_outlined,
           identifier: SemanticsIds.eventDetailSkip,
@@ -771,10 +829,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
   List<Widget> _buildDetailRows(
     AppLocalizations l10n,
     ColorScheme colorScheme,
+    List<EventOffer> offers,
   ) {
     return [
       ?_facts.priorityRow(l10n),
-      if (widget.event.noteId != null) _buildNoteRow(l10n, colorScheme),
+      if (offers.contains(EventOffer.openNote))
+        _buildNoteRow(l10n, colorScheme),
     ];
   }
 
@@ -818,9 +878,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
     );
-    final occurrenceRows = _buildOccurrenceRows(l10n);
+    final offers = _offers;
+    final occurrenceRows = _buildOccurrenceRows(l10n, offers);
     final alertRows = _buildAlertRows(context, l10n, localeName);
-    final detailRows = _buildDetailRows(l10n, colorScheme);
+    final detailRows = _buildDetailRows(l10n, colorScheme, offers);
     // The read rule: a group exists only while it has a fact to carry.
     final sections = <(String, List<Widget>)>[
       (
@@ -828,8 +889,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
         _facts.whenRows(
           context,
           l10n,
-          onShowDates: () => _close(EventDetailAction.showDates),
-          onAddDate: () => _close(EventDetailAction.addDate),
+          onShowDates: !offers.contains(EventOffer.showDates)
+              ? null
+              : () => _close(EventDetailAction.showDates),
+          onAddDate: !offers.contains(EventOffer.addDate)
+              ? null
+              : () => _close(EventDetailAction.addDate),
         ),
       ),
       if (occurrenceRows.isNotEmpty)
