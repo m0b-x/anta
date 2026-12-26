@@ -15,6 +15,7 @@ import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/bloc/sidebar_folders/sidebar_folders_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
@@ -95,6 +96,12 @@ class SeatedListHarness {
       )
       ..registerFactory(
         () => OptimizedNoteBloc(storageService: library.noteStorage),
+      )
+      ..registerFactory(
+        () => SidebarFoldersBloc(
+          folders: library.folderStorage,
+          notes: library.noteStorage,
+        ),
       );
     addTearDown(GetIt.I.reset);
   }
@@ -292,6 +299,12 @@ class NotesLibrary {
   /// it is completed.
   Completer<void>? notesGate;
 
+  /// The reads of all folders, which are the sidebar's, and what holds one
+  /// back that is asked for while it is set, until it is completed: with an
+  /// error the read fails. The answer is of when it was asked for.
+  int sidebarReads = 0;
+  Completer<void>? sidebarGate;
+
   /// Whether the partner shares anything here. Root's folders of theirs are
   /// then read apart from the person's own, and wait for [partnerGate].
   bool holdsShared = false;
@@ -384,17 +397,29 @@ class NotesLibrary {
     );
   }
 
-  /// Another device's move of the folder [id] into another.
-  void moveFolder(String id, {required String to}) {
-    final from = folders[id]!.parentId;
-    folders[id] = folders[id]!.copyWith(parentId: to);
+  /// A move of the folder [id] into another, or to the top where [to] is null;
+  /// by default another device's.
+  void moveFolder(String id, {required String? to, bool remote = true}) {
+    final folder = folders[id]!;
+    folders[id] = Folder(
+      id: id,
+      name: folder.name,
+      parentId: to,
+      createdAt: folder.createdAt,
+      noteSortOrder: folder.noteSortOrder,
+      subfolderSortOrder: folder.subfolderSortOrder,
+      position: folder.position,
+      label: folder.label,
+      fromPartner: folder.fromPartner,
+      share: folder.share,
+    );
     folderStorage._changes.add(
       FolderChange(
         type: FolderChangeType.moved,
         folderId: id,
         parentId: to,
-        sourceParentId: from,
-        remote: true,
+        sourceParentId: folder.parentId,
+        remote: remote,
       ),
     );
   }
@@ -480,7 +505,15 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   Stream<FolderChange> get changes => _changes.stream;
 
   @override
-  Stream<void> get shareFactsChanged => const Stream.empty();
+  Stream<void> get shareFactsChanged => _library._shareFacts.stream;
+
+  @override
+  Future<List<Folder>> loadAllFolders() async {
+    _library.sidebarReads++;
+    final folders = [..._library.folders.values];
+    if (_library.sidebarGate case final gate?) await gate.future;
+    return folders;
+  }
 
   @override
   bool get holdsShared => censusKnown && _library.holdsShared;
@@ -567,7 +600,8 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     final chain = <Folder>[];
     var parentId = _library.folders[folderId]?.parentId;
     while (parentId != null) {
-      final parent = _library.folders[parentId]!;
+      final parent = _library.folders[parentId];
+      if (parent == null) break;
       chain.insert(0, parent);
       parentId = parent.parentId;
     }
@@ -692,7 +726,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     for (final id in folderIds) {
       _library
         ..acts.add('move $id $targetParentId')
-        ..moveFolder(id, to: targetParentId!);
+        ..moveFolder(id, to: targetParentId, remote: false);
     }
     return BulkMoveResult(moved: moved);
   }

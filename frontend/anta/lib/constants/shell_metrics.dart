@@ -21,9 +21,15 @@ abstract final class ShellMetrics {
   static const double sidebarRowRadius = 6;
   static const double sidebarRowGap = 8;
   static const double sidebarGlyphSize = 16;
-  static const double sidebarChevronSize = 12;
 
-  /// Added per level of the folder tree.
+  /// A folder's chevron: the width it takes in the row, the glyph drawn over
+  /// the middle of that, and what of the row's start folds and unfolds.
+  static const double sidebarChevronSize = 12;
+  static const double sidebarChevronGlyph = 16;
+  static const double sidebarChevronTarget =
+      sidebarRowPadding + sidebarChevronSize + sidebarRowGap;
+
+  /// From a top folder to one in it.
   static const double sidebarIndent = 20;
 
   /// How deep the sidebar lists folders: a top one, and one directly in it.
@@ -32,6 +38,10 @@ abstract final class ShellMetrics {
   static const int sidebarFolderLevels = 2;
   static const double sidebarLabelSize = 13;
   static const double sidebarCountSize = 11;
+
+  /// The text zoom from which a count is spoken and no longer drawn: the name
+  /// needs its room.
+  static const double sidebarCountHiddenFrom = 1.3;
 
   /// The sidebar over the content, in a window too narrow for it: how long it
   /// slides, each way, and the shadow that tells it from the page beneath.

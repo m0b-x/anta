@@ -706,7 +706,7 @@ void main() {
         expect(keysIn(), inList);
 
         Focus.of(
-          tester.element(find.byIcon(Icons.folder_rounded)),
+          tester.element(find.byIcon(Icons.folder_outlined)),
         ).requestFocus();
         await tester.pump();
         expect(keysIn(), isNull);

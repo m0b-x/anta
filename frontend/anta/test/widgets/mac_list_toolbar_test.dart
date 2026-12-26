@@ -11,6 +11,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/move_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/widgets/app_sidebar.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
@@ -231,7 +232,7 @@ void main() {
         final pill = tester.getRect(
           find
               .ancestor(
-                of: find.text('$i'),
+                of: _besideSidebar('$i'),
                 matching: find.byType(DecoratedBox),
               )
               .first,
@@ -252,7 +253,7 @@ void main() {
           );
         }
         expect(
-          tester.getRect(find.text('$i')).right,
+          tester.getRect(_besideSidebar('$i')).right,
           lessThan(tester.getRect(_id(SemanticsIds.shellList)).right),
         );
       }
@@ -810,7 +811,7 @@ void main() {
         expect(said.label, l10n.back);
         expect(said.value, 'Winter block');
         await _hover(tester, back.center);
-        expect(find.text('Winter block'), findsOneWidget);
+        expect(_besideSidebar('Winter block'), findsOneWidget);
 
         // One short enough to stand in the bar does not either.
         seated.library.renameFolder('winter', 'W');
@@ -837,7 +838,7 @@ void main() {
         tester.getRect(find.text('Training › Winter block')).left - column.left,
         18,
       );
-      expect(find.text('Training'), findsNothing);
+      expect(_besideSidebar('Training'), findsNothing);
 
       final well = tester.getRect(
         find.descendant(
@@ -861,14 +862,14 @@ void main() {
         await tester.tapAt(spot, kind: PointerDeviceKind.mouse);
         await settle(tester);
         expect(find.text(l10n.folders), findsWidgets);
-        expect(find.text('Training'), findsOneWidget);
+        expect(_besideSidebar('Training'), findsOneWidget);
         await tester.tapAt(const Offset(1100, 700));
         await settle(tester);
-        expect(find.text('Training'), findsNothing);
+        expect(_besideSidebar('Training'), findsNothing);
       }
       await tester.tapAt(well.center);
       await settle(tester);
-      await tester.tap(find.text('Training'));
+      await tester.tap(_besideSidebar('Training'));
       await settle(tester);
       expect(seated.controller.section?.folderId, 'training');
     });
@@ -1228,7 +1229,17 @@ Finder _edge(WidgetTester tester) {
 }
 
 Text _text(WidgetTester tester, String text) =>
-    tester.widget<Text>(find.text(text));
+    tester.widget<Text>(_besideSidebar(text));
+
+/// [text] anywhere but in the sidebar, whose rows name the folders too.
+Finder _besideSidebar(String text) => find.byElementPredicate(
+  (element) => switch (element.widget) {
+    Text(:final data, :final textSpan) =>
+      (data ?? textSpan?.toPlainText()) == text &&
+          element.findAncestorWidgetOfExactType<AppSidebar>() == null,
+    _ => false,
+  },
+);
 
 /// The texts under [of] whose letters are cut. A line shortened to an
 /// ellipsis is the bar's own way with a long name, and is let be.

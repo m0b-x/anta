@@ -228,6 +228,11 @@ abstract final class SemanticsIds {
   static const String sidebarCounters = 'sidebar-counters';
   static const String sidebarCharts = 'sidebar-charts';
   static const String sidebarRoot = 'sidebar-root';
+
+  /// A folder of the sidebar, and the chevron at its start that shows and
+  /// hides the folders in it: only on one that has some.
+  static String sidebarFolder(String id) => 'sidebar-folder-$id';
+  static String sidebarFolderFold(String id) => 'sidebar-folder-fold-$id';
   static const String sidebarSync = 'sidebar-sync';
 
   /// The button that hides the sidebar, in its top strip. The one that brings
