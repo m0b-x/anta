@@ -284,6 +284,15 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// and then correcting itself; empty for a folder directly under the root.
   List<Folder>? _ancestors;
 
+  /// Whether [_ancestors] reach the root. Not while they are read, nor after a
+  /// read that failed, nor in a folder that is being deleted, which cuts them
+  /// off: any folder may be above this one then.
+  bool _ancestorsAreWhole = false;
+
+  /// Whether this folder or one above it was moved in the Mac's list column,
+  /// which has not taken the road there since ([_takeMovedRoad]).
+  bool _wasMoved = false;
+
   // Per-page selection state. Long-press a card to enter selection mode,
   // tap to toggle, then act on the whole batch (move, delete, drag-and-drop).
   late final SelectionController _selection = SelectionController();
@@ -638,9 +647,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (widget.folderId == null) return;
     final isOwn = change.folderId == widget.folderId;
     final mayBeAbove =
-        _ancestors?.any((above) => above.id == change.folderId) ?? true;
+        !_ancestorsAreWhole ||
+        _ancestors!.any((above) => above.id == change.folderId);
     if (change.type != FolderChangeType.deleted) {
-      if (isOwn || mayBeAbove) unawaited(_readFolderAgain());
+      if (!isOwn && !mayBeAbove) return;
+      _wasMoved |= change.type == FolderChangeType.moved;
+      unawaited(_readFolderAgain());
     } else if (isOwn) {
       _leaveWithFolder(seat);
     } else if (mayBeAbove) {
@@ -658,6 +670,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// and stay as it has them.
   Future<void> _readFolderAgain() async {
     final generation = ++_folderGeneration;
+    _ancestorsAreWhole = false;
     try {
       final folder = await _folderStorageService.getFolderById(
         widget.folderId!,
@@ -670,6 +683,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       await _loadAncestors();
     } catch (e, stackTrace) {
       debugPrint('[FolderPage] folder not read again: $e\n$stackTrace');
+    }
+  }
+
+  /// Gives a folder that was moved its new place in the column: a section of
+  /// its own, or over the pages it lies in now (N15 of `docs/macos-notes.md`).
+  /// One whose way to the root is not known stays until the next change, and a
+  /// covered one until it is shown.
+  void _takeMovedRoad() {
+    if (!_wasMoved || !_ancestorsAreWhole) return;
+    if (_column case final seat?) {
+      _wasMoved = !AppNavigator.takeMovedRoad(seat, above: _ancestors!);
     }
   }
 
@@ -1089,12 +1113,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final folderId = widget.folderId;
     if (folderId == null) return;
     final generation = ++_ancestorsGeneration;
+    _ancestorsAreWhole = false;
     final ancestors = await _folderStorageService.getAncestors(
       folderId,
       stopAtDeleted: true,
     );
     if (!mounted || generation != _ancestorsGeneration) return;
     setState(() => _ancestors = ancestors);
+    final top = ancestors.firstOrNull ?? _folder;
+    _ancestorsAreWhole = top != null && top.parentId == null;
+    _takeMovedRoad();
   }
 
   NotesSortOrder _parseNotesSortOrder(String? value) {
@@ -1172,6 +1200,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void didPopNext() {
     // Covered and shown again while it opens: the first load is on its way.
     if (_column != null && !_sortIsKnown) return;
+    // Its turn to ask for the road, which one that is covered is refused.
+    if (_wasMoved) unawaited(_readFolderAgain());
     final stale = _staleWhileCovered;
     _staleWhileCovered = false;
     final folderBloc = context.read<OptimizedFolderBloc>();

@@ -436,6 +436,57 @@ void main() {
       expectColumns([allNotes, folder], []);
     });
 
+    testWidgets('a folder that was moved gets its new road: the pages on it '
+        'stay, the others go, a missing one comes between, and nobody went '
+        'anywhere', (tester) async {
+      await mount(tester);
+      final [a, b, c, d] = [
+        for (final id in ['a', 'b', 'c', 'd'])
+          NavDestination.folder(folderId: id, title: id),
+      ];
+      List<({Widget page, NavDestination destination})> road(
+        List<NavDestination> places,
+      ) => [for (final place in places) (page: page, destination: place)];
+      ColumnSeat top() => ColumnSeat(shell, list, shell.stackOf(list).last);
+
+      final left = <Object?>[];
+      shell.placeRoad(road([a, b, c]))!.then(left.add);
+      open(note);
+      final [first, second, third] = shell.stackOf(list);
+      first.left.then(left.add);
+      final seat = top();
+      final revision = shell.revision;
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      expect(shell.takeRoad(seat, road([a, b])), isTrue);
+      expect(heard, 0, reason: 'it has that road');
+
+      expect(shell.takeRoad(seat, road([d, b])), isTrue);
+      expectColumns([d, b, c], [note]);
+      expect(shell.section, d);
+      expect(shell.stackOf(list).skip(1), [same(second), same(third)]);
+      expect(shell.stackOf(list).first.openedFrom, isNull);
+      expect((shell.revision, heard), (revision, 1));
+      await tester.pump();
+      expect(left, [null]);
+
+      expect(shell.takeRoad(ColumnSeat(shell, list, second), []), isFalse);
+      expectColumns([d, b, c], [note]);
+      expect(shell.takeRoad(seat, []), isTrue);
+      expectColumns([c], [note]);
+      expect(shell.section, c);
+
+      open(allNotes);
+      open(folder);
+      expect(shell.takeRoad(top(), road([a])), isTrue);
+      expectColumns([allNotes, folder], []);
+      shell.showRoot();
+      open(folder);
+      expect(shell.takeRoad(top(), road([a])), isTrue);
+      expectColumns([null, folder], []);
+    });
+
     testWidgets('a second click on a row does not stack or replace its page, '
         'and a page nothing names is a new one each time', (tester) async {
       await mount(tester);

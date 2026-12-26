@@ -6,8 +6,10 @@
 # - The row speaks its label after its name, and none is red before the pick.
 # - The note's own text begins with its old name, which the row's second line
 #   goes on showing: that the new one is there is what the rename comes to.
+# - The folder is opened by its row in the list, its name's second match after
+#   the sidebar's.
 tap id:sidebar-root --wait id:create-folder
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 expect "January" --absent "Red label"
 click "January" --secondary --wait id:row-action-delete
 expect id:row-action-select id:row-action-rename id:row-action-label id:row-action-move id:row-action-send-copy id:note-row-chart --absent id:row-action-share --absent id:editor-body

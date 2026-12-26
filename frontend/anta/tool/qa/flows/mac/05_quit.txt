@@ -8,8 +8,10 @@
 #   kills the app as quickly, the words are gone.
 # - The next launch lands in the note it left, its folder in the list column
 #   beneath; the flow goes back to that and opens the note again, so the text
-#   is read from the database.
-tap "Money" --wait "January"
+#   is read from the database. That the list is the folder's and not Root's is
+#   told by Training, which only the sidebar has then: Root's row of it would
+#   be a second match.
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 tap id:editor-body
 type "QA quit words"
@@ -20,7 +22,8 @@ window show
 window size 1280x800
 wait id:editor-body
 key back --wait-gone id:editor-body
-expect id:shell-list id:create-note --absent "Training"
+expect id:shell-list id:create-note "Training"
+wait "Training" --nth 1 --gone
 tap "January" --wait id:editor-body
 expect "QA quit words"
 errors --strict

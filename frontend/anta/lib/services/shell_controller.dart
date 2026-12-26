@@ -665,7 +665,8 @@ class ShellController extends ChangeNotifier {
     final ColumnSeat(:column, :entry) = seat;
     final pages = _stack(column);
     if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
-    _takeAway(seat, [
+    _revision++;
+    _takeAway(column, [
       for (final page in pages)
         if (!identical(page, entry)) page,
     ], result);
@@ -679,22 +680,61 @@ class ShellController extends ChangeNotifier {
   /// and could be called off or refused itself.
   void _leaveSection(ColumnSeat seat) {
     if (section == null || !identical(seat.entry, _list.firstOrNull)) return;
-    _takeAway(seat, [ColumnEntry(_root), ..._list.skip(1)], null);
+    _revision++;
+    _takeAway(ShellColumn.list, [ColumnEntry(_root), ..._list.skip(1)], null);
   }
 
-  /// Leaves [pages] in the column of [seat], whose page is not among them.
-  void _takeAway(ColumnSeat seat, List<ColumnEntry> pages, Object? result) {
-    final ColumnSeat(:column, :entry) = seat;
-    _revision++;
+  /// Gives the list column the road to its top page, the folder in [seat],
+  /// once that one or one above it was moved: [below] is what it lies on now,
+  /// the section first, as [placeRoad] has it, or nothing where it is the
+  /// section. The pages there that are on the road stay as they are, one that
+  /// is not goes, and one that is missing is put in between; the detail keeps
+  /// what it shows.
+  ///
+  /// Nothing over All notes, Recent or Root, where a folder lies wherever it
+  /// is. Answers whether the page is the top one: a road ends in that alone,
+  /// and one that is covered has to ask again when it is shown.
+  ///
+  /// No pick, as [_leave] is none, and nobody has gone anywhere by it:
+  /// [revision] stays, so that a folder clicked before it goes on opening.
+  bool takeRoad(
+    ColumnSeat seat,
+    List<({Widget page, NavDestination destination})> below,
+  ) {
+    if (seat.column != ShellColumn.list || !_isTop(seat)) return false;
+    if (section?.kind != NavDestinationKind.folder) return true;
+    final road = [
+      for (final (index, (:page, :destination)) in below.indexed)
+        _list
+                .where((entry) => destination.isSamePlaceAs(entry.destination))
+                .firstOrNull ??
+            ColumnEntry(
+              page,
+              destination: destination,
+              openedFrom: index == 0 ? null : ShellColumn.list,
+            ),
+      seat.entry,
+    ];
+    if (!listEquals(road, _list)) _takeAway(ShellColumn.list, road, null);
+    return true;
+  }
+
+  /// Leaves [pages] in [column]. One that goes by it was asked nothing: a way
+  /// back from it is told that it went, and what waited for its answer goes
+  /// on ([_leave]).
+  void _takeAway(ShellColumn column, List<ColumnEntry> pages, Object? result) {
+    bool goes(ColumnEntry page) =>
+        !pages.contains(page) && _stack(column).contains(page);
     final asked = _asked;
+    final isAskedGoing = asked != null && goes(asked.page);
     Completer<bool>? wayBack;
-    if (_pending case _Move(:final back?) when identical(back.page, entry)) {
+    if (_pending case _Move(:final back?) when goes(back.page)) {
       _pending = null;
       wayBack = back.left;
     }
     _showIn(column, pages, result: result);
     wayBack?.complete(true);
-    if (asked == null || !identical(asked.page, entry)) return;
+    if (!isAskedGoing) return;
     if (_home case final home? when asked.isAllOver(home)) {
       _pending?.waitsForFront = true;
     } else {

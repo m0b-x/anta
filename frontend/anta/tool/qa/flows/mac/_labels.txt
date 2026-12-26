@@ -12,13 +12,21 @@ Day 1
 Week 9
 # Flutter's own menu over a text field, whose rows take no id.
 Copy
-# The part of All notes' count that its line and its title's tooltip both have:
-# 09_pointer.
+# The part of All notes' count that its sidebar row, its line and its title's
+# tooltip all have: 09_pointer.
 3 note
-# The titles of the two note lists, which have no id of their own: each is
-# read as the second match (--nth 1), after the sidebar row of that name.
+# The titles of the two note lists, which have no id of their own. The sidebar's
+# row of the first says its count as well, so the name alone is the title;
+# Recent's is the second match (--nth 1), after its row.
 All notes
 Recent
 # What 41_row_menu gives its note: a label, which the row speaks, and a name.
 Red label
 February
+# 42_sidebar_folders: the empty folder and the name it gets, what the sidebar's
+# row of the moved one says, which its list's title does not, and the entry of an
+# open folder's own menu that moves it, which has no id.
+Inbox
+Errands
+Week 1, 2 notes
+Move to folder

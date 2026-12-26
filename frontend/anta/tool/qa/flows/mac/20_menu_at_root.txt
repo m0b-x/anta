@@ -5,7 +5,8 @@
 # - Nothing is checked: no page publishes a checked command yet.
 # - The first press of a disabled item's shortcut has no field to go to, the
 #   second has: neither may do anything or reach the text. A row is selected
-#   for the first, since whatever left the page would end the selection.
+#   for the first, since whatever left the page would end the selection. It is
+#   the list's row, the second match of its name after the sidebar's.
 menu ANTA --is "*About ANTA | *Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others ⌥⌘H | *Quit ANTA ⌘Q"
 menu File --is "New Note ⌘N · New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template | *Close Window ⌘W · Save ⌘S | Import… · Send a Copy… · Export Events (.ics)…"
 menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
@@ -15,13 +16,15 @@ menu View --is "*Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 ·
 menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | *Calendar · *Overview · *Report · *Checks · *Categories · *Alerts | *All Notes · *Recent · *Counters · *Charts"
 menu Window --is "*Minimize ⌘M · *Zoom | *ANTA | *Bring All to Front"
 menu Help --is "*How to use ANTA"
-click "Money" --secondary --wait id:row-action-select
+click "Money" --nth 1 --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 window key cmd+b
 window key cmd+[
 expect id:selection-label id:sidebar-list
 key back --wait-gone id:selection-label
-expect id:create-folder "Money" "Training"
+wait "Money" --nth 1
+wait "Training" --nth 1
+expect id:create-folder
 
 tap id:search-open --wait id:search-field
 tap id:search-field

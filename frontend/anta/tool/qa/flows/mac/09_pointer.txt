@@ -6,7 +6,9 @@
 # - The tooltip: its bubble is a node of its own, with the title and the count
 #   under it. No button has one, for an id merges the two. A label that is one
 #   node's whole text finds no other, so the count is asked for by a part of
-#   it, which its line has and the bubble too. The bubble's rectangle may read
+#   it, which the sidebar's row has, its line and the bubble too: the bubble's
+#   is the third. The title is found by that rule, for the sidebar's row says
+#   more than the name. The bubble's rectangle may read
 #   as off screen, where `wait` and `expect` count nothing as present; `text`
 #   reads it, and fails when there is none. The bubble comes only after the
 #   pointer has rested for the tooltip's wait (600 ms on the Mac), and nothing
@@ -20,10 +22,10 @@ expect id:overview-list --absent "New Year's Day"
 wheel id:overview-list --dy=-5000
 expect id:overview-list "New Year's Day"
 tap id:sidebar-all-notes --wait id:all-notes-search
-wait "3 note"
-wait "3 note" --nth 1 --gone
-hover "All notes" --nth 1 --settle 1200
-text "3 note" --nth 1 --match "^All notes"
+wait "3 note" --nth 1
+wait "3 note" --nth 2 --gone
+hover "All notes" --settle 1200
+text "3 note" --nth 2 --match "^All notes"
 hover id:sidebar-all-notes
-wait "3 note" --nth 1 --gone
+wait "3 note" --nth 2 --gone
 errors --strict

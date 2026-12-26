@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_event.dart';
@@ -1384,6 +1385,329 @@ void main() {
       seated.library.retitle('m1', 'February');
       await settle(tester);
       expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
+    });
+  });
+
+  group('a folder that is moved while it is open', () {
+    Element pageOf(String id) => find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is OptimizedFolderContentPage && widget.folderId == id,
+          skipOffstage: false,
+        )
+        .evaluate()
+        .single;
+
+    /// Winter block with Week 1 over it and a note beside them, by the rows.
+    Future<Element> openWeek(
+      WidgetTester tester,
+      SeatedListHarness seated,
+    ) async {
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      await _openRow(tester, 'Deload');
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      return pageOf('week');
+    }
+
+    for (final (remote, whose) in [(true, 'a sync'), (false, 'the person')]) {
+      inTheList('by $whose from below the two levels to the top is a section, '
+          'with the note beside it', (tester, seated) async {
+        final page = await openWeek(tester, seated);
+        final note = seated.controller.stackOf(ShellColumn.detail).single;
+        seated.library.moveFolder('week', to: null, remote: remote);
+        await settle(tester);
+
+        expect(_stack(seated, ShellColumn.list), ['week']);
+        expect(seated.controller.stackOf(ShellColumn.detail), [same(note)]);
+        expect(page.mounted, isTrue);
+        expect(find.byType(FolderPathLine), findsNothing);
+        expect(_id(SemanticsIds.shellListBack), findsNothing);
+        expect(seated.controller.section?.folderId, 'week');
+        expect(seated.controller.path.map((place) => place?.folderId), [
+          'week',
+          'week',
+        ]);
+        expect(tester.takeException(), isNull);
+      });
+
+      inTheList('by $whose as a section below another lies over what it is in '
+          'now, which has its rows on the way back', (tester, seated) async {
+        await seated.openFolder(tester, 'money');
+        final page = pageOf('money');
+        seated.library.moveFolder('money', to: 'week', remote: remote);
+        await settle(tester);
+
+        expect(_stack(seated, ShellColumn.list), ['winter', 'week', 'money']);
+        expect(page.mounted, isTrue);
+        expect(_path(tester), ['Training', 'Winter block', 'Week 1']);
+        expect(seated.controller.section?.folderId, 'winter');
+        await _goBack(tester);
+        expect(_bar(tester).title, 'Week 1');
+        expect(find.widgetWithText(FolderRow, 'Money'), findsOneWidget);
+        expect(find.widgetWithText(NoteRow, 'Deload'), findsOneWidget);
+        await _goBack(tester);
+        expect(find.widgetWithText(FolderRow, 'Week 1'), findsOneWidget);
+      });
+
+      inTheList('by $whose with the one it is in takes that one\'s place, '
+          'nearer the top or further from it', (tester, seated) async {
+        seated.library.addFolder('spring', 'Spring block', parentId: 'money');
+        final page = await openWeek(tester, seated);
+        final winter = pageOf('winter');
+        seated.library.moveFolder('winter', to: 'spring', remote: remote);
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), ['spring', 'winter', 'week']);
+        expect(winter.mounted, isTrue);
+        expect(_path(tester), ['Money', 'Spring block', 'Winter block']);
+
+        seated.library.moveFolder('winter', to: null, remote: remote);
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), ['week']);
+        expect(winter.mounted, isFalse);
+        expect(page.mounted, isTrue);
+        expect(find.byType(FolderPathLine), findsNothing);
+      });
+    }
+
+    testWidgets('has the sidebar\'s row that is its own then', (tester) async {
+      final seated = SeatedListHarness();
+      await seated.pump(tester);
+      await openWeek(tester, seated);
+      bool isSelected(String id) =>
+          tester
+              .getSemantics(_id(SemanticsIds.sidebarFolder(id)))
+              .getSemanticsData()
+              .flagsCollection
+              .isSelected ==
+          Tristate.isTrue;
+      expect(isSelected('winter'), isTrue);
+
+      seated.library.moveFolder('week', to: null);
+      await settle(tester);
+      expect((isSelected('week'), isSelected('winter')), (true, false));
+      seated.library.moveFolder('week', to: 'money');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+      expect(isSelected('week'), isTrue, reason: 'Money is unfolded for it');
+    });
+
+    inTheList('stays as it was scrolled, with what is selected in it', (
+      tester,
+      seated,
+    ) async {
+      seated.library
+        ..addFolder('spring', 'Spring block', parentId: 'money')
+        ..addFolder('march', 'March', parentId: 'spring');
+      await seated.openFolder(tester, 'training');
+      await _selectFirstNote(tester);
+      await _wheel(tester, 300);
+      final scrolled = _offset(tester);
+      expect(scrolled, greaterThan(0));
+      for (final (to, stack) in [
+        ('march', ['spring', 'march', 'training']),
+        ('money', ['training']),
+        ('spring', ['spring', 'training']),
+        (null, ['training']),
+      ]) {
+        seated.library.moveFolder('training', to: to);
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), stack);
+        expect(_offset(tester), scrolled);
+        expect(_selected(tester), 1);
+      }
+    });
+
+    inTheList('goes back where it was by its Undo', (tester, seated) async {
+      final page = await openWeek(tester, seated);
+      await tester.tap(find.byType(FolderOverflowMenu));
+      await settle(tester);
+      await tester.tap(find.text(l10n.moveToFolder));
+      await settle(tester);
+      while (_id(SemanticsIds.folderPickerRow('money')).evaluate().isEmpty) {
+        await tester.tap(_id(SemanticsIds.folderPickerUp));
+        await settle(tester);
+      }
+      await tester.tap(_id(SemanticsIds.folderPickerRow('money')));
+      await settle(tester);
+      await tester.tap(_id(SemanticsIds.folderPickerConfirm));
+      await settle(tester);
+      expect(seated.library.acts, ['move week money']);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+
+      await tester.tap(find.text(l10n.undo));
+      await settle(tester);
+      expect(seated.library.acts, ['move week money', 'move week winter']);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(_path(tester), ['Training', 'Winter block']);
+      expect(page.mounted, isTrue);
+    });
+
+    inTheList('leaves the note that is typed in beside it its words, its caret '
+        'and the keys', (tester, seated) async {
+      await openWeek(tester, seated);
+      unawaited(
+        seated.shell.open(
+          SeatedListHarness.notePlace('w1', folderId: 'winter'),
+          page: const Scaffold(body: TextField(maxLines: null)),
+        ),
+      );
+      await settle(tester);
+      final field = find.byType(EditableText);
+      await tester.tap(field);
+      await tester.enterText(field, 'squat, bench');
+      final typed = tester.state<EditableTextState>(field);
+      typed.widget.controller.selection = const TextSelection.collapsed(
+        offset: 5,
+      );
+      for (final to in [null, 'money', 'winter']) {
+        seated.library.moveFolder('week', to: to);
+        await settle(tester);
+        expect(tester.state(field), same(typed));
+        expect(typed.widget.controller.text, 'squat, bench');
+        expect(typed.widget.controller.selection.baseOffset, 5);
+        expect(typed.widget.focusNode.hasPrimaryFocus, isTrue);
+      }
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(_stack(seated, ShellColumn.detail), ['w1']);
+    });
+
+    inTheList('leaves a pick waiting that waits for the note\'s guard, and is '
+        'asked nothing itself', (tester, seated) async {
+      for (final mayGo in [false, true]) {
+        await openWeek(tester, seated);
+        unawaited(
+          seated.shell.open(
+            SeatedListHarness.notePlace('w1', folderId: 'winter'),
+            page: const StubPage('beside'),
+          ),
+        );
+        await settle(tester);
+        final asked = <LeaveReason>[];
+        final answer = Completer<bool>();
+        var isClean = false;
+        PageSeat.of(tester.element(find.text('page beside')))!.guard(
+          isClean: () => isClean,
+          ask: (reason) {
+            asked.add(reason);
+            return answer.future;
+          },
+        );
+        unawaited(seated.shell.open(calendarPlace));
+        await settle(tester);
+        seated.library.moveFolder('week', to: null);
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), ['week']);
+        expect(_stack(seated, ShellColumn.detail), ['w1']);
+        expect(asked, [LeaveReason.section]);
+
+        isClean = mayGo;
+        answer.complete(mayGo);
+        await settle(tester);
+        expect(
+          seated.controller.section!.isSamePlaceAs(
+            mayGo ? calendarPlace : SeatedListHarness.folderPlace('week'),
+          ),
+          isTrue,
+        );
+        isClean = true;
+        seated.library.moveFolder('week', to: 'winter');
+      }
+    });
+
+    inTheList('calls off no folder that was clicked before', (
+      tester,
+      seated,
+    ) async {
+      seated.library.addFolder('monday', 'Monday', parentId: 'week');
+      await openWeek(tester, seated);
+      final slow = seated.library.ancestorGates['monday'] = Completer<void>();
+      await _openRow(tester, 'Monday');
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      seated.library.moveFolder('winter', to: null);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+      slow.complete();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week', 'monday']);
+    });
+
+    inTheList('stays over All notes', (tester, seated) async {
+      final all = await seated.openAllNotes(tester);
+      await _toFolder(tester, all, 'week', 'Week 1');
+      for (final to in ['money', null, 'winter']) {
+        seated.library.moveFolder('week', to: to);
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), ['allNotes', 'week']);
+      }
+    });
+
+    inTheList('stays where it lies over another folder than its own until it '
+        'is moved', (tester, seated) async {
+      final money = await seated.openFolder(tester, 'money');
+      await _toFolder(tester, money, 'week', 'Week 1');
+      seated.library.renameFolder('week', 'Week one');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['money', 'week']);
+      seated.library.moveFolder('winter', to: 'money');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+    });
+
+    inTheList('stays in one that is being deleted, and where the ones above '
+        'cannot be read, until the next change', (tester, seated) async {
+      await openWeek(tester, seated);
+      seated.library.moveFolder('week', to: 'gone');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+
+      seated.library
+        ..addFolder('gone', 'Back again', parentId: 'money')
+        ..renameFolder('gone', 'Back again');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['gone', 'week']);
+
+      seated.library.ancestorGates['week'] = Completer()
+        ..future.ignore()
+        ..completeError(StateError('not read'));
+      seated.library.moveFolder('week', to: 'money');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['gone', 'week']);
+      seated.library
+        ..ancestorGates.clear()
+        ..renameFolder('money', 'Cash');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+    });
+
+    inTheList('under another page has its place when it is shown', (
+      tester,
+      seated,
+    ) async {
+      final winter = await seated.openFolder(tester, 'winter');
+      await _toFolder(tester, winter, 'week', 'Week 1');
+      seated.library
+        ..addFolder('spring', 'Spring block', parentId: 'money')
+        ..ancestorGates['week'] = Completer<void>()
+        ..moveFolder('winter', to: 'spring');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      await _goBack(tester);
+      expect(_stack(seated, ShellColumn.list), ['spring', 'winter']);
+      expect(winter.mounted, isTrue);
+      expect(_path(tester), ['Money', 'Spring block']);
+    });
+
+    inTheList('takes it under a page over the window too', (
+      tester,
+      seated,
+    ) async {
+      await openWeek(tester, seated);
+      await _pushOverWindow(tester, seated);
+      seated.library.moveFolder('week', to: null);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+      expect(_pagesOverWindow(), 1);
     });
   });
 

@@ -500,21 +500,35 @@ abstract final class AppNavigator {
       return null;
     }
     return shell.placeRoad([
-      for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
-        (
-          page: OptimizedFolderContentPage(
-            folderId: folder.id,
-            title: folder.name,
-            fromPartner: folder.fromPartner,
-          ),
-          destination: NavDestination.folder(
-            folderId: folder.id,
-            title: folder.name,
-          ),
-        ),
+      ..._roadIn(above),
       (page: page, destination: place),
     ]);
   }
+
+  /// The pages a folder that lies in [above] stands on in the list column, the
+  /// section it is in first; none for one the sidebar lists.
+  static List<({Widget page, NavDestination destination})> _roadIn(
+    List<Folder> above,
+  ) => [
+    for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
+      (
+        page: OptimizedFolderContentPage(
+          folderId: folder.id,
+          title: folder.name,
+          fromPartner: folder.fromPartner,
+        ),
+        destination: NavDestination.folder(
+          folderId: folder.id,
+          title: folder.name,
+        ),
+      ),
+  ];
+
+  /// Has the list column take the road to the folder in [seat], which was
+  /// moved and lies in [above] now ([ShellController.takeRoad]). Answers
+  /// whether that was the one to ask: a covered page is not.
+  static bool takeMovedRoad(ColumnSeat seat, {required List<Folder> above}) =>
+      shell?.takeRoad(seat, _roadIn(above)) ?? false;
 
   /// Returns to the page showing [folderId], playing exactly one transition.
   ///

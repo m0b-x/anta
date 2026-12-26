@@ -10,23 +10,24 @@ tap id:alerts-settings-open --wait id:settings-bar-alert-settings
 wait id:sidebar-list --gone
 tap id:nav-back --wait-gone id:settings-bar-alert-settings
 expect id:settings-bar-alerts id:sidebar-list id:shell-content
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
+tap id:sidebar-all-notes --wait id:all-notes-search
 tap "January" --wait id:editor-body
 wait id:sidebar-list --gone
 key back --wait-gone id:editor-body
-wait "All notes" --nth 1
-expect id:sidebar-list id:shell-list
+expect id:all-notes-search id:sidebar-list id:shell-list
 tap id:sidebar-sync --wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list
 window click id:sidebar-alerts --wait id:settings-bar-alerts
 # A list's own menu has no Settings, which the menu bar has, and a Refresh; once
 # picked the menu is gone and the rows are there. Whether they were read again
-# nothing on the screen shows.
+# nothing on the screen shows. A folder's row in the list is the second match of
+# its name, after the sidebar's.
 tap id:sidebar-root --wait id:folder-more
 tap id:folder-more --wait id:list-menu-refresh
 expect id:list-menu-refresh --absent "Settings"
 tap id:list-menu-refresh --wait-gone id:list-menu-refresh
-expect id:sidebar-list id:folder-more "Money" "Training"
+wait "Money" --nth 1
+wait "Training" --nth 1
+expect id:sidebar-list id:folder-more
 errors --strict

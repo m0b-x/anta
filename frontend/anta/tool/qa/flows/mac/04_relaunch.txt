@@ -16,7 +16,9 @@ wait id:checks-nav-title
 expect id:sidebar-calendar-checks id:shell-content
 tap id:sidebar-root --settle 1500
 wait id:create-folder
-expect id:create-folder "Money" "Training"
+# Each folder's second match is its row in the list, after the sidebar's.
+wait "Money" --nth 1
+wait "Training" --nth 1
 # So does the choice to hide the sidebar, in a window as wide as before, with
 # Root's list there again. Its bar has New folder then, and no New note, which
 # Root has no use for.

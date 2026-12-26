@@ -716,6 +716,17 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   ];
 
   @override
+  Future<Folder?> moveFolder({
+    required String folderId,
+    required String? targetParentId,
+  }) async {
+    _library
+      ..acts.add('move $folderId $targetParentId')
+      ..moveFolder(folderId, to: targetParentId, remote: false);
+    return _library.folders[folderId];
+  }
+
+  @override
   Future<BulkMoveResult> moveFolders({
     required List<String> folderIds,
     required String? targetParentId,

@@ -3,8 +3,9 @@
 # note, which is a page over it today. Each refuses a name that is taken.
 # - No verb reads a middle: the shots are what shows it, and the widget suite
 #   (mac_snackbar_area_test) what proves it.
-# - The root is told Training and not Money, or its message would be a second
-#   match for the row tapped next.
+# - The root is told Training and not Money, or its message would be one more
+#   match for the row tapped next, which is Money's second: the sidebar's comes
+#   first.
 # - The note's title has no id, so its place in the bar is a point: 700,50
 #   lies on it whether a dp is one pixel or two.
 # - The note refuses a title as it saves, seconds after the last letter.
@@ -14,7 +15,7 @@ type "Training"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 expect "A folder named \"Training\" already exists here" id:sidebar-list --timeout 5
 shot 14_root
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 tap id:create-folder --wait id:sheet-confirm
 type "Week 9"
 tap id:sheet-confirm --wait "Week 9"

@@ -1,0 +1,41 @@
+# The sidebar's folders follow what is done to them: a folder renamed in the
+# list has its new name there, and one moved while it is open takes its new
+# place there and stays open.
+# - A sidebar folder's node says its name and its count, and comes before the
+#   list's row of that name. Its id holds the folder's own, which an import
+#   makes anew, so a folder is told by its name and only the chevron by its id:
+#   Training is the one folder with a folder in it.
+# - What says that Week 1 moved is that chevron's going, for Training has
+#   nothing to unfold then, with Week 1 still in the sidebar. That it is still
+#   open is told by its notes, without a way back over them.
+# - No verb reads that a row is selected: the shots show it, and the widget
+#   suite (mac_list_seated_test) proves it.
+tap id:sidebar-root --wait id:create-folder
+click "Inbox" --nth 1 --secondary --wait id:row-action-rename
+tap id:row-action-rename --wait id:sheet-confirm
+clear
+type "Errands"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+wait "Errands" --nth 1
+text "Errands" --nth 0 --match "^Errands, No notes$"
+expect id:create-folder --absent "Inbox"
+
+expect "Training" --absent "Week 1"
+tap id:sidebar-folder-fold-* --wait "Week 1"
+wait "Training" --nth 1
+tap "Week 1"
+wait "Session 1" --nth 0
+expect id:sidebar-list id:sidebar-folder-fold-* id:create-note --absent id:shell-list-back
+shot 42_unfolded
+tap id:folder-more --wait "Move to folder"
+tap "Move to folder" --wait id:folder-picker-up --settle 400
+tap id:folder-picker-up --settle 400
+tap id:folder-picker-confirm --wait-gone id:folder-picker-confirm
+wait id:sidebar-folder-fold-* --gone
+wait "Week 1, 2 notes"
+wait "Session 1" --nth 0
+expect id:sidebar-list id:create-note --absent id:shell-list-back --absent id:shell-list-path
+shot 42_moved
+tap id:sidebar-root
+wait "Week 1" --nth 1
+errors --strict
