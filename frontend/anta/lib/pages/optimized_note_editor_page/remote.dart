@@ -60,8 +60,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     _claim = null;
   }
 
+  /// Not over another database, where a merge is let go because its note is not
+  /// found: the row says what came of it, once that can be read
+  /// ([_settleByRow]).
   void _onClaimReleased(String noteId) {
-    if (_shows(noteId)) _endClaim();
+    if (_shows(noteId) && _isInItsDatabase()) _endClaim();
   }
 
   /// A page that left this note with a claim still open has it back once the
@@ -76,8 +79,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
   }
 
-  /// The updates announced and not yet dealt with, oldest first. A page
-  /// disposed meanwhile hands them over: their handlers stop with it.
+  /// The updates and the claimed deletes announced and not yet dealt with,
+  /// oldest first. A page disposed meanwhile hands them over: their handlers
+  /// stop with it. Such a delete is dealt with once the text is a note of its
+  /// own, however often that has to be tried.
   final List<_Arrival> _arriving = [];
 
   /// The note another device's delete was announced for last: why its text
@@ -136,23 +141,24 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (!change.remote || !_isInItsDatabase()) return;
     if (change.noteId != (_saves.effectiveNoteId ?? widget.noteId)) return;
     final claimed = _claim != null;
+    final arrival = _Arrival(
+      change,
+      claimed: claimed,
+      writes: _saves.bodyWrites,
+      landings: _saves.bodyLandings,
+    );
     switch (change.type) {
       case NoteChangeType.updated:
         // Before the first load lands the handler has no text to defend or
         // replace, and the load may carry the body from before the merge:
         // kept, and replayed once the load is in ([_adoptFirstLoad]).
-        final arrival = _Arrival(
-          change,
-          claimed: claimed,
-          writes: _saves.bodyWrites,
-          landings: _saves.bodyLandings,
-        );
         _deletedElsewhere = null;
         if (!_contentLoaded) _updatedWhileLoading = arrival;
         _queueArrival(arrival);
         _endClaim();
       case NoteChangeType.deleted:
         _deletedElsewhere = change.noteId;
+        if (claimed) _arriving.add(arrival);
         _queueRemote(() => _onRemoteDelete(change, claimed: claimed));
         _endClaim();
       case NoteChangeType.created:
@@ -498,9 +504,21 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // meantime and left the page reading clean (R129).
     if (!_isOwed(arrival) && !_hasUnsavedText) {
       final adoptions = _adoptions;
-      final reloaded = await _reloadContentIfChanged();
+      bool? reloaded;
+      try {
+        reloaded = await _reloadContentIfChanged();
+      } catch (e, st) {
+        // Closed under the page, as for a rename, and not another one: what the
+        // row holds is not known, so the arriving text is kept beside it.
+        if (_readOnly || !_isInItsDatabase()) rethrow;
+        debugPrint('[NoteEditor] merged note not read: $e\n$st');
+        overwritten = true;
+      }
       if (!mounted) return;
-      if (reloaded == true) {
+      // One that brought a title alone and has its text filed below says the
+      // latter.
+      if (reloaded == true &&
+          (_adoptions != adoptions || _conflictCopyOf(change) == null)) {
         // The partner's change simply shows: there is no edit of mine on
         // the page for it to have overtaken.
         if (_isCurrentRoute && !_readOnly) {
@@ -514,17 +532,25 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       if (reloaded != null) {
         if (_readOnly || _adoptions != adoptions) return;
         overwritten = true;
-      } else if (!_isOwed(arrival) && !_hasUnsavedText) {
+      } else if (!overwritten && !_isOwed(arrival) && !_hasUnsavedText) {
         // Nothing was read, and nothing typed or landed during the read.
         return;
       }
     }
+    bool hasTitleAlone() =>
+        !overwritten &&
+        !_isOwed(arrival) &&
+        _saves.isSavedContent(_contentController.text);
+    // The same for a page with a title still to be written, which read nothing
+    // above. A text that lands during the read makes the arrival owed.
+    if (hasTitleAlone() && _conflictCopyOf(change) != null) {
+      overwritten = await _rowHoldsOwnText(change.noteId);
+      if (!mounted || !_isInItsDatabase()) return;
+    }
     final copy = _conflictCopyOf(change);
     if (copy == null) return;
     final arriving = copy.content;
-    if (!overwritten &&
-        !_isOwed(arrival) &&
-        _saves.isSavedContent(_contentController.text)) {
+    if (hasTitleAlone()) {
       _adoptLoadedContent(arriving, keepCaret: true, titlePending: true);
       if (_isCurrentRoute) {
         CustomSnackbar.show(
@@ -564,6 +590,23 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         );
       }
     });
+  }
+
+  /// Whether the note holds the text on the screen. Yes too where it cannot be
+  /// read: the other device's is filed then, a duplicate at worst, and never
+  /// put in the place of a text stored nowhere else.
+  Future<bool> _rowHoldsOwnText(String noteId) async {
+    try {
+      final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
+        noteId,
+      );
+      if (!mounted || lazy == null) return false;
+      return isSameText(lazy.content ?? '', _contentController.text);
+    } catch (e, st) {
+      if (!_isInItsDatabase()) rethrow;
+      debugPrint('[NoteEditor] merged note not read: $e\n$st');
+      return true;
+    }
   }
 
   /// A clean page closes; a dirty one keeps its text as a new note — a save
@@ -636,6 +679,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _saves.retarget(kept.id, title: kept.title, content: content);
       // Made for the note the page has left.
       _endClaim();
+      _arriving.removeWhere((a) => a.change.type == NoteChangeType.deleted);
       _position.noteId = kept.id;
       _counterBloc.add(SetNoteContext(noteId: kept.id));
       ShortcutHandlerFactory.counterHandler.setActiveNoteId(kept.id);

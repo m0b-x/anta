@@ -1017,12 +1017,58 @@ void main() {
         expect(released, [note.id]);
       });
 
-      test('by a release where the announcement fails', () async {
+      test('by an announcement of what was merged where its rows cannot be '
+          'read, and by no release: the page is committed', () async {
+        final changes = <NoteChange>[];
+        final subscription = notes.noteChanges.listen(changes.add);
+        addTearDown(subscription.cancel);
         await claim();
         await db.close();
-        await hooks.afterPage('notes', [row(note.id, MergeResult.applied)]);
-        expect(released, [note.id]);
+        await hooks.afterPage('notes', [
+          row(note.id, MergeResult.applied, content: 'theirs now'),
+          row('gone', MergeResult.applied, tombstone: true),
+        ]);
+        await pumpEventQueue();
+        expect(released, isEmpty);
+        expect(
+          [for (final c in changes) (c.noteId, c.type, c.remoteContent)],
+          [
+            (note.id, NoteChangeType.updated, 'theirs now'),
+            ('gone', NoteChangeType.deleted, null),
+          ],
+        );
+        expect(changes.every((change) => change.remote), isTrue);
         db = await openTestDatabase();
+      });
+
+      test('by a release where the merged note is not found to announce, '
+          'though another of its page is', () async {
+        await claim();
+        final other = await db.noteDao.createNote(folderId: 'f1', title: 'O');
+        await db.customStatement('DELETE FROM notes WHERE id = ?', [note.id]);
+        await hooks.afterPage('notes', [
+          row(note.id, MergeResult.applied),
+          row(other.id, MergeResult.applied),
+        ]);
+        expect(released, [note.id]);
+      });
+
+      test('and a quit can wait for its page, from the commit to the '
+          'announcement', () async {
+        await claim();
+        expect(OpenNoteRegistry.announcing, isNull);
+        var announced = false;
+        final subscription = notes.noteChanges.listen((_) => announced = true);
+        addTearDown(subscription.cancel);
+        final page = hooks.afterPage('notes', [
+          row(note.id, MergeResult.applied),
+        ]);
+        await OpenNoteRegistry.announcing!;
+        expect(announced, isTrue);
+        await page;
+        expect(OpenNoteRegistry.announcing, isNull);
+        await hooks.afterPage('folders', const []);
+        expect(OpenNoteRegistry.announcing, isNull);
       });
 
       test('by the next notes page at the latest', () async {

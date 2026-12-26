@@ -533,15 +533,108 @@ void main() {
       });
     });
 
+    for (final (which, row, claimed, over) in const [
+      ('the other device\'s', 'mine', false, 'theirs'),
+      ('the page\'s', 'theirs', true, 'mine'),
+    ]) {
+      test('$which found left out once is filed however often that is tried, '
+          'whatever the note holds by then', () {
+        fakeAsync((async) {
+          notes.failsCreates = true;
+          expect(filedOver(async, row, claimed: claimed), isEmpty);
+
+          // Typed on, then a later merge over that, and then the very text.
+          for (final later in ['mine, and more', 'newer', over]) {
+            notes.put('a', later, title: 'Log');
+            unawaited(unsavedWork.flushAll());
+            async.flushMicrotasks();
+            expect(unsavedWork.hasUnwritten, isTrue);
+          }
+          notes.failsCreates = false;
+          unawaited(unsavedWork.flushAll());
+          async.flushMicrotasks();
+          expect(notes.rows.keys, ['a', 'new-1']);
+          expect(notes.rows['new-1']!.$2, over);
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+    }
+
+    test('that a text of the page landed over since has the other device\'s '
+        'filed, whichever of its texts that was', () {
+      fakeAsync((async) {
+        List<String> filed(String row, {required bool overwritten}) {
+          final before = notes.rows.keys.toSet();
+          notes.put('a', row, title: 'Log');
+          writer.fileMerge(
+            merge(),
+            changed('theirs'),
+            arrived: 'theirs',
+            overwritten: () => overwritten,
+          );
+          async.flushMicrotasks();
+          return [
+            for (final id in notes.rows.keys.toSet().difference(before))
+              if (id != 'a') notes.rows[id]!.$2,
+          ];
+        }
+
+        expect(filed('mine, earlier', overwritten: true), ['theirs']);
+        expect(filed('mine, earlier', overwritten: false), isEmpty);
+        expect(filed('theirs', overwritten: true), isEmpty);
+      });
+    });
+
     group('and that is still to be announced', () {
       void listen() => writer.awaitMerge(merge(claimed: true));
 
-      test('is judged when it comes, once, and nothing is held until then', () {
+      test('has a flush wait for it, and then until its text is filed', () {
+        fakeAsync((async) {
+          notes.put('a', 'theirs', title: 'Log');
+          listen();
+          var flushed = false;
+          unawaited(unsavedWork.flushAll().then((_) => flushed = true));
+          async.elapse(const Duration(seconds: 1));
+          expect(flushed, isFalse);
+
+          final gate = notes.readGate = Completer<void>();
+          notes.announce(changed('theirs'));
+          async.flushMicrotasks();
+          expect(flushed, isFalse);
+          expect(unsavedWork.hasUnwritten, isTrue);
+
+          gate.complete();
+          async.flushMicrotasks();
+          expect(flushed, isTrue);
+          expect(notes.rows['new-1']!.$2, 'mine');
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+
+      test('is unwritten no longer once it is released or taken back', () {
+        fakeAsync((async) {
+          for (final end in [
+            () => OpenNoteRegistry.release('a'),
+            () => expect(writer.takeBack('a', 'mine'), isTrue),
+          ]) {
+            listen();
+            expect(unsavedWork.hasUnwritten, isTrue);
+            var flushed = false;
+            unawaited(unsavedWork.flushAll().then((_) => flushed = true));
+            end();
+            async.flushMicrotasks();
+            expect(flushed, isTrue);
+            expect(unsavedWork.hasUnwritten, isFalse);
+          }
+        });
+      });
+
+      test('is judged when it comes, once, and is unwritten until then', () {
         fakeAsync((async) {
           notes.put('a', 'mine', title: 'Log');
           listen();
           async.elapse(const Duration(hours: 1));
-          expect(unsavedWork.hasUnwritten, isFalse);
+          expect(unsavedWork.hasUnwritten, isTrue);
           expect(async.pendingTimers, isEmpty);
 
           notes

@@ -67,9 +67,29 @@ abstract final class OpenNoteRegistry {
   /// for whoever that handed it to.
   static Stream<String> get released => _released.stream;
 
-  /// Ends the claim on [noteId]: the merge that asked was rolled back, or left
-  /// the note as it was.
+  /// Ends the claim on [noteId]: the merge that asked was rolled back, kept the
+  /// note's own text, or no longer finds the note where it announces it. Never
+  /// for one that wrote and could not read its rows back: that is announced
+  /// from what it wrote (`NoteRepository.announceMerged`).
   static void release(String noteId) => _released.add(noteId);
+
+  static Future<void>? _announcing;
+
+  /// Done once the page of notes that is committed is announced too, null where
+  /// none is under way: a text stored meanwhile may be over one of its own, and
+  /// the editor that wrote it has yet to hear.
+  static Future<void>? get announcing => _announcing;
+
+  /// Runs [announce], the announcement of a page that has just committed, as
+  /// what [announcing] waits for.
+  static Future<void> whileAnnouncing(Future<void> Function() announce) {
+    final done = Completer<void>();
+    final announcing = _announcing = done.future;
+    return announce().whenComplete(() {
+      if (identical(_announcing, announcing)) _announcing = null;
+      done.complete();
+    });
+  }
 }
 
 typedef _OpenEditor = ({

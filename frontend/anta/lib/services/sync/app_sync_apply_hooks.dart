@@ -227,13 +227,16 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   }
 
   @override
-  Future<void> afterPage(String table, List<SyncAppliedRow> rows) async {
-    try {
-      await _applyPage(table, rows);
-    } finally {
-      // Left are those nothing was announced for.
-      if (table == 'notes') _releaseClaims();
-    }
+  Future<void> afterPage(String table, List<SyncAppliedRow> rows) {
+    if (table != 'notes') return _applyPage(table, rows);
+    return OpenNoteRegistry.whileAnnouncing(() async {
+      try {
+        await _applyPage(table, rows);
+      } finally {
+        // Left are those nothing was announced for.
+        _releaseClaims();
+      }
+    });
   }
 
   Future<void> _applyPage(String table, List<SyncAppliedRow> rows) async {
@@ -300,7 +303,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     switch (table) {
       case 'notes':
         await _guard('note changes', () async {
-          await _notes().announceMerged(
+          final announced = await _notes().announceMerged(
             ids,
             inserted: inserted,
             previousParents: {
@@ -309,9 +312,13 @@ class AppSyncApplyHooks implements SyncApplyHooks {
                 id: ?folder,
             },
             bodies: {for (final row in changed) row.rowKey: ?row.content},
+            tombstones: {
+              for (final row in changed)
+                if (row.tombstone) row.rowKey,
+            },
           );
           // The editor hears of these a turn later: a release would come first.
-          _claimed.removeAll(ids);
+          _claimed.removeAll(announced);
         });
       case 'folders':
         await _guard(

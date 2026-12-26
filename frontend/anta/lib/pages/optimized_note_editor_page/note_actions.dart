@@ -101,6 +101,10 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     }
     if (!mounted) return;
     await _flushUnsavedWork();
+    // After the write, which it never delays: that one may have gone over a
+    // text just merged, whose page of changes is announced a moment later. The
+    // app would end in between, and the text never come again.
+    await OpenNoteRegistry.announcing;
     if (!mounted || (_remoteBusy == 0 && _unfiled.isEmpty)) return;
     await _remoteWork;
     if (mounted) await _retryUnfiled();
@@ -151,6 +155,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
             onKept: tellKept,
             database: _database,
           );
+    // Asked by several, and tried once.
+    late final isKept = _isTextKept(noteId, keptBeside);
     LateMerge mergeInto(String id, {required bool claimed}) => (
       noteId: id,
       held: _contentController.text,
@@ -160,7 +166,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         title: _titleController.text,
         folderId: _folderId,
       ),
-      keptBeside: keptBeside,
+      keptBeside: isKept,
       onKept: tellKept,
     );
     for (final (arrival, filing) in undealtWith) {
@@ -177,6 +183,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
                 await filing.attempt;
                 return !_unfiled.contains(filing);
               },
+        overwritten: () => _saves.bodyLandings > arrival.landings,
         database: _database,
       );
     }
@@ -186,6 +193,18 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         database: _database,
       );
     }
+  }
+
+  /// Whether the text of a page that went from [noteId] is a note of its own
+  /// already: by the filing it had under way for a deleted one, which holds it
+  /// or has the rest written into it, or because [keptBeside] says so.
+  Future<bool> _isTextKept(String? noteId, Future<bool>? keptBeside) async {
+    for (final filing in List.of(_unfiled)) {
+      if (filing.keepsText) await filing.attempt;
+    }
+    final kept = _keptAs;
+    if (kept != null && kept.note.id != noteId) return true;
+    return await keptBeside ?? false;
   }
 
   /// Where [note] belongs once the page's writes are over, and its filing of a

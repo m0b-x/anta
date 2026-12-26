@@ -327,6 +327,11 @@ class FolderShelf extends Fake implements FolderStorageService {
   @override
   Future<String> nearestLiveFolderId(String folderId) async =>
       nearest ?? folderId;
+
+  /// What the folder picker lists: nothing.
+  @override
+  Future<List<model.Folder>> loadAllFoldersForParent(String? parentId) async =>
+      const [];
 }
 
 /// The real note editor in the Mac's shell, over a [NoteShelf].

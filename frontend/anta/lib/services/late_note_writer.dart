@@ -68,8 +68,8 @@ typedef LateMerge = ({
   /// Makes a text a note of its own beside the merged one.
   KeptNote Function(NoteChange change, String text) copy,
 
-  /// Whether [LateNoteWriter.write] had to make [held] a note of its own; null
-  /// where there was nothing to write.
+  /// Whether [held] has become a note of its own, by the page's last filing or
+  /// by [LateNoteWriter.write]; null where nobody could have made it one.
   Future<bool>? keptBeside,
 
   /// Called once [held] has become a note here.
@@ -150,12 +150,15 @@ class LateNoteWriter {
   /// Files whichever text the merge announced by [change] left out of the note
   /// ([_LateMerge]). [arrived] is the other device's, null for one the page had
   /// shown; [filed] waits for the page's own filing of it and says whether that
-  /// landed.
+  /// landed; [overwritten] is asked once the page's writes are over whether one
+  /// landed since [arrived] did, which is then under it, whichever text of the
+  /// page's the note holds.
   void fileMerge(
     LateMerge merge,
     NoteChange change, {
     required String? arrived,
     Future<bool> Function()? filed,
+    bool Function()? overwritten,
     int? database,
   }) => _hold(
     _LateMerge(
@@ -166,12 +169,14 @@ class LateNoteWriter {
       change,
       arrived,
       filed,
+      overwritten,
     ),
   );
 
   /// [fileMerge] for one the page took on (`OpenNoteRegistry`) and went before
-  /// it was announced. Until it is, nothing is held, only listened for; and a
-  /// claim that is released was over a merge that wrote nothing.
+  /// it was announced. Until it is, no try is made, but it counts as unwritten
+  /// and a flush waits for it, as for the claim of a page that is still up. One
+  /// that is released is over: that merge left nothing in the note.
   ///
   /// Not over another database: the announcement does not come there, and what
   /// the note holds once its own is back says which text was left out
@@ -184,9 +189,15 @@ class LateNoteWriter {
     _followDatabase();
     final noteId = merge.noteId;
     _awaited.remove(noteId)?.cancel();
+    final over = Completer<void>();
     _awaited[noteId] = (
       merge: merge,
       database: now,
+      over: over,
+      release: _unsavedWork.registerHolder(
+        () => over.future,
+        isWritten: () => false,
+      ),
       changes: _notes.changes.listen((change) {
         if (!change.remote || change.noteId != noteId) return;
         if (change.type != NoteChangeType.updated &&
@@ -297,12 +308,18 @@ class LateNoteWriter {
 typedef _AwaitedMerge = ({
   LateMerge merge,
   int database,
+  Completer<void> over,
+  VoidCallback release,
   StreamSubscription<NoteChange> changes,
   StreamSubscription<String> releases,
 });
 
 extension on _AwaitedMerge {
+  /// Whoever holds the text from here on registers before the flush that waits
+  /// here goes on, and is waited for in its turn.
   void cancel() {
+    release();
+    over.complete();
     unawaited(changes.cancel());
     unawaited(releases.cancel());
   }
@@ -416,9 +433,9 @@ abstract class _LateWork {
 }
 
 /// The text a merge left out of its note, decided by what the note holds once
-/// every write of the page's own is over: the other device's where that is the
-/// page's last text, and else the page's, where the merge was told that the
-/// page would see to it.
+/// every write of the page's own is over: the other device's where any text of
+/// the page is over it, and the page's last one where the note does not hold
+/// that and the merge was told that the page would see to it.
 class _LateMerge extends _LateWork {
   _LateMerge(
     super.notes,
@@ -428,17 +445,34 @@ class _LateMerge extends _LateWork {
     this.change,
     this.arrived,
     Future<bool> Function()? filed,
+    this.overwritten,
   ) : _filed = filed?.call();
 
   final LateMerge merge;
   final NoteChange change;
   final String? arrived;
   final Future<bool>? _filed;
+  final bool Function()? overwritten;
+
+  /// The texts found left out of the note, decided at the first look at it and
+  /// for good: a try that failed is followed by one that files them, whatever
+  /// the note holds by then. An edit or a merge in between must not have them
+  /// read as nobody's.
+  ({String? arrived, String? held})? _owed;
 
   bool _kept = false;
 
   @override
   Future<void> write() async {
+    final owed = _owed ??= await _decide();
+    if (owed.arrived case final arrived?) await _keepOnce(arrived);
+    if (owed.held case final held?) {
+      await _keepOnce(held);
+      _kept = true;
+    }
+  }
+
+  Future<({String? arrived, String? held})> _decide() async {
     final filed = await _filed ?? false;
     final keptBeside = await merge.keptBeside ?? false;
     final row = await notes.getNoteMetadata(merge.noteId);
@@ -446,29 +480,34 @@ class _LateMerge extends _LateWork {
         ? null
         : (await notes.loadNoteWithContent(row.id))?.content ?? '';
     ensureHeld();
+    bool isLeftOut(String text) =>
+        text.trim().isNotEmpty && (body == null || !isSameText(body, text));
     final isOver = body != null && isSameText(body, merge.held);
+    final arrived = this.arrived;
     // A note deleted since holds neither, and a page that had begun to file
     // the other device's text would have gone on.
-    if (!filed && (isOver || (body == null && _filed != null))) {
-      if (arrived case final arrived?) await _keepOnce(arrived, body);
-    }
-    if (!isOver && merge.claimed && !keptBeside) {
-      _kept = await _keepOnce(merge.held, body);
-    }
+    final isOwed =
+        isOver ||
+        (overwritten?.call() ?? false) ||
+        (body == null && _filed != null);
+    return (
+      arrived: arrived != null && !filed && isOwed && isLeftOut(arrived)
+          ? arrived
+          : null,
+      held: merge.claimed && !keptBeside && isLeftOut(merge.held)
+          ? merge.held
+          : null,
+    );
   }
 
   /// The texts that are notes by now: a try that failed between two of them
   /// is followed by one that makes the second alone.
   final Set<String> _made = {};
 
-  /// Makes [text] a note unless it is empty or [body], the merged note's own;
-  /// whether it is one.
-  Future<bool> _keepOnce(String text, String? body) async {
-    if (text.trim().isEmpty) return false;
-    if (body != null && isSameText(body, text)) return false;
-    if (_made.contains(text)) return true;
+  Future<void> _keepOnce(String text) async {
+    if (_made.contains(text)) return;
     await keep(merge.copy(change, text));
-    return _made.add(text);
+    _made.add(text);
   }
 
   @override
