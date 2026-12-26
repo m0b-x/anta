@@ -1,6 +1,6 @@
 # ANTA for macOS — W2, Notes (2026-12-25)
 
-**Status: IN PROGRESS — N0, the safety net, is committed (`481537e6`); of N1, the lists' places are committed (`9fba8f83`) and their review answered (`6f7cfb85`, N15–N17); the list's toolbar is committed (`6494f0a6`) with what its two reviews led to (`81c3d393`, N18–N19), and the review of that is answered (`939750ed`); N2, the rows under a pointer, is committed (`1120b5d5`, `81b3cd55`, N20–N21) and its reviews answered (`3fb08254`, `15ad0e60`, N22–N24), the last of these to be read with the next slice: N3, the sidebar's folders. Issue #31, branch `feature/31-macos-notes`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — N0, the safety net, is committed (`481537e6`); of N1, the lists' places are committed (`9fba8f83`) and their review answered (`6f7cfb85`, N15–N17); the list's toolbar is committed (`6494f0a6`) with what its two reviews led to (`81c3d393`, N18–N19), and the review of that is answered (`939750ed`); N2, the rows under a pointer, is committed (`1120b5d5`, `81b3cd55`, N20–N21) and its reviews answered (`3fb08254`, `15ad0e60`, N22–N24); N3, the sidebar's folders, is committed (`e552443c`, `0f937ac5`, N25–N26) and being reviewed, `15ad0e60` with it. Next: N4, the selection and the keys. Issue #31, branch `feature/31-macos-notes`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -46,6 +46,8 @@ The lead's, 2026-12-25, from the program's §5.8 (boards 1 and 10), the survey's
 | N22 | An order made by hand is never held, and a drag's order is the one read back after it. Amends N20 | 2026-12-26, from the review of `1120b5d5`: no save moves a row in it, while another device's drag does, and with that one not shown the next drag here wrote it away |
 | N23 | A right-click on a partner's folder opens one line that says why nothing on it can be changed. Amends N21 | 2026-12-26, from the design review: a click that opens nothing looks broken, and the partner's note beside it does open a menu |
 | N24 | ⌃Return opens the menu of the row that has the keys, for VoiceOver as well: the row with the keys is the one it reads. In a drag of several every picked row dims, not the one under the pointer alone. Both are N4's. Amends N8 | The same review: Rename, Label, Move and Send a copy were in reach of the mouse's second button alone. An action offered to VoiceOver on the row itself would not arrive: Flutter's macOS bridge passes on the press and the focus and no other (read in the engine of 3.50) |
+| N25 | The folder that holds the selected one is unfolded as that one is picked, at a launch, and as a move puts it there. Folded by hand after that it stays folded, and is the selected row itself. Says what N11 left open | 2026-12-26, as built in `e552443c`: something has to say where one is, and a folder that opens again under the hand that closed it fights that hand |
+| N26 | A folder moved while it is open takes its new place at once, wherever the move was made: the list column gets the road N15 would give it, a page still on that road stays as it is, and the detail keeps its note. It is no pick: it asks no guard and calls off nothing. Over All notes, Recent or Root it stays where it lies | 2026-12-26, as built in `0f937ac5`: one moved to the top kept a way back into the folder it had left, and one moved below the two levels stood as a section that no row of the sidebar showed |
 
 ## 4. The spec
 
@@ -80,6 +82,11 @@ Survey area 3 in `docs/macos-program-survey.md` holds the rows by number, read a
   - A flat row says `selected` on the node around it, and its stripe is not merged into a node of its own.
   - A flow picks a row by `click <row> --secondary` and `row-action-select`; an import gives notes fresh ids, so `41_row_menu` finds its notes by title.
   - For the editor: a note's last write has to be out before the note leaves the detail. One announced later moves its row only at the read after the next.
+- **From the sidebar slice (`e552443c`, `0f937ac5`).**
+  - `SidebarFoldersBloc` lives as long as the window, the sidebar hidden or not, and reads everything again once a burst of changes; an auto-save reads nothing. The person's folders come by code point, as the Name sort has them, the partner's as Root's list has them, the case let go.
+  - The chevron is a node of its own beside the row's, since the row's own expand action does not reach VoiceOver (N24), and it is no tab stop: → and ← unfold and fold the row that has the keys, and neither leaves it.
+  - The folder page asks for its new road once its ancestors are read whole, and again when it is shown: a covered page is refused (`ShellController.takeRoad`). A page still on the road keeps its entry, its selection with it.
+  - Beside the sidebar a flow meets a folder's name twice, the sidebar's first: the list's row is `"Money" --nth 1`, one that is not in the list `--nth 1 --gone`, All notes' page `id:all-notes-search`.
 
 ## 7. Slices
 
@@ -110,7 +117,7 @@ Survey area 3 in `docs/macos-program-survey.md` holds the rows by number, read a
 - **Dragging a note onto a sidebar folder**, and a plain drag to reorder outside a selection (program §8, "not asked").
 - **A right-click on a sidebar folder.**
 - **The note picker and the folder picker as popovers** (W5's anchor).
-- **A folder moved across the two-level line keeps its old place** until it is opened again: one moved to the top stays over its old parent with the old way back, one moved below stays a section with no row in the sidebar. `_moveCurrentFolder` in the folder page reads the folder and its ancestors again, not its place; N3, which shows a move in the sidebar, is where it is placed anew by its road (N15).
+- **The Windows golden set's `shell_*` images** still have Root's old glyph: they are drawn anew on that machine, from this branch's tip, before its suite is run there.
 - **Search hits beside an edited note** keep their old snippet once a note sits in the detail: they are run again only on `didPopNext`, and `SearchBloc` hears no change. N5's.
 - **The counts of a deep folder with many of both** are still cut with the sidebar away ("1 folder, 45 notes" wants 84 pt of 71): N5 moves Search out of the list's bar and gives the width back.
 - **The capitals of "New folder" and "New Note"** differ between the toolbar and the menu bar: W9's wording pass.

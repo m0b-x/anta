@@ -165,8 +165,8 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Back / path | button, value = the title it leads to / button, the full path | `shell-list-back` / new `shell-list-path` |
 | Row | button; `selected` for the current and for the selected row | `browser-row-<id>`, `browser-drag-handle-<n>` |
 | A row's menu | the phone's action ids, and `row-action-label`; on a partner's folder one entry, off, whose label says why | `row-action-reason` |
-| Sidebar folder | button, "name, count", `selected` | `sidebar-root`; new `sidebar-folder-<id>` |
-| Its chevron | button with `expanded`, "Show subfolders" / "Hide subfolders" (new) | new `sidebar-folder-toggle-<id>` |
+| Sidebar folder | button, "name, count", `selected`, and `expanded` where it holds others | `sidebar-root`; `sidebar-folder-<id>` |
+| Its chevron | button, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
 | Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
 
 New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels.
