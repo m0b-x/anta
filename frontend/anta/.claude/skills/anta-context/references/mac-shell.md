@@ -59,5 +59,6 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 
 - `useMacLayout(tester, surface:)` (`test/support/mac_layout_variant.dart`) makes the rest of a test the Mac app; `MacLayoutVariant` is the same as a variant.
 - `ShellHarness` (`test/widgets/support/shell_harness.dart`) is the Mac's home as `main.dart` mounts it: `pump(tester, surface:, locale:)`, `open(destination)`, `cover(page, from:)`, `controller`, `navigator`, and `places:` for a test's own place rules; `StubPage('name')` is a page to seat.
+- A golden of a Mac surface (`test/goldens/support/golden_matrix.dart`): a cell of `macGoldenCells`, `setGoldenSurface(tester, cell)`, `pumpWidget(goldenShellApp(cell, ShellHarness(root: page)))`, `expectGolden('name', cell)`. Under `test/goldens/` only, Roboto stands in for the Mac's system font. A new golden is drawn on both machines from the same commit.
 - A new `popUntil` anywhere under `lib/` or `packages/` turns `app_shell_wiring_test.dart` red until it is checked against a home that refuses a pop.
 - The device: `qa pass mac -d macos` (`tool/qa/flows/mac/`); the Mac's verbs are in `qa-emulator/references/verbs.md`, and every flow ends with `errors --strict`.
