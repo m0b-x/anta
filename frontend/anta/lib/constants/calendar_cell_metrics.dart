@@ -17,17 +17,19 @@ abstract final class CalendarCellMetrics {
   /// The week numbers' column before the seven.
   static const double weekNumberWidth = 28;
 
-  /// The narrowest cell that names its events: a title then has room for five
-  /// to seven letters.
-  static const double titleMinWidth = 60;
+  /// The narrowest cell that names its events, at the text's own size: a title
+  /// then has room for five to seven letters.
+  static const double _titleMinWidth = 60;
 
-  /// The most titles a day has in Month. The longer rows of the other formats
-  /// name as many as they hold.
+  /// The most titles a day has in Month, and one more where that is the last.
+  /// The longer rows of the other formats name as many as they hold.
   static const int monthTitleCap = 4;
 
   /// The day's number, centred in a box at the top end that is its disc or
-  /// ring when the day is today.
+  /// ring when the day is today, and grows with the text no further than it
+  /// fits the ring.
   static const double numberSize = 13;
+  static const double numberMaxTextScale = 1.15;
   static const double numberBox = 24;
   static const double todayRingWidth = 1.6;
   static const double todayTonalWash = 0.16;
@@ -71,9 +73,11 @@ abstract final class CalendarCellMetrics {
   /// The hairline round a stripe too pale for the ground, as the bars draw it.
   static const double stripeOutline = 0.4;
 
-  /// An all-day event's ground, of its stripe's colour; a missed one has
-  /// [missedGroundScale] of it.
+  /// An all-day event's ground, of its stripe's colour, and what is left of it
+  /// on a day with a tint of its own, under which a title has to stay
+  /// readable; a missed one has [missedGroundScale] of either.
   static const double allDayGround = 0.18;
+  static const double allDayGroundOnTint = 0.1;
   static const double missedGroundScale = 0.5;
 
   /// The shape the day's tint and the selection share inside the cell.
@@ -102,6 +106,11 @@ abstract final class CalendarCellMetrics {
   /// One line of a cell's text at [scaler], in whole pixels.
   static double lineHeight(TextScaler scaler) =>
       (scaler.scale(textSize) * textHeight).ceilToDouble();
+
+  /// The narrowest cell that names its events at [scaler]: as many letters of
+  /// a title at every size.
+  static double titleMinWidth(TextScaler scaler) =>
+      scaler.scale(_titleMinWidth);
 
   /// The lowest row that names events: the number's zone, one title and
   /// "+N more".

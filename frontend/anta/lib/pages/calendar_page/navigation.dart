@@ -35,15 +35,17 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   void _goToToday() {
     final today = DateTime.now();
     final normalized = DateTime.utc(today.year, today.month, today.day);
-    // A turn under way has not told the bloc yet: to it today can be where it
-    // stands already, and the grid would slide on.
-    if (_turningTo != null) _slideTo(_gridPages!.page!.round());
     _linkedDate.wentHome();
-    // Home is shown as an arrival (D22): the focus move that follows finds
-    // today's unit already recorded and reports nothing.
     final bloc = context.read<CalendarBloc>();
     if (bloc.state case CalendarPageLoaded(:final format)) {
-      final home = _gridUnitOf(normalized, format, _appearance.weekStart);
+      final weekStart = _appearance.weekStart;
+      // A grid on the move, by a turn or a swipe, may not have told the bloc
+      // yet: to it today can be where it stands already, and the grid would
+      // slide on.
+      if (_gridMoves) _slideTo(_gridPageOf(normalized, format, weekStart));
+      // Home is shown as an arrival (D22): the focus move that follows finds
+      // today's unit already recorded and reports nothing.
+      final home = _gridUnitOf(normalized, format, weekStart);
       _linkedDate.shows(home.first, home.last, arrival: true);
     }
     bloc.add(
@@ -56,15 +58,27 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   }
 
   /// Turns the grid by [pages] of its format, from the page a turn under way
-  /// is going to, so that quick presses all count. The selected day stays.
+  /// is going to, so that quick presses all count, else from the page of the
+  /// day in focus: the package is told of that one before it slides there. The
+  /// selected day stays.
   ///
   /// It is the pages that move, as under a swipe and under the package's own
   /// arrows, and the bloc hears of the month they show. Told of the target
   /// first, it would hear of each month passed on the way as a step back.
   void _turnPage(int pages) {
+    final state = context.read<CalendarBloc>().state;
+    if (_gridPages?.hasClients != true || state is! CalendarPageLoaded) return;
+    _slideTo((_turningTo ?? _focusedPageOf(state)) + pages);
+  }
+
+  int _focusedPageOf(CalendarPageLoaded state) =>
+      _gridPageOf(state.focusedDay, state.format, _appearance.weekStart);
+
+  bool get _gridMoves {
     final grid = _gridPages;
-    if (grid == null || !grid.hasClients) return;
-    _slideTo((_turningTo ?? grid.page!.round()) + pages);
+    return grid != null &&
+        grid.hasClients &&
+        grid.position.isScrollingNotifier.value;
   }
 
   void _slideTo(int page) {
@@ -73,6 +87,7 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     final last = (position.maxScrollExtent / position.viewportDimension)
         .round();
     final target = page.clamp(0, last);
+    final turn = ++_turns;
     _turningTo = target;
     unawaited(
       grid
@@ -81,11 +96,58 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
             duration: _CalendarTable.turnDuration,
             curve: _CalendarTable.turnCurve,
           )
-          // Also where another move ends it, which may be the next turn's.
+          // Also where another move ends it.
           .whenComplete(() {
-            if (_turningTo == target) _turningTo = null;
+            if (turn != _turns) return;
+            _turningTo = null;
+            unawaited(_tellOfPage(target));
           }),
     );
+  }
+
+  /// Tells the bloc of [page] where the grid has come to rest on it and the
+  /// package has not: it passes the page beside a date it slides to without a
+  /// word, and a turn back to that one brings it no new page to tell of.
+  Future<void> _tellOfPage(int page) async {
+    // What the bloc was told meanwhile moves the grid as it is built.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || _gridMoves) return;
+    final grid = _gridPages!;
+    final bloc = context.read<CalendarBloc>();
+    final state = bloc.state;
+    if (!grid.hasClients || grid.page != page || state is! CalendarPageLoaded) {
+      return;
+    }
+    final pages = page - _focusedPageOf(state);
+    if (pages == 0) return;
+    final DateTime(:year, :month, :day) = state.focusedDay;
+    // The day the package names on a page it turns to.
+    final focused = switch (state.format) {
+      CalendarFormat.month => DateTime.utc(year, month + pages),
+      CalendarFormat.twoWeeks => DateTime.utc(year, month, day + pages * 14),
+      CalendarFormat.week => DateTime.utc(year, month, day + pages * 7),
+    };
+    bloc.add(ChangeFocusedDay(focusedDay: CalendarBounds.clamp(focused)));
+  }
+
+  /// Keeps a slide on its way to its page when the grid's width changes under
+  /// it, as when the day column or the sidebar comes or goes. A slide runs to
+  /// a point in pages of the width it began with: on pages of another it ends
+  /// decades away. It is ended on its page instead. A swipe finds its page
+  /// anew by itself.
+  bool _keepPageOverWidth(ScrollMetricsNotification notification) {
+    final width = notification.metrics.viewportDimension;
+    final isChanged = _gridWidth != null && _gridWidth != width;
+    _gridWidth = width;
+    if (!isChanged || !_gridMoves) return false;
+    final grid = _gridPages!;
+    final state = context.read<CalendarBloc>().state;
+    final isSwipe =
+        _turningTo == null &&
+        grid.position.userScrollDirection != ScrollDirection.idle;
+    if (isSwipe || state is! CalendarPageLoaded) return false;
+    grid.jumpToPage(_turningTo ?? _focusedPageOf(state));
+    return false;
   }
 
   /// Selects [day] from something in its cell as a click on the cell does,
@@ -123,8 +185,10 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     unawaited(_sheets.openDetail(context, event, day));
   }
 
-  /// "+N more": the day and the column that lists all of it.
+  /// "+N more": the day, and the column, which in its Day mode lists all of
+  /// it. Not under a sheet that is on its way, as in [_openTitle].
   void _showDay(DateTime day) {
+    if (_sheetGuard.isOpen) return;
     _selectInGrid(day);
     DayColumnHidden.instance.value = false;
   }

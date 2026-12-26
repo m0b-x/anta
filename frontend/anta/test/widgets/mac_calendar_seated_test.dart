@@ -208,9 +208,9 @@ void main() {
           expect(tester.getSize(bar), Size(page.width, 52));
           expect(tester.getRect(calendar.table), Offset(page.left, 96) & grid);
           expect(tester.getSize(calendar.grid), grid);
-          final cell = tester.getSize(calendar.cell(day));
-          expect(cell.height, moreOrLessEquals(rowHeight, epsilon: 0.01));
-          expect(cell.width, moreOrLessEquals(grid.width / 7, epsilon: 0.01));
+          final slot = tester.getSize(calendar.slot(day));
+          expect(slot.height, moreOrLessEquals(rowHeight, epsilon: 0.01));
+          expect(slot.width, moreOrLessEquals(grid.width / 7, epsilon: 0.01));
           expect(
             tester.getRect(find.byType(CalendarDayColumn)),
             Rect.fromLTRB(page.right - 320, 52, page.right, page.bottom),
@@ -279,6 +279,60 @@ void main() {
       }
     }
 
+    for (final (surface, format, rowHeight) in [
+      (const Size(739, 800), month, 680 / 6),
+      (small, twoWeeks, 180.0),
+      (small, week, 360.0),
+    ]) {
+      for (final (most, zoom, height) in [
+        (3, 1.0, 62.0),
+        (6, 1.0, 76.0),
+        // Higher by what "+N" has grown.
+        (3, 1.3, 63.0),
+        (3, 2.0, 63.0),
+      ]) {
+        testWidgets('in a row of ${rowHeight.round()} in ${format.name}, up to '
+            '$most bars at a text zoom of $zoom stand under their own number, '
+            'in a cell of ${height.round()} at its top, and all of the row is '
+            'the day', (tester) async {
+          await calendar.real(
+            tester,
+            () => calendar.settings.setCalendarMaxDayBars(most),
+          );
+          await calendar.pump(
+            tester,
+            surface: surface,
+            format: format,
+            day: SeatedCalendar.six,
+            zoom: zoom,
+          );
+          final slot = tester.getRect(calendar.slot(SeatedCalendar.six));
+          expect(slot.height, moreOrLessEquals(rowHeight, epsilon: 0.01));
+          final cell = tester.getRect(calendar.cell(SeatedCalendar.six));
+          expect(cell.topLeft, slot.topLeft);
+          expect(cell.width, moreOrLessEquals(slot.width, epsilon: 0.01));
+          expect(cell.height, height);
+          final (over, under) = clearance(tester, SeatedCalendar.six);
+          expect(over, greaterThanOrEqualTo(-0.01));
+          expect(under, 4);
+          expect(
+            tester
+                .widget<CalendarDayBars>(calendar.bars(SeatedCalendar.six))
+                .maxBars,
+            most,
+          );
+
+          final beside = DateTime.utc(2025, 6, 25);
+          await calendar.clickAt(
+            tester,
+            tester.getRect(calendar.slot(beside)).bottomCenter -
+                const Offset(0, 6),
+          );
+          expect(calendar.selected, beside);
+        });
+      }
+    }
+
     /// Swipes the grid on to its next page and calls [look] after each step,
     /// on both sides of the moment that page's month becomes the shown one.
     Future<void> swipeOn(WidgetTester tester, VoidCallback look) async {
@@ -319,14 +373,18 @@ void main() {
     });
 
     testWidgets('the rail says what the page it is on has room for while '
-        'February turns to March', (tester) async {
+        'May turns to June', (tester) async {
       await calendar.real(tester, () async {
         await calendar.settings.setCalendarDayRailStyle(DayRailStyle.dot);
         await calendar.settings.setCalendarMaxDayRailMarks(5);
+        // For a cell of 55, which the rows of May have and those of June not.
+        await calendar.settings.setCalendarMarkerStyle(
+          CalendarMarkerStyle.dots,
+        );
       });
-      final february = SeatedCalendar.february;
-      final march = DateTime.utc(2021, 3, 10);
-      await calendar.pump(tester, surface: small, day: february);
+      final may = SeatedCalendar.may;
+      final june = SeatedCalendar.june;
+      await calendar.pump(tester, surface: small, day: may);
       for (var i = 1; i <= 6; i++) {
         await calendar.dispatch(
           tester,
@@ -334,7 +392,7 @@ void main() {
             event: SeatedCalendar.checkup.copyWith(
               id: 'kept$i',
               title: 'Kept $i',
-              startDate: DateTime.utc(2021, 2),
+              startDate: DateTime.utc(2025, 5),
               rule: const DailyRecurrence(),
               tracksPresence: true,
             ),
@@ -344,16 +402,16 @@ void main() {
       await showChips(tester);
       String? label(DateTime day) =>
           tester.widget<CalendarDayBars>(calendar.bars(day)).railLabel;
-      expect(label(february), endsWith('Kept 4, +2'));
+      expect(label(may), endsWith('Kept 4, +2'));
 
       final months = <int>{};
       await swipeOn(tester, () {
-        if (calendar.cell(march).evaluate().isEmpty) return;
+        if (calendar.cell(june).evaluate().isEmpty) return;
         months.add(calendar.state.focusedDay.month);
-        expect(label(february), endsWith('Kept 4, +2'));
-        expect(label(march), endsWith('Kept 3, +3'));
+        expect(label(may), endsWith('Kept 4, +2'));
+        expect(label(june), endsWith('Kept 3, +3'));
       });
-      expect(months, {2, 3});
+      expect(months, {5, 6});
     });
 
     for (final (name, turn) in [
@@ -469,7 +527,7 @@ void main() {
             isEmpty,
           );
           expect(
-            tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+            tester.getSize(calendar.slot(SeatedCalendar.june)).height,
             moreOrLessEquals(height / weeks, epsilon: 0.01),
           );
           expect(tester.getSize(panel).height, surface.height - 53);
@@ -521,7 +579,7 @@ void main() {
                       ChangeCalendarFormat(format: format),
                     );
                     expect(
-                      tester.getSize(calendar.cell(SeatedCalendar.june)).height,
+                      tester.getSize(calendar.slot(SeatedCalendar.june)).height,
                       moreOrLessEquals(height / weeks, epsilon: 0.01),
                     );
                   }
@@ -753,8 +811,10 @@ void main() {
     testWidgets('its lists end 16 under their last row, with no room kept for '
         'a button over them', (tester) async {
       await pumpAgenda(tester);
-      Finder list(Type view) =>
-          find.descendant(of: find.byType(view), matching: find.byType(ListView));
+      Finder list(Type view) => find.descendant(
+        of: find.byType(view),
+        matching: find.byType(ListView),
+      );
       final tails = <Type, double>{
         UpcomingAgendaView: tester
             .widget<AgendaListView>(find.byType(AgendaListView))

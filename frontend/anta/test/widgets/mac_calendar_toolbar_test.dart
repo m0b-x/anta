@@ -865,6 +865,132 @@ void main() {
       );
     });
 
+    testWidgets('Today pressed before a swipe away from it is half-way over '
+        'brings it back too', (tester) async {
+      await calendar.pump(tester);
+      final today = calendar.byId(SemanticsIds.calendarToday);
+      await calendar.click(tester, today);
+      final home = calendar.state;
+      final from = tester.getCenter(calendar.grid);
+      final swipe = await tester.startGesture(from);
+      for (var i = 1; i <= 8; i++) {
+        await swipe.moveBy(
+          const Offset(-25, 0),
+          timeStamp: Duration(milliseconds: 8 * i),
+        );
+      }
+      await calendar.frame(tester);
+      await swipe.up(timeStamp: const Duration(milliseconds: 65));
+      await calendar.frame(tester);
+      expect(calendar.state, home, reason: 'the swipe is not half-way yet');
+      await clickInATurn(tester, today);
+      await calendar.settle(tester);
+      expect(calendar.state, home);
+      expect(
+        tester
+            .widget<CalendarTitleCell>(calendar.cell(home.selectedDay))
+            .isOutside,
+        isFalse,
+      );
+    });
+
+    /// Selects [day] as a date picked does, whose page the package slides to
+    /// by itself, and lets it run as [clickInATurn] does.
+    Future<void> pickInATurn(WidgetTester tester, DateTime day) async {
+      calendar.bloc.add(SeatedCalendar.select(day));
+      await calendar.answer(tester);
+      await calendar.frame(tester);
+      await calendar.frame(tester, const Duration(milliseconds: 40));
+      await calendar.answer(tester);
+    }
+
+    // The package comes to a date from the page beside it.
+    for (final (isLater, from, shown, focused) in [
+      (true, DateTime.utc(2025, 9, 10), 'July 2025', DateTime.utc(2025, 7)),
+      (false, DateTime.utc(2025, 3, 10), 'May 2025', DateTime.utc(2025, 5)),
+    ]) {
+      testWidgets('an arrow clicked while the grid still comes to a date from '
+          '${isLater ? 'a later' : 'an earlier'} month counts from the month '
+          'of the date', (tester) async {
+        await calendar.pump(tester, day: from);
+        await pickInATurn(tester, SeatedCalendar.june);
+        await clickInATurn(tester, isLater ? calendar.next : calendar.previous);
+        await calendar.settle(tester);
+        expect(name(tester).data, shown);
+        expect(calendar.state.focusedDay, focused);
+        expect(calendar.selected, SeatedCalendar.june);
+        expect(
+          calendar.cell(focused.add(const Duration(days: 14))),
+          findsOneWidget,
+          reason: 'the grid shows the month its header names',
+        );
+      });
+    }
+
+    testWidgets('one on Previous after two on Next, the second past the last '
+        'page, goes back to the month they came from', (tester) async {
+      await calendar.pump(tester, day: DateTime.utc(2100, 11, 10));
+      await clickInATurn(tester, calendar.next);
+      await clickInATurn(tester, calendar.next);
+      await clickInATurn(tester, calendar.previous);
+      await calendar.settle(tester);
+      expect(name(tester).data, 'November 2100');
+    });
+
+    group('a page on its way comes to its month', () {
+      final columnHidden = DayColumnHidden.instance;
+      for (final (how, start, day) in [
+        (
+          'by an arrow',
+          (WidgetTester tester) => clickInATurn(tester, calendar.next),
+          DateTime.utc(2025, 7, 16),
+        ),
+        for (final (how, day) in [
+          ('to a date of the next month', DateTime.utc(2025, 7, 16)),
+          ('to a date years ahead', DateTime.utc(2031, 4, 16)),
+        ])
+          (how, (WidgetTester tester) => pickInATurn(tester, day), day),
+      ]) {
+        for (final isHidden in [false, true]) {
+          testWidgets(
+            '$how where the day column ${isHidden ? 'comes' : 'goes'} '
+            'meanwhile',
+            (tester) async {
+              columnHidden.value = isHidden;
+              await calendar.pump(tester);
+              final width = tester.getSize(calendar.grid).width;
+              await start(tester);
+              columnHidden.value = !isHidden;
+              await calendar.settle(tester);
+              expect(tester.getSize(calendar.grid).width, isNot(width));
+              expect(name(tester).data, DateFormat.yMMMM('en').format(day));
+              expect(calendar.state.focusedDay.month, day.month);
+              expect(calendar.cell(day), findsOneWidget);
+            },
+          );
+        }
+      }
+
+      testWidgets('by a swipe, which settles where it was going', (
+        tester,
+      ) async {
+        await calendar.pump(tester);
+        final swipe = await tester.startGesture(
+          tester.getCenter(calendar.grid),
+        );
+        for (var i = 0; i < 12; i++) {
+          await swipe.moveBy(const Offset(-40, 0));
+          await calendar.frame(tester);
+        }
+        await swipe.up();
+        await calendar.frame(tester);
+        columnHidden.value = true;
+        await calendar.settle(tester);
+        expect(name(tester).data, 'July 2025');
+        expect(calendar.cell(DateTime.utc(2025, 7, 16)), findsOneWidget);
+      });
+    });
+
     testWidgets('the weekdays stand in 24 at 11, and the week numbers, when '
         "on, in a column of 28 on the line of the days' numbers", (
       tester,
@@ -1016,6 +1142,30 @@ void main() {
         expect(calendar.cell(SeatedCalendar.june), findsNothing);
         expect(calendar.selected, SeatedCalendar.june);
       });
+    }
+
+    for (final format in [twoWeeks, week]) {
+      for (final start in CalendarWeekStart.values) {
+        testWidgets('Next turns ${format.name} from ${start.name} by one page '
+            'whatever day is in focus', (tester) async {
+          await calendar.real(
+            tester,
+            () => calendar.settings.setCalendarWeekStart(start),
+          );
+          await calendar.pump(tester, format: format);
+          final days = format == week ? 7 : 14;
+          for (var i = 0; i < days; i++) {
+            final day = DateTime.utc(2025, 6, 9 + i);
+            await calendar.dispatch(tester, SeatedCalendar.select(day));
+            await run(tester, AppCommandId.goToNext);
+            expect(
+              calendar.state.focusedDay,
+              DateTime.utc(2025, 6, 9 + i + days),
+              reason: 'from $day',
+            );
+          }
+        });
+      }
     }
 
     for (final (format, start) in [

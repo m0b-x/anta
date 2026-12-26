@@ -145,7 +145,12 @@ mixin _CalendarArrangement on _CalendarNavigation {
             onToday: _goToToday,
             onNext: () => _turnPage(1),
           ),
-          Expanded(child: table),
+          Expanded(
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: _keepPageOverWidth,
+              child: table,
+            ),
+          ),
         ],
       );
     },

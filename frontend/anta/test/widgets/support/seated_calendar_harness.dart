@@ -232,9 +232,7 @@ class SeatedCalendar {
         child: MediaQuery.withClampedTextScaling(
           minScaleFactor: zoom,
           maxScaleFactor: zoom,
-          child: isDark
-              ? Theme(data: AppTheme.dark(), child: child!)
-              : child!,
+          child: isDark ? Theme(data: AppTheme.dark(), child: child!) : child!,
         ),
       ),
     );
@@ -392,6 +390,11 @@ class SeatedCalendar {
     },
     description: 'the cell of $day',
   );
+
+  /// What the grid gives [day], as high as its row: a [cell] with bars takes
+  /// the top of it alone.
+  Finder slot(DateTime day) =>
+      find.byKey(ValueKey('CellContent-${day.year}-${day.month}-${day.day}'));
 
   /// The cell of [day] where the cells have titles.
   Finder titleCell(DateTime day) => find.byWidgetPredicate(

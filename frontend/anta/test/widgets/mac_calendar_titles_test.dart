@@ -10,16 +10,19 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/event_presence.dart';
+import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/day_titles_resolver.dart';
 import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/widgets/calendar_title_cell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 
@@ -74,7 +77,69 @@ void main() {
       .where((text) => text.data!.startsWith(prefix))
       .length;
 
+  /// The narrowest window beside a sidebar whose cells have titles, at each
+  /// text zoom: 60 wide at the text's own size, and as many letters at others.
+  final narrowest = {
+    1.0: const Size(1000, 800),
+    1.3: const Size(1107, 800),
+    2.0: const Size(1124, 800),
+  };
+
   group('a page has titles', () {
+    for (final MapEntry(key: zoom, value: surface) in narrowest.entries) {
+      // At its own size the sidebar folds before the cells are too narrow.
+      if (zoom == 1) continue;
+      for (final isNarrower in [false, true]) {
+        final width = surface.width - (isNarrower ? 1 : 0);
+        testWidgets('${isNarrower ? 'or bars ' : ''}at ${width.round()} x 800 '
+            'at a text zoom of $zoom: the least width grows with the text', (
+          tester,
+        ) async {
+          expect(
+            await calendar.pump(tester, surface: Size(width, 800), zoom: zoom),
+            isEmpty,
+          );
+          expect(titles, isNarrower ? findsNothing : findsWidgets);
+          expect(bars, isNarrower ? findsWidgets : findsNothing);
+        });
+      }
+    }
+
+    for (final (width, hasTitles) in [(768.0, true), (767.0, false)]) {
+      testWidgets('${hasTitles ? '' : 'or bars '}at ${width.round()} x 800 '
+          'beside the week numbers, which take 28 of the width', (
+        tester,
+      ) async {
+        await calendar.real(
+          tester,
+          () => calendar.settings.setCalendarShowWeekNumbers(true),
+        );
+        await calendar.pump(tester, surface: Size(width, 800));
+        expect(titles, hasTitles ? findsWidgets : findsNothing);
+        expect(bars, hasTitles ? findsNothing : findsWidgets);
+      });
+    }
+
+    testWidgets('or bars as the day column comes, and titles again as it '
+        'goes', (tester) async {
+      await calendar.pump(tester, surface: const Size(700, 800));
+      for (final hasTitles in [false, true, false, true]) {
+        expect(titles, hasTitles ? findsWidgets : findsNothing);
+        expect(bars, hasTitles ? findsNothing : findsWidgets);
+        expect(
+          tester.getSize(calendar.slot(SeatedCalendar.june)).width,
+          moreOrLessEquals(hasTitles ? 100 : 380 / 7, epsilon: 0.01),
+        );
+        expect(
+          await layoutErrorsDuring(() async {
+            DayColumnHidden.instance.value = !hasTitles;
+            await calendar.settle(tester);
+          }),
+          isEmpty,
+        );
+      }
+    });
+
     for (final (surface, format, isColumnHidden, hasTitles, why) in [
       (wide, month, false, true, 'cells of 103 in rows of 113'),
       (wide, twoWeeks, false, true, 'cells of 103'),
@@ -128,7 +193,7 @@ void main() {
           );
           expect(titles, hasTitles ? findsWidgets : findsNothing);
           expect(
-            tester.getSize(calendar.cell(SeatedCalendar.february)).height,
+            tester.getSize(calendar.slot(SeatedCalendar.february)).height,
             moreOrLessEquals((height - 120) / 4, epsilon: 0.01),
           );
         });
@@ -234,7 +299,7 @@ void main() {
       for (final (surface, isDark) in [
         (wide, false),
         (wide, true),
-        (const Size(1000, 800), false),
+        (narrowest[zoom]!, false),
       ]) {
         testWidgets('in $locale at a text zoom of $zoom, '
             '${isDark ? 'dark' : 'light'}, nothing overflows at '
@@ -297,6 +362,82 @@ void main() {
     expect(border.top.width, 1);
     expect(border.end.width, 1);
     expect(border.start, BorderSide.none);
+  });
+
+  testWidgets('a cell is handed what its day is: today, a weekend, the first '
+      'of a week from Sunday, its tint, its mark in the rail and a strong '
+      'fast', (tester) async {
+    const orthodox = FastingTradition.orthodox;
+    await calendar.real(tester, () async {
+      final settings = calendar.settings;
+      await settings.setCalendarDayRailStyle(DayRailStyle.line);
+      await settings.setCalendarEventTint(true);
+      await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+      await settings.setFastingTraditions({orthodox});
+      await settings.setFastingAppearance(
+        const FastingAppearance().withStyle(
+          orthodox,
+          const FastingTraditionStyle(style: FastingDisplayStyle.strong),
+        ),
+      );
+    });
+    final DateTime(:year, :month, :day) = DateTime.now();
+    await calendar.pump(tester);
+    await calendar.dispatch(
+      tester,
+      CreateCalendarEvent(
+        event: SeatedCalendar.checkup.copyWith(
+          id: 'walk',
+          title: 'Walk',
+          startDate: DateTime.utc(year, month - 1),
+          rule: const DailyRecurrence(),
+          tracksPresence: true,
+        ),
+      ),
+    );
+    // A new event takes the grid to its first day.
+    await calendar.dispatch(
+      tester,
+      SeatedCalendar.select(DateTime.utc(year, month, day)),
+    );
+    final cells = tester.widgetList<CalendarTitleCell>(titles).toList();
+    expect(cells.length, greaterThanOrEqualTo(28));
+    final fasts = <bool>{};
+    for (final cell in cells) {
+      final day = cell.day;
+      final fast = FastingCalendar.cellStyleForUtcDay(day).numberColor;
+      expect(
+        (
+          cell.isWeekend,
+          cell.isFirstColumn,
+          cell.tint.wash != null,
+          cell.railMarks.length,
+          cell.railLabel?.contains('Walk'),
+          cell.fastingNumberColor,
+        ),
+        (
+          day.weekday >= DateTime.saturday,
+          day.weekday == DateTime.sunday,
+          true,
+          1,
+          true,
+          fast,
+        ),
+        reason: '$day',
+      );
+      fasts.add(fast != null);
+    }
+    // Some day of every month is one, and in Lent all of a month can be.
+    expect(fasts, contains(true));
+    // The clock can pass midnight on the way.
+    final now = DateTime.now();
+    expect(
+      cells.singleWhere((cell) => cell.isToday).day,
+      anyOf(
+        DateTime.utc(year, month, day),
+        DateTime.utc(now.year, now.month, now.day),
+      ),
+    );
   });
 
   group('while a page turns', () {
@@ -433,11 +574,6 @@ void main() {
       final at = tester.getCenter(title('dentist', SeatedCalendar.one));
       await tester.tapAt(at, kind: PointerDeviceKind.mouse);
       await tester.tapAt(at, kind: PointerDeviceKind.mouse);
-      // Nor does a title of another day clicked before the first answers.
-      await tester.tap(
-        title('checkup', SeatedCalendar.two),
-        kind: PointerDeviceKind.mouse,
-      );
       await calendar.settle(tester);
       expect(calendar.selected, SeatedCalendar.one);
       expect(calendar.details, findsOneWidget);
@@ -488,6 +624,29 @@ void main() {
         expect(DayColumnHidden.instance.value, isFalse);
         expect(calendar.byId(SemanticsIds.eventRow('six6')), findsOneWidget);
         expect(calendar.details, findsNothing);
+      });
+    }
+
+    for (final (name, target) in [
+      ('a title', () => title('dentist', SeatedCalendar.one)),
+      (
+        '"+N more"',
+        () =>
+            calendar.byId(SemanticsIds.calendarMoreEvents(SeatedCalendar.six)),
+      ),
+    ]) {
+      testWidgets('on $name does nothing while a panel is on its way, which '
+          'reads something first', (tester) async {
+        DayColumnHidden.instance.value = true;
+        await calendar.pump(tester);
+        await tester.tap(calendar.byId(SemanticsIds.calendarFilterOpen));
+        expect(find.byType(CalendarFilterSheet), findsNothing);
+        await tester.tap(target(), kind: PointerDeviceKind.mouse);
+        await calendar.settle(tester);
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(calendar.details, findsNothing);
+        expect(calendar.selected, SeatedCalendar.june);
+        expect(DayColumnHidden.instance.value, isTrue);
       });
     }
 

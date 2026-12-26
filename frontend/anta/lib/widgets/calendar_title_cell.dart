@@ -31,6 +31,9 @@ typedef CalendarTitleFit = ({int titles, int bars});
 /// the number, the holiday's line and the bars stay. In the lowest rows there
 /// are, where a holiday, "+N more" and two bars are 6 more than the row has,
 /// it is the bars that go: the count is all that says the day has events.
+///
+/// "+1 more" never stands where the title it counts would: the [cap] gives way
+/// by one, and the bars to the only event of a day.
 @visibleForTesting
 CalendarTitleFit fitCalendarTitles({
   required double rowHeight,
@@ -40,25 +43,28 @@ CalendarTitleFit fitCalendarTitles({
   required int bars,
   int? cap,
 }) {
-  final chip = line + CalendarCellMetrics.chipPadding;
+  if (events == 0) return (titles: 0, bars: bars);
   var room =
       rowHeight -
       CalendarCellMetrics.contentTop -
       CalendarCellMetrics.contentBottom -
       (hasHoliday ? line + CalendarCellMetrics.holidayGap : 0) -
       bars * CalendarCellMetrics.bottomBarRoom;
-  if (events == 0) return (titles: 0, bars: bars);
-  final most = math.min(events, cap ?? events);
-  if (most == events &&
-      events * chip + (events - 1) * CalendarCellMetrics.chipGap <= room) {
-    return (titles: events, bars: bars);
-  }
-  while (room < line && bars > 0) {
+  final chip = line + CalendarCellMetrics.chipPadding;
+  const gap = CalendarCellMetrics.chipGap;
+  while (room < (events == 1 ? chip : line) && bars > 0) {
     bars--;
     room += CalendarCellMetrics.bottomBarRoom;
   }
-  final beside = ((room - line) / (chip + CalendarCellMetrics.chipGap)).floor();
-  return (titles: beside.clamp(0, math.min(most, events - 1)), bars: bars);
+  if ((cap == null || events <= cap + 1) &&
+      events * chip + (events - 1) * gap <= room) {
+    return (titles: events, bars: bars);
+  }
+  final beside = ((room - line) / (chip + gap)).floor();
+  return (
+    titles: beside.clamp(0, math.min(cap ?? events, events - 1)),
+    bars: bars,
+  );
 }
 
 /// What the cells of a page draw alike, resolved once per build of the grid:
@@ -79,6 +85,7 @@ class CalendarTitleLook {
     required this.accent,
     required this.weekendNumber,
     required this.number,
+    required this.numberScaler,
     required this.title,
     required this.missedTitle,
     required this.holiday,
@@ -101,6 +108,7 @@ class CalendarTitleLook {
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
     final text = theme.textTheme.bodySmall!.copyWith(
       fontSize: CalendarCellMetrics.textSize,
       height: CalendarCellMetrics.textHeight,
@@ -121,7 +129,7 @@ class CalendarTitleLook {
         CalendarCellMetrics.inset -
         CalendarCellMetrics.textInset;
     return CalendarTitleLook._(
-      line: CalendarCellMetrics.lineHeight(MediaQuery.textScalerOf(context)),
+      line: CalendarCellMetrics.lineHeight(scaler),
       cap: cap,
       insetStart: insetStart,
       railStyle: appearance.dayRailStyle,
@@ -141,6 +149,9 @@ class CalendarTitleLook {
         fontSize: CalendarCellMetrics.numberSize,
         height: 1,
         color: scheme.onSurface,
+      ),
+      numberScaler: scaler.clamp(
+        maxScaleFactor: CalendarCellMetrics.numberMaxTextScale,
       ),
       title: title,
       missedTitle: title.copyWith(
@@ -177,6 +188,7 @@ class CalendarTitleLook {
   final Color? weekendNumber;
 
   final TextStyle number;
+  final TextScaler numberScaler;
   final TextStyle title;
   final TextStyle missedTitle;
   final TextStyle holiday;
@@ -310,11 +322,13 @@ class CalendarTitleCell extends StatelessWidget {
     ),
   );
 
-  /// What a chip lies on, for a mark that is an outline alone.
+  /// What a chip and the number lie on, for a mark that is an outline alone
+  /// and for a number in a colour of its own.
   Color get _ground {
+    final wash = tint.wash;
     final ground = CalendarDayBars.groundOn(
       look.surface,
-      tint.wash,
+      wash == null ? null : _fadeGround(wash),
       look.cellStyle,
     );
     return isSelected ? Color.alphaBlend(_selection, ground) : ground;
@@ -520,25 +534,39 @@ class CalendarTitleCell extends StatelessWidget {
     ];
   }
 
+  /// [color] as it is drawn on [ground], and no paler than a text may be.
+  static Color _readable(Color color, Color ground) => MarkerContrast.atLeast(
+    Color.alphaBlend(color, ground),
+    ground,
+    ratio: MarkerContrast.textMinContrastRatio,
+  );
+
+  Color get _numberColor {
+    final accent = look.accent;
+    // Today's number is part of its mark and keeps its strength with it.
+    if (isToday) {
+      return switch (look.todayStyle) {
+        CalendarTodayStyle.tonal => _readable(
+          accent,
+          Color.alphaBlend(_todayDisc, _ground),
+        ),
+        CalendarTodayStyle.ring => _readable(accent, _ground),
+        CalendarTodayStyle.filled => CalendarDayCell.onAccent(accent),
+      };
+    }
+    final own = isSelected
+        ? null
+        : fastingNumberColor ?? (isWeekend ? look.weekendNumber : null);
+    return own == null
+        ? _fadeText(look.onSurface)
+        : _readable(_fadeText(own), _ground);
+  }
+
+  Color get _todayDisc =>
+      look.accent.withValues(alpha: CalendarCellMetrics.todayTonalWash);
+
   Widget _number() {
     final accent = look.accent;
-    final fasting = fastingNumberColor;
-    // Today's number is part of its mark and keeps its strength with it.
-    final color = isToday
-        ? switch (look.todayStyle) {
-            CalendarTodayStyle.tonal || CalendarTodayStyle.ring => accent,
-            CalendarTodayStyle.filled =>
-              ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
-                  ? Colors.white
-                  : Colors.black87,
-          }
-        : _fadeText(
-            isSelected
-                ? look.onSurface
-                : fasting ??
-                      (isWeekend ? look.weekendNumber : null) ??
-                      look.onSurface,
-          );
     return Container(
       height: CalendarCellMetrics.numberBox,
       constraints: const BoxConstraints(
@@ -550,9 +578,7 @@ class CalendarTitleCell extends StatelessWidget {
           : switch (look.todayStyle) {
               CalendarTodayStyle.tonal => BoxDecoration(
                 shape: BoxShape.circle,
-                color: accent.withValues(
-                  alpha: CalendarCellMetrics.todayTonalWash,
-                ),
+                color: _todayDisc,
               ),
               CalendarTodayStyle.ring => BoxDecoration(
                 shape: BoxShape.circle,
@@ -570,9 +596,10 @@ class CalendarTitleCell extends StatelessWidget {
         '${day.day}',
         maxLines: 1,
         softWrap: false,
+        textScaler: look.numberScaler,
         style: look.number.copyWith(
-          color: color,
-          fontWeight: isToday || isSelected || fasting != null
+          color: _numberColor,
+          fontWeight: isToday || isSelected || fastingNumberColor != null
               ? FontWeight.w700
               : FontWeight.w500,
         ),
@@ -658,6 +685,7 @@ class CalendarTitleCell extends StatelessWidget {
         ? l10n.eventAllDay
         : EventTimeFormatter.formatRangeOfContext(time, context);
     final words = '${event.title}, $when';
+    final partner = title.partnerLabel;
     void open() => onEventPressed(event);
     return Semantics(
       key: ValueKey(event.id),
@@ -666,13 +694,13 @@ class CalendarTitleCell extends StatelessWidget {
       identifier: SemanticsIds.calendarTitle(event.id, day),
       label: [
         title.missed ? l10n.calendarRailMarkMissedLabel(words) : words,
-        ?title.partnerLabel,
+        ?partner,
       ].join(', '),
       onTap: open,
       excludeSemantics: true,
       child: _PointerArea(
         onTap: open,
-        tooltip: '${event.title}\n$when',
+        tooltip: [event.title, when, ?partner].join('\n'),
         builder: (_, pointer) => Padding(
           padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
           child: _chip(title, _overlay(pointer)),
@@ -695,7 +723,9 @@ class CalendarTitleCell extends StatelessWidget {
         : _fadeGround(
             title.color.withValues(
               alpha:
-                  CalendarCellMetrics.allDayGround *
+                  (tint.wash == null
+                      ? CalendarCellMetrics.allDayGround
+                      : CalendarCellMetrics.allDayGroundOnTint) *
                   (missed ? CalendarCellMetrics.missedGroundScale : 1),
             ),
           );

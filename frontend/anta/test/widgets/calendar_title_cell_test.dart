@@ -17,6 +17,7 @@ import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/day_rail_mark.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/day_titles_resolver.dart';
+import 'package:anta/utils/calendar_days_of_week.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
@@ -77,6 +78,15 @@ void main() {
     priority: 1,
     semanticLabel: 'Fast',
   );
+
+  /// Every colour the app offers an event.
+  final palette = {
+    for (final category in CalendarCategories.all) category.color,
+    for (final value in CalendarColors.swatchPalette) Color(value),
+  };
+
+  /// The alpha of the strongest wash an event gives its day.
+  final strongest = CalendarColors.eventTintAlphaByPriority.first;
 
   /// What was clicked in the cell.
   final pressed = <String>[];
@@ -199,12 +209,15 @@ void main() {
     return ground;
   }
 
+  /// [color] on [ground] as a screen shows it, in eight bits a channel.
+  Color shown(Color color, Color ground) =>
+      Color(Color.alphaBlend(color, ground).toARGB32());
+
   double contrastOf(WidgetTester tester, String text) {
     final ground = groundOf(tester, find.text(text));
-    final drawn = Color.alphaBlend(styleOf(tester, text).color!, ground);
     return MarkerContrast.contrastRatio(
-      drawn.computeLuminance(),
-      ground.computeLuminance(),
+      shown(styleOf(tester, text).color!, ground).computeLuminance(),
+      shown(ground, ground).computeLuminance(),
     );
   }
 
@@ -212,7 +225,7 @@ void main() {
     // The table of §3: the row, then the titles of a day whose events all fit
     // and of one with more, without a holiday and with one.
     for (final (name, rowHeight, cap, all, some, allHoliday, someHoliday) in [
-      ('Month of five weeks at 800', 136.0, 4, 4, 4, 4, 3),
+      ('Month of five weeks at 800', 136.0, 4, 5, 4, 4, 3),
       ('Month of six weeks at 800', 680 / 6, 4, 4, 3, 3, 2),
       ('2 Weeks at 800', 340.0, null, 15, 14, 14, 13),
       ('2 Weeks at 480', 180.0, null, 7, 6, 6, 5),
@@ -250,6 +263,66 @@ void main() {
       expect(fit(114.4, 1), 3);
       expect(fit(114.5, 1), 4);
       expect(fit(119, 2), 4);
+    });
+
+    test('the cap gives way by the one title "+1 more" would stand for', () {
+      int fit(double rowHeight, int events) => fitCalendarTitles(
+        rowHeight: rowHeight,
+        line: 15,
+        events: events,
+        hasHoliday: false,
+        bars: 0,
+        cap: 4,
+      ).titles;
+      // Five chips of 18 with 2 between, under 29 and over 3.
+      expect(fit(130, 5), 5);
+      expect(fit(129.9, 5), 4);
+      expect(fit(400, 6), 4);
+    });
+
+    test('the one event of a day is named in every row there is, and the bars '
+        'it has no room over go', () {
+      CalendarTitleFit fit(double rowHeight, int bars) => fitCalendarTitles(
+        rowHeight: rowHeight,
+        line: 15,
+        events: 1,
+        hasHoliday: true,
+        bars: bars,
+        cap: 4,
+      );
+      for (var rowHeight = 67.0; rowHeight < 90; rowHeight += 0.5) {
+        for (final bars in [0, 1, 2]) {
+          expect(
+            fit(rowHeight, bars).titles,
+            1,
+            reason: '$bars bars in $rowHeight',
+          );
+        }
+      }
+      // A chip of 18 under 29 and a holiday's 17 and over 3, and 4.5 a bar.
+      for (final (rowHeight, bars) in [
+        (67.0, 0),
+        (71.4, 0),
+        (71.5, 1),
+        (75.9, 1),
+        (76.0, 2),
+      ]) {
+        expect(fit(rowHeight, 2).bars, bars, reason: '$rowHeight');
+      }
+    });
+
+    test('a day with no event keeps its bars in the lowest row', () {
+      expect(
+        fitCalendarTitles(
+          rowHeight: 67,
+          line: 15,
+          events: 0,
+          hasHoliday: true,
+          bars: 2,
+          cap: 4,
+        ),
+        (titles: 0, bars: 2),
+      );
     });
 
     for (final (zoom, line, least) in [
@@ -296,7 +369,7 @@ void main() {
         '18 high and 2 to the next, "+N more" in a line of 15, 6 further in', (
       tester,
     ) async {
-      await pump(tester, DayTitles(titles: titles(5)));
+      await pump(tester, DayTitles(titles: titles(6)));
       final number = find
           .ancestor(of: find.text('18'), matching: find.byType(Container))
           .first;
@@ -310,11 +383,22 @@ void main() {
       }
       // 4, the stripe of 3, 4, and the title.
       expect(tester.getRect(find.text('E1')).left, 4 + 11);
-      final more = find.text('+1 more');
+      final more = find.text('+2 more');
       expect(tester.getRect(more).left, 10);
       expect(tester.getRect(more).center.dy, 29 + 80 + 7.5);
       expect(tester.getRect(more).bottom, lessThanOrEqualTo(136 - 3));
       expect(find.text('E5'), findsNothing);
+    });
+
+    testWidgets('the number grows with the text by 15 % and no more, so that '
+        "today's ring stays round it", (tester) async {
+      for (final (zoom, size) in [(1.0, 13.0), (1.1, 14.3), (1.34, 14.95)]) {
+        await pump(tester, DayTitles.empty, zoom: zoom, isToday: true);
+        final number = tester.renderObject<RenderParagraph>(find.text('18'));
+        expect(number.textScaler.scale(13), moreOrLessEquals(size));
+        // The ring's inside, less what its curve takes at a digit's height.
+        expect(number.size.width, lessThan(18));
+      }
     });
 
     testWidgets("the holiday's name first, in a line of its own", (
@@ -558,7 +642,11 @@ void main() {
             switch (style) {
               case CalendarTodayStyle.tonal:
                 expect(drawn.color, accent.withValues(alpha: 0.16));
-                expect(number.color, accent);
+                // On the disc of the selected day the accent is too pale.
+                expect(
+                  number.color,
+                  isSelected && !isDark ? isNot(accent) : accent,
+                );
               case CalendarTodayStyle.ring:
                 expect((drawn.border! as Border).top.width, 1.6);
                 expect(number.color, accent);
@@ -605,7 +693,7 @@ void main() {
         expect(stripe(tester, 'Day').color!.a, closeTo(0.35, 0.005));
         expect(
           decorationOf(tester, chip('Day')).color!.a,
-          closeTo(0.18 * 0.35, 0.005),
+          closeTo(0.1 * 0.35, 0.005),
         );
         expect(
           tester.widget<CalendarDayBars>(find.byType(CalendarDayBars)).opacity,
@@ -624,7 +712,10 @@ void main() {
 
       testWidgets('$theme: a weekend and strong fasting colour the number, the '
           'fast before the weekend', (tester) async {
-        const weekend = Color(0xFFB3261E);
+        // Readable on the ground as they are.
+        final (weekend, fast) = isDark
+            ? (const Color(0xFFFFB4AB), const Color(0xFFCE93D8))
+            : (const Color(0xFFB3261E), CalendarColors.fasting);
         await pump(
           tester,
           DayTitles.empty,
@@ -640,29 +731,106 @@ void main() {
           isDark: isDark,
           isWeekend: true,
           weekendNumber: weekend,
-          fastingNumberColor: CalendarColors.fasting,
+          fastingNumberColor: fast,
         );
-        expect(styleOf(tester, '18').color, CalendarColors.fasting);
+        expect(styleOf(tester, '18').color, fast);
         expect(styleOf(tester, '18').fontWeight, FontWeight.w700);
         await pump(tester, DayTitles.empty, isDark: isDark, isWeekend: true);
         expect(styleOf(tester, '18').color, schemeOf(tester).onSurface);
       });
 
+      testWidgets('$theme: a number in a colour of its own reaches 4.5 : 1 on '
+          'every ground there is, and keeps its hue', (tester) async {
+        final weekendOf = CalendarDaysOfWeek.style(
+          isDark ? AppTheme.dark() : AppTheme.light(),
+          highlightWeekends: true,
+        ).weekendStyle.color!;
+        final failures = <String>[];
+        for (final wash in [null, ...palette]) {
+          for (final isSelected in [false, true]) {
+            for (final isOutside in [false, true]) {
+              for (final (name, weekend, fasting, today) in [
+                ('weekend', weekendOf, null, null),
+                ('fast', null, CalendarColors.fasting, null),
+                ('tonal', null, null, CalendarTodayStyle.tonal),
+                ('ring', null, null, CalendarTodayStyle.ring),
+              ]) {
+                await pump(
+                  tester,
+                  DayTitles.empty,
+                  isDark: isDark,
+                  appearance: CalendarAppearance(
+                    todayStyle: today ?? CalendarTodayStyle.tonal,
+                  ),
+                  isToday: today != null,
+                  isWeekend: weekend != null,
+                  weekendNumber: weekend,
+                  fastingNumberColor: fasting,
+                  isSelected: isSelected,
+                  isOutside: isOutside,
+                  tint: DayCellTint(wash: wash?.withValues(alpha: strongest)),
+                );
+                final ratio = contrastOf(tester, '18');
+                final color = styleOf(tester, '18').color!;
+                final where =
+                    '$name ${ratio.toStringAsFixed(2)} on '
+                    '${wash?.toARGB32().toRadixString(16)} '
+                    'selected $isSelected outside $isOutside';
+                if (ratio < 4.5) failures.add(where);
+                final scheme = schemeOf(tester);
+                // The selected day's is the text's own colour but for today.
+                if (isSelected && today == null) {
+                  expect(
+                    color.withValues(alpha: 1),
+                    scheme.onSurface,
+                    reason: where,
+                  );
+                  continue;
+                }
+                final own = weekend ?? fasting ?? scheme.primary;
+                final unwalked = shown(
+                  own.withValues(
+                    alpha: own.a * (isOutside && today == null ? 0.65 : 1),
+                  ),
+                  groundOf(tester, find.text('18')),
+                );
+                final turned =
+                    (HSLColor.fromColor(color).hue -
+                            HSLColor.fromColor(unwalked).hue)
+                        .abs();
+                // What eight bits a channel leave of the hue of a dull colour.
+                if (turned > 4 && turned < 356) {
+                  failures.add('$where, its hue turned by $turned');
+                }
+              }
+            }
+          }
+        }
+        expect(failures, isEmpty, reason: failures.join('\n'));
+      });
+
+      testWidgets('$theme: on a washed cell an all-day event has a ground of '
+          '10 %', (tester) async {
+        await pump(
+          tester,
+          DayTitles(titles: [title('Day'), title('Gone', missed: true)]),
+          isDark: isDark,
+          tint: DayCellTint(wash: blue.withValues(alpha: 0.2)),
+        );
+        expect(decorationOf(tester, chip('Day')).color!.a, closeTo(0.1, 0.005));
+        expect(
+          decorationOf(tester, chip('Gone')).color!.a,
+          closeTo(0.05, 0.005),
+        );
+      });
+
       testWidgets('$theme: every word reaches 4.5 : 1 on every ground there '
-          'is but one', (tester) async {
-        final colors = {
-          for (final category in CalendarCategories.all) category.color,
-          for (final value in CalendarColors.swatchPalette) Color(value),
-        };
+          'is', (tester) async {
+        final colors = palette;
         expect(colors, isNotEmpty);
         final failures = <String>[];
         for (final color in colors) {
-          final washes = [
-            null,
-            color.withValues(
-              alpha: CalendarColors.eventTintAlphaByPriority.first,
-            ),
-          ];
+          final washes = [null, color.withValues(alpha: strongest)];
           for (final wash in washes) {
             for (final cellStyle in CalendarCellStyle.values) {
               if (wash == null && cellStyle != CalendarCellStyle.solid) {
@@ -687,15 +855,9 @@ void main() {
                     isOutside: isOutside,
                     tint: DayCellTint(wash: wash),
                   );
-                  for (final text in ['Whit', 'Day', 'Gone', '+5 more']) {
+                  for (final text in ['18', 'Whit', 'Day', 'Gone', '+5 more']) {
                     final ratio = contrastOf(tester, text);
-                    // A title on an all-day ground, on the strongest wash
-                    // there is, on the selected day: 4.4 in light, and yellow
-                    // in dark 4.0.
-                    final floor = text == 'Day' && wash != null && isSelected
-                        ? 4.0
-                        : 4.5;
-                    if (ratio < floor) {
+                    if (ratio < 4.5) {
                       failures.add(
                         '$text ${ratio.toStringAsFixed(2)} on '
                         '${color.toARGB32().toRadixString(16)} '
@@ -858,15 +1020,61 @@ void main() {
       expect(pressed, ['Day', 'Timed', 'more']);
     });
 
-    testWidgets('resting on a title names it whole and when it is, after the '
-        "wait, and on a holiday its name", (tester) async {
+    for (final isDark in [false, true]) {
+      testWidgets('leaves a title readable on every ground, '
+          '${isDark ? 'dark' : 'light'}: 4.5 : 1, and on the strongest wash of '
+          'the selected day ${isDark ? 3.5 : 4.5}', (tester) async {
+        final failures = <String>[];
+        final gesture = await mouse(tester);
+        for (final color in palette) {
+          for (final wash in [null, color.withValues(alpha: strongest)]) {
+            for (final isSelected in [false, true]) {
+              await pump(
+                tester,
+                DayTitles(titles: [title('Day', color: color)]),
+                isDark: isDark,
+                isSelected: isSelected,
+                tint: DayCellTint(wash: wash),
+              );
+              final at = tester.getCenter(find.text('Day'));
+              await gesture.moveTo(at);
+              await tester.pump();
+              final over = contrastOf(tester, 'Day');
+              await gesture.down(at);
+              await tester.pump(kPressTimeout);
+              final pressed = contrastOf(tester, 'Day');
+              await gesture.up();
+              await gesture.moveTo(const Offset(700, 500));
+              await tester.pump();
+              final floor = isDark && wash != null ? 3.5 : 4.5;
+              for (final (how, ratio) in [('over', over), ('down', pressed)]) {
+                if (ratio >= floor) continue;
+                failures.add(
+                  '$how ${ratio.toStringAsFixed(2)} on '
+                  '${color.toARGB32().toRadixString(16)} '
+                  'wash ${wash != null} selected $isSelected',
+                );
+              }
+            }
+          }
+        }
+        expect(failures, isEmpty, reason: failures.join('\n'));
+      });
+    }
+
+    testWidgets('resting on a title names it whole, when it is and whose, '
+        "after the wait, and on a holiday its name", (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       try {
         await pump(
           tester,
           DayTitles(
             holiday: 'Assumption of the Virgin Mary',
-            titles: [title('Day'), title('Timed', allDay: false)],
+            titles: [
+              title('Day'),
+              title('Timed', allDay: false),
+              title('Theirs', hollow: true),
+            ],
           ),
         );
         expect(find.byType(Tooltip), findsNothing);
@@ -874,6 +1082,7 @@ void main() {
         for (final (text, words) in [
           ('Day', 'Day\nAll day'),
           ('Timed', 'Timed\n9:00 AM'),
+          ('Theirs', 'Theirs\nAll day\nFrom Ana'),
           ('Assumption of the Virgin Mary', 'Assumption of the Virgin Mary'),
         ]) {
           await gesture.moveTo(tester.getCenter(find.text(text)));

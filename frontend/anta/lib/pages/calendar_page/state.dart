@@ -84,9 +84,16 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// The grid's pages, which the Mac's arrows turn; the package owns them.
   PageController? _gridPages;
 
-  /// The page an arrow's turn is on its way to, null while the grid stands or
-  /// moves for another reason.
+  /// The page a turn of this page's own is on its way to, null while the grid
+  /// stands or moves for another reason.
   int? _turningTo;
+
+  /// How many such turns there were: the end of one the next has taken over
+  /// must not end that one.
+  int _turns = 0;
+
+  /// The width of the grid's pages when they were last laid out.
+  double? _gridWidth;
 
   bool _routeCovered = false;
 
