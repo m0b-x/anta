@@ -34,10 +34,14 @@ The lead's, 2026-12-25, from the program's §5.8 (board 1), the survey's unknown
 | E10 | ⌘F opens the note's find bar, ⌘G and ⇧⌘G step through the matches, Esc closes it; "type a match number" opens by a click as well as a long press | Survey rows 39–40: ⌘F starts the fork's own session, whose field is never mounted |
 | E11 | Format, Edit, File and View are bound to the open note: Bold and Italic through the page's own handler, so that a shortcut the user edited is the one applied, the user's shortcuts as a submenu, Edit's six through the editor's controller. Each is off while the note is read-only, previewed or loading. The fork keeps its own keys where no menu item has them, ⌘D as "delete line" among them | Survey rows 28–32, 38 and 44: the fork's fixed ⌘B and ⌘I would double the menu's |
 | E12 | A tag fills the notes' search (W2); Counters is its section; the bar's settings open where Settings open (W9). Until those land each opens as it does today, over the window | Survey row 16 |
+| E13 | Replace is a second row of the find bar's height, shown when asked for, and the one place the text moves; on a read-only note, which has no markdown bar, find's own row moves it too. Amends E7 | 2026-12-26, from the renders: a second field does not fit the first row at 700 wide |
+| E14 | The text's cap grows with the zoom and the editor's font size, from 640 at the default size; with line numbers on, the text stands at the left beside them. Amends E8 | 2026-12-26, from the renders: a fixed 640 holds about 43 characters at zoom 2.0, and the fork draws line numbers outside the text's padding |
 
 ## 4. The spec
 
 Board 1 of the program's mock, at the Mac's sizes (`docs/macos-seam-sizes.md`). The `designer` pass returns, as tokens and metric constants: the note's toolbar with the save status in each of its states; the markdown bar above the text — button, glyph and letter sizes, the hairline, the fade, the suggestion row that shares its height — and the find bar in its row; the text's cap and its padding at 1280 and at 700 wide, with and without a list beside it; the preview under the same cap; the read-only and the loading note. Its lettered defaults are the lead's to decide. This section then holds its numbers.
+
+The pass ran on 2026-12-26: the numbers are `docs/macos-editor-spec.md`, and its §9 keeps the fifteen defaults, A to O, as taken. Specified there and never drawn, so the design review looks at them first: the shared sign in the toolbar, the read-only line starting at 22, the pressed state, the "searching" chip, the reorder panel under the toolbar, the stats strip, and every pointer shape. Its files outside this workstream, changed by the lead on a builder's line: `app_theme.dart`, `unified_app_bars.dart`, `row_metrics.dart`, `semantics_ids.dart`, `shell_back_button.dart`; `note_search_metrics.dart` is this workstream's, and `editorBarDecoration` is also read by `autocomplete_settings_page.dart`.
 
 ## 5. Behaviour
 

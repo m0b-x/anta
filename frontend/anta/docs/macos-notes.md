@@ -34,10 +34,14 @@ The lead's, 2026-12-25, from the program's §5.8 (boards 1 and 10), the survey's
 | N10 | The root's sort lives as long as the app runs, in memory | On the phone the root page is never disposed, so its sort was never stored; a column remounts it. A stored key would change the phone (survey row 13) |
 | N11 | The sidebar's folders are ordered by name, show their note count, and follow a rename, a move or a delete wherever it is made; which ones are unfolded is kept for the session | The services answer all of it without the page's bloc (survey row 22) |
 | N12 | Only the list that is shown answers an import or an export with its dialog and its message | Every mounted folder page listens today, and two lists would answer twice (survey row 23) |
+| N13 | The path of a folder below the two levels is a line of its own under the list's toolbar, one target that opens the phone's ancestor menu; the way back beside the title is the chevron alone. Amends N1 | 2026-12-26, from the renders: a 300 pt toolbar has no room for a path beside a title and its buttons, and the label D39 would draw takes a third of it. The line is also what the phone's long press on back becomes |
+| N14 | With the sidebar folded the list's toolbar keeps New note and More, with New folder as More's first entry; under a selection it keeps Move, Delete and More. Amends N4 and N5 | 2026-12-26, from the renders: with the window's buttons and Show Sidebar before it, three buttons leave the title 75 pt and four leave it 45 |
 
 ## 4. The spec
 
 Boards 1 and 10 of the program's mock, at the Mac's sizes (`docs/macos-seam-sizes.md`). The `designer` pass returns, as tokens and metric constants: the list's toolbar; a folder row and a note row, flat, in their resting, hovered, current, selected and focused states; the sidebar's folder rows with their indent, chevron and count; the toolbar under a selection; the search field, the scope chip and a result row; the back control with a path; and the empty folder, the empty detail, "N selected" and "no results". Its lettered defaults are the lead's to decide. This section then holds its numbers.
+
+The pass ran on 2026-12-26: the numbers are `docs/macos-notes-spec.md`, and its §11 keeps the sixteen defaults, A to P, as taken. Never drawn there, so the design review looks at them first: a drop target, the label stripe on a flat row, the hairline under a scrolled list, a toolbar button's hover, the partner's mark and line, New note disabled, the empty Root, and Romanian. Its files outside this workstream, changed by the lead on a builder's line: `unified_app_bars.dart` (the title's spacing and `centerTitle` passed through), `app_theme.dart`, `semantics_ids.dart`, the three ARBs, and the shell's reserve for the search field.
 
 ## 5. Behaviour
 
