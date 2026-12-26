@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/second_click.dart';
 import 'package:anta/widgets/click_areas.dart';
 import 'package:anta/widgets/form_menu_item.dart';
@@ -13,10 +15,11 @@ import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/second_click_area.dart';
 
 import '../support/mac_layout_variant.dart';
+import 'support/shell_harness.dart';
 
-/// Where a click has opened a panel or a dialog, or closed one, the rest of
-/// its run presses nothing: not in what came, and not in what stands there
-/// now.
+/// Where a click has opened a panel or a dialog, or closed one, or brought a
+/// page into its column, the rest of its run presses nothing: not in what
+/// came, and not in what stands there now.
 void main() {
   /// In the middle of the window, where a panel and a dialog stand, and beside
   /// them.
@@ -235,8 +238,8 @@ void main() {
 
   group('a popover that a click opens', () {
     // The page's one button is as large as the window, so a popover stands
-    // over a part of it: at the end, the middle one of its rows under this.
-    const over = Offset(1100, 100);
+    // over a part of it: at the start, the middle one of its rows under this.
+    const over = Offset(180, 100);
 
     Future<void> mountPopover(WidgetTester tester) => mount(
       tester,
@@ -375,6 +378,114 @@ void main() {
       expect(panels, findsNothing);
       expect(pressed, ['page', 'row']);
     }, variant: variant);
+  });
+
+  group('a page that comes into a column', () {
+    // In the list column, and in the detail beside it.
+    const inList = Offset(400, 400);
+    const inDetail = Offset(900, 400);
+
+    /// A page that is one button, which does [then].
+    Widget page(String name, [VoidCallback? then]) => Scaffold(
+      body: button(name, height: double.infinity, then: then),
+    );
+
+    late ShellHarness shell;
+    setUp(
+      () => shell = ShellHarness(
+        root: page('root'),
+        places: {
+          NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+          NavDestinationKind.note: (_) => PagePlace.detail,
+        },
+      ),
+    );
+
+    /// All notes in the list, a button that does [then].
+    Future<void> openList(WidgetTester tester, VoidCallback then) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace, page: page('list', then)));
+      await tester.pump();
+    }
+
+    testWidgets('over the one that was clicked: the rest of the run presses '
+        'nothing in it', (tester) async {
+      await openList(
+        tester,
+        () => shell.cover(page('over'), from: ShellColumn.list),
+      );
+      await clicks(tester, inList, again: 2);
+      expect(pressed, ['list']);
+      await rest(tester);
+      await click(tester, inList);
+      expect(pressed, ['list', 'over']);
+    });
+
+    testWidgets('beside it: what was clicked is still there, and is pressed '
+        'again', (tester) async {
+      await openList(
+        tester,
+        () => unawaited(
+          shell.open(
+            NavDestination.note(noteId: 'n', folderId: 'f'),
+            page: page('note'),
+          ),
+        ),
+      );
+      await clicks(tester, inList);
+      expect(pressed, ['list', 'list']);
+      await click(tester, inDetail);
+      expect(pressed, ['list', 'list', 'note']);
+    });
+
+    testWidgets('by a key: a click a moment later acts', (tester) async {
+      await openList(tester, () {});
+      await click(tester, inList);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      shell.cover(page('over'), from: ShellColumn.list);
+      await tester.pump();
+      await click(tester, inList);
+      expect(pressed.last, 'over');
+    });
+
+    testWidgets('and one that goes does not count: two quick clicks on the '
+        'way back are two steps', (tester) async {
+      Widget over(String name) => page(
+        name,
+        () => unawaited(shell.controller.leaveTop(ShellColumn.list)),
+      );
+      await openList(tester, () {});
+      shell.cover(over('second'), from: ShellColumn.list);
+      shell.cover(over('third'), from: ShellColumn.list);
+      await tester.pump();
+      await clicks(tester, inList);
+      expect(pressed, ['third', 'second']);
+      expect(shell.controller.stackOf(ShellColumn.list), hasLength(1));
+    });
+
+    testWidgets('in a narrow window, by a row of the sidebar over it: the rest '
+        'of the run presses nothing of what the sidebar uncovers', (
+      tester,
+    ) async {
+      Offset at(String id) => tester.getCenter(find.bySemanticsIdentifier(id));
+      // As high as it is for Root's row to be in sight without a scroll.
+      await shell.pump(tester, surface: const Size(700, 800));
+      unawaited(shell.open(calendarPlace, page: page('calendar')));
+      await tester.pump();
+      await click(tester, at(SemanticsIds.shellSidebarShow));
+      await rest(tester);
+      final row = at(SemanticsIds.sidebarRoot);
+      await clicks(tester, row, again: 5);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.sidebarRoot),
+        findsNothing,
+      );
+      expect(shell.controller.section, isNull, reason: 'Root is there');
+      expect(pressed, isEmpty);
+      await rest(tester);
+      await click(tester, row);
+      expect(pressed, ['root']);
+    });
   });
 
   testWidgets('a second click where the first has opened a menu elsewhere '

@@ -15,6 +15,7 @@ import '../utils/markdown_color_syntax.dart';
 import 'automation_id.dart';
 import 'click_areas.dart';
 import 'event_alert_badge.dart';
+import 'event_anchor.dart';
 import 'event_avatar.dart';
 import 'markdown_inline_text.dart';
 
@@ -86,6 +87,9 @@ class DaySummaryPanel extends StatelessWidget {
   });
 
   static final Map<String, DateFormat> _headerFormatCache = {};
+
+  /// Material's own for a [Card], said for the lines round one.
+  static const double _cardRadius = 12;
 
   /// Two-line subtitle: the scheduling line (recurrence · time) followed by
   /// the event's description rendered as markdown and clamped to two lines.
@@ -382,10 +386,18 @@ class DaySummaryPanel extends StatelessWidget {
                             null => null,
                           },
                           // Keyed, as the card is: an anchor is one event's.
-                          child: Builder(
-                            key: ValueKey(event.id),
-                            builder: card,
-                          ),
+                          child: onEventTapFrom == null
+                              ? Builder(key: ValueKey(event.id), builder: card)
+                              : EventAnchor(
+                                  key: ValueKey(event.id),
+                                  color: entry.stripeColor,
+                                  grounds: [
+                                    colorScheme.pageGround,
+                                    colorScheme.rowGroup,
+                                  ],
+                                  radius: _cardRadius,
+                                  builder: card,
+                                ),
                         ),
                       );
               },

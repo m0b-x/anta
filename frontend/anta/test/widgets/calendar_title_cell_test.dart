@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,8 +24,10 @@ import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_day_rail.dart';
 import 'package:anta/widgets/calendar_title_cell.dart';
+import 'package:anta/widgets/form_sheet_presenter.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 
 /// A cell of the Mac's grid that names its events, on its own: what it holds,
 /// where that stands, and how it is drawn (`docs/macos-calendar-spec.md` §3 to
@@ -118,6 +121,7 @@ void main() {
     List<DayRailMark> railMarks = const [],
     String? railLabel,
     Color? weekendNumber,
+    bool opens = false,
   }) => tester.pumpWidget(
     MaterialApp(
       theme: isDark ? AppTheme.dark() : AppTheme.light(),
@@ -156,7 +160,16 @@ void main() {
                   fastingNumberColor: fastingNumberColor,
                   railMarks: railMarks,
                   railLabel: railLabel,
-                  onEventPressed: (event, _) => pressed.add(event.title),
+                  onEventPressed: (event, anchor) {
+                    pressed.add(event.title);
+                    if (!opens) return;
+                    showFormSheet<void>(
+                      anchor,
+                      kind: FormSheetKind.subSheet,
+                      anchor: anchor,
+                      builder: (_) => const SizedBox(height: 60),
+                    );
+                  },
                   onMorePressed: () => pressed.add('more'),
                 ),
               ),
@@ -397,6 +410,21 @@ void main() {
       expect(find.text('E5'), findsNothing);
     });
 
+    testWidgets('a name that is cut ends 4 before its chip, clear of the line '
+        'round an open one', (tester) async {
+      const long = 'Physiotherapy, the one behind the station';
+      await pump(tester, DayTitles(titles: [title(long)]));
+      expect(
+        tester.renderObject<RenderParagraph>(find.text(long)).didExceedMaxLines,
+        isTrue,
+      );
+      expect(
+        tester.getRect(chip(long)).right -
+            tester.getRect(find.text(long)).right,
+        4,
+      );
+    });
+
     testWidgets('the number grows with the text by 15 % and no more, so that '
         "today's ring stays round it", (tester) async {
       for (final (zoom, size) in [(1.0, 13.0), (1.1, 14.3), (1.34, 14.95)]) {
@@ -523,6 +551,42 @@ void main() {
           expect(style.fontSize, 11);
           expect(style.fontWeight, FontWeight.w500);
           expect(style.decoration, isNot(TextDecoration.lineThrough));
+        }
+      });
+
+      testWidgets('$theme: the line round one whose details are open reaches '
+          '3 : 1 on the cell and on its own ground, in every colour', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        for (final color in palette) {
+          await pump(
+            tester,
+            DayTitles(titles: [title('Day', color: color)]),
+            isDark: isDark,
+            opens: true,
+          );
+          expect(decorationOf(tester, chip('Day')).border, isNull);
+          await tester.tap(chip('Day'));
+          await tester.pumpAndSettle();
+          final line =
+              (decorationOf(tester, chip('Day')).border! as Border).top;
+          expect(line.width, 1.5);
+          final cellGround = schemeOf(tester).surface;
+          final ownGround = groundOf(tester, find.text('Day'));
+          expect(ownGround, isNot(cellGround));
+          for (final ground in [cellGround, ownGround]) {
+            expect(
+              MarkerContrast.contrastRatio(
+                shown(line.color, ground).computeLuminance(),
+                shown(ground, ground).computeLuminance(),
+              ),
+              greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+              reason: '$color drew ${line.color} on $ground',
+            );
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
         }
       });
 

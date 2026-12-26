@@ -570,7 +570,9 @@ abstract final class AppNavigator {
   /// [onBack] is what the page is to be asked there. It runs in this call,
   /// after the collapse, except over a page of the section that asks before it
   /// goes ([_onceShown]): asked at once, the page would open a sheet over that
-  /// question, and the question's answer would then lead nowhere.
+  /// question, and the question's answer would then lead nowhere. So it is for
+  /// a request that comes while the question stands, which has its answer in
+  /// place of the one before it ([ShellController.takesSections]).
   static void _goBackOnto(
     NavigatorState navigator,
     List<Route<dynamic>> routes,
@@ -582,7 +584,7 @@ abstract final class AppNavigator {
     _collapseOnto(navigator, routes, index);
     // After the pop, as in [popUntilFirst].
     final shell = AppNavigator.shell;
-    if (shell != null && shell.isInFront && shell.isHome(routes[index])) {
+    if (shell != null && shell.takesSections && shell.isHome(routes[index])) {
       shell.showSection();
       if (onBack == null) return;
       _onceShown(
@@ -989,7 +991,8 @@ abstract final class AppNavigator {
   /// Such a view as the Mac's section is not above anything: the calendar
   /// takes its place in the content column, as its sidebar row would — where
   /// that means a page with input to lose goes, once that page has let itself
-  /// be taken, and not at all if it stays.
+  /// be taken, and not at all if it stays. A page over the whole window that a
+  /// collapse would take unasked ([_mayUncover]) is kept as a view is.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -1006,7 +1009,7 @@ abstract final class AppNavigator {
                 _isStamped(route, NavDestinationKind.calendarReport) ||
                 _isStamped(route, NavDestinationKind.calendarChecks),
           );
-      if (viewAbove) {
+      if (viewAbove || index >= 0 && !_mayUncover(routes, index)) {
         return navigator.push<void>(
           MaterialPageRoute(
             builder: (_) =>
@@ -1035,24 +1038,33 @@ abstract final class AppNavigator {
 
   /// Takes the pages off that lie over the Mac's whole window, so that what
   /// opens next is seated beside the sidebar as it is with none of them there:
-  /// the shell seats nothing while it is covered.
-  ///
-  /// They stay, and the next page opens over them as on the phone, where one
-  /// of them asks before it goes and where a sheet or a dialog is open: a pop
-  /// here asks nobody.
+  /// the shell seats nothing while it is covered. Where they may not go
+  /// ([_mayUncover]) the next page opens over them, as on the phone.
   static void _uncoverShell(
     NavigatorState navigator,
     List<Route<dynamic>> routes,
   ) {
     final shell = AppNavigator.shell;
-    if (shell == null || !routes.last.isCurrent) return;
+    if (shell == null) return;
     final home = routes.indexWhere(shell.isHome);
-    if (home < 0) return;
-    final mayGo = routes
-        .skip(home + 1)
-        .every((route) => route.popDisposition != RoutePopDisposition.doNotPop);
-    if (mayGo) _collapseOnto(navigator, routes, home);
+    if (home >= 0 && _mayUncover(routes, home)) {
+      _collapseOnto(navigator, routes, home);
+    }
   }
+
+  /// Whether the pages over `routes[index]` may be taken off by a
+  /// [_collapseOnto], which asks nobody: on the Mac not where one of them asks
+  /// before it goes, and not under a sheet or a dialog, which may be a form of
+  /// theirs. The phone takes them as they are.
+  static bool _mayUncover(List<Route<dynamic>> routes, int index) =>
+      shell == null ||
+      index == routes.length - 1 ||
+      routes.last.isCurrent &&
+          routes
+              .skip(index + 1)
+              .every(
+                (route) => route.popDisposition != RoutePopDisposition.doNotPop,
+              );
 
   /// [toCalendarOccurrence] for a tap on a list inside the app — a
   /// partner's event on the Sharing page (share surfaces D33) — which
@@ -1110,7 +1122,7 @@ abstract final class AppNavigator {
       }
     }
     final shell = AppNavigator.shell;
-    final isSeated = shell != null && shell.isInFront;
+    final isSeated = shell != null && shell.takesSections;
     final pushed = rootPush<void>(
       const CalendarPage(),
       destination: const NavDestination(NavDestinationKind.calendar),

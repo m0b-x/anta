@@ -168,12 +168,19 @@ mixin _CalendarNotices on _CalendarActions {
   /// and the warm one (a request published while this page was already up,
   /// which can arrive again and again), so a tap lands in exactly the same
   /// place either way.
+  ///
+  /// On the Mac the details that are open give way: they stand beside a card
+  /// of the day that is left here. Not for a page opened on neither, which is
+  /// told so by the first state it hears of, a click's.
   void _openOccurrence(
     CalendarPageState state,
     DateTime? requested,
     String? eventId,
   ) {
     if (state is! CalendarPageLoaded) return;
+    final left = MacLayout.active && (requested != null || eventId != null)
+        ? _sheets.leaveDetails()
+        : null;
 
     final day = requested == null
         ? state.selectedDay
@@ -205,7 +212,8 @@ mixin _CalendarNotices on _CalendarActions {
     final event = target;
     // After the frame the selection lands in, so the sheet opens over the day
     // it describes rather than over the previous one.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (left != null) await left;
       if (!mounted) return;
       unawaited(_sheets.openDetail(context, event, day));
     });

@@ -6,11 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/services/mac_window.dart';
 import 'package:anta/utils/markdown_money_syntax.dart';
 import 'package:anta/utils/money_display_config.dart';
 import 'package:anta/widgets/category_kind_sheet.dart';
@@ -18,6 +21,7 @@ import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/money_detail_sheet.dart';
+import 'package:anta/widgets/second_click_area.dart';
 
 import '../support/mac_layout_variant.dart';
 
@@ -311,16 +315,16 @@ void main() {
     });
 
     test('covers a part of an anchor that has neither side, on the one with '
-        'more room, the end one for a tie', () {
+        'more room, the start one for a tie', () {
       Rect at(double left, double right) => placeFormPopover(
         window: const Size(700, 480),
         anchor: Rect.fromLTRB(left, 100, right, 140),
         size: size,
       );
-      expect(at(200, 500).left, 700 - 8 - 320);
+      expect(at(200, 500).left, 8);
       expect(at(200, 510).left, 8);
       expect(at(190, 500).left, 700 - 8 - 320);
-      expect(at(0, 700).left, 700 - 8 - 320);
+      expect(at(0, 700).left, 8);
     });
 
     test('keeps 8 from the top and the bottom', () {
@@ -362,6 +366,35 @@ void main() {
         );
       }
     });
+
+    test('is under the title bar only where it reaches in under the window\'s '
+        'own buttons', () {
+      const small = Size(700, 480);
+      final underBar = 8 + AppBarMetrics.toolbarHeight;
+      for (final (anchorLeft, buttonsEnd, highest) in [
+        (405.0, 79.0, underBar),
+        (407.0, 79.0, 8.0),
+        (405.0, 0.0, 8.0),
+      ]) {
+        final anchor = Rect.fromLTRB(anchorLeft, 40, 692, 100);
+        expect(
+          highestFormPopover(
+            window: small,
+            anchor: anchor,
+            buttonsEnd: buttonsEnd,
+          ),
+          highest,
+        );
+        final place = placeFormPopover(
+          window: small,
+          anchor: anchor,
+          size: Size(320, 480 - 8 - highest),
+          buttonsEnd: buttonsEnd,
+        );
+        expect(place.left, anchorLeft - 8 - 320);
+        expect(place.top, highest);
+      }
+    });
   });
 
   group('beside what was clicked', () {
@@ -371,13 +404,15 @@ void main() {
     /// Presses a small button at [at] that opens a sheet of [kind] beside
     /// itself, showing [content], and is there while [isHere] says so. [looks]
     /// are the looks it was built with, and [others] those of an anchor beside
-    /// it that opens nothing.
+    /// it that opens nothing. It is pressed by [device], by Return without one.
     Future<_Outcome> openBeside(
       WidgetTester tester, {
       FormSheetKind kind = FormSheetKind.subSheet,
       Offset at = const Offset(100, 200),
       Widget content = const SizedBox(key: _content, height: 120),
       bool isStill = false,
+      bool isDark = false,
+      PointerDeviceKind? device = PointerDeviceKind.touch,
       ValueNotifier<bool>? isHere,
       List<bool>? looks,
       List<bool>? others,
@@ -385,10 +420,13 @@ void main() {
       final outcome = _Outcome();
       await tester.pumpWidget(
         MaterialApp(
-          theme: AppTheme.light(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: isStill),
-            child: child!,
+          theme: isDark ? AppTheme.dark() : AppTheme.light(),
+          navigatorObservers: [SecondClickArea.routes],
+          builder: (context, child) => SecondClickArea(
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: isStill),
+              child: child!,
+            ),
           ),
           home: Scaffold(
             body: ValueListenableBuilder<bool>(
@@ -434,10 +472,28 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('beside'));
+      if (device != null) {
+        await tester.tap(find.text('beside'), kind: device);
+      } else {
+        Focus.of(tester.element(find.text('beside'))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
       await tester.pumpAndSettle();
       return outcome;
     }
+
+    /// A header's ✕ and one button more.
+    Widget controls({FocusNode? first}) => Row(
+      children: [
+        IconButton(
+          focusNode: first,
+          onPressed: () {},
+          icon: const Icon(Icons.close),
+        ),
+        TextButton(onPressed: () {}, child: const Text('Edit')),
+      ],
+    );
 
     for (final kind in FormSheetKind.values) {
       final isPopover =
@@ -633,16 +689,7 @@ void main() {
         tester,
         content: FormPopoverName(
           title: 'Details',
-          child: Row(
-            children: [
-              IconButton(
-                focusNode: first,
-                onPressed: () {},
-                icon: const Icon(Icons.close),
-              ),
-              TextButton(onPressed: () {}, child: const Text('Edit')),
-            ],
-          ),
+          child: controls(first: first),
         ),
       );
       expect(first.hasPrimaryFocus, isTrue);
@@ -662,6 +709,188 @@ void main() {
       await tester.pumpAndSettle();
       expect(button.hasPrimaryFocus, isTrue);
     }, variant: const MacLayoutVariant());
+
+    group('its first control', () {
+      double lineOf(WidgetTester tester, Type button) =>
+          (tester
+                      .widget<Material>(
+                        find.descendant(
+                          of: find.byType(button),
+                          matching: find.byType(Material),
+                        ),
+                      )
+                      .shape!
+                  as OutlinedBorder)
+              .side
+              .width;
+
+      testWidgets('shows the keys after a click only once one is pressed', (
+        tester,
+      ) async {
+        final first = FocusNode();
+        addTearDown(first.dispose);
+        await openBeside(
+          tester,
+          device: PointerDeviceKind.mouse,
+          content: controls(first: first),
+        );
+        expect(first.hasPrimaryFocus, isTrue);
+        expect(lineOf(tester, IconButton), 0);
+        final style = IconButtonTheme.of(
+          tester.element(find.byType(IconButton)),
+        ).style!;
+        expect(
+          style.overlayColor!.resolve({WidgetState.focused}),
+          Colors.transparent,
+        );
+        expect(
+          style.overlayColor!.resolve({
+            WidgetState.focused,
+            WidgetState.hovered,
+          }),
+          isNull,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(lineOf(tester, TextButton), ShellMetrics.focusRingWidth);
+        expect(lineOf(tester, IconButton), 0);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(first.hasPrimaryFocus, isTrue);
+        expect(lineOf(tester, IconButton), ShellMetrics.focusRingWidth);
+      }, variant: const MacLayoutVariant());
+
+      testWidgets('shows them at once where a key opened it', (tester) async {
+        await openBeside(tester, device: null, content: controls());
+        expect(lineOf(tester, IconButton), ShellMetrics.focusRingWidth);
+      }, variant: const MacLayoutVariant());
+
+      testWidgets('leaves them to a field that asks for them', (tester) async {
+        final field = FocusNode();
+        addTearDown(field.dispose);
+        await openBeside(
+          tester,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              controls(),
+              TextField(focusNode: field, autofocus: true),
+            ],
+          ),
+        );
+        expect(field.hasPrimaryFocus, isTrue);
+      }, variant: const MacLayoutVariant());
+    });
+
+    group('in a window whose own buttons end at 79', () {
+      const channel = MethodChannel(MacWindow.channelName);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      Future<void> buttonsEndAt(double inset) =>
+          messenger.handlePlatformMessage(
+            MacWindow.channelName,
+            channel.codec.encodeMethodCall(
+              MethodCall(MacWindow.leadingInsetChangedMethod, inset),
+            ),
+            (_) {},
+          );
+
+      setUp(() async {
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        await MacWindow.instance.attach(onClose: () async {});
+        await buttonsEndAt(79);
+      });
+      tearDown(() async {
+        await buttonsEndAt(0);
+        messenger.setMockMethodCallHandler(channel, null);
+        channel.setMethodCallHandler(null);
+      });
+
+      testWidgets('a full one that comes in under them starts under the title '
+          'bar', (tester) async {
+        final underBar = 8 + AppBarMetrics.toolbarHeight;
+        for (final (left, top) in [(380.0, underBar), (420.0, 8.0)]) {
+          await openBeside(
+            tester,
+            at: Offset(left, 200),
+            content: const SizedBox(height: 5000),
+          );
+          expect(
+            tester.getRect(popover),
+            Rect.fromLTRB(left - 8 - 320, top, left - 8, 472),
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+      }, variant: const MacLayoutVariant(surface: Size(700, 480)));
+    });
+
+    testWidgets('in the dark its line is the stronger one', (tester) async {
+      await openBeside(tester, isDark: true);
+      final card = tester.widget<Material>(
+        find
+            .ancestor(of: find.byKey(_content), matching: find.byType(Material))
+            .first,
+      );
+      expect(
+        (card.shape! as OutlinedBorder).side,
+        BorderSide(color: AppTheme.dark().colorScheme.outline),
+      );
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('its scrollbar ends clear of the corners', (tester) async {
+      await openBeside(tester);
+      expect(
+        ScrollbarTheme.of(tester.element(find.byKey(_content))).mainAxisMargin,
+        8,
+      );
+    }, variant: const MacLayoutVariant());
+
+    for (final (name, height) in [
+      ('in its place', 120.0),
+      ('taller than it', 200.0),
+    ]) {
+      testWidgets('the next opens $name while one fades out, and it alone is '
+          'told of', (tester) async {
+        final looks = <bool>[];
+        await openBeside(tester, looks: looks);
+        final first = tester.getRect(popover);
+        expect(FormPopoverRoute.place.value, first);
+        final told = <Rect?>[];
+        void tell() => told.add(FormPopoverRoute.place.value);
+        FormPopoverRoute.place.addListener(tell);
+        addTearDown(() => FormPopoverRoute.place.removeListener(tell));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byKey(_content), findsOneWidget);
+        expect(FormPopoverRoute.isAnyOpen, isFalse);
+        expect(told, isEmpty);
+        final anchor = tester.element(find.byType(FormSheetAnchor));
+        unawaited(
+          showFormSheet<void>(
+            anchor,
+            kind: FormSheetKind.subSheet,
+            anchor: anchor,
+            builder: (_) => SizedBox(height: height),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(_content), findsOneWidget);
+        tester.view.physicalSize = const Size(1200, 780);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        final next = tester.getRect(popover);
+        expect(next.topLeft, first.topLeft);
+        expect(next.height - first.height, height - 120);
+        expect(told, [null, next]);
+        expect(FormPopoverRoute.isAnyOpen, isTrue);
+        expect(looks, [false, true, false, true]);
+      }, variant: const MacLayoutVariant());
+    }
   });
 
   group('on the Mac', () {

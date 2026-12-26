@@ -178,6 +178,38 @@ class EventSheetsFlow {
         : _detailSheetLoop(context, event, day, anchor: anchor),
   );
 
+  /// The route of the details the trip stands at, known on the Mac alone.
+  ModalRoute<dynamic>? _details;
+
+  /// Waits for [answer], a details sheet's that has just been shown over
+  /// [context].
+  Future<T?> _atDetails<T>(BuildContext context, Future<T?> answer) async {
+    if (!MacLayout.active) return answer;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // A push is heard of in the call that makes it.
+    for (final route in AppNavigator.routeObserver.mountedRoutes) {
+      if (route.isCurrent && identical(route.navigator, navigator)) {
+        _details = route;
+      }
+    }
+    try {
+      return await answer;
+    } finally {
+      _details = null;
+    }
+  }
+
+  /// Closes the details a trip of the Mac's stands at, so that another event's
+  /// can take their place: they hold nothing that could be lost. What lies over
+  /// them may, and then they stay. Completes with the trip.
+  Future<void> leaveDetails() async {
+    final details = _details;
+    if (details == null || !details.isCurrent) return;
+    final freed = _guard.freed;
+    details.navigator!.pop();
+    await freed;
+  }
+
   /// The Mac's context menu of [event] on [day], at the global point [at]:
   /// what its details offer, done without opening them first.
   Future<void> openMenu(
@@ -418,26 +450,33 @@ class EventSheetsFlow {
       debugPrint('[EventSheetsFlow] shared sheet settings: $e\n$st');
     }
     if (!context.mounted) return;
-    final exit = await SharedEventSheet.show(
+    final exit = await _atDetails(
       context,
-      anchor: anchor,
-      event: event,
-      day: day,
-      partner: look,
-      colorPalette: _palette(),
-      changes: _followed(bloc, event.id),
-      shareAlerts: shareAlerts,
-      alertSettings: alertSettings,
-      onAlertsChanged: (alerts, {required knownIds, required added}) {
-        bloc.add(
-          SetEventAlerts(eventId: event.id, alerts: alerts, knownIds: knownIds),
-        );
-        if (added) unawaited(AlertPermissionCheck.afterSave(context));
-      },
-      onCopy: () => _copyToMine(context, bloc, event, day),
-      onOpenWikiLink: (title) =>
-          _openWikiLink(context, title, fromPartner: true),
-      resolveNote: _partnersNote,
+      SharedEventSheet.show(
+        context,
+        anchor: anchor,
+        event: event,
+        day: day,
+        partner: look,
+        colorPalette: _palette(),
+        changes: _followed(bloc, event.id),
+        shareAlerts: shareAlerts,
+        alertSettings: alertSettings,
+        onAlertsChanged: (alerts, {required knownIds, required added}) {
+          bloc.add(
+            SetEventAlerts(
+              eventId: event.id,
+              alerts: alerts,
+              knownIds: knownIds,
+            ),
+          );
+          if (added) unawaited(AlertPermissionCheck.afterSave(context));
+        },
+        onCopy: () => _copyToMine(context, bloc, event, day),
+        onOpenWikiLink: (title) =>
+            _openWikiLink(context, title, fromPartner: true),
+        resolveNote: _partnersNote,
+      ),
     );
     if (!context.mounted) return;
     switch (exit) {
@@ -612,41 +651,45 @@ class EventSheetsFlow {
       // Every path back to the top of the loop already checks, but the check
       // has to be here for the analyzer to see it across the back edge.
       if (!context.mounted) return;
-      final action = await EventDetailSheet.show(
+      final action = await _atDetails(
         context,
-        anchor: anchor,
-        event: current,
-        day: day,
-        colorPalette: _palette(),
-        pendingOccurrenceDescription: pendingOccurrence,
-        onEventChanged: (updated) {
-          // On every call, not once: the sheet that is open builds each of
-          // its writes from the event it was opened on.
-          current = afterKeep(updated);
-          bloc.add(UpdateCalendarEvent(event: current));
-        },
-        onOccurrenceChanged: (occurrenceDay, description) {
-          pendingOccurrence = description;
-          bloc.add(
-            SetOccurrenceDescription(
-              eventId: current.id,
-              day: occurrenceDay,
-              description: description,
-            ),
-          );
-        },
-        onPresenceChanged: (occurrenceDay, missed) =>
-            setOccurrencePresence(bloc, current.id, occurrenceDay, missed),
-        // A one-off's cancel writes in place, without closing the sheet.
-        onCancelChanged: (occurrenceDay, cancelled, {restore}) => _setCancelled(
-          bloc,
-          current.id,
-          occurrenceDay,
-          cancelled,
-          restore: restore,
+        EventDetailSheet.show(
+          context,
+          anchor: anchor,
+          event: current,
+          day: day,
+          colorPalette: _palette(),
+          pendingOccurrenceDescription: pendingOccurrence,
+          onEventChanged: (updated) {
+            // On every call, not once: the sheet that is open builds each of
+            // its writes from the event it was opened on.
+            current = afterKeep(updated);
+            bloc.add(UpdateCalendarEvent(event: current));
+          },
+          onOccurrenceChanged: (occurrenceDay, description) {
+            pendingOccurrence = description;
+            bloc.add(
+              SetOccurrenceDescription(
+                eventId: current.id,
+                day: occurrenceDay,
+                description: description,
+              ),
+            );
+          },
+          onPresenceChanged: (occurrenceDay, missed) =>
+              setOccurrencePresence(bloc, current.id, occurrenceDay, missed),
+          // A one-off's cancel writes in place, without closing the sheet.
+          onCancelChanged: (occurrenceDay, cancelled, {restore}) =>
+              _setCancelled(
+                bloc,
+                current.id,
+                occurrenceDay,
+                cancelled,
+                restore: restore,
+              ),
+          onOpenWikiLink: (title) => _openWikiLink(context, title),
+          resolveNoteTitle: _resolveNoteTitle,
         ),
-        onOpenWikiLink: (title) => _openWikiLink(context, title),
-        resolveNoteTitle: _resolveNoteTitle,
       );
       if (action == null || !context.mounted) return;
       // What is handed on from here — to the quick edit, the dates picker,

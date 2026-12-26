@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart' show CalendarFormat;
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_spacing.dart';
 import 'package:anta/constants/calendar_cell_metrics.dart';
+import 'package:anta/constants/calendar_colors.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart' show AppDatabase;
@@ -20,8 +23,11 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/sidebar_hidden.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/day_timeline_view.dart';
+import 'package:anta/widgets/event_anchor.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
+import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/shared_event_sheet.dart';
@@ -44,6 +50,10 @@ void main() {
       calendar.byId(SemanticsIds.calendarTitle(id, day));
 
   Finder card(String id) => calendar.byId(SemanticsIds.eventRow(id));
+
+  /// The card, block or chip of the day column that [part] is in.
+  Finder anchorOf(Finder part) =>
+      find.ancestor(of: part, matching: find.byType(EventAnchor));
 
   Rect popover(WidgetTester tester) => tester.getRect(calendar.popover);
 
@@ -86,7 +96,7 @@ void main() {
       expect(place.left, near(clicked.right + gap));
     } else if (clicked.left >= needed) {
       expect(place.right, near(clicked.left - gap));
-    } else if (size.width - clicked.right >= clicked.left) {
+    } else if (size.width - clicked.right > clicked.left) {
       expect(place.right, near(size.width - margin));
     } else {
       expect(place.left, near(margin));
@@ -184,15 +194,7 @@ void main() {
         matching: find.text(name),
       );
       await calendar.click(tester, text);
-      final anchor = find
-          .ancestor(
-            of: text,
-            matching: find.byWidgetPredicate(
-              (widget) => widget is Builder && widget.key is ValueKey<String>,
-            ),
-          )
-          .first;
-      expectBeside(tester, anchor, wide);
+      expectBeside(tester, anchorOf(text), wide);
       await escape(tester);
     }
   });
@@ -317,6 +319,162 @@ void main() {
 
     await escape(tester);
     expect(chip(name).border, isNull);
+  });
+
+  group('in the day column', () {
+    /// The box that [part]'s event draws the line round itself in, if there is
+    /// one now.
+    Finder boxOf(Finder part) => find
+        .descendant(of: anchorOf(part), matching: find.byType(DecoratedBox))
+        .first;
+
+    BoxDecoration line(WidgetTester tester, Finder part) =>
+        tester.widget<DecoratedBox>(boxOf(part)).decoration as BoxDecoration;
+
+    /// What [part]'s event draws itself.
+    Finder drawnOf(Finder part) => find
+        .descendant(of: anchorOf(part), matching: find.byType(Material))
+        .first;
+
+    BorderRadiusGeometry? cornersOf(Material drawn) => switch (drawn.shape) {
+      RoundedRectangleBorder(:final borderRadius) => borderRadius,
+      _ => drawn.borderRadius,
+    };
+
+    final faded = find.byWidgetPredicate(
+      (widget) =>
+          widget is Opacity &&
+          widget.opacity == CalendarColors.missedEventAlpha,
+    );
+
+    for (final (name, mode, title) in const [
+      ('a card', CalendarPanelMode.day, 'Leg day'),
+      ('a block', CalendarPanelMode.timeline, 'Leg day'),
+      ('an all-day chip', CalendarPanelMode.timeline, 'Checkup'),
+    ]) {
+      final part = find.text(title);
+
+      Future<void> open(WidgetTester tester, {bool isDark = false}) async {
+        await calendar.real(
+          tester,
+          () => calendar.settings.setCalendarPanelMode(mode),
+        );
+        await calendar.pump(tester, day: june, isDark: isDark);
+      }
+
+      for (final isDark in [false, true]) {
+        testWidgets('$name wears a line that shows on both sides of it while '
+            'they are open, a missed one whole${isDark ? ', in dark' : ''}', (
+          tester,
+        ) async {
+          await open(tester, isDark: isDark);
+          for (final event in [SeatedCalendar.legDay, SeatedCalendar.checkup]) {
+            await calendar.dispatch(
+              tester,
+              UpdateCalendarEvent(
+                event: event.copyWith(
+                  // The hardest on its ground.
+                  colorValue: isDark ? 0xFF1A237E : 0xFFFFEB3B,
+                  tracksPresence: true,
+                  assumeAbsent: true,
+                ),
+              ),
+            );
+          }
+          expect(line(tester, part).border, isNull);
+
+          await calendar.click(tester, anchorOf(part));
+          expect(calendar.popover, findsOneWidget);
+          final side = (line(tester, part).border! as Border).top;
+          expect(side.width, CalendarCellMetrics.openStroke);
+          final drawn = tester.widget<Material>(drawnOf(part));
+          expect(line(tester, part).borderRadius, cornersOf(drawn));
+          expect(tester.getRect(boxOf(part)), tester.getRect(drawnOf(part)));
+          final page = Theme.of(
+            tester.element(part.last),
+          ).colorScheme.pageGround;
+          // A chip paints its ground on its Material, not with it.
+          final own =
+              drawn.color ??
+              tester
+                  .widget<ActionChip>(
+                    find.ancestor(of: part, matching: find.byType(ActionChip)),
+                  )
+                  .backgroundColor!;
+          for (final ground in [page, Color.alphaBlend(own, page)]) {
+            expect(
+              MarkerContrast.contrastRatio(
+                side.color.computeLuminance(),
+                ground.computeLuminance(),
+              ),
+              greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+              reason: '${side.color} on $ground',
+            );
+          }
+          expect(
+            find.descendant(of: anchorOf(part), matching: faded),
+            findsOneWidget,
+          );
+          expect(find.ancestor(of: boxOf(part), matching: faded), findsNothing);
+
+          await escape(tester);
+          expect(line(tester, part).border, isNull);
+        });
+      }
+
+      testWidgets('$name has the line of the keys at its own corners', (
+        tester,
+      ) async {
+        await open(tester);
+        Focus.of(tester.element(part.last)).requestFocus();
+        await calendar.frame(tester);
+        final keys =
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find.descendant(
+                              of: anchorOf(part),
+                              matching: find.byType(FocusRing),
+                            ),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        expect((keys.border! as Border).top.width, ShellMetrics.focusRingWidth);
+        expect(
+          keys.borderRadius,
+          cornersOf(tester.widget<Material>(drawnOf(part))),
+        );
+      });
+    }
+
+    for (final event in [SeatedCalendar.legDay, SeatedCalendar.checkup]) {
+      testWidgets("a partner's in the Outlined look, "
+          '${event.time == null ? 'a chip' : 'a block'}, has a wider one than '
+          'its own outline', (tester) async {
+        await calendar.real(
+          tester,
+          () => calendar.settings.setCalendarPanelMode(
+            CalendarPanelMode.timeline,
+          ),
+        );
+        await calendar.makePartners(tester, event.id);
+        await calendar.pump(tester, day: june);
+        final part = find.text(event.title);
+        final shape = tester.widget<Material>(drawnOf(part)).shape!;
+        final own = (shape as OutlinedBorder).side;
+        expect(own.width, isPositive);
+        await calendar.click(tester, anchorOf(part));
+        expect(calendar.popover, findsOneWidget);
+        expect(
+          (line(tester, part).border! as Border).top.width,
+          own.width + CalendarCellMetrics.openStroke,
+        );
+      });
+    }
   });
 
   group('the trip', () {
@@ -495,10 +653,7 @@ void main() {
             .toBoolOrNull(),
         isTrue,
       );
-      expect(
-        tester.getSemantics(find.byType(FormPopoverName)).label,
-        'Event',
-      );
+      expect(tester.getSemantics(find.byType(FormPopoverName)).label, 'Event');
       expect(
         find.semantics.byPredicate(
           (node) =>
@@ -519,6 +674,25 @@ void main() {
       await escape(tester);
       expect(calendar.gridHasKeys, isTrue);
       semantics.dispose();
+    });
+
+    testWidgets('go round within it, over each of its controls once', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, title('dentist', SeatedCalendar.one));
+      final passed = [FocusManager.instance.primaryFocus];
+      for (;;) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await calendar.frame(tester);
+        final next = FocusManager.instance.primaryFocus;
+        expect(inPopover(tester), isTrue);
+        if (next == passed.first) break;
+        expect(passed, isNot(contains(next)));
+        passed.add(next);
+      }
+      expect(passed.length, greaterThan(2));
+      expect(calendar.popover, findsOneWidget);
     });
 
     testWidgets('come back to the card that opened it', (tester) async {
@@ -549,29 +723,25 @@ void main() {
       members: [],
     );
     final change = ShareChange(sharedEvents: [SeatedCalendar.dentist]);
+    final message = find.byType(OverlaySnackbarBody);
 
+    Rect bar(WidgetTester tester) => tester.getRect(
+      find.descendant(of: message, matching: find.byType(PhysicalModel)),
+    );
+
+    /// Expects a message that says [words] in the middle of what is left of
+    /// the window from [start] on.
     void expectMessage(
       WidgetTester tester,
       String words, {
-      required SnackbarArea area,
+      required double start,
     }) {
-      final message = find.byType(OverlaySnackbarBody);
       expect(
         find.descendant(of: message, matching: find.textContaining(words)),
         findsOneWidget,
       );
-      final start = area == SnackbarArea.window
-          ? 0.0
-          : calendar.shell.controller.contentStart.value;
       expect(
-        tester
-            .getCenter(
-              find.descendant(
-                of: message,
-                matching: find.byType(PhysicalModel),
-              ),
-            )
-            .dx,
+        bar(tester).center.dx,
         moreOrLessEquals((start + wide.width) / 2, epsilon: 0.5),
       );
     }
@@ -588,8 +758,15 @@ void main() {
     }
 
     for (final hasPanel in [true, false]) {
-      final where = hasPanel ? 'under a panel' : 'beside a popover';
-      final area = hasPanel ? SnackbarArea.window : SnackbarArea.content;
+      final where = hasPanel
+          ? 'under a panel stands in the middle of the window'
+          : 'beside a popover keeps clear of it';
+
+      /// Where the room of the message starts, less the margin that ends it.
+      /// This popover reaches down to it, and has more of the page after it.
+      double startOf(WidgetTester tester) => hasPanel
+          ? 0
+          : popover(tester).right + ShellMetrics.popoverGap - AppSpacing.lg;
 
       Future<void> openDetails(WidgetTester tester) async {
         await calendar.pump(tester, day: june);
@@ -608,30 +785,33 @@ void main() {
         expect(calendar.popover, hasPanel ? findsNothing : findsOneWidget);
       }
 
-      testWidgets('$where stands in the ${area.name}, and its Undo works once '
-          'that is gone', (tester) async {
+      testWidgets('$where, and its Undo works there once that is gone', (
+        tester,
+      ) async {
         final share = FakeShareService(availability: const ShareReady(audience))
           ..nextChange = change;
         await calendar.relaunch(tester, share: share);
         await openDetails(tester);
         await saveShared(tester);
         expect(share.eventShares, [('dentist', true)]);
-        expectMessage(tester, 'Sharing', area: area);
+        expectMessage(tester, 'Sharing', start: startOf(tester));
+        if (!hasPanel) {
+          expect(bar(tester).overlaps(popover(tester)), isFalse);
+        }
 
+        final place = bar(tester);
         await escape(tester);
         expect(calendar.details, findsNothing);
-        expectMessage(tester, 'Sharing', area: area);
+        expect(bar(tester), place);
         await calendar.click(tester, calendar.byId(SemanticsIds.snackbarUndo));
         expect(share.eventShares.last, ('dentist', false));
       });
 
-      testWidgets('$where that could not share stands in the ${area.name}', (
-        tester,
-      ) async {
+      testWidgets('that could not share $where', (tester) async {
         await calendar.relaunch(tester, share: FakeShareService());
         await openDetails(tester);
         await saveShared(tester);
-        expectMessage(tester, "Sharing couldn't", area: area);
+        expectMessage(tester, "Sharing couldn't", start: startOf(tester));
       });
     }
 
@@ -645,7 +825,7 @@ void main() {
         find.descendant(of: calendar.panel, matching: editor),
         findsOneWidget,
       );
-      expectMessage(tester, 'Copied', area: SnackbarArea.window);
+      expectMessage(tester, 'Copied', start: 0);
       await escape(tester);
 
       await calendar.click(tester, title('leg', june));
@@ -660,7 +840,11 @@ void main() {
       });
       await calendar.dispatch(tester, const RefreshCalendarView());
       expect(calendar.popover, findsNothing);
-      expectMessage(tester, 'no longer shares', area: SnackbarArea.content);
+      expectMessage(
+        tester,
+        'no longer shares',
+        start: calendar.shell.controller.contentStart.value,
+      );
     });
   });
 }

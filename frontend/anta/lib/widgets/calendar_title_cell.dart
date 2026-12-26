@@ -770,14 +770,6 @@ class CalendarTitleCell extends StatelessWidget {
             width: CalendarCellMetrics.hollowStroke,
           )
         : null;
-    // In a neighbouring month's day too it is whole: it says which one the
-    // details are of.
-    final openLine = isOpen
-        ? Border.all(
-            color: MarkerContrast.atLeast(title.color, _ground),
-            width: CalendarCellMetrics.openStroke,
-          )
-        : null;
     final ground = !isAllDay || title.hollow
         ? null
         : _fadeGround(
@@ -789,6 +781,17 @@ class CalendarTitleCell extends StatelessWidget {
                   (missed ? CalendarCellMetrics.missedGroundScale : 1),
             ),
           );
+    // In a neighbouring month's day too it is whole: it says which one the
+    // details are of.
+    final openLine = isOpen
+        ? Border.all(
+            color: MarkerContrast.atLeastOnAll(title.color, [
+              _ground,
+              if (ground != null) Color.alphaBlend(ground, _ground),
+            ]),
+            width: CalendarCellMetrics.openStroke,
+          )
+        : null;
     return SizedBox(
       height: look.line + CalendarCellMetrics.chipPadding,
       // Not a `Container`, which would inset the title by the outline.
@@ -813,6 +816,8 @@ class CalendarTitleCell extends StatelessWidget {
                     : look.title.copyWith(color: _fadeText(look.onSurface)),
               ),
             ),
+            // Or the line round an open chip would cross the end of its name.
+            const SizedBox(width: CalendarCellMetrics.stripeGap),
           ],
         ),
       ),
@@ -879,6 +884,14 @@ class _PointerAreaState extends State<_PointerArea> {
 
   void _press(bool isPressed) => setState(() => _isPressed = isPressed);
 
+  /// A button held down is a click where it is let go, however late: at half a
+  /// second the package's own long press would otherwise have it, and pick the
+  /// day.
+  void _letGo(LongPressEndDetails details) {
+    _press(false);
+    if (context.size!.contains(details.localPosition)) widget.onTap!();
+  }
+
   @override
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
@@ -904,6 +917,8 @@ class _PointerAreaState extends State<_PointerArea> {
         onTapDown: (_) => _press(true),
         onTapUp: (_) => _press(false),
         onTapCancel: () => _press(false),
+        onLongPressStart: (_) => _press(true),
+        onLongPressEnd: _letGo,
         child: child,
       );
     }

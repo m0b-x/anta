@@ -106,6 +106,11 @@ class MarkerContrast {
     return drawn;
   }
 
+  /// [atLeast] for a line between [grounds], all light or all dark: the walk
+  /// for one then never takes back what it has for another.
+  static Color atLeastOnAll(Color color, Iterable<Color> grounds) =>
+      grounds.fold(color, atLeast);
+
   static Color _walk(Color color, Color ground, double ratio) {
     final groundLum = luminanceOf(ground);
     bool reaches(Color c) =>

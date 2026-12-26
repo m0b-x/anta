@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
@@ -51,9 +52,18 @@ class SecondClick {
   /// Whether what is left of the last run presses nothing.
   bool get isSpent => _spentRun == _run;
 
+  /// Whether no key has been pressed since the last click.
+  bool get isLastInput => _count > 0;
+
   /// Ends the use of the last run: what is under the pointer now is not what
   /// its next click would be meant for.
   void spend() => _spentRun = _run;
+
+  /// [spend], where the last click was made in [area] of the window: what has
+  /// come there has come under the pointer.
+  void spendIn(Rect area) {
+    if (_lastAt case final at? when area.contains(at)) spend();
+  }
 
   /// Hears every click of the app from now on, wherever it lands.
   void listen() {
@@ -128,5 +138,10 @@ class SecondClick {
   static Duration _timeOf(PointerEvent event) =>
       event.timeStamp != Duration.zero
       ? event.timeStamp
-      : Duration(microseconds: DateTime.now().microsecondsSinceEpoch);
+      : Duration(microseconds: now().microsecondsSinceEpoch);
+
+  /// Set by a test to its own clock, which runs apart from the day's: by the
+  /// day's, two clicks with seconds of the test's time between them are a pair.
+  @visibleForTesting
+  static ValueGetter<DateTime> now = DateTime.now;
 }

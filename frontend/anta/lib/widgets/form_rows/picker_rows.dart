@@ -96,6 +96,9 @@ class FormPickerRow extends FormDividedRow {
   /// shows; needs [valueTemplates].
   final bool valueSingleLine;
 
+  /// [FormLabelValue.valueMaxLines].
+  final int? valueMaxLines;
+
   /// False draws the row at the disabled opacity — all but its [caption],
   /// which says why and stays readable — with no ink and no tap, and marks
   /// its one node disabled: a control the form has switched off, the
@@ -147,6 +150,7 @@ class FormPickerRow extends FormDividedRow {
     this.labelTemplates,
     this.labelMaxLines,
     this.valueSingleLine = false,
+    this.valueMaxLines = FormMetrics.valueMaxLines,
     this.enabled = true,
     this.handle,
     double? dividerIndent,
@@ -199,6 +203,7 @@ class FormPickerRow extends FormDividedRow {
       labelTemplates: labelTemplates,
       labelMaxLines: labelMaxLines,
       valueSingleLine: valueSingleLine,
+      valueMaxLines: valueMaxLines,
     );
     // Under a leading widget the caption joins the label in one column — the
     // check row's two-line shape — so the avatar centres against both lines

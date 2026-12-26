@@ -17,6 +17,7 @@ import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
+import '../utils/second_click.dart';
 import 'app_sidebar.dart';
 import 'put_away.dart';
 import 'route_subscription.dart';
@@ -596,7 +597,7 @@ class _Column extends StatelessWidget {
 /// `docs/macos-seam.md`), built when it first reads one: each serves one page,
 /// and here two are on screen. Two of a kind hear each other's writes through
 /// the storage services.
-class _Seated extends StatelessWidget {
+class _Seated extends StatefulWidget {
   const _Seated({
     super.key,
     required this.seat,
@@ -609,21 +610,42 @@ class _Seated extends StatelessWidget {
   final FocusScopeNode focus;
 
   @override
+  State<_Seated> createState() => _SeatedState();
+}
+
+class _SeatedState extends State<_Seated> {
+  /// A page that has come into the column its click was made in lies under the
+  /// pointer, and the rest of that run is not for it.
+  ///
+  /// Not so in the other column, where what was clicked is still there; nor
+  /// for a page that goes, whose way back leaves the pointer on that of the
+  /// page beneath: two quick clicks there are two steps.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final page = context.findRenderObject()! as RenderBox;
+      SecondClick.instance.spendIn(page.localToGlobal(Offset.zero) & page.size);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PutAway(
-      isAway: !isTop,
+      isAway: !widget.isTop,
       child: HeroMode(
-        enabled: isTop,
+        enabled: widget.isTop,
         child: FocusScope.withExternalFocusNode(
-          focusScopeNode: focus,
+          focusScopeNode: widget.focus,
           child: ShellSeat(
-            seat: seat,
+            seat: widget.seat,
             child: MultiBlocProvider(
               providers: [
                 BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
                 BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
               ],
-              child: seat.entry.page,
+              child: widget.seat.entry.page,
             ),
           ),
         ),

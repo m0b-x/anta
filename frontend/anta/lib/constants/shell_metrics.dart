@@ -195,6 +195,10 @@ abstract final class ShellMetrics {
   /// The widest a message grows, a panel's width.
   static const double snackbarMaxWidth = panelWidth;
 
+  /// What a message of three lines takes up from its bottom edge, a gap over
+  /// it included: a popover that ends higher is clear of it.
+  static const double snackbarRoom = 80;
+
   /// What a context menu that has to pass the pointer's height keeps beside
   /// it: with its edge on the pointer, or a pixel off it, a second click that
   /// drifts picks the row at that height.
@@ -206,12 +210,14 @@ abstract final class ShellMetrics {
 
   static const double popoverWidth = 320;
   static const double popoverRadius = 14;
-  static const double popoverHeaderHeight = 40;
 
   /// Between a popover and what was clicked for it, and between it and the
   /// window's edges.
   static const double popoverGap = 8;
   static const double popoverWindowMargin = 8;
+
+  /// How far from a popover's bottom its scrollbar ends.
+  static const double popoverScrollbarInset = 8;
 
   /// How far a popover's top stands over its anchor's: its header then lies
   /// beside a low anchor, and not all of it below.

@@ -1,14 +1,20 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
+import '../services/mac_window.dart';
+import '../utils/second_click.dart';
 
 /// What a sheet is on the phone: which route flags it opens with, and who
 /// bounds its height. On the Mac every kind is the same panel, and the kind
@@ -297,7 +303,7 @@ Future<T?>? _showPopover<T>(
   BuildContext anchor,
   WidgetBuilder builder,
 ) {
-  if (FormPopoverRoute._isAnyOpen) return null;
+  if (FormPopoverRoute.isAnyOpen) return null;
   final navigator = Navigator.of(context, rootNavigator: true);
   final place = _AnchorPlace.of(anchor, navigator);
   if (place == null) return null;
@@ -320,45 +326,69 @@ Future<T?>? _showPopover<T>(
 
 /// Where a popover of [size] stands in a [window], for what was clicked at
 /// [anchor]: after it, before it where that side has no room, and where
-/// neither has, on the side with more of it, over a part of the anchor. An
-/// anchor that lies outside the window counts as moved into it.
+/// neither has, on the side with more of it, the start one for a tie, over a
+/// part of the anchor. An anchor that lies outside the window counts as moved
+/// into it.
 ///
 /// [top] is where the open popover already stands: a content that grows leaves
 /// the header under the pointer and moves the bottom, until that is at the
-/// window's margin.
+/// window's margin. [buttonsEnd] is as for [highestFormPopover].
 @visibleForTesting
 Rect placeFormPopover({
   required Size window,
   required Rect anchor,
   required Size size,
   double? top,
+  double buttonsEnd = 0,
 }) {
+  final beside = _movedInto(anchor, window);
+  final left = _leftBeside(beside, window, size.width);
+  final high = math.min(
+    top ?? beside.top - ShellMetrics.popoverAnchorLift,
+    window.height - ShellMetrics.popoverWindowMargin - size.height,
+  );
+  return Offset(
+        left,
+        math.max(_highestAt(left, buttonsEnd), high).roundToDouble(),
+      ) &
+      size;
+}
+
+/// The highest a popover beside [anchor] may stand: the window's margin, and
+/// under the title bar where it reaches in under the window's own buttons,
+/// which end at [buttonsEnd] and are drawn over whatever the app has there.
+@visibleForTesting
+double highestFormPopover({
+  required Size window,
+  required Rect anchor,
+  required double buttonsEnd,
+}) => _highestAt(
+  _leftBeside(_movedInto(anchor, window), window, ShellMetrics.popoverWidth),
+  buttonsEnd,
+);
+
+double _highestAt(double left, double buttonsEnd) =>
+    ShellMetrics.popoverWindowMargin +
+    (left < buttonsEnd ? AppBarMetrics.toolbarHeight : 0);
+
+double _leftBeside(Rect beside, Size window, double width) {
   const gap = ShellMetrics.popoverGap;
   const margin = ShellMetrics.popoverWindowMargin;
-  final beside = _movedInto(anchor, window);
   final after = beside.right + gap;
-  final before = beside.left - gap - size.width;
+  final before = beside.left - gap - width;
   // Where the start edge is furthest in with the popover whole in the window.
-  final last = window.width - margin - size.width;
+  final last = window.width - margin - width;
   final double left;
   if (after <= last) {
     left = after;
   } else if (before >= margin) {
     left = before;
   } else {
-    left = window.width - beside.right >= beside.left ? last : margin;
+    left = window.width - beside.right > beside.left ? last : margin;
   }
-  final high = math.min(
-    top ?? beside.top - ShellMetrics.popoverAnchorLift,
-    window.height - margin - size.height,
-  );
-  // On whole pixels, which a cell of the grid is not: the line round the card
-  // would be drawn over two.
-  return Offset(
-        math.max(margin, left).roundToDouble(),
-        math.max(margin, high).roundToDouble(),
-      ) &
-      size;
+  // On a whole pixel, as the top is, which a cell of the grid is not: the line
+  // round the card would be drawn over two.
+  return math.max(margin, left).roundToDouble();
 }
 
 Rect _movedInto(Rect rect, Size window) => rect.translate(
@@ -454,7 +484,13 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// The one that is open, null once it has begun to close.
   static FormPopoverRoute<dynamic>? _open;
 
-  static bool get _isAnyOpen => _open != null;
+  static bool get isAnyOpen => _open != null;
+
+  /// Where in the window the open one stands, null before it has been laid out.
+  /// With none open it is where the last one stood, so that each that opens is
+  /// told of, one in the same place too.
+  static ValueListenable<Rect?> get place => _place;
+  static final ValueNotifier<Rect?> _place = ValueNotifier(null);
 
   final WidgetBuilder builder;
 
@@ -482,6 +518,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   void install() {
     super.install();
     _open = this;
+    _place.value = null;
     _anchor.show(isOpen: true);
   }
 
@@ -536,11 +573,21 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(ShellMetrics.popoverRadius),
                 side: BorderSide(
-                  color: colors.outlineVariant,
+                  // In dark its ground is the page's and no shadow shows: the
+                  // line alone sets it off.
+                  color: colors.brightness == Brightness.dark
+                      ? colors.outline
+                      : colors.outlineVariant,
                   width: ShellMetrics.panelEdge,
                 ),
               ),
-              child: _FirstControlFocus(child: Builder(builder: builder)),
+              child: ScrollbarTheme(
+                // Clear of the corner, which would cut the thumb.
+                data: ScrollbarTheme.of(
+                  context,
+                ).copyWith(mainAxisMargin: ShellMetrics.popoverScrollbarInset),
+                child: _FirstControlFocus(child: Builder(builder: builder)),
+              ),
             );
           },
         ),
@@ -588,6 +635,11 @@ class FormPopoverName extends StatelessWidget {
 
 /// Gives the keys to the first control of [child], a popover's ✕: without one
 /// that has them, a key that means a control would find none.
+///
+/// Opened by a click, the button does not show it before a key is pressed: the
+/// mark of the keys is for who uses them (D43 of `docs/macos-seam.md`), and
+/// here it would be the first thing to catch the eye. The focus is there all
+/// the same, for VoiceOver goes where it is.
 class _FirstControlFocus extends StatefulWidget {
   const _FirstControlFocus({required this.child});
 
@@ -598,19 +650,62 @@ class _FirstControlFocus extends StatefulWidget {
 }
 
 class _FirstControlFocusState extends State<_FirstControlFocus> {
+  bool _isMarked = !SecondClick.instance.isLastInput;
+
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
     // The order of the controls is where they lie, which they do from here on.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final scope = FocusScope.of(context, createDependency: false);
-      if (scope.focusedChild == null) scope.nextFocus();
+      // After the focus manager's own, by which a field that asks for the keys
+      // as it is built has them.
+      scheduleMicrotask(() {
+        if (!mounted) return;
+        final scope = FocusScope.of(context, createDependency: false);
+        if (scope.focusedChild == null) scope.nextFocus();
+      });
     });
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Not for Escape, or the mark would come as the popover goes.
+  bool _onKey(KeyEvent event) {
+    if (!_isMarked &&
+        event is KeyDownEvent &&
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      setState(() => _isMarked = true);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconButtonTheme.of(context);
+    return IconButtonTheme(
+      data: _isMarked
+          ? theme
+          : IconButtonThemeData(
+              style: (theme.style ?? const ButtonStyle()).copyWith(
+                side: const WidgetStatePropertyAll(null),
+                overlayColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.focused) &&
+                          !states.contains(WidgetState.hovered) &&
+                          !states.contains(WidgetState.pressed)
+                      ? Colors.transparent
+                      : null,
+                ),
+              ),
+            ),
+      child: widget.child,
+    );
+  }
 }
 
 class _PopoverPlace extends SingleChildRenderObjectWidget {
@@ -659,8 +754,17 @@ class _RenderPopoverPlace extends RenderShiftedBox {
       _window = size;
       _top = null;
     }
-    const margins = 2 * ShellMetrics.popoverWindowMargin;
-    final maxHeight = math.max(0.0, size.height - margins);
+    final beside = anchor.rect!;
+    final buttonsEnd = MacWindow.instance.leadingInset.value;
+    final highest = highestFormPopover(
+      window: size,
+      anchor: beside,
+      buttonsEnd: buttonsEnd,
+    );
+    final maxHeight = math.max(
+      0.0,
+      size.height - ShellMetrics.popoverWindowMargin - highest,
+    );
     final card = child!
       ..layout(
         BoxConstraints(
@@ -673,12 +777,19 @@ class _RenderPopoverPlace extends RenderShiftedBox {
       );
     final place = placeFormPopover(
       window: size,
-      anchor: anchor.rect!,
+      anchor: beside,
       size: card.size,
       top: _top,
+      buttonsEnd: buttonsEnd,
     );
     _top = place.top;
     (card.parentData! as BoxParentData).offset = place.topLeft;
+    if (place == FormPopoverRoute._place.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Not for one that fades out behind the next.
+      if (!identical(FormPopoverRoute._open?._anchor, anchor)) return;
+      FormPopoverRoute._place.value = place;
+    });
   }
 }
 

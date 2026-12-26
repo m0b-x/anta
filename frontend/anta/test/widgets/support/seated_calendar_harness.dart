@@ -467,9 +467,14 @@ class SeatedCalendar {
   }
 
   /// Lets the bloc and the database answer, which they do on real time, and
-  /// draws nothing.
-  Future<void> answer(WidgetTester tester) =>
-      real(tester, () => Future<void>.delayed(const Duration(milliseconds: 2)));
+  /// draws nothing. A query of its own comes back after all that was asked of
+  /// that store before it, however busy the machine is.
+  Future<void> answer(WidgetTester tester) => real(tester, () async {
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    for (final store in [await AppDatabase.getInstance(), db]) {
+      await store.customSelect('SELECT 1').get();
+    }
+  });
 
   /// An [answer], then two frames.
   Future<void> _turn(WidgetTester tester) async {

@@ -503,6 +503,77 @@ void main() {
     });
   });
 
+  group('a button held on', () {
+    /// Holds the button on [target] for longer than the grid takes for a long
+    /// press, and lets it go there, or [elsewhere].
+    Future<void> hold(
+      WidgetTester tester,
+      Finder target, {
+      Offset? elsewhere,
+    }) async {
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.down(tester.getCenter(target));
+      await calendar.frame(tester, const Duration(milliseconds: 700));
+      await calendar.settle(tester);
+      expect(calendar.selected, SeatedCalendar.june, reason: 'while held');
+      expect(calendar.details, findsNothing);
+      if (elsewhere != null) await gesture.moveTo(elsewhere);
+      await gesture.up();
+      await gesture.removePointer();
+      await calendar.settle(tester);
+    }
+
+    final faded = DateTime.utc(2025, 7, 2);
+
+    for (final (name, day) in [
+      ('a title', SeatedCalendar.one),
+      ('a title in a faded day', faded),
+    ]) {
+      testWidgets('$name opens its details as it is let go', (tester) async {
+        await calendar.pump(tester);
+        await add(
+          tester,
+          SeatedCalendar.checkup.copyWith(id: 'held', startDate: day),
+          SeatedCalendar.june,
+        );
+        await hold(tester, title('held', day));
+        expect(calendar.selected, day);
+        expect(calendar.state.focusedDay.month, 6);
+        expect(calendar.details, findsOneWidget);
+        expect(calendar.popover, findsOneWidget);
+      });
+    }
+
+    testWidgets('"+N more" selects the day as it is let go', (tester) async {
+      // Six events have room for no more than four of them there.
+      await calendar.pump(tester, surface: const Size(1280, 700));
+      final more = calendar.byId(
+        SemanticsIds.calendarMoreEvents(SeatedCalendar.six),
+      );
+      await hold(tester, more);
+      expect(calendar.selected, SeatedCalendar.six);
+      expect(calendar.panel, findsNothing);
+    });
+
+    testWidgets('a title or "+N more", and let go elsewhere, does nothing', (
+      tester,
+    ) async {
+      await calendar.pump(tester, surface: const Size(1280, 700));
+      for (final target in [
+        title('dentist', SeatedCalendar.one),
+        calendar.byId(SemanticsIds.calendarMoreEvents(SeatedCalendar.six)),
+      ]) {
+        await hold(
+          tester,
+          target,
+          elsewhere: calendar.beside(tester, DateTime.utc(2025, 6, 12)),
+        );
+        expect(calendar.selected, SeatedCalendar.june);
+        expect(calendar.details, findsNothing);
+      }
+    });
+  });
+
   group('a click on a faded day', () {
     for (final (name, day) in [
       ('before', DateTime.utc(2025, 5, 28)),

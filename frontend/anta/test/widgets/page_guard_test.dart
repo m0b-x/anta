@@ -48,6 +48,7 @@ void main() {
   });
 
   group('something opened over the shell while a page is asked', () {
+    const alertsPlace = NavDestination(NavDestinationKind.alerts);
     late ShellHarness shell;
     late _GuardedState page;
 
@@ -332,6 +333,58 @@ void main() {
         expect(shell.controller.section, landed);
       }
       expect(find.text('page allNotes'), findsOneWidget);
+    });
+
+    testWidgets("is not the guard's own question: a section picked from under "
+        'it has its answer in place of the one before', (tester) async {
+      await show(tester, asks: _question);
+      for (final (answer, landed) in [
+        ('Keep', calendarPlace),
+        ('Discard', alertsPlace),
+      ]) {
+        page.asked.clear();
+        var overtaken = false;
+        unawaited(shell.open(allNotesPlace).then((_) => overtaken = true));
+        await tester.pumpAndSettle();
+        expect(shell.controller.isInFront, isFalse);
+        expect(shell.controller.takesSections, isTrue);
+
+        unawaited(shell.open(alertsPlace));
+        await tester.pumpAndSettle();
+        expect(find.text('question'), findsOneWidget);
+        expect(shell.navigator.canPop(), isTrue);
+        expect(overtaken, isTrue);
+
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(page.asked, [LeaveReason.section]);
+        expect(shell.controller.section, landed);
+      }
+      expect(find.text('page alerts'), findsOneWidget);
+    });
+
+    testWidgets('holds back every other page, and beside the question or a '
+        'form after it sections too', (tester) async {
+      await show(tester, asks: _question);
+      Future<Object?>? place(NavDestination? to, UnstampedPage? kind) =>
+          shell.controller.place<Object?>(null, const SizedBox(), to, kind);
+
+      unawaited(shell.open(allNotesPlace));
+      await tester.pumpAndSettle();
+      expect(place(null, UnstampedPage.check), isNull);
+
+      await openForm(tester);
+      expect(shell.controller.takesSections, isFalse);
+      expect(place(alertsPlace, null), isNull);
+
+      shell.navigator.pop();
+      await tester.pumpAndSettle();
+      expect(shell.controller.takesSections, isTrue);
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      await openForm(tester);
+      expect(shell.controller.takesSections, isFalse);
+      expect(place(alertsPlace, null), isNull);
     });
   });
 
