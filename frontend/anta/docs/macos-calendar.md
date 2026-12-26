@@ -1,6 +1,6 @@
 # ANTA for macOS — W4, the Calendar page (2026-12-26)
 
-**Status: IN PROGRESS — C0, the safety net, is committed (`517ebb71`); C1, the arrangement, is next. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — C0, the safety net, is committed (`517ebb71`) and C1, the arrangement, too (`851ea197`); C1's review is not yet answered, and C2, the toolbar and the header, is next. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
