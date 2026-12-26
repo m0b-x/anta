@@ -63,16 +63,31 @@ class ShellHarness {
     ValueListenable<double>? leadingInset,
   }) async {
     useMacLayout(tester, surface: surface);
+    await tester.pumpWidget(
+      app(locale: locale, builder: builder, leadingInset: leadingInset),
+    );
+  }
+
+  /// What [pump] mounts, for a suite that puts something around the app or
+  /// draws it in another [theme]. The Mac layout is on by then; asked for once
+  /// a test, for the harness ends with it.
+  MaterialApp app({
+    ThemeData? theme,
+    Locale locale = const Locale('en'),
+    TransitionBuilder? builder,
+    ValueListenable<double>? leadingInset,
+    bool debugBanner = true,
+  }) {
     addTearDown(() {
       history.dispose();
       controller.dispose();
     });
-    await tester.pumpWidget(
-      _app(
-        AppShell(controller: controller, leadingInset: leadingInset),
-        locale: locale,
-        builder: builder,
-      ),
+    return _app(
+      AppShell(controller: controller, leadingInset: leadingInset),
+      theme: theme,
+      locale: locale,
+      builder: builder,
+      debugBanner: debugBanner,
     );
   }
 
@@ -80,16 +95,19 @@ class ShellHarness {
   Future<void> remount(WidgetTester tester, AppShell home) =>
       tester.pumpWidget(_app(home));
 
-  Widget _app(
+  MaterialApp _app(
     AppShell home, {
+    ThemeData? theme,
     Locale locale = const Locale('en'),
     TransitionBuilder? builder,
+    bool debugBanner = true,
   }) {
     _home = home;
     return MaterialApp(
       navigatorKey: AppNavigator.navigatorKey,
       navigatorObservers: _observers,
-      theme: AppTheme.light(),
+      debugShowCheckedModeBanner: debugBanner,
+      theme: theme ?? AppTheme.light(),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: locale,

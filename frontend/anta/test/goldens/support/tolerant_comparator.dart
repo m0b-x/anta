@@ -12,6 +12,7 @@ class GoldenDiff {
     required this.changedPixels,
     required this.totalPixels,
     required this.limits,
+    this.isWide = false,
     this.diffPng,
   });
 
@@ -21,6 +22,10 @@ class GoldenDiff {
 
   final int changedPixels;
   final int totalPixels;
+
+  /// Whether the images are wider than high: a window, for every phone cell
+  /// stands upright. It has a limit in pixels beside the share.
+  final bool isWide;
 
   /// What the two images were compared under.
   final GoldenLimits limits;
@@ -33,12 +38,19 @@ class GoldenDiff {
       totalPixels == 0 ? 0 : changedPixels / totalPixels;
 
   bool get passes =>
-      sizeMatches && changedFraction <= limits.maxChangedFraction;
+      sizeMatches &&
+      changedFraction <= limits.maxChangedFraction &&
+      (!isWide || changedPixels <= limits.maxWidePixels);
 }
 
-/// How far one channel may move before its pixel counts as changed, and the
-/// share of changed pixels a golden still passes with.
-typedef GoldenLimits = ({int channelTolerance, double maxChangedFraction});
+/// How far one channel may move before its pixel counts as changed, the share
+/// of changed pixels a golden still passes with, and how many of them a wide
+/// one does at most.
+typedef GoldenLimits = ({
+  int channelTolerance,
+  double maxChangedFraction,
+  int maxWidePixels,
+});
 
 /// The file a golden named [golden] is kept in on a host that [isMacOS] or
 /// not: `images_macos/` beside `images/` on a Mac, the name as the test gave
@@ -54,7 +66,7 @@ Uri hostGoldenUri(Uri golden, {required bool isMacOS}) {
 /// difference at all on a Mac, the comparator's tolerances on every other
 /// host.
 GoldenLimits hostGoldenLimits({required bool isMacOS}) => isMacOS
-    ? (channelTolerance: 0, maxChangedFraction: 0)
+    ? (channelTolerance: 0, maxChangedFraction: 0, maxWidePixels: 0)
     : TolerantGoldenComparator.tolerantLimits;
 
 /// A [LocalFileComparator] that keeps one set of masters per host, and
@@ -98,9 +110,15 @@ class TolerantGoldenComparator extends LocalFileComparator {
   /// could let an ellipsized word through.
   static const double maxChangedFraction = 0.001;
 
+  /// The most pixels a wide golden may change by, whatever its share: 0.1 % of
+  /// a 1280 × 800 window is 1,024 px, four times the 246 px icon that got
+  /// through on a phone cell. Under that icon, so that here it would not.
+  static const int maxWidePixels = 200;
+
   static const GoldenLimits tolerantLimits = (
     channelTolerance: channelTolerance,
     maxChangedFraction: maxChangedFraction,
+    maxWidePixels: maxWidePixels,
   );
 
   @override
@@ -123,7 +141,8 @@ class TolerantGoldenComparator extends LocalFileComparator {
         ? '${(result.changedFraction * 100).toStringAsFixed(2)} % of pixels '
               'changed (${result.changedPixels} of ${result.totalPixels}; '
               'the limit is '
-              '${(limits.maxChangedFraction * 100).toStringAsFixed(2)} %)'
+              '${(limits.maxChangedFraction * 100).toStringAsFixed(2)} %'
+              '${result.isWide ? ' and ${limits.maxWidePixels} px' : ''})'
         : 'the image size changed';
     throw FlutterError(
       'Golden "$golden": $what. The master, the test image and the diff '
@@ -177,6 +196,7 @@ class TolerantGoldenComparator extends LocalFileComparator {
       sizeMatches: true,
       changedPixels: changed,
       totalPixels: master.width * master.height,
+      isWide: master.width > master.height,
       limits: limits,
       diffPng: changed == 0
           ? null

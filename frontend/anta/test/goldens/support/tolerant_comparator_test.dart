@@ -131,7 +131,40 @@ void main() {
       expect(hostGoldenLimits(isMacOS: false), (
         channelTolerance: 16,
         maxChangedFraction: 0.001,
+        maxWidePixels: 200,
       ));
+    });
+  });
+
+  group('a wide golden', () {
+    /// A [width] × [height] ground with its first [changed] pixels dark.
+    Uint8List ground(int width, int height, {int changed = 0}) {
+      final image = img.Image(width: width, height: height, numChannels: 4);
+      img.fill(image, color: img.ColorRgba8(240, 240, 240, 255));
+      for (var i = 0; i < changed; i++) {
+        image.setPixelRgba(i % width, i ~/ width, 30, 30, 90, 255);
+      }
+      return png(image);
+    }
+
+    test('fails past its limit in pixels, well inside the share', () {
+      GoldenDiff changedBy(int pixels) => TolerantGoldenComparator.diff(
+        ground(1280, 800),
+        ground(1280, 800, changed: pixels),
+      );
+
+      expect(changedBy(200).passes, isTrue);
+      expect(changedBy(201).passes, isFalse);
+      expect(changedBy(201).changedFraction, lessThan(0.001));
+    });
+
+    test('an upright one goes by the share alone', () {
+      final result = TolerantGoldenComparator.diff(
+        ground(360, 780),
+        ground(360, 780, changed: 246),
+      );
+
+      expect(result.passes, isTrue);
     });
   });
 
