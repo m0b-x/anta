@@ -50,7 +50,7 @@ The order is title, room, ‹, Today, ›. With titles the group ends 12 from th
 
 A page draws titles or bars in all its cells, never both.
 
-- **Width:** ≥ 60, fixed (**`CalendarCellMetrics.titleMinWidth`**). The title then gets 40, five to seven letters: "Leg day" and "Haircut" whole, "Long …" cut. 1280 × 800 gives 103, 1000 × 800 with the sidebar 63; 700 with the day column 54 and so bars, without it 100.
+- **Width:** ≥ 60 at 1.0, 78 at 1.3, 80.4 clamped (**`CalendarCellMetrics.titleMinWidth(scale)`**). The title then gets 40 at 1.0, five to seven letters: "Leg day" and "Haircut" whole, "Long …" cut. 1280 × 800 gives 103, 1000 × 800 with the sidebar 63 and so bars from 1.3; 700 with the day column 54 and so bars, without it 100.
 - **Row's height:** ≥ 67 at 1.0, 75 at 1.3, 77 clamped (**`titleMinRowHeight(scale)`**): the number's zone, one title and "+N more".
 
 The row's height is judged on six rows in Month, two in 2 Weeks and one in Week, whatever the month shown, so turning a page never turns titles into bars. Hence at 480 high Month always draws bars; 2 Weeks and Week draw titles when they are wide enough.
@@ -59,12 +59,12 @@ Titles that fit, at 1.0:
 
 | Format, window height | Row | Titles, and with a "+N more" line |
 | --- | --- | --- |
-| Month, 5 weeks, 800 | 136 | 4; 4 and more. With a holiday 4; 3 and more |
+| Month, 5 weeks, 800 | 136 | 5; 4 and more. With a holiday 4; 3 and more |
 | Month, 6 weeks, 800 | 113 | 4; 3 and more. With a holiday 3; 2 and more |
 | 2 Weeks, 800 / 480 | 340 / 180 | 15 / 7; one fewer with more |
 | Week, 800 / 480 | 680 / 360 | all in practice / 16 |
 
-The cap is four in Month (**`CalendarCellMetrics.monthTitleCap`**); 2 Weeks and Week show as many as fit. When a row is short the titles go from the end into "+N more"; the number, the holiday's line and the bottom bars stay. "+N more" may stand with no title over it.
+The cap is four in Month (**`CalendarCellMetrics.monthTitleCap`**), and five where the fifth is the last and fits; 2 Weeks and Week show as many as fit. When a row is short the titles go from the end into "+N more"; the number, the holiday's line and the bottom bars stay. "+N more" may stand with no title over it. The bars go where it, or a day's only title, has no room over them.
 
 ## 4. A cell with titles
 
@@ -73,7 +73,7 @@ All text in a cell is clamped. `line` = ceil(11 × scale × 1.3): 15 at 1.0, 19 
 | Element | Token | Value | Constant in `CalendarCellMetrics` |
 | --- | --- | --- | --- |
 | Hairlines | `rowDivider`, 1 | each cell's top and start edge; none at the first column's start | `ShellMetrics.columnHairline` |
-| Number | 13, w500 `onSurface`; w700 for today, the selected day and strong fasting | in a box 24 high, at least 24 wide, 4 from the top and the end, centred in it | **`numberSize`** 13, **`numberBox`** 24, **`inset`** 4 |
+| Number | 13, w500 `onSurface`; w700 for today, the selected day and strong fasting | in a box 24 high, at least 24 wide, 4 from the top and the end, centred in it; its scale stops at 1.15, past which two digits touch today's ring | **`numberSize`** 13, **`numberMaxTextScale`** 1.15, **`numberBox`** 24, **`inset`** 4 |
 | First line | — | 29 from the cell's top | **`contentTop`** 29 |
 | Content's start | — | 4; 7 with the `line` rail, 12 with the `dot` rail, in every cell of the page | **`inset`**, **`insetLineRail`**, **`insetDotRail`** |
 | Holiday | 11 / w400 `tertiary`, `PublicHolidays.labelOf` | a line of its own, first; `line` high, 2 under it, 6 further in; ellipsis, tooltip the full name | **`textSize`** 11, **`textInset`** 6 |
@@ -92,7 +92,7 @@ All text in a cell is clamped. `line` = ceil(11 × scale × 1.3): 15 at 1.0, 19 
 | Today and selected | as today | as selected: both show |
 | Outside the month | `onSurface` 65 % | a wash, a stripe or a chip's ground at the phone's 35 %; every text at 65 % (35 % is 2.2 : 1) |
 
-`accent` is the user's accent, else `primary`; the selection's line takes it through `MarkerContrast.atLeast`. **`cellMargin`** 1.5, **`cellRadius`** 6, **`selectedWash`** 0.09, **`focusedWash`** 0.16, **`outsideTextAlpha`** 0.65.
+`accent` is the user's accent, else `primary`; the selection's line takes it through `MarkerContrast.atLeast`. So does every number in a colour of its own, today's `tonal` and `ring`, the weekend's and a strong fast's, at 4.5 : 1 on what lies under it, the disc, the selection and the day's wash. **`cellMargin`** 1.5, **`cellRadius`** 6, **`selectedWash`** 0.09, **`focusedWash`** 0.16, **`outsideTextAlpha`** 0.65.
 
 **Tints and the rail.** The day's wash, edge stripe and outline keep their colours and strengths on the shape above (margin 1.5, radius 6), under the selection's wash; the page's cell style (`solid`, `fade`, `outline`) carries over. On a cell with a wash the holiday's line, a missed title and "+N more" are written in `onSurface`: in their own colours they fall to 3.8 : 1 in light and 4.2 : 1 in dark. The `line` rail stands 1.5 from the start, 5.5 from the top, as tall as the row less 12 and never more than **`railMaxHeight`** 120; the `dot` rail stands at its 5. An event the rail draws is named as a title too, and counted by "+N more" (default R). The weekend's bar is not drawn in a cell with titles.
 
@@ -102,7 +102,7 @@ Radius 4, padding 4, a stripe 3 × 12 of radius 1.5, 4, then the title: 11 / w50
 
 | Kind | Stripe | Ground | Title |
 | --- | --- | --- | --- |
-| All-day | solid, with `MarkerContrast.outlineFor` | the stripe's colour, 18 % (**`allDayGround`**) | `onSurface` |
+| All-day | solid, with `MarkerContrast.outlineFor` | the stripe's colour, 18 % (**`allDayGround`**), and 10 % on a cell with a wash (**`allDayGroundOnTint`**) | `onSurface` |
 | Timed | the same | none | `onSurface`; no time in the cell |
 | Missed, shown faded | 35 % | half of what it was | struck, `onSurfaceVariant` |
 | Missed, set to hidden | — | — | no chip, and not counted |
@@ -111,13 +111,13 @@ Radius 4, padding 4, a stripe 3 × 12 of radius 1.5, 4, then the title: 11 / w50
 | Hover / pressed | — | `onSurface` 8 % / 10 % over it | — |
 | Its popover is open | — | a 1.5 px line in the stripe's colour, `atLeast` | — |
 
-Contrast, light / dark: a title on the worst ground 12.1 / 9.3, on the focused day 9.8 / 6.5, on the strongest wash 8.0 / 4.6; missed 7.7 / 9.1; holiday 6.2 / 10.9; "+N more" 8.9 / 10.9; outside text on a chip 5.1 / 6.4; the selection's line 6.1 / 10.9. A stripe may fall under 3 : 1 (yellow 1.3, with its hairline; light green 2.4): it repeats what the title and the category say and is never the only carrier. The all-day ground is 1.1 to 1.5 : 1 against `surface`; all-day or timed is also in the tooltip and the spoken label.
+Contrast, light / dark: a title on the worst ground 12.1 / 9.3, on the focused day 9.8 / 6.5, on the strongest wash of the selected day at least 4.5, and under the pointer there 4.5 / 3.5, the one exception; missed 7.7 / 9.1; holiday 6.2 / 10.9; "+N more" 8.9 / 10.9; outside text on a chip 5.1 / 6.4; the selection's line 6.1 / 10.9. A stripe may fall under 3 : 1 (yellow 1.3, with its hairline; light green 2.4): it repeats what the title and the category say and is never the only carrier. The all-day ground is 1.1 to 1.5 : 1 against `surface`; all-day or timed is also in the tooltip and the spoken label.
 
-**Target.** The whole width, `line` + 3 high plus the gap: 20 at 1.0, under the Mac's 28. Declared exception: the same event is a full card in the day column. Tooltip after `ShellMetrics.tooltipWait`: the title, then its time or "All day".
+**Target.** The whole width, `line` + 3 high plus the gap: 20 at 1.0, under the Mac's 28. Declared exception: the same event is a full card in the day column. "+N more", 15 high, is one too: a click on the day does the same while the column is there. Tooltip after `ShellMetrics.tooltipWait`: the title, then its time or "All day", then whose it is where it is a partner's.
 
 ## 6. A cell with bars
 
-Under §3's limits, the phone's cell and bars, whole: centred number, filled selected disc, `maxDayBars`, the dots style, no hairlines. It is laid out in the phone's row height (62 for three bars) at the top of the taller row. A row lower than that (60 in a six-week Month at 480) draws as many bars as its strip holds. The grid's text is clamped here too: unclamped at 2.0 "+4" pushes the bars into the number's disc. Focus: a 2 px `primary` line round the 62, radius 8.
+Under §3's limits, the phone's cell and bars, whole: centred number, filled selected disc, `maxDayBars`, the dots style, no hairlines. It is laid out in the phone's row height (62 for three bars, 63 once "+N" has grown with the text) at the top of the taller row, all of which is the day to a click. A row lower than that (60 in a six-week Month at 480) draws as many bars as its strip holds. The grid's text is clamped here too: unclamped at 2.0 "+4" pushes the bars into the number's disc. Focus: a 2 px `primary` line round the 62, radius 8.
 
 ## 7. The frame and the day column
 
