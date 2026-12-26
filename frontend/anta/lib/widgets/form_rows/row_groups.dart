@@ -31,9 +31,18 @@ class FormRowGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final radius = Radius.circular(RowMetrics.groupRadius);
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      rows.add(children[i]);
+      rows.add(
+        FocusRingCorners.wrap(
+          borderRadius: BorderRadius.vertical(
+            top: i == 0 ? radius : Radius.zero,
+            bottom: i == children.length - 1 ? radius : Radius.zero,
+          ),
+          child: children[i],
+        ),
+      );
       if (i < children.length - 1) {
         rows.add(
           Divider(
@@ -160,7 +169,7 @@ class FormRowShell extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        child,
+        FocusRingCorners.wrap(borderRadius: borderRadius, child: child),
         if (!last)
           Divider(
             height: 1,

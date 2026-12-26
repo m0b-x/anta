@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/utils/data_notice.dart';
 import 'package:anta/widgets/app_dialogs.dart';
@@ -661,8 +662,9 @@ void main() {
     /// answer popped twice would take that page down too.
     Future<void> ask(
       WidgetTester tester,
-      Future<Object?> Function(BuildContext context) ask,
-    ) async {
+      Future<Object?> Function(BuildContext context) ask, {
+      PointerDeviceKind kind = PointerDeviceKind.touch,
+    }) async {
       given = [];
       await tester.pumpWidget(
         MaterialApp(
@@ -684,7 +686,7 @@ void main() {
           },
         ),
       );
-      await tester.tap(find.text('ask'));
+      await tester.tap(find.text('ask'), kind: kind);
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
     }
@@ -833,6 +835,83 @@ void main() {
       await press(tester, LogicalKeyboardKey.enter);
       expect(given, [false]);
     });
+
+    BorderSide? outlineOf(WidgetTester tester, String label) =>
+        (tester
+                    .widget<Material>(
+                      find
+                          .ancestor(
+                            of: find.text(label),
+                            matching: find.byType(Material),
+                          )
+                          .first,
+                    )
+                    .shape
+                as OutlinedBorder?)
+            ?.side;
+
+    testWidgets('a destructive confirm opens with the focus on Cancel, whose '
+        'line marks what Enter presses', (tester) async {
+      useMacLayout(tester);
+      // By the mouse: a finger's tap turns the highlights off.
+      await ask(
+        tester,
+        (context) => confirm(context, isDestructive: true),
+        kind: PointerDeviceKind.mouse,
+      );
+
+      expect(
+        Focus.of(tester.element(find.text('Cancel'))).hasPrimaryFocus,
+        isTrue,
+      );
+      final line = BorderSide(
+        color: AppTheme.light().colorScheme.primary,
+        width: ShellMetrics.focusRingWidth,
+      );
+      expect(outlineOf(tester, 'Cancel'), line);
+
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(outlineOf(tester, 'Cancel'), isNot(line));
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(given, [true]);
+    });
+
+    testWidgets('a confirm that is not destructive, and one on the phone, '
+        'leave Cancel without the focus', (tester) async {
+      bool cancelHasFocus() =>
+          Focus.of(tester.element(find.text('Cancel'))).hasFocus;
+      await ask(tester, (context) => confirm(context, isDestructive: true));
+      expect(cancelHasFocus(), isFalse);
+
+      useMacLayout(tester);
+      await ask(tester, confirm);
+      expect(cancelHasFocus(), isFalse);
+    });
+
+    for (final key in [...enters, LogicalKeyboardKey.space]) {
+      testWidgets('the ${key.debugName} that opened a destructive confirm does '
+          'not press Cancel while it is held', (tester) async {
+        useMacLayout(tester);
+        await ask(tester, (context) => confirm(context, isDestructive: true));
+        await press(tester, LogicalKeyboardKey.escape);
+        given = [];
+        Focus.of(tester.element(find.text('ask'))).requestFocus();
+        await tester.pump();
+
+        await tester.sendKeyDownEvent(key);
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 30));
+          await tester.sendKeyRepeatEvent(key);
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(given, isEmpty);
+
+        await press(tester, key);
+        expect(given, [false]);
+      });
+    }
 
     testWidgets('Enter presses the button Tab has reached', (tester) async {
       useMacLayout(tester);

@@ -312,7 +312,9 @@ class FormPickerRow extends FormDividedRow {
               ),
             ],
           );
-    Widget well = InkWell(onTap: tap, child: body);
+    Widget well = FocusRing(
+      child: InkWell(onTap: tap, child: body),
+    );
     if (semanticsLabel != null) {
       well = Semantics(
         label: semanticsLabel,

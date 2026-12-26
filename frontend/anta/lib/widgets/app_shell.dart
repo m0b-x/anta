@@ -307,7 +307,7 @@ class _AppShellState extends State<AppShell>
         child: _FrontWatch(
           onChanged: AppCommands.instance.refresh,
           child: Material(
-            color: colors.rowGroup,
+            color: colors.surface,
             child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {

@@ -109,25 +109,33 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     return SeatedBar(
       title: pageTitle,
       builder: (context, seated) {
-        final implied = leading == null && automaticallyImplyLeading
-            ? seated
-            : null;
         return ToolbarEndsInset(
           child: AppBar(
-            leading: implied?.control ?? leading,
-            leadingWidth: implied?.width ?? leadingWidth,
+            leading: leading,
+            leadingWidth: leadingWidth,
             automaticallyImplyLeading:
-                automaticallyImplyLeading && implied == null,
+                automaticallyImplyLeading && seated == null,
             toolbarHeight: preferredSize.height,
-            actionsIconTheme: IconThemeData(
-              size: AppBarMetrics.glyphSize,
-              color: colorScheme.onSurface,
-            ),
-            title: title,
-            titleSpacing: implied?.titleSpacing,
-            centerTitle: implied?.centerTitle,
-            excludeHeaderSemantics: excludeHeaderSemantics,
-            actions: actions,
+            actionsIconTheme: seated == null
+                ? IconThemeData(
+                    size: AppBarMetrics.glyphSize,
+                    color: colorScheme.onSurface,
+                  )
+                : null,
+            // `AppBar`'s heading would take the way back in with the title.
+            title: seated == null
+                ? title
+                : seated.title(
+                    excludeHeaderSemantics || title == null
+                        ? title
+                        : Semantics(header: true, child: title),
+                    actions: actions,
+                    impliesBack: automaticallyImplyLeading,
+                    hasOwnLeading: leading != null,
+                  ),
+            titleSpacing: seated == null ? null : 0,
+            excludeHeaderSemantics: excludeHeaderSemantics || seated != null,
+            actions: seated == null ? actions : seated.actions(actions),
             elevation: elevation,
             backgroundColor: ground,
             surfaceTintColor: ground == null ? null : Colors.transparent,
@@ -514,7 +522,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// button, and both stay `AppBar`'s); it pops `null`, as that arrow does,
   /// but through [AppNavigator]: a raw pop from a column of the Mac's shell is
   /// asked of the home route and of every column's `PopScope`. In a column
-  /// itself the bar beneath draws the way back ([SeatedLeading]).
+  /// itself the bar beneath draws the way back ([SeatedToolbar]).
   static Widget? _impliedBack(BuildContext context, ScaffoldState? scaffold) {
     if (ShellSeat.of(context) != null) return null;
     if (scaffold?.hasDrawer ?? false) return null;
@@ -558,36 +566,37 @@ class SearchAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final clear = onClear;
+    final field = SearchBarField(
+      controller: controller,
+      focusNode: focusNode,
+      hintText: hintText,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+    );
+    final actions = <Widget>[
+      if (clear != null)
+        SearchBarClearAction(controller: controller, onClear: clear),
+    ];
 
     return SeatedBar(
       builder: (context, seated) => ToolbarEndsInset(
         child: AppBar(
-          leading: seated?.control,
-          leadingWidth: seated?.width,
           automaticallyImplyLeading: seated == null,
-          titleSpacing: seated?.titleSpacing,
-          centerTitle: seated?.centerTitle,
+          titleSpacing: seated == null ? null : 0,
           toolbarHeight: AppBarMetrics.toolbarHeight,
           backgroundColor: colorScheme.pageGround,
           surfaceTintColor: Colors.transparent,
           scrolledUnderElevation: 0,
-          actionsIconTheme: IconThemeData(
-            size: AppBarMetrics.glyphSize,
-            color: colorScheme.onSurface,
-          ),
+          actionsIconTheme: seated == null
+              ? IconThemeData(
+                  size: AppBarMetrics.glyphSize,
+                  color: colorScheme.onSurface,
+                )
+              : null,
           // [SearchBarField] is the heading itself.
           excludeHeaderSemantics: true,
-          title: SearchBarField(
-            controller: controller,
-            focusNode: focusNode,
-            hintText: hintText,
-            onChanged: onChanged,
-            onSubmitted: onSubmitted,
-          ),
-          actions: [
-            if (clear != null)
-              SearchBarClearAction(controller: controller, onClear: clear),
-          ],
+          title: seated == null ? field : seated.title(field, actions: actions),
+          actions: seated == null ? actions : seated.actions(actions),
         ),
       ),
     );

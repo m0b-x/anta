@@ -18,6 +18,7 @@ import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/value_change_highlight.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The grouped-row primitives every calendar sheet is built from. These pin
 /// the contract the `calendar-ui` skill states: an `identifier` lands on the
@@ -6256,6 +6257,30 @@ void main() {
         FormMetrics.headerHeight,
       );
       expectWhole(tester, german);
+    });
+
+    testWidgets('on the Mac the title stacks too when it would end closer '
+        'than the gap to the action', (tester) async {
+      useMacLayout(tester);
+      await pumpHeader(tester, 1.0, width: 800);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: titleText('Add event'),
+          matching: find.byType(RichText),
+        ),
+      );
+      final fits =
+          800 -
+          tester.getSize(titleText('Add event')).width +
+          paragraph.getMaxIntrinsicWidth(double.infinity) +
+          FormMetrics.headerTitleActionGap;
+      double height() => tester.getSize(find.byType(FormSheetHeader)).height;
+
+      await pumpHeader(tester, 1.0, width: fits);
+      expect(height(), FormMetrics.headerHeight);
+      await pumpHeader(tester, 1.0, width: fits - 1);
+      expect(height(), greaterThan(FormMetrics.headerHeight));
+      expectWhole(tester, 'Add event');
     });
 
     testWidgets('a stacked header still reads ✕, title, action', (

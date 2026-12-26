@@ -16,6 +16,7 @@ import '../utils/sync_moment_format.dart';
 import 'app_places.dart';
 import 'automation_id.dart';
 import 'drawer_sync_status.dart';
+import 'focus_ring.dart';
 
 /// The Mac's sidebar: the drawer's places made permanent (P1 of
 /// `docs/macos-program.md`), the root browser under Folders, and the sync
@@ -51,7 +52,8 @@ class AppSidebar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(ShellMetrics.sidebarInset),
       child: Material(
-        color: colors.pageGround,
+        // The mock's pair in both themes: this card on the shell's `surface`.
+        color: colors.surfaceContainer,
         borderRadius: BorderRadius.circular(ShellMetrics.sidebarRadius),
         elevation: elevation,
         shadowColor: colors.shadow,
@@ -83,8 +85,7 @@ class AppSidebar extends StatelessWidget {
               Expanded(
                 child: Semantics(
                   identifier: SemanticsIds.sidebarList,
-                  child: ListView(
-                    padding: EdgeInsets.zero,
+                  child: _EdgedList(
                     children: [
                       for (final group in AppPlaceGroup.values) ...[
                         _SectionLabel(group.label(l10n)),
@@ -123,6 +124,117 @@ class AppSidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The sidebar's rows, scrolled in a window too low for them, with a line at
+/// the bottom while more of them lie below: nothing else says so where a row
+/// is not cut, for the sync row is pinned on the same ground.
+///
+/// Every row is built, and not the ones in sight alone: the selected one has
+/// to be there to be brought into view.
+class _EdgedList extends StatefulWidget {
+  const _EdgedList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_EdgedList> createState() => _EdgedListState();
+}
+
+class _EdgedListState extends State<_EdgedList> {
+  final ValueNotifier<bool> _hasMoreBelow = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _hasMoreBelow.dispose();
+    super.dispose();
+  }
+
+  bool _report(ScrollMetrics metrics) {
+    _hasMoreBelow.value = metrics.extentAfter > 0;
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) => _report(notification.metrics),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) => _report(notification.metrics),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: widget.children,
+            ),
+          ),
+        ),
+      ),
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _hasMoreBelow,
+          builder: (context, hasMoreBelow, _) => hasMoreBelow
+              ? Divider(
+                  height: ShellMetrics.sidebarListEdge,
+                  thickness: ShellMetrics.sidebarListEdge,
+                  color: Theme.of(context).colorScheme.rowDivider,
+                )
+              : const SizedBox.shrink(),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Keeps a row whole in sight when it becomes the [selected] one, and when
+/// the sidebar comes back with it: at once, for the user is only then about
+/// to look at it. A row in sight already is not moved.
+class _SelectedInView extends StatefulWidget {
+  const _SelectedInView({required this.selected, required this.child});
+
+  final bool selected;
+  final Widget child;
+
+  @override
+  State<_SelectedInView> createState() => _SelectedInViewState();
+}
+
+class _SelectedInViewState extends State<_SelectedInView> {
+  /// The shell stops the sidebar's tickers while it is away, which is the one
+  /// word of it that reaches here.
+  bool _isSidebarShown = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isShown = TickerMode.valuesOf(context).enabled;
+    if (isShown && !_isSidebarShown) _reveal();
+    _isSidebarShown = isShown;
+  }
+
+  @override
+  void didUpdateWidget(_SelectedInView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected && !oldWidget.selected) _reveal();
+  }
+
+  void _reveal() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.selected) return;
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        unawaited(Scrollable.ensureVisible(context, alignmentPolicy: policy));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Hide Sidebar in the sidebar's strip, Show Sidebar on the shell's toolbar
@@ -256,58 +368,72 @@ class _SidebarRow extends StatelessWidget {
     final surface = Material(
       color: selected ? colors.secondaryContainer : Colors.transparent,
       borderRadius: radius,
-      child: InkWell(
+      child: FocusRing(
         borderRadius: radius,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: ShellMetrics.sidebarRowHeight,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ShellMetrics.sidebarRowPadding,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: ShellMetrics.sidebarRowHeight,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: ShellMetrics.sidebarGlyphSize,
-                  color: selected
-                      ? colors.onSecondaryContainer
-                      : colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: ShellMetrics.sidebarRowGap),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontSize: ShellMetrics.sidebarLabelSize,
-                      color:
-                          labelColor ??
-                          (selected
-                              ? colors.onSecondaryContainer
-                              : colors.onSurface),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: ShellMetrics.sidebarRowPadding,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: ShellMetrics.sidebarGlyphSize,
+                    color: selected
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: ShellMetrics.sidebarRowGap),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: ShellMetrics.sidebarLabelSize,
+                        fontWeight: selected
+                            ? ShellMetrics.sidebarSelectedLabelWeight
+                            : null,
+                        color:
+                            labelColor ??
+                            (selected
+                                ? colors.onSecondaryContainer
+                                : colors.onSurface),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
 
-    return MergeSemantics(
-      child: Semantics(
-        identifier: identifier,
-        button: true,
-        selected: selected,
-        // Inside the merge, or the tooltip is a second node beside the row.
-        child: tooltip == null
-            ? surface
-            : Tooltip(message: tooltip, child: surface),
+    return _SelectedInView(
+      selected: selected,
+      child: MergeSemantics(
+        child: Semantics(
+          identifier: identifier,
+          button: true,
+          selected: selected,
+          // Inside the merge, or the tooltip is a second node beside the row.
+          child: tooltip == null
+              ? surface
+              : Tooltip(
+                  message: tooltip,
+                  // The label once more is nothing to a screen reader.
+                  excludeFromSemantics: tooltip == label,
+                  child: surface,
+                ),
+        ),
       ),
     );
   }
@@ -389,8 +515,9 @@ class _SyncRowState extends State<_SyncRow> {
           ? Theme.of(context).colorScheme.error
           : null,
       // A status can be longer than the sidebar is wide, and none of them
-      // names the page it opens.
-      tooltip: status == null ? null : '$page\n${status.text}',
+      // names the page it opens; at a larger text size the page's own name is
+      // cut too.
+      tooltip: status == null ? page : '$page\n${status.text}',
       onTap: () {
         AppNavigator.toSyncSettings(context);
         widget.onPick?.call();

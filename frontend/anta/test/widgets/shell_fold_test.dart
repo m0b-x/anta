@@ -459,6 +459,7 @@ void main() {
         await pump(tester, wide);
         final mouse = await pointer(tester);
         await mouse.moveTo(tester.getCenter(hide));
+        await tester.pump(ShellMetrics.tooltipWait);
         if (seen) {
           await tester.pumpAndSettle();
           expect(tooltip, findsOneWidget);
@@ -485,6 +486,7 @@ void main() {
         await resize(tester, wide);
         await tester.pumpAndSettle();
         await mouse.moveTo(tester.getCenter(hide));
+        await tester.pump(ShellMetrics.tooltipWait);
         await tester.pumpAndSettle();
         expect(tooltip, findsOneWidget);
       });
@@ -495,6 +497,7 @@ void main() {
       await bringOver(tester);
       final mouse = await pointer(tester);
       await mouse.moveTo(tester.getCenter(hide));
+      await tester.pump(ShellMetrics.tooltipWait);
       await tester.pumpAndSettle();
       expect(tooltip, findsOneWidget);
 

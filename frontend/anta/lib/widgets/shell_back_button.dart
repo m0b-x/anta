@@ -2,30 +2,124 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/app_bar_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
 import '../services/shell_controller.dart';
+import 'focus_ring.dart';
 import 'toolbar_ends.dart';
 
-/// What a bar in a column of the Mac's shell draws before its title: the way
-/// back where its page lies on another, else nothing. Never a menu button,
-/// for the sidebar is the drawer there.
+/// What a bar in a column of the Mac's shell puts on its toolbar line: before
+/// its title the way back where its page lies on another, else nothing — never
+/// a menu button, for the sidebar is the drawer there — and the title and the
+/// actions at the column's own distances. The theme of a [ToolbarEndsInset]
+/// does the rest.
 ///
-/// `AppBar` gives a leading the width it is told and no other, so [width]
-/// goes with [control], measured.
-class SeatedLeading {
-  const SeatedLeading._(this.control, this.width);
+/// The way back goes in the title's slot, with a title spacing of 0, and not
+/// in the leading's: an `AppBar` asks a leading's width before it lays the
+/// actions out, and tells its title what they left. So the label is measured
+/// against that room in the layout that draws it.
+class SeatedToolbar {
+  const SeatedToolbar._(this._column, this._back);
 
-  final Widget? control;
-  final double? width;
+  final ShellColumn _column;
 
-  /// The gap before the bar's title and where the title stands, null for the
-  /// bar's own: a title follows the way back, where macOS would centre it.
-  double? get titleSpacing =>
-      control == null ? null : ShellMetrics.backTitleGap;
-  bool? get centerTitle => control == null ? null : false;
+  /// The way back's title, null within where the bar beneath has none to say;
+  /// null itself on a column's first page.
+  final ({String? title})? _back;
+
+  /// Where the title of a column's first page starts, beyond the reserved end
+  /// the toolbar is inset by.
+  double titleStart(BuildContext context) => ToolbarEnds.beyond(
+    _column.toolbarPadding.start,
+    ToolbarEnds.of(context).leading,
+  );
+
+  /// [title] for the bar's title slot, after the way back where the bar
+  /// [impliesBack] and has no leading of its own; the slot of one has room of
+  /// its own at both sides.
+  Widget title(
+    Widget? title, {
+    required List<Widget>? actions,
+    bool impliesBack = true,
+    bool hasOwnLeading = false,
+  }) => _SeatedTitle(
+    toolbar: this,
+    back: impliesBack && !hasOwnLeading ? _back : null,
+    hasOwnLeading: hasOwnLeading,
+    hasActions: actions != null && actions.isNotEmpty,
+    child: title ?? const SizedBox.shrink(),
+  );
+
+  /// [actions] at the column's gap from one another.
+  List<Widget>? actions(List<Widget>? actions) =>
+      actions == null || actions.isEmpty
+      ? actions
+      : [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: _column.toolbarGap,
+            children: actions,
+          ),
+        ];
+}
+
+/// The title slot of a [SeatedToolbar]: the way back, where there is one, and
+/// the bar's title.
+class _SeatedTitle extends StatelessWidget {
+  const _SeatedTitle({
+    required this.toolbar,
+    required this.back,
+    required this.hasOwnLeading,
+    required this.hasActions,
+    required this.child,
+  });
+
+  final SeatedToolbar toolbar;
+  final ({String? title})? back;
+  final bool hasOwnLeading;
+  final bool hasActions;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ends = ToolbarEnds.of(context);
+    final column = toolbar._column;
+    final back = this.back;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: hasOwnLeading
+            ? 0
+            : back == null
+            ? toolbar.titleStart(context)
+            : ToolbarEnds.beyond(ShellMetrics.backInset, ends.leading),
+        end: hasActions
+            ? column.toolbarGap
+            : ToolbarEnds.beyond(column.toolbarPadding.end, ends.trailing),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            if (back != null) ...[
+              ShellBackButton(
+                column: column,
+                title: back.title,
+                labelWidth: ShellBackButton.labelWidthOf(
+                  context,
+                  back.title,
+                  room: constraints.maxWidth,
+                ),
+              ),
+              const SizedBox(width: ShellMetrics.backTitleGap),
+            ],
+            Flexible(child: child),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Builds a page's bar, telling it whether it is in a column of the Mac's
@@ -39,7 +133,7 @@ class SeatedBar extends StatefulWidget {
   final String? title;
 
   /// Handed null outside the columns, where the bar is the phone's.
-  final Widget Function(BuildContext context, SeatedLeading? leading) builder;
+  final Widget Function(BuildContext context, SeatedToolbar? seated) builder;
 
   @override
   State<SeatedBar> createState() => _SeatedBarState();
@@ -96,34 +190,22 @@ class _SeatedBarState extends State<SeatedBar> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.builder(context, _leading(context));
+  Widget build(BuildContext context) => widget.builder(context, _toolbar);
 
-  SeatedLeading? _leading(BuildContext context) {
+  SeatedToolbar? get _toolbar {
     final seat = _seat;
     if (seat == null) return null;
     final below = _below;
-    if (below == null) return const SeatedLeading._(null, null);
-    final title = switch (below.title.value) {
-      '' => null,
-      final title => title,
-    };
-    final labelWidth = ShellBackButton.labelWidthOf(context, title);
-    return SeatedLeading._(
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(
-            start: ShellMetrics.backInset,
-          ),
-          child: ShellBackButton(
-            column: seat.column,
-            title: title,
-            labelWidth: labelWidth,
-          ),
-        ),
-      ),
-      ShellMetrics.backInset + ShellBackButton.widthWith(labelWidth),
+    return SeatedToolbar._(
+      seat.column,
+      below == null
+          ? null
+          : (
+              title: switch (below.title.value) {
+                '' => null,
+                final title => title,
+              },
+            ),
     );
   }
 }
@@ -133,7 +215,7 @@ class _SeatedBarState extends State<SeatedBar> {
 ///
 /// The title yields to the bar's own, so it may be cut or not drawn at all;
 /// the tooltip and the semantics value say it whole (D39 of
-/// `docs/macos-seam.md`).
+/// `docs/macos-seam.md`, and [ShellMetrics.backTitleMinWidth] since).
 class ShellBackButton extends StatelessWidget {
   const ShellBackButton({
     super.key,
@@ -151,11 +233,18 @@ class ShellBackButton extends StatelessWidget {
   /// alone.
   final double labelWidth;
 
-  /// How wide [title] is drawn in the bar [context] is around: as wide as it
-  /// is, up to what the bar can spare, and 0 where that is too little to read.
-  static double labelWidthOf(BuildContext context, String? title) {
+  /// How wide [title] is drawn in the bar [context] is in: as wide as it is,
+  /// up to what the bar can spare. 0 where that is too little to read, or
+  /// where the bar's own title would keep less than
+  /// [ShellMetrics.backTitleMinWidth] of [room], which is what the reserved
+  /// ends and the actions leave the two of them.
+  static double labelWidthOf(
+    BuildContext context,
+    String? title, {
+    required double room,
+  }) {
     if (title == null) return 0;
-    final scaler = MediaQuery.textScalerOf(context);
+    final scaler = _labelScaler(context);
     final ends = ToolbarEnds.of(context);
     final bar = MediaQuery.sizeOf(context).width - ends.leading - ends.trailing;
     final most = math
@@ -175,8 +264,16 @@ class ShellBackButton extends StatelessWidget {
     )..layout();
     final whole = painter.width.ceilToDouble();
     painter.dispose();
-    return math.min(whole, most);
+    final label = math.min(whole, most);
+    final left = room - widthWith(label) - ShellMetrics.backTitleGap;
+    return left < ShellMetrics.backTitleMinWidth ? 0 : label;
   }
+
+  /// The bar's title's scale: a label above it would be the larger of the two.
+  static TextScaler _labelScaler(BuildContext context) =>
+      MediaQuery.textScalerOf(
+        context,
+      ).clamp(maxScaleFactor: AppBarMetrics.titleMaxTextScale);
 
   /// How wide the control is with a label of [labelWidth].
   static double widthWith(double labelWidth) =>
@@ -213,37 +310,43 @@ class ShellBackButton extends StatelessWidget {
         child: Tooltip(
           message: title ?? back,
           excludeFromSemantics: true,
-          child: InkWell(
+          child: FocusRing(
             borderRadius: radius,
-            onTap: () => AppNavigator.maybePop<void>(context),
-            child: ExcludeSemantics(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: ShellMetrics.backHeight,
-                ),
-                child: Padding(
-                  padding: ShellMetrics.backPadding,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.chevron_left_rounded,
-                        size: ShellMetrics.backGlyphSize,
-                        color: color,
-                      ),
-                      if (title != null && labelWidth > 0) ...[
-                        const SizedBox(width: ShellMetrics.backGap),
-                        SizedBox(
-                          width: labelWidth,
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _labelStyle(context).copyWith(color: color),
-                          ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => AppNavigator.maybePop<void>(context),
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: ShellMetrics.backHeight,
+                  ),
+                  child: Padding(
+                    padding: ShellMetrics.backPadding,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.chevron_left_rounded,
+                          size: ShellMetrics.backGlyphSize,
+                          color: color,
                         ),
+                        if (title != null && labelWidth > 0) ...[
+                          const SizedBox(width: ShellMetrics.backGap),
+                          SizedBox(
+                            width: labelWidth,
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textScaler: _labelScaler(context),
+                              style: _labelStyle(
+                                context,
+                              ).copyWith(color: color),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),

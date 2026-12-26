@@ -10,6 +10,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import 'focus_ring.dart';
 import 'form_menu_item.dart';
 import 'form_sheet_presenter.dart';
 import 'user_avatar.dart';
@@ -150,7 +151,7 @@ class ContentRowShell extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          content,
+          FocusRing(borderRadius: borderRadius, child: content),
           if (!position.isLast)
             Divider(
               height: 1,
@@ -220,7 +221,7 @@ class ContentRowShell extends StatelessWidget {
                         borderRadius: borderRadius,
                       )
                     : null,
-                child: content,
+                child: FocusRing(borderRadius: borderRadius, child: content),
               ),
             ),
             if (!position.isLast)
@@ -518,8 +519,9 @@ Future<void> showRowActionSheet(
 /// Opens [actions] as a context menu with a corner at the global position
 /// [at]: the Mac's form of [showRowActionSheet], for a right-click.
 ///
-/// Labels only, as the Mac's context menus are: no icon, caption or tick. An
-/// action that is off is left out, where the sheet dims it — the menu has no
+/// Labels only, as the Mac's context menus are: no icon, caption or tick, and
+/// a line before a destructive one that follows one that is not. An action
+/// that is off is left out, where the sheet dims it — the menu has no
 /// caption to say why it is off, and one with nothing left does not open. The
 /// chosen action runs once the menu is closing, as it does from the sheet,
 /// and not at all when the row of [context] has left under the open menu (a
@@ -542,12 +544,16 @@ Future<void> showRowActionMenu(
     selected: null,
     menuWidth: AppTheme.menuWidth,
     items: [
-      for (final action in offered)
+      for (final (index, action) in offered.indexed)
         FormMenuItem(
           value: action,
           label: action.label,
           identifier: action.identifier,
           color: action.isDestructive ? error : null,
+          dividerBefore:
+              action.isDestructive &&
+              index > 0 &&
+              !offered[index - 1].isDestructive,
         ),
     ],
   );

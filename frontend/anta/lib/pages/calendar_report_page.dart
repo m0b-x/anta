@@ -704,14 +704,8 @@ class _ReportViewState extends State<_ReportView>
         onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
-      iconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
+      iconTheme: ToolbarEndsBar.glyphs(context),
+      actionsIconTheme: ToolbarEndsBar.glyphs(context),
       backgroundColor: colorScheme.pageGround,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,

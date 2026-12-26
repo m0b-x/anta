@@ -307,14 +307,14 @@ void main() {
         )
         .didExceedMaxLines;
 
-    /// Twice the text size, in Roboto: the Mac's own face is not there in a
+    /// The text at [scale], in Roboto: the Mac's own face is not there in a
     /// test, and the boxes drawn for it are near twice as wide as letters.
-    Widget doubled(BuildContext context, Widget? child) {
+    TransitionBuilder scaled(double scale) => (context, child) {
       final theme = Theme.of(context);
       return MediaQuery(
         data: MediaQuery.of(
           context,
-        ).copyWith(textScaler: const TextScaler.linear(2)),
+        ).copyWith(textScaler: TextScaler.linear(scale)),
         child: Theme(
           data: theme.copyWith(
             textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
@@ -322,27 +322,34 @@ void main() {
           child: child!,
         ),
       );
-    }
+    };
+    final doubled = scaled(2);
 
-    /// Rows and notes side by side, a page stacked over the rows, and the
-    /// sidebar away: the narrowest bar there is, [inset] of it the window's
-    /// buttons' and more Show Sidebar's.
+    /// Rows and notes side by side and a page stacked over the rows. With the
+    /// sidebar away it is the narrowest bar there is, [inset] of it the
+    /// window's buttons' and more Show Sidebar's.
     Future<void> coverTheList(
       WidgetTester tester, {
       required Widget over,
+      String beneath = longTitle,
       double inset = 79,
+      Size surface = const Size(1280, 800),
+      bool isSidebarHidden = true,
+      TransitionBuilder? builder,
     }) async {
       shell = ShellHarness(
-        places: {
-          NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
-          NavDestinationKind.note: (_) => PagePlace.detail,
-        },
-        isSidebarHidden: ValueNotifier(true),
+        places: listAndDetail,
+        isSidebarHidden: ValueNotifier(isSidebarHidden),
       );
       final leadingInset = ValueNotifier(inset);
       addTearDown(leadingInset.dispose);
-      await shell.pump(tester, leadingInset: leadingInset);
-      unawaited(shell.open(allNotesPlace, page: settings(longTitle)));
+      await shell.pump(
+        tester,
+        surface: surface,
+        builder: builder,
+        leadingInset: leadingInset,
+      );
+      unawaited(shell.open(allNotesPlace, page: settings(beneath)));
       unawaited(shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')));
       shell.cover(over, from: ShellColumn.list);
       await tester.pumpAndSettle();
@@ -434,21 +441,82 @@ void main() {
       expect(said.value, isEmpty);
     });
 
-    testWidgets("in the list's column with the sidebar away takes a third of "
-        "the bar, and leaves the page's title and actions their own", (
-      tester,
-    ) async {
+    // The sidebar is beside the columns at 1280 and folds at 700, where the
+    // window's buttons and Show Sidebar take 127 of the list's 300.
+    for (final surface in const [Size(700, 480), Size(1280, 800)]) {
+      for (final beneath in ['Notes', longTitle]) {
+        for (final scale in [1.0, 2.0]) {
+          testWidgets("in the list's column of a ${surface.width.toInt()} wide "
+              'window draws ${beneath == longTitle ? 'a long' : 'a short'} '
+              'title only where the page has room for its own, at $scale', (
+            tester,
+          ) async {
+            for (var count = 0; count <= 3; count++) {
+              await coverTheList(
+                tester,
+                surface: surface,
+                isSidebarHidden: false,
+                builder: scaled(scale),
+                beneath: beneath,
+                over: bar(
+                  SettingsAppBar(
+                    title: ownTitle,
+                    actions: [for (var i = 0; i < count; i++) action],
+                  ),
+                ),
+              );
+              final reason = '$count actions';
+              final list = tester.getRect(
+                find.bySemanticsIdentifier(SemanticsIds.shellList),
+              );
+              final title = tester.getRect(find.text(ownTitle));
+              final room =
+                  (count == 0
+                      ? list.right - 8
+                      : tester.getRect(find.byType(IconButton).first).left -
+                            2) -
+                  title.left;
+              final label = inside(find.text(beneath));
+              final isDrawn = label.evaluate().isNotEmpty;
+              expect(
+                isDrawn,
+                surface.width == 1280 && (beneath != longTitle || count < 2),
+                reason: reason,
+              );
+              if (isDrawn) {
+                expect(
+                  room,
+                  greaterThanOrEqualTo(ShellMetrics.backTitleMinWidth),
+                  reason: reason,
+                );
+                expect(
+                  drawnSize(tester, label),
+                  lessThan(drawnSize(tester, find.text(ownTitle))),
+                  reason: reason,
+                );
+              }
+              // Three actions beside the window's buttons are the worst.
+              expect(room, greaterThanOrEqualTo(41), reason: reason);
+              expect(title.width, greaterThan(room - 20), reason: reason);
+              expect(hint(tester), beneath, reason: reason);
+              await tester.pumpWidget(const SizedBox());
+            }
+          });
+        }
+      }
+    }
+
+    testWidgets("in the list's column takes a third of the bar, and leaves the "
+        "page's title and actions their own", (tester) async {
       await coverTheList(
         tester,
+        isSidebarHidden: false,
         over: bar(const SettingsAppBar(title: 'Over', actions: [action])),
       );
       final back = find.bySemanticsIdentifier(SemanticsIds.shellListBack);
       final list = tester.getRect(
         find.bySemanticsIdentifier(SemanticsIds.shellList),
       );
-      final ends = ToolbarEnds.of(tester.element(find.text('Over')));
-      final room = list.width - ends.leading - ends.trailing;
-      expect(room, lessThan(ShellMetrics.listWidth - 79));
       final control = tester.getRect(back);
       final title = tester.getRect(find.text('Over'));
       final button = tester.getRect(
@@ -456,9 +524,9 @@ void main() {
       );
       expect(
         tester.getSize(inside(find.text(longTitle))).width,
-        (room / 3).floorToDouble(),
+        ShellMetrics.listWidth / 3,
       );
-      expect(control.left, list.left + ends.leading + ShellMetrics.backInset);
+      expect(control.left, list.left + ShellMetrics.backInset);
       expect(title.left, control.right + ShellMetrics.backTitleGap);
       expect(title.width, greaterThan(0));
       expect(title.right, lessThanOrEqualTo(button.left));
@@ -475,6 +543,11 @@ void main() {
       final back = find.bySemanticsIdentifier(SemanticsIds.shellListBack);
       expect(inside(find.byType(Text)), findsNothing);
       expect(tester.getSize(back).width, 4 + ShellMetrics.backGlyphSize + 8);
+      expect(
+        tester.getRect(back).left,
+        ToolbarEnds.of(tester.element(find.text('Over'))).leading,
+        reason: "past the bar's own inset, the reserved end is all there is",
+      );
       expect(hint(tester), longTitle);
       final said = tester.getSemantics(back).getSemanticsData();
       expect(said.label, l10n.back);
@@ -620,9 +693,11 @@ void main() {
       expect(isCut(tester, 'Erinnerungen'), isFalse);
       expect(isCut(tester, 'Kalenderkategorien'), isFalse);
       expect(
-        tester.getSize(inside(find.text('Erinnerungen'))).width,
-        greaterThan(ShellMetrics.backLabelMaxWidth),
-        reason: 'the room grew with the text',
+        drawnSize(tester, inside(find.text('Erinnerungen'))),
+        closeTo(
+          ShellMetrics.backLabelSize * AppBarMetrics.titleMaxTextScale,
+          0.01,
+        ),
       );
       expect(
         tester.getSize(backId).height,
@@ -630,9 +705,8 @@ void main() {
       );
     });
 
-    testWidgets('grows with the text, and yields to its bar before that', (
-      tester,
-    ) async {
+    testWidgets("grows with the text as far as the bar's title does, and "
+        'yields to its bar before that', (tester) async {
       final leading = ValueNotifier(0.0);
       addTearDown(leading.dispose);
       await shell.pump(tester, builder: doubled, leadingInset: leading);
@@ -640,15 +714,283 @@ void main() {
       shell.cover(settings('Over'));
       await tester.pumpAndSettle();
       double label() => tester.getSize(inside(find.text(longTitle))).width;
-      expect(label(), 2 * ShellMetrics.backLabelMaxWidth);
+      final most =
+          (ShellMetrics.backLabelMaxWidth * AppBarMetrics.titleMaxTextScale)
+              .floorToDouble();
+      expect(label(), most);
 
+      leading.value = 150;
       tester.view.physicalSize = const Size(700, 480);
       await tester.pumpAndSettle();
       final ends = ToolbarEnds.of(tester.element(find.text('Over')));
       expect(label(), ((700 - ends.leading) / 3).floorToDouble());
-      expect(label(), lessThan(2 * ShellMetrics.backLabelMaxWidth));
+      expect(label(), lessThan(most));
       expect(tester.getSize(find.text('Over')).width, greaterThan(0));
     });
+
+    testWidgets('leaves a search field its state as it goes', (tester) async {
+      shell = ShellHarness(places: listAndDetail);
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      unawaited(shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')));
+      final beneath = shell.controller.stackOf(ShellColumn.detail).single;
+      shell.cover(
+        bar(SearchAppBar(controller: query, hintText: 'Search')),
+        from: ShellColumn.detail,
+      );
+      await tester.pumpAndSettle();
+      expect(backId, findsOneWidget);
+      final field = tester.element(find.byType(TextField));
+      ColumnSeat(shell.controller, ShellColumn.detail, beneath).leave();
+      await tester.pumpAndSettle();
+      expect(backId, findsNothing);
+      expect(tester.element(find.byType(TextField)), same(field));
+    });
+
+    testWidgets("stays beside a folder bar's large title", (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(alertsPlace, page: settings('Alerts')));
+      shell.cover(
+        sliver(const FolderSliverAppBar(title: 'Title', isRootPage: false)),
+      );
+      await tester.pumpAndSettle();
+      Finder faded(Finder of) =>
+          find.ancestor(of: of, matching: find.byType(AnimatedOpacity));
+      final title = find.descendant(
+        of: find.byType(NavigationToolbar),
+        matching: find.text('Title'),
+      );
+      double opacity() =>
+          tester.widget<AnimatedOpacity>(faded(title).first).opacity;
+      expect(find.byType(ShellBackButton), findsOneWidget);
+      expect(faded(find.byType(ShellBackButton)), findsNothing);
+      expect(opacity(), 0);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(opacity(), 1);
+      expect(
+        tester.getRect(title).left,
+        closeTo(tester.getRect(backId).right + ShellMetrics.backTitleGap, 1),
+      );
+    });
+  });
+
+  group("a column's toolbar", () {
+    late ShellHarness shell;
+
+    Finder column(String id) => find.bySemanticsIdentifier(id);
+
+    Widget page(int count, {String title = 'Title'}) => bar(
+      SettingsAppBar(
+        title: title,
+        actions: [for (var i = 0; i < count; i++) action],
+      ),
+    );
+
+    /// The [finder]'s part of the page in the column [id].
+    Finder within(String id, Finder finder) =>
+        find.descendant(of: column(id), matching: finder);
+
+    /// That the bar of the page in [id] starts its title at [start] and ends
+    /// its last action at [end], from the column's edges, with [gap] between
+    /// two actions.
+    void expectToolbar(
+      WidgetTester tester,
+      String id, {
+      required int count,
+      required double start,
+      required double end,
+      required double gap,
+    }) {
+      final reason = '$count actions in $id';
+      final edges = tester.getRect(column(id));
+      final title = tester.getRect(within(id, find.text('Title')));
+      final buttons = within(id, find.byType(IconButton));
+      expect(buttons, findsNWidgets(count), reason: reason);
+      final rects = [
+        for (var i = 0; i < count; i++) tester.getRect(buttons.at(i)),
+      ];
+      expect(title.left - edges.left, start, reason: reason);
+      if (rects.isNotEmpty) {
+        expect(edges.right - rects.last.right, end, reason: reason);
+      }
+      for (var i = 1; i < count; i++) {
+        expect(rects[i].left - rects[i - 1].right, gap, reason: reason);
+      }
+    }
+
+    // At 700 the leading column's bar starts where the window's buttons and
+    // Show Sidebar end: 79 and 48.
+    for (final (surface, leading) in const [
+      (Size(1280, 800), null),
+      (Size(700, 480), 127.0),
+    ]) {
+      final width = surface.width.toInt();
+      testWidgets('of a $width wide window starts the title and sets the '
+          'actions as its column has them, however many', (tester) async {
+        final inset = ValueNotifier(79.0);
+        addTearDown(inset.dispose);
+        for (final count in [0, 1, 3]) {
+          shell = ShellHarness(places: listAndDetail);
+          await shell.pump(tester, surface: surface, leadingInset: inset);
+          unawaited(shell.open(alertsPlace, page: page(count)));
+          await tester.pumpAndSettle();
+          expectToolbar(
+            tester,
+            SemanticsIds.shellContent,
+            count: count,
+            start: leading ?? 22,
+            end: 12,
+            gap: 4,
+          );
+
+          unawaited(shell.open(allNotesPlace, page: page(count)));
+          unawaited(
+            shell.open(
+              NavDestination.note(noteId: 'n1', folderId: 'f1'),
+              page: page(count),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expectToolbar(
+            tester,
+            SemanticsIds.shellList,
+            count: count,
+            start: leading ?? 18,
+            end: 8,
+            gap: 2,
+          );
+          expectToolbar(
+            tester,
+            SemanticsIds.shellDetail,
+            count: count,
+            start: 22,
+            end: 12,
+            gap: 4,
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+
+    for (final (name, page) in [
+      (
+        'UnifiedAppBar',
+        bar(const UnifiedAppBar(title: Text('Title'), actions: [action])),
+      ),
+      ('NoteAppBar', bar(const NoteAppBar(title: 'Title', actions: [action]))),
+      (
+        "the folder's collapsed bar",
+        sliver(
+          const FolderSliverAppBar(
+            title: 'Title',
+            isRootPage: true,
+            actions: [action],
+          ),
+        ),
+      ),
+      (
+        'a raw bar in the wrapper',
+        bar(
+          ToolbarEndsBar(
+            child: AppBar(title: const Text('Title'), actions: const [action]),
+          ),
+        ),
+      ),
+    ]) {
+      testWidgets('is the same in $name', (tester) async {
+        shell = ShellHarness();
+        await shell.pump(tester);
+        unawaited(shell.open(alertsPlace, page: page));
+        await tester.pumpAndSettle();
+        final edges = tester.getRect(column(SemanticsIds.shellContent));
+        final title = find.descendant(
+          of: find.byType(NavigationToolbar),
+          matching: find.text('Title'),
+        );
+        expect(tester.getRect(title).left, edges.left + 22);
+        expect(
+          tester
+              .getRect(
+                within(SemanticsIds.shellContent, find.byType(IconButton)),
+              )
+              .right,
+          edges.right - 12,
+        );
+      });
+    }
+
+    testWidgets("starts a selection's count after its own ✕", (tester) async {
+      shell = ShellHarness();
+      await shell.pump(tester);
+      unawaited(shell.open(alertsPlace, page: bars['SelectionAppBar']!.page));
+      await tester.pumpAndSettle();
+      final close = find.widgetWithIcon(IconButton, Icons.close_rounded);
+      final count = tester.getRect(find.text('2'));
+      expect(count.left, greaterThan(tester.getRect(close).right));
+      expect(count.left, lessThan(tester.getRect(close).right + 24));
+    });
+
+    testWidgets("draws the actions and the way back in Show Sidebar's colour, "
+        'and the title in its own', (tester) async {
+      shell = ShellHarness();
+      await shell.pump(tester);
+      const search = IconButton(icon: Icon(Icons.search), onPressed: _nothing);
+      unawaited(shell.open(alertsPlace, page: page(0, title: 'Beneath')));
+      shell.cover(bar(const SettingsAppBar(title: 'Title', actions: [search])));
+      await tester.pumpAndSettle();
+      final colors = Theme.of(tester.element(find.text('Title'))).colorScheme;
+      Color? drawn(Finder of) => tester
+          .renderObject<RenderParagraph>(
+            find.descendant(of: of, matching: find.byType(RichText)).first,
+          )
+          .text
+          .style
+          ?.color;
+      expect(drawn(find.byIcon(Icons.search)), colors.onSurfaceVariant);
+      expect(
+        drawn(find.byIcon(Icons.chevron_left_rounded)),
+        colors.onSurfaceVariant,
+      );
+      expect(drawn(find.text('Beneath')), colors.onSurfaceVariant);
+      expect(drawn(find.text('Title')), colors.onSurface);
+      expect(
+        tester.getSize(find.byIcon(Icons.search)),
+        Size.square(AppBarMetrics.glyphSize),
+      );
+    });
+
+    testWidgets("draws the glyphs of a page's own bar in that colour too, "
+        'where the page leaves them to it', (tester) async {
+      shell = ShellHarness();
+      await shell.pump(tester);
+      unawaited(shell.open(alertsPlace, page: const _OwnBarPage()));
+      await tester.pumpAndSettle();
+      final colors = Theme.of(tester.element(find.text('Own'))).colorScheme;
+      expect(glyphColour(tester, Icons.search), colors.onSurfaceVariant);
+      expect(
+        tester.getSize(find.byIcon(Icons.search)),
+        Size.square(AppBarMetrics.glyphSize),
+      );
+    });
+  });
+
+  testWidgets("on the phone a page's own bar draws its glyphs as it did", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const _OwnBarPage(),
+      ),
+    );
+    final colors = Theme.of(tester.element(find.text('Own'))).colorScheme;
+    expect(glyphColour(tester, Icons.search), colors.onSurface);
+    expect(
+      tester.getSize(find.byIcon(Icons.search)),
+      Size.square(AppBarMetrics.glyphSize),
+    );
   });
 
   testWidgets('off the shell a settings bar keeps its arrow', (tester) async {
@@ -673,6 +1015,54 @@ void main() {
 
 const NavDestination alertsPlace = NavDestination(NavDestinationKind.alerts);
 const String longTitle = 'A name that is far too long for a way back to say';
+const String ownTitle = 'A page whose own name is longer than its whole column';
+
+/// Rows and notes side by side.
+final Map<Enum, PlaceRule> listAndDetail = {
+  NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+  NavDestinationKind.note: (_) => PagePlace.detail,
+};
+
+void _nothing() {}
+
+/// A page with a bar of its own, as the calendar's four pages have: it takes
+/// its glyphs from [ToolbarEndsBar.glyphs].
+class _OwnBarPage extends StatelessWidget {
+  const _OwnBarPage();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: ToolbarEndsBar(
+      child: AppBar(
+        title: const Text('Own'),
+        iconTheme: ToolbarEndsBar.glyphs(context),
+        actionsIconTheme: ToolbarEndsBar.glyphs(context),
+        actions: const [
+          IconButton(icon: Icon(Icons.search), onPressed: _nothing),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The colour the glyph [icon] is drawn in.
+Color? glyphColour(WidgetTester tester, IconData icon) => tester
+    .renderObject<RenderParagraph>(
+      find
+          .descendant(of: find.byIcon(icon), matching: find.byType(RichText))
+          .first,
+    )
+    .text
+    .style
+    ?.color;
+
+/// How large the text [finder] finds is drawn, its scale included.
+double drawnSize(WidgetTester tester, Finder finder) {
+  final text = tester.renderObject<RenderParagraph>(
+    find.descendant(of: finder, matching: find.byType(RichText)),
+  );
+  return text.textScaler.scale(text.text.style!.fontSize!);
+}
 
 /// The two things a search bar holds, with nothing that searches.
 class _Search extends Fake implements InPlaceSearchController {

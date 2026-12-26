@@ -9,6 +9,7 @@ import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 
 class FormMenuItem<T> {
   final T value;
@@ -62,8 +63,9 @@ class FormMenuChoiceItem<T> extends PopupMenuItem<T> {
     required super.value,
     required this.checked,
     super.enabled,
+    double? height,
     required super.child,
-  }) : super(height: FormMetrics.menuRowHeight);
+  }) : super(height: height ?? FormMetrics.menuRowHeight);
 
   final bool checked;
 
@@ -255,13 +257,14 @@ Future<T?> showFormMenu<T>(
           value: item.value,
           checked: item.value == selected,
           enabled: item.enabled,
+          height: _itemFloorOf(item),
           child: _rowOf(item, checked: item.value == selected),
         )
       else
         PopupMenuItem<T>(
           value: item.value,
           enabled: item.enabled,
-          height: FormMetrics.menuRowHeight,
+          height: _itemFloorOf(item),
           child: _rowOf(item, checked: false),
         ),
     ],
@@ -339,6 +342,14 @@ String? _menuLabelOf(MaterialLocalizations localizations) =>
       TargetPlatform.linux ||
       TargetPlatform.windows => localizations.popupMenuLabel,
     };
+
+/// The least [item] is high. The Mac's captioned item is held to the estimate
+/// [_formMenuHeightOf] flips by, which its two lines alone are under; the
+/// phone's are taller than its own by themselves.
+double _itemFloorOf<T>(FormMenuItem<T> item) =>
+    MacLayout.active && item.caption != null
+    ? FormMetrics.menuCaptionRowHeight
+    : FormMetrics.menuRowHeight;
 
 /// [formMenuHeight] counting a captioned item at its two-line estimate and
 /// each divider before an item, so a menu flips above its anchor when it

@@ -303,14 +303,8 @@ class _CalendarOverviewPageState extends _OverviewState
       toolbarHeight: AppBarMetrics.toolbarHeight,
       // The leading glyph and the actions take their size and colour from
       // here, `onSurface` as the browser's bars draw them.
-      iconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
-      actionsIconTheme: IconThemeData(
-        size: AppBarMetrics.glyphSize,
-        color: colorScheme.onSurface,
-      ),
+      iconTheme: ToolbarEndsBar.glyphs(context),
+      actionsIconTheme: ToolbarEndsBar.glyphs(context),
       // The page's ground, as the browser's bars: a `surface` bar over it is
       // a white band in the light theme.
       backgroundColor: colorScheme.pageGround,

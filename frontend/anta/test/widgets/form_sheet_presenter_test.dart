@@ -312,14 +312,16 @@ void main() {
               )
               .first,
         );
-        expect(material.borderRadius, BorderRadius.circular(16));
+        expect(
+          (material.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(16),
+        );
         expect(material.clipBehavior, Clip.antiAlias);
       }, variant: const MacLayoutVariant());
     }
 
-    testWidgets('the card has the ground of the theme it was opened under', (
-      tester,
-    ) async {
+    testWidgets('the card has the ground and the edge of the theme it was '
+        'opened under', (tester) async {
       final dark = AppTheme.dark();
       await tester.pumpWidget(
         MaterialApp(
@@ -349,6 +351,11 @@ void main() {
       );
       expect(material.color, dark.colorScheme.pageGround);
       expect(material.color, isNot(AppTheme.light().colorScheme.pageGround));
+      expect(
+        (material.shape! as RoundedRectangleBorder).side,
+        BorderSide(color: dark.colorScheme.outlineVariant),
+      );
+      expect(material.borderOnForeground, isTrue);
     }, variant: const MacLayoutVariant());
 
     testWidgets('the smallest window still holds a full panel', (tester) async {

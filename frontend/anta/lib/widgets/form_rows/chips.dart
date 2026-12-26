@@ -121,7 +121,11 @@ class FormChip extends StatelessWidget {
       child: TapTargetPadding(
         minHeight: tapTarget,
         child: enabled
-            ? body
+            // Around the material, which draws its own outline over its child.
+            ? FocusRing(
+                borderRadius: BorderRadius.circular(FormMetrics.chipRadius),
+                child: body,
+              )
             : Opacity(opacity: FormMetrics.disabledOpacity, child: body),
       ),
     );

@@ -1843,6 +1843,31 @@ void main() {
       expect(colorOf(l10n.rename), isNull);
     });
 
+    testWidgets('set a destructive one apart on the Mac from one before it '
+        'that is not', (tester) async {
+      useMacLayout(tester);
+      final all = actions();
+      final divider = find.byType(PopupMenuDivider);
+      await open(tester, actions: all);
+      expect(divider, findsOneWidget);
+      final line = tester.getRect(divider);
+      expect(line.top, tester.getRect(items().at(1)).bottom);
+      expect(line.bottom, tester.getRect(items().at(2)).top);
+
+      for (final others in [
+        [all.last],
+        [all.last, all.last],
+        [all.last, all.first],
+        [all.first],
+      ]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await open(tester, actions: others);
+        expect(items(), findsNWidgets(others.length));
+        expect(divider, findsNothing);
+      }
+    });
+
     testWidgets('leave out on the Mac the one that is off', (tester) async {
       useMacLayout(tester);
       await open(tester, actions: actions(canRename: false));

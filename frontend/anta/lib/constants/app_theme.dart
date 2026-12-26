@@ -181,12 +181,36 @@ abstract final class AppTheme {
   /// The Mac's icon button: a 28 square where Material's own is 40, padded to
   /// 48. The density is named because macOS's default is compact, which would
   /// take 8 more off that square.
-  static final ButtonStyle _macIconButton = IconButton.styleFrom(
+  ///
+  /// Its tints are left to Material, which mixes them from the glyph's own
+  /// colour: 8 % under the pointer, 10 % pressed or focused.
+  static ButtonStyle _macIconButton(ColorScheme scheme) => IconButton.styleFrom(
     padding: EdgeInsets.zero,
     minimumSize: const Size.square(ShellMetrics.toolbarButtonSize),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     visualDensity: VisualDensity.standard,
-  );
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(
+        Radius.circular(ShellMetrics.toolbarButtonRadius),
+      ),
+    ),
+  ).copyWith(side: _macFocusLine(scheme));
+
+  /// The line of `FocusRing` as a button's own outline, for the buttons that
+  /// draw theirs from the theme. Null while unfocused, so a button that has an
+  /// outline keeps it.
+  static WidgetStateProperty<BorderSide?> _macFocusLine(ColorScheme scheme) =>
+      WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) &&
+                FocusManager.instance.highlightMode ==
+                    FocusHighlightMode.traditional
+            ? BorderSide(
+                color: scheme.primary,
+                width: ShellMetrics.focusRingWidth,
+              )
+            : null,
+      );
 
   /// `scaffoldBackgroundColor` is deliberately left at its default (`surface`):
   /// the settings pages paint `surfaceContainer` cards onto it and the editor
@@ -198,7 +222,15 @@ abstract final class AppTheme {
       colorScheme: scheme,
       useMaterial3: true,
       iconButtonTheme: MacLayout.active
-          ? IconButtonThemeData(style: _macIconButton)
+          ? IconButtonThemeData(style: _macIconButton(scheme))
+          : null,
+      // The line alone: a dialog's Cancel and a panel's Done have to show the
+      // focus too.
+      textButtonTheme: MacLayout.active
+          ? TextButtonThemeData(style: ButtonStyle(side: _macFocusLine(scheme)))
+          : null,
+      tooltipTheme: MacLayout.active
+          ? const TooltipThemeData(waitDuration: ShellMetrics.tooltipWait)
           : null,
       // In the theme rather than in `AppDialogs`, so that a dialog built
       // elsewhere — the counter form, the folder picker — has the width too.

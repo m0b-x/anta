@@ -28,6 +28,10 @@ class AppBarMetrics {
   static FontWeight get titleFontWeight =>
       MacLayout.active ? FontWeight.w600 : FontWeight.w500;
 
+  /// The largest text scale those titles follow: `AppBar` clamps its title
+  /// slot there by itself, and what stands beside a title is held to the same.
+  static const double titleMaxTextScale = 1.34;
+
   /// The browser's large title, the line it occupies, and the tracking that
   /// keeps 28 px from looking loose (−0.01 em).
   static const double largeTitleFontSize = 28.0;

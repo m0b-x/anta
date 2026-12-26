@@ -49,6 +49,19 @@ void main() {
     }
   });
 
+  test("and they leave their glyphs' colour to the column's toolbar", () {
+    for (final page in ['', '_overview', '_report', '_checks']) {
+      expect(
+        File('lib/pages/calendar${page}_page.dart').readAsStringSync(),
+        allOf(
+          contains('iconTheme: ToolbarEndsBar.glyphs(context),'),
+          contains('actionsIconTheme: ToolbarEndsBar.glyphs(context),'),
+        ),
+        reason: 'calendar$page',
+      );
+    }
+  });
+
   test('the history observer is handed the controller, or no section is ever '
       'recorded', () {
     expect(
@@ -102,7 +115,10 @@ void main() {
       for (final entity in Directory(folder).listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         final source = entity.readAsStringSync();
-        final raw = RegExp(r'\b(Sliver)?AppBar(\.\w+)?\(').allMatches(source);
+        // Built, or picked by its constructor to be.
+        final raw = RegExp(
+          r'\b(Sliver)?AppBar(\.new\b|(\.\w+)?\()',
+        ).allMatches(source);
         if (raw.isEmpty) continue;
         bars[entity.path.replaceAll(r'\', '/')] = (
           raw.length,

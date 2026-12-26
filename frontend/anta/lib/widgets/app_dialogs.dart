@@ -47,7 +47,9 @@ class AppDialogs {
   /// On the Mac Enter cancels, whatever the button's colour: a confirm is
   /// asked because its action costs something, so the default answer is the
   /// safe one. No caller can turn that round: a key held in the system's file
-  /// panel reaches the dialog that follows it as a fresh press.
+  /// panel reaches the dialog that follows it as a fresh press. Where the
+  /// confirm is red it is the strongest button by far, so there Cancel opens
+  /// with the focus, and its line says which one Enter presses.
   ///
   /// Scrollable: at 200 % in German or Romanian a two-sentence body is taller
   /// than the dialog may grow, and a fixed dialog cut its last line off with
@@ -72,6 +74,12 @@ class AppDialogs {
     );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final marksCancel = isDestructive && MacLayout.active;
+    Widget cancelButton(BuildContext ctx) => TextButton(
+      autofocus: marksCancel,
+      onPressed: () => AppNavigator.pop(ctx, false),
+      child: Text(cancelText ?? l10n.cancel),
+    );
 
     final result = await _show<bool>(
       context: context,
@@ -92,10 +100,9 @@ class AppDialogs {
         actions: _actions([
           AutomationId(
             identifier: SemanticsIds.sheetCancel,
-            child: TextButton(
-              onPressed: () => AppNavigator.pop(ctx, false),
-              child: Text(cancelText ?? l10n.cancel),
-            ),
+            child: marksCancel
+                ? _FreshPressOnly(child: cancelButton(ctx))
+                : cancelButton(ctx),
           ),
           AutomationId(
             identifier: confirmIdentifier ?? SemanticsIds.sheetConfirm,
@@ -791,6 +798,33 @@ class _EnterAnswers extends StatelessWidget {
       onEnter();
       return KeyEventResult.handled;
     },
+    child: child,
+  );
+}
+
+/// Keeps the repeats of a held Enter or Space from [child], a button that has
+/// the focus as its dialog opens: the key that opened the dialog would press
+/// it at once, for a button takes a repeat as it does a press.
+class _FreshPressOnly extends StatelessWidget {
+  const _FreshPressOnly({required this.child});
+
+  final Widget child;
+
+  static final _presses = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    onKeyEvent: (_, event) =>
+        event is KeyRepeatEvent && _presses.contains(event.logicalKey)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored,
     child: child,
   );
 }

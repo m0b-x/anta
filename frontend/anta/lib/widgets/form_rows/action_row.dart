@@ -117,7 +117,9 @@ class FormActionRow extends FormDividedRow {
         child: ExcludeSemantics(
           child: Opacity(
             opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-            child: InkWell(onTap: onTap, child: row),
+            child: FocusRing(
+              child: InkWell(onTap: onTap, child: row),
+            ),
           ),
         ),
       );
@@ -131,7 +133,9 @@ class FormActionRow extends FormDividedRow {
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-        child: InkWell(onTap: onTap, child: row),
+        child: FocusRing(
+          child: InkWell(onTap: onTap, child: row),
+        ),
       ),
     );
     if (identifier case final id?) {

@@ -56,6 +56,10 @@ abstract final class FormMetrics {
   /// first row does not read as the title's second line.
   static const double headerStackedTitleBottomPadding = 8;
 
+  /// The least between that title and the action on one row, on the Mac: a
+  /// title that only just fitted ended a point from Save.
+  static const double headerTitleActionGap = 8;
+
   /// The header's text action — a sub-sheet's Done, the detail sheet's Edit.
   /// The trailing inset is tighter than the editor's 12 because a text
   /// button carries its own horizontal padding where a filled one does not.

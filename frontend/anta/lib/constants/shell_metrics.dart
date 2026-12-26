@@ -109,6 +109,10 @@ abstract final class ShellMetrics {
   static const double backInset = 8;
   static const double backTitleGap = 4;
 
+  /// The least room the bar's own title keeps beside the label of the way
+  /// back; with less, the chevron stands alone.
+  static const double backTitleMinWidth = 96;
+
   static const double searchFieldWidth = 200;
   static const double searchFieldHeight = 28;
   static const double searchFieldGlyph = 14;
@@ -122,6 +126,10 @@ abstract final class ShellMetrics {
   /// The dim behind a panel, as strong as the one behind the phone's sheets.
   static const double panelScrimOpacity = 0.32;
   static const Duration panelFade = Duration(milliseconds: 150);
+
+  /// The line around a panel: in dark its ground and the dimmed window's are
+  /// the same to the eye.
+  static const double panelEdge = 1;
 
   /// The widest a dialog grows, whatever it asks: a chooser's list and a
   /// message's lines are read at one width. [dialogMinWidth] is Material's
@@ -157,4 +165,20 @@ abstract final class ShellMetrics {
   /// [snackbarCloseReach] less, above and below, and the text has it back.
   static const double snackbarCloseGlyph = 18;
   static const double snackbarCloseReach = 4;
+
+  /// The line that marks the control with the keyboard's focus, inside the
+  /// control's own shape. `primary` at this width holds 5.6:1 and more on the
+  /// app's grounds, where a tint alone stayed under 1.5:1.
+  static const double focusRingWidth = 2;
+
+  /// How long the pointer rests on a control before its tooltip shows, as the
+  /// system's help tags wait: a pointer crossing a toolbar names nothing.
+  static const Duration tooltipWait = Duration(milliseconds: 600);
+
+  /// The selected row's label: its fill alone is 1.13:1 on the light card, and
+  /// weight is a cue that is not colour.
+  static const FontWeight sidebarSelectedLabelWeight = FontWeight.w600;
+
+  /// The line over the pinned sync row while rows of the list lie under it.
+  static const double sidebarListEdge = 1;
 }

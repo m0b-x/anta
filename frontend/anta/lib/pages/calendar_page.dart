@@ -344,14 +344,8 @@ class _CalendarViewState extends _CalendarViewBase
           // size and colour from here, `onSurface` as the browser's bars draw
           // them.
           toolbarHeight: AppBarMetrics.toolbarHeight,
-          iconTheme: IconThemeData(
-            size: AppBarMetrics.glyphSize,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-          actionsIconTheme: IconThemeData(
-            size: AppBarMetrics.glyphSize,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+          iconTheme: ToolbarEndsBar.glyphs(context),
+          actionsIconTheme: ToolbarEndsBar.glyphs(context),
           actions: [
             // Saved filters sit **left of** the filter button, in reading
             // order: you reach for a filter you already have before you build

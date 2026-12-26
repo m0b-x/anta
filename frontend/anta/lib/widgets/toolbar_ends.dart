@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/app_bar_metrics.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../services/mac_window.dart';
+import '../services/shell_controller.dart';
 import 'shell_back_button.dart';
 
 /// What the bars of one column of the Mac's shell keep clear of at each end of
@@ -53,14 +57,40 @@ class ToolbarEnds extends InheritedWidget {
   static bool _isOverWindow(BuildContext context) =>
       MacLayout.active && ModalRoute.of(context) is PageRoute;
 
+  /// What is left of [own], a bar's own room at an end, beyond the [reserved]
+  /// one: the two are not added.
+  static double beyond(double own, double reserved) =>
+      math.max(0, own - reserved);
+
   @override
   bool updateShouldNotify(ToolbarEnds oldWidget) =>
       leading != oldWidget.leading || trailing != oldWidget.trailing;
 }
 
+/// The toolbar's own room in each column, by `docs/macos-seam-sizes.md`: from
+/// the column's edges to its title and its last action, and between two
+/// actions.
+extension ColumnToolbar on ShellColumn {
+  EdgeInsetsDirectional get toolbarPadding => switch (this) {
+    ShellColumn.list => ShellMetrics.toolbarListPadding,
+    ShellColumn.detail => ShellMetrics.toolbarDetailPadding,
+  };
+
+  double get toolbarGap => switch (this) {
+    ShellColumn.list => ShellMetrics.toolbarListGap,
+    ShellColumn.detail => ShellMetrics.toolbarDetailGap,
+  };
+}
+
 /// Hands [child], a Material bar or its sliver, the [ToolbarEnds] as
 /// horizontal padding, which an `AppBar` insets its toolbar by. Around the bar
 /// alone: the page beneath it starts at the column's edge, or the window's.
+///
+/// A seated page's bar also gets what every bar of a column shares, as a
+/// theme, so that a page's raw `AppBar` has it too where it says nothing else:
+/// the title at the start whatever stands after it, where macOS centres one
+/// beside fewer than two actions; the end the last action keeps; the glyphs of
+/// Hide and Show Sidebar.
 ///
 /// [child] itself where nothing is ever reserved: on the phone and in a panel.
 /// Elsewhere the padding is there at zero too, or the bar would be built anew,
@@ -89,6 +119,27 @@ class ToolbarEndsInset extends StatelessWidget {
       data: media.copyWith(
         padding: media.padding + ends.resolve(Directionality.of(context)),
       ),
+      child: switch (ShellSeat.of(context)?.seat.column) {
+        null => child,
+        final column => _seated(context, column, trailing),
+      },
+    );
+  }
+
+  Widget _seated(BuildContext context, ShellColumn column, double trailing) {
+    final glyphs = IconThemeData(
+      size: AppBarMetrics.glyphSize,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return AppBarTheme(
+      data: AppBarTheme.of(context).copyWith(
+        centerTitle: false,
+        iconTheme: glyphs,
+        actionsIconTheme: glyphs,
+        actionsPadding: EdgeInsetsDirectional.only(
+          end: ToolbarEnds.beyond(column.toolbarPadding.end, trailing),
+        ),
+      ),
       child: child,
     );
   }
@@ -107,12 +158,33 @@ class ToolbarEndsBar extends StatelessWidget implements PreferredSizeWidget {
 
   final PreferredSizeWidget child;
 
+  /// The glyphs of a page's own bar: the phone's `onSurface` where the page
+  /// is a route, and none of its own in a column — an icon theme the bar is
+  /// given outranks the toolbar's, which draws them like Show Sidebar beside
+  /// them.
+  static IconThemeData? glyphs(BuildContext context) =>
+      ShellSeat.of(context) != null
+      ? null
+      : IconThemeData(
+          size: AppBarMetrics.glyphSize,
+          color: Theme.of(context).colorScheme.onSurface,
+        );
+
   @override
   Size get preferredSize => child.preferredSize;
 
   @override
   Widget build(BuildContext context) => SeatedBar(
     title: title,
-    builder: (context, _) => ToolbarEndsInset(child: child),
+    builder: (context, seated) {
+      final bar = ToolbarEndsInset(child: child);
+      if (seated == null) return bar;
+      return AppBarTheme(
+        data: AppBarTheme.of(
+          context,
+        ).copyWith(titleSpacing: seated.titleStart(context)),
+        child: bar,
+      );
+    },
   );
 }

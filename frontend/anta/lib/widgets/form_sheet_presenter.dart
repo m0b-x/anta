@@ -230,12 +230,23 @@ class FormPanelRoute<T> extends PopupRoute<T> {
             // The ground is the opener's theme's, as the content is, and this
             // method's context sits above the captured themes.
             child: Builder(
-              builder: (context) => Material(
-                color: Theme.of(context).colorScheme.pageGround,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(ShellMetrics.panelRadius),
-                child: Builder(builder: builder),
-              ),
+              builder: (context) {
+                final colors = Theme.of(context).colorScheme;
+                return Material(
+                  color: colors.pageGround,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      ShellMetrics.panelRadius,
+                    ),
+                    side: BorderSide(
+                      color: colors.outlineVariant,
+                      width: ShellMetrics.panelEdge,
+                    ),
+                  ),
+                  child: Builder(builder: builder),
+                );
+              },
             ),
           ),
         ),

@@ -191,9 +191,10 @@ enum _HeaderSlot { leading, title, action }
 
 /// The opted-in header's layout (`FormSheetHeader.stackTitleAtLargeText`):
 /// ✕, title and action on one 48 dp row while the title fits whole in the
-/// room the ✕ and the action leave it; otherwise the ✕ and the action alone
-/// on that row and the title under them at the form's inset, the way
-/// Material's large top app bar sets its headline under the actions.
+/// room the ✕ and the action leave it — on the Mac with
+/// [FormMetrics.headerTitleActionGap] to spare; otherwise the ✕ and the
+/// action alone on that row and the title under them at the form's inset, the
+/// way Material's large top app bar sets its headline under the actions.
 ///
 /// A render object rather than widgets because the decision needs the
 /// action's laid-out width, and making it here costs no second frame.
@@ -249,8 +250,9 @@ class _RenderStackingHeader extends RenderBox
   static double get _gap => FormMetrics.headerLeadingGap;
 
   /// Room left so a title measured to fit exactly is not cut by the
-  /// engine's own rounding.
-  static const double _fitMargin = 0.5;
+  /// engine's own rounding, and on the Mac does not touch the action either.
+  static double get _fitMargin =>
+      MacLayout.active ? FormMetrics.headerTitleActionGap : 0.5;
 
   double _trailingInset;
   TextDirection _textDirection;

@@ -230,6 +230,7 @@ void main() {
       addTearDown(mouse.removePointer);
       for (var i = 0; i < 2; i++) {
         await mouse.moveTo(tester.getCenter(door));
+        await tester.pump(ShellMetrics.tooltipWait);
         await tester.pumpAndSettle();
         expect(find.text(_Door.tooltip), findsOneWidget);
 

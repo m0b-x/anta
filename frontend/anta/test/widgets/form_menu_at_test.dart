@@ -34,6 +34,7 @@ void main() {
     bool isChoice = false,
     double textScale = 1,
     TextDirection textDirection = TextDirection.ltr,
+    String? caption,
   }) async {
     picked = null;
     closed = false;
@@ -62,7 +63,11 @@ void main() {
                     menuWidth: AppTheme.menuWidth,
                     items: [
                       for (var i = 0; i < items; i++)
-                        FormMenuItem(value: i, label: '$label $i'),
+                        FormMenuItem(
+                          value: i,
+                          label: '$label $i',
+                          caption: caption,
+                        ),
                     ],
                   );
                   closed = true;
@@ -120,6 +125,20 @@ void main() {
     expect(menu.topLeft, at);
     expect(menu.size, const Size(208, 3 * 28 + 12));
     expectNoItemUnder(tester, at);
+  });
+
+  testWidgets('an item with a caption is as high as the menu\'s side is chosen '
+      'by', (tester) async {
+    useMacLayout(tester);
+    for (final isChoice in [false, true]) {
+      final menu = await openAt(
+        tester,
+        const Offset(300, 200),
+        isChoice: isChoice,
+        caption: 'What it does',
+      );
+      expect(menu.height, 3 * 50 + 12, reason: 'isChoice: $isChoice');
+    }
   });
 
   // 208 fits to the right of this point, where the 280 a menu may grow to

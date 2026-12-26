@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show Tristate;
+import 'dart:ui' show PointerDeviceKind, Tristate;
 
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
@@ -24,6 +26,7 @@ import 'package:anta/widgets/app_sidebar.dart';
 
 import '../services/pairing_support.dart';
 import '../support/fake_sync_engine.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/shell_harness.dart';
 
 /// The Mac's shell on the app's own navigator: the sidebar, where a page
@@ -129,6 +132,27 @@ void main() {
       );
     });
 
+    for (final brightness in Brightness.values) {
+      testWidgets('is a card of a tone of its own on the shell, as the mock '
+          'draws the two: ${brightness.name}', (tester) async {
+        final theme = brightness == Brightness.light
+            ? AppTheme.light()
+            : AppTheme.dark();
+        await tester.pumpWidget(shell.app(theme: theme));
+        Material around(Finder of) => tester.widget<Material>(
+          find.ancestor(of: of, matching: find.byType(Material)).first,
+        );
+        expect(
+          around(row(SemanticsIds.sidebarList)).color,
+          theme.colorScheme.surfaceContainer,
+        );
+        expect(
+          around(find.byType(AppSidebar)).color,
+          theme.colorScheme.surface,
+        );
+      }, variant: const MacLayoutVariant());
+    }
+
     testWidgets("at the window's least height its rows scroll and the sync row "
         'stays', (tester) async {
       await shell.pump(
@@ -157,6 +181,146 @@ void main() {
 
       expect(tester.getRect(root).bottom, lessThanOrEqualTo(sync.top));
       expect(tester.getRect(row(SemanticsIds.sidebarSync)), sync);
+    });
+
+    group('in the smallest window', () {
+      const least = Size(
+        ShellMetrics.windowMinWidth,
+        ShellMetrics.windowMinHeight,
+      );
+      const low = Size(ShellMetrics.foldWidth, ShellMetrics.windowMinHeight);
+      final line = find.descendant(
+        of: find.byType(AppSidebar),
+        matching: find.byType(Divider),
+      );
+
+      ScrollPosition scroll(WidgetTester tester) => tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(AppSidebar),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+
+      bool isWhole(WidgetTester tester, String id) {
+        final rect = tester.getRect(row(id));
+        final list = tester.getRect(row(SemanticsIds.sidebarList));
+        return rect.top >= list.top && rect.bottom <= list.bottom;
+      }
+
+      testWidgets('the selected row is whole each time the sidebar is shown '
+          'over the content', (tester) async {
+        await shell.pump(tester, surface: least);
+        Future<void> show() async {
+          await tester.tap(row(SemanticsIds.shellSidebarShow));
+          await tester.pump();
+          await tester.pump(ShellMetrics.sidebarSlide);
+        }
+
+        await show();
+        expect(isWhole(tester, SemanticsIds.sidebarRoot), isTrue);
+
+        scroll(tester).jumpTo(0);
+        await tester.pump();
+        expect(isWhole(tester, SemanticsIds.sidebarRoot), isFalse);
+        await tester.tap(row(SemanticsIds.sidebarHide));
+        await tester.pumpAndSettle();
+        await show();
+        expect(isWhole(tester, SemanticsIds.sidebarRoot), isTrue);
+      });
+
+      testWidgets('the selected row is whole when it changes, and one that is '
+          'moves nothing', (tester) async {
+        // Text large enough that the last row leaves no room for the first.
+        await shell.pump(
+          tester,
+          surface: low,
+          builder: (context, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: 2,
+            maxScaleFactor: 2,
+            child: child!,
+          ),
+        );
+        await tester.pump();
+        expect(isWhole(tester, SemanticsIds.sidebarRoot), isTrue);
+        expect(isWhole(tester, SemanticsIds.sidebarCalendar), isFalse);
+
+        unawaited(shell.open(calendarPlace));
+        await tester.pump();
+        await tester.pump();
+        expect(isWhole(tester, SemanticsIds.sidebarCalendar), isTrue);
+
+        scroll(tester).jumpTo(5);
+        await tester.pump();
+        expect(isWhole(tester, SemanticsIds.sidebarAllNotes), isTrue);
+        unawaited(shell.open(allNotesPlace));
+        await tester.pump();
+        await tester.pump();
+        expect(scroll(tester).pixels, 5);
+      });
+
+      testWidgets('a line without height is over the sync row while rows lie '
+          'under it', (tester) async {
+        await shell.pump(tester, surface: low);
+        scroll(tester).jumpTo(0);
+        await tester.pumpAndSettle();
+        final list = tester.getRect(row(SemanticsIds.sidebarList));
+        final sync = tester.getRect(row(SemanticsIds.sidebarSync));
+        expect(tester.getSize(line).height, 1);
+        expect(tester.getRect(line).bottom, sync.top);
+        expect(
+          tester.widget<Divider>(line).color,
+          Theme.of(tester.element(line)).colorScheme.rowDivider,
+        );
+
+        scroll(tester).jumpTo(scroll(tester).maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+        expect(tester.getRect(row(SemanticsIds.sidebarList)), list);
+        expect(tester.getRect(row(SemanticsIds.sidebarSync)), sync);
+      });
+
+      testWidgets('there is no line where every row has room', (tester) async {
+        await shell.pump(tester);
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+      });
+    });
+
+    testWidgets("the selected row's label is heavier and stands where it "
+        'stood', (tester) async {
+      await shell.pump(tester);
+      final label = find.descendant(
+        of: row(SemanticsIds.sidebarRoot),
+        matching: find.text(l10n.rootFolder),
+      );
+      FontWeight? weight() => tester.widget<Text>(label).style?.fontWeight;
+      final at = tester.getRect(label);
+      expect(weight(), FontWeight.w600);
+
+      unawaited(shell.open(calendarPlace));
+      await tester.pumpAndSettle();
+      expect(weight(), isNot(FontWeight.w600));
+      expect(tester.getRect(label), at);
+    });
+
+    testWidgets('a tooltip that has not waited long enough to show goes with '
+        'the sidebar', (tester) async {
+      await shell.pump(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(600, 400));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(row(SemanticsIds.sidebarHide)));
+      await tester.pump(ShellMetrics.tooltipWait ~/ 2);
+      expect(find.text(l10n.menuHideSidebar), findsNothing);
+
+      shell.controller.isSidebarHidden.value = true;
+      await tester.pump();
+      await tester.pump(ShellMetrics.tooltipWait);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.menuHideSidebar), findsNothing);
+      expect(Tooltip.dismissAllToolTips(), isFalse);
     });
 
     testWidgets('German at twice the text size fits', (tester) async {
@@ -320,6 +484,23 @@ void main() {
           reason: id,
         );
       }
+    });
+
+    testWidgets('the sync row has a tooltip before there is a status, which a '
+        'screen reader is spared', (tester) async {
+      await shell.pump(tester);
+      final sync = row(SemanticsIds.sidebarSync);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: sync, matching: find.byType(Tooltip)),
+            )
+            .message,
+        l10n.sharingSettings,
+      );
+      final data = tester.getSemantics(sync).getSemanticsData();
+      expect(data.label, l10n.sharingSettings);
+      expect(data.tooltip, isEmpty);
     });
 
     testWidgets("the sync row's tooltip is on its one node", (tester) async {
