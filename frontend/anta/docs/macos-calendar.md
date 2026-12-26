@@ -1,0 +1,93 @@
+# ANTA for macOS — W4, the Calendar page (2026-12-26)
+
+**Status: PLAN — no issue and no branch yet; it starts when a builder is free.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
+
+## 1. How to run this
+
+- Load `program`, `delegation`, `ui-revamp`, `calendar-events`, `calendar-ui`, `ui-language`, `anta-context` and `flutter-principles`; `verify` and `qa-emulator` for a build or a pass. Switch to the branch the status line names.
+- Before a brief is written, read `.claude/skills/anta-context/references/mac-shell.md`: how a page joins the Mac layout, as W1 built it. What W1 left for this workstream is in the seam record's §6 and §9, in the entries that name W4.
+- A Fable session leads and builds nothing. C0 and C1 need no drawing and start at once; one `designer` pass (§4) runs beside them for C2, C3 and C5. Each slice of §7 goes to one `implementer` in a worktree of its own, is committed when its gate is green and read by one `reviewer` from its commit. One `design-reviewer` after C3; the device pass by a `qa-runner`.
+- The workstream owns the paths of §6. A hot file of the program's §5.7 — the three ARBs, a metric class, the presenter — is changed by the lead between two slices, on a line in the implementer's report.
+- W5, the calendar's sheets, and W6, the other calendar pages, come after it or beside it: this one never edits a sheet's rows, and it leaves the Overview, Report and Checks pages their bodies.
+
+## 2. Why
+
+In the window the Calendar is the phone's page in a wide column: a grid of bars over a panel, a floating add button, a title that is a menu, a swipe that changes the format. At 1280 a cell is about 103 pt wide and shows three coloured bars where it could name the events; at 700 × 480 the grid over the panel overflows by 35 and the Today button lies over the panel's switch (the seam's close, by eye). Nothing on the grid answers a double click, a right click or an arrow key, and the menu bar's Today, Previous, Next, Go to Date and the three formats have nobody to ask.
+
+## 3. Decisions
+
+The lead's, 2026-12-26, from the program's §5.1, §5.2 and §5.4, the survey's area 5 with its unknowns, and what the seam left. The owner overrules any with a word. Append-only.
+
+| | Decision | Why |
+| --- | --- | --- |
+| C1 | On the Mac the page is the grid beside the day column (`ShellMetrics.dayColumnWidth`), a hairline between them, in every window size: at 700 the grid has 380 and draws the phone's bars. The phone keeps its one column at every width | Program §5.1. Side by side there is nothing to overflow at 480 high |
+| C2 | The day column is the phone's bottom panel as it is — its modes, header and cards — without the tail it keeps for the floating button and without its expand button. The toolbar's toggle and View ▸ Hide Day Column put it away; hidden, it stays mounted, so the agenda's place survives, and whether it is hidden is kept across launches as the sidebar's is (seam D36) | P4; survey rows 22, 23, 26. A window's arrangement is set once |
+| C3 | The grid fills the height in its three formats; a row's height comes from the layout and reaches the rail's lane. `KeyboardCoupledSize` is not in the Mac's arrangement | §5.4; rows 1–3, 20. `table_calendar` stays the locked version: `shouldFillViewport` is its own switch |
+| C4 | A cell names its events where it is wide enough: the number at the top right, a holiday's name on a line of its own, up to four titles, then "+N more", which counts events only and selects the day. A filled chip is an all-day event, a plain one a timed one, a struck one a missed one, in the event's stripe colour. What the day rail draws is not repeated as a title. Under the cell width the spec names the phone's bars come back, and `maxDayBars` and the dots style speak of those bars only | P3, §5.4; rows 4–10, 15–17. The cell's own widget is shared with the picker, the agenda's month, the appearance preview and the guide, which keep the phone's cell |
+| C5 | Today is drawn in the user's Today style; the selected day is a tinted cell with a ring, not a filled number. Tints, the rail and the fasting style carry over | §5.4 answers the survey's question; rows 13, 14 |
+| C6 | The swipe that changes the format is off on the Mac; the toolbar's switch and View's three items change it. A sideways swipe still turns the page; a vertical scroll turns nothing | Program §5.2: a two-finger scroll never changes something. Rows 29, 30 |
+| C7 | The toolbar: the title, plain, the four pages being sidebar rows; Month / 2 Weeks / Week as a switch; Saved filters, Filter with its badge, More; the add button, filled, naming the selected day, in the floating button's place and with its disabled state. The day column's toggle sits at the trailing end. The agenda's search stays in the day column until the toolbar has its accessory slot (W2) | §5.4, §5.1: one filled button per window, nothing on the bottom edge. The seam reserved the slot and left it at 0 |
+| C8 | Above the grid stands the app's own header in the Mac's layout: the month's title, which opens Pick a date, then Today and the two arrows as the app's icon buttons with tooltips and ids. The package's header is hidden there | Row 39: the package draws Cupertino buttons on macOS, with no tooltip and no id |
+| C9 | The menu bar's commands for the calendar answer while the page is shown — New Event, New Event from Template, Export Events, the three formats, Hide Day Column, Today, Previous, Next, Go to Date — each through the handler its button calls, so that a linked view hears of a date as it does from a tap | Rows 34–38: the handlers are private to a widget rebuilt with the grid, and a bare dispatch would skip `linkedDate` |
+| C10 | A click selects a day at once; a second click on it within the double-click time adds an event there, and so does Return. A click on a title selects its day and opens that event. A right click on a day offers New Event and the templates, on the add button the templates, on a title what the event's own menu offers. The arrows move the selected day and turn the page at its edge, where a click on an outside day does too | §5.4, §5.2; rows 27, 28, 31–33. A double-tap recogniser would hold back every single click |
+| C11 | The grid takes the keys as one stop: Tab reaches it and leaves it, and the selected day carries the focus line (seam D43) | Row 31; 42 stops would bury the day column behind the grid |
+| C12 | An event's details open as a popover anchored to what was clicked — a title in the grid, a card in the day column — one at a time; a click outside closes it and does nothing else; Edit opens the form as a panel. Until the presenter has an anchor the details are the panel every sheet is | §5.4; program §5.2 lets a first build ship a sheet as a panel. Row 44: one slot per page, which a second click must not find taken |
+| C13 | An event clicked on another page arrives here with its day selected and its details open (P19), and still does when a page with unsaved input stood over the calendar | Seam §6: that return is dropped today (`app_navigator.dart:966, 1019`) |
+| C14 | What the page did on `didPopNext` — settings, the filters' links, the partner re-read, a stale reload, the linked date — it does when it is shown again and when the settings say they changed | Row 45: a section that comes back, or Settings in a panel, pops nothing. The settings' signal is W3's (its E1): the first of the two streams to need it builds it |
+
+## 4. The spec
+
+`docs/macos-calendar-spec.md`, from one `designer` pass over real-font renders at 1280 × 800 and 700 × 480, light and dark, zoom 1.0, 1.3 and 2.0, in German where a string decides a width. It covers: the toolbar (the switch, the add button, the badge, the toggle); the header above the grid; a cell with titles at 103 pt and at the least width that still takes titles, with the chip's three states, the number, today, the selected day, a holiday's line, "+N more", a tint and the rail beside them; the hairline and the day column's edge; the popover (width, anchor gap, where it turns when it does not fit); the focus line on a day. Its lettered defaults are decided here before C2 is briefed.
+
+## 5. Behaviour
+
+**Must not change**
+
+- The phone's Calendar at every size: its one column, the package's header, the title menu, the floating add button and its long press, the swipe that changes the format, the panel's expand button, the keyboard's coupling. The `calendar` and `alerts` suites and every widget suite of the area green and unedited.
+- `CalendarBottomPanel` owns the panel's mode and filters; Saved filters and Filter stay two controls; the day panel's cards and a sheet's rows and their order are the phone's.
+- The cell and the bars as the date picker, the agenda's month grid, the appearance preview and the guide draw them.
+- What is stored: events, recurrence, presence, the saved filters, the appearance settings; no table, and no setting the phone must understand. `table_calendar` at its locked version, unforked; `pubspec.yaml` untouched.
+- Alerts stay opt-in, and nothing here arms one. `SemanticsIds` are never renamed; the Mac's are additions.
+
+**Deliberately changes, on the Mac only:** the arrangement (C1), the format's swipe (C6), where the add button and the formats live (C7), the header (C8), a cell's content and the selected day's look (C4, C5), how an event's details open (C12).
+
+## 6. Facts from the tree
+
+Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read at `3197f453`: re-grep before editing.
+
+- **Owns:** `lib/pages/calendar_page.dart` and its parts under `lib/pages/calendar_page/`; `lib/widgets/calendar_day_cell.dart`, `calendar_day_bars.dart`, `calendar_bottom_panel.dart`, `calendar_add_fab.dart`, `calendar_header_menus.dart`, `calendar_filter_chips.dart`, `keyboard_coupled_size.dart`; `lib/services/day_bars_resolver.dart`, `day_summary_resolver.dart`; the calendar's part of `lib/controllers/event_sheets_flow.dart` and `lib/utils/sheet_guard.dart`. Shared with W6: the title menu and `app_navigator.dart`'s calendar helpers.
+- **The commands exist:** `AppCommandId.newEvent`, `newEventFromTemplate`, `exportEvents`, `showMonth`, `showTwoWeeks`, `showWeek`, `hideDayColumn`, `goToToday`, `goToPrevious`, `goToNext`, `goToDate`, with their menu strings in three languages. `ShellMetrics.dayColumnWidth` is 320.
+- **State that survives a rebuild:** selection, focus, format and filters live in the app-wide `CalendarBloc`. The format is not persisted.
+- **Left by the seam:** the overflow of 35 at 700 × 480 (`calendar_bottom_panel.dart:374` inside `calendar_page.dart:595`), for which the flow `07_sidebar_small` leaves the Calendar out; `event_sheets_flow.dart:241, 860, 900` raise a message with the page's context while a panel may be open, and should pass the window's area; that the calendar's bars imply no leading when seated is pinned as source text only; the calendar's four bars keep `CalendarViewMenu.titleSpacing` and their own gaps, which D44's title start does not reach.
+- **Strings to add** (the lead, in three languages): "+N more" for a cell — `categoriesMore` is worded for categories — and the tooltips of the header's arrows where no string fits.
+
+## 7. Slices
+
+| | Builds | Besides the gate |
+| --- | --- | --- |
+| C0 | The safety net: a widget suite that seats the Calendar in the content as it is, at 1280 × 800 and 700 × 480, and pins what it does today; a `mac` flow that selects a day and opens an event | — |
+| C1 | The arrangement: C1, C2, C3, C6 and C14; the day column's toggle and its command | On a build: both sizes, the three formats, the column put away and back, a relaunch |
+| C2 | The toolbar, the header and the commands: C7, C8, C9; the calendar's bars on D44's title start | On a build: each menu item's state |
+| C3 | Cells with titles: C4, C5 | A profile of a month's swipe with titles on a build |
+| C4 | The pointer and the keys: C10, C11 | — |
+| C5 | An event's details as a popover (C12), with the presenter's anchor by the lead's hand; C13; the messages over a panel | On a build: an event from Alerts opens here under a dirty form |
+| C6 | The close: the `mac` flows whole and `07_sidebar_small` with the Calendar back in it, the design review, the references, the pull request | The `calendar` and `alerts` suites on the emulator |
+
+## 8. Definition of done
+
+1. With `MacLayout.active` false: the suite green, the goldens unchanged, the `calendar` and `alerts` suites green on the emulator.
+2. On the macOS QA build at 1280 × 800 and 700 × 480, light and dark, en / de / ro: no overflow; the grid fills the height in the three formats; a cell names up to four events at 1280 and draws bars at 700; the day column goes away and comes back, and is as it was left at the next launch.
+3. Every calendar item of the menu bar acts, and is disabled under a panel; a date reached by a command reaches a linked view.
+4. A double click and Return add an event on the day; the arrows cross a month's edge; a right click offers the templates; Tab reaches the grid and leaves it.
+5. An event's details open from a title and from a card, one at a time, and from another page (P19).
+6. Text zoom 1.3 and 2.0: no clipped label in the toolbar, the header or a cell.
+7. The `mac` suite green with the Calendar's flows in it, and `qa errors --strict` clean.
+
+## 9. Deferred
+
+- **The toolbar's search** (C7): with the accessory slot W2 builds.
+- **A vertical scroll through the weeks** (C6): the package pages sideways; scrolling a month's rows under the wheel is a different grid.
+- **Popovers for the page's other sheets** — Pick a date, the filter, the saved filters, the templates: W5, once the presenter anchors one.
+- **A click outside a popover that also acts** on what it hits (C12).
