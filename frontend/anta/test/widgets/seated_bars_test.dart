@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -297,6 +298,57 @@ void main() {
     Finder inside(Finder what) =>
         find.descendant(of: find.byType(ShellBackButton), matching: what);
 
+    String? hint(WidgetTester tester) =>
+        tester.widget<Tooltip>(inside(find.byType(Tooltip))).message;
+
+    bool isCut(WidgetTester tester, String text) => tester
+        .renderObject<RenderParagraph>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        )
+        .didExceedMaxLines;
+
+    /// Twice the text size, in Roboto: the Mac's own face is not there in a
+    /// test, and the boxes drawn for it are near twice as wide as letters.
+    Widget doubled(BuildContext context, Widget? child) {
+      final theme = Theme.of(context);
+      return MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: const TextScaler.linear(2)),
+        child: Theme(
+          data: theme.copyWith(
+            textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
+          ),
+          child: child!,
+        ),
+      );
+    }
+
+    /// Rows and notes side by side, a page stacked over the rows, and the
+    /// sidebar away: the narrowest bar there is, [inset] of it the window's
+    /// buttons' and more Show Sidebar's.
+    Future<void> coverTheList(
+      WidgetTester tester, {
+      required Widget over,
+      double inset = 79,
+    }) async {
+      shell = ShellHarness(
+        places: {
+          NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+          NavDestinationKind.note: (_) => PagePlace.detail,
+        },
+        isSidebarHidden: ValueNotifier(true),
+      );
+      final leadingInset = ValueNotifier(inset);
+      addTearDown(leadingInset.dispose);
+      await shell.pump(tester, leadingInset: leadingInset);
+      unawaited(shell.open(allNotesPlace, page: settings(longTitle)));
+      unawaited(shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')));
+      shell.cover(over, from: ShellColumn.list);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
     testWidgets("is a chevron and the title of the page beneath, the bar's own "
         'title after it', (tester) async {
       await shell.pump(tester);
@@ -334,11 +386,9 @@ void main() {
 
       final said = tester.getSemantics(backId).getSemanticsData();
       expect(said.label, l10n.back);
+      expect(said.value, 'Alerts');
       expect(said.flagsCollection.isButton, isTrue);
-      expect(
-        tester.widget<Tooltip>(inside(find.byType(Tooltip))).message,
-        l10n.back,
-      );
+      expect(hint(tester), 'Alerts');
     });
 
     testWidgets('cuts a long title at 140, follows a new one, and is a chevron '
@@ -359,12 +409,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(inside(find.text('Short')), findsOneWidget);
 
-      title.value = 'A name that is far too long for a way back to say';
+      title.value = longTitle;
       await tester.pumpAndSettle();
       expect(
         tester.getSize(inside(find.text(title.value))).width,
         ShellMetrics.backLabelMaxWidth,
       );
+      expect(isCut(tester, longTitle), isTrue);
+      expect(hint(tester), longTitle);
+      expect(tester.getSemantics(backId).getSemanticsData().value, longTitle);
       expect(
         tester.getRect(find.text('Over')).left,
         tester.getRect(backId).right + ShellMetrics.backTitleGap,
@@ -375,6 +428,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(inside(find.byType(Text)), findsNothing);
       expect(tester.getSize(backId).width, 4 + ShellMetrics.backGlyphSize + 8);
+      expect(hint(tester), l10n.back);
+      final said = tester.getSemantics(backId).getSemanticsData();
+      expect(said.label, l10n.back);
+      expect(said.value, isEmpty);
+    });
+
+    testWidgets("in the list's column with the sidebar away takes a third of "
+        "the bar, and leaves the page's title and actions their own", (
+      tester,
+    ) async {
+      await coverTheList(
+        tester,
+        over: bar(const SettingsAppBar(title: 'Over', actions: [action])),
+      );
+      final back = find.bySemanticsIdentifier(SemanticsIds.shellListBack);
+      final list = tester.getRect(
+        find.bySemanticsIdentifier(SemanticsIds.shellList),
+      );
+      final ends = ToolbarEnds.of(tester.element(find.text('Over')));
+      final room = list.width - ends.leading - ends.trailing;
+      expect(room, lessThan(ShellMetrics.listWidth - 79));
+      final control = tester.getRect(back);
+      final title = tester.getRect(find.text('Over'));
+      final button = tester.getRect(
+        find.widgetWithIcon(IconButton, Icons.search),
+      );
+      expect(
+        tester.getSize(inside(find.text(longTitle))).width,
+        (room / 3).floorToDouble(),
+      );
+      expect(control.left, list.left + ends.leading + ShellMetrics.backInset);
+      expect(title.left, control.right + ShellMetrics.backTitleGap);
+      expect(title.width, greaterThan(0));
+      expect(title.right, lessThanOrEqualTo(button.left));
+      expect(button.right, lessThanOrEqualTo(list.right));
+    });
+
+    testWidgets('is the chevron alone where a third of the bar is too little '
+        'to read, and still says where it leads', (tester) async {
+      await coverTheList(
+        tester,
+        over: bar(const SettingsAppBar(title: 'Over')),
+        inset: 140,
+      );
+      final back = find.bySemanticsIdentifier(SemanticsIds.shellListBack);
+      expect(inside(find.byType(Text)), findsNothing);
+      expect(tester.getSize(back).width, 4 + ShellMetrics.backGlyphSize + 8);
+      expect(hint(tester), longTitle);
+      final said = tester.getSemantics(back).getSemanticsData();
+      expect(said.label, l10n.back);
+      expect(said.value, longTitle);
     });
 
     testWidgets('goes back in its own column, by its own id', (tester) async {
@@ -500,28 +604,50 @@ void main() {
       });
     }
 
-    testWidgets('at twice the text size and in German nothing is cut away', (
+    testWidgets('at twice the text size and in German neither title is cut', (
       tester,
     ) async {
       await shell.pump(
         tester,
         surface: const Size(700, 480),
         locale: const Locale('de'),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2)),
-          child: child!,
-        ),
+        builder: doubled,
       );
       unawaited(shell.open(alertsPlace, page: settings('Erinnerungen')));
       shell.cover(settings('Kalenderkategorien'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(isCut(tester, 'Erinnerungen'), isFalse);
+      expect(isCut(tester, 'Kalenderkategorien'), isFalse);
+      expect(
+        tester.getSize(inside(find.text('Erinnerungen'))).width,
+        greaterThan(ShellMetrics.backLabelMaxWidth),
+        reason: 'the room grew with the text',
+      );
       expect(
         tester.getSize(backId).height,
         lessThanOrEqualTo(AppBarMetrics.toolbarHeight),
       );
+    });
+
+    testWidgets('grows with the text, and yields to its bar before that', (
+      tester,
+    ) async {
+      final leading = ValueNotifier(0.0);
+      addTearDown(leading.dispose);
+      await shell.pump(tester, builder: doubled, leadingInset: leading);
+      unawaited(shell.open(alertsPlace, page: settings(longTitle)));
+      shell.cover(settings('Over'));
+      await tester.pumpAndSettle();
+      double label() => tester.getSize(inside(find.text(longTitle))).width;
+      expect(label(), 2 * ShellMetrics.backLabelMaxWidth);
+
+      tester.view.physicalSize = const Size(700, 480);
+      await tester.pumpAndSettle();
+      final ends = ToolbarEnds.of(tester.element(find.text('Over')));
+      expect(label(), ((700 - ends.leading) / 3).floorToDouble());
+      expect(label(), lessThan(2 * ShellMetrics.backLabelMaxWidth));
+      expect(tester.getSize(find.text('Over')).width, greaterThan(0));
     });
   });
 
@@ -546,6 +672,7 @@ void main() {
 }
 
 const NavDestination alertsPlace = NavDestination(NavDestinationKind.alerts);
+const String longTitle = 'A name that is far too long for a way back to say';
 
 /// The two things a search bar holds, with nothing that searches.
 class _Search extends Fake implements InPlaceSearchController {

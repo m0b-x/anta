@@ -95,8 +95,9 @@ class ToolbarEndsInset extends StatelessWidget {
 }
 
 /// A page's own `AppBar` made fit for a column: clear of the [ToolbarEnds],
-/// and its page named to the one stacked over it. For a bar that is none of
-/// `unified_app_bars.dart`; it draws no way back, which those do.
+/// and its page named to the one stacked over it. For a column's first page
+/// whose bar is none of `unified_app_bars.dart`: it draws no way back. A page
+/// stacked over another needs one of those, which do.
 class ToolbarEndsBar extends StatelessWidget implements PreferredSizeWidget {
   const ToolbarEndsBar({super.key, this.title, required this.child});
 

@@ -57,10 +57,14 @@ class ShellHomeRoute extends MaterialPageRoute<void> {
 /// content has the whole window, and Show Sidebar brings it back: beside the
 /// content where there is room, and over it where there is not.
 ///
+/// The sidebar itself is one for the window's life, away or not: its scroll
+/// and what its sync row has read are there when it comes back.
+///
 /// What is beside the sidebar is the body of one `Scaffold`, which draws
 /// nothing. The `ScaffoldMessenger` shows a message in the outermost scaffold
-/// of a route, so one stands at the bottom of the content and not a copy in
-/// each column's page (D20 of `docs/macos-seam.md`).
+/// of a route, so one raised through it, as two of the app's still are, stands
+/// at the bottom of the content and not a copy in each column's page (D20 of
+/// `docs/macos-seam.md`). `CustomSnackbar` finds its own place.
 ///
 /// It is the home route, so that a page pushed on the root covers the sidebar
 /// as it covers the browser on the phone.
@@ -80,20 +84,18 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell>
     with RouteAware, SingleTickerProviderStateMixin {
   static const ValueKey<String> _contentKey = ValueKey('content');
+  static const ValueKey<String> _sidebarKey = ValueKey('sidebar');
 
   final _PageFocus _focus = _PageFocus();
   ModalRoute<dynamic>? _home;
-
-  /// Keeps the sidebar's scroll as it passes from over the content to beside
-  /// it, when a narrow window grows.
-  final GlobalKey _sidebarKey = GlobalKey();
 
   /// Around the sidebar, and around Show Sidebar: whether the keys are in one
   /// that is about to go. They take none themselves.
   final FocusNode _sidebarKeys = FocusNode(debugLabel: 'Sidebar');
   final FocusNode _showKeys = FocusNode(debugLabel: 'Show Sidebar');
 
-  /// The sidebar over the content, from away (0) to in place (1).
+  /// The sidebar, from away (0) to in place (1). It slides over the content
+  /// alone; beside it, it is there or not at once.
   late final AnimationController _slide = AnimationController(
     vsync: this,
     duration: ShellMetrics.sidebarSlide,
@@ -136,11 +138,20 @@ class _AppShellState extends State<AppShell>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _isWide = MediaQuery.sizeOf(context).width >= ShellMetrics.foldWidth;
+    _place();
+    _sidebarMoved();
+  }
+
+  /// Puts the sidebar where the window's width and the user's choice have it.
+  /// One that lies over the content, or is on its way out from there, is left
+  /// to its slide while the window stays narrow.
+  void _place() {
     if (_isWide) {
       _shut();
+      _slide.value = _isInline ? 1 : 0;
+    } else if (!_isOver && !_slide.isAnimating) {
       _slide.value = 0;
     }
-    _sidebarMoved();
   }
 
   @override
@@ -151,6 +162,7 @@ class _AppShellState extends State<AppShell>
     AppNavigator.shell = widget.controller;
     widget.controller.isSidebarHidden.addListener(_onChoice);
     if (_home case final home?) widget.controller.attach(this, home);
+    _place();
     _sidebarMoved();
   }
 
@@ -166,7 +178,10 @@ class _AppShellState extends State<AppShell>
     super.dispose();
   }
 
-  void _onChoice() => setState(_sidebarMoved);
+  void _onChoice() => setState(() {
+    _place();
+    _sidebarMoved();
+  });
 
   void _showSidebar() {
     if (_isWide) {
@@ -206,15 +221,25 @@ class _AppShellState extends State<AppShell>
   }
 
   /// Esc, after the page that has the keys has declined it: its search or its
-  /// selection ends first. A dialog's Esc is the dialog's.
+  /// selection ends first. A dialog's Esc is the dialog's, and one pressed
+  /// while an input method composes is the input method's, which only hears of
+  /// it when nobody here has taken it.
   KeyEventResult _onKeyNobodyTook(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape ||
-        !widget.controller.isInFront) {
+        !widget.controller.isInFront ||
+        _isComposing) {
       return KeyEventResult.ignored;
     }
     _closeSidebar();
     return KeyEventResult.handled;
+  }
+
+  bool get _isComposing {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    final composing = field?.textEditingValue.composing ?? TextRange.empty;
+    return composing.isValid && !composing.isCollapsed;
   }
 
   /// Tells the menu, and whoever draws over the content, that the sidebar
@@ -293,10 +318,8 @@ class _AppShellState extends State<AppShell>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (_isInline) ...[
-                          SizedBox(
-                            width: ShellMetrics.sidebarZoneWidth,
-                            child: _sidebar(),
-                          ),
+                          // The sidebar's place; it is drawn over it.
+                          const SizedBox(width: ShellMetrics.sidebarZoneWidth),
                           hairline,
                         ],
                         Expanded(
@@ -339,7 +362,8 @@ class _AppShellState extends State<AppShell>
                         ),
                       ],
                     ),
-                    if (!_isInline) ...[_showButton(context), _overContent()],
+                    if (!_isInline) ...[_showButton(context), _barrier()],
+                    _sidebar(context),
                   ],
                 );
               },
@@ -396,46 +420,52 @@ class _AppShellState extends State<AppShell>
     ),
   );
 
-  /// The sidebar over the content, under it a barrier that closes it. The
-  /// barrier stays until the sidebar is out: the second click of a double one
-  /// would else fall on the page.
-  Widget _overContent() => AnimatedBuilder(
+  /// Under a sidebar over the content, and closes it. It stays until the
+  /// sidebar is out: the second click of a double one would else fall on the
+  /// page.
+  Widget _barrier() => AnimatedBuilder(
     animation: _slide,
     builder: (context, child) =>
-        _isOver || !_slide.isDismissed ? child! : const SizedBox.shrink(),
-    child: Stack(
-      children: [
-        ModalBarrier(
-          onDismiss: _closeSidebar,
-          barrierSemanticsDismissible: false,
-        ),
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          width: ShellMetrics.sidebarZoneWidth,
-          child: SlideTransition(
-            position: _slideOffset,
-            textDirection: Directionality.of(context),
-            child: _sidebar(isOver: true),
-          ),
-        ),
-      ],
+        _slide.isDismissed ? const SizedBox.shrink() : child!,
+    child: ModalBarrier(
+      onDismiss: _closeSidebar,
+      barrierSemanticsDismissible: false,
     ),
   );
 
-  Widget _sidebar({bool isOver = false}) => Focus(
+  /// One place in the tree for all three of the sidebar's states, or it would
+  /// be built anew on the way from one to the next. Away it is not drawn, and
+  /// nothing of it is clicked, focused, read out or run.
+  Widget _sidebar(BuildContext context) => PositionedDirectional(
     key: _sidebarKey,
-    focusNode: _sidebarKeys,
-    canRequestFocus: false,
-    skipTraversal: true,
-    child: FocusTraversalGroup(
-      child: AppSidebar(
-        section: widget.controller.section,
-        onRoot: widget.controller.showRoot,
-        onHide: _hideSidebar,
-        onPick: isOver ? _closeSidebar : null,
-        elevation: isOver ? ShellMetrics.sidebarOverElevation : 0,
+    start: 0,
+    top: 0,
+    bottom: 0,
+    width: ShellMetrics.sidebarZoneWidth,
+    child: AnimatedBuilder(
+      animation: _slide,
+      builder: (context, child) => Offstage(
+        offstage: _slide.isDismissed,
+        child: TickerMode(enabled: !_slide.isDismissed, child: child!),
+      ),
+      child: SlideTransition(
+        position: _slideOffset,
+        textDirection: Directionality.of(context),
+        child: Focus(
+          focusNode: _sidebarKeys,
+          canRequestFocus: false,
+          skipTraversal: true,
+          descendantsAreFocusable: _isInline || _isOver,
+          child: FocusTraversalGroup(
+            child: AppSidebar(
+              section: widget.controller.section,
+              onRoot: widget.controller.showRoot,
+              onHide: _hideSidebar,
+              onPick: _isInline ? null : _closeSidebar,
+              elevation: _isInline ? 0 : ShellMetrics.sidebarOverElevation,
+            ),
+          ),
+        ),
       ),
     ),
   );

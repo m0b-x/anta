@@ -386,6 +386,21 @@ void main() {
     expect(robot.state.effectiveMeasure, ReportBreakdownMeasure.hours);
   });
 
+  testWidgets("on the Mac the report's own bar draws no arrow in its column, "
+      'though something on the page is there to be undone', (tester) async {
+    useMacLayout(tester);
+    final shell = ShellController(root: const SizedBox());
+    addTearDown(shell.dispose);
+    final robot = await open(tester, shell: shell);
+    final page = find.bySemanticsIdentifier(SemanticsIds.reportBody);
+    ModalRoute.of(
+      tester.element(page),
+    )!.addLocalHistoryEntry(LocalHistoryEntry());
+    await tester.pumpAndSettle();
+    expect(robot.report.isReady, isTrue);
+    expect(find.byType(BackButtonIcon), findsNothing);
+  });
+
   testWidgets('on the Mac a detail lies over the report in its column, a part '
       'over that, and each way back shows what was there as it was left', (
     tester,

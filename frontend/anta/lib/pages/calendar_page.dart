@@ -51,6 +51,7 @@ import '../services/note_money_ledger_service.dart';
 import '../services/public_holiday_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/calendar_days_of_week.dart';
 import '../utils/calendar_week_start.dart';
 import '../utils/custom_snackbar.dart';
@@ -301,6 +302,8 @@ class _CalendarViewState extends _CalendarViewBase
       appBar: ToolbarEndsBar(
         title: l10n.calendar,
         child: AppBar(
+          // In a column a local history entry would else draw an arrow here.
+          automaticallyImplyLeading: ShellSeat.of(context) == null,
           titleSpacing: CalendarViewMenu.titleSpacing,
           excludeHeaderSemantics: true,
           title: BlocBuilder<CalendarBloc, CalendarPageState>(

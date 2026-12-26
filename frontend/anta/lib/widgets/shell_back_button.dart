@@ -7,6 +7,7 @@ import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
 import '../services/shell_controller.dart';
+import 'toolbar_ends.dart';
 
 /// What a bar in a column of the Mac's shell draws before its title: the way
 /// back where its page lies on another, else nothing. Never a menu button,
@@ -103,7 +104,11 @@ class _SeatedBarState extends State<SeatedBar> {
     if (seat == null) return null;
     final below = _below;
     if (below == null) return const SeatedLeading._(null, null);
-    final label = below.title.value;
+    final title = switch (below.title.value) {
+      '' => null,
+      final title => title,
+    };
+    final labelWidth = ShellBackButton.labelWidthOf(context, title);
     return SeatedLeading._(
       Align(
         alignment: AlignmentDirectional.centerStart,
@@ -111,42 +116,73 @@ class _SeatedBarState extends State<SeatedBar> {
           padding: const EdgeInsetsDirectional.only(
             start: ShellMetrics.backInset,
           ),
-          child: ShellBackButton(column: seat.column, label: label),
+          child: ShellBackButton(
+            column: seat.column,
+            title: title,
+            labelWidth: labelWidth,
+          ),
         ),
       ),
-      ShellMetrics.backInset + ShellBackButton.widthOf(context, label),
+      ShellMetrics.backInset + ShellBackButton.widthWith(labelWidth),
     );
   }
 }
 
 /// The way back from a page stacked in a column: a chevron, and the title of
-/// the page beneath where its bar has one to say.
+/// the page beneath where its bar has one to say and this one the room.
+///
+/// The title yields to the bar's own, so it may be cut or not drawn at all;
+/// the tooltip and the semantics value say it whole (D39 of
+/// `docs/macos-seam.md`).
 class ShellBackButton extends StatelessWidget {
-  const ShellBackButton({super.key, required this.column, this.label});
+  const ShellBackButton({
+    super.key,
+    required this.column,
+    this.title,
+    required this.labelWidth,
+  });
 
   final ShellColumn column;
 
-  /// The title of the page beneath; null leaves the chevron alone.
-  final String? label;
+  /// The title of the page beneath, null where its bar has none to say.
+  final String? title;
 
-  /// How wide the control is with [label], the text cut where it is
-  /// [ShellMetrics.backLabelMaxWidth].
-  static double widthOf(BuildContext context, String? label) {
-    final bare =
-        ShellMetrics.backPadding.horizontal + ShellMetrics.backGlyphSize;
-    if (label == null || label.isEmpty) return bare;
+  /// The room [title] is drawn in ([labelWidthOf]); 0 leaves the chevron
+  /// alone.
+  final double labelWidth;
+
+  /// How wide [title] is drawn in the bar [context] is around: as wide as it
+  /// is, up to what the bar can spare, and 0 where that is too little to read.
+  static double labelWidthOf(BuildContext context, String? title) {
+    if (title == null) return 0;
+    final scaler = MediaQuery.textScalerOf(context);
+    final ends = ToolbarEnds.of(context);
+    final bar = MediaQuery.sizeOf(context).width - ends.leading - ends.trailing;
+    final most = math
+        .min(
+          ShellMetrics.backLabelMaxWidth *
+              scaler.scale(ShellMetrics.backLabelSize) /
+              ShellMetrics.backLabelSize,
+          bar * ShellMetrics.backLabelBarShare,
+        )
+        .floorToDouble();
+    if (most < ShellMetrics.backLabelMinWidth) return 0;
     final painter = TextPainter(
-      text: TextSpan(text: label, style: _labelStyle(context)),
+      text: TextSpan(text: title, style: _labelStyle(context)),
       maxLines: 1,
       textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: scaler,
     )..layout();
-    final text = painter.width.ceilToDouble();
+    final whole = painter.width.ceilToDouble();
     painter.dispose();
-    return bare +
-        ShellMetrics.backGap +
-        math.min(text, ShellMetrics.backLabelMaxWidth);
+    return math.min(whole, most);
   }
+
+  /// How wide the control is with a label of [labelWidth].
+  static double widthWith(double labelWidth) =>
+      ShellMetrics.backPadding.horizontal +
+      ShellMetrics.backGlyphSize +
+      (labelWidth == 0 ? 0 : ShellMetrics.backGap + labelWidth);
 
   /// Whole, so that the text is drawn as it was measured whatever style is
   /// around it.
@@ -164,7 +200,7 @@ class ShellBackButton extends StatelessWidget {
     final back = AppLocalizations.of(context)!.back;
     final color = IconTheme.of(context).color;
     final radius = BorderRadius.circular(ShellMetrics.backRadius);
-    final label = this.label;
+    final title = this.title;
     return MergeSemantics(
       child: Semantics(
         identifier: switch (column) {
@@ -173,8 +209,9 @@ class ShellBackButton extends StatelessWidget {
         },
         button: true,
         label: back,
+        value: title,
         child: Tooltip(
-          message: back,
+          message: title ?? back,
           excludeFromSemantics: true,
           child: InkWell(
             borderRadius: radius,
@@ -194,11 +231,12 @@ class ShellBackButton extends StatelessWidget {
                         size: ShellMetrics.backGlyphSize,
                         color: color,
                       ),
-                      if (label != null && label.isNotEmpty) ...[
+                      if (title != null && labelWidth > 0) ...[
                         const SizedBox(width: ShellMetrics.backGap),
-                        Flexible(
+                        SizedBox(
+                          width: labelWidth,
                           child: Text(
-                            label,
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: _labelStyle(context).copyWith(color: color),

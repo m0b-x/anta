@@ -153,11 +153,16 @@ class _Question {
 /// ([isInFront]); otherwise [place] leaves the page to the root navigator.
 class ShellController extends ChangeNotifier {
   /// [root] is the root browser, which the content area shows while no
-  /// section is selected. [places] is replaced by a test alone.
+  /// section is selected. [isSidebarHidden] is the app's own, which outlives
+  /// this; without one the choice lasts as long as the controller. [places] is
+  /// replaced by a test alone.
   ShellController({
     required Widget root,
+    ValueNotifier<bool>? isSidebarHidden,
     @visibleForTesting Map<Enum, PlaceRule> places = shellPlaces,
-  }) : _root = root,
+  }) : isSidebarHidden = isSidebarHidden ?? ValueNotifier<bool>(false),
+       _ownsSidebarHidden = isSidebarHidden == null,
+       _root = root,
        _places = places,
        _detail = [ColumnEntry(root)];
 
@@ -217,10 +222,12 @@ class ShellController extends ChangeNotifier {
   /// launch starts, is a choice too.
   int get revision => _revision;
 
-  /// Whether the user hid the sidebar: kept for the session, and never set
-  /// for them by a window too narrow for one. Not part of what this notifies
-  /// of, since no page moves by it.
-  final ValueNotifier<bool> isSidebarHidden = ValueNotifier<bool>(false);
+  /// Whether the user hid the sidebar, never set for them by a window too
+  /// narrow for one. In the app it is `SidebarHidden`, which the next launch
+  /// finds again. Not part of what this notifies of, since no page moves by
+  /// it.
+  final ValueNotifier<bool> isSidebarHidden;
+  final bool _ownsSidebarHidden;
 
   final ValueNotifier<double> _contentStart = ValueNotifier<double>(0);
 
@@ -284,7 +291,7 @@ class ShellController extends ChangeNotifier {
   @override
   void dispose() {
     _endRound();
-    isSidebarHidden.dispose();
+    if (_ownsSidebarHidden) isSidebarHidden.dispose();
     _contentStart.dispose();
     super.dispose();
   }

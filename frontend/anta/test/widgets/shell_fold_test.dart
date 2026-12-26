@@ -3,19 +3,25 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/app_sidebar.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 
+import '../services/pairing_support.dart';
 import 'support/shell_harness.dart';
 
 /// The Mac's sidebar as it folds: beside the content, away, and over it; what
@@ -278,6 +284,40 @@ void main() {
       expect(sidebar, findsOneWidget);
     });
 
+    testWidgets('nor by one that ends what an input method composes', (
+      tester,
+    ) async {
+      final field = TextEditingController();
+      addTearDown(field.dispose);
+      shell = ShellHarness(
+        root: Scaffold(body: TextField(controller: field, autofocus: true)),
+      );
+      await pump(tester, narrow);
+      await bringOver(tester);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'にほ',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump();
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsOneWidget);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '日本',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump();
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isTrue);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+    });
+
     testWidgets('as the window grows, to stand beside it, or to be away if '
         'the user had hidden it', (tester) async {
       await pump(tester, narrow);
@@ -296,6 +336,129 @@ void main() {
       expect(sidebar, findsNothing);
       expect(content(tester).left, 0);
     });
+  });
+
+  testWidgets('one sidebar lasts through hiding, showing, every width and an '
+      'opening over the content, with its scroll and its one sync bloc', (
+    tester,
+  ) async {
+    var blocs = 0;
+    final auth = FakeAuthService();
+    GetIt.I.registerFactory<SyncBloc>(() {
+      blocs++;
+      return SyncBloc(authService: auth);
+    });
+    addTearDown(() async {
+      await auth.dispose();
+      await GetIt.I.reset();
+    });
+    const wideLow = Size(1280, 480);
+    const narrowLow = Size(900, 480);
+    final kept = find.byType(AppSidebar, skipOffstage: false);
+    ScrollPosition scroll() => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: kept,
+            matching: find.byType(Scrollable, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        )
+        .position;
+
+    await pump(tester, wideLow);
+    final element = tester.element(kept);
+    const offset = 20.0;
+    scroll().jumpTo(offset);
+    await tester.pump();
+    void expectKept(String when) {
+      expect(tester.element(kept), same(element), reason: when);
+      expect(scroll().pixels, offset, reason: when);
+      expect(blocs, 1, reason: when);
+    }
+
+    /// Mounted and nothing more: not on screen, in no click's way, without
+    /// the keys, a word to a screen reader or a running ticker.
+    void expectAway(String when) {
+      expectKept(when);
+      expect(sidebar, findsNothing, reason: when);
+      expect(kept.hitTestable(), findsNothing, reason: when);
+      expect(id(SemanticsIds.sidebarList), findsNothing, reason: when);
+      expect(TickerMode.valuesOf(element).enabled, isFalse, reason: when);
+      expect(
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: kept,
+                  matching: find.byType(Icon, skipOffstage: false),
+                  skipOffstage: false,
+                )
+                .last,
+          ),
+        ).canRequestFocus,
+        isFalse,
+        reason: when,
+      );
+    }
+
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expectAway('hidden');
+    await tester.tap(show);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsOneWidget);
+    expect(TickerMode.valuesOf(element).enabled, isTrue);
+    expectKept('shown');
+    await resize(tester, narrowLow);
+    await tester.pumpAndSettle();
+    expectAway('narrow');
+    await bringOver(tester);
+    expectKept('over the content');
+    await resize(tester, wideLow);
+    await tester.pumpAndSettle();
+    expect(content(tester).left, inline);
+    expectKept('wide from over the content');
+    await resize(tester, narrowLow);
+    await bringOver(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expectAway('dismissed');
+  });
+
+  testWidgets('what an earlier launch kept is there in the first frame, and '
+      'only a choice made with room for the sidebar is kept', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      SettingsKeys.macSidebarHidden: true,
+    });
+    Future<bool?> kept() async => (await SharedPreferences.getInstance())
+        .getBool(SettingsKeys.macSidebarHidden);
+    final hidden = SidebarHidden();
+    addTearDown(hidden.dispose);
+    await hidden.restore();
+    shell = ShellHarness(isSidebarHidden: hidden);
+
+    await pump(tester, wide);
+    expect(sidebar, findsNothing);
+    expect(content(tester).left, 0);
+    expect(show, findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
+
+    await resize(tester, narrow);
+    await bringOver(tester);
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expect(await kept(), isTrue);
+    await resize(tester, wide);
+    expect(sidebar, findsNothing);
+    await tester.tap(show);
+    await tester.pumpAndSettle();
+    expect(await kept(), isFalse);
+
+    await resize(tester, narrow);
+    await bringOver(tester);
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expect(await kept(), isFalse);
   });
 
   group('the keys', () {
@@ -423,9 +586,8 @@ void main() {
     });
   });
 
-  testWidgets('a message stands once, in the middle of the content', (
-    tester,
-  ) async {
+  testWidgets('a message raised through the ScaffoldMessenger itself stands '
+      'once, in the middle of the content', (tester) async {
     shell = ShellHarness(
       places: {
         NavDestinationKind.allNotes: (_) => PagePlace.sectionList,

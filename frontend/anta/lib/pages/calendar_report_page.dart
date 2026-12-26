@@ -38,6 +38,7 @@ import '../services/app_navigator.dart';
 import '../services/calendar_report_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/category_allowlist.dart';
 import '../utils/event_agenda.dart';
 import '../utils/markdown_color_syntax.dart';
@@ -692,6 +693,8 @@ class _ReportViewState extends State<_ReportView>
       partnerListed: false,
     );
     return AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(

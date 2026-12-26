@@ -37,8 +37,10 @@ class ShellHarness {
     Widget root = const StubPage('root'),
     NavigationHistoryService? history,
     Map<Enum, PlaceRule> places = const {},
+    ValueNotifier<bool>? isSidebarHidden,
   }) : controller = ShellController(
          root: root,
+         isSidebarHidden: isSidebarHidden,
          places: {...shellPlaces, UnstampedPage.check: _deeper, ...places},
        ),
        history = history ?? NavigationHistoryService();

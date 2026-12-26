@@ -51,6 +51,7 @@ import '../services/note_money_ledger_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/agenda_day_list_index.dart';
 import '../utils/agenda_month_store.dart';
 import '../utils/category_allowlist.dart';
@@ -280,6 +281,8 @@ class _CalendarOverviewPageState extends _OverviewState
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final appBar = AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(

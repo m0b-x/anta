@@ -15,4 +15,15 @@ window size 1280x800
 wait id:checks-nav-title
 expect id:sidebar-calendar-checks id:shell-content
 tap id:sidebar-root --wait id:drawer-recent
+# So does the choice to hide the sidebar, in a window as wide as before.
+tap id:sidebar-hide --wait-gone id:sidebar-list --settle 1000
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:shell-sidebar-show
+expect id:shell-content --absent id:sidebar-list
+shot 04_hidden
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+expect id:sidebar-list --absent id:shell-sidebar-show
 errors --strict

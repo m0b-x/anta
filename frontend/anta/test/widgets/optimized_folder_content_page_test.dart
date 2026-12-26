@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/bloc/import_export/import_export_state.dart';
@@ -39,6 +40,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/search_scope.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
+import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -789,6 +791,42 @@ void main() {
 
       expect(find.byType(FolderSliverAppBar), findsNothing);
       expect(find.byType(FolderOverflowMenu), findsNothing);
+
+      await teardownPage(tester);
+    });
+
+    testWidgets('Settings opens the hub from the root in the shell, where '
+        'there is no drawer', (tester) async {
+      GetIt.I
+        ..registerFactory(
+          () => OptimizedFolderBloc(storageService: folderService),
+        )
+        ..registerFactory(() => OptimizedNoteBloc(storageService: noteService));
+      addTearDown(() {
+        GetIt.I
+          ..unregister<OptimizedFolderBloc>()
+          ..unregister<OptimizedNoteBloc>();
+      });
+      final shell = ShellHarness(
+        root: const OptimizedFolderContentPage(folderId: null, title: 'ANTA'),
+      );
+      await shell.pump(
+        tester,
+        builder: (_, child) => MultiBlocProvider(
+          providers: [
+            BlocProvider<ImportExportBloc>.value(value: exportBloc),
+            BlocProvider(create: (_) => AppSettingsBloc()),
+          ],
+          child: child!,
+        ),
+      );
+      await settle(tester);
+      await openMenu(tester);
+
+      await tester.tap(find.text(l10n.settings));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsHubPage), findsOneWidget);
 
       await teardownPage(tester);
     });

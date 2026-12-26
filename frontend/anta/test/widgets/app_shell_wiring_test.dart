@@ -14,11 +14,39 @@ void main() {
       matches(
         RegExp(
           r'final ShellController\? _shell = MacLayout\.active\s*'
-          r'\? ShellController\(root: _rootBrowser\)\s*'
+          r'\? ShellController\(\s*'
+          r'root: _rootBrowser,\s*'
+          r'isSidebarHidden: SidebarHidden\.instance,\s*\)\s*'
           r': null;',
         ),
       ),
     );
+  });
+
+  test('the kept state of the sidebar is read before the home shows, on the '
+      'Mac layout alone', () {
+    expect(
+      source,
+      matches(
+        RegExp(
+          r'if \(MacLayout\.active\) await SidebarHidden\.instance\.restore\(\);'
+          r'\s*'
+          r'if \(mounted\) \{\s*'
+          r'setState\(\(\) => _showOnboarding = ',
+        ),
+      ),
+    );
+  });
+
+  test("the calendar's own bars imply no arrow in a column, and as ever "
+      'elsewhere', () {
+    for (final page in ['', '_overview', '_report', '_checks']) {
+      expect(
+        File('lib/pages/calendar${page}_page.dart').readAsStringSync(),
+        contains('automaticallyImplyLeading: ShellSeat.of(context) == null,'),
+        reason: 'calendar$page',
+      );
+    }
   });
 
   test('the history observer is handed the controller, or no section is ever '

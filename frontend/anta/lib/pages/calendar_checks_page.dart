@@ -27,6 +27,7 @@ import '../services/calendar_check_report_service.dart';
 import '../services/calendar_check_service.dart';
 import '../services/check_open_notice.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
 import '../utils/report_labels.dart';
@@ -609,6 +610,8 @@ class _ChecksViewState extends State<_ChecksView>
     bool hasEvents,
   ) {
     return AppBar(
+      // In a column a local history entry would else draw an arrow here.
+      automaticallyImplyLeading: ShellSeat.of(context) == null,
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
       title: CalendarViewMenu(

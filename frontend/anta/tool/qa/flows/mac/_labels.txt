@@ -7,6 +7,8 @@ January
 Training
 # Flutter's own menu over a text field, whose rows take no id.
 Copy
+# A row of the root's own menu, which has no id.
+Settings
 # All notes' search button, which has no id: 09_pointer says why it is the
 # one to hover over.
 Search all notes

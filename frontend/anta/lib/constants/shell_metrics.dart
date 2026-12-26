@@ -91,7 +91,14 @@ abstract final class ShellMetrics {
   static const double backGlyphSize = 18;
   static const double backGap = 4;
   static const double backLabelSize = 13;
+
+  /// The most the title takes, at text scale 1 and growing with it, and of its
+  /// bar between the reserved ends; with less room than the least, the chevron
+  /// stands alone.
   static const double backLabelMaxWidth = 140;
+  static const double backLabelBarShare = 1 / 3;
+  static const double backLabelMinWidth = 40;
+
   static const EdgeInsetsDirectional backPadding = EdgeInsetsDirectional.only(
     start: 4,
     end: 8,

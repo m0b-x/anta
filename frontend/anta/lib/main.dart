@@ -56,6 +56,7 @@ import 'services/session_chip.dart';
 import 'services/settings_service.dart';
 import 'services/shared_refresh/shared_refresh_app.dart';
 import 'services/shell_controller.dart';
+import 'services/sidebar_hidden.dart';
 import 'services/text_zoom.dart';
 import 'services/unsaved_work_registry.dart';
 import 'services/window_insets_resync.dart';
@@ -376,7 +377,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// here and not by the shell, because the history below records it and a
   /// `navigatorObservers` list cannot grow later.
   final ShellController? _shell = MacLayout.active
-      ? ShellController(root: _rootBrowser)
+      ? ShellController(
+          root: _rootBrowser,
+          isSidebarHidden: SidebarHidden.instance,
+        )
       : null;
 
   late final NavigationHistoryObserver _navigationHistoryObserver =
@@ -849,8 +853,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Future<void> _checkOnboarding() async {
     final settings = await SettingsService.getInstance();
     final completed = await settings.isOnboardingCompleted();
-    // Before the home shows, which would else be drawn once at another size.
+    // Before the home shows, which would else be drawn once at another size,
+    // or with a sidebar that then goes.
     if (MacLayout.active) await TextZoom.instance.restore();
+    if (MacLayout.active) await SidebarHidden.instance.restore();
     if (mounted) {
       setState(() => _showOnboarding = !completed);
     }
