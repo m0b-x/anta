@@ -368,6 +368,13 @@ class AutoSaveService {
 
   bool get hasPendingChanges => _hasPendingChanges;
 
+  /// Completes when the write in flight is over, landed or not; null while
+  /// there is none. It outlives [dispose], which stops no write already out.
+  Future<void>? get inFlightSave => _inFlightSave?.future;
+
+  /// Whether [title] is the title last loaded or written.
+  bool isSavedTitle(String title) => title == _savedTitle;
+
   /// Whether [content] is the text last loaded or written — the baseline a
   /// sync merge is judged against: a merged body equal to it is a remote
   /// move, rename or re-save that left the text alone (record §3.9, H1).

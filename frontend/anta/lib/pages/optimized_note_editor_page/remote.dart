@@ -56,6 +56,14 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// acted on once the page is current again (H2).
   NoteChange? _deletedWhileCovered;
 
+  /// The new note that last took the text of a deleted one. Set as it is
+  /// stored, ahead of the retarget, which a page gone meanwhile never makes.
+  NoteMetadata? _keptAs;
+
+  /// Takes the page back out of the [QuitGuard], where it stands from the
+  /// first text it had to keep.
+  VoidCallback? _releaseQuit;
+
   /// The open-editor rule (record §3.9) for a change a sync pull merged
   /// into this page's note. Filtered here, off the typing path: only a
   /// remote `updated` or `deleted` of this note reaches the handlers.
@@ -300,7 +308,8 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final merged = change.note;
     final at = DateTime.now();
     await _fileOrHold(() async {
-      await _createWithFreeTitle(
+      await createNoteWithFreeTitle(
+        GetIt.I<NoteStorageService>(),
         folderId: merged?.folderId ?? _folderId,
         title: (copy) => conflictCopyTitle(
           l10n,
@@ -322,46 +331,6 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     });
   }
 
-  /// How many numbered forms of a filing's title are tried before the filing
-  /// is failed. A folder holding twenty copies of one title is already past
-  /// anything the numbering explains; spinning on past it would cost a
-  /// database round trip per turn with every write on the page held behind it
-  /// (R16).
-  static const int _freeTitleAttempts = 20;
-
-  /// Creates a note through the storage service's normal create — a local
-  /// write like any other, so it is announced and synced — taking the first
-  /// of [title]'s numbered forms the folder does not hold yet.
-  ///
-  /// The last attempt's [DuplicateNameException] is the filing's failure: it
-  /// holds the text and the page's writes, and tries again.
-  Future<NoteMetadata> _createWithFreeTitle({
-    required String folderId,
-    required String Function(int copy) title,
-    required String content,
-    required ItemLabel label,
-  }) async {
-    final storage = GetIt.I<NoteStorageService>();
-    for (var copy = 1; copy < _freeTitleAttempts; copy++) {
-      try {
-        return await storage.createNote(
-          folderId: folderId,
-          title: title(copy),
-          content: content,
-          label: label,
-        );
-      } on DuplicateNameException {
-        continue;
-      }
-    }
-    return storage.createNote(
-      folderId: folderId,
-      title: title(_freeTitleAttempts),
-      content: content,
-      label: label,
-    );
-  }
-
   /// A clean page closes; a dirty one keeps its text as a new note — a save
   /// into the deleted one is refused by design, so the text cannot ride the
   /// next auto-save. Even while the page is already leaving: its last write,
@@ -379,6 +348,15 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// else the root — and points the page's saves, reading position and
   /// counters at it, so editing simply continues there.
   Future<void> _keepTextAsNewNote(NoteChange change) async {
+    _releaseQuit ??= QuitGuard.instance.register(
+      isGone: () => !mounted,
+      isClean: () => _remoteBusy == 0 && !_holdsDeletedNotesText,
+      // It asks nothing of its user, so it files from under anything.
+      isFrontmost: () => true,
+      // It stands in no other form's way, clean or not.
+      close: () {},
+      ask: _fileKeptTextBeforeQuit,
+    );
     final storage = GetIt.I<NoteStorageService>();
     // The tombstone, read past the cache the merge announcement dropped.
     final deleted = (await storage.loadNoteWithContent(
@@ -397,9 +375,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       if (created == null) {
         final title = _titleController.text;
         content = _contentController.text;
-        created = await _createWithFreeTitle(
+        created = _keptAs = await createNoteWithFreeTitle(
+          storage,
           folderId: folderId,
-          title: (copy) => _numberedTitle(title, copy),
+          title: (copy) => numberedNoteTitle(title, copy),
           content: content,
           label: deleted?.label ?? ItemLabel.none,
         );
@@ -429,12 +408,6 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       }
     });
   }
-
-  /// [title], then ` (n)` from the second try on, cut on a whole character
-  /// so the whole fits the title column.
-  static String _numberedTitle(String title, int copy) => copy < 2
-      ? title
-      : TextFit.withSuffix(title, ' ($copy)', AppConstants.maxNoteTitleLength);
 
   /// A clean page has nothing left to show and closes, the message raised
   /// before the pop so it stays up over the page beneath — but only from the
@@ -471,6 +444,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         : l10n.syncNoteDeletedElsewhere;
     final page = context;
     final navigator = Navigator.of(context);
+    final seat = _isSeated ? PageSeat.of(context) : null;
     unawaited(
       ShareLeaveVoice.leave(this, ownerUnknown: !ownerKnown, (forShare) {
         // Said after the pop when the pages around had to be asked.
@@ -482,7 +456,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         );
       }),
     );
-    navigator.pop();
+    // In a column the route on top is the home, which refuses a pop.
+    if (seat != null) {
+      seat.leave();
+    } else {
+      navigator.pop();
+    }
   }
 
   /// The note's own load answered that it is gone ([_leaveRemotelyDeleted]

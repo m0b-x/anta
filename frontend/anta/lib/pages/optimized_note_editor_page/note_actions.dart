@@ -6,8 +6,122 @@ part of '../optimized_note_editor_page.dart';
 mixin _NoteEditorNoteActions on _NoteEditorRemote {
   Future<void> _saveBeforeExit() async {
     _contentFocusNode.unfocus();
-    await _saveCurrentPosition();
+    await _writeBeforeExit();
+  }
+
+  /// The reading position, then the note, awaited until the database has it.
+  /// A new note gets there in two writes: its create, then what was typed
+  /// while that was out. Its position and its counters' presses go last, for
+  /// they are stored under the id the create gave it.
+  Future<void> _writeBeforeExit() async {
+    final isNew = _saves.effectiveNoteId == null;
+    try {
+      await _saveCurrentPosition();
+    } catch (e) {
+      debugPrint('[NoteEditor] position not saved before exit: $e');
+    }
     await _saves.saveBeforeExit();
+    if (!isNew) return;
+    await _saves.flush();
+    if (mounted) await Future.wait([_saveCurrentPosition(), ?_pressesFiled]);
+  }
+
+  /// Whether the page can go now and lose nothing typed. A synced change
+  /// still being handled may turn out to be the delete of this very note, or
+  /// owe the other device's text a copy.
+  bool get _isWritten =>
+      _saves.isWritten && !_holdsDeletedNotesText && _remoteBusy == 0;
+
+  /// How often [_writeToLeave] writes again because someone typed meanwhile.
+  static const int _leaveRounds = 3;
+
+  /// What the Mac's shell asks before it takes the page out of its column:
+  /// the way out's steps without the pop, and true only once all of it is
+  /// stored. The page stays on false, so unlike an exit it keeps the keys.
+  ///
+  /// [_isExiting] is not set: the page may stay after its yes too, and its
+  /// note deleted elsewhere meanwhile still has to close it.
+  Future<bool> _writeToLeave() async {
+    try {
+      for (var round = 0; round < _leaveRounds && !_isWritten; round++) {
+        await _writeBeforeExit();
+        // Gone by itself, and what it held is [_handOverUnwritten]'s.
+        if (!mounted) return true;
+        if (!await _keptDeletedNotesText()) return !mounted;
+        if (_saves.isRefused) await _fileRefusedText();
+        if (!mounted) return true;
+        if (_saves.writeFailed) break;
+      }
+    } catch (e) {
+      debugPrint('[NoteEditor] not written before leaving: $e');
+    } finally {
+      _saves.exitAborted();
+    }
+    if (!mounted || _isWritten) return true;
+    if (_saves.writeFailed) {
+      CustomSnackbar.showError(
+        context,
+        AppLocalizations.of(context)!.saveStatusError,
+        withToolbarOffset: true,
+      );
+    }
+    return false;
+  }
+
+  /// The row refuses the text and no synced delete has come to say why, as
+  /// when the note was deleted on this device beside the open editor: the
+  /// text is kept as after one that did.
+  Future<void> _fileRefusedText() async {
+    final noteId = _saves.effectiveNoteId!;
+    _queueRemote(
+      () => _keepTextAsNewNote(
+        NoteChange(
+          type: NoteChangeType.deleted,
+          noteId: noteId,
+          folderId: _folderId,
+        ),
+      ),
+    );
+    await _remoteWork;
+  }
+
+  /// A quit's turn at the text of a note deleted elsewhere
+  /// ([_keptDeletedNotesText]). The page is still there afterwards, whatever
+  /// the quit comes to.
+  @override
+  Future<bool> _fileKeptTextBeforeQuit() async {
+    try {
+      return await _keptDeletedNotesText();
+    } finally {
+      _saves.exitAborted();
+    }
+  }
+
+  /// From `dispose`: whatever is unwritten even now goes to a writer that
+  /// outlives the page. After an exit or a yes to the shell there is nothing;
+  /// a seat taken away unasked, a route removed without a pop and an exit
+  /// whose write failed leave it.
+  ///
+  /// The app always has the writer. A suite that takes its tree down with
+  /// text typed, and wants none of it written, registers none.
+  void _handOverUnwritten() {
+    if (!GetIt.I.isRegistered<LateNoteWriter>()) return;
+    final note = _saves.takeUnwritten();
+    if (note == null) return;
+    GetIt.I<LateNoteWriter>().write((
+      title: note.title,
+      content: note.content,
+      originalTitle: note.originalTitle,
+      settled: () async {
+        final target = await note.settled();
+        await _remoteWork;
+        await _filing;
+        final kept = _keptAs;
+        if (kept == null || kept.id == target.noteId) return target;
+        // Stored after the page went, so the coordinator never heard of it.
+        return (noteId: kept.id, title: true, body: true);
+      },
+    ), folderId: _folderId);
   }
 
   /// The way out's last word on the text of a note deleted elsewhere that
@@ -113,8 +227,12 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// A note can sit under a deleted folder until the sync repair re-files it:
   /// the row then opens the nearest live folder, the root when there is none,
   /// never a page for the tombstone (P review PR3).
+  ///
+  /// In a column of the Mac's shell the folder lands where its place rule
+  /// puts it, and the note leaves its seat for it.
   Future<void> _openFolder() async {
     if (_isExiting) return;
+    if (_isSeated) return _openFolderFromSeat();
     _isExiting = true;
     try {
       await _saveBeforeExit();
@@ -148,6 +266,32 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       _isExiting = false;
       _saves.exitAborted();
     }
+  }
+
+  /// [_openFolder] for a seated page. Nothing it opens takes a seated page
+  /// with it, as a pop to the folder takes a route, so it leaves by itself:
+  /// after the folder is there, whose place depends on the column that asked,
+  /// and for that the folder's name is read first.
+  Future<void> _openFolderFromSeat() async {
+    if (!await _writeToLeave() || !mounted) return;
+    final folders = GetIt.I<FolderStorageService>();
+    final folderId = await folders.nearestLiveFolderId(_folderId);
+    final folder = folderId.isEmpty
+        ? null
+        : await folders.getFolderById(folderId);
+    if (!mounted) return;
+    // Not awaited: it completes when the folder's page is left.
+    unawaited(
+      folderId.isEmpty
+          ? AppNavigator.popToAncestor(context)
+          : AppNavigator.popToFolder(
+              context,
+              folderId: folderId,
+              title: folder?.name ?? _folderName ?? '',
+              fromPartner: folderId == _folderId && _readOnly ? true : null,
+            ),
+    );
+    PageSeat.of(context)?.leave();
   }
 
   Future<void> _moveNote() async {

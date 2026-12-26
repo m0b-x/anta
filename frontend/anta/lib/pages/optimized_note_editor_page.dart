@@ -30,8 +30,12 @@ import '../models/note_metadata.dart';
 import '../models/utility_button_config.dart';
 import '../services/auto_save_service.dart';
 import '../services/dev_options_service.dart';
+import '../services/late_note_writer.dart';
 import '../services/note_position_service.dart';
+import '../services/page_seat.dart';
+import '../services/quit_guard.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../services/unsaved_work_registry.dart';
 import '../factories/shortcut_handler_factory.dart';
 import '../widgets/bar_switcher_sheet.dart';
@@ -50,7 +54,6 @@ import '../widgets/app_drawer.dart';
 import '../services/app_navigator.dart';
 import '../services/folder_storage_service.dart';
 import '../services/move_coordinator.dart';
-import '../services/duplicate_name_exception.dart';
 import '../services/note_storage_service.dart';
 import '../services/sync/conflict_copy_title.dart';
 import '../services/sync/open_note_registry.dart';
@@ -60,7 +63,6 @@ import '../widgets/unified_app_bars.dart';
 import '../utils/editor_width_calculator.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/re_editor_search_controller.dart';
-import '../utils/text_fit.dart';
 import '../utils/generator_series.dart';
 import '../utils/text_history_observer.dart';
 import '../utils/text_position_utils.dart';
@@ -316,6 +318,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().register(
       _flushUnsavedWork,
     );
+    // Does nothing on a route, whose guard is the `PopScope`.
+    _releaseGuard = PageSeat.of(
+      context,
+    )?.guard(isClean: () => _isWritten, ask: (_) => _writeToLeave());
     if (_readOnly) {
       _saves.disableSaves();
     } else {
@@ -454,12 +460,27 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
 
   /// Gone from in front the moment it is popped, not when its closing ends:
   /// a leave heard meanwhile on a page of hers under it is said there.
+  ///
+  /// A clean page goes from its column without being asked, so where the
+  /// reader is in it is stored here.
   @override
-  void didPop() => ShareLeaveVoice.popped(this);
+  void didPop() {
+    ShareLeaveVoice.popped(this);
+    if (!_isSeated) return;
+    unawaited(
+      _saveCurrentPosition().catchError((Object e) {
+        debugPrint('[NoteEditor] position not saved on leaving: $e');
+      }),
+    );
+  }
 
   @override
   void dispose() {
     ShareLeaveVoice.exit(this);
+    // First, while the controllers still hold the text.
+    _handOverUnwritten();
+    _releaseGuard?.call();
+    _releaseQuit?.call();
     _unregisterUnsavedWork();
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
@@ -518,6 +539,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 // this create may adopt its id. In a column of the Mac's
                 // shell the bloc is the page's own and hears no other's.
                 if (widget.noteId != null || !_saves.isCreatingNewNote) return;
+                // Two new notes can wait for their creates at once.
+                if (!_saves.isOwnCreate(state.request)) return;
                 final id = state.metadata.id;
                 // In the turn the id is adopted: a press from here on counts
                 // on the note itself, behind the presses made without it,
@@ -594,9 +617,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
           ),
         ],
         child: PopScope(
-          canPop: false,
+          // In a column the way back passes the scope by and asks the page's
+          // guard. What the scope still hears there is a back of the home
+          // route it hangs on, which leaves no page of a column.
+          canPop: _isSeated,
           onPopInvokedWithResult: (didPop, result) async {
-            if (didPop) return;
+            if (didPop || _isSeated) return;
             final route = ModalRoute.of(context);
             if (route != null && route.willHandlePopInternally) {
               AppNavigator.pop(context);

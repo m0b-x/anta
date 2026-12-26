@@ -25,6 +25,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/late_note_writer.dart';
 import 'package:anta/services/loading_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/note_position_service.dart';
@@ -62,6 +63,9 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
+
+  /// While true every note that would be created fails.
+  bool failsCreates = false;
 
   /// The ids of the notes a page created, oldest first.
   List<String> get created => [for (var i = 1; i <= _created; i++) 'new-$i'];
@@ -153,6 +157,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     ItemLabel label = ItemLabel.none,
   }) async {
     await createGate?.future;
+    if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
     return put('new-${++_created}', content, title: title);
   }
@@ -198,7 +203,7 @@ class NoteShelf extends Fake implements NoteStorageService {
   void dispose() {}
 }
 
-class _Folders extends Fake implements FolderStorageService {
+class FolderShelf extends Fake implements FolderStorageService {
   @override
   Future<model.Folder?> getFolderById(
     String folderId, {
@@ -206,8 +211,12 @@ class _Folders extends Fake implements FolderStorageService {
     bool forceRefresh = false,
   }) async => null;
 
+  /// Whether every folder is a tombstone, whose notes lie at the root then.
+  bool allGone = false;
+
   @override
-  Future<String> nearestLiveFolderId(String folderId) async => folderId;
+  Future<String> nearestLiveFolderId(String folderId) async =>
+      allGone ? '' : folderId;
 }
 
 /// The real note editor in the Mac's shell, over a [NoteShelf].
@@ -228,6 +237,7 @@ class SeatedEditorHarness {
   final CounterBloc counters;
 
   late NoteShelf shelf;
+  late FolderShelf folders;
   late ShellHarness shell;
   late UnsavedWorkRegistry unsavedWork;
 
@@ -276,11 +286,19 @@ class SeatedEditorHarness {
     for (final id in notes.keys) {
       await position.deletePosition(id);
     }
+    folders = FolderShelf();
     GetIt.I
       ..registerSingleton<NoteStorageService>(shelf)
-      ..registerSingleton<FolderStorageService>(_Folders())
+      ..registerSingleton<FolderStorageService>(folders)
       ..registerSingleton<AuthService>(NoOpAuthService())
       ..registerSingleton<UnsavedWorkRegistry>(unsavedWork)
+      ..registerSingleton<LateNoteWriter>(
+        LateNoteWriter(
+          notes: shelf,
+          folders: folders,
+          unsavedWork: unsavedWork,
+        ),
+      )
       ..registerFactory<OptimizedNoteBloc>(
         () => OptimizedNoteBloc(storageService: shelf),
       );
@@ -319,15 +337,14 @@ class SeatedEditorHarness {
     await tester.pump();
   }
 
-  /// Opens the note [id], or a new one for null, by the call the app opens a
-  /// note with, as asked for from the page [from] is in; answers its editor
-  /// once it takes text.
-  Future<Editor> openNote(
+  /// Asks for the note [id], or a new one for null, by the call the app opens
+  /// a note with, as from the page [from] is in. Whether it comes is for the
+  /// pages it would take the place of.
+  Future<void> pickNote(
     WidgetTester tester, {
     required String? id,
     Finder? from,
   }) async {
-    final before = _pages.evaluate().toSet();
     unawaited(
       AppNavigator.toNoteEditor(
         tester.element((from ?? find.text('page list')).first),
@@ -337,7 +354,19 @@ class SeatedEditorHarness {
       ),
     );
     await tester.pump();
-    final page = _pages.evaluate().singleWhere((it) => !before.contains(it));
+  }
+
+  /// [pickNote], and answers the note's editor once it takes text.
+  Future<Editor> openNote(
+    WidgetTester tester, {
+    required String? id,
+    Finder? from,
+  }) async {
+    final before = _pages.evaluate().toSet();
+    await pickNote(tester, id: id, from: from);
+    bool isNew(Element page) => !before.contains(page);
+    await settleUntil(tester, () => _pages.evaluate().any(isNew));
+    final page = _pages.evaluate().singleWhere(isNew);
     final editor = Editor._(page as StatefulElement);
     await settleUntil(tester, () => editor.isReady);
     // A route has slid in by then, and nothing has been typed yet.

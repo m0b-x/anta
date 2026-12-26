@@ -111,6 +111,13 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// Takes the page's flush back out of the [UnsavedWorkRegistry].
   late final VoidCallback _unregisterUnsavedWork;
 
+  /// Takes the page's guard back from its seat ([PageSeat.guard]).
+  VoidCallback? _releaseGuard;
+
+  /// Whether the page is in a column of the Mac's shell. Settled once: a page
+  /// never changes between a column and a route.
+  late final bool _isSeated = ShellSeat.of(context) != null;
+
   /// Owns the markdown preview render pipeline (parse, chunk cache,
   /// scroll progress, search highlights). Created in [initState] and
   /// disposed in [dispose]. Provided to descendants via
@@ -304,4 +311,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   // through these two, which the remote-change mixin defines further down.
   void _queueRemote(Future<void> Function() handle);
   Future<void> _adoptRemoteUpdate(NoteChange change);
+
+  // What a quit asks of the text the remote-change mixin holds: the exit's
+  // own steps, which the mixin after it defines.
+  Future<bool> _fileKeptTextBeforeQuit();
 }

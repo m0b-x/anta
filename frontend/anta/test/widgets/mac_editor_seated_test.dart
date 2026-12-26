@@ -19,13 +19,13 @@ import 'package:anta/widgets/app_drawer.dart';
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
 
-/// The real note editor in the detail column of the Mac's shell, as the page
-/// is today: what it does there, and above all what reaches storage when it
-/// goes straight after typing.
+/// The real note editor in the detail column of the Mac's shell: what it does
+/// there, and above all what reaches storage when it goes straight after
+/// typing, which is everything on every way out.
 ///
-/// Statements about today, not wishes. A case whose name says that text is
-/// lost pins the loss, so that the change that ends it has to turn the case
-/// round; `docs/macos-seam.md` has the seat's contract it will be held to.
+/// A case whose name says "today" pins what is still to change, so that the
+/// change has to turn the case round; `docs/macos-seam.md` has the seat's
+/// contract the page is held to.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -124,35 +124,40 @@ void main() {
           return editor;
         }
 
-        testWidgets('replaced by another note — today: the text is lost', (
+        testWidgets('replaced by another note is written before it goes', (
           tester,
         ) async {
           await pump(tester);
           final editor = await typed(tester);
-          await app.openNote(tester, id: 'b');
+          app.shelf.updateGate = Completer<void>();
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
 
-          expect(editor.isMounted, isFalse);
+          app.shelf.updateGate!.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.writes, ['alpha typed']);
+          expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
           await outlastAutoSave(tester);
-          expect(app.shelf.writes, isEmpty);
-          expect(app.shelf.bodyOf('a'), 'alpha');
+          expect(app.shelf.writes, ['alpha typed']);
+          expect(tester.takeException(), isNull);
           await unmount(tester);
         });
 
-        testWidgets('whose section changes — today: the text is lost', (
+        testWidgets('whose section changes is written before it goes', (
           tester,
         ) async {
           await pump(tester);
           final editor = await typed(tester);
           unawaited(app.shell.open(calendarPlace));
-          await tester.pump();
+          await settleUntil(tester, () => !editor.isMounted);
 
-          expect(editor.isMounted, isFalse);
-          await outlastAutoSave(tester);
-          expect(app.shelf.writes, isEmpty);
+          expect(app.shelf.writes, ['alpha typed']);
           await unmount(tester);
         });
 
-        testWidgets('left for Root by the sidebar — today: the text is lost', (
+        testWidgets('left for Root by the sidebar is written before it goes', (
           tester,
         ) async {
           await pump(tester);
@@ -170,12 +175,70 @@ void main() {
           await tester.ensureVisible(root);
           await tester.pump();
           await tester.tap(root);
-          await tester.pump();
+          await settleUntil(tester, () => !editor.isMounted);
 
           expect(find.text('page root'), findsOneWidget);
+          expect(app.shelf.writes, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('is asked for a page, and typed in while its write is out: '
+            'that is written too', (tester) async {
+          await pump(tester);
+          final editor = await typed(tester);
+          final first = app.shelf.updateGate = Completer<void>();
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          await editor.type(tester, ' more');
+          app.shelf.updateGate = null;
+          first.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+
+          expect(app.shelf.writes, ['alpha typed', 'alpha typed more']);
+          await unmount(tester);
+        });
+
+        testWidgets('taken away without being asked is written all the same', (
+          tester,
+        ) async {
+          await pump(tester);
+          final editor = await typed(tester);
+          PageSeat.of(editor.page)!.leave();
+          await tester.pump();
           expect(editor.isMounted, isFalse);
-          await outlastAutoSave(tester);
-          expect(app.shelf.writes, isEmpty);
+
+          await settle(tester);
+          expect(app.shelf.writes, ['alpha typed']);
+          expect(app.shelf.created, isEmpty);
+          await unmount(tester);
+        });
+
+        testWidgets('leaves for Root, its folder gone, once it is written', (
+          tester,
+        ) async {
+          Future<void> openFolder() async {
+            await tester.tap(
+              find.bySemanticsIdentifier(SemanticsIds.editorMore),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l10n.folders).last);
+            await tester.pumpAndSettle();
+          }
+
+          app.folders.allGone = true;
+          await pump(tester);
+          final editor = await typed(tester);
+          app.shelf.failsUpdates = true;
+          await openFolder();
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.text('page root'), findsNothing);
+
+          app.shelf.failsUpdates = false;
+          await openFolder();
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(find.text('page root'), findsOneWidget);
+          expect(app.shelf.writes, ['alpha typed']);
           await unmount(tester);
         });
 
@@ -312,17 +375,34 @@ void main() {
           return editor;
         }
 
-        testWidgets('replaced — today: the write lands, and what was typed '
-            'since it went out is lost', (tester) async {
+        testWidgets('replaced waits for it, and writes the rest', (
+          tester,
+        ) async {
           await pump(tester);
           final editor = await writing(tester);
-          await app.openNote(tester, id: 'b');
-          expect(editor.isMounted, isFalse);
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
 
           app.shelf.updateGate!.complete();
-          await outlastAutoSave(tester);
-          expect(app.shelf.writes, ['alpha one']);
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.writes, ['alpha one', 'alpha one two']);
           expect(tester.takeException(), isNull);
+          await unmount(tester);
+        });
+
+        testWidgets('taken away without being asked has the rest written '
+            'behind it', (tester) async {
+          await pump(tester);
+          final editor = await writing(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, isEmpty);
+
+          app.shelf.updateGate!.complete();
+          await settle(tester);
+          expect(app.shelf.writes, ['alpha one', 'alpha one two']);
           await unmount(tester);
         });
 
@@ -342,8 +422,43 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('goes on the way back though its write failed — today: '
-            'the text is lost', (tester) async {
+        testWidgets('stays when the write it was replaced over failed, and '
+            'goes at the next pick once one lands', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shelf.failsUpdates = true;
+          await editor.type(tester, ' typed');
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+
+          expect(editor.isMounted, isTrue);
+          expect(editor.text, 'alpha typed');
+          expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+          expect(find.text(l10n.saveStatusError), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          app.shelf.failsUpdates = false;
+          await app.openNote(tester, id: 'b');
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('deleted on this device under it keeps its text as a new '
+            'note, and goes', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await app.shelf.deleteNote('a');
+          await app.openNote(tester, id: 'b');
+
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('stays on the way back whose write failed, which works '
+            'again once one lands', (tester) async {
           await pump(tester);
           await app.openNote(tester, id: 'b');
           final editor = await app.openNote(
@@ -354,11 +469,14 @@ void main() {
           app.shelf.failsUpdates = true;
           await editor.type(tester, ' typed');
           unawaited(AppNavigator.goBack());
-          await settleUntil(tester, () => !editor.isMounted);
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(find.text(l10n.saveStatusError), findsOneWidget);
 
           app.shelf.failsUpdates = false;
-          await outlastAutoSave(tester);
-          expect(app.shelf.writes, isEmpty);
+          unawaited(AppNavigator.goBack());
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.writes, ['alpha typed']);
           await unmount(tester);
         });
       });
@@ -380,50 +498,86 @@ void main() {
           await settle(tester);
         }
 
-        testWidgets('replaced by another note — today: what was typed since '
-            'the create went out is lost', (tester) async {
+        testWidgets('replaced by another note waits for the create, and is '
+            'written whole', (tester) async {
           await pump(tester);
           final editor = await creating(tester);
-          await app.openNote(tester, id: 'b');
-          expect(editor.isMounted, isFalse);
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
 
           await letCreateLand(tester);
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['one two']);
           await outlastAutoSave(tester);
-          expect(app.shelf.createdBodies, ['one']);
+          expect(app.shelf.writes, ['one', 'one two']);
           expect(tester.takeException(), isNull);
           await unmount(tester);
         });
 
-        testWidgets('whose section changes — today: what was typed since the '
-            'create went out is lost', (tester) async {
+        testWidgets('whose section changes waits for the create, and is '
+            'written whole', (tester) async {
           await pump(tester);
           final editor = await creating(tester);
           unawaited(app.shell.open(calendarPlace));
-          await tester.pump();
-          expect(editor.isMounted, isFalse);
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
 
           await letCreateLand(tester);
-          await outlastAutoSave(tester);
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['one two']);
+          await unmount(tester);
+        });
+
+        testWidgets('stays while its create fails, and says so', (
+          tester,
+        ) async {
+          await pump(tester);
+          app.shelf.failsCreates = true;
+          final editor = await app.openNote(tester, id: null);
+          await editor.type(tester, 'one');
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          expect(editor.text, 'one');
+          expect(find.text(l10n.saveStatusError), findsOneWidget);
+
+          app.shelf.failsCreates = false;
+          await app.openNote(tester, id: 'b');
+          expect(editor.isMounted, isFalse);
           expect(app.shelf.createdBodies, ['one']);
           await unmount(tester);
         });
 
-        testWidgets('left by the way back — today: the page goes without '
-            'waiting, and what was typed since the create went out is lost', (
+        testWidgets('taken away without being asked is one note, whole', (
           tester,
         ) async {
+          await pump(tester);
+          final editor = await creating(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+
+          await letCreateLand(tester);
+          expect(app.shelf.createdBodies, ['one two']);
+          await unmount(tester);
+        });
+
+        testWidgets('left by the way back waits for the create, and is '
+            'written whole', (tester) async {
           await pump(tester);
           await app.openNote(tester, id: 'b');
           final editor = await creating(tester, from: detailPage());
           await tester.tap(
             find.bySemanticsIdentifier(SemanticsIds.shellDetailBack),
           );
-          await settleUntil(tester, () => !editor.isMounted);
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
           expect(app.shelf.writes, isEmpty);
 
           await letCreateLand(tester);
-          await outlastAutoSave(tester);
-          expect(app.shelf.createdBodies, ['one']);
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['one two']);
           await unmount(tester);
         });
 
@@ -453,20 +607,41 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('whose title is still being looked up, replaced — today: '
-            'the whole note is lost', (tester) async {
+        testWidgets('whose title is still being looked up, replaced, waits '
+            'for it and is written whole', (tester) async {
           await pump(tester);
           app.shelf.titleGate = Completer<void>();
           final editor = await app.openNote(tester, id: null);
           await editor.rename(tester, 'Groceries');
           await editor.type(tester, 'milk');
-          await app.openNote(tester, id: 'b');
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+
+          app.shelf.titleGate!.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['milk']);
+          final note = await app.shelf.getNoteMetadata('new-1');
+          expect(note!.title, 'Groceries');
+          await unmount(tester);
+        });
+
+        testWidgets('whose title is still being looked up, taken away without '
+            'being asked, is written all the same', (tester) async {
+          await pump(tester);
+          app.shelf.titleGate = Completer<void>();
+          final editor = await app.openNote(tester, id: null);
+          await editor.rename(tester, 'Groceries');
+          await editor.type(tester, 'milk');
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
           expect(editor.isMounted, isFalse);
 
           app.shelf.titleGate!.complete();
-          await outlastAutoSave(tester);
-          expect(app.shelf.created, isEmpty);
-          expect(app.shelf.writes, isEmpty);
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['milk']);
+          final note = await app.shelf.getNoteMetadata('new-1');
+          expect(note!.title, 'Groceries');
           await unmount(tester);
         });
       });
@@ -548,10 +723,8 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('left by the way back with its create not back yet — '
-            'today: what was typed since the create went out is lost', (
-          tester,
-        ) async {
+        testWidgets('left by the way back with its create not back yet waits '
+            'for it, and is written whole', (tester) async {
           await pump(tester, seated: false);
           app.shelf.createGate = Completer<void>();
           final editor = await app.openNote(tester, id: null);
@@ -560,11 +733,67 @@ void main() {
           await tester.tap(find.bySemanticsIdentifier(SemanticsIds.navBack));
           await settle(tester);
           await tester.pumpAndSettle();
-          expect(editor.isMounted, isFalse);
+          expect(editor.isMounted, isTrue);
 
           app.shelf.createGate!.complete();
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['one two']);
+          await tester.pumpAndSettle();
+          expect(editor.isMounted, isFalse);
+          await unmount(tester);
+        });
+
+        testWidgets('left by the way back though its write failed goes, and '
+            'the write is tried again behind it', (tester) async {
+          await pump(tester, seated: false);
+          final editor = await typed(tester);
+          app.shelf.failsUpdates = true;
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.navBack));
+          await settle(tester);
+          await tester.pumpAndSettle();
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, isEmpty);
+
+          app.shelf.failsUpdates = false;
           await outlastAutoSave(tester);
-          expect(app.shelf.createdBodies, ['one']);
+          expect(app.shelf.writes, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('whose route is removed without a pop is written all the '
+            'same', (tester) async {
+          await pump(tester, seated: false);
+          final editor = await typed(tester);
+          PageSeat.of(editor.page)!.leave();
+          await tester.pumpAndSettle();
+          await settle(tester);
+
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.writes, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('two new ones, each with its create out, each take their '
+            'own answer', (tester) async {
+          await pump(tester, seated: false);
+          final firstGate = app.shelf.createGate = Completer<void>();
+          final first = await app.openNote(tester, id: null);
+          await first.type(tester, 'first');
+          final secondGate = app.shelf.createGate = Completer<void>();
+          final second = await app.openNote(
+            tester,
+            id: null,
+            from: detailPage(),
+          );
+          await second.type(tester, 'second');
+
+          secondGate.complete();
+          await settle(tester);
+          firstGate.complete();
+          await settle(tester);
+          await first.type(tester, ' more');
+          await tester.pump(const Duration(milliseconds: 5100));
+          expect(app.shelf.createdBodies, ['second', 'first more']);
           await unmount(tester);
         });
 
@@ -662,8 +891,7 @@ void main() {
       });
 
       group('a delete from another device', () {
-        testWidgets('on a seated editor — today: the page says so and stays, '
-            'its saves off, and what is typed from then on is lost', (
+        testWidgets('on a seated editor: the page says so and goes', (
           tester,
         ) async {
           await pump(tester);
@@ -672,41 +900,38 @@ void main() {
           await settle(tester);
 
           expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
-          expect(editor.isMounted, isTrue);
-          await editor.type(tester, ' typed');
-          expect(editor.text, 'alpha typed');
-          await outlastAutoSave(tester);
-          await app.askToQuit(tester);
+          expect(editor.isMounted, isFalse);
+          expect(app.shell.controller.stackOf(ShellColumn.detail), isEmpty);
+          expect(find.text('page list'), findsOneWidget);
           expect(app.shelf.writes, isEmpty);
           expect(app.shelf.created, isEmpty);
           await unmount(tester);
         });
 
         testWidgets('on a seated editor covered in its column — today: it '
-            'does not wait to be shown, and stays with its saves off', (
-          tester,
-        ) async {
+            'does not wait to be shown, and goes from under the page that '
+            'covers it', (tester) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
           await settle(tester);
           app.shelf.mergeDelete('a');
           await settle(tester);
-          expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
 
-          unawaited(AppNavigator.goBack());
-          await settle(tester);
-          expect(editor.isMounted, isTrue);
-          await editor.type(tester, ' typed');
-          await outlastAutoSave(tester);
-          expect(app.shelf.writes, isEmpty);
+          expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
+          expect(editor.isMounted, isFalse);
+          expect(find.text('page over'), findsOneWidget);
+          expect(
+            app.shell.controller.stackOf(ShellColumn.detail),
+            hasLength(1),
+          );
           await unmount(tester);
         });
 
-        testWidgets('on a seated editor one level deeper — today: its way '
-            'back does nothing from then on', (tester) async {
+        testWidgets('on a seated editor one level deeper: it goes, and the '
+            'page beneath is shown', (tester) async {
           await pump(tester);
-          await app.openNote(tester, id: 'b');
+          final below = await app.openNote(tester, id: 'b');
           final editor = await app.openNote(
             tester,
             id: 'a',
@@ -714,13 +939,73 @@ void main() {
           );
           app.shelf.mergeDelete('a');
           await settle(tester);
+          expect(editor.isMounted, isFalse);
+          expect(PageSeat.of(below.page)!.isShown, isTrue);
+          await unmount(tester);
+        });
+
+        testWidgets('on a seated editor one level deeper with unsaved text '
+            'leaves its way back working', (tester) async {
+          await pump(tester);
+          await app.openNote(tester, id: 'b');
+          final editor = await app.openNote(
+            tester,
+            id: 'a',
+            from: detailPage(),
+          );
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
           expect(editor.isMounted, isTrue);
+          await editor.type(tester, ' more');
 
           await tester.tap(
             find.bySemanticsIdentifier(SemanticsIds.shellDetailBack),
           );
+          await settleUntil(tester, () => !editor.isMounted);
+          expect(app.shelf.createdBodies, ['alpha typed more']);
+          await unmount(tester);
+        });
+
+        testWidgets('whose text cannot be kept yet holds a seated editor, and '
+            'a quit, until it can', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shelf.failsCreates = true;
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+
+          await app.pickNote(tester, id: 'b');
           await settle(tester);
           expect(editor.isMounted, isTrue);
+          expect(await app.askToQuit(tester), AppExitResponse.cancel);
+          expect(app.shelf.created, isEmpty);
+
+          app.shelf.failsCreates = false;
+          expect(await app.askToQuit(tester), AppExitResponse.exit);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          await unmount(tester);
+        });
+
+        testWidgets('whose text cannot be kept yet, on a seated editor taken '
+            'away without being asked, has it kept behind the page', (
+          tester,
+        ) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shelf.failsCreates = true;
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+          expect(app.shelf.created, isEmpty);
+
+          app.shelf.failsCreates = false;
+          await outlastAutoSave(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
           await unmount(tester);
         });
 
@@ -810,8 +1095,8 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('its reading position, which the way back keeps — today: '
-            'replacing the page drops it', (tester) async {
+        testWidgets('its reading position, kept when it is replaced and by the '
+            'way back', (tester) async {
           Future<int?> storedColumn() => tester.runAsync(() async {
             final positions = await NotePositionService.getInstance();
             return (await positions.getPosition('a')).editorColumnOffset;
@@ -820,13 +1105,14 @@ void main() {
           final replaced = await app.openNote(tester, id: 'a');
           await replaced.moveCaret(tester, 3);
           await app.openNote(tester, id: 'b');
-          expect(await storedColumn(), 0);
+          expect(await storedColumn(), 3);
 
           final left = await app.openNote(tester, id: 'a', from: detailPage());
-          await left.moveCaret(tester, 3);
+          await left.moveCaret(tester, 2);
           unawaited(AppNavigator.goBack());
           await settleUntil(tester, () => !left.isMounted);
-          expect(await storedColumn(), 3);
+          await settle(tester);
+          expect(await storedColumn(), 2);
           await unmount(tester);
         });
 
@@ -876,20 +1162,19 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('an exit scope on the home route — today: a back asked '
-            'of the window writes and closes the note beside the list', (
+        testWidgets('an exit scope on the home route, which leaves the note '
+            'beside the list alone when a back is asked of the window', (
           tester,
         ) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
           unawaited(app.shell.navigator.maybePop());
-          await settleUntil(tester, () => app.shelf.writes.isNotEmpty);
           await settle(tester);
 
+          expect(editor.isMounted, isTrue);
+          await tester.pump(const Duration(seconds: 5));
           expect(app.shelf.writes, ['alpha typed']);
-          expect(editor.isMounted, isFalse);
-          expect(app.shell.controller.stackOf(ShellColumn.detail), isEmpty);
           await unmount(tester);
         });
       });

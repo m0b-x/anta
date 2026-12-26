@@ -16,6 +16,7 @@ import '../../services/folder_storage_service.dart';
 import '../../services/note_storage_service.dart';
 import '../../services/folder_search_service.dart';
 import '../../services/import_export_service.dart';
+import '../../services/late_note_writer.dart';
 import '../../services/markdown_bar_service.dart';
 import '../../services/counter_service.dart';
 import '../../services/database_manager.dart';
@@ -189,6 +190,14 @@ Future<void> _registerServices() async {
   );
 
   getIt.registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry());
+
+  getIt.registerSingleton<LateNoteWriter>(
+    LateNoteWriter(
+      notes: noteStorageService,
+      folders: folderStorageService,
+      unsavedWork: getIt<UnsavedWorkRegistry>(),
+    ),
+  );
 
   getIt.registerSingleton<FolderNameIndex>(
     FolderNameIndex(folderService: folderStorageService),
