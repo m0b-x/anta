@@ -289,9 +289,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// off: any folder may be above this one then.
   bool _ancestorsAreWhole = false;
 
-  /// Whether this folder or one above it was moved in the Mac's list column,
-  /// which has not taken the road there since ([_takeMovedRoad]).
-  bool _wasMoved = false;
+  /// In the Mac's list column, the folders heard to have moved that can be this
+  /// one or above it, until the path has been read that says so
+  /// ([_takeMovedRoad]).
+  final Set<String> _moved = {};
 
   // Per-page selection state. Long-press a card to enter selection mode,
   // tap to toggle, then act on the whole batch (move, delete, drag-and-drop).
@@ -651,7 +652,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         _ancestors!.any((above) => above.id == change.folderId);
     if (change.type != FolderChangeType.deleted) {
       if (!isOwn && !mayBeAbove) return;
-      _wasMoved |= change.type == FolderChangeType.moved;
+      if (change.type == FolderChangeType.moved) _moved.add(change.folderId);
       unawaited(_readFolderAgain());
     } else if (isOwn) {
       _leaveWithFolder(seat);
@@ -667,9 +668,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   /// The folder's row and the path to it; its sorts are this page's to write
-  /// and stay as it has them.
+  /// and stay as it has them. A path that is still being read is of before the
+  /// change, and no answer any more.
   Future<void> _readFolderAgain() async {
     final generation = ++_folderGeneration;
+    _ancestorsGeneration++;
     _ancestorsAreWhole = false;
     try {
       final folder = await _folderStorageService.getFolderById(
@@ -686,14 +689,19 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
-  /// Gives a folder that was moved its new place in the column: a section of
-  /// its own, or over the pages it lies in now (N15 of `docs/macos-notes.md`).
-  /// One whose way to the root is not known stays until the next change, and a
-  /// covered one until it is shown.
+  /// Gives a folder that was moved, or one above it, its new place in the
+  /// column: a section of its own, or over the pages it lies in now (N15 of
+  /// `docs/macos-notes.md`). One whose way to the root is not known stays until
+  /// the next change.
   void _takeMovedRoad() {
-    if (!_wasMoved || !_ancestorsAreWhole) return;
-    if (_column case final seat?) {
-      _wasMoved = !AppNavigator.takeMovedRoad(seat, above: _ancestors!);
+    if (_moved.isEmpty || !_ancestorsAreWhole) return;
+    final ancestors = _ancestors!;
+    final isMoved =
+        _moved.contains(widget.folderId) ||
+        ancestors.any((above) => _moved.contains(above.id));
+    _moved.clear();
+    if (_column case final seat? when isMoved) {
+      AppNavigator.takeMovedRoad(seat, above: ancestors);
     }
   }
 
@@ -1200,8 +1208,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void didPopNext() {
     // Covered and shown again while it opens: the first load is on its way.
     if (_column != null && !_sortIsKnown) return;
-    // Its turn to ask for the road, which one that is covered is refused.
-    if (_wasMoved) unawaited(_readFolderAgain());
     final stale = _staleWhileCovered;
     _staleWhileCovered = false;
     final folderBloc = context.read<OptimizedFolderBloc>();

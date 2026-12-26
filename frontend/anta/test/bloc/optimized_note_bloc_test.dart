@@ -442,6 +442,38 @@ void main() {
       expect(bloc.state, isA<OptimizedNoteError>());
       await bloc.close();
     });
+
+    test('shows the failure where neither that load nor its own brings rows, '
+        'whichever fails first', () async {
+      for (final isFirst in [true, false]) {
+        final bloc = await openedOnPageOne();
+        final before = storage.loadGate = Completer<void>();
+        bloc.add(
+          const LoadNotesPaginated(
+            folderId: 'f1',
+            pageSize: 20,
+            sortOrder: NotesSortOrder.createdAsc,
+          ),
+        );
+        await pumpEventQueue();
+        final own = storage.loadGate = Completer<void>();
+        bloc.add(
+          const ReturnToNotes(
+            folderId: 'f1',
+            sortOrder: NotesSortOrder.titleAsc,
+            pages: 1,
+          ),
+        );
+        await pumpEventQueue();
+        storage.loadGate = null;
+        for (final load in isFirst ? [before, own] : [own, before]) {
+          load.completeError(StateError('storage unavailable'));
+          await pumpEventQueue();
+        }
+        expect(bloc.state, isA<OptimizedNoteError>(), reason: '$isFirst');
+        await bloc.close();
+      }
+    });
   });
 
   group('a list of the person\'s own (Recent, share surfaces D17)', () {

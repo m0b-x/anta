@@ -2420,6 +2420,12 @@ class AppLocalizationsRo extends AppLocalizations {
   String get refreshList => 'Reîmprospătează';
 
   @override
+  String get showSubfolders => 'Afișează subdosarele';
+
+  @override
+  String get hideSubfolders => 'Ascunde subdosarele';
+
+  @override
   String get newFolder => 'Folder nou';
 
   @override

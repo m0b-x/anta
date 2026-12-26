@@ -1490,6 +1490,15 @@ void main() {
       await settle(tester);
       expect(_stack(seated, ShellColumn.list), ['week']);
       expect(isSelected('week'), isTrue, reason: 'Money is unfolded for it');
+
+      // Below the two levels, and under a page that is not in it.
+      seated.library.addFolder('monday', 'Monday', parentId: 'winter');
+      await _toFolder(tester, pageOf('week'), 'monday', 'Monday');
+      expect(_stack(seated, ShellColumn.list), ['week', 'monday']);
+      seated.library.moveFolder('week', to: 'winter');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week', 'monday']);
+      expect(isSelected('winter'), isTrue);
     });
 
     inTheList('stays as it was scrolled, with what is selected in it', (
@@ -1680,10 +1689,8 @@ void main() {
       expect(_stack(seated, ShellColumn.list), ['week']);
     });
 
-    inTheList('under another page has its place when it is shown', (
-      tester,
-      seated,
-    ) async {
+    inTheList('under another page takes its place too, with that one still '
+        'over it', (tester, seated) async {
       final winter = await seated.openFolder(tester, 'winter');
       await _toFolder(tester, winter, 'week', 'Week 1');
       seated.library
@@ -1691,11 +1698,98 @@ void main() {
         ..ancestorGates['week'] = Completer<void>()
         ..moveFolder('winter', to: 'spring');
       await settle(tester);
-      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(_stack(seated, ShellColumn.list), ['spring', 'winter', 'week']);
+      expect(winter.mounted, isTrue);
       await _goBack(tester);
       expect(_stack(seated, ShellColumn.list), ['spring', 'winter']);
-      expect(winter.mounted, isTrue);
       expect(_path(tester), ['Money', 'Spring block']);
+    });
+
+    inTheList('a second time before the first was read lies where the second '
+        'has it', (tester, seated) async {
+      seated.library
+        ..addFolder('spring', 'Spring block', parentId: 'money')
+        ..addFolder('march', 'March', parentId: 'spring');
+      await openWeek(tester, seated);
+      final first = seated.library.ancestorGates['week'] = Completer<void>();
+      seated.library.moveFolder('week', to: null);
+      await settle(tester);
+
+      seated.library.ancestorGates.remove('week');
+      final second = seated.library.folderGates['week'] = Completer<void>();
+      seated.library.moveFolder('week', to: 'march');
+      await settle(tester);
+      first.complete();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      second.complete();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['spring', 'march', 'week']);
+    });
+
+    inTheList('before it was read for the first time lies where it is now', (
+      tester,
+      seated,
+    ) async {
+      final gate = seated.library.folderGates['money'] = Completer<void>();
+      await seated.openFolder(tester, 'money');
+      seated.library.moveFolder('money', to: 'winter');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['money']);
+      gate.complete();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'money']);
+    });
+
+    inTheList('and renamed by the same merge has both', (tester, seated) async {
+      await openWeek(tester, seated);
+      seated.library
+        ..renameFolder('week', 'Week one')
+        ..moveFolder('week', to: 'money');
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['week']);
+      expect(_bar(tester).title, 'Week one');
+    });
+
+    for (final when in ['after', 'before']) {
+      inTheList('out of a section that is deleted $when it is one itself', (
+        tester,
+        seated,
+      ) async {
+        final page = await openWeek(tester, seated);
+        final library = seated.library;
+        Future<void> delete() => library.folderStorage.deleteFolder('winter');
+        void move() => library.moveFolder('week', to: null);
+        if (when == 'after') {
+          move();
+          await delete();
+        } else {
+          // Out of it already, as a merge writes all before it tells of any.
+          final week = library.folders.remove('week')!;
+          await delete();
+          library.folders['week'] = week;
+          move();
+        }
+        await settle(tester);
+        expect(_stack(seated, ShellColumn.list), ['week']);
+        expect(page.mounted, isTrue);
+      });
+    }
+
+    inTheList('stays over another folder\'s list while its path is read and a '
+        'third one is moved', (tester, seated) async {
+      seated.library.addFolder('spring', 'Spring block');
+      final money = await seated.openFolder(tester, 'money');
+      await _toFolder(tester, money, 'week', 'Week 1');
+      final gate = seated.library.ancestorGates['week'] = Completer<void>();
+      seated.library.renameFolder('week', 'Week one');
+      await settle(tester);
+      seated.library.moveFolder('spring', to: 'money');
+      await settle(tester);
+      gate.complete();
+      await settle(tester);
+      expect(_bar(tester).title, 'Week one');
+      expect(_stack(seated, ShellColumn.list), ['money', 'week']);
     });
 
     inTheList('takes it under a page over the window too', (

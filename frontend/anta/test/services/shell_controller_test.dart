@@ -436,19 +436,19 @@ void main() {
       expectColumns([allNotes, folder], []);
     });
 
+    final [a, b, c, d] = [
+      for (final id in ['a', 'b', 'c', 'd'])
+        NavDestination.folder(folderId: id, title: id),
+    ];
+    List<({Widget page, NavDestination destination})> road(
+      List<NavDestination> places,
+    ) => [for (final place in places) (page: page, destination: place)];
+    ColumnSeat top() => ColumnSeat(shell, list, shell.stackOf(list).last);
+
     testWidgets('a folder that was moved gets its new road: the pages on it '
         'stay, the others go, a missing one comes between, and nobody went '
         'anywhere', (tester) async {
       await mount(tester);
-      final [a, b, c, d] = [
-        for (final id in ['a', 'b', 'c', 'd'])
-          NavDestination.folder(folderId: id, title: id),
-      ];
-      List<({Widget page, NavDestination destination})> road(
-        List<NavDestination> places,
-      ) => [for (final place in places) (page: page, destination: place)];
-      ColumnSeat top() => ColumnSeat(shell, list, shell.stackOf(list).last);
-
       final left = <Object?>[];
       shell.placeRoad(road([a, b, c]))!.then(left.add);
       open(note);
@@ -459,10 +459,10 @@ void main() {
       var heard = 0;
       shell.addListener(() => heard++);
 
-      expect(shell.takeRoad(seat, road([a, b])), isTrue);
+      shell.takeRoad(seat, road([a, b]));
       expect(heard, 0, reason: 'it has that road');
 
-      expect(shell.takeRoad(seat, road([d, b])), isTrue);
+      shell.takeRoad(seat, road([d, b]));
       expectColumns([d, b, c], [note]);
       expect(shell.section, d);
       expect(shell.stackOf(list).skip(1), [same(second), same(third)]);
@@ -471,20 +471,56 @@ void main() {
       await tester.pump();
       expect(left, [null]);
 
-      expect(shell.takeRoad(ColumnSeat(shell, list, second), []), isFalse);
-      expectColumns([d, b, c], [note]);
-      expect(shell.takeRoad(seat, []), isTrue);
+      shell.takeRoad(seat, []);
       expectColumns([c], [note]);
       expect(shell.section, c);
+      shell.takeRoad(ColumnSeat(shell, list, second), road([a]));
+      expectColumns([c], [note]);
 
       open(allNotes);
       open(folder);
-      expect(shell.takeRoad(top(), road([a])), isTrue);
+      shell.takeRoad(top(), road([a]));
       expectColumns([allNotes, folder], []);
       shell.showRoot();
       open(folder);
-      expect(shell.takeRoad(top(), road([a])), isTrue);
+      shell.takeRoad(top(), road([a]));
       expectColumns([null, folder], []);
+    });
+
+    testWidgets('a folder with another over it that was moved gets its road '
+        'under that one, and none that one is on', (tester) async {
+      await mount(tester);
+      shell.placeRoad(road([a, b]));
+      open(note);
+      final [first, second] = shell.stackOf(list);
+      shell.takeRoad(ColumnSeat(shell, list, first), road([d]));
+      expectColumns([d, a, b], [note]);
+      expect(shell.stackOf(list).skip(1), [same(first), same(second)]);
+      expect(shell.section, d);
+
+      shell.takeRoad(ColumnSeat(shell, list, first), road([c, b]));
+      expectColumns([d, a, b], [note]);
+      shell.takeRoad(ColumnSeat(shell, list, first), []);
+      expectColumns([a, b], [note]);
+    });
+
+    testWidgets('a folder whose section was deleted from under it has a road '
+        'over the Root that stands in for that one, and one opened there has '
+        'none', (tester) async {
+      await mount(tester);
+      shell.placeRoad(road([a, b]));
+      ColumnSeat(shell, list, shell.stackOf(list).first).leaveSection();
+      expectColumns([null, b], []);
+      open(c, from: list);
+      shell.takeRoad(top(), road([d]));
+      expectColumns([null, b, c], []);
+
+      final [_, orphan, _] = shell.stackOf(list);
+      shell.takeRoad(ColumnSeat(shell, list, orphan), road([d]));
+      expectColumns([d, b, c], []);
+      expect(shell.section, d);
+      shell.takeRoad(top(), []);
+      expectColumns([c], []);
     });
 
     testWidgets('a second click on a row does not stack or replace its page, '

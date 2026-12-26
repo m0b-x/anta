@@ -94,6 +94,10 @@ class ColumnEntry {
   /// route is popped: callers await one to refresh what they show.
   Future<Object?> get left => _left.future;
 
+  /// Whether the section the page lay over took itself away: Root is under it
+  /// in that one's stead, and not because the page was opened there.
+  bool _hasLostSection = false;
+
   /// What [PageSeat.guard] registered, oldest first. Keyed by an identity of
   /// their own: two tear-offs may compare equal, and one leaving must not take
   /// the other's out.
@@ -681,28 +685,36 @@ class ShellController extends ChangeNotifier {
   void _leaveSection(ColumnSeat seat) {
     if (section == null || !identical(seat.entry, _list.firstOrNull)) return;
     _revision++;
-    _takeAway(ShellColumn.list, [ColumnEntry(_root), ..._list.skip(1)], null);
+    final over = _list.skip(1).toList();
+    for (final page in over) {
+      page._hasLostSection = true;
+    }
+    _takeAway(ShellColumn.list, [ColumnEntry(_root), ...over], null);
   }
 
-  /// Gives the list column the road to its top page, the folder in [seat],
-  /// once that one or one above it was moved: [below] is what it lies on now,
-  /// the section first, as [placeRoad] has it, or nothing where it is the
-  /// section. The pages there that are on the road stay as they are, one that
-  /// is not goes, and one that is missing is put in between; the detail keeps
-  /// what it shows.
+  /// Gives the list column the road to the folder in [seat], once that one or
+  /// one above it was moved: [below] is what it lies on now, the section
+  /// first, as [placeRoad] has it, or nothing where it is the section. The
+  /// pages under it that are on the road stay as they are, one that is not
+  /// goes, and one that is missing is put in between. What lies over it stays
+  /// there, and the detail keeps what it shows.
   ///
   /// Nothing over All notes, Recent or Root, where a folder lies wherever it
-  /// is. Answers whether the page is the top one: a road ends in that alone,
-  /// and one that is covered has to ask again when it is shown.
+  /// is, unless Root only stands in for the section it lay in, which was
+  /// deleted; and nothing where a page of the road lies over it.
   ///
   /// No pick, as [_leave] is none, and nobody has gone anywhere by it:
   /// [revision] stays, so that a folder clicked before it goes on opening.
-  bool takeRoad(
+  void takeRoad(
     ColumnSeat seat,
     List<({Widget page, NavDestination destination})> below,
   ) {
-    if (seat.column != ShellColumn.list || !_isTop(seat)) return false;
-    if (section?.kind != NavDestinationKind.folder) return true;
+    final ColumnSeat(:column, :entry) = seat;
+    final at = _stack(column).indexOf(entry);
+    if (column != ShellColumn.list || at < 0) return;
+    if (section?.kind != NavDestinationKind.folder && !entry._hasLostSection) {
+      return;
+    }
     final road = [
       for (final (index, (:page, :destination)) in below.indexed)
         _list
@@ -713,10 +725,10 @@ class ShellController extends ChangeNotifier {
               destination: destination,
               openedFrom: index == 0 ? null : ShellColumn.list,
             ),
-      seat.entry,
+      ..._list.skip(at),
     ];
-    if (!listEquals(road, _list)) _takeAway(ShellColumn.list, road, null);
-    return true;
+    if (road.toSet().length < road.length || listEquals(road, _list)) return;
+    _takeAway(ShellColumn.list, road, null);
   }
 
   /// Leaves [pages] in [column]. One that goes by it was asked nothing: a way

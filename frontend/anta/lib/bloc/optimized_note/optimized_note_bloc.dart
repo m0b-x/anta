@@ -109,8 +109,19 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
         ),
       );
     } catch (e, stackTrace) {
-      // The page keeps the rows it has; its next change or pull reads again.
       _logError('Failed to read notes on return', e, stackTrace);
+      // The page keeps the rows it has; its next change or pull reads again.
+      // It has none where it came back over a load in another order, whose
+      // answer is none any more ([_isReordered]): the failure is the answer.
+      if (state is OptimizedNoteLoading &&
+          isAimedAt(event.folderId, event.sortOrder)) {
+        emit(
+          OptimizedNoteError(
+            'Failed to load notes: $e',
+            folderId: event.folderId,
+          ),
+        );
+      }
     }
   }
 

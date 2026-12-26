@@ -21,6 +21,7 @@ import '../utils/share_copy.dart';
 import '../utils/sync_moment_format.dart';
 import 'app_places.dart';
 import 'automation_id.dart';
+import 'cut_text_tooltip.dart';
 import 'drawer_sync_status.dart';
 import 'focus_ring.dart';
 
@@ -54,6 +55,8 @@ class AppSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
+    const padding = ShellMetrics.sidebarPadding;
+    final sides = EdgeInsets.only(left: padding.left, right: padding.right);
 
     return Padding(
       padding: const EdgeInsets.all(ShellMetrics.sidebarInset),
@@ -64,7 +67,7 @@ class AppSidebar extends StatelessWidget {
         elevation: elevation,
         shadowColor: colors.shadow,
         child: Padding(
-          padding: ShellMetrics.sidebarPadding.copyWith(top: 0),
+          padding: EdgeInsets.only(bottom: padding.bottom),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -75,9 +78,7 @@ class AppSidebar extends StatelessWidget {
               SizedBox(
                 height: AppBarMetrics.toolbarHeight - ShellMetrics.sidebarInset,
                 child: Padding(
-                  padding: const EdgeInsets.only(
-                    bottom: ShellMetrics.sidebarInset,
-                  ),
+                  padding: sides.copyWith(bottom: ShellMetrics.sidebarInset),
                   child: Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: SidebarToggleButton(
@@ -93,7 +94,8 @@ class AppSidebar extends StatelessWidget {
                   identifier: SemanticsIds.sidebarList,
                   child: _WithFolders(
                     selected: _selectedFolder,
-                    builder: (context, folders, fold) => _EdgedList(
+                    builder: (context, folders, rows) => _EdgedList(
+                      sides: sides,
                       children: [
                         for (final group in AppPlaceGroup.values) ...[
                           _SectionLabel(group.label(l10n)),
@@ -120,6 +122,7 @@ class AppSidebar extends StatelessWidget {
                           iconColor: colors.primary,
                           label: l10n.rootFolder,
                           selected: section == null,
+                          focusNode: rows.focusOf(null),
                           onTap: () {
                             onRoot();
                             onPick?.call();
@@ -127,11 +130,11 @@ class AppSidebar extends StatelessWidget {
                         ),
                         if (folders != null) ...[
                           for (final top in folders.own)
-                            ..._folderRows(context, top, folders, fold),
+                            ..._folderRows(context, top, folders, rows),
                           if (folders.partners.isNotEmpty) ...[
                             _PartnerLabel(folders: folders.partners),
                             for (final top in folders.partners)
-                              ..._folderRows(context, top, folders, fold),
+                              ..._folderRows(context, top, folders, rows),
                           ],
                         ],
                       ],
@@ -139,7 +142,10 @@ class AppSidebar extends StatelessWidget {
                   ),
                 ),
               ),
-              _SyncRow(onPick: onPick),
+              Padding(
+                padding: sides,
+                child: _SyncRow(onPick: onPick),
+              ),
             ],
           ),
         ),
@@ -161,23 +167,22 @@ class AppSidebar extends StatelessWidget {
     BuildContext context,
     SidebarFolder top,
     SidebarFoldersLoaded folders,
-    void Function(String id, {required bool isUnfolded}) fold,
+    _WithFoldersState rows,
   ) sync* {
     final isUnfolded = folders.unfolded.contains(top.id);
     final hidesSelected =
-        !isUnfolded &&
-        top.subfolders.any((folder) => folder.id == _selectedFolder);
+        !isUnfolded && folders.topOver(_selectedFolder) == top.id;
     yield _folderRow(
       context,
       top,
-      indent: ShellMetrics.sidebarChevronSize + ShellMetrics.sidebarRowGap,
+      rows,
       selected: top.id == _selectedFolder || hidesSelected,
       fold: top.subfolders.isEmpty
           ? null
           : _Fold(
               identifier: SemanticsIds.sidebarFolderFold(top.id),
               isUnfolded: isUnfolded,
-              onFold: (isUnfolded) => fold(top.id, isUnfolded: isUnfolded),
+              onFold: (isUnfolded) => rows.fold(top.id, isUnfolded: isUnfolded),
             ),
     );
     if (!isUnfolded) return;
@@ -185,19 +190,19 @@ class AppSidebar extends StatelessWidget {
       yield _folderRow(
         context,
         folder,
-        indent:
-            ShellMetrics.sidebarChevronSize +
-            ShellMetrics.sidebarRowGap +
-            ShellMetrics.sidebarIndent,
+        rows,
+        top: top,
         selected: folder.id == _selectedFolder,
       );
     }
   }
 
+  /// [top] is the folder this one is listed under, null for one of those.
   Widget _folderRow(
     BuildContext context,
-    SidebarFolder folder, {
-    required double indent,
+    SidebarFolder folder,
+    _WithFoldersState rows, {
+    SidebarFolder? top,
     required bool selected,
     _Fold? fold,
   }) => _SidebarRow(
@@ -208,10 +213,15 @@ class AppSidebar extends StatelessWidget {
     iconColor: Theme.of(context).colorScheme.primary,
     label: folder.name,
     count: folder.noteCount,
-    indent: indent,
+    indent:
+        ShellMetrics.sidebarChevronSize +
+        ShellMetrics.sidebarRowGap +
+        (top == null ? 0 : ShellMetrics.sidebarIndent),
     selected: selected,
+    place: (top?.id, folder.name),
     fold: fold,
-    tooltip: folder.name,
+    focusNode: rows.focusOf(folder.id),
+    onOut: top == null ? null : () => rows.giveKeysTo(top.id),
     onTap: () {
       AppNavigator.toFolder(
         context,
@@ -226,7 +236,8 @@ class AppSidebar extends StatelessWidget {
 
 /// Has the sidebar's folders read and followed for as long as it is there,
 /// hidden or not, and hands [builder] what is known of them: null until the
-/// first read has answered, and where the app has no folders to read.
+/// first read has answered, and where the app has no folders to read. The
+/// rows fold, and find one another for the keyboard, by the state itself.
 class _WithFolders extends StatefulWidget {
   const _WithFolders({required this.selected, required this.builder});
 
@@ -236,7 +247,7 @@ class _WithFolders extends StatefulWidget {
   final Widget Function(
     BuildContext context,
     SidebarFoldersLoaded? folders,
-    void Function(String id, {required bool isUnfolded}) fold,
+    _WithFoldersState rows,
   )
   builder;
 
@@ -249,6 +260,13 @@ class _WithFoldersState extends State<_WithFolders> {
       getIt.isRegistered<SidebarFoldersBloc>()
       ? getIt<SidebarFoldersBloc>()
       : null;
+
+  /// Root's focus node, under null, and that of every folder that had a row
+  /// here, by its id: one that goes may come back.
+  final Map<String?, FocusNode> _focusNodes = {};
+
+  /// What the rows show, until the next answer has said what they show then.
+  SidebarFoldersLoaded? _shown;
 
   @override
   void initState() {
@@ -269,28 +287,74 @@ class _WithFoldersState extends State<_WithFolders> {
   @override
   void dispose() {
     unawaited(_bloc?.close());
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
-  void _fold(String id, {required bool isUnfolded}) =>
+  void fold(String id, {required bool isUnfolded}) =>
       _bloc?.add(FoldSidebarFolder(id, isUnfolded: isUnfolded));
+
+  /// The node of the folder's row, or of Root's for null.
+  FocusNode focusOf(String? folderId) =>
+      _focusNodes[folderId] ??= FocusNode(debugLabel: 'sidebar folder');
+
+  /// Has the row of [folderId] take the keys, in sight.
+  void giveKeysTo(String folderId) {
+    final row = focusOf(folderId)..requestFocus();
+    if (row.context case final context?) _bringIntoView(context);
+  }
+
+  void _onFolders(SidebarFoldersState state) {
+    final before = _shown;
+    final now = _shown = state is SidebarFoldersLoaded ? state : null;
+    if (before == null || now == null) return;
+    _keepKeys(before, now);
+    now.unfolded.difference(before.unfolded).forEach(_showUnfolded);
+  }
+
+  /// A row that goes, folded away or its folder deleted, leaves the keys to
+  /// the one it was under. The framework would give them to what had them
+  /// before, and that can be a page in another column.
+  void _keepKeys(SidebarFoldersLoaded before, SidebarFoldersLoaded now) {
+    final row = _focusNodes.entries
+        .where((entry) => entry.value.hasPrimaryFocus)
+        .firstOrNull
+        ?.key;
+    if (row == null || now.hasRow(row)) return;
+    final top = before.topOver(row);
+    focusOf(top != null && now.hasRow(top) ? top : null).requestFocus();
+  }
+
+  /// The first of what a folder unfolds can lie below the list's edge, and
+  /// then nothing seems to come of it. The selected one has the last word, for
+  /// its own row asks as it is built.
+  void _showUnfolded(String folderId) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (focusOf(folderId).context case final row?) {
+          _bringIntoView(row, withNext: true);
+        }
+      });
 
   @override
   Widget build(BuildContext context) {
     final bloc = _bloc;
-    if (bloc == null) return widget.builder(context, null, _fold);
+    if (bloc == null) return widget.builder(context, null, this);
     return BlocListener<ImportExportBloc, ImportExportState>(
       listener: (context, state) {
         if (state is ImportExportImportSuccess) {
           bloc.add(const LoadSidebarFolders());
         }
       },
-      child: BlocBuilder<SidebarFoldersBloc, SidebarFoldersState>(
+      child: BlocConsumer<SidebarFoldersBloc, SidebarFoldersState>(
         bloc: bloc,
+        listener: (context, state) => _onFolders(state),
         builder: (context, state) => widget.builder(
           context,
           state is SidebarFoldersLoaded ? state : null,
-          _fold,
+          this,
         ),
       ),
     );
@@ -350,7 +414,12 @@ class _PartnerLabelState extends State<_PartnerLabel> {
 /// Every row is built, and not the ones in sight alone: the selected one has
 /// to be there to be brought into view.
 class _EdgedList extends StatefulWidget {
-  const _EdgedList({required this.children});
+  const _EdgedList({required this.sides, required this.children});
+
+  /// Beside the rows and the line. The scroll view is as wide as the card, so
+  /// that its bar stands in this and not on the counts, whose clicks it would
+  /// take.
+  final EdgeInsets sides;
 
   final List<Widget> children;
 
@@ -368,7 +437,8 @@ class _EdgedListState extends State<_EdgedList> {
   }
 
   bool _report(ScrollMetrics metrics) {
-    _hasMoreBelow.value = metrics.extentAfter > 0;
+    _hasMoreBelow.value =
+        metrics.extentAfter > ShellMetrics.sidebarListClearance;
     return false;
   }
 
@@ -381,6 +451,9 @@ class _EdgedListState extends State<_EdgedList> {
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) => _report(notification.metrics),
           child: SingleChildScrollView(
+            padding: widget.sides.copyWith(
+              bottom: ShellMetrics.sidebarListClearance,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: widget.children,
@@ -390,28 +463,55 @@ class _EdgedListState extends State<_EdgedList> {
       ),
       Align(
         alignment: Alignment.bottomCenter,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _hasMoreBelow,
-          builder: (context, hasMoreBelow, _) => hasMoreBelow
-              ? Divider(
-                  height: ShellMetrics.sidebarListEdge,
-                  thickness: ShellMetrics.sidebarListEdge,
-                  color: Theme.of(context).colorScheme.rowDivider,
-                )
-              : const SizedBox.shrink(),
+        child: Padding(
+          padding: widget.sides,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _hasMoreBelow,
+            builder: (context, hasMoreBelow, _) => hasMoreBelow
+                ? Divider(
+                    height: ShellMetrics.sidebarListEdge,
+                    thickness: ShellMetrics.sidebarListEdge,
+                    color: Theme.of(context).colorScheme.rowDivider,
+                  )
+                : const SizedBox.shrink(),
+          ),
         ),
       ),
     ],
   );
 }
 
-/// Keeps a row whole in sight when it becomes the [selected] one, and when
-/// the sidebar comes back with it: at once, for the user is only then about
-/// to look at it. A row in sight already is not moved.
+/// Scrolls the least that has the [row] whole in sight, clear of the list's
+/// edges, and the one under it too for [withNext]. At once, for the user is
+/// only then about to look there; what is in sight already is not moved.
+void _bringIntoView(BuildContext row, {bool withNext = false}) {
+  final box = row.findRenderObject()! as RenderBox;
+  final Size(:width, :height) = box.size;
+  const clear = ShellMetrics.sidebarListClearance;
+  box.showOnScreen(
+    rect: Rect.fromLTRB(
+      0,
+      -clear,
+      width,
+      (withNext ? 2 * height : height) + clear,
+    ),
+  );
+}
+
+/// Brings a row into view when it becomes the [selected] one, when that one
+/// takes another [place], and when the sidebar comes back with it.
 class _SelectedInView extends StatefulWidget {
-  const _SelectedInView({required this.selected, required this.child});
+  const _SelectedInView({
+    required this.selected,
+    required this.place,
+    required this.child,
+  });
 
   final bool selected;
+
+  /// What the row's place in the list hangs on, null for one that never moves.
+  final Object? place;
+
   final Widget child;
 
   @override
@@ -434,19 +534,13 @@ class _SelectedInViewState extends State<_SelectedInView> {
   @override
   void didUpdateWidget(_SelectedInView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selected && !oldWidget.selected) _reveal();
+    if (!oldWidget.selected || widget.place != oldWidget.place) _reveal();
   }
 
   void _reveal() {
     if (!widget.selected) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.selected) return;
-      for (final policy in const [
-        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      ]) {
-        unawaited(Scrollable.ensureVisible(context, alignmentPolicy: policy));
-      }
+      if (mounted) _bringIntoView(context);
     });
   }
 
@@ -542,14 +636,18 @@ class _SectionLabel extends StatelessWidget {
         container: true,
         header: true,
         headingLevel: 2,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontSize: ShellMetrics.sidebarSectionLabelSize,
-            fontWeight: ShellMetrics.sidebarSectionLabelWeight,
-            color: theme.colorScheme.onSurfaceVariant,
+        // The partner's name can be longer than the sidebar is wide.
+        child: CutTextTooltip(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: ShellMetrics.sidebarSectionLabelSize,
+              fontWeight: ShellMetrics.sidebarSectionLabelWeight,
+              letterSpacing: 0,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -568,7 +666,10 @@ class _SidebarRow extends StatelessWidget {
     this.count,
     this.indent = 0,
     this.selected = false,
+    this.place,
     this.fold,
+    this.focusNode,
+    this.onOut,
     this.tooltip,
     required this.onTap,
   });
@@ -588,10 +689,46 @@ class _SidebarRow extends StatelessWidget {
   final double indent;
   final bool selected;
 
+  /// As [_SelectedInView.place].
+  final Object? place;
+
   /// The chevron in the first of [indent]; null leaves its place empty.
   final _Fold? fold;
+  final FocusNode? focusNode;
+
+  /// Gives the keys to the row this one is under, null where it is under none.
+  final VoidCallback? onOut;
+
+  /// Said wherever the pointer is on the row; null says the label where that
+  /// is cut.
   final String? tooltip;
   final VoidCallback onTap;
+
+  static const SingleActivator _unfolds = SingleActivator(
+    LogicalKeyboardKey.arrowRight,
+  );
+  static const SingleActivator _folds = SingleActivator(
+    LogicalKeyboardKey.arrowLeft,
+  );
+
+  /// → unfolds and ← folds, or goes out to the folder the row is under. They
+  /// stop here on every row, with something to do or without: the framework
+  /// would take the keys to another column.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (_unfolds.accepts(event, keyboard)) {
+      fold?.onFold(true);
+    } else if (_folds.accepts(event, keyboard)) {
+      if (fold case final fold?) {
+        fold.onFold(false);
+      } else {
+        onOut?.call();
+      }
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -603,6 +740,24 @@ class _SidebarRow extends StatelessWidget {
     final showsCount =
         MediaQuery.textScalerOf(context).scale(1) <
         ShellMetrics.sidebarCountHiddenFrom;
+
+    final name = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      semanticsLabel: count == null
+          ? null
+          : '$label, ${l10n.noteCountLabel(count)}',
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: ShellMetrics.sidebarLabelSize,
+        fontWeight: selected ? ShellMetrics.sidebarSelectedLabelWeight : null,
+        // Material's is for its own font, and costs a name its last letter.
+        letterSpacing: 0,
+        color:
+            labelColor ??
+            (selected ? colors.onSecondaryContainer : colors.onSurface),
+      ),
+    );
 
     final content = Padding(
       padding: const EdgeInsets.symmetric(
@@ -621,25 +776,7 @@ class _SidebarRow extends StatelessWidget {
                     : colors.onSurfaceVariant),
           ),
           const SizedBox(width: ShellMetrics.sidebarRowGap),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              semanticsLabel: count == null
-                  ? null
-                  : '$label, ${l10n.noteCountLabel(count)}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontSize: ShellMetrics.sidebarLabelSize,
-                fontWeight: selected
-                    ? ShellMetrics.sidebarSelectedLabelWeight
-                    : null,
-                color:
-                    labelColor ??
-                    (selected ? colors.onSecondaryContainer : colors.onSurface),
-              ),
-            ),
-          ),
+          Expanded(child: tooltip == null ? CutTextTooltip(child: name) : name),
           if (count != null && showsCount) ...[
             const SizedBox(width: ShellMetrics.sidebarRowGap),
             ExcludeSemantics(
@@ -648,6 +785,7 @@ class _SidebarRow extends StatelessWidget {
                 maxLines: 1,
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontSize: ShellMetrics.sidebarCountSize,
+                  letterSpacing: 0,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: selected
                       ? colors.onSecondaryContainer
@@ -666,13 +804,14 @@ class _SidebarRow extends StatelessWidget {
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,
-      onKeyEvent: fold?.onKey,
+      onKeyEvent: _onKey,
       child: Material(
         color: selected ? colors.secondaryContainer : Colors.transparent,
         borderRadius: radius,
         child: FocusRing(
           borderRadius: radius,
           child: InkWell(
+            focusNode: focusNode,
             borderRadius: radius,
             onTap: onTap,
             child: ConstrainedBox(
@@ -681,7 +820,7 @@ class _SidebarRow extends StatelessWidget {
               ),
               child: Stack(
                 fit: StackFit.passthrough,
-                children: [content, ?fold?.chevron(colors)],
+                children: [content, ?fold?.chevron()],
               ),
             ),
           ),
@@ -710,6 +849,7 @@ class _SidebarRow extends StatelessWidget {
     );
     return _SelectedInView(
       selected: selected,
+      place: place,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
@@ -738,57 +878,21 @@ class _Fold {
   VoidCallback? get onExpand => isUnfolded ? null : () => onFold(true);
   VoidCallback? get onCollapse => isUnfolded ? () => onFold(false) : null;
 
-  static const SingleActivator _unfolds = SingleActivator(
-    LogicalKeyboardKey.arrowRight,
-  );
-  static const SingleActivator _folds = SingleActivator(
-    LogicalKeyboardKey.arrowLeft,
-  );
-
-  /// Neither arrow leaves the row, done already or not: the second press of
-  /// one would else take the keys to another column.
-  KeyEventResult onKey(FocusNode node, KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    for (final (key, unfolds) in const [(_unfolds, true), (_folds, false)]) {
-      if (!key.accepts(event, keyboard)) continue;
-      onFold(unfolds);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  /// Drawn over the row's start. An ink well in the row's own, which so keeps
-  /// its hover and shows no press, and it takes no focus: the row's keys are
-  /// there for it.
-  Widget chevron(ColorScheme colors) => _atStart(
-    InkWell(
-      canRequestFocus: false,
-      excludeFromSemantics: true,
-      hoverColor: Colors.transparent,
-      highlightColor: Colors.transparent,
-      splashColor: Colors.transparent,
-      onTap: () => onFold(!isUnfolded),
-      child: Icon(
-        isUnfolded ? Icons.expand_more_rounded : Icons.chevron_right_rounded,
-        size: ShellMetrics.sidebarChevronGlyph,
-        color: colors.onSurfaceVariant,
-      ),
-    ),
-  );
+  /// Drawn over the row's start, in the row's own ink well.
+  Widget chevron() => _atStart(_Chevron(fold: this));
 
   /// The chevron to a screen reader and to a driver: beside the row's node,
-  /// which merges all that is in it. It is named by what a press does, as
-  /// Material names it, and the hint says of which folder.
+  /// which merges all that is in it. It is named by what a press does, and
+  /// the hint says of which folder.
   Widget node(BuildContext context, {required String folder}) {
-    final l10n = MaterialLocalizations.of(context);
+    final l10n = AppLocalizations.of(context)!;
     return _atStart(
       Semantics(
         identifier: identifier,
         container: true,
         button: true,
-        label: isUnfolded
-            ? l10n.expandedIconTapHint
-            : l10n.collapsedIconTapHint,
+        expanded: isUnfolded,
+        label: isUnfolded ? l10n.hideSubfolders : l10n.showSubfolders,
         hint: folder,
         onTap: () => onFold(!isUnfolded),
       ),
@@ -802,6 +906,42 @@ class _Fold {
     width: ShellMetrics.sidebarChevronTarget,
     child: child,
   );
+}
+
+/// The chevron itself, an ink well in the row's, which so keeps its hover and
+/// shows no press; it takes no focus, for the row's keys are there for it.
+/// That it is a control of its own shows as the pointer comes to it.
+class _Chevron extends StatefulWidget {
+  const _Chevron({required this.fold});
+
+  final _Fold fold;
+
+  @override
+  State<_Chevron> createState() => _ChevronState();
+}
+
+class _ChevronState extends State<_Chevron> {
+  bool _isPointedAt = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final _Fold(:isUnfolded, :onFold) = widget.fold;
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      canRequestFocus: false,
+      excludeFromSemantics: true,
+      hoverColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      splashColor: Colors.transparent,
+      onHover: (isPointedAt) => setState(() => _isPointedAt = isPointedAt),
+      onTap: () => onFold(!isUnfolded),
+      child: Icon(
+        isUnfolded ? Icons.expand_more_rounded : Icons.chevron_right_rounded,
+        size: ShellMetrics.sidebarChevronGlyph,
+        color: _isPointedAt ? colors.onSurface : colors.onSurfaceVariant,
+      ),
+    );
+  }
 }
 
 /// What sync is doing, one click from Sync & sharing, in the drawer account

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:anta/constants/app_colors.dart';
-import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/label_appearance.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
@@ -62,7 +61,7 @@ void main() {
       surface: surface,
       locale: locale,
       textScale: textScale,
-      theme: brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light(),
+      brightness: brightness,
     );
     return seated;
   }
@@ -292,9 +291,7 @@ void main() {
         Future<Color?> discOf(FlatRow? flat) async {
           await tester.pumpWidget(
             MaterialApp(
-              theme: brightness == Brightness.dark
-                  ? AppTheme.dark()
-                  : AppTheme.light(),
+              theme: SeatedListHarness.themeOf(brightness),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               home: Scaffold(
                 body: NoteRow(

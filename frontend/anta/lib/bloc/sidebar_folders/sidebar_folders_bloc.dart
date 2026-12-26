@@ -54,8 +54,15 @@ class SidebarFoldersBloc
   late final List<StreamSubscription<void>> _subscriptions;
   Timer? _debounce;
 
-  /// A read whose number is not the last one given out was overtaken.
+  /// How many reads have set out, and the number of the newest one that was
+  /// answered: what an older one brings after it comes too late. One that
+  /// failed has overtaken none.
   int _reads = 0;
+  int _answered = 0;
+
+  /// Whether the read that set out last has failed: what is shown may be old
+  /// then, or nothing at all.
+  bool _isBehind = false;
 
   /// The folder of the selected section, and the one it was last shown under:
   /// that one is unfolded once for it, and stays as the user folds it then.
@@ -104,7 +111,9 @@ class SidebarFoldersBloc
         ],
       ]);
       final allNotesCount = await _notes.getNoteCount(null);
-      if (read != _reads || emit.isDone) return;
+      if (read < _answered || emit.isDone) return;
+      _answered = read;
+      if (read == _reads) _isBehind = false;
 
       SidebarFolder listed(Folder folder, {List<Folder> inIt = const []}) =>
           SidebarFolder(
@@ -140,7 +149,9 @@ class SidebarFoldersBloc
         ),
       );
     } catch (e, st) {
-      // What is shown stays; the next change reads again.
+      // What is shown stays; the next change reads again, and so does the
+      // next folder that is picked.
+      if (read == _reads) _isBehind = true;
       debugPrint('[SidebarFoldersBloc] folders not read: $e\n$st');
     }
   }
@@ -149,6 +160,7 @@ class SidebarFoldersBloc
     if (event.folderId == _selected) return;
     _selected = event.folderId;
     _shownUnder = null;
+    if (_isBehind) add(const LoadSidebarFolders());
     if (state case final SidebarFoldersLoaded loaded) {
       emit(_withSelectedShown(loaded));
     }
@@ -170,10 +182,7 @@ class SidebarFoldersBloc
   /// one is selected and as it comes to lie there: at a launch the section is
   /// known before the folders are, and a move gives it another place.
   SidebarFoldersLoaded _withSelectedShown(SidebarFoldersLoaded loaded) {
-    final under = [...loaded.own, ...loaded.partners]
-        .where((top) => top.subfolders.any((folder) => folder.id == _selected))
-        .firstOrNull
-        ?.id;
+    final under = loaded.topOver(_selected);
     if (under == _shownUnder) return loaded;
     _shownUnder = under;
     return under == null

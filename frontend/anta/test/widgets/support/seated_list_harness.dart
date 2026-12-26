@@ -16,6 +16,7 @@ import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
 import 'package:anta/bloc/sidebar_folders/sidebar_folders_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
@@ -119,18 +120,24 @@ class SeatedListHarness {
 
   ShellController get controller => shell.controller;
 
+  /// The app's, for the layout that is on.
+  static ThemeData themeOf(Brightness brightness) =>
+      brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light();
+
   static NavDestination folderPlace(String id) =>
       NavDestination.folder(folderId: id, title: id);
 
   static NavDestination notePlace(String id, {required String folderId}) =>
       NavDestination.note(noteId: id, folderId: folderId);
 
+  /// Takes no theme but its [brightness]: one built before the Mac layout is
+  /// on, as in the loop around a suite's cases, is the phone's.
   Future<void> pump(
     WidgetTester tester, {
     Size surface = const Size(1280, 800),
     Locale locale = const Locale('en'),
     double textScale = 1,
-    ThemeData? theme,
+    Brightness brightness = Brightness.light,
     ValueListenable<double>? leadingInset,
   }) async {
     await shell.pump(
@@ -155,7 +162,7 @@ class SeatedListHarness {
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: Theme(data: theme ?? Theme.of(context), child: child!),
+          child: Theme(data: themeOf(brightness), child: child!),
         ),
       ),
     );

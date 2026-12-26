@@ -4,7 +4,7 @@
 Money
 January
 # Its folder with a folder in it, that folder and a note there, and the folders
-# 08_back and 14_message make.
+# 08_back, 14_message and 42_sidebar_folders make.
 Training
 Week 1
 Session 1
@@ -24,9 +24,11 @@ Recent
 Red label
 February
 # 42_sidebar_folders: the empty folder and the name it gets, what the sidebar's
-# row of the moved one says, which its list's title does not, and the entry of an
-# open folder's own menu that moves it, which has no id.
+# row of the moved one says, which its list's title does not, and what has no id:
+# the entry of an open folder's own menu that moves it, and the message's button
+# that takes that back.
 Inbox
 Errands
-Week 1, 2 notes
+Day 1, No notes
 Move to folder
+Undo

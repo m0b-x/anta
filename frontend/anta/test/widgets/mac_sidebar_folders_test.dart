@@ -3,13 +3,13 @@ import 'dart:ui' show Tristate;
 
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_event.dart';
-import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_sidebar.dart';
+import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -40,7 +40,7 @@ void main() {
     Size surface = const Size(1280, 800),
     Locale locale = const Locale('en'),
     double textScale = 1,
-    ThemeData? theme,
+    Brightness brightness = Brightness.light,
     void Function(NotesLibrary library)? library,
   }) async {
     final seated = SeatedListHarness();
@@ -50,25 +50,29 @@ void main() {
       surface: surface,
       locale: locale,
       textScale: textScale,
-      theme: theme,
+      brightness: brightness,
     );
     return seated;
   }
 
+  /// Folder 10 to Folder 69 at the top, before Money.
+  void addSixty(NotesLibrary library) {
+    for (var i = 10; i < 70; i++) {
+      library.addFolder('f$i', 'Folder $i');
+    }
+  }
+
   group('the rows', () {
     for (final textScale in [1.0, 1.3, 2.0]) {
-      for (final (theme, brightness) in [
-        (AppTheme.light(), 'light'),
-        (AppTheme.dark(), 'dark'),
-      ]) {
+      for (final brightness in Brightness.values) {
         for (final locale in AppLocalizations.supportedLocales) {
           testWidgets('stand where the spec has them at $textScale, '
-              '$brightness, ${locale.languageCode}', (tester) async {
+              '${brightness.name}, ${locale.languageCode}', (tester) async {
             final errors = await layoutErrorsDuring(() async {
               final seated = await pump(
                 tester,
                 textScale: textScale,
-                theme: theme,
+                brightness: brightness,
                 locale: locale,
               );
               await seated.openFolder(tester, 'winter');
@@ -164,20 +168,26 @@ void main() {
       );
     });
 
-    testWidgets('are in the colours of the spec, a selected one too', (
-      tester,
-    ) async {
+    testWidgets('are in the colours and the type of the spec, a selected one '
+        'too', (tester) async {
       final seated = await pump(tester);
       await seated.openFolder(tester, 'training');
       final colors = Theme.of(tester.element(_sidebar)).colorScheme;
-      for (final (id, count, onRow, onCount) in [
+      for (final (id, count, onRow, onCount, weight) in [
         (
           'training',
           '47',
           colors.onSecondaryContainer,
           colors.onSecondaryContainer,
+          FontWeight.w600,
         ),
-        ('money', '1', colors.onSurface, colors.onSurfaceVariant),
+        (
+          'money',
+          '1',
+          colors.onSurface,
+          colors.onSurfaceVariant,
+          FontWeight.w400,
+        ),
       ]) {
         final name = seated.library.folders[id]!.name;
         final row = _folder(id);
@@ -188,14 +198,21 @@ void main() {
           colors.primary,
           reason: id,
         );
-        expect(
-          tester.widget<Text>(_in(row, find.text(name))).style!.color,
-          onRow,
-          reason: id,
-        );
+        final written = tester.widget<Text>(_in(row, find.text(name))).style!;
+        expect(written.color, onRow, reason: id);
+        expect(written.fontWeight, weight, reason: id);
         final drawn = tester.widget<Text>(_in(row, find.text(count))).style!;
         expect(drawn.color, onCount, reason: id);
         expect(drawn.fontSize, 11, reason: id);
+      }
+      // Material's tracking costs a name its last letter or two.
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: _id(SemanticsIds.sidebarList),
+          matching: find.byType(Text),
+        ),
+      )) {
+        expect(text.style!.letterSpacing, 0, reason: text.data);
       }
       expect(
         tester
@@ -207,12 +224,9 @@ void main() {
       );
     });
 
-    for (final (theme, brightness) in [
-      (AppTheme.light(), 'light'),
-      (AppTheme.dark(), 'dark'),
-    ]) {
-      testWidgets('can be read, $brightness', (tester) async {
-        final seated = await pump(tester, theme: theme);
+    for (final brightness in Brightness.values) {
+      testWidgets('can be read, ${brightness.name}', (tester) async {
+        final seated = await pump(tester, brightness: brightness);
         for (final shown in ['winter', 'training']) {
           await seated.openFolder(tester, shown);
           await expectLater(tester, meetsGuideline(textContrastGuideline));
@@ -230,7 +244,7 @@ void main() {
         }
         // The matchers know a text's colour by its pixels, and a glyph has
         // too few whole ones: its colours are put side by side instead.
-        final colors = theme.colorScheme;
+        final colors = SeatedListHarness.themeOf(brightness).colorScheme;
         double contrast(Color a, Color b) {
           final (la, lb) = (a.computeLuminance(), b.computeLuminance());
           return (la > lb ? la + 0.05 : lb + 0.05) /
@@ -249,7 +263,7 @@ void main() {
     }
 
     testWidgets('cut a long name short of the count and have all of it in a '
-        'tooltip', (tester) async {
+        'tooltip, which says nothing of one that is whole', (tester) async {
       const name = 'Everything that was written down in the winter of 2025';
       final seated = await pump(
         tester,
@@ -269,13 +283,13 @@ void main() {
       expect(count.left - tester.getRect(label).right, 8);
       expect(tester.getSize(_id(_folder('long'))).height, 28);
 
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
-      await mouse.moveTo(tester.getCenter(label));
-      await tester.pump(ShellMetrics.tooltipWait);
-      await settle(tester);
+      final mouse = await _hover(tester, label);
       expect(find.text(name), findsNWidgets(2));
+      await mouse.moveTo(
+        tester.getCenter(_in(_folder('money'), find.text('Money'))),
+      );
+      await settle(tester);
+      expect(Tooltip.dismissAllToolTips(), isFalse);
       expect(
         _said(tester, _folder('long')).label,
         '$name, ${l10n.noteCountLabel(0)}',
@@ -283,39 +297,112 @@ void main() {
       expect(_said(tester, _folder('long')).tooltip, isEmpty);
     });
 
-    testWidgets('of sixty folders have the selected one in sight, and a line '
-        'at the bottom while more lie below', (tester) async {
-      final seated = await pump(
+    testWidgets('have the whole of a heading that is cut in a tooltip', (
+      tester,
+    ) async {
+      const locale = Locale('ro');
+      await pump(
         tester,
-        library: (library) {
-          for (var i = 10; i < 70; i++) {
-            library.addFolder('f$i', 'Folder $i');
-          }
-        },
+        textScale: 2,
+        locale: locale,
+        library: (library) =>
+            library.addFolder('hers', 'Alps', fromPartner: true),
       );
-      final list = tester.getRect(_id(SemanticsIds.sidebarList));
-      bool isWhole(String id) {
-        final row = tester.getRect(_id(_folder(id)));
-        return row.top >= list.top && row.bottom <= list.bottom;
-      }
+      final words = lookupAppLocalizations(locale);
+      final heading = words.shareFromPartner(words.sharePartnerFallback);
+      final label = find.descendant(of: _sidebar, matching: find.text(heading));
+      await tester.ensureVisible(label);
+      await settle(tester);
+      await _hover(tester, label);
+      expect(label, findsNWidgets(2));
+      final said = tester.getSemantics(label.first).getSemanticsData();
+      expect(said.label, heading);
+      expect(said.tooltip, isEmpty);
+    });
 
+    testWidgets('of sixty folders have the selected one in sight and clear of '
+        'the edges, and a line at the bottom while more lie below', (
+      tester,
+    ) async {
+      final seated = await pump(tester, library: addSixty);
+      final list = tester.getRect(_id(SemanticsIds.sidebarList));
       final line = find.descendant(
         of: _sidebar,
         matching: find.byType(Divider),
       );
       expect(line, findsOneWidget);
       expect(tester.getRect(line).bottom, list.bottom);
-      expect(isWhole('f69'), isFalse);
+      expect(tester.getRect(_id(SemanticsIds.sidebarSync)).top, list.bottom);
+      Rect at(String id) => tester.getRect(_id(_folder(id)));
+      expect(tester.getRect(line).left, at('f10').left);
+      expect(tester.getRect(line).right, at('f10').right);
 
       await seated.openFolder(tester, 'f69');
-      expect(isWhole('f69'), isTrue);
+      expect(list.bottom - at('f69').bottom, 8);
       expect(line, findsOneWidget);
       await seated.openFolder(tester, 'winter');
-      expect(isWhole('winter'), isTrue);
+      expect(list.bottom - at('winter').bottom, 8);
       expect(line, findsNothing, reason: 'it is the last of them');
       await seated.openFolder(tester, 'f10');
-      expect(isWhole('f10'), isTrue);
+      expect(at('f10').top - list.top, 8);
       expect(line, findsOneWidget);
+    });
+
+    testWidgets('scroll to the selected one where its name or another folder '
+        'puts it, and to no other', (tester) async {
+      final seated = await pump(tester, library: addSixty);
+      final list = tester.getRect(_id(SemanticsIds.sidebarList));
+      bool isWhole(String id) {
+        final row = tester.getRect(_id(_folder(id)));
+        return row.top >= list.top && row.bottom <= list.bottom;
+      }
+
+      final scroll = tester.state<ScrollableState>(_scrollable).position;
+      await seated.openFolder(tester, 'f12');
+      seated.library.renameFolder('f12', 'Zebra');
+      await settle(tester);
+      expect(isWhole('f12'), isTrue);
+      scroll.jumpTo(0);
+      seated.library
+        ..renameFolder('f12', 'Aardvark')
+        ..moveFolder('f12', to: 'training');
+      await settle(tester);
+      expect(_selected(tester), ['Aardvark']);
+      expect(isWhole('f12'), isTrue);
+
+      scroll.jumpTo(300);
+      seated.library
+        ..renameFolder('f20', 'Alps')
+        ..moveFolder('f30', to: 'training')
+        ..removeNote('m1');
+      await settle(tester);
+      expect(scroll.pixels, 300);
+    });
+
+    testWidgets('leave the scrollbar the card\'s margin, and the counts take '
+        'their clicks', (tester) async {
+      final seated = await pump(tester, library: addSixty);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(_scrollable),
+          scrollDelta: const Offset(0, 600),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      final bar = tester.getRect(_scrollable);
+      final (id, row) = [
+        for (var i = 10; i < 70; i++)
+          ('f$i', tester.getRect(_id(_folder('f$i')))),
+      ].firstWhere((folder) => folder.$2.contains(bar.center));
+      expect(bar.right - row.right, 8);
+      // The thumb is at this height, for the list is scrolled halfway.
+      final count = tester.getRect(_in(_folder(id), find.text('0')));
+      await tester.tapAt(
+        count.centerRight - const Offset(1, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(seated.controller.section?.folderId, id);
     });
 
     testWidgets('follow what happens to the folders, an import too', (
@@ -354,8 +441,7 @@ void main() {
           ..addFolder('day', 'Day 1', parentId: 'route', fromPartner: true),
       );
       expect(_rows(tester), ['Money', 'Training', 'Alps']);
-      await tester.tapAt(tester.getCenter(_id(_fold('hers'))));
-      await settle(tester);
+      await _clickChevron(tester, 'hers');
       expect(_rows(tester), ['Money', 'Training', 'Alps', 'Route']);
       final label = find.descendant(of: _sidebar, matching: find.text(heading));
       expect(
@@ -414,6 +500,36 @@ void main() {
       expect(_rows(tester), ['Money', 'Training'], reason: 'still folded');
     });
 
+    testWidgets('has the name\'s colour while a pointer is at it, and not at '
+        'the rest of the row', (tester) async {
+      await pump(tester);
+      final colors = Theme.of(tester.element(_sidebar)).colorScheme;
+      final chevron = _in(
+        _folder('training'),
+        find.byIcon(Icons.chevron_right_rounded),
+      );
+      Color? drawn() => tester.widget<Icon>(chevron).color;
+      expect(drawn(), colors.onSurfaceVariant);
+      final mouse = await _hover(tester, _id(_fold('training')));
+      expect(drawn(), colors.onSurface);
+      await mouse.moveTo(tester.getCenter(_id(_folder('training'))));
+      await settle(tester);
+      expect(drawn(), colors.onSurfaceVariant);
+    });
+
+    testWidgets('has the first it unfolds in sight from the list\'s foot too', (
+      tester,
+    ) async {
+      await pump(tester, library: addSixty);
+      final list = tester.getRect(_id(SemanticsIds.sidebarList));
+      final scroll = tester.state<ScrollableState>(_scrollable).position;
+      scroll.jumpTo(scroll.maxScrollExtent - 8);
+      await settle(tester);
+      expect(tester.getRect(_id(_folder('training'))).bottom, list.bottom);
+      await _clickChevron(tester, 'training');
+      expect(list.bottom - tester.getRect(_id(_folder('winter'))).bottom, 8);
+    });
+
     testWidgets('leaves a sidebar over the content where it is, which a '
         'folder that is picked closes', (tester) async {
       final seated = await pump(tester, surface: small);
@@ -422,8 +538,7 @@ void main() {
       await settle(tester);
       await tester.ensureVisible(_id(_folder('training')));
       await settle(tester);
-      await tester.tap(_id(_fold('training')));
-      await settle(tester);
+      await _clickChevron(tester, 'training');
       expect(_rows(tester), ['Money', 'Training', 'Winter block']);
       expect(_id(SemanticsIds.sidebarHide).hitTestable(), findsOneWidget);
 
@@ -446,6 +561,7 @@ void main() {
         await tester.sendKeyEvent(key);
         await settle(tester);
         expect(_focusOf(tester, 'training').hasPrimaryFocus, isTrue);
+        expect(_ringed(tester), ['Training']);
       }
 
       for (var i = 0; i < 2; i++) {
@@ -489,7 +605,6 @@ void main() {
       SemanticsNode node(String id) => tester.getSemantics(_id(id));
       void act(String id, SemanticsAction action) =>
           node(id).owner!.performAction(node(id).id, action);
-      const words = DefaultMaterialLocalizations();
 
       final money = _said(tester, _folder('money'));
       expect(money.flagsCollection.isExpanded, Tristate.none);
@@ -502,9 +617,10 @@ void main() {
       expect(row.hasAction(SemanticsAction.expand), isTrue);
       expect(row.hasAction(SemanticsAction.collapse), isFalse);
       var chevron = _said(tester, _fold('training'));
-      expect(chevron.label, words.collapsedIconTapHint);
+      expect(chevron.label, l10n.showSubfolders);
       expect(chevron.hint, 'Training');
       expect(chevron.flagsCollection.isButton, isTrue);
+      expect(chevron.flagsCollection.isExpanded, Tristate.isFalse);
 
       act(_folder('training'), SemanticsAction.expand);
       await settle(tester);
@@ -512,7 +628,9 @@ void main() {
       row = _said(tester, _folder('training'));
       expect(row.flagsCollection.isExpanded, Tristate.isTrue);
       expect(row.hasAction(SemanticsAction.expand), isFalse);
-      expect(_said(tester, _fold('training')).label, words.expandedIconTapHint);
+      chevron = _said(tester, _fold('training'));
+      expect(chevron.label, l10n.hideSubfolders);
+      expect(chevron.flagsCollection.isExpanded, Tristate.isTrue);
 
       act(_folder('training'), SemanticsAction.collapse);
       await settle(tester);
@@ -522,6 +640,118 @@ void main() {
       expect(_rows(tester), ['Money', 'Training', 'Winter block']);
       chevron = _said(tester, _fold('training'));
       expect(chevron.hasAction(SemanticsAction.tap), isTrue);
+    });
+  });
+
+  group('the keys', () {
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+    }
+
+    testWidgets('stay in the sidebar with → and ←, whatever row has them, and '
+        '← goes out of a folder before it folds it', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      for (final id in [
+        SemanticsIds.sidebarAllNotes,
+        SemanticsIds.sidebarRoot,
+        _folder('money'),
+        SemanticsIds.sidebarSync,
+      ]) {
+        final focus = _focusAt(tester, id)..requestFocus();
+        await tester.pump();
+        for (final key in [
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.arrowLeft,
+        ]) {
+          await press(tester, key);
+          expect(focus.hasPrimaryFocus, isTrue, reason: '$id, $key');
+        }
+      }
+
+      _focusOf(tester, 'winter').requestFocus();
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(_ringed(tester), ['Winter block']);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_ringed(tester), ['Training']);
+      expect(_rows(tester), ['Money', 'Training', 'Winter block']);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_rows(tester), ['Money', 'Training']);
+      expect(_ringed(tester), ['Training']);
+      expect(seated.controller.section?.folderId, 'winter');
+    });
+
+    testWidgets('have a held arrow go on, and one with a modifier fold '
+        'nothing', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      _focusOf(tester, 'winter').requestFocus();
+      await tester.pump();
+      for (final modifier in [
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.altLeft,
+        LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.controlLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        await press(tester, LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(modifier);
+        expect(_ringed(tester), ['Winter block'], reason: '$modifier');
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+        await settle(tester);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+      await settle(tester);
+      expect(_rows(tester), ['Money', 'Training']);
+      expect(_ringed(tester), ['Training']);
+    });
+
+    testWidgets('bring the row they go out to into sight', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (var i = 10; i < 70; i++) {
+            library.addFolder('t$i', 'Block $i', parentId: 'training');
+          }
+        },
+      );
+      await seated.openFolder(tester, 't69');
+      _focusOf(tester, 't69').requestFocus();
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_ringed(tester), ['Training']);
+      final list = tester.getRect(_id(SemanticsIds.sidebarList));
+      expect(tester.getRect(_id(_folder('training'))).top - list.top, 8);
+    });
+
+    testWidgets('of a row that goes are taken by the one it was under, else by '
+        'Root', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      _focusOf(tester, 'winter').requestFocus();
+      await tester.pump();
+      await _clickChevron(tester, 'training');
+      expect(_focusOf(tester, 'training').hasPrimaryFocus, isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      _focusOf(tester, 'winter').requestFocus();
+      await tester.pump();
+      await seated.library.folderStorage.deleteFolder('winter');
+      await settle(tester);
+      expect(_focusOf(tester, 'training').hasPrimaryFocus, isTrue);
+
+      await seated.library.folderStorage.deleteFolder('training');
+      await settle(tester);
+      expect(
+        _focusAt(tester, SemanticsIds.sidebarRoot).hasPrimaryFocus,
+        isTrue,
+      );
     });
   });
 
@@ -538,8 +768,7 @@ void main() {
       expect(_rows(tester), ['Money', 'Training', 'Winter block']);
       expect(_selected(tester), ['Winter block']);
 
-      await tester.tap(_id(_fold('training')));
-      await settle(tester);
+      await _clickChevron(tester, 'training');
       expect(_rows(tester), ['Money', 'Training']);
       expect(_selected(tester), ['Training']);
       expect(seated.controller.section?.folderId, 'winter');
@@ -588,8 +817,7 @@ void main() {
     testWidgets('and what is unfolded are the same when the sidebar comes '
         'back', (tester) async {
       final seated = await pump(tester);
-      await tester.tap(_id(_fold('training')));
-      await settle(tester);
+      await _clickChevron(tester, 'training');
       seated.controller.isSidebarHidden.value = true;
       await settle(tester);
       expect(_sidebar, findsNothing);
@@ -604,6 +832,11 @@ void main() {
 
 final Finder _sidebar = find.byType(AppSidebar);
 
+final Finder _scrollable = find.descendant(
+  of: _sidebar,
+  matching: find.byType(Scrollable),
+);
+
 Finder _id(String id) => find.bySemanticsIdentifier(id);
 
 Finder _in(String id, Finder matching) =>
@@ -615,16 +848,69 @@ String _fold(String id) => SemanticsIds.sidebarFolderFold(id);
 SemanticsData _said(WidgetTester tester, String id) =>
     tester.getSemantics(_id(id)).getSemanticsData();
 
+/// Folds or unfolds [folder] by its chevron, whose semantics node lies over
+/// what takes the click.
+Future<void> _clickChevron(WidgetTester tester, String folder) async {
+  await tester.tapAt(
+    tester.getCenter(_id(_fold(folder))),
+    kind: PointerDeviceKind.mouse,
+  );
+  await SeatedListHarness.settle(tester);
+}
+
+/// Has a mouse come to the middle of [target] and wait there for a tooltip.
+Future<TestGesture> _hover(WidgetTester tester, Finder target) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.addPointer(location: Offset.zero);
+  addTearDown(mouse.removePointer);
+  await mouse.moveTo(tester.getCenter(target));
+  await tester.pump(ShellMetrics.tooltipWait);
+  await SeatedListHarness.settle(tester);
+  return mouse;
+}
+
 /// The node the keys are on when the row of [folder] has them.
-FocusNode _focusOf(WidgetTester tester, String folder) => Focus.of(
-  tester.element(_in(_folder(folder), find.byIcon(Icons.folder_outlined))),
-);
+FocusNode _focusOf(WidgetTester tester, String folder) =>
+    _focusAt(tester, _folder(folder));
+
+/// As [_focusOf], for any row by its id.
+FocusNode _focusAt(WidgetTester tester, String row) =>
+    Focus.of(tester.element(_in(row, find.byType(Icon)).first));
 
 /// The names of the folders the sidebar lists, from the top.
 List<String> _rows(WidgetTester tester) => _names(tester, (_) => true);
 
 List<String> _selected(WidgetTester tester) =>
     _names(tester, (row) => row.flagsCollection.isSelected == Tristate.isTrue);
+
+/// The names of the folders with the line that says where the keys are.
+List<String> _ringed(WidgetTester tester) => [
+  for (final ring
+      in find
+          .descendant(of: _sidebar, matching: find.byType(FocusRing))
+          .evaluate())
+    if (tester
+            .widget<DecoratedBox>(
+              find
+                  .descendant(
+                    of: find.byElementPredicate((element) => element == ring),
+                    matching: find.byType(DecoratedBox),
+                  )
+                  .first,
+            )
+            .decoration !=
+        const BoxDecoration())
+      tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byElementPredicate((element) => element == ring),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .data!,
+];
 
 List<String> _names(
   WidgetTester tester,

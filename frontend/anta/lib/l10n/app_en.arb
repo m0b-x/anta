@@ -2937,6 +2937,14 @@
   "@refreshList": {
     "description": "Mac layout: entry of the notes list's More menu that reads the list again; the phone pulls the list down instead"
   },
+  "showSubfolders": "Show subfolders",
+  "@showSubfolders": {
+    "description": "Mac layout: what a screen reader says of the chevron beside a folder in the sidebar while the folders in it are not listed; the folder's name follows"
+  },
+  "hideSubfolders": "Hide subfolders",
+  "@hideSubfolders": {
+    "description": "Mac layout: the same chevron while the folders in it are listed"
+  },
   "newFolder": "New folder",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"

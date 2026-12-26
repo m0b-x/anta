@@ -53,7 +53,7 @@ void main() {
     Size surface = wide,
     Locale locale = const Locale('en'),
     double textScale = 1,
-    ThemeData? theme,
+    Brightness brightness = Brightness.light,
     void Function(NotesLibrary library)? library,
   }) async {
     // What the window's own buttons take.
@@ -66,7 +66,7 @@ void main() {
       surface: surface,
       locale: locale,
       textScale: textScale,
-      theme: theme,
+      brightness: brightness,
       leadingInset: inset,
     );
     return seated;
@@ -408,8 +408,7 @@ void main() {
           final seated = await pump(
             tester,
             textScale: scale,
-            // Which sizes a tooltip as the Mac does.
-            theme: _theme(brightness).copyWith(platform: TargetPlatform.macOS),
+            brightness: brightness,
             library: (library) => library.addFolder('long', _long),
           );
           await seated.openFolder(tester, 'long');
@@ -447,12 +446,12 @@ void main() {
           'partner\'s line, in ${brightness.name}', (tester) async {
         final seated = await pump(
           tester,
-          theme: _theme(brightness),
+          brightness: brightness,
           library: (library) => library
             ..addFolder('hers', 'Hers', fromPartner: true)
             ..addNote('h1', 'Her note', folderId: 'hers'),
         );
-        final colors = _theme(brightness).colorScheme;
+        final colors = SeatedListHarness.themeOf(brightness).colorScheme;
         Color? ground() => tester
             .widget<Material>(
               find
@@ -1130,7 +1129,7 @@ void main() {
           final semantics = tester.ensureSemantics();
           final seated = await pump(
             tester,
-            theme: _theme(brightness),
+            brightness: brightness,
             library: (library) {
               if (!clears) {
                 library
@@ -1203,9 +1202,6 @@ void main() {
     }
   });
 }
-
-ThemeData _theme(Brightness brightness) =>
-    brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light();
 
 const _long = 'Preparation for the spring half marathon and what comes after';
 

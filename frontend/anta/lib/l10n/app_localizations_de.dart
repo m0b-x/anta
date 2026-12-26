@@ -2396,6 +2396,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get refreshList => 'Aktualisieren';
 
   @override
+  String get showSubfolders => 'Unterordner einblenden';
+
+  @override
+  String get hideSubfolders => 'Unterordner ausblenden';
+
+  @override
   String get newFolder => 'Neuer Ordner';
 
   @override

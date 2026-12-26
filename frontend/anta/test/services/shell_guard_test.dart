@@ -795,7 +795,7 @@ void main() {
         final beside = _Guard(topSeat());
         final answers = pick(alerts);
 
-        expect(shell.takeRoad(seat, [on('c')]), isTrue);
+        shell.takeRoad(seat, [on('c')]);
         await tester.pump();
         expect(folders(), ['c', 'b']);
         expect(answers, isEmpty);

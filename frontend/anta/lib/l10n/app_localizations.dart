@@ -4093,6 +4093,18 @@ abstract class AppLocalizations {
   /// **'Refresh'**
   String get refreshList;
 
+  /// Mac layout: what a screen reader says of the chevron beside a folder in the sidebar while the folders in it are not listed; the folder's name follows
+  ///
+  /// In en, this message translates to:
+  /// **'Show subfolders'**
+  String get showSubfolders;
+
+  /// Mac layout: the same chevron while the folders in it are listed
+  ///
+  /// In en, this message translates to:
+  /// **'Hide subfolders'**
+  String get hideSubfolders;
+
   /// Tooltip on the bottom bar's create-folder button
   ///
   /// In en, this message translates to:

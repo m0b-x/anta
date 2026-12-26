@@ -202,6 +202,51 @@ void main() {
       });
     });
 
+    test('that a newer one has overtaken by failing is an answer', () {
+      withFolders((async, bloc) {
+        final gate = library.sidebarGate = Completer();
+        library.renameFolder('money', 'Cash');
+        settle(async);
+        library.sidebarGate = Completer()
+          ..future.ignore()
+          ..completeError(StateError('not read'));
+        library.renameFolder('money', 'Coins');
+        settle(async);
+        expect(library.sidebarReads, 3);
+        expect(_tree(bloc).first, 'Money 1');
+
+        gate.complete();
+        settle(async);
+        expect(_tree(bloc).first, 'Cash 1');
+      });
+    });
+
+    test('that fails, the first one too, is made up for as the next folder is '
+        'picked, and then no pick reads', () {
+      fakeAsync((async) {
+        library.sidebarGate = Completer()
+          ..future.ignore()
+          ..completeError(StateError('not read'));
+        final bloc = newBloc()
+          ..add(const SelectSidebarFolder(null))
+          ..add(const LoadSidebarFolders());
+        settle(async);
+        expect(bloc.state, const SidebarFoldersInitial());
+        library.sidebarGate = null;
+        bloc.add(const SelectSidebarFolder('winter'));
+        settle(async);
+        expect(library.sidebarReads, 2);
+        expect(_tree(bloc), ['Money 1', 'Training 47', '  Winter block 2']);
+        expect(_loaded(bloc).unfolded, {'training'});
+
+        bloc.add(const SelectSidebarFolder('money'));
+        settle(async);
+        expect(library.sidebarReads, 2);
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
     test('that is still out when the bloc is closed says nothing', () {
       fakeAsync((async) {
         final gate = library.sidebarGate = Completer();

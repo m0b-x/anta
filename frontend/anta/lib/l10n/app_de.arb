@@ -1216,6 +1216,8 @@
   },
   "noNoteOpen": "Keine Notiz geöffnet",
   "refreshList": "Aktualisieren",
+  "showSubfolders": "Unterordner einblenden",
+  "hideSubfolders": "Unterordner ausblenden",
   "newFolder": "Neuer Ordner",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"

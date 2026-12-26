@@ -2383,6 +2383,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshList => 'Refresh';
 
   @override
+  String get showSubfolders => 'Show subfolders';
+
+  @override
+  String get hideSubfolders => 'Hide subfolders';
+
+  @override
   String get newFolder => 'New folder';
 
   @override

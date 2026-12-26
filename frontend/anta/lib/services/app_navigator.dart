@@ -525,10 +525,9 @@ abstract final class AppNavigator {
   ];
 
   /// Has the list column take the road to the folder in [seat], which was
-  /// moved and lies in [above] now ([ShellController.takeRoad]). Answers
-  /// whether that was the one to ask: a covered page is not.
-  static bool takeMovedRoad(ColumnSeat seat, {required List<Folder> above}) =>
-      shell?.takeRoad(seat, _roadIn(above)) ?? false;
+  /// moved and lies in [above] now ([ShellController.takeRoad]).
+  static void takeMovedRoad(ColumnSeat seat, {required List<Folder> above}) =>
+      shell?.takeRoad(seat, _roadIn(above));
 
   /// Returns to the page showing [folderId], playing exactly one transition.
   ///

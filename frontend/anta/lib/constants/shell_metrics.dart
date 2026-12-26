@@ -244,4 +244,9 @@ abstract final class ShellMetrics {
 
   /// The line over the pinned sync row while rows of the list lie under it.
   static const double sidebarListEdge = 1;
+
+  /// What the last row of the list keeps from the sync row, or that one reads
+  /// as one row more; and what a row that is brought into view keeps from the
+  /// list's edges.
+  static const double sidebarListClearance = 8;
 }

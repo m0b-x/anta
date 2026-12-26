@@ -56,6 +56,20 @@ final class SidebarFoldersLoaded extends SidebarFoldersState {
   /// The ids of the folders whose subfolders are listed under them.
   final Set<String> unfolded;
 
+  /// The id of the top folder that has the one of [id] under it, unfolded or
+  /// not; null for a top one, and for one the sidebar does not list.
+  String? topOver(String? id) => own
+      .followedBy(partners)
+      .where((top) => top.subfolders.any((folder) => folder.id == id))
+      .firstOrNull
+      ?.id;
+
+  /// Whether the folder of [id] has a row now: a top one, or one in a folder
+  /// that is unfolded.
+  bool hasRow(String id) =>
+      own.followedBy(partners).any((top) => top.id == id) ||
+      unfolded.contains(topOver(id));
+
   SidebarFoldersLoaded withUnfolded(Set<String> unfolded) =>
       SidebarFoldersLoaded(
         own: own,
