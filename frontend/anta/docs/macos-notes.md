@@ -1,6 +1,6 @@
 # ANTA for macOS — W2, Notes (2026-12-25)
 
-**Status: IN PROGRESS — N0, the safety net, is committed (`481537e6`); of N1, the lists' places are committed (`9fba8f83`) and their review answered (`6f7cfb85`, N15–N17); the list's toolbar is building. Issue #31, branch `feature/31-macos-notes`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — N0, the safety net, is committed (`481537e6`); of N1, the lists' places are committed (`9fba8f83`) and their review answered (`6f7cfb85`, N15–N17); the list's toolbar is committed (`6494f0a6`) with what its two reviews led to (`81c3d393`, N18–N19), whose own review is open; N2, the rows under a pointer, is next. Issue #31, branch `feature/31-macos-notes`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -39,6 +39,8 @@ The lead's, 2026-12-25, from the program's §5.8 (boards 1 and 10), the survey's
 | N15 | A folder's list is never outside the list column. A folder below the two levels that is asked for while no notes list is there brings its section: the sidebar-level folder above it is selected and the folders between lie over it, the asked one on top. Amends N1 | 2026-12-26, from the review of `9fba8f83`: the first build seated such a folder in the content area over the Calendar, and the ancestor menu, which looks in the list column, then stacked a second copy |
 | N16 | On the Mac the shell answers an import or an export — its dialog, its message, its reset — and every mounted list reads what came in. Supersedes N12 | 2026-12-26, same review: a list can be replaced or absent while the work runs, and an export from a note opened over the Calendar had nobody to answer it |
 | N17 | A page whose folder is gone leaves at once and by itself, shown or covered: one that lies on another goes back, a section's own gives way to Root under whatever lies over it, and the detail keeps what it shows. It is never a pick: it asks no guard and calls off nothing the user is waiting on | 2026-12-26, same review: leaving through a pick dropped the pick the user had just made, or was dropped itself and left a live page on a deleted folder |
+| N18 | At Root with the sidebar away the bar shows New folder and no New note. Amends N14 | 2026-12-26, from the reviews of `6494f0a6`: a disabled button stood in the place of the one that works. A partner's folder keeps its disabled New note, as on the phone |
+| N19 | While the sidebar is away, Search stands in More — after New folder where More holds it, before the divider — until N7's field gives it its place. Amends N14 | The same reviews: a third button left the title 71 pt, and "Week 1" was cut at the smallest window |
 
 ## 4. The spec
 
@@ -100,3 +102,5 @@ Survey area 3 in `docs/macos-program-survey.md` holds the rows by number, read a
 - **The note picker and the folder picker as popovers** (W5's anchor).
 - **A folder moved across the two-level line keeps its old place** until it is opened again: one moved to the top stays over its old parent with the old way back, one moved below stays a section with no row in the sidebar. `_moveCurrentFolder` in the folder page reads the folder and its ancestors again, not its place; N3, which shows a move in the sidebar, is where it is placed anew by its road (N15).
 - **Search hits beside an edited note** keep their old snippet once a note sits in the detail: they are run again only on `didPopNext`, and `SearchBloc` hears no change. N5's.
+- **The counts of a deep folder with many of both** are still cut with the sidebar away ("1 folder, 45 notes" wants 84 pt of 71): N5 moves Search out of the list's bar and gives the width back.
+- **The capitals of "New folder" and "New Note"** differ between the toolbar and the menu bar: W9's wording pass.

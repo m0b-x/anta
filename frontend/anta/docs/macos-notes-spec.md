@@ -24,7 +24,7 @@ A pinned bar in the Scaffold's `appBar` slot, not a collapsing sliver. `UnifiedA
 | Title block | both lines start-aligned, centred in the bar as one 32 pt block; tooltip = title and subtitle in full | new widget `ToolbarTitle(title, subtitle)`, the only new primitive |
 | Buttons | 28 square, glyph 18 `onSurfaceVariant`, 2 before each | `toolbarButtonSize`, `AppBarMetrics.glyphSize`, `toolbarListGap` |
 | Button hover / focus | the theme's overlay, radius 6 | `toolbarButtonRadius` (exists, unused): set as the shape in `AppTheme._macIconButton` |
-| Bottom edge | no line at rest; a 1 pt `rowDivider` overlay while the list is scrolled, taking no height | `columnHairline` |
+| Bottom edge | no line at rest; a 1 pt `rowDivider` overlay while the list is scrolled, taking no height, under whatever is pinned below the bar (the path line, a partner's line) | `columnHairline` |
 
 The subtitle is `folderAndNoteCount`, `folderCountLabel` or `noteCountLabel`, the counts of the phone's bottom bar.
 
@@ -34,9 +34,11 @@ The subtitle is `folderAndNoteCount`, `folderCountLabel` or `noteCountLabel`, th
 | Root | the same; New note stays in place, disabled (`onSurface` at 38 %) |
 | All notes, Recent | More |
 | A partner's folder | New folder and New note disabled; the partner line stays, under the toolbar |
-| Any folder, sidebar folded | New note · More, with New folder as More's first entry |
+| Any folder, sidebar folded | New note · More, with New folder and Search as More's first entries (N19) |
+| Root, sidebar folded | New folder · More, with Search as More's first entry (N18, N19) |
+| All notes, Recent, sidebar folded | More, with Search as its first entry |
 
-More loses Settings and gains Refresh. It keeps the badge with the number of recent moves.
+More loses Settings and gains Refresh. It keeps the badge with the number of recent moves, offset (8, −7) so that the glyph stays readable (`toolbarBadgeOffset`).
 
 **Sidebar folded.** The bar's start is `ToolbarEnds.leading`: the window's buttons 79 + `sidebarShowExtent` 48 = 127, with no further 18. The title then has 105 pt.
 
@@ -135,7 +137,7 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 
 One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfaceVariant`, centred, wrapping; padding 32 all round (new `emptyGlyphSize`, `emptyGap`, `emptyPadding`). The `RowMetrics.emptyState*` values serve other pages and stay.
 
-- Empty folder: `note_add_outlined`, `emptyNotesHint`. Empty Root: `folder_open`, `emptyFoldersHint`.
+- Empty folder: `note_add_outlined`, `emptyNotesHint`. Empty Root: `folder_open`, `emptyFoldersHint`. Empty All notes and Recent: `notes`, the count at zero ("No notes").
 - Detail with no note open: `description_outlined`, new "No note open"; the toolbar holds the search field alone.
 - `createFromBarBelow` is not shown on the Mac: there is no bar below.
 
