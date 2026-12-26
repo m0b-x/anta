@@ -113,6 +113,7 @@ Survey area 4 in `docs/macos-program-survey.md` holds the rows by number, read a
 - **The counter picker as a popover** (W5's anchor).
 - **Word wrap off has no sideways scrollbar** (row 21).
 - **A create that stores and then throws is created again by its retry, and one that never returns holds its page**: both older than the port (`OptimizedNoteBloc._onCreateNote`). The first wants the note's id chosen before the first try, so that a retry finds its row.
+- **Text held beside a switch of databases waits in memory only** (E27): the bar shows the error and a quit of the Mac asks, but a phone's process that ends takes it along. Each switcher flushing `UnsavedWorkRegistry` first — every caller of `setActiveDatabaseName`, and `deleteAllData` — would store what was typed before the switch; what is typed after it has only the wait. W10's.
 - **What a merge beside a switch of databases can still lose**: the other device's text, where this page's covered it just before the switch and it was announced only while the other database was open. A `NoteChange` does not name its database; naming it would close this.
 - **A claim handed to the writer carries no landing mark** (E29): a text saved over the arriving one, more typed beside it, and the note closed, opened and closed again before the announcement still misses the other device's.
 - **Text typed in a text-input dialog** (a rename, a folder's name) is reported by nobody: a quit drops it unasked, as before the port.
