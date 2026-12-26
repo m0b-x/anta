@@ -36,6 +36,7 @@ import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/calendar_title_cell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
@@ -243,12 +244,17 @@ class SeatedCalendar {
   /// Opens the Calendar as its sidebar row does, and waits for its grid.
   Future<void> openCalendar(WidgetTester tester) async {
     unawaited(AppNavigator.toCalendar(shell.navigator.context));
-    await waitFor(
-      tester,
-      () => find.byType(CalendarDayBars).evaluate().isNotEmpty,
-    );
+    await waitForGrid(tester);
     await settle(tester);
   }
+
+  /// Waits until the grid has what its days hold, by name or as bars.
+  Future<void> waitForGrid(WidgetTester tester) => waitFor(
+    tester,
+    () =>
+        find.byType(CalendarDayBars).evaluate().isNotEmpty ||
+        find.byType(CalendarTitleCell).evaluate().isNotEmpty,
+  );
 
   /// Opens the Calendar on [day] in [format], with what it reported meanwhile.
   /// Both are the bloc's before the page is built, so the page never slides
@@ -376,13 +382,29 @@ class SeatedCalendar {
   Finder get previous => byId(SemanticsIds.calendarPrevious);
   Finder get next => byId(SemanticsIds.calendarNext);
 
-  /// The cell of [day] on the page of the grid that is shown.
+  /// The cell of [day] on the page of the grid that is shown, with titles or
+  /// with bars.
   Finder cell(DateTime day) => find.byWidgetPredicate(
-    (widget) => widget is CalendarDayCell && isSameDay(widget.day, day),
+    (widget) => switch (widget) {
+      CalendarDayCell(day: final drawn) ||
+      CalendarTitleCell(day: final drawn) => isSameDay(drawn, day),
+      _ => false,
+    },
     description: 'the cell of $day',
   );
 
-  /// What lies over [cell]: the package stacks the markers on the day.
+  /// The cell of [day] where the cells have titles.
+  Finder titleCell(DateTime day) => find.byWidgetPredicate(
+    (widget) => widget is CalendarTitleCell && isSameDay(widget.day, day),
+    description: 'the cell with titles of $day',
+  );
+
+  /// [text] in the cell of [day].
+  Finder inCell(DateTime day, String text) =>
+      find.descendant(of: titleCell(day), matching: find.text(text));
+
+  /// What lies over the [cell] of a page with bars: the package stacks the
+  /// markers on the day.
   Finder bars(DateTime day) => find.descendant(
     of: find.ancestor(of: cell(day), matching: find.byType(Stack)).first,
     matching: find.byType(CalendarDayBars),

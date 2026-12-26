@@ -13,6 +13,7 @@ class _CalendarTable extends StatelessWidget {
   static final DateTime _lastDay = CalendarBounds.latest;
 
   static final Map<String, DateFormat> _monthYearFormatCache = {};
+  static final Map<String, DateFormat> _weekdayFormatCache = {};
 
   final CalendarPageLoaded state;
   final CalendarFormat format;
@@ -43,6 +44,10 @@ class _CalendarTable extends StatelessWidget {
   final DayRailBasePosition railBasePosition;
   final int maxRailMarks;
 
+  /// And for what a cell names, where the cells are wide and high enough to:
+  /// [barsResolver] is then not asked.
+  final DayTitlesResolver titlesResolver;
+
   /// Per-day memo of [barsResolver]/[tintResolver] **output**, owned by
   /// [_CalendarViewState] and kept valid by its
   /// `_syncResolverOutputCache` — this widget only reads and populates it,
@@ -52,6 +57,7 @@ class _CalendarTable extends StatelessWidget {
   final Map<DateTime, List<DayBar>> barsOutputCache;
   final Map<DateTime, DayCellTint> tintOutputCache;
   final Map<DateTime, List<DayRailMark>> railOutputCache;
+  final Map<DateTime, DayTitles> titlesOutputCache;
 
   /// Long-press quick-add. The grid only reports the day; deciding what to do
   /// with it (pick a template, create, undo) belongs to the page, which owns
@@ -89,9 +95,11 @@ class _CalendarTable extends StatelessWidget {
     required this.railStyle,
     required this.railBasePosition,
     required this.maxRailMarks,
+    required this.titlesResolver,
     required this.barsOutputCache,
     required this.tintOutputCache,
     required this.railOutputCache,
+    required this.titlesOutputCache,
     required this.onDayLongPressed,
     required this.onPickDate,
     required this.onToday,
@@ -147,6 +155,49 @@ class _CalendarTable extends StatelessWidget {
               DateTime.daysPerWeek)
           .ceil(),
   };
+
+  /// The most rows a page of the format has. By these the page draws titles or
+  /// bars, whatever month it shows, or turning it would change its look.
+  int get _mostWeekRows => switch (format) {
+    CalendarFormat.week => 1,
+    CalendarFormat.twoWeeks => 2,
+    CalendarFormat.month => 6,
+  };
+
+  /// How the cells draw their titles where they have [area] and there is room
+  /// for them in every one; null where they draw the phone's bars.
+  CalendarTitleLook? _titleLookIn(
+    Size area,
+    BuildContext context, {
+    required Color accent,
+    required CalendarCellStyle cellStyle,
+    required Color? weekendNumber,
+  }) {
+    final cellWidth =
+        (area.width -
+            (appearance.showWeekNumbers
+                ? CalendarCellMetrics.weekNumberWidth
+                : 0)) /
+        DateTime.daysPerWeek;
+    if (cellWidth < CalendarCellMetrics.titleMinWidth ||
+        area.height / _mostWeekRows <
+            CalendarCellMetrics.titleMinRowHeight(
+              MediaQuery.textScalerOf(context),
+            )) {
+      return null;
+    }
+    return CalendarTitleLook.of(
+      context,
+      appearance: appearance,
+      cellStyle: cellStyle,
+      accent: accent,
+      weekendNumber: weekendNumber,
+      cellWidth: cellWidth,
+      cap: format == CalendarFormat.month
+          ? CalendarCellMetrics.monthTitleCap
+          : null,
+    );
+  }
 
   /// The month whose page [context] lies on, in the month format. The package
   /// hands it to the builders of a cell and not to the one of its markers, so
@@ -215,15 +266,7 @@ class _CalendarTable extends StatelessWidget {
     final key = DateTime.utc(day.year, day.month, day.day);
     // The normalized key is needed for the output memo below anyway, so the
     // fasting lookup takes it directly rather than re-deriving it (**5.4**).
-    //
-    // The filter's fasting layer gates it here as well as in the three
-    // resolver factories: the strong display style paints the **day number**,
-    // which reaches the cell down this path rather than through a provider, so
-    // composing the providers out does not silence it. Skipping the lookup
-    // outright rather than discarding its result also spares the probe.
-    final fastingNumberColor = state.filters.showFasting
-        ? FastingCalendar.cellStyleForUtcDay(key).numberColor
-        : null;
+    final fastingNumberColor = _fastingNumberOn(key);
     // Resolver output memo (3.3): valid for as long as `_outputGeneration`
     // says it is, so a rebuild the generation is unaffected by (a day tap, a
     // format toggle) serves this from cache instead of re-running
@@ -263,6 +306,67 @@ class _CalendarTable extends StatelessWidget {
     );
   }
 
+  /// The colour strong fasting gives the number of [key], if it does.
+  ///
+  /// The filter's fasting layer gates it here as well as in the three
+  /// resolver factories: the strong display style paints the **day number**,
+  /// which reaches the cell down this path rather than through a provider, so
+  /// composing the providers out does not silence it. Skipping the lookup
+  /// outright rather than discarding its result also spares the probe.
+  Color? _fastingNumberOn(DateTime key) => state.filters.showFasting
+      ? FastingCalendar.cellStyleForUtcDay(key).numberColor
+      : null;
+
+  /// What the rail of [key] says, in a lane [railHeight] high.
+  String? _railLabelOf(
+    DateTime key,
+    List<CalendarEvent> events,
+    double railHeight,
+  ) => railStyle == DayRailStyle.none
+      ? null
+      : CalendarDayRail.semanticsLabelFor(
+          marks: railOutputCache[key] ??= railResolver.resolve(key, events),
+          style: railStyle,
+          maxMarks: maxRailMarks,
+          height: railHeight,
+          hasBase:
+              (tintOutputCache[key] ??= tintResolver.resolve(
+                key,
+                events,
+              )).edge !=
+              null,
+        );
+
+  /// Builds the whole cell of [day] where the cells have titles, in a row of
+  /// [rowHeight].
+  Widget _buildTitleCell(
+    DateTime day,
+    List<CalendarEvent> events, {
+    required CalendarTitleLook look,
+    required double rowHeight,
+    required bool isOutside,
+    required DateTime now,
+  }) {
+    final key = DateTime.utc(day.year, day.month, day.day);
+    // Fills the memos of the tint and the marks, which are read below.
+    final railLabel = _railLabelOf(key, events, look.railHeight(rowHeight));
+    return CalendarTitleCell(
+      day: key,
+      look: look,
+      content: titlesOutputCache[key] ??= titlesResolver.resolve(key, events),
+      rowHeight: rowHeight,
+      isToday: isSameDay(day, now),
+      isSelected: isSameDay(day, state.selectedDay),
+      isOutside: isOutside,
+      isWeekend: CalendarWeekend.isWeekend(day),
+      isFirstColumn: weekdayColumnOf(day, appearance.weekStart) == 0,
+      tint: tintOutputCache[key] ??= tintResolver.resolve(key, events),
+      fastingNumberColor: _fastingNumberOn(key),
+      railMarks: railOutputCache[key] ?? const [],
+      railLabel: railLabel,
+    );
+  }
+
   /// Builds what lies over the cell of [day] in a row that has room for [fit].
   Widget _buildMarkers(
     DateTime day,
@@ -276,20 +380,7 @@ class _CalendarTable extends StatelessWidget {
     // for the identical reasoning.
     final key = DateTime.utc(day.year, day.month, day.day);
     final bars = barsOutputCache[key] ??= barsResolver.resolve(day, events);
-    final railLabel = railStyle == DayRailStyle.none
-        ? null
-        : CalendarDayRail.semanticsLabelFor(
-            marks: railOutputCache[key] ??= railResolver.resolve(day, events),
-            style: railStyle,
-            maxMarks: maxRailMarks,
-            height: fit.railHeight,
-            hasBase:
-                (tintOutputCache[key] ??= tintResolver.resolve(
-                  day,
-                  events,
-                )).edge !=
-                null,
-          );
+    final railLabel = _railLabelOf(key, events, fit.railHeight);
     if (bars.isEmpty && railLabel == null) {
       return const SizedBox.shrink();
     }
@@ -320,21 +411,58 @@ class _CalendarTable extends StatelessWidget {
     );
   }
 
-  /// A week's number on the line of its days' numbers.
-  Widget _weekNumber(int number, TextStyle style) => SizedBox(
-    width: CalendarCellMetrics.weekNumberWidth,
-    child: Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: const EdgeInsets.only(top: CalendarDayCell.chipTop),
-        child: SizedBox(
-          height: CalendarDayCell.chipSize,
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text('$number', style: style),
+  /// A week's number on the line of its days' numbers, with the lines of the
+  /// cells beside it where those have titles, whose [hairline] this is.
+  Widget _weekNumber(int number, TextStyle style, {BorderSide? hairline}) {
+    final column = SizedBox(
+      width: CalendarCellMetrics.weekNumberWidth,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: EdgeInsets.only(
+            top: hairline == null
+                ? CalendarDayCell.chipTop
+                : CalendarCellMetrics.inset,
+          ),
+          child: SizedBox(
+            height: hairline == null
+                ? CalendarDayCell.chipSize
+                : CalendarCellMetrics.numberBox,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('$number', style: style),
+              ),
             ),
           ),
+        ),
+      ),
+    );
+    if (hairline == null) return column;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(top: hairline, end: hairline),
+      ),
+      child: column,
+    );
+  }
+
+  /// A weekday above the numbers of a grid with titles. The package's own
+  /// stands in the middle of its column.
+  Widget _weekday(DateTime day, String locale, DaysOfWeekStyle style) => Align(
+    alignment: AlignmentDirectional.centerEnd,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(
+        end: CalendarCellMetrics.weekdayEndInset,
+      ),
+      child: ExcludeSemantics(
+        child: Text(
+          (_weekdayFormatCache[locale] ??= DateFormat.E(locale)).format(day),
+          maxLines: 1,
+          softWrap: false,
+          style: CalendarWeekend.isWeekend(day)
+              ? style.weekendStyle
+              : style.weekdayStyle,
         ),
       ),
     ),
@@ -349,16 +477,19 @@ class _CalendarTable extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) => _table(
               context,
-              rowsHeight:
-                  constraints.maxHeight - CalendarCellMetrics.weekdayRowHeight,
+              area: Size(
+                constraints.maxWidth,
+                constraints.maxHeight - CalendarCellMetrics.weekdayRowHeight,
+              ),
             ),
           ),
         )
       : _table(context);
 
-  /// The grid, whose rows share [rowsHeight], or are as high as their markers
-  /// need without one.
-  Widget _table(BuildContext context, {double? rowsHeight}) {
+  /// The grid, whose rows share the height of [area], or are as high as their
+  /// markers need without one.
+  Widget _table(BuildContext context, {Size? area}) {
+    final rowsHeight = area?.height;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
@@ -410,6 +541,44 @@ class _CalendarTable extends StatelessWidget {
     final weekNumbers = theme.textTheme.labelSmall!.copyWith(
       color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
     );
+    final weekdayStyle = !fillsHeight
+        ? weekdays
+        : DaysOfWeekStyle(
+            weekdayStyle: weekdays.weekdayStyle.copyWith(
+              fontSize: CalendarCellMetrics.weekdayTextSize,
+            ),
+            weekendStyle: weekdays.weekendStyle.copyWith(
+              fontSize: CalendarCellMetrics.weekdayTextSize,
+            ),
+          );
+    final titleLook = area == null
+        ? null
+        : _titleLookIn(
+            area,
+            context,
+            accent: accent,
+            cellStyle: cellStyle,
+            weekendNumber: appearance.highlightWeekends
+                ? weekdays.weekendStyle.color
+                : null,
+          );
+    // With titles the whole cell is built with the markers, which can tell
+    // their page (`CalendarTitleCell`).
+    Widget dayCell(
+      DateTime day,
+      DateTime focusedDay, {
+      bool isOutside = false,
+    }) => titleLook != null
+        ? const SizedBox.expand()
+        : _buildDayCell(
+            day,
+            isOutside: isOutside,
+            now: now,
+            accent: accent,
+            bloc: calendarBloc,
+            railHeight: fitAround(focusedDay).railHeight,
+            cellStyle: cellStyle,
+          );
 
     final calendar = TableCalendar<CalendarEvent>(
       firstDay: _firstDay,
@@ -471,16 +640,7 @@ class _CalendarTable extends StatelessWidget {
           color: colorScheme.onSurfaceVariant,
         ),
       ),
-      daysOfWeekStyle: !fillsHeight
-          ? weekdays
-          : DaysOfWeekStyle(
-              weekdayStyle: weekdays.weekdayStyle.copyWith(
-                fontSize: CalendarCellMetrics.weekdayTextSize,
-              ),
-              weekendStyle: weekdays.weekendStyle.copyWith(
-                fontSize: CalendarCellMetrics.weekdayTextSize,
-              ),
-            ),
+      daysOfWeekStyle: weekdayStyle,
       calendarStyle: CalendarStyle(
         // Show leading/trailing days from adjacent months, faded so the
         // focused month still reads as the primary content (the fade itself
@@ -501,43 +661,16 @@ class _CalendarTable extends StatelessWidget {
                   fontWeight: FontWeight.w400,
                   color: colorScheme.onSurfaceVariant,
                 ),
+                hairline: titleLook?.hairline,
               ),
-        defaultBuilder: (context, day, focusedDay) => _buildDayCell(
-          day,
-          isOutside: false,
-          now: now,
-          accent: accent,
-          bloc: calendarBloc,
-          railHeight: fitAround(focusedDay).railHeight,
-          cellStyle: cellStyle,
-        ),
-        todayBuilder: (context, day, focusedDay) => _buildDayCell(
-          day,
-          isOutside: false,
-          now: now,
-          accent: accent,
-          bloc: calendarBloc,
-          railHeight: fitAround(focusedDay).railHeight,
-          cellStyle: cellStyle,
-        ),
-        selectedBuilder: (context, day, focusedDay) => _buildDayCell(
-          day,
-          isOutside: false,
-          now: now,
-          accent: accent,
-          bloc: calendarBloc,
-          railHeight: fitAround(focusedDay).railHeight,
-          cellStyle: cellStyle,
-        ),
-        outsideBuilder: (context, day, focusedDay) => _buildDayCell(
-          day,
-          isOutside: fadesOutside,
-          now: now,
-          accent: accent,
-          bloc: calendarBloc,
-          railHeight: fitAround(focusedDay).railHeight,
-          cellStyle: cellStyle,
-        ),
+        dowBuilder: titleLook == null
+            ? null
+            : (context, day) => _weekday(day, l10n.localeName, weekdayStyle),
+        defaultBuilder: (context, day, focusedDay) => dayCell(day, focusedDay),
+        todayBuilder: (context, day, focusedDay) => dayCell(day, focusedDay),
+        selectedBuilder: (context, day, focusedDay) => dayCell(day, focusedDay),
+        outsideBuilder: (context, day, focusedDay) =>
+            dayCell(day, focusedDay, isOutside: fadesOutside),
         headerTitleBuilder: (context, day) {
           final title =
               (_monthYearFormatCache[l10n.localeName] ??= DateFormat.yMMMM(
@@ -623,15 +756,26 @@ class _CalendarTable extends StatelessWidget {
           final month = rowsHeight != null && fadesOutside
               ? _monthOfPage(context)
               : state.focusedDay;
+          // The cell's own answer, from the gate the builder table applies:
+          // the two must agree, or a day fades by halves.
+          final isOutside =
+              fadesOutside &&
+              (day.month != month.month || day.year != month.year);
+          if (titleLook != null) {
+            return _buildTitleCell(
+              day,
+              events,
+              look: titleLook,
+              rowHeight: rowsHeight! / _weekRowsAround(month),
+              isOutside: isOutside,
+              now: now,
+            );
+          }
           return _buildMarkers(
             day,
             events,
             fit: fitAround(month),
-            // The cell's own answer, from the gate the builder table applies:
-            // the two must agree, or a day fades by halves.
-            isOutside:
-                fadesOutside &&
-                (day.month != month.month || day.year != month.year),
+            isOutside: isOutside,
             surface: colorScheme.surface,
             cellStyle: cellStyle,
           );

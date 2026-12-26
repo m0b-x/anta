@@ -28,9 +28,9 @@ import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/sidebar_hidden.dart';
-import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/calendar_month_header.dart';
+import 'package:anta/widgets/calendar_title_cell.dart';
 import 'package:anta/widgets/calendar_toolbar.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
@@ -830,7 +830,7 @@ void main() {
       expect(calendar.state, home);
       expect(
         tester
-            .widget<CalendarDayCell>(calendar.cell(home.selectedDay))
+            .widget<CalendarTitleCell>(calendar.cell(home.selectedDay))
             .isOutside,
         isFalse,
       );

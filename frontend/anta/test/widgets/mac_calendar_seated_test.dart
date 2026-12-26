@@ -366,7 +366,9 @@ void main() {
     ]) {
       testWidgets('a day and its bars keep one strength while $name turns the '
           'page', (tester) async {
-        await calendar.pump(tester);
+        // The phone's cell and its bars are two widgets; a cell with titles is
+        // one.
+        await calendar.pump(tester, surface: small);
         // Inside the page of June, outside on that of July.
         await calendar.dispatch(
           tester,
@@ -424,10 +426,7 @@ void main() {
               MaterialPageRoute<void>(builder: (_) => const CalendarPage()),
             ),
           );
-          await calendar.waitFor(
-            tester,
-            () => find.byType(CalendarDayBars).evaluate().isNotEmpty,
-          );
+          await calendar.waitForGrid(tester);
           await calendar.settle(tester);
         }),
         isEmpty,
@@ -797,7 +796,8 @@ void main() {
     });
   });
 
-  group('a cell', () {
+  // With titles: `mac_calendar_titles_test.dart`.
+  group('a cell with no room for titles', () {
     /// Reads what the markers of [day] say and count.
     (int, int, String) marks(WidgetTester tester, DateTime day) {
       final bars = calendar.bars(day);
@@ -809,10 +809,10 @@ void main() {
       );
     }
 
-    testWidgets('today: names no event on the grid, only its number and bars', (
+    testWidgets('names no event on the grid, only its number and bars', (
       tester,
     ) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small);
       for (final title in ['Dentist', 'Leg day', 'Six 1', 'Whit 1']) {
         expect(
           find.descendant(of: calendar.table, matching: find.text(title)),
@@ -825,7 +825,7 @@ void main() {
 
     testWidgets('with six events draws two bars and "+4": the count takes the '
         'third place', (tester) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small, format: twoWeeks);
       expect(marks(tester, SeatedCalendar.six), (6, 3, 'Six 1, Six 2, +4'));
       expect(
         find.descendant(
@@ -838,7 +838,7 @@ void main() {
 
     testWidgets('on a holiday counts it among its bars, after the events: '
         'three of them leave it unseen in "+2"', (tester) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small, day: SeatedCalendar.holiday);
       expect(marks(tester, SeatedCalendar.holiday), (
         4,
         3,
@@ -848,7 +848,7 @@ void main() {
 
     testWidgets('is a day to semantics, with a tap and a long press, no id, '
         'and its events beside it', (tester) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small);
       final data = semantics(tester, calendar.cell(SeatedCalendar.one));
       expect(data.label, 'Wednesday, June 11, 2025');
       expect(data.identifier, isEmpty);
@@ -961,10 +961,8 @@ void main() {
         moreOrLessEquals((680 - 48) / 6, epsilon: 0.01),
       );
       expect(tester.getSize(panel).height, 747);
-      expect(
-        tester.widget<CalendarDayBars>(calendar.bars(SeatedCalendar.two)).bars,
-        hasLength(1),
-      );
+      expect(calendar.inCell(SeatedCalendar.two, 'Leg day'), findsOneWidget);
+      expect(calendar.inCell(SeatedCalendar.two, 'Checkup'), findsNothing);
     });
   });
 
@@ -1437,7 +1435,7 @@ void main() {
     testWidgets('from a page over the window it reads its settings again', (
       tester,
     ) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small);
       expect(most(tester), 3);
       unawaited(
         calendar.shell.navigator.push(
@@ -1457,7 +1455,7 @@ void main() {
 
     testWidgets('from a page over it in its column it reads its settings '
         'again', (tester) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small);
       final entry = calendar.shell.cover(const StubPage('over'));
       await calendar.settle(tester);
       expect(calendar.page.hitTestable(), findsNothing);
@@ -1557,7 +1555,7 @@ void main() {
     }
 
     testWidgets('today: from a panel over it, it does not', (tester) async {
-      await calendar.pump(tester);
+      await calendar.pump(tester, surface: small);
       await calendar.click(tester, row('leg'));
       await calendar.real(
         tester,
@@ -1587,10 +1585,7 @@ void main() {
       addTearDown(() => GetIt.I.unregister<NavigationHistoryService>());
       await calendar.pumpShell(tester);
       await calendar.real(tester, AppNavigator.restoreLastLocation);
-      await calendar.waitFor(
-        tester,
-        () => find.byType(CalendarDayBars).evaluate().isNotEmpty,
-      );
+      await calendar.waitForGrid(tester);
       await calendar.settle(tester);
 
       expect(calendar.shell.controller.section, calendarPlace);

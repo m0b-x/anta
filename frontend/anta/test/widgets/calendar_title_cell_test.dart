@@ -1,0 +1,765 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_cell_metrics.dart';
+import 'package:anta/constants/calendar_colors.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/day_bar.dart';
+import 'package:anta/models/day_cell_tint.dart';
+import 'package:anta/models/day_rail_mark.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/services/day_titles_resolver.dart';
+import 'package:anta/utils/marker_contrast.dart';
+import 'package:anta/widgets/calendar_day_bars.dart';
+import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/calendar_day_rail.dart';
+import 'package:anta/widgets/calendar_title_cell.dart';
+
+import '../goldens/support/golden_fonts.dart';
+
+/// A cell of the Mac's grid that names its events, on its own: what it holds,
+/// where that stands, and how it is drawn (`docs/macos-calendar-spec.md` §3 to
+/// §5). In the real font, for what is cut goes by its width.
+void main() {
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+  });
+
+  final day = DateTime.utc(2025, 6, 18);
+  const blue = Color(0xFF1E88E5);
+  const yellow = Color(0xFFFDD835);
+
+  CalendarEvent event(String title, {bool allDay = true}) => CalendarEvent(
+    id: title,
+    title: title,
+    categoryId: 'gym',
+    startDate: day,
+    rule: const OneTimeRecurrence(),
+    time: allDay ? null : const EventTime(startMinute: 9 * 60),
+  );
+
+  DayTitle title(
+    String name, {
+    Color color = blue,
+    bool allDay = true,
+    bool missed = false,
+    bool hollow = false,
+  }) => DayTitle(
+    event: event(name, allDay: allDay),
+    color: color,
+    missed: missed,
+    hollow: hollow,
+    partnerLabel: hollow ? 'From Ana' : null,
+  );
+
+  List<DayTitle> titles(int count) => [
+    for (var i = 1; i <= count; i++) title('E$i'),
+  ];
+
+  const money = DayBar(
+    key: 'money',
+    color: CalendarColors.moneyNegative,
+    priority: 0,
+    semanticLabel: 'Spent',
+  );
+  const fast = DayBar(
+    key: 'fasting:orthodox',
+    color: CalendarColors.fasting,
+    priority: 1,
+    semanticLabel: 'Fast',
+  );
+
+  Future<void> pump(
+    WidgetTester tester,
+    DayTitles content, {
+    Size size = const Size(103, 136),
+    CalendarAppearance appearance = const CalendarAppearance(),
+    CalendarCellStyle cellStyle = CalendarCellStyle.solid,
+    int? cap = CalendarCellMetrics.monthTitleCap,
+    bool isDark = false,
+    Locale locale = const Locale('en'),
+    double zoom = 1,
+    bool isToday = false,
+    bool isSelected = false,
+    bool isOutside = false,
+    bool isWeekend = false,
+    bool isFirstColumn = false,
+    DayCellTint tint = DayCellTint.empty,
+    Color? fastingNumberColor,
+    List<DayRailMark> railMarks = const [],
+    String? railLabel,
+    Color? weekendNumber,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      theme: isDark ? AppTheme.dark() : AppTheme.light(),
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: MediaQuery.withClampedTextScaling(
+        minScaleFactor: zoom,
+        maxScaleFactor: zoom,
+        child: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox.fromSize(
+              size: size,
+              child: Builder(
+                builder: (context) => CalendarTitleCell(
+                  day: day,
+                  look: CalendarTitleLook.of(
+                    context,
+                    appearance: appearance,
+                    cellStyle: cellStyle,
+                    accent: Theme.of(context).colorScheme.primary,
+                    weekendNumber: weekendNumber,
+                    cellWidth: size.width,
+                    cap: cap,
+                  ),
+                  content: content,
+                  rowHeight: size.height,
+                  isToday: isToday,
+                  isSelected: isSelected,
+                  isOutside: isOutside,
+                  isWeekend: isWeekend,
+                  isFirstColumn: isFirstColumn,
+                  tint: tint,
+                  fastingNumberColor: fastingNumberColor,
+                  railMarks: railMarks,
+                  railLabel: railLabel,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  final cell = find.byType(CalendarTitleCell);
+
+  /// The box a chip draws, which is the nearest one round its title.
+  Finder chip(String name) => find
+      .ancestor(of: find.text(name), matching: find.byType(DecoratedBox))
+      .first;
+
+  BoxDecoration decorationOf(WidgetTester tester, Finder box) =>
+      tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+
+  /// What a chip's stripe draws: the one box inside the chip's.
+  BoxDecoration stripe(WidgetTester tester, String name) => decorationOf(
+    tester,
+    find.descendant(of: chip(name), matching: find.byType(DecoratedBox)),
+  );
+
+  TextStyle styleOf(WidgetTester tester, String text) =>
+      tester.renderObject<RenderParagraph>(find.text(text)).text.style!;
+
+  ColorScheme schemeOf(WidgetTester tester) =>
+      Theme.of(tester.element(cell)).colorScheme;
+
+  /// What lies behind [text]: every box painted before it and under it, a
+  /// gradient at its strongest.
+  Color groundOf(WidgetTester tester, Finder text) {
+    final at = tester.getCenter(text);
+    final target = tester.element(text);
+    var ground = schemeOf(tester).surface;
+    var isBefore = true;
+    void look(Element element) {
+      if (element == target) isBefore = false;
+      if (!isBefore) return;
+      if (element.widget case DecoratedBox(
+        decoration: final BoxDecoration decoration,
+      )) {
+        final box = element.renderObject! as RenderBox;
+        final color = decoration.gradient?.colors.last ?? decoration.color;
+        if (color != null &&
+            (box.localToGlobal(Offset.zero) & box.size).contains(at)) {
+          ground = Color.alphaBlend(color, ground);
+        }
+      }
+      element.visitChildren(look);
+    }
+
+    look(tester.element(cell));
+    return ground;
+  }
+
+  double contrastOf(WidgetTester tester, String text) {
+    final ground = groundOf(tester, find.text(text));
+    final drawn = Color.alphaBlend(styleOf(tester, text).color!, ground);
+    return MarkerContrast.contrastRatio(
+      drawn.computeLuminance(),
+      ground.computeLuminance(),
+    );
+  }
+
+  group('what a row has room for', () {
+    // The table of §3: the row, then the titles of a day whose events all fit
+    // and of one with more, without a holiday and with one.
+    for (final (name, rowHeight, cap, all, some, allHoliday, someHoliday) in [
+      ('Month of five weeks at 800', 136.0, 4, 4, 4, 4, 3),
+      ('Month of six weeks at 800', 680 / 6, 4, 4, 3, 3, 2),
+      ('2 Weeks at 800', 340.0, null, 15, 14, 14, 13),
+      ('2 Weeks at 480', 180.0, null, 7, 6, 6, 5),
+      ('Week at 480', 360.0, null, 16, 15, 15, 14),
+    ]) {
+      test('$name: $all titles, $some and more, with a holiday $allHoliday, '
+          '$someHoliday and more', () {
+        int fit(int events, {bool hasHoliday = false}) => fitCalendarTitles(
+          rowHeight: rowHeight,
+          line: 15,
+          events: events,
+          hasHoliday: hasHoliday,
+          bars: 0,
+          cap: cap,
+        ).titles;
+        expect(fit(all), all);
+        expect(fit(all + 1), some);
+        expect(fit(40), some);
+        expect(fit(allHoliday, hasHoliday: true), allHoliday);
+        expect(fit(allHoliday + 1, hasHoliday: true), someHoliday);
+      });
+    }
+
+    test('a bar takes 4.5 of it', () {
+      int fit(double rowHeight, int bars) => fitCalendarTitles(
+        rowHeight: rowHeight,
+        line: 15,
+        events: 4,
+        hasHoliday: false,
+        bars: bars,
+        cap: 4,
+      ).titles;
+      // Four chips of 18 with 2 between, under 29 and over 3.
+      expect(fit(110, 0), 4);
+      expect(fit(114.4, 1), 3);
+      expect(fit(114.5, 1), 4);
+      expect(fit(119, 2), 4);
+    });
+
+    for (final (zoom, line, least) in [
+      (1.0, 15.0, 67.0),
+      (1.3, 19.0, 75.0),
+      (2.0, 20.0, 77.0),
+    ]) {
+      test('at a text zoom of $zoom a line is $line, and the lowest row, '
+          '$least, holds a title and "+N more"', () {
+        final scaler = TextScaler.linear(zoom).clamp(maxScaleFactor: 1.34);
+        expect(CalendarCellMetrics.lineHeight(scaler), line);
+        expect(CalendarCellMetrics.titleMinRowHeight(scaler), least);
+        expect(
+          fitCalendarTitles(
+            rowHeight: least,
+            line: line,
+            events: 9,
+            hasHoliday: false,
+            bars: 0,
+            cap: 4,
+          ).titles,
+          1,
+        );
+      });
+    }
+
+    test('"+N more" stands without a title over it, and only where the lowest '
+        'row cannot hold it beside a holiday and two bars do those go', () {
+      CalendarTitleFit fit(double rowHeight) => fitCalendarTitles(
+        rowHeight: rowHeight,
+        line: 15,
+        events: 5,
+        hasHoliday: true,
+        bars: 2,
+        cap: 4,
+      );
+      expect(fit(73), (titles: 0, bars: 2));
+      expect(fit(67), (titles: 0, bars: 0));
+    });
+  });
+
+  group('where it stands', () {
+    testWidgets('the number in 24 at the top end, the first line at 29, a chip '
+        '18 high and 2 to the next, "+N more" in a line of 15, 6 further in', (
+      tester,
+    ) async {
+      await pump(tester, DayTitles(titles: titles(5)));
+      final number = find
+          .ancestor(of: find.text('18'), matching: find.byType(Container))
+          .first;
+      expect(tester.getRect(number), const Rect.fromLTWH(103 - 28, 4, 24, 24));
+      expect(tester.widget<Text>(find.text('18')).style!.fontSize, 13);
+      for (var i = 0; i < 4; i++) {
+        expect(
+          tester.getRect(chip('E${i + 1}')),
+          Rect.fromLTRB(4, 29 + i * 20, 99, 47 + i * 20),
+        );
+      }
+      // 4, the stripe of 3, 4, and the title.
+      expect(tester.getRect(find.text('E1')).left, 4 + 11);
+      final more = find.text('+1 more');
+      expect(tester.getRect(more).left, 10);
+      expect(tester.getRect(more).center.dy, 29 + 80 + 7.5);
+      expect(tester.getRect(more).bottom, lessThanOrEqualTo(136 - 3));
+      expect(find.text('E5'), findsNothing);
+    });
+
+    testWidgets("the holiday's name first, in a line of its own", (
+      tester,
+    ) async {
+      await pump(tester, DayTitles(holiday: 'Whit Monday', titles: titles(4)));
+      final name = tester.getRect(find.text('Whit Monday'));
+      expect(name.left, 10);
+      expect(name.center.dy, 29 + 7.5);
+      expect(tester.getRect(chip('E1')).top, 29 + 17);
+      expect(find.text('E4'), findsOneWidget);
+    });
+
+    testWidgets('fasting and the money at the bottom, 4 up, at most two, and '
+        'no "+N" of theirs', (tester) async {
+      await pump(
+        tester,
+        DayTitles(titles: titles(1), bars: const [fast, money, fast]),
+      );
+      final bars = tester.widget<CalendarDayBars>(find.byType(CalendarDayBars));
+      expect(bars.maxBars, 2);
+      expect(tester.getRect(find.byType(CalendarDayBars)).bottom, 136 - 4);
+      expect(find.textContaining('+'), findsNothing);
+      expect(
+        tester.getSemantics(find.byType(CalendarDayBars)).label,
+        'Fast, Spent, Fast',
+      );
+    });
+
+    for (final (style, start) in [
+      (DayRailStyle.none, 4.0),
+      (DayRailStyle.line, 7.0),
+      (DayRailStyle.dot, 12.0),
+    ]) {
+      testWidgets('what it says $start from the start with the rail '
+          '${style.name}, on a day the rail draws nothing on too', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          DayTitles(holiday: 'Whit Monday', titles: titles(1)),
+          appearance: CalendarAppearance(dayRailStyle: style),
+        );
+        expect(tester.getRect(chip('E1')).left, start);
+        expect(tester.getRect(find.text('Whit Monday')).left, start + 6);
+      });
+    }
+
+    testWidgets('the rail in its lane, as tall as the row less 12 and never '
+        'over 120', (tester) async {
+      const mark = DayRailMark(
+        key: 'event:a',
+        color: blue,
+        priority: 0,
+        missed: false,
+        semanticLabel: 'Leg day',
+      );
+      for (final (row, height) in [(113.0, 101.0), (340.0, 120.0)]) {
+        await pump(
+          tester,
+          DayTitles.empty,
+          size: Size(103, row),
+          appearance: const CalendarAppearance(dayRailStyle: DayRailStyle.line),
+          railMarks: const [mark],
+          railLabel: 'Leg day',
+        );
+        expect(
+          tester.getRect(find.byType(CalendarDayRail)),
+          Rect.fromLTWH(1.5, 5.5, 3, height),
+        );
+        expect(
+          tester.getSemantics(find.byType(CalendarDayBars)).label,
+          'Leg day',
+        );
+      }
+    });
+
+    testWidgets('a line on top and at the start, which the first column has '
+        'none of', (tester) async {
+      BoxBorder border() {
+        final box = tester.widget<DecoratedBox>(
+          find.descendant(of: cell, matching: find.byType(DecoratedBox)).first,
+        );
+        return (box.decoration as BoxDecoration).border!;
+      }
+
+      await pump(tester, DayTitles.empty);
+      final line = BorderSide(color: schemeOf(tester).rowDivider);
+      expect(border(), BorderDirectional(top: line, start: line));
+      await pump(tester, DayTitles.empty, isFirstColumn: true);
+      expect(border(), BorderDirectional(top: line));
+    });
+  });
+
+  group('how it is drawn', () {
+    for (final isDark in [false, true]) {
+      final theme = isDark ? 'dark' : 'light';
+
+      testWidgets('$theme: an all-day event on a ground of its colour at 18 %, '
+          'a timed one on none', (tester) async {
+        await pump(
+          tester,
+          DayTitles(titles: [title('Day'), title('Timed', allDay: false)]),
+          isDark: isDark,
+        );
+        expect(
+          decorationOf(tester, chip('Day')).color,
+          blue.withValues(alpha: 0.18),
+        );
+        expect(decorationOf(tester, chip('Timed')).color, isNull);
+        for (final name in ['Day', 'Timed']) {
+          expect(stripe(tester, name).color, blue);
+          final style = styleOf(tester, name);
+          expect(style.color, schemeOf(tester).onSurface);
+          expect(style.fontSize, 11);
+          expect(style.fontWeight, FontWeight.w500);
+          expect(style.decoration, isNot(TextDecoration.lineThrough));
+        }
+      });
+
+      testWidgets('$theme: a missed one struck, its stripe at 35 % and half a '
+          'ground', (tester) async {
+        await pump(
+          tester,
+          DayTitles(titles: [title('Gone', missed: true)]),
+          isDark: isDark,
+        );
+        final style = styleOf(tester, 'Gone');
+        expect(style.decoration, TextDecoration.lineThrough);
+        expect(style.color, schemeOf(tester).onSurfaceVariant);
+        expect(stripe(tester, 'Gone').color!.a, closeTo(0.35, 0.005));
+        expect(
+          decorationOf(tester, chip('Gone')).color!.a,
+          closeTo(0.09, 0.005),
+        );
+      });
+
+      testWidgets("$theme: a partner's by outlines that reach 3 : 1, an "
+          'all-day one round the whole of it', (tester) async {
+        await pump(
+          tester,
+          DayTitles(
+            titles: [
+              title('Day', color: yellow, hollow: true),
+              title('Timed', color: yellow, hollow: true, allDay: false),
+            ],
+          ),
+          isDark: isDark,
+        );
+        for (final name in ['Day', 'Timed']) {
+          final drawn = stripe(tester, name);
+          expect(drawn.color, isNull);
+          expect(
+            MarkerContrast.contrastRatio(
+              (drawn.border! as Border).top.color.computeLuminance(),
+              schemeOf(tester).surface.computeLuminance(),
+            ),
+            greaterThanOrEqualTo(3),
+          );
+          expect(styleOf(tester, name).color, schemeOf(tester).onSurface);
+        }
+        final day = decorationOf(tester, chip('Day'));
+        expect(day.color, isNull);
+        expect(day.border, stripe(tester, 'Day').border);
+        expect(decorationOf(tester, chip('Timed')).border, isNull);
+      });
+
+      testWidgets('$theme: a stripe near the ground has its hairline', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          DayTitles(titles: [title('Pale', color: yellow)]),
+          isDark: isDark,
+        );
+        expect(stripe(tester, 'Pale').border, isDark ? isNull : isNotNull);
+      });
+
+      testWidgets('$theme: the selected day is a tinted cell with a line, '
+          'without a disc, over the wash of its tint', (tester) async {
+        final wash = blue.withValues(alpha: 0.28);
+        await pump(
+          tester,
+          DayTitles.empty,
+          isDark: isDark,
+          isSelected: true,
+          tint: DayCellTint(wash: wash),
+        );
+        final boxes = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: cell, matching: find.byType(DecoratedBox)),
+            )
+            .map((box) => box.decoration as BoxDecoration)
+            .toList();
+        final accent = schemeOf(tester).primary;
+        expect(boxes, hasLength(3), reason: 'the lines, the tint, the day');
+        expect(boxes[1].color, wash);
+        expect(boxes[2].color, accent.withValues(alpha: 0.09));
+        expect((boxes[2].border! as Border).top.width, 1);
+        expect(boxes[2].borderRadius, BorderRadius.circular(6));
+        expect(
+          tester.getRect(
+            find.descendant(of: cell, matching: find.byType(DecoratedBox)).last,
+          ),
+          const Rect.fromLTRB(1.5, 1.5, 101.5, 134.5),
+        );
+        final number = styleOf(tester, '18');
+        expect(number.color, schemeOf(tester).onSurface);
+        expect(number.fontWeight, FontWeight.w700);
+      });
+
+      for (final style in CalendarTodayStyle.values) {
+        testWidgets('$theme: today is ${style.name} in a disc of 24, on the '
+            "selected day and on a neighbour's page too", (tester) async {
+          for (final (isSelected, isOutside) in [
+            (false, false),
+            (true, false),
+            (true, true),
+            (false, true),
+          ]) {
+            await pump(
+              tester,
+              DayTitles(titles: titles(1)),
+              isDark: isDark,
+              appearance: CalendarAppearance(todayStyle: style),
+              isToday: true,
+              isSelected: isSelected,
+              isOutside: isOutside,
+            );
+            final accent = schemeOf(tester).primary;
+            final disc = find
+                .ancestor(
+                  of: find.text('18'),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first;
+            expect(tester.getSize(disc), const Size(24, 24));
+            final drawn = decorationOf(tester, disc);
+            final number = styleOf(tester, '18');
+            expect(number.fontWeight, FontWeight.w700);
+            switch (style) {
+              case CalendarTodayStyle.tonal:
+                expect(drawn.color, accent.withValues(alpha: 0.16));
+                expect(number.color, accent);
+              case CalendarTodayStyle.ring:
+                expect((drawn.border! as Border).top.width, 1.6);
+                expect(number.color, accent);
+              case CalendarTodayStyle.filled:
+                expect(drawn.color, accent);
+                expect(number.color!.a, greaterThan(0.8));
+            }
+            // What stands in the cell goes by the page's month alone.
+            expect(
+              styleOf(tester, 'E1').color!.a,
+              closeTo(isOutside ? 0.65 : 1, 0.005),
+            );
+          }
+        });
+      }
+
+      testWidgets("$theme: on a neighbour's page every text is at 65 % and "
+          'every ground, stripe and bar at 35 %, the selection at its full '
+          'strength', (tester) async {
+        await pump(
+          tester,
+          DayTitles(
+            holiday: 'Whit',
+            titles: [
+              title('Day'),
+              title('Gone', missed: true, allDay: false),
+              title('Theirs', hollow: true),
+              ...titles(4),
+            ],
+            bars: const [money],
+          ),
+          size: const Size(103, 160),
+          isDark: isDark,
+          isOutside: true,
+          isSelected: true,
+          tint: DayCellTint(
+            wash: blue.withValues(alpha: 0.2),
+            edge: blue.withValues(alpha: 0.5),
+          ),
+        );
+        for (final text in ['18', 'Whit', 'Day', 'Gone', '+3 more']) {
+          expect(styleOf(tester, text).color!.a, closeTo(0.65, 0.005));
+        }
+        expect(stripe(tester, 'Day').color!.a, closeTo(0.35, 0.005));
+        expect(
+          decorationOf(tester, chip('Day')).color!.a,
+          closeTo(0.18 * 0.35, 0.005),
+        );
+        expect(
+          tester.widget<CalendarDayBars>(find.byType(CalendarDayBars)).opacity,
+          CalendarDayCell.outsideAlpha,
+        );
+        final boxes = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: cell, matching: find.byType(DecoratedBox)),
+            )
+            .map((box) => box.decoration as BoxDecoration)
+            .toList();
+        expect(boxes[1].color!.a, closeTo(0.2 * 0.35, 0.005));
+        expect(boxes[2].color!.a, closeTo(0.09, 0.005));
+        expect(boxes[3].color!.a, closeTo(0.5 * 0.35, 0.005));
+      });
+
+      testWidgets('$theme: a weekend and strong fasting colour the number, the '
+          'fast before the weekend', (tester) async {
+        const weekend = Color(0xFFB3261E);
+        await pump(
+          tester,
+          DayTitles.empty,
+          isDark: isDark,
+          isWeekend: true,
+          weekendNumber: weekend,
+        );
+        expect(styleOf(tester, '18').color, weekend);
+        expect(styleOf(tester, '18').fontWeight, FontWeight.w500);
+        await pump(
+          tester,
+          DayTitles.empty,
+          isDark: isDark,
+          isWeekend: true,
+          weekendNumber: weekend,
+          fastingNumberColor: CalendarColors.fasting,
+        );
+        expect(styleOf(tester, '18').color, CalendarColors.fasting);
+        expect(styleOf(tester, '18').fontWeight, FontWeight.w700);
+        await pump(tester, DayTitles.empty, isDark: isDark, isWeekend: true);
+        expect(styleOf(tester, '18').color, schemeOf(tester).onSurface);
+      });
+
+      testWidgets('$theme: every word reaches 4.5 : 1 on every ground there '
+          'is but one', (tester) async {
+        final colors = {
+          for (final category in CalendarCategories.all) category.color,
+          for (final value in CalendarColors.swatchPalette) Color(value),
+        };
+        expect(colors, isNotEmpty);
+        final failures = <String>[];
+        for (final color in colors) {
+          final washes = [
+            null,
+            color.withValues(
+              alpha: CalendarColors.eventTintAlphaByPriority.first,
+            ),
+          ];
+          for (final wash in washes) {
+            for (final cellStyle in CalendarCellStyle.values) {
+              if (wash == null && cellStyle != CalendarCellStyle.solid) {
+                continue;
+              }
+              for (final isSelected in [false, true]) {
+                for (final isOutside in [false, true]) {
+                  await pump(
+                    tester,
+                    DayTitles(
+                      holiday: 'Whit',
+                      titles: [
+                        title('Day', color: color),
+                        title('Gone', color: color, missed: true),
+                        ...titles(6),
+                      ],
+                    ),
+                    size: const Size(103, 136),
+                    isDark: isDark,
+                    cellStyle: cellStyle,
+                    isSelected: isSelected,
+                    isOutside: isOutside,
+                    tint: DayCellTint(wash: wash),
+                  );
+                  for (final text in ['Whit', 'Day', 'Gone', '+5 more']) {
+                    final ratio = contrastOf(tester, text);
+                    // A title on an all-day ground, on the strongest wash
+                    // there is, on the selected day: 4.4 in light, and yellow
+                    // in dark 4.0.
+                    final floor = text == 'Day' && wash != null && isSelected
+                        ? 4.0
+                        : 4.5;
+                    if (ratio < floor) {
+                      failures.add(
+                        '$text ${ratio.toStringAsFixed(2)} on '
+                        '${color.toARGB32().toRadixString(16)} '
+                        'wash ${wash != null} ${cellStyle.name} '
+                        'selected $isSelected outside $isOutside',
+                      );
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        expect(failures, isEmpty, reason: failures.join('\n'));
+      });
+    }
+  });
+
+  group('"+N more"', () {
+    for (final (locale, words) in [
+      ('en', '+5 more'),
+      ('de', '+5 weitere'),
+      ('ro', '+încă 5'),
+    ]) {
+      for (final zoom in [1.0, 1.3, 2.0]) {
+        testWidgets('$locale at a text zoom of $zoom is whole in a cell of '
+            '103, and the number alone, whole, where the words are not', (
+          tester,
+        ) async {
+          final l10n = lookupAppLocalizations(Locale(locale));
+          expect(l10n.calendarMoreEvents(5), words);
+          final clamped = zoom.clamp(1.0, 1.34);
+          for (final width in [103.0, 63.0]) {
+            await pump(
+              tester,
+              DayTitles(titles: titles(9)),
+              // Four titles and the count, at the largest line there is.
+              size: Size(width, 152),
+              locale: Locale(locale),
+              zoom: clamped,
+            );
+            final more = find.textContaining('+');
+            final shown = tester.widget<Text>(more).data!;
+            final drawn = tester.renderObject<RenderParagraph>(more);
+            expect(
+              drawn.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(drawn.size.width),
+              reason: '$shown in $width',
+            );
+            if (width == 103) expect(shown, words);
+            if (shown != words) expect(shown, '+5');
+          }
+        });
+      }
+    }
+
+    testWidgets('counts the events that have no title, nine in all, and never '
+        'the bars', (tester) async {
+      await pump(
+        tester,
+        DayTitles(
+          holiday: 'Whit',
+          titles: titles(9),
+          bars: const [fast, money],
+        ),
+      );
+      final shown = [
+        for (var i = 1; i <= 9; i++)
+          if (find.text('E$i').evaluate().isNotEmpty) i,
+      ];
+      expect(shown, [1, 2, 3]);
+      expect(find.text('+6 more'), findsOneWidget);
+    });
+  });
+}

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/calendar_colors.dart';
@@ -52,6 +54,11 @@ class CalendarDayBars extends StatelessWidget {
   /// surface. Filled markers keep their hairline rule against the surface.
   final Color? ground;
 
+  /// Whether the markers past [maxBars] are counted in a "+N" that takes the
+  /// last place. Without it they are named in the label alone: in a cell with
+  /// titles, where a "+N" is a count of events.
+  final bool countsHidden;
+
   const CalendarDayBars({
     super.key,
     required this.bars,
@@ -63,6 +70,7 @@ class CalendarDayBars extends StatelessWidget {
     this.opacity = 1.0,
     this.railLabel,
     this.ground,
+    this.countsHidden = true,
   });
 
   /// Diameter of a single dot in [CalendarMarkerStyle.dots] mode.
@@ -159,9 +167,11 @@ class CalendarDayBars extends StatelessWidget {
     }
 
     final theme = Theme.of(context);
-    final hasOverflow = bars.length > maxBars;
+    final hasOverflow = countsHidden && bars.length > maxBars;
     // Reserve the last slot for the "+N" indicator when overflowing.
-    final visibleCount = hasOverflow ? maxBars - 1 : bars.length;
+    final visibleCount = hasOverflow
+        ? maxBars - 1
+        : math.min(bars.length, maxBars);
     final hiddenCount = hasOverflow ? bars.length - visibleCount : 0;
     // Reference luminance of the calendar cell background, resolved once per
     // cell and shared by every marker in it.
@@ -219,7 +229,8 @@ class CalendarDayBars extends StatelessWidget {
     // surfacing as a second node inside this one.
     final label = [
       ?railLabel,
-      for (var i = 0; i < visibleCount; i++) bars[i].semanticLabel,
+      for (final bar in countsHidden ? bars.take(visibleCount) : bars)
+        bar.semanticLabel,
       if (hasOverflow) '+$hiddenCount',
     ].join(', ');
 

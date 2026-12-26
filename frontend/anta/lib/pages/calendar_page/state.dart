@@ -97,6 +97,10 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   AppLocalizations? _barsL10n;
   CalendarMissedDisplay? _barsMissedDisplay;
 
+  /// What a cell names where the Mac's grid has room for titles, built with
+  /// [_barsResolver] and of the same inputs.
+  DayTitlesResolver? _titlesResolver;
+
   bool? _barsRailActive;
 
   /// The two parts of the partner look the bars read: a new photo of the
@@ -154,7 +158,11 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   final Map<DateTime, DayCellTint> _tintOutputCache = {};
   final Map<DateTime, List<DayRailMark>> _railOutputCache = {};
 
-  /// Generation the three output caches above were last built against, or
+  /// The same for [_titlesResolver], filled only while the cells have titles,
+  /// as the bars' is only while they have bars.
+  final Map<DateTime, DayTitles> _titlesOutputCache = {};
+
+  /// Generation the four output caches above were last built against, or
   /// `null` before the first grid build.
   ///
   /// One int folding every input a cell's bars/tint can depend on —

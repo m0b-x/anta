@@ -1,0 +1,462 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/calendar_bounds.dart';
+import 'package:anta/constants/event_presence.dart';
+import 'package:anta/constants/public_holidays.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/services/day_titles_resolver.dart';
+import 'package:anta/services/sidebar_hidden.dart';
+import 'package:anta/widgets/calendar_day_bars.dart';
+import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/calendar_title_cell.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import 'support/layout_errors.dart';
+import 'support/seated_calendar_harness.dart';
+
+/// The Mac Calendar's grid where its cells name their events
+/// (`docs/macos-calendar-spec.md` §3 to §5): when they do, and what a page of
+/// them keeps while it turns. One cell on its own is
+/// `calendar_title_cell_test.dart`.
+void main() {
+  final calendar = SeatedCalendar.register();
+
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+  });
+
+  const wide = SeatedCalendar.wide;
+  const small = SeatedCalendar.small;
+  const month = CalendarFormat.month;
+  const twoWeeks = CalendarFormat.twoWeeks;
+  const week = CalendarFormat.week;
+
+  final titles = find.byType(CalendarTitleCell);
+  final bars = find.byType(CalendarDayCell);
+
+  /// Puts nine events on [day], which has none.
+  Future<void> addNine(WidgetTester tester, DateTime day) async {
+    for (var i = 1; i <= 9; i++) {
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.checkup.copyWith(
+            id: 'nine$i',
+            title: 'Nine $i',
+            startDate: day,
+          ),
+        ),
+      );
+    }
+  }
+
+  int named(WidgetTester tester, DateTime day, String prefix) => tester
+      .widgetList<Text>(
+        find.descendant(
+          of: calendar.titleCell(day),
+          matching: find.byType(Text),
+        ),
+      )
+      .where((text) => text.data!.startsWith(prefix))
+      .length;
+
+  group('a page has titles', () {
+    for (final (surface, format, isColumnHidden, hasTitles, why) in [
+      (wide, month, false, true, 'cells of 103 in rows of 113'),
+      (wide, twoWeeks, false, true, 'cells of 103'),
+      (wide, week, false, true, 'cells of 103'),
+      (const Size(1000, 800), month, false, true, 'cells of 63'),
+      // The sidebar is folded from here on.
+      (const Size(740, 800), month, false, true, 'cells of 60'),
+      (const Size(739, 800), month, false, false, 'cells under 60'),
+      (small, month, false, false, 'cells of 54 in rows of 60'),
+      (small, month, true, false, 'rows of 60'),
+      (small, twoWeeks, false, false, 'cells of 54'),
+      (small, twoWeeks, true, true, 'cells of 100 in rows of 180'),
+      (small, week, false, false, 'cells of 54'),
+      (small, week, true, true, 'cells of 100'),
+    ]) {
+      testWidgets('${hasTitles ? '' : 'or bars '}at ${surface.width.round()} x '
+          '${surface.height.round()} in ${format.name}, the day column '
+          '${isColumnHidden ? 'hidden' : 'shown'}: $why', (tester) async {
+        DayColumnHidden.instance.value = isColumnHidden;
+        expect(
+          await calendar.pump(tester, surface: surface, format: format),
+          isEmpty,
+        );
+        expect(titles, hasTitles ? findsWidgets : findsNothing);
+        expect(bars, hasTitles ? findsNothing : findsWidgets);
+        expect(
+          calendar.inCell(SeatedCalendar.two, 'Leg day'),
+          hasTitles ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    // The bar, the header and the weekdays take 120; six rows share the rest.
+    for (final (zoom, least) in [(1.0, 67), (1.3, 75), (2.0, 77)]) {
+      for (final (height, hasTitles) in [
+        (120.0 + 6 * least, true),
+        (120.0 + 6 * least - 1, false),
+      ]) {
+        testWidgets('${hasTitles ? '' : 'or bars '}at a text zoom of $zoom in '
+            'a window ${height.round()} high, by the height of six rows '
+            'whatever the month has: $least is the least', (tester) async {
+          // Four weeks, in rows half as high again.
+          expect(
+            await calendar.pump(
+              tester,
+              surface: Size(1280, height),
+              day: SeatedCalendar.february,
+              zoom: zoom,
+            ),
+            isEmpty,
+          );
+          expect(titles, hasTitles ? findsWidgets : findsNothing);
+          expect(
+            tester.getSize(calendar.cell(SeatedCalendar.february)).height,
+            moreOrLessEquals((height - 120) / 4, epsilon: 0.01),
+          );
+        });
+      }
+    }
+
+    testWidgets('and keeps them while a month of five weeks turns to one of '
+        'six, each in rows of its own height', (tester) async {
+      await calendar.pump(tester, day: SeatedCalendar.may);
+      final heights = <int, Set<double>>{};
+      final gesture = await tester.startGesture(
+        tester.getCenter(calendar.grid),
+      );
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(-30, 0));
+        await calendar.frame(tester);
+        expect(bars, findsNothing);
+        for (final cell in tester.widgetList<CalendarTitleCell>(titles)) {
+          if (cell.day.day != 14) continue;
+          (heights[cell.day.month] ??= {}).add(cell.rowHeight.roundToDouble());
+          expect(
+            tester.getSize(calendar.titleCell(cell.day)).height,
+            moreOrLessEquals(cell.rowHeight, epsilon: 0.01),
+          );
+        }
+      }
+      await gesture.up();
+      await calendar.settle(tester);
+      expect(heights, {
+        5: {136.0},
+        6: {113.0},
+      });
+    });
+  });
+
+  group('a day of nine events', () {
+    final day = DateTime.utc(2025, 6, 3);
+    final inMay = DateTime.utc(2025, 5, 20);
+
+    for (final (surface, format, on, shown) in [
+      (wide, month, day, 3),
+      (wide, month, inMay, 4),
+      (wide, twoWeeks, day, 9),
+      (wide, week, day, 9),
+      (small, twoWeeks, day, 6),
+      (small, week, day, 9),
+    ]) {
+      testWidgets('names $shown at ${surface.width.round()} x '
+          '${surface.height.round()} in ${format.name}'
+          '${on == inMay ? ' of five weeks' : ''}', (tester) async {
+        DayColumnHidden.instance.value = surface == small;
+        await calendar.pump(tester, surface: surface, day: on, format: format);
+        expect(await layoutErrorsDuring(() => addNine(tester, on)), isEmpty);
+        expect(named(tester, on, 'Nine'), shown);
+        expect(named(tester, on, '+'), shown == 9 ? 0 : 1);
+        if (shown < 9) {
+          expect(calendar.inCell(on, '+${9 - shown} more'), findsOneWidget);
+        }
+        // In the order of the day.
+        final names = tester
+            .widget<CalendarTitleCell>(calendar.titleCell(on))
+            .content
+            .titles;
+        expect(
+          names.map((title) => title.event),
+          calendar.bloc.eventsForDay(on),
+        );
+      });
+    }
+
+    testWidgets('counts no holiday: it has its own line, first', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      final info = PublicHolidays.holidayOn(SeatedCalendar.holiday)!;
+      final name = PublicHolidays.labelOf(
+        info,
+        lookupAppLocalizations(const Locale('en')),
+      );
+      expect(calendar.inCell(SeatedCalendar.holiday, name), findsOneWidget);
+      expect(named(tester, SeatedCalendar.holiday, 'Whit'), greaterThan(2));
+      expect(named(tester, SeatedCalendar.holiday, '+'), 0);
+    });
+
+    testWidgets('says the same whatever the most bars and their style are', (
+      tester,
+    ) async {
+      await calendar.real(tester, () async {
+        await calendar.settings.setCalendarMaxDayBars(1);
+        await calendar.settings.setCalendarMarkerStyle(
+          CalendarMarkerStyle.dots,
+        );
+      });
+      await calendar.pump(tester);
+      expect(named(tester, SeatedCalendar.six, 'Six'), 3);
+      expect(calendar.inCell(SeatedCalendar.six, '+3 more'), findsOneWidget);
+      expect(find.byType(CalendarDayBars), findsNothing);
+    });
+  });
+
+  for (final locale in ['en', 'de', 'ro']) {
+    for (final zoom in [1.0, 1.3, 2.0]) {
+      for (final (surface, isDark) in [
+        (wide, false),
+        (wide, true),
+        (const Size(1000, 800), false),
+      ]) {
+        testWidgets('in $locale at a text zoom of $zoom, '
+            '${isDark ? 'dark' : 'light'}, nothing overflows at '
+            '${surface.width.round()} x 800', (tester) async {
+          final more = lookupAppLocalizations(
+            Locale(locale),
+          ).calendarMoreEvents;
+          expect(
+            await calendar.pump(
+              tester,
+              surface: surface,
+              locale: Locale(locale),
+              zoom: zoom,
+              isDark: isDark,
+            ),
+            isEmpty,
+          );
+          final shown = named(tester, SeatedCalendar.six, 'Six');
+          expect(shown, inInclusiveRange(2, 3));
+          final count = tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: calendar.titleCell(SeatedCalendar.six),
+                  matching: find.byType(Text),
+                ),
+              )
+              .last
+              .data;
+          expect(
+            count,
+            surface == wide
+                ? more(6 - shown)
+                : anyOf(more(6 - shown), '+${6 - shown}'),
+          );
+        });
+      }
+    }
+  }
+
+  testWidgets('the weekdays stand at the end of their columns, over the '
+      'numbers, and the week numbers between their own lines', (tester) async {
+    await calendar.real(
+      tester,
+      () => calendar.settings.setCalendarShowWeekNumbers(true),
+    );
+    await calendar.pump(tester);
+    final cell = tester.getRect(calendar.titleCell(DateTime.utc(2025, 6, 16)));
+    expect(tester.getRect(find.text('Mon')).right, closeTo(cell.right - 10, 1));
+    final number = find.descendant(
+      of: calendar.table,
+      matching: find.text('25'),
+    );
+    final box = tester.widget<DecoratedBox>(
+      find
+          .ancestor(of: number.first, matching: find.byType(DecoratedBox))
+          .first,
+    );
+    final border =
+        (box.decoration as BoxDecoration).border! as BorderDirectional;
+    expect(border.top.width, 1);
+    expect(border.end.width, 1);
+    expect(border.start, BorderSide.none);
+  });
+
+  group('while a page turns', () {
+    /// The first of the month whose page each cell of the grid lies on, from
+    /// the days of that page that are no other month's.
+    void eachPage(
+      WidgetTester tester,
+      void Function(DateTime month, List<CalendarTitleCell> cells) look,
+    ) {
+      final pages = <int, List<CalendarTitleCell>>{};
+      for (final element in titles.evaluate()) {
+        final index = element
+            .findAncestorWidgetOfExactType<IndexedSemantics>()!
+            .index;
+        (pages[index] ??= []).add(element.widget as CalendarTitleCell);
+      }
+      final first = CalendarBounds.earliest;
+      for (final MapEntry(key: index, value: cells) in pages.entries) {
+        look(DateTime.utc(first.year, first.month + index), cells);
+      }
+    }
+
+    for (final (name, turn) in [
+      ('an arrow', (WidgetTester tester) => tester.tap(calendar.next)),
+      (
+        'a date picked',
+        (WidgetTester tester) async =>
+            calendar.bloc.add(SeatedCalendar.select(DateTime.utc(2025, 7, 16))),
+      ),
+    ]) {
+      testWidgets('$name leaves every cell what its page makes it, the '
+          'selected one too', (tester) async {
+        // Of June, and on the page of July as well.
+        final last = DateTime.utc(2025, 6, 30);
+        await calendar.pump(tester, day: last);
+        await calendar.dispatch(
+          tester,
+          CreateCalendarEvent(
+            event: SeatedCalendar.checkup.copyWith(id: 'last', startDate: last),
+          ),
+        );
+        double strength(CalendarTitleCell cell) => tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byWidget(cell),
+                matching: find.text('Checkup'),
+              ),
+            )
+            .style!
+            .color!
+            .a;
+
+        final both = <int, int>{};
+        await turn(tester);
+        for (var i = 0; i < 16; i++) {
+          await calendar.answer(tester);
+          await calendar.frame(tester, const Duration(milliseconds: 20));
+          eachPage(tester, (month, cells) {
+            for (final cell in cells) {
+              expect(
+                cell.isOutside,
+                cell.day.month != month.month,
+                reason: '${cell.day} on the page of $month',
+              );
+              expect(cell.isSelected, isSameDay(cell.day, calendar.selected));
+              if (cell.day != last) continue;
+              both.update(month.month, (seen) => seen + 1, ifAbsent: () => 1);
+              expect(
+                strength(cell),
+                closeTo(month.month == 6 ? 1 : 0.65, 0.005),
+              );
+            }
+          });
+        }
+        expect(both.keys, containsAll([6, 7]));
+        await calendar.settle(tester);
+      });
+    }
+
+    testWidgets('a day is resolved once, and again when something of it '
+        'changed', (tester) async {
+      await calendar.pump(tester);
+      final seen = <DateTime, DayTitles>{};
+      void look() {
+        for (final cell in tester.widgetList<CalendarTitleCell>(titles)) {
+          expect(
+            cell.content,
+            same(seen.putIfAbsent(cell.day, () => cell.content)),
+            reason: '${cell.day}',
+          );
+        }
+      }
+
+      look();
+      await tester.tap(calendar.next);
+      for (var i = 0; i < 16; i++) {
+        await calendar.answer(tester);
+        await calendar.frame(tester, const Duration(milliseconds: 20));
+        look();
+      }
+      await calendar.settle(tester);
+      await calendar.click(tester, calendar.previous);
+      look();
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(SeatedCalendar.one),
+      );
+      look();
+      expect(seen.length, greaterThan(42));
+
+      final before = seen[SeatedCalendar.two];
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.checkup.copyWith(id: 'new', title: 'New'),
+        ),
+      );
+      final after = tester
+          .widget<CalendarTitleCell>(calendar.titleCell(SeatedCalendar.two))
+          .content;
+      expect(after, isNot(same(before)));
+      expect(after.titles, hasLength(3));
+    });
+  });
+
+  testWidgets('the layers and the missed look of the grid are its titles\' '
+      'too', (tester) async {
+    await calendar.pump(tester);
+    await calendar.dispatch(
+      tester,
+      CreateCalendarEvent(
+        event: SeatedCalendar.checkup.copyWith(
+          id: 'walk',
+          title: 'Walk',
+          rule: const DailyRecurrence(),
+          tracksPresence: true,
+        ),
+      ),
+    );
+    await calendar.dispatch(
+      tester,
+      SetOccurrencePresence(
+        eventId: 'walk',
+        day: SeatedCalendar.two,
+        status: PresenceStatus.missed,
+      ),
+    );
+    DayTitle walk(DateTime day) => tester
+        .widget<CalendarTitleCell>(calendar.titleCell(day))
+        .content
+        .titles
+        .singleWhere((title) => title.event.id == 'walk');
+    expect(walk(SeatedCalendar.two).missed, isTrue);
+    expect(walk(DateTime.utc(2025, 6, 19)).missed, isFalse);
+
+    await calendar.dispatch(
+      tester,
+      const ChangeCalendarFilters(
+        filters: CalendarGridFilters(showHolidays: false),
+      ),
+    );
+    expect(
+      tester
+          .widget<CalendarTitleCell>(calendar.titleCell(SeatedCalendar.holiday))
+          .content
+          .holiday,
+      isNull,
+    );
+  });
+}
