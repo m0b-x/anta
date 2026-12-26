@@ -14,7 +14,8 @@ import '../support/mac_layout_variant.dart';
 
 /// `showFormMenu` at a point: a corner of the menu is at the pointer and the
 /// whole of it inside the window, by the size it really has. The menu is
-/// measured by its surface, once it has opened.
+/// measured by its surface, once it has opened. One opened against a control
+/// stands clear of it at every text zoom.
 void main() {
   const window = Size(1280, 800);
   const margin = 8.0;
@@ -325,6 +326,98 @@ void main() {
     await openAt(tester, const Offset(300, 200), isChoice: true);
     expect(role(), SemanticsRole.menuItemRadio);
     semantics.dispose();
+  });
+
+  group('against a control', () {
+    /// Opens five items from a control whose bottom edge is [room] above the
+    /// window's, and answers the rects of the control and of the menu.
+    Future<(Rect, Rect)> openWith(
+      WidgetTester tester, {
+      required double room,
+      required double textScale,
+      String? caption,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 300,
+                  bottom: room,
+                  width: 200,
+                  height: 28,
+                  child: Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () => showFormMenu<int>(
+                        context,
+                        isChoice: false,
+                        selected: null,
+                        menuWidth: AppTheme.menuWidth,
+                        items: [
+                          for (var i = 0; i < 5; i++)
+                            FormMenuItem(
+                              value: i,
+                              label: 'Item $i',
+                              caption: caption,
+                            ),
+                        ],
+                      ),
+                      child: const Text('open'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return (
+        tester.getRect(find.byType(TextButton)),
+        tester.getRect(surface()),
+      );
+    }
+
+    for (final textScale in [1.0, 1.3, 1.5, 2.0]) {
+      testWidgets('it stands on it where it does not fit below it, at '
+          '$textScale', (tester) async {
+        useMacLayout(tester);
+        // A caption's line is drawn to the next whole point, five times.
+        for (final (caption, within) in [(null, 0.5), ('Why', 2.5)]) {
+          final (control, menu) = await openWith(
+            tester,
+            room: 60,
+            textScale: textScale,
+            caption: caption,
+          );
+          expect(
+            menu.bottom,
+            moreOrLessEquals(control.top, epsilon: within),
+            reason: 'caption: $caption',
+          );
+        }
+      });
+    }
+
+    testWidgets('it fits below it by the height it has at 2.0', (tester) async {
+      useMacLayout(tester);
+      // The room five rows and the menu's padding take at 1.0, and a little.
+      const room = 5 * 28 + 12 + 8.0;
+      final (above, hanging) = await openWith(tester, room: room, textScale: 1);
+      expect(hanging.top, above.bottom);
+      final (control, menu) = await openWith(tester, room: room, textScale: 2);
+      expect(menu.bottom, moreOrLessEquals(control.top, epsilon: 0.5));
+    });
   });
 }
 

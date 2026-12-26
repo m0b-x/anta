@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Whether it is cut is looked at as the pointer comes to it: a list measures
 /// nothing for the rows nobody points at, and what can be read as it stands is
-/// not said a second time. A screen reader has the whole of it either way.
+/// not said a second time. A pointer whose button is held brings something to
+/// the row and asks for no words. A screen reader has the whole of it either
+/// way.
 class CutTextTooltip extends StatefulWidget {
   final Text child;
 
@@ -19,7 +22,7 @@ class CutTextTooltip extends StatefulWidget {
 class _CutTextTooltipState extends State<CutTextTooltip> {
   bool _isCut = false;
 
-  void _look() {
+  void _look(PointerEnterEvent event) {
     var isCut = false;
     void visit(RenderObject object) {
       if (object is RenderParagraph) {
@@ -29,13 +32,13 @@ class _CutTextTooltipState extends State<CutTextTooltip> {
       }
     }
 
-    context.findRenderObject()?.visitChildren(visit);
+    if (!event.down) context.findRenderObject()?.visitChildren(visit);
     if (isCut != _isCut) setState(() => _isCut = isCut);
   }
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => _look(),
+    onEnter: _look,
     child: Tooltip(
       message: _isCut ? widget.child.data! : '',
       excludeFromSemantics: true,

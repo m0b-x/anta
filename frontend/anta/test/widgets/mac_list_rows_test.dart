@@ -242,6 +242,46 @@ void main() {
       await expectSaid('Tempo', isCut: false);
     });
 
+    testWidgets('says nothing of what is cut to a pointer that drags over it, '
+        'and takes a click under the words it says', (tester) async {
+      const folder = 'Preparation for the spring half marathon and after';
+      const title = 'Everything I want to remember about the last long run';
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('long', folder, parentId: 'training')
+          ..addNote('cut', title, folderId: 'training'),
+      );
+      await seated.openFolder(tester, 'training');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      Future<void> restOn(String words) async {
+        await mouse.moveTo(tester.getCenter(find.text(words).first));
+        await settle(tester);
+        await tester.pump(ShellMetrics.tooltipWait);
+        await settle(tester);
+      }
+
+      await restOn(title);
+      expect(find.text(title), findsNWidgets(2));
+      await mouse.down(tester.getCenter(find.text(title).first));
+      await mouse.up();
+      await settle(tester);
+      expect(_filled(tester), ['cut']);
+
+      await _select(tester, 's45');
+      await mouse.moveTo(tester.getCenter(find.text('Session 45')));
+      await mouse.down(tester.getCenter(find.text('Session 45')));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await restOn(folder);
+      expect(_ringed(tester), ['long']);
+      expect(find.text(folder), findsOneWidget);
+      await mouse.moveTo(const Offset(900, 400));
+      await mouse.up();
+      await settle(tester);
+    });
+
     for (final brightness in Brightness.values) {
       testWidgets('shows the partner\'s face on the open note as at rest, in '
           '${brightness.name}', (tester) async {
@@ -525,6 +565,33 @@ void main() {
         expect(_hiddenLines(tester), ['s45']);
       });
 
+      testWidgets(
+        'of a drop is no more, once the whole list has left under the '
+        'drag, in ${brightness.name}',
+        (tester) async {
+          final seated = await pump(tester, brightness: brightness);
+          await seated.openFolder(tester, 'training');
+          await _select(tester, 's45');
+          final drag = await tester.startGesture(
+            tester.getCenter(find.text('Session 45')),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump(
+            kLongPressTimeout + const Duration(milliseconds: 50),
+          );
+          await drag.moveTo(tester.getCenter(_row('winter')));
+          await settle(tester);
+          expect(_ringed(tester), ['winter']);
+
+          seated.library.partnerTakesBack('training');
+          await settle(tester);
+          expect(_row('winter'), findsNothing);
+          await drag.up();
+          await settle(tester);
+          expect(tester.takeException(), isNull);
+        },
+      );
+
       testWidgets('of the keys is the ring alone, between lines that are not '
           'painted, in ${brightness.name}', (tester) async {
         final strategy = FocusManager.instance.highlightStrategy;
@@ -792,36 +859,37 @@ void main() {
       expect(_notes(tester).take(3), ['s1', 's10', 's11']);
     });
 
-    testWidgets('is never held where the person made it by hand: another '
-        'device\'s drag is seen, and the next one here leaves it', (
-      tester,
-    ) async {
-      final seated = await pump(
-        tester,
-        library: (library) {
-          library.addFolder('autumn', 'Autumn', parentId: 'training');
-          _sortByHand(library, 'training');
-        },
-      );
-      await seated.openFolder(tester, 'training');
-      await _click(tester, 's44');
-      expect(_folders(tester), ['autumn', 'winter']);
-      expect(_notes(tester).take(4), ['s45', 's44', 's43', 's42']);
+    for (final (way, step) in [('up', 1024), ('down', -1024)]) {
+      testWidgets('is never held where the person made it by hand, counted '
+          '$way: another device\'s drag is seen, and the next one here leaves '
+          'it', (tester) async {
+        final seated = await pump(
+          tester,
+          library: (library) {
+            library.addFolder('autumn', 'Autumn', parentId: 'training');
+            _sortByHand(library, 'training', step: step);
+          },
+        );
+        await seated.openFolder(tester, 'training');
+        await _click(tester, 's44');
+        expect(_folders(tester), ['autumn', 'winter']);
+        expect(_notes(tester).take(4), ['s45', 's44', 's43', 's42']);
 
-      seated.library
-        ..placeNote('s41', -5000)
-        ..placeFolder('winter', -5000);
-      await settle(tester);
-      expect(_folders(tester), ['winter', 'autumn']);
-      expect(_notes(tester).take(4), ['s41', 's45', 's44', 's43']);
+        seated.library
+          ..placeNote('s41', -5 * step)
+          ..placeFolder('winter', -5 * step);
+        await settle(tester);
+        expect(_folders(tester), ['winter', 'autumn']);
+        expect(_notes(tester).take(4), ['s41', 's45', 's44', 's43']);
 
-      await _select(tester, 's45');
-      await _dragHandleOf(tester, 's45');
-      expect(_notes(tester).take(4), ['s41', 's44', 's43', 's45']);
-      expect(seated.library.reorders.moved, [
-        {'s45'},
-      ]);
-    });
+        await _select(tester, 's45');
+        await _dragHandleOf(tester, 's45');
+        expect(_notes(tester).take(4), ['s41', 's44', 's43', 's45']);
+        expect(seated.library.reorders.moved, [
+          {'s45'},
+        ]);
+      });
+    }
 
     testWidgets('is a drag\'s from then on', (tester) async {
       final seated = await pump(tester);
@@ -916,6 +984,28 @@ void main() {
       }
       await _click(tester, 's3');
       expect(_notes(tester).take(3), ['s1', 's3', 's4']);
+    });
+
+    testWidgets('keeps a drag too, and the next one on it, while it is written '
+        'with the open note past the rows that are loaded', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _sortNotes(tester, SemanticsIds.browserSortNoteUpdatedAsc);
+      await _click(tester, 's2');
+      seated.library.saveNote('s2');
+      await settle(tester);
+      await _select(tester, 's1');
+      final gate = seated.library.reorders.gate = Completer<void>();
+      await _dragHandleOf(tester, 's1');
+      expect(_notes(tester).take(4), ['s2', 's3', 's1', 's4']);
+      await _dragHandleOf(tester, 's1');
+      const dragged = ['s2', 's3', 's4', 's5', 's1', 's6'];
+      expect(_notes(tester).take(6), dragged);
+
+      gate.complete();
+      await settle(tester);
+      expect(_notes(tester).take(6), dragged);
+      expect(seated.library.reorders.written.last.take(6), dragged);
     });
   });
 
@@ -1015,25 +1105,29 @@ List<String> _folders(WidgetTester tester) => [
 ];
 
 /// Has the folder [id] show both its groups in the order made by hand, which
-/// is the one they stand in now.
-void _sortByHand(NotesLibrary library, String id) {
+/// is the one they stand in now, each row [step] on from the one before it.
+void _sortByHand(NotesLibrary library, String id, {required int step}) {
+  final isUp = step > 0;
   library.folders[id] = library.folders[id]!.copyWith(
-    noteSortOrder: NotesSortOrder.positionAsc.name,
-    subfolderSortOrder: FoldersSortOrder.positionAsc.name,
+    noteSortOrder:
+        (isUp ? NotesSortOrder.positionAsc : NotesSortOrder.positionDesc).name,
+    subfolderSortOrder:
+        (isUp ? FoldersSortOrder.positionAsc : FoldersSortOrder.positionDesc)
+            .name,
   );
   final folders = [
     for (final folder in library.folders.values)
       if (folder.parentId == id) folder,
   ]..sort((a, b) => a.name.compareTo(b.name));
   for (final (index, folder) in folders.indexed) {
-    library.folders[folder.id] = folder.copyWith(position: index * 1024);
+    library.folders[folder.id] = folder.copyWith(position: index * step);
   }
   final notes = [
     for (final note in library.notes.values)
       if (note.folderId == id) note,
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   for (final (index, note) in notes.indexed) {
-    library.notes[note.id] = note.copyWith(position: index * 1024);
+    library.notes[note.id] = note.copyWith(position: index * step);
   }
 }
 

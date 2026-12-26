@@ -78,7 +78,8 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
   /// Whether the list of [folderId] was asked for in another order since a
   /// read in [sortOrder] set out. Events run concurrently, so that read can be
   /// answered before the one in the new order, or after it, and then it would
-  /// be the old order that stays: it is no answer any more.
+  /// be the old order that stays, or its failure in place of the new rows: it
+  /// is no answer any more.
   bool _isReordered(String? folderId, NotesSortOrder sortOrder) =>
       _currentFolderId == folderId && _currentSortOrder != sortOrder;
 
@@ -217,6 +218,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
       );
     } catch (e, stackTrace) {
       _logError('Failed to load notes', e, stackTrace);
+      if (_isReordered(event.folderId, event.sortOrder)) return;
       emit(
         OptimizedNoteError(
           'Failed to load notes: $e',

@@ -72,9 +72,10 @@ class RingedRows extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The row a dragged selection would drop into, null for none.
+  /// The row a dragged selection would drop into, null for none. A drag ends
+  /// where the pointer is let go, and its page can be gone by then.
   set dropTarget(String? id) {
-    if (id == _dropTarget) return;
+    if (_isDisposed || id == _dropTarget) return;
     _dropTarget = id;
     notifyListeners();
   }

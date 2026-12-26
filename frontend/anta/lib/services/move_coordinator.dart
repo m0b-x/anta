@@ -116,7 +116,8 @@ class MoveCoordinator {
   ///
   /// Where [context] outlives the row that asked, [isThere] says whether what
   /// it stands for is still in its list once the folder is picked: a note that
-  /// a sync took or moved meanwhile is left where it is.
+  /// a sync took out of it meanwhile is left where it is. All notes keeps one
+  /// that was only moved, and the pick then moves it on.
   static Future<void> moveItems(
     BuildContext context, {
     required List<MovableItemRef> items,

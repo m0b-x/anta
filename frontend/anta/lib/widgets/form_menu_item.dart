@@ -119,6 +119,36 @@ class _FormMenuChoiceItemState<T>
 double formMenuHeight(int itemCount) =>
     itemCount * FormMetrics.menuRowHeight + FormMetrics.menuPadding.vertical;
 
+/// What a menu's row is taken to be high at [textScaler], its label on one line
+/// and its caption, if it has one, on another.
+///
+/// The phone's as at text scale 1: its one-line row holds a label of twice the
+/// size. The Mac's is as high as its words and the air around them once the
+/// text is zoomed ([FormMetrics.menuRowPadding]), and a menu that opens above
+/// its anchor would lie over it by all that it was taken for too low, with an
+/// entry under the pointer.
+double _rowHeightAt(TextScaler textScaler, {bool hasCaption = false}) {
+  final floor = hasCaption
+      ? FormMetrics.menuCaptionRowHeight
+      : FormMetrics.menuRowHeight;
+  if (!MacLayout.active) return floor;
+  final label = TextPainter(
+    text: TextSpan(style: TextStyle(fontSize: AppTheme.menuLabelSize)),
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+  );
+  final words = label.preferredLineHeight;
+  label.dispose();
+  return math.max(
+    floor,
+    hasCaption
+        ? words +
+              textScaler.scale(FormMetrics.captionLineHeight) +
+              2 * FormMetrics.menuCaptionRowVerticalPadding
+        : words + FormMetrics.menuRowPadding.vertical,
+  );
+}
+
 /// The tallest a menu opened from [anchor] may be and still clear the status
 /// bar and the bottom inset (the keyboard or the system bar, whichever is
 /// taller) on the roomier side of the anchor. The route itself only keeps a
@@ -174,9 +204,10 @@ class FormMenuSide {
 enum FormMenuAlignment { end, center }
 
 /// Where a menu opened from [anchor] goes, for `showMenu`'s `positionBuilder`:
-/// under the anchor while [menuHeight] fits above the screen's bottom inset
-/// (the keyboard or the system bar, whichever is taller), else above it —
-/// what `MenuAnchor`'s `bottomEnd` did.
+/// under the anchor while [menuHeight], that of its one-line rows at text scale
+/// 1 ([formMenuHeight]), fits above the screen's bottom inset (the keyboard or
+/// the system bar, whichever is taller), else above it — what `MenuAnchor`'s
+/// `bottomEnd` did.
 ///
 /// With [FormMenuAlignment.end] the menu's right edge is on the anchor's: the
 /// anchor rect is zero-width at the anchor's right edge, which is the
@@ -200,6 +231,29 @@ RelativeRect formMenuPosition(
   FormMenuAlignment alignment = FormMenuAlignment.end,
   double menuWidth = FormMetrics.menuWidth,
   FormMenuSide? side,
+}) => _formMenuPosition(
+  anchor,
+  overlay,
+  heightAt: (textScaler) {
+    if (!MacLayout.active) return menuHeight;
+    final padding = FormMetrics.menuPadding.vertical;
+    final rows = (menuHeight - padding) / FormMetrics.menuRowHeight;
+    return padding + rows * _rowHeightAt(textScaler);
+  },
+  alignment: alignment,
+  menuWidth: menuWidth,
+  side: side,
+);
+
+/// [formMenuPosition] of a menu that is [heightAt] the text scale of the screen
+/// it is laid out in.
+RelativeRect _formMenuPosition(
+  BuildContext anchor,
+  BoxConstraints overlay, {
+  required double Function(TextScaler textScaler) heightAt,
+  required FormMenuAlignment alignment,
+  required double menuWidth,
+  required FormMenuSide? side,
 }) {
   final overlaySize = overlay.biggest;
   final fallback = RelativeRect.fromSize(Rect.zero, overlaySize);
@@ -228,9 +282,10 @@ RelativeRect formMenuPosition(
   final bottomInset = media == null
       ? 0.0
       : math.max(media.viewInsets.bottom, media.viewPadding.bottom);
-  final fitsNow = rect.bottom + menuHeight <= overlaySize.height - bottomInset;
+  final height = heightAt(media?.textScaler ?? TextScaler.noScaling);
+  final fitsNow = rect.bottom + height <= overlaySize.height - bottomInset;
   final fitsBelow = side == null ? fitsNow : (side._below ??= fitsNow);
-  final top = fitsBelow ? rect.bottom : rect.top - menuHeight;
+  final top = fitsBelow ? rect.bottom : rect.top - height;
   final Rect menuRect;
   switch (alignment) {
     case FormMenuAlignment.end:
@@ -297,10 +352,10 @@ Future<T?> showFormMenu<T>(
   final side = FormMenuSide();
   return showMenu<T>(
     context: anchor,
-    positionBuilder: (_, constraints) => formMenuPosition(
+    positionBuilder: (_, constraints) => _formMenuPosition(
       anchor,
       constraints,
-      menuHeight: _formMenuHeightOf(items),
+      heightAt: (textScaler) => _formMenuHeightOf(items, textScaler),
       alignment: alignment,
       menuWidth: menuWidth,
       side: side,
@@ -375,18 +430,19 @@ double _itemFloorOf<T>(FormMenuItem<T> item) =>
     ? FormMetrics.menuCaptionRowHeight
     : FormMetrics.menuRowHeight;
 
-/// [formMenuHeight] counting a captioned item at its two-line estimate and
-/// each divider before an item, so a menu flips above its anchor when it
-/// would not fit below; the same number as [formMenuHeight] when no item
-/// has either.
-double _formMenuHeightOf<T>(List<FormMenuItem<T>> items) => items.fold<double>(
+/// [formMenuHeight] at [textScaler], counting a captioned item at its two-line
+/// estimate and each divider before an item, so a menu flips above its anchor
+/// when it would not fit below; the same number as [formMenuHeight] at text
+/// scale 1 when no item has either.
+double _formMenuHeightOf<T>(
+  List<FormMenuItem<T>> items,
+  TextScaler textScaler,
+) => items.fold<double>(
   FormMetrics.menuPadding.vertical,
   (height, item) =>
       height +
       (item.dividerBefore ? AppTheme.menuDividerHeight : 0) +
-      (item.caption == null
-          ? FormMetrics.menuRowHeight
-          : FormMetrics.menuCaptionRowHeight),
+      _rowHeightAt(textScaler, hasCaption: item.caption != null),
 );
 
 /// Opens the language's menu of [items] standing on [anchor] — its bottom

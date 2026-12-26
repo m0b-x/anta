@@ -531,6 +531,8 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
         all.setAll(0, all.reversed.toList());
       case FoldersSortOrder.positionAsc:
         all.sort((a, b) => _byPosition(a.id, a.position, b.id, b.position));
+      case FoldersSortOrder.positionDesc:
+        all.sort((a, b) => _byPosition(a.id, -a.position, b.id, -b.position));
       default:
         break;
     }
@@ -801,6 +803,8 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
         all.sort((a, b) => a.title.compareTo(b.title));
       case NotesSortOrder.positionAsc:
         all.sort((a, b) => _byPosition(a.id, a.position, b.id, b.position));
+      case NotesSortOrder.positionDesc:
+        all.sort((a, b) => _byPosition(a.id, -a.position, b.id, -b.position));
       default:
         break;
     }

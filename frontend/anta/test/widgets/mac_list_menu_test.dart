@@ -200,6 +200,14 @@ void main() {
         );
         await _choose(tester, SemanticsIds.rowActionReason);
         expect(_words(tester), [why]);
+        for (final key in [
+          LogicalKeyboardKey.arrowDown,
+          LogicalKeyboardKey.enter,
+        ]) {
+          await tester.sendKeyEvent(key);
+          await SeatedListHarness.settle(tester);
+        }
+        expect(_words(tester), [why]);
         await _escape(tester);
         expect(_ringed(tester), isEmpty);
       }

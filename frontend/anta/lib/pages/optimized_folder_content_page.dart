@@ -2988,12 +2988,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               _visibleFolders = openNote.arrangeFolders(
                 folders,
                 read: folderState.paginatedFolders,
-                isCustom: _foldersSortOrder.isCustom,
+                isCustom: _foldersAreReadByHand,
               );
               _visibleNotes = openNote.arrangeNotes(
                 notes,
                 read: _notesReadIn(noteState),
-                isCustom: _notesSortOrder.isCustom,
+                isCustom: _notesAreReadByHand,
                 hasMore: NoteStateHelper.hasMoreForFolder(
                   noteState,
                   widget.folderId,
@@ -3034,6 +3034,27 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       },
     );
   }
+
+  /// Whether the notes on hand were read in an order the person made, which
+  /// the page's own sort does not say: a drag turns that to Custom as it is let
+  /// go, and the rows come in it only once the drag is written. Until then they
+  /// are arranged as before it, with an open note's row that its sort left out
+  /// ([OpenNote.arrangeNotes]): without that one it would be another list than
+  /// the drag was made in, and the drag given up for the order before it.
+  bool get _notesAreReadByHand {
+    final folderId = widget.folderId;
+    return folderId != null &&
+        _notesSortOrder.isCustom &&
+        context.read<OptimizedNoteBloc>().isAimedAt(folderId, _notesSortOrder);
+  }
+
+  /// The folders' twin of [_notesAreReadByHand].
+  bool get _foldersAreReadByHand =>
+      _foldersSortOrder.isCustom &&
+      context.read<OptimizedFolderBloc>().isAimedAt(
+        widget.folderId,
+        _foldersSortOrder,
+      );
 
   /// The page of notes [state] carries, which tells one read from another.
   PaginatedNotes? _notesReadIn(OptimizedNoteState state) => switch (state) {
