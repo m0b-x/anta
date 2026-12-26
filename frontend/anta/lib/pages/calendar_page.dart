@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -107,6 +108,7 @@ part 'calendar_page/actions.dart';
 part 'calendar_page/notices.dart';
 part 'calendar_page/linked_date.dart';
 part 'calendar_page/navigation.dart';
+part 'calendar_page/keys.dart';
 part 'calendar_page/arrangement.dart';
 part 'calendar_page/bar.dart';
 part 'calendar_page/table.dart';
@@ -153,12 +155,15 @@ class _CalendarViewState extends _CalendarViewBase
         _CalendarNotices,
         _CalendarLinkedDate,
         _CalendarNavigation,
+        _CalendarKeys,
         _CalendarArrangement,
         _CalendarBar {
   @override
   void initState() {
     super.initState();
     DayColumnHidden.instance.addListener(_handleDayColumn);
+    _gridKeys.addListener(_handleGridFocus);
+    FocusManager.instance.addHighlightModeListener(_handleGridFocus);
     _keyboardInset.addListener(_handleKeyboardInset);
     DevOptions.instance.addListener(_handleDevOptions);
     _loadSettings();
@@ -257,6 +262,9 @@ class _CalendarViewState extends _CalendarViewBase
   void dispose() {
     AppNavigator.unlisten(this);
     DayColumnHidden.instance.removeListener(_handleDayColumn);
+    FocusManager.instance.removeHighlightModeListener(_handleGridFocus);
+    _gridKeys.dispose();
+    _gridFocus.dispose();
     DevOptions.instance.removeListener(_handleDevOptions);
     _fabExtended.dispose();
     _fabTrace.dispose();

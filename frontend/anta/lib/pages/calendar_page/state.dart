@@ -1,5 +1,10 @@
 part of '../calendar_page.dart';
 
+/// Whether the grid has the keys, and whether the day that has them shows it.
+typedef _GridFocus = ({bool hasKeys, bool showsLine});
+
+const _GridFocus _noGridFocus = (hasKeys: false, showsLine: false);
+
 /// What the calendar page holds between builds. The page's State is this
 /// class with the mixins of the sibling files applied in the order
 /// [_CalendarViewState] lists them, and each of them sees only the ones
@@ -92,6 +97,9 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// must not end that one.
   int _turns = 0;
 
+  /// Whether the last of them took the selected day to its page for the keys.
+  bool _turnFollowsKeys = false;
+
   /// The width of the grid's pages when they were last laid out.
   double? _gridWidth;
 
@@ -101,6 +109,16 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
 
   /// The run of the click that last brought the day column up from the grid.
   int? _dayColumnRun;
+
+  /// The Mac's grid as the one stop of its days for the keys.
+  final FocusNode _gridKeys = FocusNode(debugLabel: 'CalendarGrid');
+
+  /// Whether a click gave the grid the keys, or used it since: the line is for
+  /// a person at the keyboard.
+  bool _keysByClick = false;
+
+  /// What the grid's cells draw and say of the keys.
+  final ValueNotifier<_GridFocus> _gridFocus = ValueNotifier(_noGridFocus);
 
   bool _routeCovered = false;
 
@@ -259,6 +277,10 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// What an arrival answered before the bloc had loaded, served by the
   /// first loaded state.
   LinkedDateArrival? _pendingArrival;
+
+  /// Defined by `_CalendarKeys`; a click in the grid, an earlier mixin's, asks
+  /// for it where the grid has the keys already.
+  void _handleGridFocus();
 
   /// Defined by `_CalendarLinkedDate`; the settings read, an earlier mixin,
   /// calls it once it has configured the links and taken the appearance.

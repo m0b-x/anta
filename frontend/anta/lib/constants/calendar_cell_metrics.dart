@@ -89,6 +89,12 @@ abstract final class CalendarCellMetrics {
   static const double selectedWash = 0.09;
   static const double selectedLine = 1;
 
+  /// The selected day while its cell shows that the grid has the keys, in the
+  /// line every control has for it, and the corners of that line round a cell
+  /// with bars.
+  static const double focusedWash = 0.16;
+  static const double barsFocusRadius = 8;
+
   /// The pointer over a cell, and over what of it can be clicked.
   static const double cellHover = 0.04;
   static const double targetHover = 0.08;

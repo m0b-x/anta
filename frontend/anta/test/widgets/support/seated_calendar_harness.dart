@@ -18,6 +18,7 @@ import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_selection_source.dart';
 import 'package:anta/models/calendar_view_links.dart';
@@ -239,6 +240,44 @@ class SeatedCalendar {
       ),
     );
     await frame(tester);
+  }
+
+  /// Mounts the page as the phone has it, without the shell.
+  Future<void> pumpPhone(WidgetTester tester) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(412, 915)
+      ..devicePixelRatio = 1;
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<CalendarBloc>.value(value: bloc),
+          BlocProvider<ImportExportBloc>.value(value: _importExport),
+          BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CalendarPage(),
+        ),
+      ),
+    );
+    await waitForGrid(tester);
+    await settle(tester);
+  }
+
+  /// Whether the grid has the keys.
+  bool get gridHasKeys =>
+      FocusManager.instance.primaryFocus?.debugLabel == 'CalendarGrid';
+
+  /// Hands the grid the keys as Tab does.
+  Future<void> tabToGrid(WidgetTester tester) async {
+    for (var i = 0; i < 40 && !gridHasKeys; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await frame(tester);
+    }
+    expect(gridHasKeys, isTrue);
+    await settle(tester);
   }
 
   /// Opens the Calendar as its sidebar row does, and waits for its grid.

@@ -84,6 +84,7 @@ class CalendarTitleLook {
     required this.onSurface,
     required this.hairline,
     required this.accent,
+    required this.focusLine,
     required this.weekendNumber,
     required this.number,
     required this.numberScaler,
@@ -145,6 +146,7 @@ class CalendarTitleLook {
         width: ShellMetrics.columnHairline,
       ),
       accent: accent,
+      focusLine: scheme.primary,
       weekendNumber: weekendNumber,
       number: theme.textTheme.bodyMedium!.copyWith(
         fontSize: CalendarCellMetrics.numberSize,
@@ -186,6 +188,7 @@ class CalendarTitleLook {
   final Color onSurface;
   final BorderSide hairline;
   final Color accent;
+  final Color focusLine;
   final Color? weekendNumber;
 
   final TextStyle number;
@@ -263,6 +266,7 @@ class CalendarTitleCell extends StatelessWidget {
     required this.rowHeight,
     required this.isToday,
     required this.isSelected,
+    this.hasLine = false,
     required this.isOutside,
     required this.isWeekend,
     required this.isFirstColumn,
@@ -291,6 +295,10 @@ class CalendarTitleCell extends StatelessWidget {
 
   final bool isToday;
   final bool isSelected;
+
+  /// Whether the day shows that it has the keys. One that is not selected has
+  /// the line alone: the wash says selected.
+  final bool hasLine;
 
   /// Whether the day belongs to another month than its page's. What stands in
   /// the cell then fades; the selection and today keep their marks.
@@ -340,8 +348,11 @@ class CalendarTitleCell extends StatelessWidget {
     return isSelected ? Color.alphaBlend(_selection, ground) : ground;
   }
 
-  Color get _selection =>
-      look.accent.withValues(alpha: CalendarCellMetrics.selectedWash);
+  Color get _selection => look.accent.withValues(
+    alpha: hasLine
+        ? CalendarCellMetrics.focusedWash
+        : CalendarCellMetrics.selectedWash,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -423,15 +434,20 @@ class CalendarTitleCell extends StatelessWidget {
 
   Widget _cellGround({required bool isHovered}) {
     Widget? marks;
-    if (isSelected) {
+    if (isSelected || hasLine) {
       marks = DecoratedBox(
         decoration: BoxDecoration(
-          color: _selection,
+          color: isSelected ? _selection : null,
           borderRadius: _shape,
-          border: Border.all(
-            color: MarkerContrast.atLeast(look.accent, _ground),
-            width: CalendarCellMetrics.selectedLine,
-          ),
+          border: hasLine
+              ? Border.all(
+                  color: look.focusLine,
+                  width: ShellMetrics.focusRingWidth,
+                )
+              : Border.all(
+                  color: MarkerContrast.atLeast(look.accent, _ground),
+                  width: CalendarCellMetrics.selectedLine,
+                ),
         ),
       );
     }

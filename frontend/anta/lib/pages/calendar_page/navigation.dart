@@ -82,6 +82,7 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   }
 
   void _slideTo(int page) {
+    _turnFollowsKeys = false;
     final grid = _gridPages!;
     final position = grid.position;
     final last = (position.maxScrollExtent / position.viewportDimension)
@@ -97,17 +98,37 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
             curve: _CalendarTable.turnCurve,
           )
           // Also where another move ends it.
-          .whenComplete(() {
-            if (turn != _turns) return;
-            _turningTo = null;
-            unawaited(_tellOfPage(target));
-          }),
+          .whenComplete(() => _endTurn(turn, target)),
     );
+  }
+
+  /// Until the bloc knows of [page] it is still where a turn is going: to a
+  /// key held down the grid would stand on the page it came from.
+  Future<void> _endTurn(int turn, int page) async {
+    if (turn != _turns) return;
+    if (_gridMoves) _turningTo = null;
+    await _tellOfPage(page);
+    if (turn == _turns) _turningTo = null;
+  }
+
+  /// The day the package names on [page] when it turns there from the one of
+  /// the day in focus, and that day itself on its own page.
+  DateTime _dayOnPage(CalendarPageLoaded state, int page) {
+    final pages = page - _focusedPageOf(state);
+    final DateTime(:year, :month, :day) = state.focusedDay;
+    if (pages == 0) return state.focusedDay;
+    return CalendarBounds.clamp(switch (state.format) {
+      CalendarFormat.month => DateTime.utc(year, month + pages),
+      CalendarFormat.twoWeeks => DateTime.utc(year, month, day + pages * 14),
+      CalendarFormat.week => DateTime.utc(year, month, day + pages * 7),
+    });
   }
 
   /// Tells the bloc of [page] where the grid has come to rest on it and the
   /// package has not: it passes the page beside a date it slides to without a
-  /// word, and a turn back to that one brings it no new page to tell of.
+  /// word, and a turn back to that one brings it no new page to tell of. Where
+  /// the keys turned the page the selected day is in focus then, as after a
+  /// click on it.
   Future<void> _tellOfPage(int page) async {
     // What the bloc was told meanwhile moves the grid as it is built.
     await WidgetsBinding.instance.endOfFrame;
@@ -118,16 +139,16 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     if (!grid.hasClients || grid.page != page || state is! CalendarPageLoaded) {
       return;
     }
-    final pages = page - _focusedPageOf(state);
-    if (pages == 0) return;
-    final DateTime(:year, :month, :day) = state.focusedDay;
-    // The day the package names on a page it turns to.
-    final focused = switch (state.format) {
-      CalendarFormat.month => DateTime.utc(year, month + pages),
-      CalendarFormat.twoWeeks => DateTime.utc(year, month, day + pages * 14),
-      CalendarFormat.week => DateTime.utc(year, month, day + pages * 7),
-    };
-    bloc.add(ChangeFocusedDay(focusedDay: CalendarBounds.clamp(focused)));
+    final selected = state.selectedDay;
+    if (_turnFollowsKeys &&
+        _gridPageOf(selected, state.format, _appearance.weekStart) == page) {
+      bloc.add(ChangeFocusedDay(focusedDay: selected));
+      // The pages passed on the way were told as moves of their own.
+      _linkedDate.picked(selected);
+      return;
+    }
+    if (page == _focusedPageOf(state)) return;
+    bloc.add(ChangeFocusedDay(focusedDay: _dayOnPage(state, page)));
   }
 
   /// Keeps a slide on its way to its page when the grid's width changes under
@@ -175,12 +196,25 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     );
   }
 
+  /// A click anywhere in the grid hands it the keys. From the click and not
+  /// from the press, which takes them from a field once all have heard it.
+  void _takeKeys() {
+    if (!MacLayout.active) return;
+    _keysByClick = true;
+    if (_gridKeys.hasPrimaryFocus) {
+      _handleGridFocus();
+    } else {
+      _gridKeys.requestFocus();
+    }
+  }
+
   /// An event's title in a cell: its day, and its details by the road of its
   /// card in the day column.
   void _openTitle(BuildContext context, CalendarEvent event, DateTime day) {
     // The details refuse a second click by themselves; the day must not move
     // under them either.
     if (_sheetGuard.isOpen) return;
+    _takeKeys();
     _selectInGrid(day);
     unawaited(_sheets.openDetail(context, event, day));
   }
@@ -189,6 +223,7 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   /// it. Not under a sheet that is on its way, as in [_openTitle].
   void _showDay(DateTime day) {
     if (_sheetGuard.isOpen) return;
+    _takeKeys();
     _selectInGrid(day);
     if (DayColumnHidden.instance.value) {
       _dayColumnRun = SecondClick.instance.run;
@@ -202,6 +237,7 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   void _clickDay(DateTime day) {
     final clicked = EventAgenda.dateOnly(day);
     _dayClick = (run: SecondClick.instance.run, day: clicked);
+    _takeKeys();
     _linkedDate.picked(clicked);
     context.read<CalendarBloc>().add(
       SelectCalendarDay(
@@ -226,12 +262,14 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   /// menu stands at the day that was clicked.
   void _openDayMenu(DateTime day, Offset at) {
     if (_sheetGuard.isOpen) return;
+    _takeKeys();
     _selectInGrid(day);
     unawaited(_showAddMenu(context, day, at));
   }
 
   void _openTitleMenu(CalendarEvent event, DateTime day, Offset at) {
     if (_sheetGuard.isOpen) return;
+    _takeKeys();
     _selectInGrid(day);
     unawaited(_sheets.openMenu(context, event, day, at: at));
   }

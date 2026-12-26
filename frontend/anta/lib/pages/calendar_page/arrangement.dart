@@ -2,7 +2,7 @@ part of '../calendar_page.dart';
 
 /// Where the page's three parts stand under its bar — the opt-in filter chips,
 /// the grid and the day panel: the phone's one column, and the Mac's two.
-mixin _CalendarArrangement on _CalendarNavigation {
+mixin _CalendarArrangement on _CalendarKeys {
   /// The phone's: the panel under the grid, with what the grid leaves it.
   Widget _gridOverPanel(AppLocalizations l10n) => Column(
     children: [
@@ -48,26 +48,33 @@ mixin _CalendarArrangement on _CalendarNavigation {
   /// The Mac's: the grid with the height to itself, and the day column beside
   /// it at every width of the window. There is no soft keyboard to make room
   /// for and no panel to slide over the grid.
+  ///
+  /// Each is a group for Tab, which reads by lines: the column's first controls
+  /// stand on the header's, and would come before the grid under it.
   Widget _gridBesideDay(AppLocalizations l10n) => Row(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(
-        child: Column(
-          children: [
-            if (_appearance.showFilterChips) _filterChips(),
-            Expanded(
-              child: RepaintBoundary(child: _grid(l10n, fillsHeight: true)),
-            ),
-          ],
+        child: FocusTraversalGroup(
+          child: Column(
+            children: [
+              if (_appearance.showFilterChips) _filterChips(),
+              Expanded(
+                child: RepaintBoundary(child: _grid(l10n, fillsHeight: true)),
+              ),
+            ],
+          ),
         ),
       ),
-      CalendarDayColumn(
-        isHidden: DayColumnHidden.instance.value,
-        // "+N more" can bring it under the pointer, between two quick clicks.
-        child: FollowingClickArea(
-          isCaught: () => SecondClick.instance.run == _dayColumnRun,
-          // It covers no grid, so there is nothing to expand.
-          child: _dayPanel(expanded: null, onToggleExpanded: null),
+      FocusTraversalGroup(
+        child: CalendarDayColumn(
+          isHidden: DayColumnHidden.instance.value,
+          // "+N more" can bring it under the pointer, between two quick clicks.
+          child: FollowingClickArea(
+            isCaught: () => SecondClick.instance.run == _dayColumnRun,
+            // It covers no grid, so there is nothing to expand.
+            child: _dayPanel(expanded: null, onToggleExpanded: null),
+          ),
         ),
       ),
     ],
@@ -143,6 +150,8 @@ mixin _CalendarArrangement on _CalendarNavigation {
         onPickDate: _openMonthYearPicker,
         onToday: _goToToday,
         onPagesCreated: fillsHeight ? (pages) => _gridPages = pages : null,
+        lineDay: fillsHeight ? _lineDayOf(state) : null,
+        gridFocus: _gridFocus,
         linkedDate: _linkedDate,
       );
       if (!fillsHeight) return table;
@@ -161,7 +170,21 @@ mixin _CalendarArrangement on _CalendarNavigation {
               onNotification: _keepPageOverWidth,
               // Round the whole of it: while a page turns the days take no
               // click.
-              child: FollowingClickArea(onClick: _clickAgain, child: table),
+              child: FollowingClickArea(
+                onClick: _clickAgain,
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  label: l10n.calendar,
+                  child: Focus(
+                    focusNode: _gridKeys,
+                    // The day says it has the keys, not the grid round it.
+                    includeSemantics: false,
+                    onKeyEvent: _onGridKey,
+                    child: table,
+                  ),
+                ),
+              ),
             ),
           ),
         ],

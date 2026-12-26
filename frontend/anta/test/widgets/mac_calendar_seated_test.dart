@@ -84,6 +84,7 @@ void main() {
   String stop() {
     final context = FocusManager.instance.primaryFocus?.context;
     if (context == null) return 'nothing';
+    if (calendar.gridHasKeys) return 'the grid';
     String? id;
     String? tooltip;
     context.visitAncestorElements((element) {
@@ -1231,8 +1232,8 @@ void main() {
   });
 
   group('the keys', () {
-    testWidgets('today: the arrow keys move the focus from the shell, not the '
-        'selected day', (tester) async {
+    testWidgets('the arrow keys of a page just opened move the focus from the '
+        'shell, not the selected day', (tester) async {
       await calendar.pump(tester);
       final stops = <String>[];
       for (final key in [
@@ -1249,32 +1250,19 @@ void main() {
       expect(stops, [
         SemanticsIds.sidebarCalendar,
         SemanticsIds.sidebarCalendarOverview,
-        SemanticsIds.calendarMonthTitle,
+        'the grid',
       ]);
     });
 
-    testWidgets('today: after a click on a day no key reaches it', (
-      tester,
-    ) async {
+    testWidgets('a click on a day hands the grid the keys', (tester) async {
       await calendar.pump(tester);
-      final focused = FocusManager.instance.primaryFocus;
+      expect(calendar.gridHasKeys, isFalse);
       await calendar.click(tester, calendar.cell(SeatedCalendar.one));
-      expect(FocusManager.instance.primaryFocus, focused);
-      final before = calendar.state;
-      for (final key in [
-        LogicalKeyboardKey.enter,
-        LogicalKeyboardKey.space,
-        LogicalKeyboardKey.escape,
-      ]) {
-        expect(await tester.sendKeyEvent(key), isFalse, reason: key.keyLabel);
-        await calendar.settle(tester);
-      }
-      expect(calendar.state, before);
-      expect(calendar.panel, findsNothing);
+      expect(calendar.gridHasKeys, isTrue);
     });
 
-    testWidgets('today: Tab goes through the sidebar, the bar, the header and '
-        'the panel, and stops on no day', (tester) async {
+    testWidgets('Tab goes through the sidebar, the bar, the header, the grid '
+        'as one stop and the panel', (tester) async {
       await calendar.pump(tester);
       final stops = await tabStops(tester);
       expect(
@@ -1292,6 +1280,7 @@ void main() {
           SemanticsIds.calendarPrevious,
           SemanticsIds.calendarToday,
           SemanticsIds.calendarNext,
+          'the grid',
           for (final mode in CalendarPanelMode.values)
             SemanticsIds.panelMode(mode.name),
           SemanticsIds.eventRow('checkup'),

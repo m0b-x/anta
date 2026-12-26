@@ -288,15 +288,14 @@ void main() {
         'sidebar, and not drawn', (tester) async {
       await calendar.pump(tester, surface: small, zoom: 1.3);
       expect(title(const Locale('en')), findsNothing);
-      final heading = find.bySemanticsLabel(en.calendar).first;
-      final data = semantics(tester, heading);
-      expect(data.flagsCollection.isHeader, isTrue);
-      expect(data.headingLevel, 1);
       final order = [
         for (final node in tester.semantics.simulatedAccessibilityTraversal())
           node.getSemanticsData(),
       ];
+      // By its level: the grid and the sidebar's row are called the same.
       final at = order.indexWhere((node) => node.headingLevel == 1);
+      expect(order[at].flagsCollection.isHeader, isTrue);
+      expect(order[at].label, en.calendar);
       expect(
         order.indexWhere(
           (node) => node.identifier == SemanticsIds.shellSidebarShow,

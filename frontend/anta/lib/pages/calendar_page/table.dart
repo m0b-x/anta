@@ -94,6 +94,11 @@ class _CalendarTable extends StatelessWidget {
   /// package's. Null where they are, on the phone.
   final ValueChanged<PageController>? onPagesCreated;
 
+  /// The day that has the keys while [gridFocus] says the grid does; null on
+  /// the phone, where no day has.
+  final DateTime? lineDay;
+  final ValueListenable<_GridFocus> gridFocus;
+
   /// How a page turns, whoever asks for it: the package's own defaults, by
   /// name for the arrows of [onPagesCreated].
   static const Duration turnDuration = Duration(milliseconds: 300);
@@ -129,6 +134,8 @@ class _CalendarTable extends StatelessWidget {
     required this.onPickDate,
     required this.onToday,
     this.onPagesCreated,
+    this.lineDay,
+    required this.gridFocus,
     required this.linkedDate,
   });
 
@@ -402,11 +409,61 @@ class _CalendarTable extends StatelessWidget {
     child: drawn,
   );
 
+  /// What [builder] draws over [day] of the Mac's grid, with whether the day
+  /// shows the line of the keys. The day says it has them, to a screen reader
+  /// that follows it from one to the next.
+  ///
+  /// The same widgets round every day, or one that becomes the line day would
+  /// be built anew under the pointer.
+  Widget _withKeys(
+    DateTime day,
+    Widget Function(BuildContext context, bool showsLine) builder,
+  ) => ValueListenableBuilder<_GridFocus>(
+    valueListenable: isSameDay(day, lineDay)
+        ? gridFocus
+        : const AlwaysStoppedAnimation(_noGridFocus),
+    builder: (context, focus, _) => Semantics(
+      focusable: focus.hasKeys ? true : null,
+      focused: focus.hasKeys ? true : null,
+      child: builder(context, focus.showsLine),
+    ),
+  );
+
+  /// The line of the keys round a cell with bars, over its [markers], which on
+  /// a day without any take no room.
+  static Widget _lineRound(
+    BuildContext context,
+    double? cellHeight,
+    Widget markers,
+  ) => Stack(
+    fit: StackFit.expand,
+    children: [
+      markers,
+      Positioned.fill(
+        child: _atTop(
+          cellHeight,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(
+                CalendarCellMetrics.barsFocusRadius,
+              ),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.primary,
+                width: ShellMetrics.focusRingWidth,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   /// Builds the whole cell of [day] where the cells have titles, in a row of
   /// [rowHeight].
   Widget _buildTitleCell(
     DateTime day,
     List<CalendarEvent> events, {
+    required bool showsLine,
     required CalendarTitleLook look,
     required double rowHeight,
     required bool isOutside,
@@ -422,6 +479,7 @@ class _CalendarTable extends StatelessWidget {
       rowHeight: rowHeight,
       isToday: isSameDay(day, now),
       isSelected: isSameDay(day, state.selectedDay),
+      hasLine: showsLine,
       isOutside: isOutside,
       isWeekend: CalendarWeekend.isWeekend(day),
       isFirstColumn: weekdayColumnOf(day, appearance.weekStart) == 0,
@@ -842,32 +900,44 @@ class _CalendarTable extends StatelessWidget {
           if (titleLook != null) {
             return _withMenu(
               day,
-              _buildTitleCell(
+              _withKeys(
                 day,
-                events,
-                look: titleLook,
-                rowHeight: rowsHeight! / _weekRowsAround(month),
-                isOutside: isOutside,
-                now: now,
+                (_, showsLine) => _buildTitleCell(
+                  day,
+                  events,
+                  showsLine: showsLine,
+                  look: titleLook,
+                  rowHeight: rowsHeight! / _weekRowsAround(month),
+                  isOutside: isOutside,
+                  now: now,
+                ),
               ),
             );
           }
-          final markers = _withMenu(
+          final fit = fitAround(month);
+          final markers = _buildMarkers(
             day,
-            _buildMarkers(
+            events,
+            fit: fit,
+            isOutside: isOutside,
+            surface: colorScheme.surface,
+            cellStyle: cellStyle,
+          );
+          if (!fillsHeight) return markers;
+          final marked = _withMenu(
+            day,
+            _withKeys(
               day,
-              events,
-              fit: fitAround(month),
-              isOutside: isOutside,
-              surface: colorScheme.surface,
-              cellStyle: cellStyle,
+              (context, showsLine) => showsLine
+                  ? _lineRound(context, fit.cellHeight, markers)
+                  : markers,
             ),
           );
           // Joins the day's own node, which the package lets say its date
           // alone.
-          return fillsHeight && isSameDay(day, state.selectedDay)
-              ? Semantics(selected: true, child: markers)
-              : markers;
+          return isSameDay(day, state.selectedDay)
+              ? Semantics(selected: true, child: marked)
+              : marked;
         },
       ),
       onDaySelected: (selectedDay, focusedDay) {

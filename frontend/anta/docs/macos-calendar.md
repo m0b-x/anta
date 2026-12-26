@@ -98,6 +98,14 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
   - What a cell names is cached per day beside the bars (`_titlesOutputCache`) and dropped with them: an input that changes a title without dropping them shows the old one.
   - Where the toolbar drops its title the page keeps its level-1 heading, undrawn.
   - `calendar_titles.json` fills every day of any month with six events; the flows `60` and `63` bring it themselves, for the suite's seed has nothing on today.
+- **From the pointer slice.** `SecondClick` (`lib/utils/second_click.dart`) hears every click of the app from the shell: quick clicks in one place are a run, a key between two of them ends it. What a click opens remembers `run` and keeps its rest out with `FollowingClickArea` (`lib/widgets/click_areas.dart`); a panel does so by itself, so a popover route of its own has to. A click handed on by the area also takes no keys from a field.
+  - A chip's right click is `_openTitleMenu`, a card's is the list's `onEventMenu`; both open `EventSheetsFlow.openMenu`. `eventOffersOn` (`event_detail_sheet.dart`) is the one list of what an event offers: a row added to the sheet is added there. A partner's lines stand in the flow, by the read sheet's conditions.
+  - `_CalendarKeys` (`calendar_page/keys.dart`) has the grid's focus node, the line day and the walk. `_takeKeys` belongs in every new handler of a click in the grid; the line is for a grid the keyboard reached, and any click puts it out.
+  - A key's step to another page tells the bloc the new day with the **old** focus and turns the page through `_slideTo`; the bloc has the new focus once the grid rests (`_tellOfPage`). Between the two `selectedDay` can be on no page that is shown.
+  - The keys come back to the grid when a panel closes because it stayed the page's focused child: what a popover restores the focus to must be that node, not the chip, which takes none.
+  - In a test the bloc answers on real time: a held key needs the day drawn before the grid moves and the bloc's answer after it (`hold` in `mac_calendar_keys_test.dart`), or a month is told a frame late and the package slides back.
+  - Two `window click` steps of a flow are further apart than a double click may be; `click --double` is a pair.
+  - The grid is a semantics node named as the page is, so "Calendar" is said by the heading, the grid and the sidebar's row.
 
 ## 7. Slices
 

@@ -357,6 +357,14 @@ void main() {
             ),
           );
         }
+        await calendar.waitFor(
+          tester,
+          () =>
+              calendar.state.allEvents
+                  .where((event) => event.id.startsWith('sunday'))
+                  .length ==
+              7,
+        );
         await calendar.settle(tester);
         await calendar.dispatch(
           tester,
@@ -435,6 +443,15 @@ void main() {
           ),
         );
       }
+      // Each of them takes the grid to its month as it is written.
+      await calendar.waitFor(
+        tester,
+        () =>
+            calendar.state.allEvents
+                .where((event) => event.id.startsWith('july'))
+                .length ==
+            7,
+      );
       await calendar.settle(tester);
       await calendar.dispatch(
         tester,
