@@ -41,10 +41,18 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 - Seated (`ShellSeat.of(context) != null`) a page has no drawer: `drawer:` is null and nothing calls `openDrawer()`.
 - Ids: `shell-content`, `shell-list`, `shell-detail`, `shell-list-back`, `shell-detail-back`, `shell-sidebar-show`, `sidebar-hide`, `sidebar-<place>`, `mac-panel`, `mac-panel-barrier`.
 
+## The rows of a list column
+
+- A row is flat where its page hands it a `FlatRow` (`lib/widgets/flat_row.dart`; null draws the phone's card): its id, the row under it, whether it is the open note's. The page keeps one `RingedRows`, which says who wears a ring — by the keys, a drop or an open menu — so that the lines beside that row go without building the page.
+- Its menu is opened by the page, from the page's own context: `openRowMenu(context, id:, rings:, at:, actions:, isThere:)` (`content_rows.dart`), since a row that is scrolled away under its menu is unmounted and still in the list. `isThere` says whether it is, and is asked again after each question an action puts (a name, a confirm, the folder picker of `MoveCoordinator` and `copySharedNoteToMine`): what a sync took meanwhile is acted on no more.
+- A row builds its actions once, for the phone's sheet and for the menu. The menu leaves out what is off, and with nothing left it does not open: a row that has none passes a `RowAction.reason`, one line that says why.
+- `OpenNote` (`lib/controllers/open_note.dart`) reads the open note off the detail's entries and holds the order of the rows while there is one, a `HeldOrder` (`lib/utils/held_order.dart`) a group, so that a save moves no row. One read is told from the next by the identity of the bloc's list. An order made by hand (`isCustom`) is never held.
+- A text that may be cut goes into a `CutTextTooltip`, which measures as the pointer comes and not before. A selection is dragged by `SelectionDraggable`, whose chip is beside the pointer on a flat row.
+
 ## Sheets, menus, dialogs, messages
 
 - `showFormSheet(context, kind:, builder:)` (`lib/widgets/form_sheet_presenter.dart`) — a bottom sheet on the phone, a panel on the Mac. Never `showModalBottomSheet` directly. Kinds: `subSheet`, `filler`, `form`, `contentForm`, and four `older*` for the sheets not on the language yet.
-- A row's actions: `showRowActions(context, title:, actions:, at:)` (`lib/widgets/content_rows.dart`) — the sheet on the phone, a menu at the pointer on the Mac; `ContentRowShell.onSecondaryClick` reports the right-click. `showFormMenu(anchor, …, at:)` opens a choice menu at a point.
+- A row's actions: `showRowActions(context, title:, actions:, at:)` (`lib/widgets/content_rows.dart`) — the sheet on the phone, a menu at the pointer on the Mac; `ContentRowShell.onSecondaryClick` reports the right-click. `showFormMenu(anchor, …, at:)` opens a choice menu at a point. A menu row a surface draws itself takes `FormMetrics.menuRowPadding` around its line, or its entries touch at larger text.
 - Dialogs through `AppDialogs`: at most 400 wide on the Mac, and Enter takes the default button; a destructive confirm opens with the keys on Cancel.
 - Where the keys are (D43): icon and text buttons, the shared rows, chips and the way back draw a 2 pt `primary` line when the keyboard moved the keys to them. An `InkWell` of a surface's own gets it from `FocusRing(borderRadius: …, child: …)` (`lib/widgets/focus_ring.dart`). Not yet: filled and outlined buttons, a switch or checkbox on its own, `ListTile`s, the settings kit's rows (`docs/macos-seam.md` §9).
 - A tooltip waits `ShellMetrics.tooltipWait` (600 ms) on the Mac: a test that hovers and then reads one pumps that wait.

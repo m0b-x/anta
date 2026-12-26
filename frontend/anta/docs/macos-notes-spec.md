@@ -58,15 +58,18 @@ Shared by both kinds: fill, hover and ring are inset 8 (`listInset`) from the co
 | Element | Folder row | Note row |
 | --- | --- | --- |
 | Height | min 36 (`RowMetrics.singleLineMinHeight`) | min 50 (`twoLineMinHeight`); with the path lane 65 |
-| Padding | horizontal 10 (new `listSingleLinePadding`) | horizontal 10, vertical 6 (new `listTwoLinePadding`) |
+| Padding | horizontal 10, vertical 4 (`listSingleLinePadding`) | horizontal 10, vertical 6 (`listTwoLinePadding`) |
 | Leading | `folder_outlined` 18 `primary`, then 10 (`RowMetrics.glyphSize`, `gap`) | none |
 | Title | 13 / w400 `onSurface` | 13 / w500 `onSurface` (`titleFontSize`) |
 | Second line | none | 2 below (`lineGap`); 11.5 (`secondLineFontSize`): date w500 `onSurface`, " · ", preview w400 `onSurfaceVariant` |
 | Path lane (All notes, Recent) | none | above the title, 11 `onSurfaceVariant` |
 | Trailing | count 11, tabular figures, `onSurfaceVariant` (now `outline`, 4.33:1 on this ground in light); 10; `chevron_right` 12 `onSurfaceVariant` | label dot 10, 10 after the text; the label's stripe style keeps its 3 pt edge, clipped by the row's radius |
 | Divider | 1 pt `rowDivider`, start 38, end 10 inside the inset | start 10, end 10 |
+| Cut at its end | the name, in full in a tooltip on it | the title and the path, each the same (`CutTextTooltip`); what is not cut has none |
 
-Section label ("Folders", "Notes"): text style as on the phone, start 18 (now 20), 6 below. 14 between two groups (`RowMetrics.groupGap`).
+Section label ("Folders", "Notes"): text style as on the phone, start 18 (`listTextInset`), 6 below. 14 between two groups (`RowMetrics.groupGap`). A partner's read-only line over the rows starts and ends at 18 too.
+
+A partner's face without a photo stands on a `rowGroup` disc while its row is filled: its own, `primaryContainer`, is the fill's tone (1.00:1).
 
 **States**
 
@@ -76,7 +79,7 @@ Section label ("Folders", "Notes"): text style as on the phone, start 18 (now 20
 | Current (open note) | fill `secondaryContainer`; title and date `onSecondaryContainer`; preview and path stay `onSurfaceVariant` |
 | Selected | the same fill and colours; no check glyph; the folder's glyph and count stay as they are. While a selection is active the current fill is not drawn, so the fill always marks what the detail column is about |
 | Focused by the keys | a 2 pt `primary` ring inside the row's edge, radius 8, over a fill if there is one; only in the traditional highlight mode; the InkWell's `focusColor` is transparent. New `focusRingWidth` 2 |
-| Drop target | the ring and the fill together |
+| Drop target | the ring and the fill together; what is dragged is a chip with the count, 12 to the right of the pointer and 8 below it (`dragChipOffset`) |
 | Divider next to a filled or ringed row | not painted, above and below; its 1 pt stays, so nothing moves |
 
 **Drag handle** (selected row, manual order): `drag_handle` 18 `onSurfaceVariant` in a 28 slot (`FormMetrics.dragHandleGlyphSize`, `dragHandleSlot`), 2 before it and 2 to the fill's end. It takes the chevron's place on a folder row and the count does not move. A label dot moves 22 toward the start.
@@ -146,7 +149,8 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Element | Behaviour |
 | --- | --- |
 | Toolbar text and search field text | clamped at 1.34 (new `toolbarMaxTextScale`): the title block is 41 at 1.3 and 43 at the clamp, inside 52 |
-| Rows | text grows with the zoom, one line each with ellipsis. Without the divider: note row 50, 59 at 1.3, 84 at 2.0; folder row 36, 36, 37. Glyphs keep their size |
+| Rows | text grows with the zoom, one line each with ellipsis. Without the divider: note row 50, 59 at 1.3, 84 at 2.0; folder row 36, 36, 45. Glyphs keep their size |
+| A menu's entry | 4 above and below its text (`FormMetrics.menuRowPadding`): 28, 28, 38; more where the text takes two lines |
 | Path line, chips, section labels | grow with the zoom; the path line and the strip push the list down |
 | Sidebar count | not painted from 1.3, on All notes and on every folder, but still spoken: the name needs the room (128 pt instead of 105) |
 | Result row | from 1.5, three lines: title, folder, snippet, so that the hit stays in view; 117 at 2.0 |
@@ -160,6 +164,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Buttons | button, tooltip as label | `create-folder`, `create-note`, `folder-more`, `selection-label`; new ids for the other selection buttons |
 | Back / path | button, value = the title it leads to / button, the full path | `shell-list-back` / new `shell-list-path` |
 | Row | button; `selected` for the current and for the selected row | `browser-row-<id>`, `browser-drag-handle-<n>` |
+| A row's menu | the phone's action ids, and `row-action-label`; on a partner's folder one entry, off, whose label says why | `row-action-reason` |
 | Sidebar folder | button, "name, count", `selected` | `sidebar-root`; new `sidebar-folder-<id>` |
 | Its chevron | button with `expanded`, "Show subfolders" / "Hide subfolders" (new) | new `sidebar-folder-toggle-<id>` |
 | Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
@@ -174,7 +179,7 @@ New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selec
 
 ## 11. Defaults
 
-Each was taken as drawn by the lead on 2026-12-26 and can be reversed on its own; the owner overrules any with its letter. M, and the clamp on the toolbar's text in §8, are the whole Mac's and so the seam's to build, not this workstream's. Known and accepted with E: the row's fill is 1.23:1 against the list in light and 1.75:1 in dark, under the 3:1 a state indicator should have by itself; a selection is also said by the toolbar's count, the detail column and the row's semantics.
+Each was taken as drawn by the lead on 2026-12-26 and can be reversed on its own; the owner overrules any with its letter. M, and the clamp on the toolbar's text in §8, are the whole Mac's and so the seam's to build, not this workstream's. Known and accepted with E: the row's fill is 1.23:1 against the list in light and 1.75:1 in dark, under the 3:1 a state indicator should have by itself; a selection is also said by the toolbar's count, the detail column and the row's semantics. On that fill in light, five label colours are 2.60 to 2.95:1; the 1 pt edge round the dot holds 3.14.
 
 | | Default | Alternative |
 | --- | --- | --- |
