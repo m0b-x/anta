@@ -155,6 +155,9 @@ class ToolbarEndsInset extends StatelessWidget {
   /// A tooltip takes its text scale where it is raised, not where it is drawn:
   /// past the bar's clamp its text is made larger by as much as the clamp
   /// takes, for it stands over the page, and is where a cut title is whole.
+  ///
+  /// A menu or a dialog opened from the bar takes this theme along and not the
+  /// clamp, so a tooltip in one would be too large past it: none has any.
   static TooltipThemeData _tooltips(BuildContext context) {
     final tooltips = TooltipTheme.of(context);
     final scaler = MediaQuery.textScalerOf(context);

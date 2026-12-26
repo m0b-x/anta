@@ -252,6 +252,34 @@ void main() {
       expect(idsIn(bloc.state).last, 'n039');
       await bloc.close();
     });
+
+    test('follows the list, which a refresh answered after a page that came '
+        'meanwhile puts back to fewer', () async {
+      final bloc = await openedOnPageOne();
+      final page = storage.loadGate = Completer<void>();
+      bloc.add(const LoadMoreNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      final refresh = storage.loadGate = Completer<void>();
+      bloc.add(const RefreshNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      storage.loadGate = null;
+
+      page.complete();
+      await pumpEventQueue();
+      expect(idsIn(bloc.state), hasLength(40));
+      refresh.complete();
+      await pumpEventQueue();
+      expect(idsIn(bloc.state), hasLength(20));
+
+      storage.loads.clear();
+      bloc.add(const LoadMoreNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      expect(storage.loads, [(page: 2, pageSize: 20)]);
+      expect(idsIn(bloc.state), [
+        for (final note in storage.all.take(40)) note.id,
+      ]);
+      await bloc.close();
+    });
   });
 
   group('reloading a list that has grown', () {

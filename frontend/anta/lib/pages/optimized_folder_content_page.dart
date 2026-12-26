@@ -272,6 +272,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   int _folderGeneration = 0;
   int _ancestorsGeneration = 0;
 
+  /// The times Refresh was asked for in a seated list, which is told of them
+  /// ([InfiniteScrollSliver.refreshes]).
+  int _refreshes = 0;
+
   /// Root → direct parent, excluding this folder. Feeds both the eyebrow
   /// above the large title and the ancestor menu behind it. Null until the
   /// walk answers, so the eyebrow appears once rather than saying "Folders"
@@ -624,6 +628,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
+  /// The answer to a read of the folder that set out in generation [askedAt]:
+  /// a change since then has had it read again, and what that brought stands.
+  void _takeFolder(Folder folder, {required int askedAt}) {
+    if (_folder == null || askedAt == _folderGeneration) _folder = folder;
+  }
+
   /// The folder's row and the path to it; its sorts are this page's to write
   /// and stay as it has them.
   Future<void> _readFolderAgain() async {
@@ -944,12 +954,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     // Load sort preferences from DB for this folder
     if (widget.folderId != null) {
       try {
+        final generation = _folderGeneration;
         final folder = await _folderStorageService.getFolderById(
           widget.folderId!,
         );
         if (folder != null && mounted) {
           setState(() {
-            _folder = folder;
+            _takeFolder(folder, askedAt: generation);
             _notesSortOrder = _parseNotesSortOrder(folder.noteSortOrder);
             _foldersSortOrder = _parseFoldersSortOrder(
               folder.subfolderSortOrder,
@@ -1576,6 +1587,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
+  /// [_refreshData] on the person's word, which has a short list ask again for
+  /// the notes a failed read owes it.
+  void _refreshByHand() {
+    if (_isSeated) setState(() => _refreshes++);
+    _refreshData();
+  }
+
   /// Whether this page may aim the folder and note blocs it reads at its own
   /// folder now; a page under another one may not.
   ///
@@ -1661,7 +1679,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       notificationPredicate: (notification) =>
           !_searching && defaultScrollNotificationPredicate(notification),
       onRefresh: () async {
-        _refreshData();
+        _refreshByHand();
       },
       child: BlocBuilder<SearchBloc, SearchState>(
         bloc: _search.bloc,
@@ -1885,7 +1903,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             : () => _scaffoldKey.currentState?.openDrawer(),
         onNewFolder: hasNewFolder ? _showCreateFolderDialog : null,
         onSearch: hasSearch ? _openSearch : null,
-        onRefresh: isSeated ? _refreshData : null,
+        onRefresh: isSeated ? _refreshByHand : null,
         onRenameFolder: isRootPage ? null : _renameCurrentFolder,
         onMoveFolder: isRootPage ? null : _moveCurrentFolder,
         onShareFolder: isRootPage ? null : _shareCurrentFolder,
@@ -2662,9 +2680,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (_partnerAsked) unawaited(_loadPartnerFolders());
     final folderId = widget.folderId;
     if (folderId == null) return;
+    final generation = _folderGeneration;
     final folder = await _folderStorageService.getFolderById(folderId);
     if (!mounted || folder == null) return;
-    setState(() => _folder = folder);
+    setState(() => _takeFolder(folder, askedAt: generation));
     await _loadAncestors();
   }
 
@@ -3096,6 +3115,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
       fillsAfter: _isSeated ? notesFrom : null,
+      refreshes: _refreshes,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           LoadMoreNotes(folderId: widget.folderId),

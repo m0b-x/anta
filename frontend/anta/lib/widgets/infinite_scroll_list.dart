@@ -20,6 +20,11 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
   /// came from a list read again while it was awaited: the rows are the same.
   final PaginatedNotes? fillsAfter;
 
+  /// How often the person had the list read again. Each time is a reason to
+  /// ask for more once more after a read that failed, and the only sign of it:
+  /// an answer with the rows that are there already never reaches the list.
+  final int refreshes;
+
   const InfiniteScrollSliver({
     super.key,
     required this.items,
@@ -30,6 +35,7 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
     required this.controller,
     this.loadMoreThreshold = 200.0,
     this.fillsAfter,
+    this.refreshes = 0,
   });
 
   @override
@@ -82,6 +88,7 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
     if (oldWidget.fillsAfter == null && widget.fillsAfter != null) {
       _followRoom();
     }
+    if (oldWidget.refreshes != widget.refreshes) _askedAfter = null;
     _fillViewport();
   }
 
@@ -127,7 +134,7 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
   }
 
   void _onScroll() {
-    if (!mounted) return;
+    if (!mounted || !_isShown) return;
     if (!widget.controller.hasClients) return;
 
     final maxScroll = widget.controller.position.maxScrollExtent;

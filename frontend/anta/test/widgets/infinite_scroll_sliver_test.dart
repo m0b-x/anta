@@ -121,6 +121,7 @@ void main() {
     required ScrollController controller,
     required VoidCallback onLoadMore,
     PaginatedNotes? fillsAfter,
+    int refreshes = 0,
     int count = 20,
     bool hasMore = true,
     bool isLoadingMore = false,
@@ -139,6 +140,7 @@ void main() {
               controller: controller,
               onLoadMore: onLoadMore,
               fillsAfter: fillsAfter,
+              refreshes: refreshes,
               itemBuilder: (context, item, index) => const SizedBox(height: 40),
             ),
           ],
@@ -209,6 +211,54 @@ void main() {
     expect(calls, 5, reason: 'it is shown again, and short still');
     await show(_read(41, page: 4, hasMore: false));
     expect(calls, 5, reason: 'nothing is left');
+  });
+
+  testWidgets('one that fills its viewport asks once more each time the person '
+      'has it read again', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 1300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var calls = 0;
+    final read = _read(20);
+    for (final refreshes in [0, 1, 1, 2]) {
+      await pumpShort(
+        tester,
+        controller: controller,
+        onLoadMore: () => calls++,
+        fillsAfter: read,
+        refreshes: refreshes,
+      );
+      await tester.pump();
+      expect(calls, refreshes + 1);
+    }
+  });
+
+  testWidgets('one that fills its viewport does not ask as it is moved under '
+      'another page', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var calls = 0;
+    final read = _read(20);
+    for (final (isShown, offset, asked) in [(false, 100.0, 0), (true, 0.0, 1)]) {
+      await pumpShort(
+        tester,
+        controller: controller,
+        onLoadMore: () => calls++,
+        fillsAfter: read,
+        isShown: isShown,
+      );
+      await tester.pump();
+      expect(calls, 0, reason: 'it is long enough');
+      controller.jumpTo(offset);
+      expect(calls, asked);
+    }
   });
 
   testWidgets('one that does not waits for a scroll, however short', (

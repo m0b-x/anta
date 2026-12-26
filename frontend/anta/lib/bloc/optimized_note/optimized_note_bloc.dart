@@ -241,8 +241,11 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
 
     // Counted up only once the page is actually in hand: a failed read used
     // to leave the counter advanced, so the next load-more skipped the page
-    // that had just been missed and the list lost twenty rows for good.
-    final nextPage = _currentPage + 1;
+    // that had just been missed and the list lost twenty rows for good. And
+    // counted from the list this extends, not from [_currentPage]: a refresh
+    // that set out before a page arrived and is answered after it leaves the
+    // list with fewer pages than were read.
+    final nextPage = currentState.paginatedNotes.currentPage + 1;
 
     try {
       final morePaginatedNotes = await _storageService.loadNotesPaginated(

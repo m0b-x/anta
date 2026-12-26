@@ -618,6 +618,15 @@ void main() {
       expect(_title, findsOneWidget);
       expect(subtitle(tester), '');
       expect(find.text(l10n.emptyFoldersHint), findsNothing);
+      // A write lets the census go, and a frame can come before the next load.
+      seated.library.censusKnown = false;
+      tester.view.physicalSize = small;
+      await settle(tester);
+      expect(subtitle(tester), '');
+      expect(find.text(l10n.emptyFoldersHint), findsNothing);
+      seated.library.censusKnown = true;
+      tester.view.physicalSize = wide;
+
       gate.complete();
       await settle(tester);
       expect(find.widgetWithText(FolderRow, 'Hers'), findsOneWidget);
@@ -627,6 +636,24 @@ void main() {
       seated.library.partnerTakesBack('hers');
       await settle(tester);
       expect(find.byType(FolderRow), findsNothing);
+      expect(subtitle(tester), l10n.folderCountLabel(0));
+      expect(find.text(l10n.emptyFoldersHint), findsOneWidget);
+    });
+
+    testWidgets('says that Root is empty where the partner\'s folders cannot '
+        'be read', (tester) async {
+      final gate = Completer<void>();
+      await pump(
+        tester,
+        library: (library) => library
+          ..folders.clear()
+          ..notes.clear()
+          ..holdsShared = true
+          ..partnerGate = gate,
+      );
+      expect(subtitle(tester), '');
+      gate.completeError(StateError('the partner\'s folders are not read'));
+      await settle(tester);
       expect(subtitle(tester), l10n.folderCountLabel(0));
       expect(find.text(l10n.emptyFoldersHint), findsOneWidget);
     });
@@ -887,6 +914,49 @@ void main() {
       );
       expect(await shownFor('Training', _long), '… › $_long');
       semantics.dispose();
+    });
+
+    testWidgets('drops a name of the path before the one nearest it is cut, in '
+        'larger and in bold text too', (tester) async {
+      for (final (textScale, isBold) in const [(2.0, false), (1.0, true)]) {
+        final shown = <bool>{};
+        // By a letter as narrow as this, one length lies between the width of
+        // the path as it is measured and as it would be plain.
+        for (var length = 1; length <= 90; length++) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: MediaQuery(
+                data: MediaQueryData(
+                  textScaler: TextScaler.linear(textScale),
+                  boldText: isBold,
+                ),
+                child: Material(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: ShellMetrics.listWidth,
+                      child: FolderPathLine(
+                        names: ['i' * length, 'Winter block'],
+                        onTap: (_) {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final line = find.byType(FolderPathLine);
+          expect(
+            textCuts(tester, line),
+            isEmpty,
+            reason: '$length letters at $textScale, bold: $isBold',
+          );
+          shown.add(find.text('… › Winter block').evaluate().isNotEmpty);
+        }
+        expect(shown, {false, true});
+      }
     });
 
     testWidgets('has air above and below its path at any zoom', (tester) async {

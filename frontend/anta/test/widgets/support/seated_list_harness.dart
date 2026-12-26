@@ -263,6 +263,10 @@ class NotesLibrary {
   bool holdsShared = false;
   Completer<void>? partnerGate;
 
+  /// Whether that is held in memory: a write lets it go until the next load,
+  /// and nothing seems shared meanwhile.
+  bool censusKnown = true;
+
   /// The folders whose own row cannot be read.
   final Set<String> unreadable = {};
 
@@ -399,7 +403,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   Stream<void> get shareFactsChanged => const Stream.empty();
 
   @override
-  bool get holdsShared => _library.holdsShared;
+  bool get holdsShared => censusKnown && _library.holdsShared;
 
   @override
   Future<List<Folder>> loadPartnerTopFolders() async {
@@ -414,7 +418,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   bool get holdsPair => false;
 
   @override
-  bool get censusKnown => true;
+  bool get censusKnown => _library.censusKnown;
 
   @override
   Future<bool> holdsSharedRead() async => true;

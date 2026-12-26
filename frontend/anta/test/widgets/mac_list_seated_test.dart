@@ -1347,6 +1347,33 @@ void main() {
       }
     });
 
+    inTheList('keeps the name it got while an older read of it was out', (
+      tester,
+      seated,
+    ) async {
+      final library = seated.library;
+      for (final (name, read) in [
+        ('Spring block', () => seated.openFolder(tester, 'winter')),
+        (
+          'Summer block',
+          () async {
+            library.shareFactsMoved();
+            await settle(tester);
+          },
+        ),
+      ]) {
+        final slow = library.folderGates['winter'] = Completer<void>();
+        await read();
+        library.folderGates.clear();
+        library.renameFolder('winter', name);
+        await settle(tester);
+        expect(_bar(tester).title, name);
+        slow.complete();
+        await settle(tester);
+        expect(_bar(tester).title, name);
+      }
+    });
+
     inTheList('has its rows in the usual order where its sort cannot be read, '
         'and reads them again', (tester, seated) async {
       seated.library.unreadable.add('money');
@@ -2052,6 +2079,46 @@ void main() {
         expect(_notesRead(seated).last, '$name 2×20');
         expect(seated.library.noteReads, hasLength(3));
         expect(find.byType(NoteRow).evaluate().length, greaterThan(20));
+      }
+    });
+
+    testWidgets('are asked for again by Refresh where their read failed, and '
+        'not without end', (tester) async {
+      final seated = SeatedListHarness();
+      await seated.pump(tester, surface: const Size(1280, 1500));
+      for (final (open, name) in [
+        ((tester) => seated.openFolder(tester, 'training'), 'training'),
+        (seated.openAllNotes, 'all'),
+      ]) {
+        seated.library.failsNextPages = true;
+        await open(tester);
+        for (final fails in [true, false]) {
+          seated.library
+            ..failsNextPages = fails
+            ..forgetReads();
+          await tester.tap(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.byIcon(Icons.more_vert),
+            ),
+          );
+          await settle(tester);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.listMenuRefresh),
+          );
+          await settle(tester);
+          expect(_notesRead(seated), contains('$name 1×20'));
+          expect(_notesRead(seated).last, '$name 2×20');
+          expect(
+            find.byType(NoteRow).evaluate().length,
+            fails ? 20 : greaterThan(20),
+            reason: name,
+          );
+
+          seated.library.forgetReads();
+          await settle(tester);
+          expect(seated.library.noteReads, isEmpty);
+        }
       }
     });
 
