@@ -167,11 +167,12 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// Whether the [LoadNoteContent] *this page* dispatched is still
   /// unanswered.
   ///
-  /// One app-wide [OptimizedNoteBloc] serves every editor, and two editors
-  /// can be open over the same note at once — a `[[wiki link]]` from B back
-  /// to A, or the same note reached twice through search. The id guard in
-  /// the content listener cannot tell those two pages apart; this flag can,
-  /// because only the page that asked has it raised (C1).
+  /// One app-wide [OptimizedNoteBloc] serves every editor on a route, and two
+  /// editors can be open over the same note at once — a `[[wiki link]]` from
+  /// B back to A, or the same note reached twice through search. The id guard
+  /// in the content listener cannot tell those two pages apart; this flag
+  /// can, because only the page that asked has it raised (C1). In a column of
+  /// the Mac's shell the bloc is the page's own, and no other's answer comes.
   bool _awaitingContentLoad = false;
 
   /// The folder the note lives in *now*: `widget.folderId` until the note is

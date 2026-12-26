@@ -926,7 +926,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// folder, in its orders: a folder opened above it moved them, and each
   /// answers changes only for what it is aimed at. Both reads go straight to
   /// Loaded, so the rows and the count stay drawn while they run, and the
-  /// notes come back as deep as the page had them.
+  /// notes come back as deep as the page had them. In a column of the Mac's
+  /// shell the page has two blocs of its own, which nothing above it moves.
   ///
   /// A bloc already aimed here is skipped, unless a reload was turned away
   /// while the page was covered ([_staleWhileCovered]): then nothing it
@@ -1370,14 +1371,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
-  /// Whether this page may aim the app-wide folder and note blocs at its own
+  /// Whether this page may aim the folder and note blocs it reads at its own
   /// folder now; a page under another one may not.
   ///
-  /// One bloc serves every stacked browser page and reloads only the parent
-  /// it has open, so a covered page that loads its own — the import listener
-  /// and the share refresh run on every mounted page, a first load can end
-  /// after a child was pushed over it or after it was popped — takes the
-  /// bloc from the page in front, which then stops hearing its own changes.
+  /// On a route one app-wide bloc serves every stacked browser page and
+  /// reloads only the parent it has open, so a covered page that loads its
+  /// own — the import listener and the share refresh run on every mounted
+  /// page, a first load can end after a child was pushed over it or after it
+  /// was popped — takes the bloc from the page in front, which then stops
+  /// hearing its own changes. In a column of the Mac's shell each page has
+  /// blocs of its own, and takes none from another.
   /// A dialog, a menu or a sheet over the page leaves it in front: they are
   /// popup routes, and the observer records page routes only. A reload
   /// turned away marks the page stale for [didPopNext].

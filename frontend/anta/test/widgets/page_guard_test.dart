@@ -133,6 +133,64 @@ void main() {
       }
     });
 
+    testWidgets('is the question of a page that takes itself away: the pick '
+        'waits until it is closed, and reads the other pages then', (
+      tester,
+    ) async {
+      final beneath = GlobalKey<_GuardedState>();
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace, page: _Guarded(key: beneath)));
+      final entry = shell.cover(const _Guarded(asks: _question));
+      await tester.pump();
+      var answered = false;
+      unawaited(shell.open(allNotesPlace).then((_) => answered = true));
+      await tester.pumpAndSettle();
+
+      ColumnSeat(shell.controller, ShellColumn.detail, entry).leave();
+      await tester.pumpAndSettle();
+      expect(find.text('question'), findsOneWidget);
+      expect(shell.controller.stackOf(ShellColumn.detail), hasLength(1));
+      expect(beneath.currentState!.asked, isEmpty);
+      expect(answered, isFalse);
+
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(beneath.currentState!.asked, [LeaveReason.section]);
+      expect(shell.controller.section, calendarPlace);
+
+      beneath.currentState!.answer.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.text('page allNotes'), findsOneWidget);
+      expect(answered, isFalse, reason: 'it is shown now');
+    });
+
+    testWidgets('after such a page has gone still drops the pick, once the '
+        'next page was asked', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace, page: const _Guarded()));
+      final entry = shell.cover(const _Guarded(asks: _question));
+      await tester.pump();
+      page = tester.state<_GuardedState>(
+        find.byType(_Guarded, skipOffstage: false).first,
+      );
+      unawaited(shell.open(allNotesPlace));
+      await tester.pumpAndSettle();
+      ColumnSeat(shell.controller, ShellColumn.detail, entry).leave();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(page.asked, [LeaveReason.section]);
+
+      await openForm(tester);
+      page.answer.complete(true);
+      await tester.pumpAndSettle();
+      shell.navigator.pop();
+      await tester.pumpAndSettle();
+
+      expect(shell.controller.section, calendarPlace);
+      expect(page.mounted, isTrue);
+    });
+
     testWidgets("is not the guard's own question, closed by its answer", (
       tester,
     ) async {
@@ -253,7 +311,7 @@ Future<bool?> _question(BuildContext context) => showDialog<bool>(
 /// A page with something typed into it, whose ask is [asks] or waits for the
 /// test to complete [_GuardedState.answer].
 class _Guarded extends StatefulWidget {
-  const _Guarded({this.asks});
+  const _Guarded({super.key, this.asks});
 
   final Future<bool?> Function(BuildContext context)? asks;
 

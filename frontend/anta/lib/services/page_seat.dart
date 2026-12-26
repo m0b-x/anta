@@ -12,7 +12,7 @@ enum LeaveReason {
   /// comes back from under this one.
   section,
 
-  /// The way back to the page below it.
+  /// The way back to the page below it, or to its column's first.
   back,
 }
 
@@ -54,7 +54,8 @@ abstract interface class PageSeat {
   /// The page's own decision, so at once and unasked: what it holds it has
   /// written or given up, and its [guard] is not consulted. A pick of the
   /// user's that waits for an answer goes on waiting, and one that waited for
-  /// this page's has it.
+  /// this page's has it, though it goes on only once a question still open
+  /// over the window is closed.
   ///
   /// The page alone: whatever lies over it stays, and is its opener's to
   /// close. It may be a form with something typed in it, or another page's

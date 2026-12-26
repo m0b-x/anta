@@ -616,6 +616,44 @@ void main() {
       expect(shell.section, alerts);
     });
 
+    testWidgets("from beneath one whose way back waits keeps the column's only "
+        'page', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      replace();
+      final beneath = topSeat();
+      final top = cover(from: detail);
+      final guard = _Guard(topSeat());
+      final back = shell.leaveTop(detail);
+
+      beneath.leave();
+      guard.answer(true);
+
+      expect(await back, isFalse);
+      expect(shell.stackOf(detail), [same(top)]);
+      expect(shell.hasPageBelow(topSeat()), isFalse);
+    });
+
+    testWidgets('from the bottom of a column makes the next one the first, '
+        'which a way back to the first keeps', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      for (final further in [true, false]) {
+        replace();
+        final first = topSeat();
+        final next = cover(from: detail);
+        if (further) cover(from: detail);
+        final top = _Guard(topSeat());
+        shell.leaveToFirst(detail);
+
+        first.leave();
+        top.answer(true);
+        await tester.pump();
+
+        expect(shell.stackOf(detail), [same(next)]);
+      }
+    });
+
     testWidgets('from beneath another leaves that one standing, and tells no '
         'page but itself', (tester) async {
       await mount(tester);
@@ -686,6 +724,23 @@ void main() {
         expect(page.told, ['didPush', 'didPushNext', 'didPop']);
         expect(own.asked, isEmpty);
         own.leave();
+      }
+    });
+
+    testWidgets('is a way back when a page asks for it, and the section when '
+        'its row is picked', (tester) async {
+      await mount(tester);
+      pick(calendar);
+      cover();
+      final guard = _Guard(topSeat());
+      for (final (go, reason) in <(VoidCallback, LeaveReason)>[
+        (() => shell.leaveToFirst(detail), LeaveReason.back),
+        (shell.showSection, LeaveReason.section),
+      ]) {
+        go();
+        expect(guard.asked.last, reason);
+        guard.answer(false);
+        await tester.pump();
       }
     });
 

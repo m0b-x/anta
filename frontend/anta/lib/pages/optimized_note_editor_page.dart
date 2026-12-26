@@ -419,7 +419,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   /// The toolbar's bar is re-resolved for this note here rather than after
   /// awaiting the Markdown settings push: a restored Markdown settings page
   /// pops with no one awaiting it, and a linked editor above resolves the
-  /// shared bloc for its own note.
+  /// bar's bloc for its own note, which is one for the whole app, the pages
+  /// in the columns of the Mac's shell included.
   ///
   /// `RouteObserver<PageRoute>` only fires between page routes, so the
   /// toolbar, colour and money sheets do not reach here.
@@ -506,9 +507,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
           BlocListener<OptimizedNoteBloc, OptimizedNoteState>(
             listener: (context, state) {
               if (state is OptimizedNoteCreated) {
-                // One app-wide bloc serves every editor, and a buried one
-                // stays mounted: only the page that asked for this create
-                // may adopt its id.
+                // One app-wide bloc serves every editor on a route, and a
+                // buried one stays mounted: only the page that asked for
+                // this create may adopt its id. In a column of the Mac's
+                // shell the bloc is the page's own and hears no other's.
                 if (widget.noteId != null || !_saves.isCreatingNewNote) return;
                 final id = state.metadata.id;
                 // In the turn the id is adopted: a press from here on counts
@@ -529,18 +531,19 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 // row would stay missing until some unrelated setState.
                 setState(() {});
               } else if (state is OptimizedNoteContentLoaded) {
-                // Same shared bloc, so two guards, and the id alone is not
-                // enough. The id keeps *another note's* text out of this
-                // editor. The flag keeps out an emission for this very note
-                // that answers a *second editor over it* — a `[[wiki link]]`
-                // from B back to A leaves two live pages for A, and the load
-                // that fills the new one would otherwise reload the buried
-                // one too, resetting its caret, its undo baseline and its
-                // auto-save baseline under text the user is still editing
-                // (C1). Deliberately not `ModalRoute.isCurrent`: a launch
-                // restore pushes the whole saved stack at once, so a page
-                // can legitimately be covered when its own first content
-                // arrives.
+                // Same bloc, shared by every editor on a route, so two
+                // guards, and the id alone is not enough. The id keeps
+                // *another note's* text out of this editor. The flag
+                // keeps out an emission for this very note that answers a
+                // *second editor over it* — a `[[wiki link]]` from B back
+                // to A leaves two live pages for A, and the load that fills
+                // the new one would otherwise reload the buried one too,
+                // resetting its caret, its undo baseline and its auto-save
+                // baseline under text the user is still editing (C1); in a
+                // column of the Mac's shell each has its own. Deliberately
+                // not `ModalRoute.isCurrent`: a launch restore pushes the
+                // whole saved stack at once, so a page can legitimately be
+                // covered when its own first content arrives.
                 if (state.note.id != widget.noteId) return;
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;

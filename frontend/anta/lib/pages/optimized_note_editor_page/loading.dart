@@ -4,11 +4,12 @@ part of '../optimized_note_editor_page.dart';
 /// editor, the re-read on the way back from another route, and whether the
 /// page holds anything unsaved.
 mixin _NoteEditorLoading on _NoteEditorMount {
-  /// Asks the shared bloc for this note's text. The only dispatch site of
+  /// Asks the bloc for this note's text. The only dispatch site of
   /// [LoadNoteContent] in the app, and the only place [_awaitingContentLoad]
-  /// is raised — which is what makes the answer *this* page's (C1). The
-  /// answer always arrives, even when the bloc last answered with this very
-  /// text: see [OptimizedNoteContentLoaded.loadSequence].
+  /// is raised — which is what makes the answer *this* page's on the shared
+  /// bloc (C1); in a column of the Mac's shell the bloc is the page's own.
+  /// The answer always arrives, even when the bloc last answered with this
+  /// very text: see [OptimizedNoteContentLoaded.loadSequence].
   Future<void> _loadNoteContent() async {
     _awaitingContentLoad = true;
     context.read<OptimizedNoteBloc>().add(LoadNoteContent(widget.noteId!));

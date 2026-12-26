@@ -284,7 +284,7 @@ abstract final class AppNavigator {
 
   /// Back to the root browser. From a page over the Mac's shell that is Root
   /// too, whatever section the page was opened from; in a column in front it
-  /// is the column's first page.
+  /// is the column's first page, and a way back to the guards it asks.
   static void popUntilFirst(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell == null || !shell.isInFront) {
@@ -2165,7 +2165,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     if (route is PageRoute) _pageRoutes.add(route);
     _keepMounted(route);
     super.didPush(route, previousRoute);
-    AppNavigator.shell?.endStaleCover();
+    AppNavigator.shell?.routesChanged();
   }
 
   /// The assert does not prevent the pop, which has happened by now: that is
@@ -2179,7 +2179,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
-    AppNavigator.shell?.endStaleCover();
+    AppNavigator.shell?.routesChanged();
   }
 
   /// The assert finds the home removed, which no route can refuse.
@@ -2191,7 +2191,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didRemove(route, previousRoute);
-    AppNavigator.shell?.endStaleCover();
+    AppNavigator.shell?.routesChanged();
   }
 
   @override
@@ -2209,6 +2209,6 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     }
     _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
-    AppNavigator.shell?.endStaleCover();
+    AppNavigator.shell?.routesChanged();
   }
 }

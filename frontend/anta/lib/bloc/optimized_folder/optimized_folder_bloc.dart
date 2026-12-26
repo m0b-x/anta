@@ -99,11 +99,13 @@ class OptimizedFolderBloc
   /// that way), so a microtask flush would run *between* two of them and
   /// coalesce nothing.
   ///
-  /// Only the parent the bloc has open is reloaded: the one bloc serves every
-  /// stacked folder page, and reloading another parent here moved it off the
-  /// page in front — a rename from a folder's own page left that page deaf
-  /// to its next change. A page under it re-aims the bloc at its own parent
-  /// when it is back in front (`didPopNext`).
+  /// Only the parent the bloc has open is reloaded: the app's one bloc serves
+  /// every folder page stacked on routes, and reloading another parent here
+  /// moved it off the page in front — a rename from a folder's own page left
+  /// that page deaf to its next change. A page under it re-aims the bloc at
+  /// its own parent when it is back in front (`didPopNext`). In a column of
+  /// the Mac's shell a bloc serves its own page alone, and another parent is
+  /// another page's to read.
   void _scheduleRefresh(String? parentId) {
     _pendingRefreshParents.add(parentId);
     _refreshTimer ??= Timer(Duration.zero, () {

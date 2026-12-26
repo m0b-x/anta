@@ -98,7 +98,8 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   double _offsetBeforeSwap = 0;
 
   /// The rows the last state carrying data produced, so a transient Loading
-  /// on the shared bloc does not blank the list on its way back.
+  /// on the bloc — the app's, shared with every page, or in a column of the
+  /// Mac's shell the page's own — does not blank the list on its way back.
   List<NoteMetadata> _lastNotes = const [];
 
   /// Folder id → path segments, root-first, for every row on screen.
@@ -206,9 +207,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     if (mounted) setState(() {});
   }
 
-  /// A note written anywhere changes this list, and the shared bloc's own
-  /// refresh reloads at its default page size rather than at this page's, so
-  /// the reload is dispatched here instead of relied on.
+  /// A note written anywhere changes this list, and the bloc's own refresh —
+  /// the shared one's, or in a column of the Mac's shell the page's own —
+  /// reloads at its default page size rather than at this page's, so the
+  /// reload is dispatched here instead of relied on.
   void _scheduleReload() {
     if (!mounted) return;
     _reloadDebounce?.cancel();

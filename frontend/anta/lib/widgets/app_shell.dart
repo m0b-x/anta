@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -570,29 +572,62 @@ class _Seated extends StatelessWidget {
 /// is covered would hand them to whatever was focused before it, in the other
 /// column or in the sidebar.
 class _PageFocus {
+  _PageFocus() {
+    FocusManager.instance.addListener(_onKeysMoved);
+  }
+
   final Map<ColumnEntry, _PageScope> _scopes = {};
 
   FocusScopeNode of(ColumnEntry entry) => _scopes[entry]!;
 
+  /// Asked of the manager: a scope hears that the keys came to its page or
+  /// left it, and not that they went from one field there to the next.
+  void _onKeysMoved() {
+    final holder = FocusManager.instance.primaryFocus;
+    if (holder == null) return;
+    for (final scope in _scopes.values) {
+      scope.keysWentTo(holder);
+    }
+  }
+
   /// Follows the columns of [controller] in the frame that draws them, before
   /// their pages are built. The page that had the keys in [home] keeps them
   /// while it is its column's top one; else the page now on top there takes
-  /// them, or the section's where the column is empty.
+  /// them, or the list's where the column is empty or that page is one the
+  /// list has just opened (D40).
   void follow(ShellController controller, FocusScopeNode home) {
     final list = controller.stackOf(ShellColumn.list);
     final detail = controller.stackOf(ShellColumn.detail);
     final tops = {?list.lastOrNull, ?detail.lastOrNull};
+    final placed = <_PageScope>[];
     for (final (column, entries) in [
       (ShellColumn.list, list),
       (ShellColumn.detail, detail),
     ]) {
       for (final entry in entries) {
-        _scopes[entry] ??= _PageScope(
-          controller,
-          column,
-          isBesideList: list.isNotEmpty && identical(entry, detail.firstOrNull),
+        if (_scopes.containsKey(entry)) continue;
+        placed.add(
+          _scopes[entry] = _PageScope(
+            controller,
+            column,
+            isBesideList:
+                column == ShellColumn.detail &&
+                list.isNotEmpty &&
+                entry.openedFrom != ShellColumn.detail,
+          ),
         );
       }
+    }
+    if (placed.isNotEmpty) {
+      // Behind the frame's other callbacks: a text field asks for its
+      // autofocus from one.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => scheduleMicrotask(() {
+          for (final scope in placed) {
+            scope.isBeingPlaced = false;
+          }
+        }),
+      );
     }
     for (final top in tops) {
       _scopes[top]!.canRequestFocus = true;
@@ -600,11 +635,12 @@ class _PageFocus {
     final holder = home.focusedChild;
     if (holder is _PageScope &&
         !tops.any((top) => identical(_scopes[top], holder))) {
-      final heir =
-          controller.stackOf(holder.column).lastOrNull ??
-          list.lastOrNull ??
-          detail.last;
-      home.setFirstFocus(_scopes[heir]!);
+      final next = _scopes[controller.stackOf(holder.column).lastOrNull];
+      // One a way back uncovers has been there before, and does take them.
+      final heir = next == null || (next.isBesideList && next.isBeingPlaced)
+          ? _scopes[list.lastOrNull ?? detail.last]!
+          : next;
+      home.setFirstFocus(heir);
     }
     // After the heir has them, or they would go to what was focused before.
     for (final MapEntry(key: entry, value: scope) in _scopes.entries) {
@@ -640,6 +676,7 @@ class _PageFocus {
   }
 
   void dispose() {
+    FocusManager.instance.removeListener(_onKeysMoved);
     for (final scope in _scopes.values) {
       scope.dispose();
     }
@@ -647,7 +684,7 @@ class _PageFocus {
 }
 
 /// The focus of one page, which remembers what had it while the page is
-/// covered.
+/// covered or another has the keys.
 class _PageScope extends FocusScopeNode {
   _PageScope(this._controller, this.column, {required this.isBesideList})
     : super(
@@ -661,36 +698,74 @@ class _PageScope extends FocusScopeNode {
   final ShellController _controller;
   final ShellColumn column;
 
-  /// Whether the page is what a row of the list opened. The keys stay with the
-  /// row then, whether or not the list had them already.
+  /// Whether the page was opened beside the list by one of its rows, or by no
+  /// column. The keys stay with the list then, or go to it from the page this
+  /// one replaces.
   final bool isBesideList;
+
+  /// Whether this is still the frame that placed the page.
+  bool isBeingPlaced = true;
+
+  bool _hadKeys = false;
 
   /// What asked to be focused first while the page had no claim to the keys.
   FocusNode? _first;
 
-  /// Granted to the page that has the keys, or when no page has: a page opened
-  /// in the other column, or under a dialog, would take them away from there.
-  /// Else kept for when they come.
+  /// What had the keys last. Tab over the page's edge has the framework forget
+  /// it ([TraversalEdgeBehavior.parentScope]).
+  FocusNode? _last;
+
+  /// Granted in the frame that places the page to one that has the keys, or
+  /// when no page has: a page opened in the other column would take them away
+  /// from where the user is typing. After it as on a route, for the user has
+  /// opened the field in a page already there (D41 of `docs/macos-seam.md`).
+  /// Never to a covered page or under a dialog. Else kept for when the keys
+  /// come.
   @override
   void autofocus(FocusNode node) {
-    final holder = enclosingScope?.focusedChild;
-    final mayTake = holder == null ? !isBesideList : identical(holder, this);
-    if (mayTake && canRequestFocus && _controller.isInFront) {
+    if (_mayTakeKeys && canRequestFocus && _controller.isInFront) {
       super.autofocus(node);
     } else {
       _first ??= node;
     }
   }
 
-  void _onFocus() {
-    if (!hasFocus) return;
-    final first = _first;
-    _first = null;
-    if (hasPrimaryFocus &&
-        first != null &&
-        (first.context?.mounted ?? false) &&
-        first.ancestors.contains(this)) {
-      first.requestFocus();
+  bool get _mayTakeKeys {
+    if (!isBeingPlaced) return true;
+    final holder = enclosingScope?.focusedChild;
+    return holder == null ? !isBesideList : identical(holder, this);
+  }
+
+  /// The keys are [node]'s now. This scope's own after a field of the page
+  /// gave them up, where nothing is to be focused again.
+  void keysWentTo(FocusNode node) {
+    if (identical(node, this)) {
+      _last = null;
+    } else if (node.ancestors.contains(this)) {
+      _last = node;
     }
   }
+
+  void _onFocus() {
+    final came = hasFocus && !_hadKeys;
+    _hadKeys = hasFocus;
+    if (!came) return;
+    final first = _first;
+    _first = null;
+    if (!hasPrimaryFocus) return;
+    if (_canTake(first)) {
+      first!.requestFocus();
+    } else if (_canTake(_last)) {
+      _last!.requestFocus();
+    } else if (_last != null) {
+      // The field that had them is gone.
+      FocusTraversalGroup.of(context!).findFirstFocus(this)?.requestFocus();
+    }
+  }
+
+  bool _canTake(FocusNode? node) =>
+      node != null &&
+      node.canRequestFocus &&
+      (node.context?.mounted ?? false) &&
+      node.ancestors.contains(this);
 }

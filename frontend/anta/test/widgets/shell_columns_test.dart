@@ -6,10 +6,19 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
+import 'package:anta/bloc/optimized_folder/optimized_folder_event.dart';
+import 'package:anta/bloc/optimized_folder/optimized_folder_state.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
+import 'package:anta/bloc/optimized_note/optimized_note_state.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/models/folder.dart';
+import 'package:anta/models/folder_change.dart';
+import 'package:anta/models/item_label.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_change.dart';
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -398,17 +407,21 @@ void main() {
   group('the blocs of a page', () {
     late int folderBlocs;
     late int noteBlocs;
+    late _Folders folders;
+    late _Notes notes;
 
     setUp(() {
       folderBlocs = noteBlocs = 0;
+      folders = _Folders();
+      notes = _Notes();
       GetIt.I
         ..registerFactory(() {
           folderBlocs++;
-          return OptimizedFolderBloc(storageService: _Folders());
+          return OptimizedFolderBloc(storageService: folders);
         })
         ..registerFactory(() {
           noteBlocs++;
-          return OptimizedNoteBloc(storageService: _Notes());
+          return OptimizedNoteBloc(storageService: notes);
         });
     });
 
@@ -417,13 +430,27 @@ void main() {
       await GetIt.I.unregister<OptimizedNoteBloc>();
     });
 
+    List<BlocBase<Object?>> read(Element page) => [
+      page.read<OptimizedFolderBloc>(),
+      page.read<OptimizedNoteBloc>(),
+    ];
+
     testWidgets('are its own, built when it reads one and closed as it goes; a '
         "page over the window has the app's", (tester) async {
-      final app = OptimizedNoteBloc(storageService: _Notes());
-      addTearDown(app.close);
+      final appFolders = OptimizedFolderBloc(storageService: folders);
+      final appNotes = OptimizedNoteBloc(storageService: notes);
+      addTearDown(appFolders.close);
+      addTearDown(appNotes.close);
+      final app = [appFolders, appNotes];
       await shell.pump(
         tester,
-        builder: (_, child) => BlocProvider.value(value: app, child: child!),
+        builder: (_, child) => MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: appFolders),
+            BlocProvider.value(value: appNotes),
+          ],
+          child: child!,
+        ),
       );
       unawaited(shell.open(allNotesPlace));
       unawaited(shell.open(notePlace));
@@ -432,21 +459,18 @@ void main() {
       final inDetail = tester.element(find.text('page note'));
       expect((folderBlocs, noteBlocs), (0, 0));
 
-      final first = inList.read<OptimizedNoteBloc>();
-      final second = inDetail.read<OptimizedNoteBloc>();
-      expect({first, second, app}, hasLength(3));
-      expect(inList.read<OptimizedNoteBloc>(), same(first));
-      expect((folderBlocs, noteBlocs), (0, 2));
+      final first = read(inList);
+      final second = read(inDetail);
+      expect({...first, ...second, ...app}, hasLength(6));
+      expect(read(inList), first);
+      expect((folderBlocs, noteBlocs), (2, 2));
 
       shell.cover(const StubPage('above'), from: detail);
       await tester.pump();
-      expect(second.isClosed, isFalse, reason: 'covered, not gone');
+      expect(second.map((bloc) => bloc.isClosed), everyElement(isFalse));
       unawaited(shell.open(settingsPlace));
       await tester.pumpAndSettle();
-      expect(
-        tester.element(find.text('page settings')).read<OptimizedNoteBloc>(),
-        same(app),
-      );
+      expect(read(tester.element(find.text('page settings'))), app);
       shell.navigator.pop();
       await tester.pumpAndSettle();
 
@@ -457,10 +481,62 @@ void main() {
         shell.controller.stackOf(detail).single,
       ).leave();
       await tester.pump();
+      expect(second.map((bloc) => bloc.isClosed), everyElement(isTrue));
       expect(
-        [second.isClosed, first.isClosed, app.isClosed],
-        [true, false, false],
+        [...first, ...app].map((bloc) => bloc.isClosed),
+        everyElement(isFalse),
       );
+
+      unawaited(shell.open(calendarPlace));
+      await tester.pump();
+      expect(first.map((bloc) => bloc.isClosed), everyElement(isTrue));
+    });
+
+    testWidgets("hear what another page's write, a covered page's too", (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      unawaited(shell.open(notePlace));
+      await tester.pump();
+      final pages = [
+        tester.element(find.text('page allNotes')),
+        tester.element(find.text('page note')),
+      ];
+      shell.cover(const StubPage('above'), from: detail);
+      await tester.pump();
+      pages.add(tester.element(find.text('page above')));
+      for (final page in pages) {
+        page.read<OptimizedFolderBloc>().add(
+          const LoadFoldersPaginated(parentId: 'f1'),
+        );
+        page.read<OptimizedNoteBloc>().add(
+          const LoadNotesPaginated(folderId: 'f1'),
+        );
+      }
+      await tester.pumpAndSettle();
+
+      List<(int, int)> counts() => [
+        for (final page in pages)
+          (
+            (page.read<OptimizedFolderBloc>().state as OptimizedFolderLoaded)
+                .paginatedFolders
+                .totalCount,
+            (page.read<OptimizedNoteBloc>().state as OptimizedNoteLoaded)
+                .paginatedNotes
+                .totalCount,
+          ),
+      ];
+      expect(counts(), everyElement((0, 2)));
+
+      pages.first.read<OptimizedFolderBloc>().add(
+        const CreateOptimizedFolder(name: 'new', parentId: 'f1'),
+      );
+      pages.last.read<OptimizedNoteBloc>().add(const DeleteOptimizedNote('n1'));
+      await tester.pumpAndSettle();
+
+      expect(counts(), everyElement((1, 1)));
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -510,8 +586,8 @@ void main() {
       });
     }
 
-    testWidgets('stay in the list while its rows open pages, unless a page '
-        'asks for them, and then go to the one that takes its place', (
+    testWidgets('stay in the list while its rows open pages, and go to it from '
+        "the page a row's replaces; a page the detail opens takes them over", (
       tester,
     ) async {
       await shell.pump(tester);
@@ -531,16 +607,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(focused(), 'list second');
 
-      await focus(tester, 'note second');
-      expect(focused(), 'note second');
-      unawaited(
-        shell.open(
-          NavDestination.note(noteId: 'n2', folderId: 'f1'),
-          page: const _Fields('other', autofocus: true),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(focused(), 'other first');
+      for (final (from, id) in [(null, 'n2'), (list, 'n3'), (detail, 'n4')]) {
+        await focus(tester, '${id == 'n2' ? 'note' : 'other'} second');
+        unawaited(
+          AppNavigator.rootPush<void>(
+            _Fields('other', autofocus: true, key: ValueKey(id)),
+            destination: NavDestination.note(noteId: id, folderId: 'f1'),
+            from: from,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          focused(),
+          from == detail ? 'other first' : 'list second',
+          reason: 'asked for from $from',
+        );
+      }
 
       ColumnSeat(
         shell.controller,
@@ -573,6 +655,121 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(focused(), 'calendar first');
+    });
+
+    testWidgets("come back to the page a row opened, uncovered by the detail's "
+        'own way back', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace, page: const _Fields('list')));
+      unawaited(shell.open(notePlace, page: const _Fields('note')));
+      await tester.pump();
+      await focus(tester, 'note second');
+      shell.cover(const _Fields('over', autofocus: true), from: detail);
+      await tester.pumpAndSettle();
+      expect(focused(), 'over first');
+
+      await shell.controller.leaveTop(detail);
+      await tester.pumpAndSettle();
+      expect(focused(), 'note second');
+    });
+
+    testWidgets('come back to the field Tab took them from, to the first when '
+        'it is gone, and to none the page gave up', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace, page: const _Fields('list')));
+      final hasSecond = ValueNotifier(true);
+      addTearDown(hasSecond.dispose);
+      shell.cover(
+        ValueListenableBuilder(
+          valueListenable: hasSecond,
+          builder: (_, hasSecond, _) =>
+              _Fields('folder', count: hasSecond ? 2 : 1),
+        ),
+        from: list,
+      );
+      unawaited(shell.open(notePlace, page: const _Fields('note')));
+      await tester.pump();
+      await focus(tester, 'folder second');
+
+      for (final (id, field) in [('n2', 'second'), ('n3', 'first')]) {
+        FocusManager.instance.primaryFocus!.nextFocus();
+        await tester.pump();
+        expect(focused(), 'note first');
+        hasSecond.value = field == 'second';
+        await tester.pump();
+
+        unawaited(
+          shell.open(
+            NavDestination.note(noteId: id, folderId: 'f1'),
+            page: const _Fields('note'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(focused(), 'folder $field');
+      }
+
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(focused(), 'Page in the list column', reason: 'given up');
+      shell.cover(const _Fields('over', autofocus: true), from: list);
+      await tester.pumpAndSettle();
+      expect(focused(), 'over first');
+      await shell.controller.leaveTop(list);
+      await tester.pumpAndSettle();
+      expect(focused(), 'Page in the list column');
+    });
+
+    testWidgets('go to a field that asks for them later in a shown page, and '
+        'not in a covered one or under a dialog', (tester) async {
+      await shell.pump(tester);
+      final search = ValueNotifier(false);
+      addTearDown(search.dispose);
+      unawaited(shell.open(allNotesPlace, page: const _Fields('list')));
+      unawaited(
+        shell.open(
+          notePlace,
+          page: ValueListenableBuilder(
+            valueListenable: search,
+            builder: (_, search, _) => search
+                ? const _Fields('search', autofocus: true)
+                : const StubPage('note'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await focus(tester, 'list second');
+
+      search.value = true;
+      await tester.pumpAndSettle();
+      expect(focused(), 'search first');
+
+      search.value = false;
+      await focus(tester, 'list second');
+      shell.cover(const StubPage('over'), from: detail);
+      await tester.pumpAndSettle();
+      search.value = true;
+      await tester.pumpAndSettle();
+      expect(focused(), 'list second', reason: 'covered');
+      await shell.controller.leaveTop(detail);
+      await tester.pumpAndSettle();
+      expect(focused(), 'list second');
+
+      search.value = false;
+      await tester.pumpAndSettle();
+      unawaited(
+        showDialog<void>(
+          context: shell.navigator.context,
+          builder: (_) =>
+              const Dialog(child: _Fields('dialog', autofocus: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      search.value = true;
+      await tester.pumpAndSettle();
+      expect(focused(), 'dialog first');
+      shell.navigator.pop();
+      await tester.pumpAndSettle();
+      expect(focused(), 'list second');
     });
 
     testWidgets('stay in a dialog while a page goes from under it, and are '
@@ -648,13 +845,14 @@ void main() {
   });
 }
 
-/// Two fields named after the page, the first asking for the focus when it is
-/// [autofocus].
+/// Two fields named after the page, or the first [count] of them, the first
+/// asking for the focus when it is [autofocus].
 class _Fields extends StatefulWidget {
-  const _Fields(this.name, {this.autofocus = false});
+  const _Fields(this.name, {super.key, this.autofocus = false, this.count = 2});
 
   final String name;
   final bool autofocus;
+  final int count;
 
   @override
   State<_Fields> createState() => _FieldsState();
@@ -678,7 +876,7 @@ class _FieldsState extends State<_Fields> {
   Widget build(BuildContext context) => Scaffold(
     body: Column(
       children: [
-        for (final node in _nodes)
+        for (final node in _nodes.take(widget.count))
           TextField(
             key: ValueKey(node.debugLabel!),
             focusNode: node,
@@ -689,14 +887,86 @@ class _FieldsState extends State<_Fields> {
   );
 }
 
+/// The folders of one parent, told of on one broadcast stream as the real
+/// service tells every bloc.
 class _Folders extends Fake implements FolderStorageService {
+  final _changes = StreamController<FolderChange>.broadcast();
+  int _count = 0;
+
   @override
-  Stream<FolderChange> get changes => const Stream.empty();
+  Stream<FolderChange> get changes => _changes.stream;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  void invalidateCache() {}
+
+  @override
+  Future<PaginatedFolders> loadFoldersPaginated({
+    String? parentId,
+    int page = 1,
+    int pageSize = 20,
+    FoldersSortOrder sortOrder = FoldersSortOrder.nameAsc,
+  }) async => PaginatedFolders(
+    folders: const [],
+    currentPage: 1,
+    totalPages: 1,
+    totalCount: _count,
+    hasMore: false,
+  );
+
+  @override
+  Future<Folder> createFolder({
+    required String name,
+    String? parentId,
+    ItemLabel label = ItemLabel.none,
+  }) async {
+    _count++;
+    _changes.add(
+      FolderChange(
+        type: FolderChangeType.created,
+        folderId: name,
+        parentId: parentId,
+      ),
+    );
+    return Folder(id: name, name: name, createdAt: DateTime.utc(2026));
+  }
 }
 
+/// [_Folders], of notes: two of them, until one is deleted.
 class _Notes extends Fake implements NoteStorageService {
+  final _changes = StreamController<NoteChange>.broadcast();
+  int _count = 2;
+
   @override
-  Stream<NoteChange> get changes => const Stream.empty();
+  Stream<NoteChange> get changes => _changes.stream;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<PaginatedNotes> loadNotesPaginated({
+    String? folderId,
+    int page = 1,
+    int pageSize = 20,
+    NotesSortOrder sortOrder = NotesSortOrder.updatedDesc,
+    bool ownOnly = false,
+  }) async => PaginatedNotes(
+    notes: const [],
+    currentPage: 1,
+    totalPages: 1,
+    totalCount: _count,
+    hasMore: false,
+  );
+
+  @override
+  Future<void> deleteNote(String noteId) async {
+    _count--;
+    _changes.add(
+      NoteChange(type: NoteChangeType.deleted, noteId: noteId, folderId: 'f1'),
+    );
+  }
 
   @override
   void dispose() {}
