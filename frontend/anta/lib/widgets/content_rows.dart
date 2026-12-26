@@ -621,6 +621,11 @@ class SharedReadOnlyLine extends StatelessWidget {
   /// sheet, whose own ground already sets it apart.
   final bool banded;
 
+  /// Whether the ground under the line is the row group's, as a list's is in a
+  /// column of the Mac's shell. That is the dark band's own tone, which would
+  /// not show on it.
+  final bool onRowGroup;
+
   /// A `SemanticsIds` value for the line's one node.
   final String? identifier;
 
@@ -629,13 +634,14 @@ class SharedReadOnlyLine extends StatelessWidget {
     required this.partner,
     required this.text,
     this.banded = true,
+    this.onRowGroup = false,
     this.identifier,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final band = colorScheme.brightness == Brightness.light
+    final band = onRowGroup || colorScheme.brightness == Brightness.light
         ? colorScheme.surfaceContainerHigh
         : colorScheme.surfaceContainer;
     return Semantics(

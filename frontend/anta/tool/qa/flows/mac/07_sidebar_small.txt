@@ -9,12 +9,13 @@
 #   closing `errors --strict` would be red for it. The Calendar workstream
 #   fixes that and puts the row back.
 # - The settle after each show is the slide: a row is tapped where it rests.
-# - The list's button for a new folder is the first entry of its menu here.
+# - Root's bar has New folder and More here, and its search is in More.
 window size 700x480
 wait id:shell-sidebar-show
-expect id:shell-list id:shell-detail id:create-note "Money" "Training" --absent id:sidebar-list --absent id:create-folder
-tap id:folder-more --wait id:list-menu-new-folder
-key back --wait-gone id:list-menu-new-folder
+expect id:shell-list id:shell-detail id:create-folder "Money" "Training" --absent id:sidebar-list --absent id:create-note --absent id:search-open
+tap id:folder-more --wait id:list-menu-search
+tap id:list-menu-search --wait id:search-field
+key back --wait-gone id:search-field
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
 wait id:sidebar-list --gone
@@ -52,7 +53,7 @@ tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-charts --wait id:charts-title
 wait id:sidebar-list --gone
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
-tap id:sidebar-root --wait id:create-note
+tap id:sidebar-root --wait id:create-folder
 wait id:sidebar-list --gone
 expect "Money" "Training"
 shot 07_root

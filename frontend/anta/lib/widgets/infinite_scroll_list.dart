@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/note_metadata.dart';
+
 class InfiniteScrollSliver<T> extends StatefulWidget {
   final List<T> items;
   final bool hasMore;
@@ -9,10 +11,14 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
   final ScrollController controller;
   final double loadMoreThreshold;
 
-  /// Asks for more by itself while the list is too short to be scrolled, which
-  /// is what asks otherwise: a page of twenty rows does not fill a tall window
-  /// of the Mac. Off, a list waits for a scroll, as the phone's does.
-  final bool fillsViewport;
+  /// The read [items] came from, handed over by a list that asks for more by
+  /// itself while it is too short to be scrolled, which is what asks
+  /// otherwise: a page of twenty rows does not fill a tall window of the Mac.
+  /// Null, a list waits for a scroll, as the phone's does.
+  ///
+  /// The read and not a switch, for [items] cannot tell an answer that never
+  /// came from a list read again while it was awaited: the rows are the same.
+  final PaginatedNotes? fillsAfter;
 
   const InfiniteScrollSliver({
     super.key,
@@ -23,7 +29,7 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
     required this.itemBuilder,
     required this.controller,
     this.loadMoreThreshold = 200.0,
-    this.fillsViewport = false,
+    this.fillsAfter,
   });
 
   @override
@@ -34,6 +40,13 @@ class InfiniteScrollSliver<T> extends StatefulWidget {
 class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
   bool _isMeasuring = false;
 
+  /// Whether the list is on screen: one under another page is laid out still,
+  /// and would read what nobody sees.
+  bool _isShown = true;
+
+  /// The read this last asked for more after.
+  PaginatedNotes? _askedAfter;
+
   @override
   void initState() {
     super.initState();
@@ -41,14 +54,21 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
   }
 
   /// Also runs as the window or the text zoom changes, either of which can
-  /// leave a list that was long enough too short.
+  /// leave a list that was long enough too short, and as the list is shown
+  /// again: each is a reason to ask once more after a read that failed.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!widget.fillsViewport) return;
+    if (widget.fillsAfter == null) return;
+    _followRoom();
+    _askedAfter = null;
+    _fillViewport();
+  }
+
+  void _followRoom() {
     MediaQuery.sizeOf(context);
     MediaQuery.textScalerOf(context);
-    _fillViewport();
+    _isShown = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -58,29 +78,43 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
       oldWidget.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
     }
-    // An answer that brought nothing: a read that failed. Asking again for it
-    // here would never end.
-    final cameBackEmpty =
-        oldWidget.isLoadingMore &&
-        !widget.isLoadingMore &&
-        oldWidget.items.length == widget.items.length;
-    if (!cameBackEmpty) _fillViewport();
+    // A list drawn before its first read was handed none to begin with.
+    if (oldWidget.fillsAfter == null && widget.fillsAfter != null) {
+      _followRoom();
+    }
+    _fillViewport();
   }
 
   /// Once the rows are laid out, for only then is it known how far they reach.
   void _fillViewport() {
-    if (!widget.fillsViewport || !widget.hasMore || _isMeasuring) return;
+    if (widget.fillsAfter == null || !widget.hasMore || _isMeasuring) return;
     _isMeasuring = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isMeasuring = false;
-      if (!mounted || !widget.hasMore || widget.isLoadingMore) return;
-      if (!widget.controller.hasClients) return;
+      if (!mounted || !_isShown) return;
+      final read = widget.fillsAfter;
+      if (read == null || !widget.hasMore || widget.isLoadingMore) return;
+      if (_wasAnswered(read) || !widget.controller.hasClients) return;
       final position = widget.controller.position;
       if (position.hasContentDimensions && position.maxScrollExtent <= 0) {
+        _askedAfter = read;
         widget.onLoadMore();
       }
     });
   }
+
+  /// Whether more was asked for after [read] and did not come: asking again
+  /// would never end. The bloc keeps the read a failed one was to extend, and
+  /// one that brought no row counts its page all the same. Any other read is
+  /// the list read again, which drops an answer still on its way: that one is
+  /// to be asked for again.
+  bool _wasAnswered(PaginatedNotes read) => switch (_askedAfter) {
+    null => false,
+    final asked =>
+      identical(read, asked) ||
+          (read.currentPage > asked.currentPage &&
+              read.notes.length == asked.notes.length),
+  };
 
   /// The listener has to come off the controller the page owns: this sliver
   /// leaves the tree every time the bar swaps to search or selection, while

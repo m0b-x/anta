@@ -1,7 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/widgets/infinite_scroll_list.dart';
+
+/// A list of [count] notes after its [page]th page.
+PaginatedNotes _read(int count, {int page = 1, bool hasMore = true}) {
+  final at = DateTime.utc(2026);
+  return PaginatedNotes(
+    notes: [
+      for (var i = 0; i < count; i++)
+        NoteMetadata(
+          id: '$i',
+          folderId: 'f',
+          title: 'Note $i',
+          preview: '',
+          contentLength: 0,
+          chunkCount: 1,
+          isCompressed: false,
+          createdAt: at,
+          updatedAt: at,
+        ),
+    ],
+    currentPage: page,
+    totalPages: 9,
+    totalCount: 99,
+    hasMore: hasMore,
+  );
+}
 
 /// The paging sliver listens on a controller it does not own.
 ///
@@ -94,31 +120,35 @@ void main() {
     WidgetTester tester, {
     required ScrollController controller,
     required VoidCallback onLoadMore,
-    bool fillsViewport = true,
+    PaginatedNotes? fillsAfter,
     int count = 20,
     bool hasMore = true,
     bool isLoadingMore = false,
+    bool isShown = true,
   }) => tester.pumpWidget(
     MaterialApp(
-      home: CustomScrollView(
-        controller: controller,
-        slivers: [
-          InfiniteScrollSliver<int>(
-            items: List<int>.generate(count, (i) => i),
-            hasMore: hasMore,
-            isLoadingMore: isLoadingMore,
-            controller: controller,
-            onLoadMore: onLoadMore,
-            fillsViewport: fillsViewport,
-            itemBuilder: (context, item, index) => const SizedBox(height: 40),
-          ),
-        ],
+      home: TickerMode(
+        enabled: isShown,
+        child: CustomScrollView(
+          controller: controller,
+          slivers: [
+            InfiniteScrollSliver<int>(
+              items: List<int>.generate(count, (i) => i),
+              hasMore: hasMore,
+              isLoadingMore: isLoadingMore,
+              controller: controller,
+              onLoadMore: onLoadMore,
+              fillsAfter: fillsAfter,
+              itemBuilder: (context, item, index) => const SizedBox(height: 40),
+            ),
+          ],
+        ),
       ),
     ),
   );
 
-  testWidgets('one that fills its viewport asks for more until it does, and '
-      'not twice for what brought nothing', (tester) async {
+  testWidgets('one that fills its viewport asks for more until it does, once '
+      'after each read and only while it is shown', (tester) async {
     tester.view
       ..physicalSize = const Size(400, 1300)
       ..devicePixelRatio = 1;
@@ -126,42 +156,59 @@ void main() {
     final controller = ScrollController();
     addTearDown(controller.dispose);
     var calls = 0;
-    Future<void> show({
-      int count = 20,
-      bool hasMore = true,
+    Future<void> show(
+      PaginatedNotes read, {
       bool isLoadingMore = false,
+      bool isShown = true,
     }) async {
       await pumpShort(
         tester,
         controller: controller,
         onLoadMore: () => calls++,
-        count: count,
-        hasMore: hasMore,
+        fillsAfter: read,
+        count: read.notes.length,
+        hasMore: read.hasMore,
         isLoadingMore: isLoadingMore,
+        isShown: isShown,
       );
       await tester.pump();
     }
 
-    await show();
+    final first = _read(20);
+    await show(first);
     expect(calls, 1, reason: '800 of 1300');
-    await show(isLoadingMore: true);
-    await show();
+    await show(first, isLoadingMore: true);
+    await show(first);
     expect(calls, 1, reason: 'the read failed');
+    await show(first);
+    expect(calls, 1, reason: 'it failed before a frame saw it on its way');
 
-    await show(isLoadingMore: true);
-    await show(count: 30);
-    expect(calls, 2, reason: '1200 of 1300');
-    await show(count: 30, isLoadingMore: true);
-    await show(count: 40);
-    expect(calls, 2, reason: 'it is full');
+    final again = _read(20);
+    await show(again);
+    expect(calls, 2, reason: 'the list was read again meanwhile');
+    await show(_read(20, page: 2));
+    expect(calls, 2, reason: 'the page had nothing on it');
+
+    await show(_read(30, page: 2));
+    expect(calls, 3, reason: '1200 of 1300');
+    final full = _read(40, page: 3);
+    await show(full);
+    expect(calls, 3, reason: 'it is full');
 
     tester.view.physicalSize = const Size(400, 1800);
     await tester.pump();
     await tester.pump();
-    expect(calls, 3, reason: 'the window grew');
-    await show(count: 40, isLoadingMore: true);
-    await show(count: 41, hasMore: false);
-    expect(calls, 3, reason: 'nothing is left');
+    expect(calls, 4, reason: 'the window grew');
+
+    await show(full, isShown: false);
+    tester.view.physicalSize = const Size(400, 1900);
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 4, reason: 'it is covered');
+    await show(full);
+    expect(calls, 5, reason: 'it is shown again, and short still');
+    await show(_read(41, page: 4, hasMore: false));
+    expect(calls, 5, reason: 'nothing is left');
   });
 
   testWidgets('one that does not waits for a scroll, however short', (
@@ -174,12 +221,7 @@ void main() {
     final controller = ScrollController();
     addTearDown(controller.dispose);
     var calls = 0;
-    await pumpShort(
-      tester,
-      controller: controller,
-      onLoadMore: () => calls++,
-      fillsViewport: false,
-    );
+    await pumpShort(tester, controller: controller, onLoadMore: () => calls++);
     await tester.pump();
     expect(calls, 0);
   });

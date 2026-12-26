@@ -321,6 +321,11 @@ class ShellBackButton extends StatelessWidget {
             borderRadius: radius,
             child: InkWell(
               borderRadius: radius,
+              // What the buttons beside it are filled with, where an `InkWell`
+              // has a fainter fill of its own.
+              overlayColor: IconButton.styleFrom(
+                foregroundColor: color,
+              ).overlayColor,
               onTap: () => AppNavigator.maybePop<void>(context),
               child: ExcludeSemantics(
                 child: ConstrainedBox(

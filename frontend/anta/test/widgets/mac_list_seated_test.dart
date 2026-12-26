@@ -1320,6 +1320,33 @@ void main() {
       expect(_path(tester), ['Money', 'Spring block']);
     });
 
+    inTheList('shows the last of two changes, whichever is read last', (
+      tester,
+      seated,
+    ) async {
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      for (final gates in [
+        seated.library.folderGates,
+        seated.library.ancestorGates,
+      ]) {
+        final slow = gates['week'] = Completer<void>();
+        seated.library
+          ..renameFolder('week', 'Early week')
+          ..renameFolder('winter', 'Early block');
+        await settle(tester);
+        gates.clear();
+        seated.library
+          ..renameFolder('week', 'Late week')
+          ..renameFolder('winter', 'Late block');
+        await settle(tester);
+        slow.complete();
+        await settle(tester);
+        expect(_bar(tester).title, 'Late week');
+        expect(_path(tester), ['Training', 'Late block']);
+      }
+    });
+
     inTheList('has its rows in the usual order where its sort cannot be read, '
         'and reads them again', (tester, seated) async {
       seated.library.unreadable.add('money');
@@ -1525,8 +1552,7 @@ void main() {
       seated,
     ) async {
       await seated.openFolder(tester, 'training');
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       expect(find.byType(SearchFieldAppBar), findsOneWidget);
       await _systemBack(tester);
       expect(find.byType(SearchFieldAppBar), findsNothing);
@@ -1541,8 +1567,7 @@ void main() {
 
     inTheList('ends a search in All notes', (tester, seated) async {
       await seated.openAllNotes(tester);
-      await tester.tap(find.byTooltip(l10n.searchAll));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       expect(find.byType(SearchFieldAppBar), findsOneWidget);
       await _systemBack(tester);
 
@@ -1579,8 +1604,7 @@ void main() {
     inTheList('leaves the folder on top, and the one beneath keeps its search '
         'and its selection', (tester, seated) async {
       final winter = await seated.openFolder(tester, 'winter');
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       await _toFolder(tester, winter, 'week', 'Week 1');
       expect(find.byType(SearchFieldAppBar), findsNothing);
       await _systemBack(tester);
@@ -1600,8 +1624,7 @@ void main() {
       seated,
     ) async {
       final all = await seated.openAllNotes(tester);
-      await tester.tap(find.byTooltip(l10n.searchAll));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       await _toFolder(tester, all, 'week', 'Week 1');
       await _systemBack(tester);
       expect(_stack(seated, ShellColumn.list), ['allNotes']);
@@ -1612,8 +1635,7 @@ void main() {
         'first, then the page', (tester, seated) async {
       await seated.openFolder(tester, 'winter');
       await _openRow(tester, 'Week 1');
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
 
       await _goBack(tester);
       expect(find.byType(SearchFieldAppBar), findsNothing);
@@ -1625,8 +1647,7 @@ void main() {
     inTheList('today: the shell\'s own back does not end the search of a '
         'section\'s own page', (tester, seated) async {
       await seated.openFolder(tester, 'training');
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
 
       expect(await AppNavigator.goBack(), isFalse);
       await settle(tester);
@@ -1736,8 +1757,7 @@ void main() {
 
   group('search', () {
     Future<void> search(WidgetTester tester, String query) async {
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       await tester.enterText(_searchField, query);
       await settle(tester);
     }
@@ -1745,8 +1765,7 @@ void main() {
     inTheList('finds a note in the folder and below it, with the keys in its '
         'field', (tester, seated) async {
       await seated.openFolder(tester, 'training');
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       expect(_searchHasKeys(tester), isTrue);
 
       await tester.enterText(_searchField, 'warm');
@@ -1757,8 +1776,7 @@ void main() {
 
     inTheList('finds a note in All notes', (tester, seated) async {
       await seated.openAllNotes(tester);
-      await tester.tap(find.byTooltip(l10n.searchAll));
-      await settle(tester);
+      await SeatedListHarness.openSearch(tester);
       await tester.enterText(_searchField, 'january');
       await settle(tester);
 
@@ -1895,6 +1913,34 @@ void main() {
       expect(_selected(tester), 1);
     });
 
+    inTheList('leaves the list where it was scrolled to, both ways, and the '
+        'path over it', (tester, seated) async {
+      for (var i = 0; i < 30; i++) {
+        seated.library.addNote('x$i', 'Extra $i', folderId: 'week');
+      }
+      await seated.openFolder(tester, 'winter');
+      await _openRow(tester, 'Week 1');
+      final list = tester.getRect(find.byType(CustomScrollView));
+      await _wheel(tester, 300);
+      expect(_offset(tester), 300);
+      // Not the first: a wheel leaves that one half under the path.
+      final whole = find.byType(NoteRow).at(2);
+      await _selectNote(tester, whole);
+      expect(_offset(tester), 300);
+      expect(_path(tester), ['Training', 'Winter block']);
+      expect(tester.getRect(find.byType(CustomScrollView)).top, list.top);
+
+      await _wheel(tester, -200);
+      await _systemBack(tester);
+      expect(find.byType(SelectionAppBar), findsNothing);
+      expect(_offset(tester), 100);
+
+      await _selectNote(tester, whole);
+      await _wheel(tester, 80);
+      await _systemBack(tester);
+      expect(_offset(tester), 180);
+    });
+
     inTheList('a mouse drags a row by its handle', (tester, seated) async {
       await seated.openFolder(tester, 'training');
       await _selectFirstNote(tester);
@@ -1984,6 +2030,96 @@ void main() {
       await settle(tester);
       expect(seated.library.noteReads, hasLength(3));
     });
+
+    testWidgets('are asked for once where the read fails, and again as the '
+        'window changes', (tester) async {
+      final seated = SeatedListHarness();
+      await seated.pump(tester, surface: const Size(1280, 1500));
+      for (final (open, name) in [
+        ((tester) => seated.openFolder(tester, 'training'), 'training'),
+        (seated.openAllNotes, 'all'),
+      ]) {
+        seated.library
+          ..failsNextPages = true
+          ..forgetReads();
+        await open(tester);
+        await settle(tester);
+        expect(_notesRead(seated), ['$name 1×20', '$name 2×20']);
+
+        seated.library.failsNextPages = false;
+        tester.view.physicalSize = Size(1280, name == 'all' ? 1500 : 1510);
+        await settle(tester);
+        expect(_notesRead(seated).last, '$name 2×20');
+        expect(seated.library.noteReads, hasLength(3));
+        expect(find.byType(NoteRow).evaluate().length, greaterThan(20));
+      }
+    });
+
+    testWidgets('are asked for again where the list was read anew while they '
+        'were on their way', (tester) async {
+      final seated = SeatedListHarness();
+      final late = seated.library.nextPageGate = Completer<void>();
+      await seated.pump(tester, surface: const Size(1280, 1500));
+      await seated.openFolder(tester, 'training');
+      expect(find.byType(NoteRow), findsNWidgets(20));
+
+      seated.library
+        ..nextPageGate = null
+        ..forgetReads()
+        ..retitle('s45', 'Renamed');
+      await settle(tester);
+      expect(_notesRead(seated), ['training 1×20', 'training 2×20']);
+      late.complete();
+      await settle(tester);
+      expect(_notesRead(seated), ['training 1×20', 'training 2×20']);
+      expect(find.byType(NoteRow).evaluate().length, greaterThan(20));
+      final position = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!
+          .position;
+      expect(position.maxScrollExtent, greaterThan(0));
+    });
+
+    testWidgets('are not read under another page as the window grows, but when '
+        'the list is shown again', (tester) async {
+      final seated = SeatedListHarness();
+      await seated.pump(tester);
+      for (final (open, name) in [
+        ((tester) => seated.openFolder(tester, 'training'), 'training'),
+        (seated.openAllNotes, 'all'),
+      ]) {
+        for (final (cover, uncover, how) in [
+          (
+            () async => seated.shell.cover(
+              const StubPage('in it'),
+              from: ShellColumn.list,
+            ),
+            () => _goBack(tester),
+            'in its column',
+          ),
+          (
+            () => _pushOverWindow(tester, seated),
+            () async => seated.shell.navigator.pop(),
+            'over the window',
+          ),
+        ]) {
+          tester.view.physicalSize = const Size(1280, 800);
+          await settle(tester);
+          await seated.openRoot(tester);
+          await open(tester);
+          await cover();
+          await settle(tester);
+          seated.library.forgetReads();
+          tester.view.physicalSize = const Size(1280, 1500);
+          await settle(tester);
+          expect(seated.library.noteReads, isEmpty, reason: '$name, $how');
+
+          await uncover();
+          await settle(tester);
+          expect(_notesRead(seated), ['$name 2×20'], reason: how);
+        }
+      }
+    });
   });
 
   group('the order of Root', () {
@@ -2023,6 +2159,65 @@ void main() {
       final after = SeatedListHarness();
       await after.pump(tester);
       expect(shown(tester), ['Money', 'Training']);
+    });
+
+    /// Drags Root's first folder under its second, which turns its order to
+    /// the person's own.
+    Future<void> dragFirst(WidgetTester tester) async {
+      await tester.longPress(find.byType(FolderRow).first);
+      await settle(tester);
+      await tester.tap(_id(SemanticsIds.rowActionSelect));
+      await settle(tester);
+      final drag = await tester.startGesture(
+        tester.getCenter(_id(SemanticsIds.browserDragHandle(1))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await drag.up();
+      await settle(tester);
+    }
+
+    /// The order Root's next page would open in.
+    Future<FoldersSortOrder> kept(
+      WidgetTester tester,
+      SeatedListHarness seated,
+    ) async {
+      await seated.openAllNotes(tester);
+      seated.library.folderSorts.clear();
+      await seated.openRoot(tester);
+      return seated.library.folderSorts.first;
+    }
+
+    inTheList('is the person\'s own after a drag, and the one before it where '
+        'that was not written', (tester, seated) async {
+      await seated.openRoot(tester);
+      await dragFirst(tester);
+      expect(seated.library.reorders.written, hasLength(1));
+      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
+
+      await _sortFromZ(tester);
+      final gate = seated.library.reorders.gate = Completer<void>();
+      await dragFirst(tester);
+      gate.completeError(StateError('not written'));
+      await settle(tester);
+      expect(await kept(tester, seated), FoldersSortOrder.nameDesc);
+    });
+
+    inTheList('is not put back by a page of Root that is gone, over the one '
+        'given since', (tester, seated) async {
+      await seated.openRoot(tester);
+      final gate = seated.library.reorders.gate = Completer<void>();
+      await dragFirst(tester);
+      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
+      await _sortFromZ(tester);
+
+      gate.completeError(StateError('not written'));
+      await settle(tester);
+      expect(await kept(tester, seated), FoldersSortOrder.nameDesc);
     });
   });
 }
@@ -2127,8 +2322,11 @@ Future<void> _jump(WidgetTester tester, {required String to}) async {
   await SeatedListHarness.settle(tester);
 }
 
-Future<void> _selectFirstNote(WidgetTester tester) async {
-  await tester.longPress(find.byType(NoteRow).first);
+Future<void> _selectFirstNote(WidgetTester tester) =>
+    _selectNote(tester, find.byType(NoteRow).first);
+
+Future<void> _selectNote(WidgetTester tester, Finder row) async {
+  await tester.longPress(row);
   await SeatedListHarness.settle(tester);
   final select = _id(SemanticsIds.rowActionSelect);
   await tester.ensureVisible(select);

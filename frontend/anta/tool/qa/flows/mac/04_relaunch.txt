@@ -18,14 +18,15 @@ tap id:sidebar-root --settle 1500
 wait id:create-folder
 expect id:create-folder "Money" "Training"
 # So does the choice to hide the sidebar, in a window as wide as before, with
-# Root's list there again; its button for a new folder is in its menu then.
+# Root's list there again. Its bar has New folder then, and no New note, which
+# Root has no use for.
 tap id:sidebar-hide --wait-gone id:sidebar-list --settle 1000
 errors --strict
 relaunch
 window show
 window size 1280x800
 wait id:shell-sidebar-show
-expect id:shell-list id:create-note "Money" "Training" --absent id:sidebar-list --absent id:create-folder
+expect id:shell-list id:create-folder "Money" "Training" --absent id:sidebar-list --absent id:create-note
 shot 04_hidden
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 expect id:sidebar-list --absent id:shell-sidebar-show

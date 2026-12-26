@@ -14,6 +14,7 @@ import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
 import 'package:anta/database/database.dart' show AppDatabase;
@@ -116,6 +117,7 @@ class SeatedListHarness {
     Size surface = const Size(1280, 800),
     Locale locale = const Locale('en'),
     double textScale = 1,
+    ThemeData? theme,
     ValueListenable<double>? leadingInset,
   }) async {
     await shell.pump(
@@ -140,7 +142,7 @@ class SeatedListHarness {
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+          child: Theme(data: theme ?? Theme.of(context), child: child!),
         ),
       ),
     );
@@ -154,6 +156,28 @@ class SeatedListHarness {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+  }
+
+  /// Starts the search of the list that is shown: from the bar's button, or
+  /// from More, which has it while the sidebar is away.
+  static Future<void> openSearch(WidgetTester tester) async {
+    final button = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.widgetWithIcon(IconButton, Icons.search),
+    );
+    if (button.evaluate().isEmpty) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.more_vert),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.listMenuSearch));
+    } else {
+      await tester.tap(button);
+    }
+    await settle(tester);
   }
 
   Future<Element> openRoot(WidgetTester tester) async {
@@ -213,9 +237,10 @@ class NotesLibrary {
   final Map<String, Folder> folders = {};
   final Map<String, NoteMetadata> notes = {};
 
-  /// The parent of each folder list read, and the folder of each note list,
-  /// with the page asked for, its size and its order.
+  /// The parent of each folder list read and its order, and the folder of each
+  /// note list, with the page asked for, its size and its order.
   final List<String?> folderReads = [];
+  final List<FoldersSortOrder> folderSorts = [];
   final List<({String? folderId, int page, int pageSize, NotesSortOrder sort})>
   noteReads = [];
 
@@ -223,8 +248,20 @@ class NotesLibrary {
   /// error has it fail.
   Completer<void>? transferGate;
 
-  /// Hold back what lies above a folder, by its id, until completed.
+  /// Hold back what lies above a folder, by its id, and the folder itself,
+  /// until completed; the answer is of when it was asked for.
   final Map<String, Completer<void>> ancestorGates = {};
+  final Map<String, Completer<void>> folderGates = {};
+
+  /// Holds back every page of notes past the first until it is completed,
+  /// which with an error has the read fail; so does [failsNextPages], at once.
+  Completer<void>? nextPageGate;
+  bool failsNextPages = false;
+
+  /// Whether the partner shares anything here. Root's folders of theirs are
+  /// then read apart from the person's own, and wait for [partnerGate].
+  bool holdsShared = false;
+  Completer<void>? partnerGate;
 
   /// The folders whose own row cannot be read.
   final Set<String> unreadable = {};
@@ -362,7 +399,16 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   Stream<void> get shareFactsChanged => const Stream.empty();
 
   @override
-  bool get holdsShared => false;
+  bool get holdsShared => _library.holdsShared;
+
+  @override
+  Future<List<Folder>> loadPartnerTopFolders() async {
+    if (_library.partnerGate case final gate?) await gate.future;
+    return [
+      for (final folder in _library.folders.values)
+        if (folder.fromPartner && folder.parentId == null) folder,
+    ];
+  }
 
   @override
   bool get holdsPair => false;
@@ -390,9 +436,11 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     FoldersSortOrder sortOrder = FoldersSortOrder.nameAsc,
   }) async {
     _library.folderReads.add(parentId);
+    _library.folderSorts.add(sortOrder);
     final all = [
       for (final folder in _library.folders.values)
-        if (folder.parentId == parentId) folder,
+        if (folder.parentId == parentId)
+          if (!holdsShared || parentId != null || !folder.fromPartner) folder,
     ]..sort((a, b) => a.name.compareTo(b.name));
     if (sortOrder == FoldersSortOrder.nameDesc) {
       all.setAll(0, all.reversed.toList());
@@ -411,16 +459,20 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     String folderId, {
     bool includeDeleted = true,
     bool forceRefresh = false,
-  }) async => _library.unreadable.contains(folderId)
-      ? throw StateError('$folderId is not read')
-      : _library.folders[folderId];
+  }) async {
+    if (_library.unreadable.contains(folderId)) {
+      throw StateError('$folderId is not read');
+    }
+    final folder = _library.folders[folderId];
+    if (_library.folderGates[folderId] case final gate?) await gate.future;
+    return folder;
+  }
 
   @override
   Future<List<Folder>> getAncestors(
     String folderId, {
     bool stopAtDeleted = false,
   }) async {
-    if (_library.ancestorGates[folderId] case final gate?) await gate.future;
     final chain = <Folder>[];
     var parentId = _library.folders[folderId]?.parentId;
     while (parentId != null) {
@@ -428,6 +480,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
       chain.insert(0, parent);
       parentId = parent.parentId;
     }
+    if (_library.ancestorGates[folderId] case final gate?) await gate.future;
     return chain;
   }
 
@@ -571,6 +624,10 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       pageSize: pageSize,
       sort: sortOrder,
     ));
+    if (page > 1) {
+      if (_library.failsNextPages) throw StateError('page $page is not read');
+      if (_library.nextPageGate case final gate?) await gate.future;
+    }
     final all = [
       for (final note in _library.notes.values)
         if (folderId == null || note.folderId == folderId) note,

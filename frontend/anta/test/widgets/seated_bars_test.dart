@@ -20,6 +20,7 @@ import 'package:anta/widgets/folder_sliver_app_bar.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
 import 'package:anta/widgets/search_field_app_bar.dart';
+import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
@@ -1048,6 +1049,32 @@ void main() {
       );
       expect(chip.textScaler.scale(10), 20);
       expect(drawnSize(tester, find.text('Search')), lessThan(15 * 1.35));
+    });
+
+    testWidgets('of the chips on the phone is the bar\'s, with nothing around '
+        'them that follows the keyboard', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: sliver(
+            SearchFieldAppBar(
+              search: search,
+              hintText: 'Search',
+              selectedScope: const SearchScope.everywhere(),
+              folderScope: const FolderScope(folderId: 'f', name: 'Chip'),
+              onLeave: () {},
+            ),
+          ),
+        ),
+      );
+      InheritedElement? media(Finder finder) => tester
+          .element(finder)
+          .getElementForInheritedWidgetOfExactType<MediaQuery>();
+      expect(
+        media(find.byType(SearchScopeChips)),
+        same(media(find.byType(BackButtonIcon))),
+      );
     });
   });
 

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_bar_metrics.dart';
+
 /// Geometry of the Mac's shell: the sidebar, the columns beside it, the
 /// toolbars over them and the panels that stand in for sheets.
 ///
@@ -75,9 +77,17 @@ abstract final class ShellMetrics {
   static const double toolbarDetailGap = 4;
   static const double toolbarSubtitleSize = 11;
 
-  /// How far a toolbar's text follows the text zoom: a title over a subtitle
-  /// is 43 high there, in a bar of 52. Where Material stops a bar's title too.
-  static const double toolbarMaxTextScale = 1.34;
+  /// How high the lines of a title and of the subtitle under it are.
+  static const double toolbarTitleLine = 18;
+  static const double toolbarSubtitleLine = 14;
+
+  /// How far a toolbar's text follows the text zoom: where Material stops a
+  /// bar's title. A title over a subtitle is 43 high there, in a bar of 52.
+  static const double toolbarMaxTextScale = AppBarMetrics.titleMaxTextScale;
+
+  /// Where a count on a toolbar's button stands: clear of the glyph, which
+  /// Material's own place for it covers at this size.
+  static const Offset toolbarBadgeOffset = Offset(8, -7);
 
   /// The path of a folder below the sidebar's levels, a line of its own under
   /// the list's toolbar; the least, for it grows with the text.

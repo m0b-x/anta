@@ -2,18 +2,24 @@ import 'dart:async';
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/move_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/column_empty_state.dart';
+import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/list_column_body.dart';
 import 'package:anta/widgets/note_row.dart';
+import 'package:anta/widgets/search_field_app_bar.dart';
+import 'package:anta/widgets/search_surface.dart';
+import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
@@ -46,6 +52,7 @@ void main() {
     Size surface = wide,
     Locale locale = const Locale('en'),
     double textScale = 1,
+    ThemeData? theme,
     void Function(NotesLibrary library)? library,
   }) async {
     // What the window's own buttons take.
@@ -58,6 +65,7 @@ void main() {
       surface: surface,
       locale: locale,
       textScale: textScale,
+      theme: theme,
       leadingInset: inset,
     );
     return seated;
@@ -72,7 +80,7 @@ void main() {
       ))
         button.onPressed == null ? '(${button.tooltip})' : button.tooltip!,
     ];
-    const more = 'Show menu';
+    final more = l10n.options;
 
     testWidgets('of each place', (tester) async {
       final seated = await pump(
@@ -163,6 +171,15 @@ void main() {
       await settle(tester);
       expect(seated.library.folders['Autumn']?.parentId, 'training');
       expect(find.widgetWithText(FolderRow, 'Autumn'), findsOneWidget);
+
+      // A new note is an editor on none yet, which it makes as it is written
+      // in.
+      await tester.tap(_id(SemanticsIds.createNote));
+      await settle(tester);
+      final editor = tester.widget<OptimizedNoteEditorPage>(
+        find.byType(OptimizedNoteEditorPage),
+      );
+      expect((editor.folderId, editor.noteId), ('training', null));
     });
 
     testWidgets('keep the number of recent moves on More', (tester) async {
@@ -188,43 +205,156 @@ void main() {
         find.descendant(of: count, matching: find.text('1')),
         findsOneWidget,
       );
+      final said = tester
+          .getSemantics(_id(SemanticsIds.folderMore))
+          .getSemanticsData();
+      expect((said.label, said.tooltip), ('', more));
     });
 
-    testWidgets('with the sidebar away have New folder in More, first, and '
-        'the bar starts after the window\'s own', (tester) async {
+    testWidgets('leave More its three dots under that number, one figure or '
+        'two', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final moves = GetIt.I<MoveHistoryService>();
+      for (var i = 1; i <= 10; i++) {
+        moves.addMove(
+          itemType: MoveItemType.note,
+          itemId: 's$i',
+          itemName: 'Session $i',
+          sourceParentId: 'money',
+          sourceParentName: 'Money',
+          targetParentId: 'training',
+          targetParentName: 'Training',
+        );
+        if (i > 1 && i < 10) continue;
+        await settle(tester);
+        final pill = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('$i'),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        final glyph = tester.getRect(
+          find.descendant(of: _bar, matching: find.byIcon(Icons.more_vert)),
+        );
+        // The dots are 4 of the glyph's 24 across and 6 apart, the pill's ends
+        // half circles.
+        final unit = glyph.width / 24;
+        final end = pill.centerLeft + Offset(pill.height / 2, 0);
+        for (final at in [-6, 0, 6]) {
+          final dot = glyph.center + Offset(0, at * unit);
+          expect(
+            (dot - end).distance - 2 * unit - pill.height / 2,
+            greaterThan(0),
+            reason: '$i moves, the dot at $at, the pill at $pill',
+          );
+        }
+        expect(
+          tester.getRect(find.text('$i')).right,
+          lessThan(tester.getRect(_id(SemanticsIds.shellList)).right),
+        );
+      }
+    });
+
+    /// Each entry of the open menu down to its first divider, one that is
+    /// disabled in brackets.
+    List<String> firstEntries(WidgetTester tester) {
+      final divider = tester.getRect(find.byType(PopupMenuDivider).first).top;
+      return [
+        for (final element
+            in find
+                .byWidgetPredicate((widget) => widget is PopupMenuItem)
+                .evaluate())
+          if (tester.getRect(find.byWidget(element.widget)).top < divider)
+            (element.widget as PopupMenuItem<Object?>).enabled
+                ? tester
+                      .widget<Text>(
+                        find.descendant(
+                          of: find.byWidget(element.widget),
+                          matching: find.byType(Text),
+                        ),
+                      )
+                      .data!
+                : '(disabled)',
+      ];
+    }
+
+    testWidgets('with the sidebar away are the one that makes something and '
+        'More, which has the others first', (tester) async {
       final seated = await pump(
         tester,
         surface: small,
         library: (library) =>
             library.addFolder('hers', 'Hers', fromPartner: true),
       );
-      await seated.openFolder(tester, 'training');
-      expect(buttons(tester), [l10n.newNote, l10n.searchInFolder, more]);
-      expect(tester.getRect(_title).left, 79 + ShellMetrics.sidebarShowExtent);
-
-      final entries = find.byWidgetPredicate(
-        (widget) => widget is PopupMenuItem,
-      );
+      await seated.openRoot(tester);
+      expect(buttons(tester), [l10n.newFolder, more]);
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
-      expect(
-        find.descendant(of: entries.first, matching: find.text(l10n.newFolder)),
-        findsOneWidget,
-      );
+      expect(firstEntries(tester), [l10n.searchAll]);
+      await tester.tapAt(const Offset(600, 400));
+      await settle(tester);
+      await tester.tap(_id(SemanticsIds.createFolder));
+      await settle(tester);
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.tap(find.text(l10n.cancel));
+      await settle(tester);
+
+      await seated.openFolder(tester, 'training');
+      expect(buttons(tester), [l10n.newNote, more]);
+      expect(tester.getRect(_title).left, 79 + ShellMetrics.sidebarShowExtent);
+      await tester.tap(find.byType(FolderOverflowMenu));
+      await settle(tester);
+      expect(firstEntries(tester), [l10n.newFolder, l10n.searchInFolder]);
       await tester.tap(_id(SemanticsIds.listMenuNewFolder));
       await settle(tester);
       expect(find.byType(TextField), findsOneWidget);
       await tester.tap(find.text(l10n.cancel));
       await settle(tester);
 
+      for (final open in [seated.openAllNotes, seated.openRecent]) {
+        await open(tester);
+        expect(buttons(tester), [more]);
+        await tester.tap(_id(SemanticsIds.allNotesMore));
+        await settle(tester);
+        expect(firstEntries(tester), [l10n.searchAll]);
+        await tester.tapAt(const Offset(600, 400));
+        await settle(tester);
+      }
+
       await seated.openFolder(tester, 'hers');
       await tester.pump(const Duration(seconds: 3));
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
-      expect(
-        tester.widget<PopupMenuItem<Object?>>(entries.first).enabled,
-        isFalse,
-      );
+      expect(firstEntries(tester), ['(disabled)', l10n.searchInFolder]);
+    });
+
+    testWidgets('with the sidebar away start a search from More, with the keys '
+        'in its field', (tester) async {
+      final seated = await pump(tester, surface: small);
+      for (final (open, more, query, found) in [
+        (seated.openRoot, SemanticsIds.folderMore, 'jan', 'January'),
+        (
+          (WidgetTester tester) => seated.openFolder(tester, 'training'),
+          SemanticsIds.folderMore,
+          'warm',
+          'Warm-up',
+        ),
+        (seated.openAllNotes, SemanticsIds.allNotesMore, 'jan', 'January'),
+      ]) {
+        await open(tester);
+        await tester.tap(_id(more));
+        await settle(tester);
+        await tester.tap(_id(SemanticsIds.listMenuSearch));
+        await settle(tester);
+        final field = tester.widget<EditableText>(find.byType(EditableText));
+        expect(field.focusNode.hasPrimaryFocus, isTrue, reason: found);
+        await tester.enterText(find.byType(EditableText), query);
+        await settle(tester);
+        expect(find.widgetWithText(SearchResultRow, found), findsOneWidget);
+      }
     });
 
     testWidgets('with the sidebar there have none in More', (tester) async {
@@ -234,7 +364,132 @@ void main() {
       await settle(tester);
       expect(_id(SemanticsIds.listMenuRefresh), findsOneWidget);
       expect(_id(SemanticsIds.listMenuNewFolder), findsNothing);
+      expect(_id(SemanticsIds.listMenuSearch), findsNothing);
     });
+
+    testWidgets('are filled alike under a pointer and with the keys, and so '
+        'are Back and the path', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      await tester.tap(find.widgetWithText(FolderRow, 'Week 1'));
+      await settle(tester);
+      Set<Color?> fills(Finder of) {
+        final well = tester.widget<InkResponse>(
+          find.descendant(
+            of: of,
+            matching: find.byWidgetPredicate((widget) => widget is InkResponse),
+          ),
+        );
+        return {
+          for (final state in [
+            WidgetState.hovered,
+            WidgetState.focused,
+            WidgetState.pressed,
+          ])
+            well.overlayColor!.resolve({state}),
+        };
+      }
+
+      final button = fills(_id(SemanticsIds.createNote));
+      expect(button, isNot(contains(null)));
+      expect(fills(_id(SemanticsIds.shellListBack)), button);
+      expect(fills(find.byType(FolderPathLine)), button);
+    });
+
+    testWidgets('are named at the page\'s zoom, past the bar\'s own', (
+      tester,
+    ) async {
+      for (final (brightness, ink) in [
+        (Brightness.light, Colors.white),
+        (Brightness.dark, Colors.black),
+      ]) {
+        for (final scale in [1.0, 2.0]) {
+          final seated = await pump(
+            tester,
+            textScale: scale,
+            // Which sizes a tooltip as the Mac does.
+            theme: _theme(brightness).copyWith(platform: TargetPlatform.macOS),
+            library: (library) => library.addFolder('long', _long),
+          );
+          await seated.openFolder(tester, 'long');
+          for (final (spot, said) in [
+            (_id(SemanticsIds.createNote), l10n.newNote),
+            (_title, '$_long\nNo notes'),
+          ]) {
+            final mouse = await _hover(tester, tester.getCenter(spot));
+            final text = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.text(said),
+                matching: find.byType(RichText),
+              ),
+            );
+            final style = text.text.style!;
+            expect(
+              text.textScaler.scale(style.fontSize!),
+              closeTo(12 * scale, 0.01),
+              reason: '$said, $brightness, at $scale',
+            );
+            expect(style.color, isSameColorAs(ink));
+            await mouse.removePointer();
+            await settle(tester);
+          }
+          await tester.pumpWidget(const SizedBox());
+          await GetIt.I.reset();
+        }
+      }
+    });
+  });
+
+  group('the ground', () {
+    for (final brightness in Brightness.values) {
+      testWidgets('is one under every bar of the list, and another under the '
+          'partner\'s line, in ${brightness.name}', (tester) async {
+        final seated = await pump(
+          tester,
+          theme: _theme(brightness),
+          library: (library) => library
+            ..addFolder('hers', 'Hers', fromPartner: true)
+            ..addNote('h1', 'Her note', folderId: 'hers'),
+        );
+        final colors = _theme(brightness).colorScheme;
+        Color? ground() => tester
+            .widget<Material>(
+              find
+                  .descendant(
+                    of: find.byType(AppBar),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color;
+
+        await seated.openFolder(tester, 'training');
+        expect(ground(), colors.rowGroup);
+        await SeatedListHarness.openSearch(tester);
+        expect(find.byType(SearchFieldAppBar), findsOneWidget);
+        expect(ground(), colors.rowGroup);
+        await seated.openFolder(tester, 'money');
+        await tester.longPress(find.widgetWithText(NoteRow, 'January'));
+        await settle(tester);
+        await tester.tap(_id(SemanticsIds.rowActionSelect));
+        await settle(tester);
+        expect(find.byType(SelectionAppBar), findsOneWidget);
+        expect(ground(), colors.rowGroup);
+
+        await seated.openFolder(tester, 'hers');
+        await tester.pump(const Duration(seconds: 3));
+        final band = tester
+            .widget<ColoredBox>(
+              find.descendant(
+                of: find.byType(SharedReadOnlyLine),
+                matching: find.byType(ColoredBox),
+              ),
+            )
+            .color;
+        expect(band, colors.surfaceContainerHigh);
+        expect(band, isNot(colors.rowGroup));
+      });
+    }
   });
 
   group('the title', () {
@@ -337,7 +592,61 @@ void main() {
           .getSemanticsData();
       expect(counts.label, '1 folder, 45 notes');
       expect(counts.headingLevel, 0);
+
+      final read = [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal(
+          startNode: find.semantics.byLabel('Training').first,
+        ))
+          node.getSemanticsData().label,
+      ];
+      expect(read.take(2), ['Training', '1 folder, 45 notes']);
       semantics.dispose();
+    });
+
+    testWidgets('waits at a Root without folders for the partner\'s, and is '
+        'alone over those', (tester) async {
+      final gate = Completer<void>();
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..folders.clear()
+          ..notes.clear()
+          ..holdsShared = true
+          ..partnerGate = gate
+          ..addFolder('hers', 'Hers', fromPartner: true),
+      );
+      expect(_title, findsOneWidget);
+      expect(subtitle(tester), '');
+      expect(find.text(l10n.emptyFoldersHint), findsNothing);
+      gate.complete();
+      await settle(tester);
+      expect(find.widgetWithText(FolderRow, 'Hers'), findsOneWidget);
+      expect(subtitle(tester), '');
+      expect(find.text(l10n.emptyFoldersHint), findsNothing);
+
+      seated.library.partnerTakesBack('hers');
+      await settle(tester);
+      expect(find.byType(FolderRow), findsNothing);
+      expect(subtitle(tester), l10n.folderCountLabel(0));
+      expect(find.text(l10n.emptyFoldersHint), findsOneWidget);
+    });
+
+    testWidgets('is whole in the smallest window, and so is what stands under '
+        'it', (tester) async {
+      double room() =>
+          tester.renderObject<RenderBox>(_title).constraints.maxWidth;
+      final seated = await pump(tester, surface: small);
+      await seated.openRoot(tester);
+      expect(textCuts(tester, _bar), isEmpty);
+      await seated.openFolder(tester, 'training');
+      expect(textCuts(tester, _bar), isEmpty);
+      expect(room(), 105);
+      await seated.openFolder(tester, 'winter');
+      await tester.tap(find.widgetWithText(FolderRow, 'Week 1'));
+      await settle(tester);
+      expect(textCuts(tester, _bar), isEmpty);
+      // The way back and what parts the title from it take 34 there.
+      expect(room(), 71);
     });
 
     testWidgets('says both lines whole where a pointer rests on it', (
@@ -358,16 +667,8 @@ void main() {
       tester,
     ) async {
       final seated = await pump(tester);
-      final page = await seated.openFolder(tester, 'training');
-      final line = find.descendant(
-        of: find.byType(ListColumnBody),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is ColoredBox &&
-              widget.color == Theme.of(page).colorScheme.rowDivider &&
-              widget.child is SizedBox,
-        ),
-      );
+      await seated.openFolder(tester, 'training');
+      final line = _edge(tester);
       final list = tester.getRect(find.byType(CustomScrollView));
       expect(list.top, AppBarMetrics.toolbarHeight);
       expect(line, findsNothing);
@@ -388,6 +689,41 @@ void main() {
       await _wheel(tester, -400);
       expect(line, findsNothing);
     });
+
+    for (final (cause, shrink) in [
+      (
+        'the window grows',
+        (WidgetTester tester, NotesLibrary _) =>
+            tester.view.physicalSize = const Size(1280, 1400),
+      ),
+      (
+        'rows go',
+        (WidgetTester _, NotesLibrary library) {
+          for (var i = 0; i < 10; i++) {
+            library.removeNote('more$i');
+          }
+        },
+      ),
+    ]) {
+      testWidgets('goes with the scroll where $cause until all of the list '
+          'fits', (tester) async {
+        final seated = await pump(
+          tester,
+          library: (library) {
+            for (var i = 0; i < 10; i++) {
+              library.addNote('more$i', 'More $i', folderId: 'money');
+            }
+          },
+        );
+        tester.view.physicalSize = const Size(1280, 500);
+        await seated.openFolder(tester, 'money');
+        await _wheel(tester, 100);
+        expect(_edge(tester), findsOneWidget);
+        shrink(tester, seated.library);
+        await settle(tester);
+        expect(_edge(tester), findsNothing);
+      });
+    }
 
     testWidgets('stands 6 above the first row and 8 below the last', (
       tester,
@@ -510,6 +846,62 @@ void main() {
       expect(seated.controller.section?.folderId, 'training');
     });
 
+    testWidgets('has the names nearest it where the path has no room, and all '
+        'of it for a pointer and the screen reader', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final seated = await openDeep(tester);
+      // The path of 'week', which the line has while its folder is shown.
+      Future<String> shownFor(String training, String winter) async {
+        seated.library
+          ..renameFolder('training', training)
+          ..renameFolder('winter', winter);
+        await settle(tester);
+        final line = find.byType(FolderPathLine);
+        final path = '$training › $winter';
+        final said = tester
+            .getSemantics(_id(SemanticsIds.shellListPath))
+            .getSemanticsData();
+        expect(said.label, path);
+        expect(
+          tester
+              .widget<Tooltip>(
+                find.descendant(of: line, matching: find.byType(Tooltip)),
+              )
+              .message,
+          path,
+        );
+        expect(tester.getSize(line).height, ShellMetrics.pathLineHeight);
+        return tester
+            .widget<Text>(
+              find.descendant(of: line, matching: find.byType(Text)),
+            )
+            .data!;
+      }
+
+      expect(await shownFor('Training', 'Winter'), 'Training › Winter');
+      expect(await shownFor(_long, 'Winter'), '… › Winter');
+      expect(
+        textCuts(tester, find.byType(FolderPathLine)),
+        isEmpty,
+        reason: 'the name nearest the folder is whole',
+      );
+      expect(await shownFor('Training', _long), '… › $_long');
+      semantics.dispose();
+    });
+
+    testWidgets('has air above and below its path at any zoom', (tester) async {
+      await openDeep(tester, textScale: 2);
+      final line = tester.getRect(find.byType(FolderPathLine));
+      final text = tester.getRect(
+        find.descendant(
+          of: find.byType(FolderPathLine),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(text.top - line.top, greaterThanOrEqualTo(6));
+      expect(line.bottom - text.bottom, greaterThanOrEqualTo(6));
+    });
+
     testWidgets('has its path no more while its list is searched', (
       tester,
     ) async {
@@ -625,8 +1017,17 @@ void main() {
         closeTo(tester.getCenter(find.text(l10n.emptyNotesHint)).dy, 1),
       );
 
-      await seated.openAllNotes(tester);
-      expect(find.text(l10n.emptyNotesHint), findsOneWidget);
+      // Nothing there can make a note, so it asks for none.
+      for (final open in [seated.openAllNotes, seated.openRecent]) {
+        await open(tester);
+        expect(find.text(l10n.emptyNotesHint), findsNothing);
+        final said = find.descendant(
+          of: find.byType(ListColumnBody),
+          matching: find.byType(ColumnEmptyState),
+        );
+        final state = tester.widget<ColumnEmptyState>(said);
+        expect((state.icon, state.text), (Icons.notes, l10n.noteCountLabel(0)));
+      }
 
       seated.library.folders.clear();
       await seated.openRoot(tester);
@@ -647,7 +1048,64 @@ void main() {
       expect(find.text(l10n.noNoteOpen), findsNothing);
     });
   });
+
+  group('for everyone', () {
+    for (final brightness in Brightness.values) {
+      for (final (holds, clears) in [('notes', false), ('nothing', true)]) {
+        testWidgets('every control is named and every text stands out from its '
+            'ground, in lists of $holds, in ${brightness.name}', (
+          tester,
+        ) async {
+          final semantics = tester.ensureSemantics();
+          final seated = await pump(
+            tester,
+            theme: _theme(brightness),
+            library: (library) {
+              if (!clears) return;
+              library.notes.clear();
+              library.folders.clear();
+              library.addFolder('empty', 'Empty');
+            },
+          );
+          Future<void> expectClear(String place) async {
+            for (final guideline in [
+              labeledTapTargetGuideline,
+              textContrastGuideline,
+            ]) {
+              await expectLater(
+                tester,
+                meetsGuideline(guideline),
+                reason: '$place, ${brightness.name}',
+              );
+            }
+          }
+
+          if (clears) {
+            await seated.openFolder(tester, 'empty');
+            await expectClear('an empty folder');
+            await seated.openAllNotes(tester);
+            await expectClear('All notes, empty');
+            seated.library.folders.clear();
+            await seated.openRoot(tester);
+            await expectClear('Root, empty');
+          } else {
+            await seated.openRoot(tester);
+            await expectClear('Root');
+            await seated.openFolder(tester, 'winter');
+            await expectClear('a folder');
+            await tester.tap(find.widgetWithText(FolderRow, 'Week 1'));
+            await settle(tester);
+            await expectClear('a deep folder');
+          }
+          semantics.dispose();
+        });
+      }
+    }
+  });
 }
+
+ThemeData _theme(Brightness brightness) =>
+    brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light();
 
 const _long = 'Preparation for the spring half marathon and what comes after';
 
@@ -655,6 +1113,20 @@ Finder _id(String identifier) => find.bySemanticsIdentifier(identifier);
 
 final Finder _bar = find.byType(UnifiedAppBar);
 final Finder _title = find.byType(ToolbarTitle);
+
+/// The line over a scrolled list.
+Finder _edge(WidgetTester tester) {
+  final colors = Theme.of(tester.element(_title)).colorScheme;
+  return find.descendant(
+    of: find.byType(ListColumnBody),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is ColoredBox &&
+          widget.color == colors.rowDivider &&
+          widget.child is SizedBox,
+    ),
+  );
+}
 
 Text _text(WidgetTester tester, String text) =>
     tester.widget<Text>(find.text(text));
@@ -679,13 +1151,14 @@ Color? _glyph(WidgetTester tester, IconData icon) => tester
     ?.color;
 
 /// Rests a pointer at [spot] until what it says there is drawn.
-Future<void> _hover(WidgetTester tester, Offset spot) async {
+Future<TestGesture> _hover(WidgetTester tester, Offset spot) async {
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
   await mouse.addPointer(location: Offset.zero);
   addTearDown(mouse.removePointer);
   await mouse.moveTo(spot);
   await tester.pump(ShellMetrics.tooltipWait);
   await SeatedListHarness.settle(tester);
+  return mouse;
 }
 
 Future<void> _wheel(WidgetTester tester, double by) async {

@@ -41,6 +41,7 @@ import '../widgets/list_column_body.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
 import '../widgets/search_surface.dart';
+import '../widgets/toolbar_ends.dart';
 import '../widgets/toolbar_title.dart';
 import '../widgets/unified_app_bars.dart';
 
@@ -501,9 +502,11 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   /// The Mac's one bar for the list, as the folder browser has it: the title,
   /// with the number of notes the phone's page does not show, and no button to
-  /// make anything, for nothing here says where it would go.
+  /// make anything, for nothing here says where it would go. While the sidebar
+  /// is away Search is in More, as it is there (N19 of `docs/macos-notes.md`).
   PreferredSizeWidget _buildListToolbar(BuildContext context, String title) {
     final l10n = AppLocalizations.of(context)!;
+    final isSidebarAway = ToolbarEnds.of(context).leading > 0;
     return UnifiedAppBar.main(
       backgroundColor: Theme.of(context).colorScheme.rowGroup,
       excludeHeaderSemantics: true,
@@ -519,23 +522,37 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         },
       ),
       actions: [
-        AutomationId(
-          identifier: SemanticsIds.allNotesSearch,
-          child: IconButton(
-            icon: const Icon(Icons.search),
-            tooltip: l10n.searchAll,
-            onPressed: _openSearch,
+        if (!isSidebarAway)
+          AutomationId(
+            identifier: SemanticsIds.allNotesSearch,
+            child: IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: l10n.searchAll,
+              onPressed: _openSearch,
+            ),
           ),
-        ),
         AutomationId(
           identifier: SemanticsIds.allNotesMore,
           child: PopupMenuButton<void>(
             icon: const Icon(Icons.more_vert),
+            tooltip: l10n.options,
             // Its own padding outranks the theme's, which has the Mac's
             // toolbar buttons at one size.
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
             itemBuilder: (_) => [
+              if (isSidebarAway) ...[
+                PopupMenuItem<void>(
+                  height: AppTheme.menuItemHeight,
+                  onTap: _openSearch,
+                  child: FormMenuItemRow(
+                    identifier: SemanticsIds.listMenuSearch,
+                    icon: Icons.search,
+                    label: l10n.searchAll,
+                  ),
+                ),
+                PopupMenuDivider(height: AppTheme.menuDividerHeight),
+              ],
               PopupMenuItem<void>(
                 height: AppTheme.menuItemHeight,
                 onTap: _loadData,
@@ -604,7 +621,12 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
               ),
             );
           }
-          return _buildList(_lastNotes, hasMore: false, isLoadingMore: false);
+          return _buildList(
+            _lastNotes,
+            from: null,
+            hasMore: false,
+            isLoadingMore: false,
+          );
         }
 
         final notes = widget.mode == AllNotesMode.recent
@@ -622,6 +644,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
         return _buildList(
           notes,
+          from: state is OptimizedNoteLoaded ? state.paginatedNotes : null,
           hasMore: _hasMore(state),
           isLoadingMore: NoteStateHelper.isLoadingMore(state),
         );
@@ -631,6 +654,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   Widget _buildList(
     List<NoteMetadata> notes, {
+    required PaginatedNotes? from,
     required bool hasMore,
     required bool isLoadingMore,
   }) {
@@ -640,7 +664,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
-      fillsViewport: isSeated,
+      fillsAfter: isSeated ? from : null,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           const LoadMoreNotes(folderId: null),
@@ -669,11 +693,13 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   Widget _buildEmptyState(BuildContext context) {
     if (_isSeated) {
+      // A statement, where a folder's hint would ask for a first note: nothing
+      // in this list can make one.
       return SliverFillRemaining(
         hasScrollBody: false,
         child: ColumnEmptyState(
-          icon: Icons.description_outlined,
-          text: AppLocalizations.of(context)!.emptyNotesHint,
+          icon: Icons.notes,
+          text: AppLocalizations.of(context)!.noteCountLabel(0),
         ),
       );
     }

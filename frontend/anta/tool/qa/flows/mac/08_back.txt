@@ -14,7 +14,9 @@ key back --wait-gone id:editor-body
 expect "January" id:sidebar-list id:shell-list --absent id:shell-list-back
 tap id:sidebar-root --wait "Training"
 tap "Training" --wait "Week 1"
-tap "Week 1"
+# The path has a read of its own, so its absence is asked for once that had the
+# time.
+tap "Week 1" --settle 1000
 wait "Session 1" --nth 0
 expect id:sidebar-list --absent id:shell-list-back --absent id:shell-list-path
 tap id:create-folder --wait id:sheet-confirm

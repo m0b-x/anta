@@ -91,8 +91,8 @@ extension ColumnToolbar on ShellColumn {
 /// the title at the start whatever stands after it, where macOS centres one
 /// beside fewer than two actions; the end the last action keeps; the glyphs of
 /// Hide and Show Sidebar. Its text, the actions' too, follows the zoom up to
-/// [ShellMetrics.toolbarMaxTextScale]; a bar whose `bottom` is to follow it
-/// further hands that the page's own scale.
+/// [ShellMetrics.toolbarMaxTextScale], and its tooltips all the way; a bar whose
+/// `bottom` is to follow it further hands that the page's own scale.
 ///
 /// [child] itself where nothing is ever reserved: on the phone and in a panel.
 /// Elsewhere the padding is there at zero too, or the bar would be built anew,
@@ -145,7 +145,35 @@ class ToolbarEndsInset extends StatelessWidget {
           end: ToolbarEnds.beyond(column.toolbarPadding.end, trailing),
         ),
       ),
-      child: child,
+      child: TooltipTheme(data: _tooltips(context), child: child),
+    );
+  }
+
+  /// What Material draws a desktop's tooltip at, which it says nowhere.
+  static const double _tooltipFontSize = 12;
+
+  /// A tooltip takes its text scale where it is raised, not where it is drawn:
+  /// past the bar's clamp its text is made larger by as much as the clamp
+  /// takes, for it stands over the page, and is where a cut title is whole.
+  static TooltipThemeData _tooltips(BuildContext context) {
+    final tooltips = TooltipTheme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final theme = Theme.of(context);
+    final style =
+        tooltips.textStyle ??
+        theme.textTheme.bodyMedium!.copyWith(
+          color: theme.brightness == Brightness.dark
+              ? Colors.black
+              : Colors.white,
+          fontSize: _tooltipFontSize,
+        );
+    final size = style.fontSize ?? _tooltipFontSize;
+    final whole = scaler.scale(size);
+    if (whole <= size * ShellMetrics.toolbarMaxTextScale) return tooltips;
+    return tooltips.copyWith(
+      textStyle: style.copyWith(
+        fontSize: whole / ShellMetrics.toolbarMaxTextScale,
+      ),
     );
   }
 }

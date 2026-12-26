@@ -21,8 +21,9 @@ tap id:sidebar-sync --wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list
 window click id:sidebar-alerts --wait id:settings-bar-alerts
-# A list's own menu has no Settings, which the menu bar has, and a Refresh, for
-# a mouse pulls nothing.
+# A list's own menu has no Settings, which the menu bar has, and a Refresh; once
+# picked the menu is gone and the rows are there. Whether they were read again
+# nothing on the screen shows.
 tap id:sidebar-root --wait id:folder-more
 tap id:folder-more --wait id:list-menu-refresh
 expect id:list-menu-refresh --absent "Settings"

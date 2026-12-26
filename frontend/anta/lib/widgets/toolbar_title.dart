@@ -19,9 +19,6 @@ class ToolbarTitle extends StatelessWidget {
   /// move when it comes.
   final String subtitle;
 
-  static const double _titleLine = 18;
-  static const double _subtitleLine = 14;
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -40,24 +37,32 @@ class ToolbarTitle extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppBarMetrics.titleFontSize,
                 fontWeight: AppBarMetrics.titleFontWeight,
-                height: _titleLine / AppBarMetrics.titleFontSize,
+                height:
+                    ShellMetrics.toolbarTitleLine / AppBarMetrics.titleFontSize,
                 leadingDistribution: TextLeadingDistribution.even,
                 letterSpacing: 0,
                 color: colorScheme.onSurface,
               ),
             ),
           ),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: ShellMetrics.toolbarSubtitleSize,
-              fontWeight: FontWeight.w400,
-              height: _subtitleLine / ShellMetrics.toolbarSubtitleSize,
-              leadingDistribution: TextLeadingDistribution.even,
-              letterSpacing: 0,
-              color: colorScheme.onSurfaceVariant,
+          // A node beside the heading's: merged into the one around both, it
+          // would be read before the name.
+          Semantics(
+            container: true,
+            child: Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: ShellMetrics.toolbarSubtitleSize,
+                fontWeight: FontWeight.w400,
+                height:
+                    ShellMetrics.toolbarSubtitleLine /
+                    ShellMetrics.toolbarSubtitleSize,
+                leadingDistribution: TextLeadingDistribution.even,
+                letterSpacing: 0,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],

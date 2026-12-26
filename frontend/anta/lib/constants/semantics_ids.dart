@@ -74,6 +74,7 @@ abstract final class SemanticsIds {
   /// and the two buttons of All notes and Recent.
   static const String shellListPath = 'shell-list-path';
   static const String listMenuNewFolder = 'list-menu-new-folder';
+  static const String listMenuSearch = 'list-menu-search';
   static const String listMenuRefresh = 'list-menu-refresh';
   static const String allNotesSearch = 'all-notes-search';
   static const String allNotesMore = 'all-notes-more';

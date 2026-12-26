@@ -7,6 +7,7 @@ import '../controllers/in_place_search_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/item_label.dart';
 import '../models/search_scope.dart';
+import '../services/shell_controller.dart';
 import 'app_bar_heading.dart';
 import 'search_surface.dart';
 import 'toolbar_ends.dart';
@@ -55,9 +56,16 @@ class SearchFieldAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    // The chips' own, for in a column of the Mac's shell the toolbar's text
+    final chips = SearchScopeChips(
+      folderScope: folderScope,
+      selected: selectedScope,
+      labelsInUse: labelsInUse,
+      selectedLabels: selectedLabels,
+    );
+    final isSeated = ShellSeat.of(context) != null;
+    // The chips' own in a column of the Mac's shell, where the toolbar's text
     // stops growing with the zoom before theirs does.
-    final textScaler = MediaQuery.textScalerOf(context);
+    final textScaler = isSeated ? MediaQuery.textScalerOf(context) : null;
     final showsChips = SearchScopeChips.shows(
       folderScope: folderScope,
       labelsInUse: labelsInUse,
@@ -68,7 +76,10 @@ class SearchFieldAppBar extends StatelessWidget {
         pinned: true,
         automaticallyImplyLeading: false,
         toolbarHeight: AppBarMetrics.toolbarHeight,
-        backgroundColor: colorScheme.pageGround,
+        // The ground of the page it is on.
+        backgroundColor: isSeated
+            ? colorScheme.rowGroup
+            : colorScheme.pageGround,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         leading: IconButton(
@@ -97,19 +108,16 @@ class SearchFieldAppBar extends StatelessWidget {
                 preferredSize: const Size.fromHeight(
                   SearchScopeChips.preferredHeight,
                 ),
-                child: Builder(
-                  builder: (context) => MediaQuery(
-                    data: MediaQuery.of(
-                      context,
-                    ).copyWith(textScaler: textScaler),
-                    child: SearchScopeChips(
-                      folderScope: folderScope,
-                      selected: selectedScope,
-                      labelsInUse: labelsInUse,
-                      selectedLabels: selectedLabels,
-                    ),
-                  ),
-                ),
+                child: textScaler == null
+                    ? chips
+                    : Builder(
+                        builder: (context) => MediaQuery(
+                          data: MediaQuery.of(
+                            context,
+                          ).copyWith(textScaler: textScaler),
+                          child: chips,
+                        ),
+                      ),
               ),
       ),
     );

@@ -115,6 +115,14 @@ class _PartnerEntry extends _RowEntry {
 /// showing.
 enum _BarMode { normal, selection, search }
 
+/// Root's order as one of its pages put it down, told from another's by
+/// identity: the two can be the same order.
+class _RootSort {
+  _RootSort(this.order);
+
+  final FoldersSortOrder order;
+}
+
 /// One of the root's smart rows: a destination that is not a folder, drawn
 /// in the same shell as the rows below it so the whole page reads as one
 /// kind of list.
@@ -229,7 +237,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// each time Root is selected, where the phone's is never gone and keeps the
   /// order itself. Stored nowhere, so a launch begins with the usual one on
   /// both.
-  static final Expando<FoldersSortOrder> _rootSorts = Expando();
+  static final Expando<_RootSort> _rootSorts = Expando();
+
+  /// What this page last put there, which another page of Root may have
+  /// replaced since.
+  _RootSort? _keptRootSort;
 
   bool _folderSwipeEnabled = true;
   bool _showNotePreview = SettingsKeys.defaultShowNotePreview;
@@ -251,6 +263,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   List<Folder> _partnerFolders = const [];
   bool _partnerAsked = false;
   int _partnerFoldersGeneration = 0;
+
+  /// Whether [_partnerFolders] was read once, or could not be.
+  bool _partnerFoldersAreKnown = false;
+
+  /// Guard against a slow read of the folder and of the ones above it landing
+  /// on top of a newer one ([_readFolderAgain], [_loadAncestors]).
+  int _folderGeneration = 0;
+  int _ancestorsGeneration = 0;
 
   /// Root → direct parent, excluding this folder. Feeds both the eyebrow
   /// above the large title and the ancestor menu behind it. Null until the
@@ -520,11 +540,29 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     try {
       final folders = await _folderStorageService.loadPartnerTopFolders();
       if (!mounted || generation != _partnerFoldersGeneration) return;
-      if (listEquals(folders, _partnerFolders)) return;
-      setState(() => _partnerFolders = folders);
+      if (_partnerFoldersAreKnown && listEquals(folders, _partnerFolders)) {
+        return;
+      }
+      setState(() {
+        _partnerFolders = folders;
+        _partnerFoldersAreKnown = true;
+      });
     } catch (e, stackTrace) {
       debugPrint('[FolderPage] partner folders not read: $e\n$stackTrace');
+      if (!mounted || _partnerFoldersAreKnown) return;
+      setState(() => _partnerFoldersAreKnown = true);
     }
+  }
+
+  /// Whether the root, where none of the person's own folders is, can say it
+  /// holds none: not over the partner's, and not before those were read. A
+  /// write lets the census go until the next load, and what it last said
+  /// stands meanwhile.
+  bool get _isWithoutPartnerFolders {
+    if (_partnerFolders.isNotEmpty) return false;
+    final storage = _folderStorageService;
+    return _partnerFoldersAreKnown ||
+        !(storage.censusKnown ? storage.holdsShared : _heldShared);
   }
 
   /// This page's seat in a column of the Mac's shell; null on a route, where
@@ -543,12 +581,22 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   void _recallRootSort() {
     if (_rootOf case final shell?) {
-      _foldersSortOrder = _rootSorts[shell] ?? _foldersSortOrder;
+      _foldersSortOrder = _rootSorts[shell]?.order ?? _foldersSortOrder;
     }
   }
 
   void _keepRootSort() {
-    if (_rootOf case final shell?) _rootSorts[shell] = _foldersSortOrder;
+    if (_rootOf case final shell?) {
+      _rootSorts[shell] = _keptRootSort = _RootSort(_foldersSortOrder);
+    }
+  }
+
+  /// [_keepRootSort] for an order put back after a drag's write failed, which
+  /// can be after Root was left, opened anew and given another.
+  void _putBackRootSort() {
+    if (_rootOf case final shell?) {
+      if (identical(_rootSorts[shell], _keptRootSort)) _keepRootSort();
+    }
   }
 
   /// In a column the page has no route of its own to go back from, and stands
@@ -579,6 +627,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// The folder's row and the path to it; its sorts are this page's to write
   /// and stay as it has them.
   Future<void> _readFolderAgain() async {
+    final generation = ++_folderGeneration;
     try {
       final folder = await _folderStorageService.getFolderById(
         widget.folderId!,
@@ -586,6 +635,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         forceRefresh: true,
       );
       if (!mounted || folder == null) return;
+      if (generation != _folderGeneration) return;
       setState(() => _folder = folder);
       await _loadAncestors();
     } catch (e, stackTrace) {
@@ -841,11 +891,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       _scrollController.jumpTo(_offsetOnEnterSwap);
       return;
     }
-    final restored = previous == _BarMode.selection
-        ? (offset > _offsetOnEnterSwap
-              ? offset + _barSwapShift
-              : _offsetBeforeSwap)
-        : _offsetBeforeSwap;
+    final double restored;
+    if (previous != _BarMode.selection) {
+      restored = _offsetBeforeSwap;
+    } else if (_isSeated || offset > _offsetOnEnterSwap) {
+      // Seated, the bars are of one height and nothing was taken on entering:
+      // the list stays where it was scrolled to, upwards too.
+      restored = offset + _barSwapShift;
+    } else {
+      restored = _offsetBeforeSwap;
+    }
     _scrollController.jumpTo(math.max(0, restored));
   }
 
@@ -1002,11 +1057,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   Future<void> _loadAncestors() async {
     final folderId = widget.folderId;
     if (folderId == null) return;
+    final generation = ++_ancestorsGeneration;
     final ancestors = await _folderStorageService.getAncestors(
       folderId,
       stopAtDeleted: true,
     );
-    if (!mounted) return;
+    if (!mounted || generation != _ancestorsGeneration) return;
     setState(() => _ancestors = ancestors);
   }
 
@@ -1730,11 +1786,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// is in More on both.
   ///
   /// While the sidebar is away the bar begins after the window's own buttons,
-  /// and New folder goes into More so that the title keeps some room (N14 of
-  /// `docs/macos-notes.md`).
+  /// and keeps the one button that makes something beside More, so that the
+  /// title has some room (N14, N18 and N19 of `docs/macos-notes.md`): New note
+  /// in a folder, New folder at the root, which holds no notes.
   PreferredSizeWidget _buildListToolbar(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final title = _title(context);
+    final isRoot = widget.folderId == null;
     final isSidebarAway = ToolbarEnds.of(context).leading > 0;
     return UnifiedAppBar.main(
       backgroundColor: Theme.of(context).colorScheme.rowGroup,
@@ -1746,7 +1804,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         return ToolbarTitle(title: title, subtitle: _shownCounts);
       }),
       actions: [
-        if (!isSidebarAway)
+        if (isRoot || !isSidebarAway)
           AutomationId(
             identifier: SemanticsIds.createFolder,
             child: IconButton(
@@ -1755,33 +1813,35 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onPressed: _readOnly ? null : _showCreateFolderDialog,
             ),
           ),
-        AutomationId(
-          identifier: SemanticsIds.createNote,
-          child: IconButton(
-            icon: const Icon(Icons.note_add_outlined),
-            tooltip: l10n.newNote,
-            // The root holds folders alone; the button keeps its place there.
-            onPressed: widget.folderId == null || _readOnly
-                ? null
-                : _createNewNote,
+        if (!isRoot || !isSidebarAway)
+          AutomationId(
+            identifier: SemanticsIds.createNote,
+            child: IconButton(
+              icon: const Icon(Icons.note_add_outlined),
+              tooltip: l10n.newNote,
+              // The root holds folders alone; the button keeps its place there.
+              onPressed: isRoot || _readOnly ? null : _createNewNote,
+            ),
           ),
+        if (!isSidebarAway) _buildSearchButton(),
+        _buildOverflowMenu(
+          hasNewFolder: isSidebarAway && !isRoot,
+          hasSearch: isSidebarAway,
         ),
-        _buildSearchButton(),
-        _buildOverflowMenu(hasNewFolder: isSidebarAway),
       ],
     );
   }
 
   /// [_countText], and in an empty list what it is empty of: the line is there
   /// whatever it says. Not at a root whose only folders are the partner's,
-  /// which the counts leave out.
+  /// which the counts leave out, nor before it is known whether it is one.
   String _toolbarCounts(
     AppLocalizations l10n,
     ({int folders, int notes, bool areRead}) counts,
   ) {
     if (counts.folders == 0 && counts.notes == 0) {
       if (widget.folderId != null) return l10n.noteCountLabel(0);
-      return _partnerFolders.isEmpty ? l10n.folderCountLabel(0) : '';
+      return _isWithoutPartnerFolders ? l10n.folderCountLabel(0) : '';
     }
     return _countText(
       l10n,
@@ -1802,7 +1862,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
-  Widget _buildOverflowMenu({bool hasNewFolder = false}) {
+  Widget _buildOverflowMenu({
+    bool hasNewFolder = false,
+    bool hasSearch = false,
+  }) {
     final isRootPage = widget.folderId == null;
     final isSeated = _isSeated;
     return StreamBuilder<int>(
@@ -1821,6 +1884,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             ? null
             : () => _scaffoldKey.currentState?.openDrawer(),
         onNewFolder: hasNewFolder ? _showCreateFolderDialog : null,
+        onSearch: hasSearch ? _openSearch : null,
         onRefresh: isSeated ? _refreshData : null,
         onRenameFolder: isRootPage ? null : _renameCurrentFolder,
         onMoveFolder: isRootPage ? null : _moveCurrentFolder,
@@ -2509,6 +2573,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       text: ShareCopy.sentence(
         l10n.sharedNoteLine(ShareCopy.partnerName(l10n, look?.name)),
       ),
+      onRowGroup: _isSeated,
       identifier: SemanticsIds.browserPartnerLine,
     );
   }
@@ -2892,6 +2957,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             return _buildMixedListFromDisplay(
               display: display,
               isSelecting: isSelecting,
+              notesFrom: noteState is OptimizedNoteLoaded
+                  ? noteState.paginatedNotes
+                  : null,
               hasMore: hasMore,
               isLoadingMore: isLoadingMore,
             );
@@ -2979,6 +3047,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   Widget _buildMixedListFromDisplay({
     required List<ContentItem> display,
     required bool isSelecting,
+    PaginatedNotes? notesFrom,
     required bool hasMore,
     required bool isLoadingMore,
   }) {
@@ -2987,6 +3056,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     final list = _buildList(
       entries,
       isSelecting: isSelecting,
+      notesFrom: notesFrom,
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
     );
@@ -3003,6 +3073,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   Widget _buildList(
     List<_RowEntry> entries, {
     required bool isSelecting,
+    required PaginatedNotes? notesFrom,
     required bool hasMore,
     required bool isLoadingMore,
   }) {
@@ -3024,7 +3095,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
       controller: _scrollController,
-      fillsViewport: _isSeated,
+      fillsAfter: _isSeated ? notesFrom : null,
       onLoadMore: () {
         context.read<OptimizedNoteBloc>().add(
           LoadMoreNotes(folderId: widget.folderId),
@@ -3282,7 +3353,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       debugPrint('[Reorder] write failed: $e\n$st');
       _dragEpoch++;
       _foldersSortOrder = previousSorts.folders;
-      _keepRootSort();
+      _putBackRootSort();
       _notesSortOrder = previousSorts.notes;
       // Saved back even when the page is gone: the flip to Custom was already
       // stored, and the folder would reopen under it over the old positions.
@@ -3364,6 +3435,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                     noteState is OptimizedNoteLoaded ||
                     noteState is OptimizedNoteContentLoaded)) {
               if (_isSeated) {
+                if (widget.folderId == null && !_isWithoutPartnerFolders) {
+                  return const SliverToBoxAdapter(child: SizedBox.shrink());
+                }
                 final l10n = AppLocalizations.of(context)!;
                 return SliverFillRemaining(
                   hasScrollBody: false,
