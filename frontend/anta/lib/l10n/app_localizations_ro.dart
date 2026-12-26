@@ -2414,6 +2414,12 @@ class AppLocalizationsRo extends AppLocalizations {
   String get createFromBarBelow => 'Folosește bara de jos pentru a adăuga';
 
   @override
+  String get noNoteOpen => 'Nicio notiță deschisă';
+
+  @override
+  String get refreshList => 'Reîmprospătează';
+
+  @override
   String get newFolder => 'Folder nou';
 
   @override

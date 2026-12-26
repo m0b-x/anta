@@ -1214,6 +1214,8 @@
   "@createFromBarBelow": {
     "description": "Empty-state hint pointing at the browser's bottom create bar"
   },
+  "noNoteOpen": "Keine Notiz geöffnet",
+  "refreshList": "Aktualisieren",
   "newFolder": "Neuer Ordner",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"

@@ -2929,6 +2929,14 @@
   "@createFromBarBelow": {
     "description": "Empty-state hint pointing at the browser's bottom create bar"
   },
+  "noNoteOpen": "No note open",
+  "@noNoteOpen": {
+    "description": "Mac layout: shown in the detail column beside a notes list while no note is open"
+  },
+  "refreshList": "Refresh",
+  "@refreshList": {
+    "description": "Mac layout: entry of the notes list's More menu that reads the list again; the phone pulls the list down instead"
+  },
   "newFolder": "New folder",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"

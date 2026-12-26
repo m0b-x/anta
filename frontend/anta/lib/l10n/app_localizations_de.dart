@@ -2390,6 +2390,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get createFromBarBelow => 'Nutze die Leiste unten zum Anlegen';
 
   @override
+  String get noNoteOpen => 'Keine Notiz geöffnet';
+
+  @override
+  String get refreshList => 'Aktualisieren';
+
+  @override
   String get newFolder => 'Neuer Ordner';
 
   @override

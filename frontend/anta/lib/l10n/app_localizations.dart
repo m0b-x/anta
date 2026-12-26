@@ -4081,6 +4081,18 @@ abstract class AppLocalizations {
   /// **'Use the bar below to add one'**
   String get createFromBarBelow;
 
+  /// Mac layout: shown in the detail column beside a notes list while no note is open
+  ///
+  /// In en, this message translates to:
+  /// **'No note open'**
+  String get noNoteOpen;
+
+  /// Mac layout: entry of the notes list's More menu that reads the list again; the phone pulls the list down instead
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get refreshList;
+
   /// Tooltip on the bottom bar's create-folder button
   ///
   /// In en, this message translates to:

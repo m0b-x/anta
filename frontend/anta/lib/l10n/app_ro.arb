@@ -715,6 +715,8 @@
   "emptyFoldersHint": "Se pare că ai putea dori să creezi un folder",
   "emptyNotesHint": "Scrie prima ta notiță",
   "createFromBarBelow": "Folosește bara de jos pentru a adăuga",
+  "noNoteOpen": "Nicio notiță deschisă",
+  "refreshList": "Reîmprospătează",
   "newFolder": "Folder nou",
   "folderCountLabel": "{count, plural, =0{Niciun folder} =1{1 folder} few{{count} foldere} other{{count} de foldere}}",
   "noteCountLabel": "{count, plural, =0{Nicio notiță} =1{1 notiță} few{{count} notițe} other{{count} de notițe}}",
