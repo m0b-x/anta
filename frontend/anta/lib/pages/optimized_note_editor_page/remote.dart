@@ -125,9 +125,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   ({NoteMetadata note, String content})? _keptAs;
 
   /// Completed while the Mac's shell has the page asked whether it can go
-  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold
-  /// then, one that is waiting in it too. What a hold protects is another
-  /// device's text, and that goes to the [LateNoteWriter] with the page.
+  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but
+  /// [_isUnsettled] then, one that is waiting in it too. What a hold protects
+  /// is another device's text, and that goes to the [LateNoteWriter] with the
+  /// page.
   Completer<void> _askedToLeave = Completer<void>();
 
   /// The open-editor rule (record §3.9) for a change a sync pull merged
@@ -218,9 +219,24 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// What [_queueRemote] could not run over another database, oldest first.
   final List<Future<void> Function()> _untilBack = [];
 
+  /// Whether another database has been open since the page last knew what its
+  /// note holds: from the moment that one opens until the row has been read on
+  /// the way back ([_settleByRow]), however often that has to be tried. No
+  /// write goes out before: it could go over a text the page was never told of,
+  /// and that nobody would be told of after it.
+  bool _isUnsettled = false;
+
+  /// Has the row looked at now, once more where that has failed before, and
+  /// waits for the answer. [_isUnsettled] says whether there was one.
+  Future<void> _settle() {
+    _queueRemote(_settleByRow);
+    return _remoteWork;
+  }
+
   void _onDatabaseReplaced() {
     if (!_isInItsDatabase()) {
       _departures++;
+      _isUnsettled = true;
       debugPrint('[NoteEditor] its database is not open, nothing is written');
       _saves.loseStore();
       return;
@@ -238,25 +254,37 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// the claim made for that merge. A text there that is neither the one the
   /// page knew nor its own arrived with it.
   Future<void> _settleByRow() async {
+    if (!_isUnsettled) return;
     final noteId = _saves.effectiveNoteId;
-    if (noteId == null || !_contentLoaded || _readOnly) return;
+    if (noteId == null || _readOnly) {
+      // Nothing of the page's could go over a row.
+      _isUnsettled = false;
+      return;
+    }
+    // Not before the first load has landed, which may have been read before the
+    // merge: the first write after it asks again.
+    if (!_contentLoaded) return;
     final departures = _departures;
     final storage = GetIt.I<NoteStorageService>();
     final note = await storage.getNoteMetadata(noteId);
     final body = note == null
         ? null
         : (await storage.loadNoteWithContent(noteId))?.content ?? '';
-    if (!mounted || departures != _departures || !_shows(noteId)) return;
+    if (!mounted || departures != _departures) return;
+    _isUnsettled = false;
+    // Moved on meanwhile to the note that keeps its text.
+    if (!_shows(noteId)) return;
     final claimed = _claim != null;
     _endClaim();
     if (body == null) {
-      if (!claimed && !_hasUnsavedText) return;
-      return _keepTextAsNewNote(
+      _goneAtLoad = true;
+      return _onRemoteDelete(
         NoteChange(
           type: NoteChangeType.deleted,
           noteId: noteId,
           folderId: _folderId,
         ),
+        claimed: claimed,
       );
     }
     if (isSameText(body, _contentController.text) ||
@@ -295,12 +323,25 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// text would be gone (M3).
   FutureOr<bool> _writesMayProceed({required bool leaving}) {
     // Off in another database, where the coordinator refuses the write.
-    if (!_isInItsDatabase() || _askedToLeave.isCompleted) return true;
+    if (!_isInItsDatabase()) return true;
+    // A title typed before the first load goes over nobody's text.
+    if (_isUnsettled && _contentLoaded) {
+      return _settleThenProceed(leaving: leaving);
+    }
+    if (_askedToLeave.isCompleted) return true;
     if (_remoteBusy == 0 && _unfiled.isEmpty) return true;
     return Future.any([
       _awaitRemoteWork(leaving: leaving),
       _askedToLeave.future.then((_) => true),
     ]);
+  }
+
+  /// [_writesMayProceed] until the row has been read on the way back. That is
+  /// waited for by a page asked to leave as well: another device's text it has
+  /// heard nothing of it cannot hand on. Held where the row cannot be read.
+  Future<bool> _settleThenProceed({required bool leaving}) async {
+    await _settle();
+    return !_isUnsettled && await _writesMayProceed(leaving: leaving);
   }
 
   Future<bool> _awaitRemoteWork({required bool leaving}) async {
@@ -671,6 +712,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       final kept = created!;
       if (!mounted) return;
       _deletedWhileCovered = null;
+      _goneAtLoad = false;
       // Before the retarget: the title listener marks the old id dirty, and
       // the retarget re-baselines on what the create wrote.
       if (_titleController.text != kept.title) {
@@ -779,8 +821,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
   }
 
-  /// The note's own load answered that it is gone ([_leaveRemotelyDeleted]
-  /// says "Note not found" for a note of mine then, not "deleted elsewhere").
+  /// The note's own load answered that it is gone, or the look at its row on
+  /// the way back from another database, and no change has said by whom
+  /// ([_leaveRemotelyDeleted] says "Note not found" for a note of mine then,
+  /// not "deleted elsewhere").
   bool _goneAtLoad = false;
 
   /// Whether this page closes on the run being announced now, asked by

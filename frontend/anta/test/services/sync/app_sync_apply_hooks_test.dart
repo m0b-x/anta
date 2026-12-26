@@ -1071,6 +1071,25 @@ void main() {
         expect(OpenNoteRegistry.announcing, isNull);
       });
 
+      test('which is over once the last note of a full page has been heard of '
+          'too', () async {
+        final ids = [
+          for (var i = 0; i < 50; i++)
+            (await db.noteDao.createNote(folderId: 'f1', title: 'N$i')).id,
+        ];
+        final heard = <String>[];
+        final subscription = notes.noteChanges.listen(
+          (change) => heard.add(change.noteId),
+        );
+        addTearDown(subscription.cancel);
+        final page = hooks.afterPage('notes', [
+          for (final id in ids) row(id, MergeResult.applied),
+        ]);
+        await OpenNoteRegistry.announcing!;
+        expect(heard, unorderedEquals(ids));
+        await page;
+      });
+
       test('by the next notes page at the latest', () async {
         await claim();
         await hooks.beforePage('notes');

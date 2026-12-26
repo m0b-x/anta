@@ -902,6 +902,145 @@ void main() {
             expect(app.shelf.createdBodies, ['theirs']);
           });
 
+          testInShell('writes nothing over a row it cannot read at first, where '
+              'a merge left its text as the page went', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+            await editor.type(tester, ' typed');
+            app.shelf.failsReads = true;
+            await app.switchTo(tester, 'mine');
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'theirs');
+            expect(editor.saveStatus, SaveStatus.unsaved);
+
+            app.shelf.failsReads = false;
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.createdBodies, ['theirs']);
+            expect(editor.saveStatus, SaveStatus.saved);
+          });
+
+          testInShell('has a quit wait for no announcement of its claim, but '
+              'for the row, and ask while that cannot be read', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+            app.shelf.failsReads = true;
+            await app.switchTo(tester, 'mine');
+            expect(
+              await app.askToQuit(tester, anyway: false),
+              AppExitResponse.cancel,
+            );
+            expect(app.shelf.bodyOf('a'), 'theirs');
+
+            app.shelf.failsReads = false;
+            expect(await app.askToQuit(tester), AppExitResponse.exit);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.createdBodies, ['theirs']);
+          });
+
+          testInShell('gone before its row has been read has the text of its '
+              'claim kept, which the merge wrote over', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+
+            final gate = app.shelf.loadGate = Completer<void>();
+            await app.switchTo(tester, 'mine');
+            PageSeat.of(editor.page)!.leave();
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            expect(app.shelf.created, isEmpty);
+            app.shelf.loadGate = null;
+            gate.complete();
+            await settle(tester);
+            expect(app.shelf.bodyOf('a'), 'theirs');
+            expect(app.shelf.createdBodies, ['alpha typed']);
+            expect(app.unsavedWork.hasUnwritten, isFalse);
+          });
+
+          testInShell('asked to go at once reads its row before it writes', (
+            tester,
+          ) async {
+            final editor = await openOwn(tester, 'a');
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+            await editor.type(tester, ' typed');
+            final gate = app.shelf.loadGate = Completer<void>();
+            await app.switchTo(tester, 'mine');
+            await app.pickNote(tester, id: 'b');
+            await settle(tester);
+            expect(editor.isMounted, isTrue);
+            expect(app.shelf.bodyOf('a'), 'theirs');
+
+            app.shelf.loadGate = null;
+            gate.complete();
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.createdBodies, ['theirs']);
+          });
+
+          testInShell('whose first text is from before the merge reads its row '
+              'before it writes too', (tester) async {
+            await app.switchTo(tester, 'mine');
+            await pump(tester);
+            final read = app.shelf.heldReads = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            app.shelf.commitMerge('a', 'theirs');
+            await leaveOwn(tester);
+            await app.switchTo(tester, 'mine');
+            read.complete();
+            await settleUntil(tester, () => editor.isReady);
+            app.shelf.heldReads = null;
+            expect(editor.text, 'alpha');
+
+            await editor.type(tester, ' typed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.createdBodies, ['theirs']);
+          });
+
+          testInShell('renamed before any text is loaded can go when it is '
+              'asked, under its new name', (tester) async {
+            await app.switchTo(tester, 'mine');
+            await pump(tester);
+            app.shelf.loadGate = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            await leaveOwn(tester);
+            await app.switchTo(tester, 'mine');
+            await editor.rename(tester, 'Groceries');
+            await app.pickNote(tester, id: 'b');
+            await settleUntil(tester, () => !editor.isMounted);
+            expect(
+              (await app.shelf.getNoteMetadata('a'))!.title,
+              'Groceries',
+            );
+            expect(app.shelf.bodyOf('a'), 'alpha');
+            app.shelf.loadGate!.complete();
+            await settle(tester);
+          });
+
+          testInShell('closes where its note was deleted as it was left, with '
+              'nothing typed', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await app.shelf.deleteNote('a');
+            await leaveOwn(tester);
+            expect(editor.isMounted, isTrue);
+
+            await app.switchTo(tester, 'mine');
+            expect(editor.isMounted, isFalse);
+            expect(find.text(l10n.noteNotFound), findsOneWidget);
+            expect(app.shelf.created, isEmpty);
+          });
+
           testInShell('shows what a merge brought as it was left', (
             tester,
           ) async {
@@ -1663,6 +1802,65 @@ void main() {
           expect(answer, AppExitResponse.exit);
           expect(app.shelf.createdBodies, ['theirs']);
           expect(app.shelf.bodyOf('a'), 'alpha typed');
+        });
+
+        for (final brings in const [true, false]) {
+          testInShell('committed and still to be announced as the page goes, '
+              'its text written: ${brings ? 'filed where that went over it' : 'nothing is, where the changes have none for the note'}', (
+            tester,
+          ) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            final merge = app.shelf.commitMerge('a', 'theirs');
+            final announced = Completer<void>();
+            unawaited(
+              OpenNoteRegistry.whileAnnouncing(() => announced.future),
+            );
+            await app.openNote(tester, id: 'b');
+            expect(editor.isMounted, isFalse);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.created, isEmpty);
+
+            if (brings) app.shelf.announceMerged(merge, 'theirs');
+            announced.complete();
+            await settle(tester);
+            expect(app.shelf.createdBodies, brings ? ['theirs'] : isEmpty);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.unsavedWork.hasUnwritten, isFalse);
+          });
+        }
+
+        testInShell('that a text of the page went over before it was announced '
+            'is filed behind the page, whose last text is another', (
+          tester,
+        ) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          final merge = app.shelf.commitMerge('a', 'theirs');
+          await app.hideWindow(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          app.windowComesBack(tester);
+          app.shelf.failsCreates = true;
+          app.shelf.announceMerged(merge, 'theirs');
+          await settle(tester);
+          await editor.type(tester, ' more');
+
+          // Open again before the last text could be written under it.
+          app.shelf.loadGate = Completer<void>();
+          PageSeat.of(editor.page)!.leave();
+          await settle(tester);
+          expect(editor.isMounted, isFalse);
+          await app.openNote(tester, id: 'a', loaded: false);
+          app.shelf.failsCreates = false;
+          app.shelf.loadGate!.complete();
+          await outlastAutoSave(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(
+            app.shelf.createdBodies,
+            unorderedEquals(['theirs', 'alpha typed more']),
+          );
         });
 
         testInShell('waiting behind another while an earlier text of the page '

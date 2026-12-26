@@ -75,9 +75,10 @@ abstract final class OpenNoteRegistry {
 
   static Future<void>? _announcing;
 
-  /// Done once the page of notes that is committed is announced too, null where
-  /// none is under way: a text stored meanwhile may be over one of its own, and
-  /// the editor that wrote it has yet to hear.
+  /// Done once the page of notes that is committed is announced too and every
+  /// listener has heard all of it, null where none is under way: a text stored
+  /// meanwhile may be over one of its own, and the editor that wrote it has yet
+  /// to hear.
   static Future<void>? get announcing => _announcing;
 
   /// Runs [announce], the announcement of a page that has just committed, as
@@ -86,8 +87,13 @@ abstract final class OpenNoteRegistry {
     final done = Completer<void>();
     final announcing = _announcing = done.future;
     return announce().whenComplete(() {
-      if (identical(_announcing, announcing)) _announcing = null;
-      done.complete();
+      // Announced is not heard yet: a broadcast hands each listener one change
+      // to a microtask, and the last of a large page is still to come when this
+      // runs. A turn of the event loop begins only after all of them.
+      Timer.run(() {
+        if (identical(_announcing, announcing)) _announcing = null;
+        done.complete();
+      });
     });
   }
 }

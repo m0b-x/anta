@@ -570,7 +570,10 @@ void main() {
             merge(),
             changed('theirs'),
             arrived: 'theirs',
-            overwritten: () => overwritten,
+            overwritten: (body) {
+              expect(body, row);
+              return overwritten;
+            },
           );
           async.flushMicrotasks();
           return [
@@ -702,6 +705,87 @@ void main() {
           expect(writer.takeBack('a', 'mine'), isTrue);
           expect(notes.isHeard, isFalse);
           expect(writer.takeBack('a', 'mine'), isFalse);
+        });
+      });
+
+      test('has the other text filed where an earlier one of the page\'s is '
+          'over it', () {
+        fakeAsync((async) {
+          notes.put('a', 'mine, earlier', title: 'Log');
+          writer.awaitMerge(
+            merge(claimed: true, keptBeside: Future.value(true)),
+            overwritten: (body) => body == 'mine, earlier',
+          );
+          notes.announce(changed('theirs'));
+          async.flushMicrotasks();
+          expect(notes.rows, {
+            'a': ('Log', 'mine, earlier'),
+            'new-1': ('Log, copy 2', 'theirs'),
+          });
+        });
+      });
+
+      test('and is past already is judged by the note, at once', () {
+        fakeAsync((async) {
+          notes.put('a', 'theirs', title: 'Log');
+          writer.awaitMerge(merge(claimed: true), isPast: true);
+          expect(notes.isHeard, isFalse);
+          async.flushMicrotasks();
+          expect(notes.rows['new-1']!.$2, 'mine');
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+
+      group('and was not claimed', () {
+        late Completer<void> announced;
+        void listenOn() {
+          announced = Completer<void>();
+          writer.awaitMerge(merge(), until: announced.future);
+        }
+
+        test('has the other text filed where the page\'s is over it, and '
+            'nothing where it is not', () {
+          fakeAsync((async) {
+            for (final (row, filed) in [('mine', 1), ('theirs', 0)]) {
+              notes.rows.clear();
+              notes.put('a', row, title: 'Log');
+              listenOn();
+              expect(unsavedWork.hasUnwritten, isTrue);
+              notes.announce(changed('theirs'));
+              announced.complete();
+              async.flushMicrotasks();
+              expect(notes.rows, hasLength(1 + filed));
+              expect(unsavedWork.hasUnwritten, isFalse);
+            }
+          });
+        });
+
+        test('is over with the announcement, or another database, and has '
+            'left a claim on the note alone', () {
+          fakeAsync((async) {
+            for (final end in [
+              () => announced.complete(),
+              () => DatabaseLifecycle.notifyDatabaseOpened(
+                DatabaseLifecycle.newIdentity(),
+              ),
+            ]) {
+              listenOn();
+              expect(writer.takeBack('a', 'mine'), isFalse);
+              expect(notes.isHeard, isTrue);
+              end();
+              async.flushMicrotasks();
+              expect(notes.isHeard, isFalse);
+              expect(unsavedWork.hasUnwritten, isFalse);
+            }
+
+            listen();
+            listenOn();
+            announced.complete();
+            async.flushMicrotasks();
+            expect(notes.isHeard, isTrue);
+            expect(writer.takeBack('a', 'mine'), isTrue);
+            expect(notes.isHeard, isFalse);
+          });
         });
       });
 

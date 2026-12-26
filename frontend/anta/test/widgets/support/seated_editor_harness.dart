@@ -93,6 +93,14 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// While true every note that would be created fails.
   bool failsCreates = false;
 
+  /// While true no note can be read, though the database is open.
+  bool failsReads = false;
+
+  void _ensureReadable() {
+    _ensureOpen();
+    if (failsReads) throw StateError('the row cannot be read');
+  }
+
   /// While true the database under it is closed, and nothing is answered.
   bool isClosed = false;
 
@@ -203,13 +211,13 @@ class NoteShelf extends Fake implements NoteStorageService {
     // Read, then held: what a page is answered can be older than the row.
     final row = _rows[noteId];
     await (heldReads ?? loadGate)?.future;
-    _ensureOpen();
+    _ensureReadable();
     return heldReads == null ? _rows[noteId] : row;
   }
 
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
-    _ensureOpen();
+    _ensureReadable();
     return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
   }
 
