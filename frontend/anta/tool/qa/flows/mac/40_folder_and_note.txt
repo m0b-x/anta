@@ -1,0 +1,17 @@
+# From Root to a note and back.
+# - The folder is a list beside the sidebar, in Root's place, and Root is
+#   picked in the sidebar again: a section has no way back.
+# - The note is a page over the window today, so the sidebar is away while it
+#   is open, and its way back is its own.
+tap id:sidebar-root --wait id:create-folder
+tap "Money" --wait "January"
+expect id:sidebar-list id:shell-list id:shell-detail id:create-note --absent "Training" --absent id:nav-back --absent id:shell-list-back
+shot 40_folder
+tap "January" --wait id:editor-body
+expect id:nav-back --absent id:sidebar-list --absent id:create-note
+shot 40_note
+tap id:nav-back --wait-gone id:editor-body
+expect "January" id:create-note id:sidebar-list --absent id:nav-back
+tap id:sidebar-root --wait "Training"
+expect "Money" id:create-folder --absent "January" --absent id:create-note
+errors --strict

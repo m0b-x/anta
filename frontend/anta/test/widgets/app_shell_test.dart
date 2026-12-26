@@ -122,11 +122,11 @@ void main() {
         const Size(ShellMetrics.sidebarZoneWidth, 800),
       );
       expect(
-        tester.getRect(row(SemanticsIds.shellContent)),
-        const Rect.fromLTRB(
+        tester.getRect(row(SemanticsIds.shellList)),
+        const Rect.fromLTWH(
           ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline,
           0,
-          1280,
+          ShellMetrics.listWidth,
           800,
         ),
       );
@@ -377,7 +377,10 @@ void main() {
 
           expect(shell.controller.section?.kind, place.kind);
           expect(
-            shell.controller.stackOf(ShellColumn.detail),
+            [
+              for (final column in ShellColumn.values)
+                ...shell.controller.stackOf(column),
+            ],
             hasLength(1),
             reason: place.name,
           );

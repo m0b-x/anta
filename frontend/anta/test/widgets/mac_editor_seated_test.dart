@@ -216,10 +216,11 @@ void main() {
           await unmount(tester);
         });
 
-        Future<void> openFolder(WidgetTester tester) async {
+        /// The menu names the folder once the page knows it ([named]).
+        Future<void> openFolder(WidgetTester tester, {String? named}) async {
           await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
           await tester.pumpAndSettle();
-          await tester.tap(find.text(l10n.folders).last);
+          await tester.tap(find.text(named ?? l10n.folders).last);
           await tester.pumpAndSettle();
         }
 
@@ -244,23 +245,45 @@ void main() {
           await unmount(tester);
         });
 
-        testWidgets('stays beneath its folder where that opens over the '
-            'window', (tester) async {
+        // A folder is a page of the list column and never one over the window
+        // (N15 of `docs/macos-notes.md`). Its real page finds no services
+        // here: whatever it throws as it builds is not these cases'.
+        testWidgets('gives way to its folder, a section of the sidebar, once '
+            'it is written', (tester) async {
+          app.folders.known = FolderShelf.folder(editorFolder);
           await pump(tester);
           final editor = await typed(tester);
-          await openFolder(tester);
-          await settle(tester);
+          await openFolder(tester, named: app.folders.known!.name);
+          await settleUntil(tester, () => !editor.isMounted);
+          tester.takeException();
 
-          // The folder's real page finds no services here and fails to build;
-          // that a route opened for it is all this case needs.
-          expect(tester.takeException(), isNotNull);
-          expect(app.shell.controller.isInFront, isFalse);
+          expect(app.shelf.writes, ['alpha typed']);
+          expect(app.shell.controller.isInFront, isTrue);
+          expect(app.shell.controller.section?.folderId, editorFolder);
+          expect(app.shell.controller.stackOf(ShellColumn.detail), isEmpty);
+          await unmount(tester);
+        });
+
+        testWidgets('stays beside its folder where that lies over the list, '
+            'and is not asked', (tester) async {
+          app.folders
+            ..known = FolderShelf.folder(editorFolder)
+            ..above = [FolderShelf.folder('top'), FolderShelf.folder('mid')];
+          await pump(tester);
+          final editor = await typed(tester);
+          await openFolder(tester, named: app.folders.known!.name);
+          await settle(tester);
+          tester.takeException();
+
           expect(editor.isMounted, isTrue);
+          expect(app.shelf.writes, isEmpty);
+          expect(app.shell.controller.isInFront, isTrue);
+          expect(app.shell.controller.section, allNotesPlace);
+          expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(2));
           expect(
             app.shell.controller.stackOf(ShellColumn.detail),
             hasLength(1),
           );
-          expect(app.shelf.writes, ['alpha typed']);
           await unmount(tester);
         });
 

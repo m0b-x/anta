@@ -3,8 +3,13 @@
 # import gives both a fresh id, so they are named by their titles.
 Money
 January
-# Its folder with a folder in it.
+# Its folder with a folder in it, that folder and a note there, and the folders
+# 08_back and 14_message make.
 Training
+Week 1
+Session 1
+Day 1
+Week 9
 # Flutter's own menu over a text field, whose rows take no id.
 Copy
 # A row of the root's own menu, which has no id.

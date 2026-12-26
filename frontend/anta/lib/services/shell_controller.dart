@@ -39,7 +39,17 @@ enum UnstampedPage {
 typedef PlaceRule = PagePlace Function(ShellColumn? from);
 
 PagePlace _section(ShellColumn? from) => PagePlace.section;
+PagePlace _sectionList(ShellColumn? from) => PagePlace.sectionList;
 PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
+
+/// A folder of the sidebar's two levels is a section and one below them lies
+/// over the list that opened it (N1 of `docs/macos-notes.md`). A rule sees no
+/// folder, so whoever opens one says which it is by the column it asks from:
+/// none for a section, the list for a deeper one (`AppNavigator.toFolder`).
+/// With no list to lie over, the deeper one comes with its section instead
+/// (N15, [ShellController.placeRoad]): a folder is never in the detail.
+PagePlace _folder(ShellColumn? from) =>
+    from == null ? PagePlace.sectionList : PagePlace.deeper;
 
 /// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
 /// An absent one is a route over the window, as on the phone, so a surface
@@ -51,8 +61,9 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.calendarChecks: _section,
   NavDestinationKind.calendarCategories: _section,
   NavDestinationKind.alerts: _section,
-  NavDestinationKind.allNotes: _section,
-  NavDestinationKind.recentNotes: _section,
+  NavDestinationKind.allNotes: _sectionList,
+  NavDestinationKind.recentNotes: _sectionList,
+  NavDestinationKind.folder: _folder,
   NavDestinationKind.counterManagement: _section,
   NavDestinationKind.charts: _section,
   UnstampedPage.reportDetail: _deeper,
@@ -171,8 +182,8 @@ class _Question {
 /// Everything it decides, it decides while its shell is mounted and in front
 /// ([isInFront]); otherwise [place] leaves the page to the root navigator.
 class ShellController extends ChangeNotifier {
-  /// [root] is the root browser, which the content area shows while no
-  /// section is selected. [isSidebarHidden] is the app's own, which outlives
+  /// [root] is the root browser, which the list column shows while no section
+  /// is selected. [isSidebarHidden] is the app's own, which outlives
   /// this; without one the choice lasts as long as the controller. [places] is
   /// replaced by a test alone.
   ShellController({
@@ -183,15 +194,15 @@ class ShellController extends ChangeNotifier {
        _ownsSidebarHidden = isSidebarHidden == null,
        _root = root,
        _places = places,
-       _detail = [ColumnEntry(root)];
+       _list = [ColumnEntry(root)];
 
   final Widget _root;
   final Map<Enum, PlaceRule> _places;
 
   /// Never both empty: the section's page is at the bottom of [_list], or of
   /// [_detail] where there is no list.
-  List<ColumnEntry> _list = const [];
-  List<ColumnEntry> _detail;
+  List<ColumnEntry> _list;
+  List<ColumnEntry> _detail = const [];
   final Map<RouteAware, _Heard> _listeners = {};
   Object? _shell;
   ModalRoute<dynamic>? _home;
@@ -516,7 +527,7 @@ class ShellController extends ChangeNotifier {
       case PagePlace.deeper:
         _cover(entry, column);
       case _:
-        _select(entry, column);
+        _select([entry], column);
     }
     return entry.left.then((result) => result as T?);
   }
@@ -528,16 +539,42 @@ class ShellController extends ChangeNotifier {
     return _list.isEmpty ? ShellColumn.detail : ShellColumn.list;
   }
 
-  /// Selects Root, or brings the root browser back where Root is selected
-  /// ([showSection]). Not a [place]: the root browser has no destination,
-  /// since the phone never pushes it.
+  /// Selects Root, its browser in the list column like every notes list, or
+  /// brings that back where Root is selected ([showSection]). Not a [place]:
+  /// the root browser has no destination, since the phone never pushes it.
   void showRoot() {
     if (section == null) {
       showSection();
       return;
     }
     _revision++;
-    _select(ColumnEntry(_root), ShellColumn.detail);
+    _select([ColumnEntry(_root)], ShellColumn.list);
+  }
+
+  /// Selects the section of the list column that [road] starts with, the
+  /// pages after it lying over its own, bottom first. For a page that has no
+  /// place without the ones beneath it, asked for where they are not.
+  ///
+  /// One move, so that a guard is asked once and a no leaves none of them: a
+  /// [place] each would seat the first, and drop the next while that waits.
+  /// Null under the conditions [place] answers null, and the future is the
+  /// top page's.
+  Future<Object?>? placeRoad(
+    List<({Widget page, NavDestination destination})> road,
+  ) {
+    _landed = null;
+    if (!isInFront) return null;
+    _revision++;
+    final entries = [
+      for (final (index, (:page, :destination)) in road.indexed)
+        ColumnEntry(
+          page,
+          destination: destination,
+          openedFrom: index == 0 ? null : ShellColumn.list,
+        ),
+    ];
+    _select(entries, ShellColumn.list);
+    return entries.last.left;
   }
 
   /// Brings the selected section's own page back from under what lies over it
@@ -628,6 +665,26 @@ class ShellController extends ChangeNotifier {
     final ColumnSeat(:column, :entry) = seat;
     final pages = _stack(column);
     if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
+    _takeAway(seat, [
+      for (final page in pages)
+        if (!identical(page, entry)) page,
+    ], result);
+  }
+
+  /// [_leave] for the section's own page in the list column: the root browser
+  /// takes its place under what lies over it, the detail keeps what it shows,
+  /// and Root is the section then. Nothing on any other page.
+  ///
+  /// Not [showRoot], which is a pick: it would call off the one that waits,
+  /// and could be called off or refused itself.
+  void _leaveSection(ColumnSeat seat) {
+    if (section == null || !identical(seat.entry, _list.firstOrNull)) return;
+    _takeAway(seat, [ColumnEntry(_root), ..._list.skip(1)], null);
+  }
+
+  /// Leaves [pages] in the column of [seat], whose page is not among them.
+  void _takeAway(ColumnSeat seat, List<ColumnEntry> pages, Object? result) {
+    final ColumnSeat(:column, :entry) = seat;
     _revision++;
     final asked = _asked;
     Completer<bool>? wayBack;
@@ -635,10 +692,7 @@ class ShellController extends ChangeNotifier {
       _pending = null;
       wayBack = back.left;
     }
-    _showIn(column, [
-      for (final page in pages)
-        if (!identical(page, entry)) page,
-    ], result: result);
+    _showIn(column, pages, result: result);
     wayBack?.complete(true);
     if (asked == null || !identical(asked.page, entry)) return;
     if (_home case final home? when asked.isAllOver(home)) {
@@ -698,17 +752,25 @@ class ShellController extends ChangeNotifier {
     };
   }
 
-  /// Makes [entry] the section's page, alone in [column]; every page goes.
-  void _select(ColumnEntry entry, ShellColumn column) => _move(
+  /// Makes the first of [entries] the section's page, with the others over it
+  /// in [column], and nothing beside them; every page goes.
+  void _select(List<ColumnEntry> entries, ShellColumn column) => _move(
     _Move(
       LeaveReason.section,
       going: () => _pages,
       carryOut: () {
         _landed = column;
         final hasList = column == ShellColumn.list;
-        _show(list: [if (hasList) entry], detail: [if (!hasList) entry]);
+        _show(
+          list: hasList ? entries : const [],
+          detail: hasList ? const [] : entries,
+        );
       },
-      drop: () => entry._left.complete(),
+      drop: () {
+        for (final entry in entries) {
+          entry._left.complete();
+        }
+      },
     ),
   );
 
@@ -931,9 +993,16 @@ class ColumnSeat implements PageSeat {
 
   /// Whatever is over this page stays and does not keep it, in its column or
   /// over the window. Never the section's own page: another row leaves that
-  /// one.
+  /// one, or [leaveSection].
   @override
   void leave([Object? result]) => _controller._leave(this, result);
+
+  /// [leave] for the section's own page of the list column, once what it
+  /// shows is gone: Root takes its place, under whatever lies over it, and is
+  /// the section then. Nothing on any other page.
+  ///
+  /// Apart from [leave], which a way back ends in: that must not reach Root.
+  void leaveSection() => _controller._leaveSection(this);
 
   @override
   VoidCallback guard({

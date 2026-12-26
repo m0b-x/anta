@@ -21,7 +21,7 @@ window key cmd+b
 window key cmd+[
 expect id:selection-label id:sidebar-list
 key back --wait-gone id:selection-label
-expect id:drawer-recent
+expect id:create-folder --absent id:create-note
 
 tap id:search-open --wait id:search-field
 tap id:search-field

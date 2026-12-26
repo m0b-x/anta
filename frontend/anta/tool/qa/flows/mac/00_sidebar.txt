@@ -1,11 +1,15 @@
-# Every sidebar row opens its page in the content area, and a second click on
+# Every sidebar row opens its page beside the sidebar, Root's and the note
+# lists' in a list column with an empty one after it, and a second click on
 # the row stacks no page over it: the sidebar is still there after each, which
 # a page over the section would cover.
+# - Root is told by its button for a new folder: a folder has the one for a
+#   new note too, and no other page of the sidebar has either.
 # - That the section was not opened anew either is proven for three of them,
 #   by something a fresh opening does not have: Overview's open search,
 #   Report's month before this one, and Root's selection. For the others a
 #   section built again would look the same, and pass.
-expect id:sidebar-list id:shell-content id:drawer-recent
+expect id:sidebar-list id:shell-list id:shell-detail id:create-folder "Money" "Training" --absent id:shell-content --absent id:create-note
+expect id:sidebar-all-notes id:sidebar-recent --absent id:drawer-all-notes --absent id:drawer-recent
 tap id:sidebar-calendar --wait id:calendar-month-title
 tap id:sidebar-calendar
 expect id:calendar-month-title id:sidebar-calendar id:shell-content
@@ -31,7 +35,7 @@ tap id:sidebar-all-notes
 wait "All notes" --nth 1
 tap id:sidebar-all-notes
 wait "All notes" --nth 1
-expect id:sidebar-all-notes "January"
+expect id:sidebar-all-notes "January" id:shell-list id:shell-detail
 tap id:sidebar-recent
 wait "Recent" --nth 1
 tap id:sidebar-recent
@@ -43,7 +47,7 @@ expect id:settings-bar-counters id:sidebar-counters
 tap id:sidebar-charts --wait id:charts-title
 tap id:sidebar-charts
 expect id:charts-title id:sidebar-charts
-tap id:sidebar-root --wait id:drawer-recent
+tap id:sidebar-root --wait id:create-folder
 shot 00_root
 longpress "Money" --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label

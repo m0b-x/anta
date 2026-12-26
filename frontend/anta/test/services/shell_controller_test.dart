@@ -38,13 +38,17 @@ void main() {
     return tester.state<NavigatorState>(find.byType(Navigator));
   }
 
-  Widget shown() => shell.stackOf(ShellColumn.detail).single.page;
+  /// The page of the only column that has one.
+  Widget shown() => [
+    for (final column in ShellColumn.values) ...shell.stackOf(column),
+  ].single.page;
 
-  test('the ten places of the sidebar are sections, a report detail lies over '
+  test('the ten places of the sidebar are sections, the notes with a list of '
+      'their own, a folder is one or goes deeper, a report detail lies over '
       'what opened it, and nothing else is placed yet', () {
-    const deeper = {UnstampedPage.reportDetail};
     expect(shellPlaces.keys, {
-      ...deeper,
+      UnstampedPage.reportDetail,
+      NavDestinationKind.folder,
       NavDestinationKind.calendar,
       NavDestinationKind.calendarOverview,
       NavDestinationKind.calendarReport,
@@ -58,10 +62,14 @@ void main() {
     });
     for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
       for (final from in [null, ...ShellColumn.values]) {
-        expect(
-          rule(from),
-          deeper.contains(page) ? PagePlace.deeper : PagePlace.section,
-        );
+        expect(rule(from), switch (page) {
+          UnstampedPage.reportDetail => PagePlace.deeper,
+          NavDestinationKind.allNotes ||
+          NavDestinationKind.recentNotes => PagePlace.sectionList,
+          NavDestinationKind.folder =>
+            from == null ? PagePlace.sectionList : PagePlace.deeper,
+          _ => PagePlace.section,
+        }, reason: '$page from $from');
       }
     }
   });
@@ -73,7 +81,7 @@ void main() {
     expect(shell.path, isEmpty);
     expect(shell.revision, 0);
     expect(shown(), same(root));
-    expect(shell.stackOf(ShellColumn.list), isEmpty);
+    expect(shell.stackOf(ShellColumn.detail), isEmpty);
   });
 
   testWidgets('a section replaces what the content shows and is the path', (
@@ -311,7 +319,9 @@ void main() {
       for (final before in [calendar, null]) {
         before == null ? shell.showRoot() : open(before);
         open(note);
-        expectColumns([], [before, note]);
+        before == null
+            ? expectColumns([null], [note])
+            : expectColumns([], [before, note]);
 
         open(allNotes);
         expect(shell.section, allNotes);
@@ -336,8 +346,9 @@ void main() {
       open(calendar);
       expectColumns([], [calendar]);
       open(allNotes);
+      open(note);
       shell.showRoot();
-      expectColumns([], [null]);
+      expectColumns([null], []);
     });
 
     for (final from in [null, ...ShellColumn.values]) {
@@ -391,6 +402,38 @@ void main() {
         expect(shell.landed, detail);
       }
       expectColumns([], [calendar, null, null, null]);
+    });
+
+    testWidgets('a section comes with the pages over it in one move, and in '
+        'none while something is over the shell', (tester) async {
+      await mount(tester);
+      final road = [
+        for (final destination in [allNotes, folder, inner])
+          (page: page as Widget, destination: destination),
+      ];
+      open(calendar);
+      open(note);
+      final revision = shell.revision;
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      expect(shell.placeRoad(road), isNotNull);
+      expectColumns([allNotes, folder, inner], []);
+      expect(shell.section, allNotes);
+      expect(shell.landed, list);
+      expect((shell.revision, heard), (revision + 1, 1));
+      expect(
+        [for (final entry in shell.stackOf(list)) entry.openedFrom],
+        [null, list, list],
+      );
+
+      await shell.leaveTop(list);
+      expectColumns([allNotes, folder], []);
+
+      shell.detach('mounted');
+      expect(shell.placeRoad(road), isNull);
+      expect(shell.landed, isNull);
+      expectColumns([allNotes, folder], []);
     });
 
     testWidgets('a second click on a row does not stack or replace its page, '
@@ -544,8 +587,8 @@ void main() {
       top(detail).leave();
       expectColumns([], [calendar]);
       shell.showRoot();
-      top(detail).leave();
-      expectColumns([], [null]);
+      top(list).leave();
+      expectColumns([null], []);
     });
 
     testWidgets("the path is the list's pages and then the detail's, without "

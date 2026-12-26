@@ -219,12 +219,29 @@ class NoteShelf extends Fake implements NoteStorageService {
 }
 
 class FolderShelf extends Fake implements FolderStorageService {
+  /// The one folder there is to find by its id. None by default: a case that
+  /// asks the shell for the note's folder names it first.
+  model.Folder? known;
+
+  /// The folders above every one that is asked for, the top one first: none
+  /// for a folder the Mac's sidebar lists.
+  List<model.Folder> above = const [];
+
+  static model.Folder folder(String id) =>
+      model.Folder(id: id, name: 'Name of $id', createdAt: DateTime(2026));
+
   @override
   Future<model.Folder?> getFolderById(
     String folderId, {
     bool includeDeleted = true,
     bool forceRefresh = false,
-  }) async => null;
+  }) async => known?.id == folderId ? known : null;
+
+  @override
+  Future<List<model.Folder>> getAncestors(
+    String folderId, {
+    bool stopAtDeleted = false,
+  }) async => above;
 
   /// The nearest live folder above every one that is asked for, '' for the
   /// root; null while each is there itself.

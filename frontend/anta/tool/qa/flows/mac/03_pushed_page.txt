@@ -16,7 +16,7 @@ tap "January" --wait id:editor-body
 wait id:sidebar-list --gone
 key back --wait-gone id:editor-body
 wait "All notes" --nth 1
-expect id:sidebar-list id:shell-content
+expect id:sidebar-list id:shell-list
 tap id:sidebar-sync --wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list

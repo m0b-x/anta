@@ -454,6 +454,7 @@ void main() {
     testWidgets('a page in a column goes from under a sheet and a page, which '
         'stay', (tester) async {
       await shell.pump(tester);
+      unawaited(shell.open(calendarPlace));
       for (final (open, over) in [
         (openSheet, 'sheet'),
         (() => unawaited(shell.open(settingsPlace)), 'page settings'),

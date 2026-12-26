@@ -1,0 +1,731 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
+import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
+import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/database/daos/user_settings_dao.dart';
+import 'package:anta/database/database.dart' show AppDatabase;
+import 'package:anta/models/content_item.dart';
+import 'package:anta/models/export_format.dart';
+import 'package:anta/models/folder.dart';
+import 'package:anta/models/folder_change.dart';
+import 'package:anta/models/item_label.dart';
+import 'package:anta/models/movable_item.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_change.dart';
+import 'package:anta/models/note_metadata.dart';
+import 'package:anta/pages/all_notes_page.dart';
+import 'package:anta/pages/optimized_folder_content_page.dart';
+import 'package:anta/services/auth_service.dart';
+import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/folder_search_service.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/import_export_service.dart';
+import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/mixed_reorder_service.dart';
+import 'package:anta/services/move_history_service.dart';
+import 'package:anta/services/move_history_store.dart';
+import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
+
+import 'shell_harness.dart';
+
+/// The real folder page and note lists in the Mac's shell, over a
+/// [NotesLibrary] in memory: no database is opened, so every answer comes on
+/// the fake clock and a plain `pump` serves it.
+///
+/// The note editor is the real one too, for a row opens it, and stays empty:
+/// what it reads past the storage services waits for a documents directory
+/// that never answers.
+class SeatedListHarness {
+  /// The lists have the app's own places. With [seatsNotes] a note opens in
+  /// the detail column, as the port is to have it; without, it has the app's
+  /// own place too, a route over the window.
+  SeatedListHarness({bool seatsNotes = true})
+    : shell = ShellHarness(
+        root: rootPage,
+        places: {
+          if (seatsNotes) NavDestinationKind.note: (_) => PagePlace.detail,
+        },
+      ) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) => Completer<Object?>().future,
+        );
+    SharedPreferences.setMockInitialValues({});
+    _settings.values
+      ..clear()
+      ..[SettingsKeys.confirmDelete] = 'true';
+    SettingsService.forTesting(_settingsDatabase);
+
+    GetIt.I
+      ..registerSingleton<FolderStorageService>(library.folderStorage)
+      ..registerSingleton<NoteStorageService>(library.noteStorage)
+      ..registerSingleton<FolderSearchService>(_Search(library))
+      ..registerSingleton<MixedReorderService>(library.reorders)
+      ..registerSingleton<MoveHistoryService>(
+        MoveHistoryService(store: InMemoryMoveHistoryStore()),
+      )
+      ..registerSingleton<AuthService>(NoOpAuthService())
+      ..registerSingleton<UnsavedWorkRegistry>(UnsavedWorkRegistry())
+      ..registerFactory(
+        () => OptimizedFolderBloc(storageService: library.folderStorage),
+      )
+      ..registerFactory(
+        () => OptimizedNoteBloc(storageService: library.noteStorage),
+      );
+    addTearDown(GetIt.I.reset);
+  }
+
+  static const Widget rootPage = OptimizedFolderContentPage(title: 'ANTA');
+
+  static final _SettingsDatabase _settingsDatabase = _SettingsDatabase();
+  static _SettingsDao get _settings => _settingsDatabase.userSettingsDao;
+
+  /// The stored settings, by `SettingsKeys` name.
+  Map<String, String> get settings => _settings.values;
+
+  final ShellHarness shell;
+  final NotesLibrary library = NotesLibrary();
+
+  ShellController get controller => shell.controller;
+
+  static NavDestination folderPlace(String id) =>
+      NavDestination.folder(folderId: id, title: id);
+
+  static NavDestination notePlace(String id, {required String folderId}) =>
+      NavDestination.note(noteId: id, folderId: folderId);
+
+  Future<void> pump(
+    WidgetTester tester, {
+    Size surface = const Size(1280, 800),
+  }) async {
+    await shell.pump(
+      tester,
+      surface: surface,
+      // The app's own blocs, above its navigator: a page over the window
+      // reads these, a seated one its own.
+      builder: (_, child) => MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => AppSettingsBloc()),
+          BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
+          BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
+          BlocProvider<ImportExportBloc>(
+            create: (_) => ImportExportBloc(service: _Imports(library)),
+          ),
+          BlocProvider<MarkdownBarBloc>(create: (_) => _QuietBar()),
+          BlocProvider<CounterBloc>(create: (_) => _QuietCounters()),
+        ],
+        child: child!,
+      ),
+    );
+    await settle(tester);
+  }
+
+  /// Every read answers in microtasks, so a few frames past the longest
+  /// debounce show what came of them. Not `pumpAndSettle`: a page that never
+  /// loads would spin its indicator until that gives up.
+  static Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<Element> openRoot(WidgetTester tester) async {
+    controller.showRoot();
+    await settle(tester);
+    return tester.element(find.byWidget(rootPage, skipOffstage: false));
+  }
+
+  /// Seats the folder as a section, as one of the sidebar's two levels is.
+  Future<Element> openFolder(WidgetTester tester, String id) =>
+      _open(tester, folderPlace(id), folderPage(id));
+
+  Future<Element> openAllNotes(WidgetTester tester) =>
+      _open(tester, allNotesPlace, const AllNotesPage());
+
+  Future<Element> openRecent(WidgetTester tester) =>
+      _open(tester, recentPlace, const AllNotesPage(mode: AllNotesMode.recent));
+
+  /// Seats [page] as the section [place] and answers its element, which finds
+  /// it again under another page.
+  Future<Element> _open(
+    WidgetTester tester,
+    NavDestination place,
+    Widget page,
+  ) async {
+    unawaited(shell.open(place, page: page));
+    await settle(tester);
+    return tester.element(find.byWidget(page, skipOffstage: false));
+  }
+
+  OptimizedFolderContentPage folderPage(String id) =>
+      OptimizedFolderContentPage(
+        folderId: id,
+        title: library.folders[id]!.name,
+      );
+}
+
+/// The folders and notes a suite's pages show, with every read of a list kept
+/// in the order it was asked for.
+class NotesLibrary {
+  NotesLibrary() {
+    addFolder('training', 'Training');
+    addFolder('money', 'Money');
+    addFolder('winter', 'Winter block', parentId: 'training');
+    addFolder('week', 'Week 1', parentId: 'winter');
+    // Two pages of twenty and a rest, so a list has more to load twice.
+    for (var i = 1; i <= 45; i++) {
+      addNote('s$i', 'Session $i', folderId: 'training');
+    }
+    addNote('d1', 'Deload', folderId: 'week');
+    addNote('w1', 'Warm-up', folderId: 'winter');
+    addNote('m1', 'January', folderId: 'money');
+  }
+
+  static final DateTime _start = DateTime.utc(2026, 1, 1);
+
+  final Map<String, Folder> folders = {};
+  final Map<String, NoteMetadata> notes = {};
+
+  /// The parent of each folder list read, and the folder of each note list,
+  /// with the page asked for, its size and its order.
+  final List<String?> folderReads = [];
+  final List<({String? folderId, int page, int pageSize, NotesSortOrder sort})>
+  noteReads = [];
+
+  /// Holds an import or an export back until it is completed, which with an
+  /// error has it fail.
+  Completer<void>? transferGate;
+
+  /// Hold back what lies above a folder, by its id, until completed.
+  final Map<String, Completer<void>> ancestorGates = {};
+
+  /// The folders whose own row cannot be read.
+  final Set<String> unreadable = {};
+
+  late final FakeFolderStorage folderStorage = FakeFolderStorage._(this);
+  late final FakeNoteStorage noteStorage = FakeNoteStorage._(this);
+  late final RecordingReorders reorders = RecordingReorders();
+
+  void forgetReads() {
+    folderReads.clear();
+    noteReads.clear();
+  }
+
+  Folder addFolder(
+    String id,
+    String name, {
+    String? parentId,
+    bool fromPartner = false,
+  }) => folders[id] = Folder(
+    id: id,
+    name: name,
+    parentId: parentId,
+    createdAt: _start,
+    fromPartner: fromPartner,
+  );
+
+  /// Each note is a minute newer than the one before it, so the last one
+  /// added stands first.
+  NoteMetadata addNote(String id, String title, {required String folderId}) {
+    final at = _start.add(Duration(minutes: notes.length));
+    return notes[id] = NoteMetadata(
+      id: id,
+      folderId: folderId,
+      title: title,
+      preview: 'squat, bench, row',
+      contentLength: 17,
+      chunkCount: 1,
+      isCompressed: false,
+      createdAt: at,
+      updatedAt: at,
+    );
+  }
+
+  /// Takes the partner's folder [id] away as the shared reader does, which
+  /// removes the row and then says so.
+  void partnerTakesBack(String id) {
+    final folder = folders.remove(id)!;
+    folderStorage._changes.add(
+      FolderChange(
+        type: FolderChangeType.deleted,
+        folderId: id,
+        parentId: folder.parentId,
+        remote: true,
+      ),
+    );
+  }
+
+  /// Another device's new name for the folder [id].
+  void renameFolder(String id, String name) {
+    folders[id] = folders[id]!.copyWith(name: name);
+    folderStorage._changes.add(
+      FolderChange(type: FolderChangeType.updated, folderId: id, remote: true),
+    );
+  }
+
+  /// Another device's move of the folder [id] into another.
+  void moveFolder(String id, {required String to}) {
+    final from = folders[id]!.parentId;
+    folders[id] = folders[id]!.copyWith(parentId: to);
+    folderStorage._changes.add(
+      FolderChange(
+        type: FolderChangeType.moved,
+        folderId: id,
+        parentId: to,
+        sourceParentId: from,
+        remote: true,
+      ),
+    );
+  }
+
+  final _shareFacts = StreamController<void>.broadcast();
+
+  /// Says that something about sharing changed, which every open folder page
+  /// answers by a load, covered or not.
+  void shareFactsMoved() => _shareFacts.add(null);
+
+  /// Another device's edit of the note [id], as a merge announces it.
+  void retitle(String id, String title) => _announce(
+    NoteChangeType.updated,
+    notes[id] = notes[id]!.copyWith(title: title),
+  );
+
+  /// Moves the note [id] to another folder.
+  void moveNote(String id, {required String to}) {
+    final from = notes[id]!.folderId;
+    _announce(
+      NoteChangeType.moved,
+      notes[id] = notes[id]!.copyWith(folderId: to),
+      from: from,
+    );
+  }
+
+  /// Another device's deletion of the note [id].
+  void removeNote(String id) =>
+      _announce(NoteChangeType.deleted, notes.remove(id)!);
+
+  void _announce(NoteChangeType type, NoteMetadata note, {String? from}) =>
+      noteStorage._changes.add(
+        NoteChange(
+          type: type,
+          noteId: note.id,
+          folderId: note.folderId,
+          sourceFolderId: from,
+          remote: true,
+        ),
+      );
+}
+
+/// [FolderStorageService] over a [NotesLibrary]; a member the browser does not
+/// use throws.
+class FakeFolderStorage extends Fake implements FolderStorageService {
+  FakeFolderStorage._(this._library);
+
+  final NotesLibrary _library;
+  final _changes = StreamController<FolderChange>.broadcast();
+
+  @override
+  Stream<FolderChange> get changes => _changes.stream;
+
+  @override
+  Stream<void> get shareFactsChanged => const Stream.empty();
+
+  @override
+  bool get holdsShared => false;
+
+  @override
+  bool get holdsPair => false;
+
+  @override
+  bool get censusKnown => true;
+
+  @override
+  Future<bool> holdsSharedRead() async => true;
+
+  @override
+  bool? knownFromPartner(String id) => _library.folders[id]?.fromPartner;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  void invalidateCache() {}
+
+  @override
+  Future<PaginatedFolders> loadFoldersPaginated({
+    String? parentId,
+    int page = 1,
+    int pageSize = FolderStorageService.defaultPageSize,
+    FoldersSortOrder sortOrder = FoldersSortOrder.nameAsc,
+  }) async {
+    _library.folderReads.add(parentId);
+    final all = [
+      for (final folder in _library.folders.values)
+        if (folder.parentId == parentId) folder,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+    if (sortOrder == FoldersSortOrder.nameDesc) {
+      all.setAll(0, all.reversed.toList());
+    }
+    return PaginatedFolders(
+      folders: all,
+      currentPage: 1,
+      totalPages: 1,
+      totalCount: all.length,
+      hasMore: false,
+    );
+  }
+
+  @override
+  Future<Folder?> getFolderById(
+    String folderId, {
+    bool includeDeleted = true,
+    bool forceRefresh = false,
+  }) async => _library.unreadable.contains(folderId)
+      ? throw StateError('$folderId is not read')
+      : _library.folders[folderId];
+
+  @override
+  Future<List<Folder>> getAncestors(
+    String folderId, {
+    bool stopAtDeleted = false,
+  }) async {
+    if (_library.ancestorGates[folderId] case final gate?) await gate.future;
+    final chain = <Folder>[];
+    var parentId = _library.folders[folderId]?.parentId;
+    while (parentId != null) {
+      final parent = _library.folders[parentId]!;
+      chain.insert(0, parent);
+      parentId = parent.parentId;
+    }
+    return chain;
+  }
+
+  @override
+  Future<Map<String, List<String>>> folderPathSegments(
+    Iterable<String> folderIds,
+  ) async => {
+    for (final id in folderIds)
+      if (_library.folders[id] case final folder?)
+        id: [
+          for (final above in await getAncestors(id)) above.name,
+          folder.name,
+        ],
+  };
+
+  @override
+  Future<Set<String>> subtreeIds(String folderId) async => {
+    folderId,
+    for (final folder in _library.folders.values)
+      if (folder.parentId == folderId) ...await subtreeIds(folder.id),
+  };
+
+  @override
+  Future<Map<String, int>> getNoteCountsWithDescendants(
+    List<String> folderIds,
+  ) async => {
+    for (final id in folderIds) id: await getNoteCountForDeletion(id),
+  };
+
+  @override
+  Future<int> getNoteCountForDeletion(String folderId) async {
+    final ids = await subtreeIds(folderId);
+    return _library.notes.values
+        .where((note) => ids.contains(note.folderId))
+        .length;
+  }
+
+  @override
+  Future<bool> folderNameExistsInParent({
+    required String? parentId,
+    required String name,
+    String? excludeId,
+  }) async => false;
+
+  @override
+  Future<Folder> createFolder({
+    required String name,
+    String? parentId,
+    ItemLabel label = ItemLabel.none,
+  }) async {
+    final folder = _library.addFolder(name, name, parentId: parentId);
+    _changes.add(
+      FolderChange(
+        type: FolderChangeType.created,
+        folderId: name,
+        parentId: parentId,
+      ),
+    );
+    return folder;
+  }
+
+  @override
+  Future<void> deleteFolder(String folderId) async {
+    // As the real one does: what lies in it goes too, and of the folders it
+    // alone is told of, of the notes each.
+    final inIt = await subtreeIds(folderId);
+    final folder = _library.folders[folderId]!;
+    final notes = [
+      for (final note in _library.notes.values)
+        if (inIt.contains(note.folderId)) note,
+    ];
+    _library.folders.removeWhere((id, _) => inIt.contains(id));
+    for (final note in notes) {
+      _library.notes.remove(note.id);
+    }
+    _changes.add(
+      FolderChange(
+        type: FolderChangeType.deleted,
+        folderId: folderId,
+        parentId: folder.parentId,
+      ),
+    );
+    for (final note in notes) {
+      _library.noteStorage._changes.add(
+        NoteChange(
+          type: NoteChangeType.deleted,
+          noteId: note.id,
+          folderId: note.folderId,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Folder?> updateFolderSortPreferences({
+    required String folderId,
+    String? noteSortOrder,
+    String? subfolderSortOrder,
+    bool clearNoteSortOrder = false,
+    bool clearSubfolderSortOrder = false,
+  }) async => _library.folders[folderId] = _library.folders[folderId]!.copyWith(
+    noteSortOrder: noteSortOrder,
+    subfolderSortOrder: subfolderSortOrder,
+  );
+}
+
+/// [FakeFolderStorage], of notes.
+class FakeNoteStorage extends Fake implements NoteStorageService {
+  FakeNoteStorage._(this._library);
+
+  final NotesLibrary _library;
+  final _changes = StreamController<NoteChange>.broadcast();
+
+  @override
+  Stream<NoteChange> get changes => _changes.stream;
+
+  @override
+  Stream<void> get shareFactsChanged => _library._shareFacts.stream;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  void preloadContent(List<String> noteIds) {}
+
+  @override
+  Future<List<ItemLabel>> labelsInUse({Set<String>? folderIds}) async =>
+      const [];
+
+  @override
+  Future<PaginatedNotes> loadNotesPaginated({
+    String? folderId,
+    int page = 1,
+    int pageSize = NoteStorageService.defaultPageSize,
+    NotesSortOrder sortOrder = NotesSortOrder.updatedDesc,
+    bool ownOnly = false,
+  }) async {
+    _library.noteReads.add((
+      folderId: folderId,
+      page: page,
+      pageSize: pageSize,
+      sort: sortOrder,
+    ));
+    final all = [
+      for (final note in _library.notes.values)
+        if (folderId == null || note.folderId == folderId) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final totalPages = (all.length / pageSize).ceil().clamp(1, 1 << 30);
+    return PaginatedNotes(
+      notes: all.skip((page - 1) * pageSize).take(pageSize).toList(),
+      currentPage: page,
+      totalPages: totalPages,
+      totalCount: all.length,
+      hasMore: page < totalPages,
+    );
+  }
+
+  @override
+  Future<int> getNoteCount(String? folderId) async => _library.notes.length;
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
+      _library.notes[noteId];
+
+  @override
+  Future<LazyNote?> loadNoteWithContent(String noteId) async => LazyNote(
+    metadata: _library.notes[noteId]!,
+    content: 'squat, bench, row',
+    isContentLoaded: true,
+  );
+
+  @override
+  Future<bool> noteTitleExistsInFolder({
+    required String folderId,
+    required String title,
+    String? excludeId,
+  }) async => false;
+
+  @override
+  Future<NoteMetadata> createNote({
+    required String folderId,
+    required String title,
+    required String content,
+    ItemLabel label = ItemLabel.none,
+  }) async {
+    final note = _library.addNote(title, title, folderId: folderId);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.created,
+        noteId: note.id,
+        folderId: folderId,
+      ),
+    );
+    return note;
+  }
+
+  @override
+  void dispose() {}
+}
+
+/// Keeps what a drag wrote, and writes nothing.
+class RecordingReorders extends Fake implements MixedReorderService {
+  final List<List<String>> written = [];
+
+  /// Holds the writes back until it is completed.
+  Completer<void>? gate;
+
+  @override
+  Future<void> reorderMixed({
+    required String? parentId,
+    required List<ContentItem> items,
+    required bool foldersDescending,
+    required bool notesDescending,
+    Set<MovableItemKind> windowAtTop = const {},
+  }) async {
+    if (gate case final gate?) await gate.future;
+    written.add([for (final item in items) item.id]);
+  }
+}
+
+/// Finds the notes whose title holds the query.
+class _Search extends Fake implements FolderSearchService {
+  _Search(this._library);
+
+  final NotesLibrary _library;
+
+  @override
+  Future<void> catchUpIndex() async {}
+
+  @override
+  Future<({List<SearchResult> results, bool incomplete})>
+  quickSearchWithCoverage(
+    String query, {
+    Set<String>? folderIds,
+    Set<ItemLabel> labels = const {},
+    int limit = FolderSearchService.quickHitLimit,
+    bool caseSensitive = false,
+  }) async => (
+    results: [
+      for (final note in _library.notes.values)
+        if (folderIds?.contains(note.folderId) ?? true)
+          if (note.title.toLowerCase().contains(query.toLowerCase()))
+            SearchResult(metadata: note, matches: const [], relevanceScore: 1),
+    ],
+    incomplete: false,
+  );
+}
+
+/// Imports a file as one note, and exports a note to no file.
+class _Imports extends Fake implements ImportExportService {
+  _Imports(this._library);
+
+  final NotesLibrary _library;
+
+  @override
+  Future<ConvertImportResult> importFile({
+    required String filePath,
+    required String targetFolderId,
+  }) async {
+    if (_library.transferGate case final gate?) await gate.future;
+    _library.addNote(filePath, filePath, folderId: targetFolderId);
+    return const ConvertImportResult(notesImported: 1);
+  }
+
+  @override
+  Future<ExportResult> exportNote({
+    required NoteMetadata metadata,
+    required ExportFormat format,
+  }) async {
+    if (_library.transferGate case final gate?) await gate.future;
+    return ExportResult(filePath: metadata.id, format: format);
+  }
+}
+
+/// The bar and the counters of an editor nobody types in.
+class _QuietBar extends MarkdownBarBloc {
+  _QuietBar() : super(barService: _BarService());
+
+  @override
+  void add(MarkdownBarEvent event) {}
+}
+
+class _BarService extends Fake implements MarkdownBarService {}
+
+class _QuietCounters extends CounterBloc {
+  _QuietCounters() : super(counterService: _Counters());
+
+  @override
+  void add(CounterEvent event) {}
+}
+
+class _Counters extends Fake implements CounterService {
+  @override
+  Stream<void> get changes => const Stream.empty();
+}
+
+/// The one table the settings service reads, as a map.
+class _SettingsDatabase extends Fake implements AppDatabase {
+  @override
+  final _SettingsDao userSettingsDao = _SettingsDao();
+}
+
+class _SettingsDao extends Fake implements UserSettingsDao {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> getValue(String key) async => values[key];
+
+  @override
+  Future<void> setValue(String key, String value) async => values[key] = value;
+
+  @override
+  Future<Map<String, String>> getValuesFor(Iterable<String> keys) async => {
+    for (final key in keys) key: ?values[key],
+  };
+}

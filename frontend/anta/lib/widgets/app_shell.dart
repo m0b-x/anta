@@ -18,6 +18,7 @@ import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
 import 'app_sidebar.dart';
+import 'import_export_feedback.dart';
 import 'route_subscription.dart';
 import 'toolbar_ends.dart';
 
@@ -299,7 +300,7 @@ class _AppShellState extends State<AppShell>
     // Held whatever a page below calls: the home is the navigator's only
     // route, and a back that bubbles past it ends the app
     // (`SystemNavigator.pop` is `terminate:` on macOS).
-    return PopScope(
+    final page = PopScope(
       canPop: false,
       child: RouteSubscription(
         observer: this,
@@ -382,6 +383,7 @@ class _AppShellState extends State<AppShell>
         ),
       ),
     );
+    return ImportExportFeedback.ofShell(child: page);
   }
 
   Widget _column(ShellColumn column, String identifier, double leading) =>

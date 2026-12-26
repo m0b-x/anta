@@ -2377,6 +2377,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createFromBarBelow => 'Use the bar below to add one';
 
   @override
+  String get noNoteOpen => 'No note open';
+
+  @override
+  String get refreshList => 'Refresh';
+
+  @override
   String get newFolder => 'New folder';
 
   @override

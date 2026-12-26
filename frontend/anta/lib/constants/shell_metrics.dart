@@ -23,6 +23,11 @@ abstract final class ShellMetrics {
 
   /// Added per level of the folder tree.
   static const double sidebarIndent = 20;
+
+  /// How deep the sidebar lists folders: a top one, and one directly in it.
+  /// Those are sections; one below them lies over the list that opened it (N1
+  /// of `docs/macos-notes.md`).
+  static const int sidebarFolderLevels = 2;
   static const double sidebarLabelSize = 13;
   static const double sidebarCountSize = 11;
 

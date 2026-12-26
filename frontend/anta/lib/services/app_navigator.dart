@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:collection';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/calendar_report/calendar_report_bloc.dart';
+import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_guide_content.dart';
@@ -12,6 +13,7 @@ import '../models/counter.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/date_range.dart';
 import '../models/dev_options.dart';
+import '../models/folder.dart';
 import '../models/guide_book.dart';
 import '../models/guide_content.dart';
 import '../models/nav_destination.dart';
@@ -356,12 +358,22 @@ abstract final class AppNavigator {
   /// [fromPartner] is what the opener knows of whose the folder is — a row
   /// does — so the partner's folder page is read-only from its first frame;
   /// null when the opener cannot say.
+  ///
+  /// In the Mac's shell it takes the list column ([_seatFolder]).
   static Future<void> toFolder(
     BuildContext context, {
     required String folderId,
     required String title,
     bool? fromPartner,
   }) {
+    if (_shellInFront) {
+      return _seatFolder(
+        context,
+        folderId: folderId,
+        title: title,
+        fromPartner: fromPartner,
+      );
+    }
     return push(
       context,
       OptimizedFolderContentPage(
@@ -371,6 +383,137 @@ abstract final class AppNavigator {
       ),
       destination: NavDestination.folder(folderId: folderId, title: title),
     );
+  }
+
+  /// The folders [folderId] lies in, the top one first.
+  static Future<List<Folder>> _foldersAbove(String folderId) =>
+      GetIt.I<FolderStorageService>().getAncestors(
+        folderId,
+        stopAtDeleted: true,
+      );
+
+  /// Whether the Mac's sidebar lists a folder that lies in [above].
+  static bool _isInSidebar(List<Folder> above) =>
+      above.length < ShellMetrics.sidebarFolderLevels;
+
+  /// How many folders the Mac's shell was asked for. Each has its depth read
+  /// before it is seated, and moves nothing until then: by this the launch
+  /// replay and an older ask are told of it at its click.
+  static int _folderAsks = 0;
+
+  /// Opens the folder in the list column of the Mac's shell: as a section
+  /// where the sidebar lists it, else over the list, or with its own section
+  /// where there is none ([_placeRoad]), and never as a second copy of one
+  /// that lies there already, which is gone back to.
+  ///
+  /// How deep the folder is has to be read first. The ask counts at its click:
+  /// the newest wins, whichever has its answer first, and one is dropped once
+  /// a section was picked, a page seated or anything opened over the window
+  /// since.
+  ///
+  /// [leavesPage] for a way back ([popToFolder]) instead of a row: the page
+  /// [context] is in goes, with every other over the window, or from the top
+  /// of the list where the folder is not beneath it.
+  static Future<void> _seatFolder(
+    BuildContext context, {
+    required String folderId,
+    required String title,
+    bool? fromPartner,
+    bool leavesPage = false,
+  }) async {
+    _folderAsks++;
+    final shell = AppNavigator.shell!;
+    final before = _navigationFingerprint();
+    // The fingerprint knows no dialog, sheet or menu.
+    final open = {...routeObserver.mountedRoutes};
+    final above = await _foldersAbove(folderId);
+    final folder = title.isEmpty
+        ? await GetIt.I<FolderStorageService>().getFolderById(folderId)
+        : null;
+    if (!identical(AppNavigator.shell, shell) ||
+        _navigationFingerprint() != before ||
+        !open.containsAll(routeObserver.mountedRoutes)) {
+      return;
+    }
+    if (title.isEmpty && folder == null) {
+      // Nothing to call it by, and a section is recorded under its name.
+      if (leavesPage && context.mounted) await popToAncestor(context);
+      return;
+    }
+    ColumnSeat? leaving;
+    if (leavesPage) {
+      if (!context.mounted) return;
+      final navigator = Navigator.of(context);
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell.isHome);
+      if (home >= 0) _collapseOnto(navigator, routes, home);
+      leaving = ShellSeat.of(context)?.seat;
+    }
+
+    final name = folder?.name ?? title;
+    final isSection = _isInSidebar(above);
+    final place = NavDestination.folder(folderId: folderId, title: name);
+    if (!isSection) {
+      final pages = shell.stackOf(ShellColumn.list);
+      final at = pages.lastIndexWhere(
+        (page) => place.isSamePlaceAs(page.destination),
+      );
+      if (at >= 0 && at < pages.length - 1) {
+        // As [_collapseOnto] does: the pages between go from under the top
+        // one, whose way back is the only one asked for.
+        for (final page in pages.sublist(at + 1, pages.length - 1)) {
+          ColumnSeat(shell, ShellColumn.list, page).leave();
+        }
+        await shell.leaveTop(ShellColumn.list);
+        return;
+      }
+      if (leaving != null && leaving.column == ShellColumn.list) {
+        leaving.leave();
+      }
+    }
+    final page = OptimizedFolderContentPage(
+      folderId: folderId,
+      title: name,
+      fromPartner: fromPartner ?? folder?.fromPartner,
+    );
+    await (_placeRoad(page, place, above: above) ??
+        rootPush<void>(
+          page,
+          destination: place,
+          from: isSection ? null : ShellColumn.list,
+        ));
+  }
+
+  /// Seats [page], the folder [place] below the sidebar's levels, with the
+  /// road to it: the section it is in and the folders between, one over the
+  /// other (N15 of `docs/macos-notes.md`). Null where a notes list is there
+  /// to lie over, for a folder the sidebar lists, and off the Mac's shell.
+  static Future<Object?>? _placeRoad(
+    Widget page,
+    NavDestination place, {
+    required List<Folder> above,
+  }) {
+    final shell = AppNavigator.shell;
+    if (shell == null ||
+        _isInSidebar(above) ||
+        shell.stackOf(ShellColumn.list).isNotEmpty) {
+      return null;
+    }
+    return shell.placeRoad([
+      for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
+        (
+          page: OptimizedFolderContentPage(
+            folderId: folder.id,
+            title: folder.name,
+            fromPartner: folder.fromPartner,
+          ),
+          destination: NavDestination.folder(
+            folderId: folder.id,
+            title: folder.name,
+          ),
+        ),
+      (page: page, destination: place),
+    ]);
   }
 
   /// Returns to the page showing [folderId], playing exactly one transition.
@@ -391,6 +534,10 @@ abstract final class AppNavigator {
   /// may have been let go since the caller read the folder (a merge, a share
   /// act, any write while something is shared), and a partner's folder page
   /// must not draw one writable frame.
+  ///
+  /// On the Mac a folder is a page of the shell's list column and no route,
+  /// but for one opened over the window: what lies over the window goes, and
+  /// the folder is found or opened in its column ([_seatFolder]).
   static Future<void> popToFolder(
     BuildContext context, {
     required String folderId,
@@ -407,6 +554,15 @@ abstract final class AppNavigator {
     });
 
     if (index < 0) {
+      if (shell != null) {
+        return _seatFolder(
+          context,
+          folderId: folderId,
+          title: title,
+          fromPartner: fromPartner,
+          leavesPage: true,
+        );
+      }
       if (title.isEmpty) return _replaceWithFolder(context, folderId);
       return pushReplacement<void, void>(
         context,
@@ -1883,12 +2039,22 @@ abstract final class AppNavigator {
     final resolved = await _resolveChain(planned);
     if (resolved.isEmpty) return;
 
+    // Read here, for phase 2 cannot wait: what each folder lies in, which
+    // tells the Mac's shell where it goes.
+    final above = <String, List<Folder>>{
+      if (AppNavigator.shell != null)
+        for (final _RestoredEntry(:destination) in resolved)
+          if (destination.kind == NavDestinationKind.folder)
+            destination.folderId!: await _foldersAbove(destination.folderId!),
+    };
+
     // Phase 1 is several database round-trips long, and the user can navigate
-    // during it — a tap on a folder row lands before the replay does. Pushing
-    // the remembered chain on top of that would bury the page they just asked
-    // for, so a stack that moved cancels the replay outright. Recording is
-    // still unsealed by the caller's `finally`, so what they navigated to is
-    // what gets remembered.
+    // during it. A tap on a folder row lands before the replay does, or on the
+    // Mac is counted before it and lands after its own reads. Pushing the
+    // remembered chain on top of that would bury the page they just asked for,
+    // so a stack that moved cancels the replay outright. Recording is still
+    // unsealed by the caller's `finally`, so what they navigated to is what
+    // gets remembered.
     if (_navigationFingerprint() != before) return;
 
     // A dialog or a menu over the Mac's shell is no page route, so nothing
@@ -1900,15 +2066,29 @@ abstract final class AppNavigator {
     // On the Mac a sidebar page is placed, not pushed, and one more replaces
     // it: a phone's calendar with the overview over it opens the overview.
     // Each page asks from the column the one before it landed in, or one that
-    // was deeper in the detail would come back in its place.
+    // was deeper in the detail would come back in its place. A folder asks as
+    // [_seatFolder] has it ask: a phone's chain of them opens the last one the
+    // sidebar lists, and those below it over that, or over Root.
     ShellColumn? from;
     for (final entry in resolved) {
+      final destination = entry.destination;
+      final page = _pageFor(entry);
+      final folders = destination.kind == NavDestinationKind.folder
+          ? above[destination.folderId]
+          : null;
+      if (folders != null) {
+        from = _isInSidebar(folders) ? null : ShellColumn.list;
+      }
+      final road = folders == null
+          ? null
+          : _placeRoad(page, destination, above: folders);
       unawaited(
-        rootPushInstant<Object?>(
-          _pageFor(entry),
-          destination: entry.destination,
-          from: from,
-        ),
+        road ??
+            rootPushInstant<Object?>(
+              page,
+              destination: destination,
+              from: from,
+            ),
       );
       from = shell?.landed;
       // In front still and landed nowhere: it waits for a guard, and the next
@@ -1924,13 +2104,19 @@ abstract final class AppNavigator {
   /// [routeObserver] kept: their count plus the identity of the topmost one,
   /// which together survive a push-then-pop that would leave the count alone.
   /// The shell's revision stands beside them, since a sidebar row moves no
-  /// route.
-  static (int, Route<dynamic>?, int?) _navigationFingerprint() {
+  /// route, and the folders asked for, one of which may still be on its way
+  /// ([_folderAsks]).
+  static (int, Route<dynamic>?, int?, int) _navigationFingerprint() {
     final navigator = navigatorKey.currentState;
     final revision = shell?.revision;
-    if (navigator == null) return (0, null, revision);
+    if (navigator == null) return (0, null, revision, _folderAsks);
     final routes = _livePageRoutes(navigator);
-    return (routes.length, routes.isEmpty ? null : routes.last, revision);
+    return (
+      routes.length,
+      routes.isEmpty ? null : routes.last,
+      revision,
+      _folderAsks,
+    );
   }
 
   /// Resolves as long a prefix of [planned] as still exists, stopping at the

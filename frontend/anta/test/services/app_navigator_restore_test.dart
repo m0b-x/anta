@@ -13,6 +13,7 @@ import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -512,6 +513,11 @@ void main() {
       for (final route in shell.routes.pushed) route.settings.arguments,
     ];
 
+    List<NavDestination?> listOf(ShellHarness shell) => [
+      for (final entry in shell.controller.stackOf(ShellColumn.list))
+        entry.destination,
+    ];
+
     testWidgets('a section survives a relaunch, with the note over it', (
       tester,
     ) async {
@@ -544,7 +550,7 @@ void main() {
       await restore(tester);
 
       expect(after.controller.section, recentPlace);
-      final page = after.controller.stackOf(ShellColumn.detail).single.page;
+      final page = after.controller.stackOf(ShellColumn.list).single.page;
       expect((page as AllNotesPage).mode, AllNotesMode.recent);
       expect(pushedOver(after), [notePlace]);
       expect(history.stack, [recentPlace, notePlace]);
@@ -552,9 +558,8 @@ void main() {
       await teardownApp(tester);
     });
 
-    testWidgets("a phone's folders and note replay as routes over Root", (
-      tester,
-    ) async {
+    testWidgets("a phone's folder and note replay as its section, with the "
+        'note over the window', (tester) async {
       final training = await folders.createFolder(name: 'Training');
       final note = await notes.createNote(
         folderId: training.id,
@@ -570,11 +575,60 @@ void main() {
 
       await restore(tester);
 
-      expect(shell.controller.section, isNull);
-      expect(pushedOver(shell), stack);
+      expect(shell.controller.section, stack.first);
+      expect(listOf(shell), [stack.first]);
+      expect(pushedOver(shell), [stack.last]);
       expect(history.stack, stack);
 
       await teardownApp(tester);
+    });
+
+    testWidgets('a road saved at a third level returns to it, a deleted folder '
+        'and what lay over it do not', (tester) async {
+      final chain = <NavDestination>[];
+      for (final name in ['Training', 'Winter', 'Week', 'Monday']) {
+        final folder = await folders.createFolder(
+          name: name,
+          parentId: chain.lastOrNull?.folderId,
+        );
+        chain.add(NavDestination.folder(folderId: folder.id, title: name));
+      }
+      final [_, winter, week, monday] = chain;
+
+      Future<void> expectRoad(
+        List<NavDestination> saved,
+        List<NavDestination?> inList,
+      ) async {
+        await tester.runAsync(() => settings.saveLastLocationStack(saved));
+        final shell = await launch(tester);
+        await restore(tester);
+        expect(listOf(shell), inList);
+        expect(shell.controller.stackOf(ShellColumn.detail), isEmpty);
+        expect(pushedOver(shell), isEmpty);
+        await tester.runAsync(history.flush);
+        await teardownApp(tester);
+
+        history.dispose();
+        history = NavigationHistoryService(
+          writeDebounce: const Duration(milliseconds: 10),
+        );
+        GetIt.I.unregister<NavigationHistoryService>();
+        GetIt.I.registerSingleton<NavigationHistoryService>(history);
+      }
+
+      await expectRoad([winter, week], [winter, week]);
+      await expectRoad([winter, week, monday], [winter, week, monday]);
+      // Opened from All notes or Root, which the road does not name.
+      await expectRoad([allNotesPlace, week], [allNotesPlace, week]);
+      await expectRoad([week], [null, week]);
+      // Opened from a section that is no list: its own comes with it.
+      await expectRoad([calendarPlace, week], [winter, week]);
+      await expectRoad([calendarPlace, monday], [winter, week, monday]);
+      // The phone's, with every folder on the way.
+      await expectRoad(chain, [winter, week, monday]);
+
+      await tester.runAsync(() => folders.deleteFolder(week.folderId!));
+      await expectRoad(chain, [winter]);
     });
 
     testWidgets("a phone's calendar views replay as the last one, what stood "
@@ -738,14 +792,14 @@ void main() {
         var isClean = false;
         ColumnSeat(
           shell.controller,
-          ShellColumn.detail,
-          shell.controller.stackOf(ShellColumn.detail).single,
+          ShellColumn.list,
+          shell.controller.stackOf(ShellColumn.list).single,
         ).guard(isClean: () => isClean, ask: (_) => mayGo.future);
 
         await restore(tester);
         expect(columns(shell), [
-          isEmpty,
           [null],
+          isEmpty,
         ]);
 
         isClean = true;
@@ -804,6 +858,49 @@ void main() {
       expect(history.isRecording, isTrue);
 
       await teardownApp(tester);
+    });
+
+    // Its depth is read before it is seated: until then only the ask tells.
+    testWidgets('a folder clicked during resolution cancels the replay, '
+        'whichever is read first', (tester) async {
+      final training = await folders.createFolder(name: 'Training');
+      final money = await folders.createFolder(name: 'Money');
+      final slow = _SlowFolders(FolderRepository(database: db));
+      await tester.runAsync(slow.initialize);
+      GetIt.I.unregister<FolderStorageService>();
+      GetIt.I.registerSingleton<FolderStorageService>(slow);
+
+      for (final held in [money, training]) {
+        await tester.runAsync(
+          () => settings.saveLastLocationStack([
+            NavDestination.folder(folderId: training.id, title: 'Training'),
+          ]),
+        );
+        final shell = await launch(tester);
+        final page = tester.element(find.text('page root'));
+
+        await tester.runAsync(() async {
+          final gate = Completer<void>();
+          slow.gates
+            ..clear()
+            ..[held.id] = gate;
+          final replay = AppNavigator.restoreLastLocation();
+          unawaited(
+            AppNavigator.toFolder(page, folderId: money.id, title: 'Money'),
+          );
+          if (held == training) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            gate.complete();
+          }
+          await replay;
+          if (held == money) gate.complete();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+
+        expect(listOf(shell).map((place) => place?.folderId), [money.id]);
+        expect(pushedOver(shell), isEmpty);
+        await teardownApp(tester);
+      }
     });
 
     testWidgets('a dialog open when the replay lands cancels it', (
@@ -1171,6 +1268,22 @@ class _RecordingBlocObserver extends BlocObserver {
   void onClose(BlocBase<dynamic> bloc) {
     super.onClose(bloc);
     closed.add(bloc);
+  }
+}
+
+/// Answers what lies above a folder once its gate is open.
+class _SlowFolders extends FolderStorageService {
+  _SlowFolders(FolderRepository repository) : super(repository: repository);
+
+  final Map<String, Completer<void>> gates = {};
+
+  @override
+  Future<List<model.Folder>> getAncestors(
+    String folderId, {
+    bool stopAtDeleted = false,
+  }) async {
+    if (gates[folderId] case final gate?) await gate.future;
+    return super.getAncestors(folderId, stopAtDeleted: stopAtDeleted);
   }
 }
 

@@ -581,6 +581,7 @@ void main() {
     testWidgets("asks the page's PopScopes", (tester) async {
       var asked = 0;
       await shell.pump(tester);
+      unawaited(shell.open(alertsPlace));
       shell.cover(
         PopScope(
           canPop: false,
@@ -666,7 +667,7 @@ void main() {
         expectNoPhoneControl();
         expect(find.byType(ShellBackButton), findsNothing);
 
-        unawaited(shell.open(recentPlace, page: settings('Beneath')));
+        unawaited(shell.open(calendarPlace, page: settings('Beneath')));
         shell.cover(KeyedSubtree(key: UniqueKey(), child: page));
         await tester.pumpAndSettle();
         expectNoPhoneControl();

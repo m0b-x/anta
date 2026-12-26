@@ -1,17 +1,40 @@
 # Back, from a page over the shell and inside it.
-# - A folder opened from Root covers the sidebar today, so its back is the
-#   navigator's own: Root's rows are there again.
-# - With the shell in front there is no page to leave, and back is asked of
-#   the section: Root's selection ends and Root stays.
+# - A note covers the sidebar today, so its back is the navigator's own: the
+#   folder's list is there again.
+# - A folder below the sidebar's two levels lies over the list that opened
+#   it, and back leaves it alone; the seed has none, so the flow makes one.
+#   One the sidebar will list is a section, which back does not leave.
+# - With the section's own page in front back is asked of it: Root's selection
+#   ends and Root stays.
 # - Once nothing in the section wants it either, back leaves the app as it is.
-tap "Training" --wait-gone id:drawer-recent
-expect id:nav-back --absent "Money"
-key back --wait id:drawer-recent
-expect "Money" "Training" id:sidebar-list
+tap "Money" --wait "January"
+tap "January" --wait id:editor-body
+wait id:sidebar-list --gone
+key back --wait-gone id:editor-body
+expect "January" id:sidebar-list id:shell-list --absent id:shell-list-back
+tap id:sidebar-root --wait "Training"
+tap "Training" --wait "Week 1"
+tap "Week 1"
+wait "Session 1" --nth 0
+expect id:sidebar-list --absent id:shell-list-back
+tap id:create-folder --wait id:sheet-confirm
+type "Day 1"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+tap "Day 1" --wait id:shell-list-back
+expect id:sidebar-list --absent "Session 1" --absent id:nav-back
+shot 08_deeper
+key back --wait-gone id:shell-list-back
+expect "Session 1" "Day 1"
+tap "Day 1" --wait id:shell-list-back
+tap id:shell-list-back --wait-gone id:shell-list-back
+expect "Session 1" "Day 1"
+key back
+expect "Session 1" "Day 1" id:sidebar-list
+tap id:sidebar-root --wait "Money"
 longpress "Money" --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 key back --wait-gone id:selection-label
-expect "Money" id:drawer-recent id:sidebar-list
+expect "Money" id:create-folder id:sidebar-list
 key back
-expect "Money" id:drawer-recent id:sidebar-list
+expect "Money" id:create-folder id:sidebar-list
 errors --strict
