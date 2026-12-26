@@ -1,6 +1,6 @@
 # ANTA for macOS — program record (2026-12-25)
 
-**Status: BUILD — M0 and W1, the seam, are on `main` (#29, pull request #30, merged at `e83283a2` by the lead under P20); W2, notes (#31), and W3, the editor (#32), build next, side by side.** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
+**Status: BUILD — M0 and W1, the seam, are on `main` (#29, pull request #30, merged at `e83283a2` by the lead under P20); W2, notes (#31), W3, the editor (#32), and W4, the Calendar page (#33), are building, two builders at a time.** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
 
 Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · §4 Survey · §5 Shared contracts (§5.1 the shell, §5.2 how a phone pattern arrives on the Mac, §5.3 sizes, §5.4 the calendar, §5.5 commands, §5.6 must not change, §5.7 hot files, §5.8 the other pages) · §6 Workstreams · §7 Open decisions · §8 Deferred
 
@@ -210,7 +210,7 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | merged, pull request #30 | `docs/macos-seam.md` | done; what ran on no device is its §9 | `e83283a2` |
 | W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | `feature/31-macos-notes` | `docs/macos-notes.md` | building; its own record keeps the slice | |
 | W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1; W2's places (P23) | #32 | `feature/32-macos-editor` | `docs/macos-editor.md` | building; its own record keeps the slice | |
-| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | `feature/33-macos-calendar` | `docs/macos-calendar.md` | plan and spec in; starts when a builder is free | |
+| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | `feature/33-macos-calendar` | `docs/macos-calendar.md` | building; its own record keeps the slice | |
 | W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
 | W7 | Alerts (area 8; P11) | W1 | | | | | |
