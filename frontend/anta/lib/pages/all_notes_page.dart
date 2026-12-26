@@ -719,6 +719,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         onReturn: _onRowReturn,
         partnerLook: _partnerLook.value,
         flat: _flatRow(notes, index),
+        onMenu: _menuOf(metadata.id),
       ),
     );
     if (!isSeated) return list;
@@ -745,6 +746,28 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       isNextFilled: nextId != null && nextId == openId,
       isCurrent: notes[index].id == openId,
     );
+  }
+
+  /// The menu of the flat row [id]; null where rows are cards. From this
+  /// page's own context, for a row that is scrolled away under its open menu
+  /// is unmounted, and is still in the list.
+  RowMenuOpener? _menuOf(String id) {
+    final rings = _rings;
+    if (rings == null) return null;
+    return (at, actions) {
+      bool isThere() => _lastNotes.any((note) => note.id == id);
+      unawaited(
+        rings.whileMenu(
+          id,
+          () => showRowActionMenu(
+            context,
+            at: at,
+            actions: actions(context, isThere),
+            isThere: isThere,
+          ),
+        ),
+      );
+    };
   }
 
   Widget _buildEmptyState(BuildContext context) {

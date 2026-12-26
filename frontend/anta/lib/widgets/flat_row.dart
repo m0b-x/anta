@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 /// one are not painted into it.
 ///
 /// Apart from what the page says of a row ([FlatRow]): a ring comes and goes
-/// with the keys and with a drag, and repaints the rows' edges without building
-/// the page.
+/// with the keys, with a drag and with a menu, and repaints the rows' edges
+/// without building the page.
 class RingedRows extends ChangeNotifier {
   RingedRows() {
     FocusManager.instance
@@ -19,8 +19,35 @@ class RingedRows extends ChangeNotifier {
   /// The row that took the keys last, and the node it has them by.
   ({String id, FocusNode? node})? _keys;
 
+  /// The menu that is open, told from the one before it, and its row.
+  Object? _menu;
+  String? _menuRow;
+  bool _isDisposed = false;
+
   bool contains(String? id) =>
-      id != null && (id == _focused || id == _dropTarget);
+      id != null && (id == _focused || id == _dropTarget || id == _menuRow);
+
+  /// Whether a menu that speaks for the row [id] is open. The row draws this
+  /// ring itself, for it has neither the keys nor a drop.
+  bool hasMenu(String id) => id == _menuRow;
+
+  /// Rings the row [id] until [menu] is done. A menu may open the next one,
+  /// for the same row or another, and the ring is then that one's.
+  Future<void> whileMenu(String id, Future<void> Function() menu) async {
+    final opened = _menu = Object();
+    _ringMenu(id);
+    try {
+      await menu();
+    } finally {
+      if (identical(_menu, opened)) _ringMenu(null);
+    }
+  }
+
+  void _ringMenu(String? id) {
+    if (_isDisposed || id == _menuRow) return;
+    _menuRow = id;
+    notifyListeners();
+  }
 
   /// The row [id] took the keys; to be called as it hears of it. That it lost
   /// them is looked for here: a row that leaves the list tells nobody.
@@ -54,6 +81,7 @@ class RingedRows extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     FocusManager.instance
       ..removeListener(_lookAtFocus)
       ..removeHighlightModeListener(_onMode);

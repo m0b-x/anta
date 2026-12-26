@@ -1952,7 +1952,7 @@ void main() {
       expect(_offset(tester), 300);
       // Not the first: a wheel leaves that one half under the path.
       final whole = find.byType(NoteRow).at(2);
-      await _selectNote(tester, whole);
+      await SeatedListHarness.selectRow(tester, whole);
       expect(_offset(tester), 300);
       expect(_path(tester), ['Training', 'Winter block']);
       expect(tester.getRect(find.byType(CustomScrollView)).top, list.top);
@@ -1962,7 +1962,7 @@ void main() {
       expect(find.byType(SelectionAppBar), findsNothing);
       expect(_offset(tester), 100);
 
-      await _selectNote(tester, whole);
+      await SeatedListHarness.selectRow(tester, whole);
       await _wheel(tester, 80);
       await _systemBack(tester);
       expect(_offset(tester), 180);
@@ -1982,32 +1982,33 @@ void main() {
   });
 
   group('a mouse', () {
-    inTheList('held on a row opens its actions', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      final press = await tester.startGesture(
-        tester.getCenter(find.byType(NoteRow).first),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-      await press.up();
-      await settle(tester);
+    inTheList('held on a row does nothing', (tester, seated) async {
+      await seated.openFolder(tester, 'winter');
+      for (final row in [FolderRow, NoteRow]) {
+        final press = await tester.startGesture(
+          tester.getCenter(find.byType(row)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(kLongPressTimeout * 2);
+        await settle(tester);
 
-      expect(_id(SemanticsIds.rowActionSelect), findsOneWidget);
+        expect(_id(SemanticsIds.rowActionSelect), findsNothing);
+        expect(find.byType(SelectionAppBar), findsNothing);
+        expect(_stack(seated, ShellColumn.detail), isEmpty);
+        await press.cancel();
+        await settle(tester);
+      }
     });
 
-    inTheList('today: its second button does nothing on a row', (
+    inTheList('opens a row\'s actions by its second button, and not the row', (
       tester,
       seated,
     ) async {
       await seated.openFolder(tester, 'training');
-      await tester.tap(
-        find.byType(NoteRow).first,
-        buttons: kSecondaryButton,
-        kind: PointerDeviceKind.mouse,
-      );
-      await settle(tester);
+      await SeatedListHarness.openRowMenu(tester, find.byType(NoteRow).first);
 
-      expect(_id(SemanticsIds.rowActionSelect), findsNothing);
+      expect(_id(SemanticsIds.rowActionSelect), findsOneWidget);
+      expect(find.byType(SelectionAppBar), findsNothing);
       expect(_stack(seated, ShellColumn.detail), isEmpty);
     });
   });
@@ -2231,10 +2232,7 @@ void main() {
     /// Drags Root's first folder under its second, which turns its order to
     /// the person's own.
     Future<void> dragFirst(WidgetTester tester) async {
-      await tester.longPress(find.byType(FolderRow).first);
-      await settle(tester);
-      await tester.tap(_id(SemanticsIds.rowActionSelect));
-      await settle(tester);
+      await SeatedListHarness.selectRow(tester, find.byType(FolderRow).first);
       final drag = await tester.startGesture(
         tester.getCenter(_id(SemanticsIds.browserDragHandle(1))),
         kind: PointerDeviceKind.mouse,
@@ -2390,16 +2388,7 @@ Future<void> _jump(WidgetTester tester, {required String to}) async {
 }
 
 Future<void> _selectFirstNote(WidgetTester tester) =>
-    _selectNote(tester, find.byType(NoteRow).first);
-
-Future<void> _selectNote(WidgetTester tester, Finder row) async {
-  await tester.longPress(row);
-  await SeatedListHarness.settle(tester);
-  final select = _id(SemanticsIds.rowActionSelect);
-  await tester.ensureVisible(select);
-  await tester.tap(select);
-  await SeatedListHarness.settle(tester);
-}
+    SeatedListHarness.selectRow(tester, find.byType(NoteRow).first);
 
 /// Drags the one selected note down past two others by its handle, with a
 /// mouse.

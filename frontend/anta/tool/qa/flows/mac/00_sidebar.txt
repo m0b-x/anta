@@ -49,7 +49,7 @@ tap id:sidebar-charts
 expect id:charts-title id:sidebar-charts
 tap id:sidebar-root --wait id:create-folder
 shot 00_root
-longpress "Money" --wait id:row-action-select
+click "Money" --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 tap id:sidebar-root
 expect id:selection-label "Money" id:sidebar-root

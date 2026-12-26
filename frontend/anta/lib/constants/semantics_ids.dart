@@ -61,6 +61,10 @@ abstract final class SemanticsIds {
   static const String rowActionSendCopy = 'row-action-send-copy';
   static const String rowActionDelete = 'row-action-delete';
 
+  /// Label in the Mac's menu of a row, in the place of the sheet's colour
+  /// strip; it opens a menu of the colours, whose ids are [labelSwatch]'s.
+  static const String rowActionLabel = 'row-action-label';
+
   /// The band under a row sheet's title that holds the colour strip, in the
   /// browser's row sheets and in the sync guide's demo sheet. On a
   /// partner's row the band holds the read-only line and no strip, so the id

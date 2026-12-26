@@ -469,10 +469,10 @@ void main() {
         expect(find.byType(SearchFieldAppBar), findsOneWidget);
         expect(ground(), colors.rowGroup);
         await seated.openFolder(tester, 'money');
-        await tester.longPress(find.widgetWithText(NoteRow, 'January'));
-        await settle(tester);
-        await tester.tap(_id(SemanticsIds.rowActionSelect));
-        await settle(tester);
+        await SeatedListHarness.selectRow(
+          tester,
+          find.widgetWithText(NoteRow, 'January'),
+        );
         expect(find.byType(SelectionAppBar), findsOneWidget);
         expect(ground(), colors.rowGroup);
 

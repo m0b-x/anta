@@ -57,7 +57,7 @@ tap id:sidebar-root --wait id:create-folder
 wait id:sidebar-list --gone
 expect "Money" "Training"
 shot 07_root
-longpress "Money" --wait id:row-action-select
+click "Money" --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-root --wait-gone id:sidebar-list

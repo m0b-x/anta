@@ -1394,10 +1394,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
-  /// The label every picked item already carries, or [ItemLabel.none] when
-  /// they disagree — what the bulk sheet rings, so a selection that is
+  /// The label every picked item already carries, or null when they disagree —
+  /// what the bulk sheet rings and the bulk menu ticks, so a selection that is
   /// uniformly red does not open on "no label".
-  ItemLabel _commonLabelOf(List<MovableItemRef> items) {
+  ItemLabel? _commonLabelOf(List<MovableItemRef> items) {
     ItemLabel? common;
     for (final ref in items) {
       final label = switch (ref.kind) {
@@ -1406,23 +1406,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         MovableItemKind.note =>
           _visibleNotes.where((n) => n.id == ref.id).firstOrNull?.label,
       };
-      if (label == null) return ItemLabel.none;
-      if (common != null && common != label) return ItemLabel.none;
+      if (label == null) return null;
+      if (common != null && common != label) return null;
       common = label;
     }
-    return common ?? ItemLabel.none;
+    return common;
   }
 
-  /// The bulk colour-label pick: the shared picker sheet, applied to every
-  /// picked note and folder in one write per kind.
-  Future<void> _labelSelected() async {
+  /// The bulk colour-label pick: the shared picker sheet, or the menu where
+  /// one asked for it at the pointer, [at], applied to every picked note and
+  /// folder in one write per kind.
+  Future<void> _labelSelected({Offset? at}) async {
     final items = _selection.items.toList(growable: false);
     if (items.isEmpty) return;
 
-    final picked = await showLabelPickerSheet(
-      context,
-      value: _commonLabelOf(items),
-    );
+    final common = _commonLabelOf(items);
+    final picked = at == null
+        ? await showLabelPickerSheet(context, value: common ?? ItemLabel.none)
+        : await showLabelMenu(context, at: at, value: common);
 
     if (picked == null || !mounted) return;
 
@@ -3203,6 +3204,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           onReturn: _onRowReturn,
           partnerLook: _partnerLook.value,
           flat: _flatRow(folder.id, index),
+          onMenu: _menuOf(folder.id),
         );
         if (!isSelecting) return row;
         // Drawn, so the root keeps its shape, but out of reach: the
@@ -3233,6 +3235,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               partnerShare: () => _shareEntryFor(folder),
               onPartnerShare: () => _toggleShared(folder),
               flat: _flatRow(folder.id, index),
+              onMenu: _menuOf(folder.id),
             );
           case NoteItem(:final metadata):
             return NoteRow(
@@ -3250,6 +3253,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onTapInSelection: _onCardTapInSelection,
               partnerLook: _partnerLook.value,
               flat: _flatRow(metadata.id, index),
+              onMenu: _menuOf(metadata.id),
             );
         }
     }
@@ -3281,6 +3285,70 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// Whether [id] is the open note, as the rows show it: a selection has the
   /// fill to itself.
   bool _isCurrent(String id) => !_selection.isActive && id == _openNote?.id;
+
+  /// The menu of the flat row [id], which speaks for the row alone, or for all
+  /// that is picked where the row is of it; null where rows are cards.
+  ///
+  /// From this page's own context, for a row that is scrolled away under its
+  /// open menu is unmounted, and is still in the list.
+  RowMenuOpener? _menuOf(String id) {
+    final rings = _rings;
+    if (rings == null) return null;
+    return (at, actions) {
+      bool isThere() =>
+          _visibleNotes.any((note) => note.id == id) ||
+          _visibleFolders.any((folder) => folder.id == id) ||
+          _partnerFolders.any((folder) => folder.id == id);
+      final isPicked = _selection.items.any((ref) => ref.id == id);
+      unawaited(
+        rings.whileMenu(
+          id,
+          () => showRowActionMenu(
+            context,
+            at: at,
+            actions: isPicked
+                ? _selectionActions(id, at: at)
+                : actions(context, isThere),
+            isThere: isPicked ? null : isThere,
+          ),
+        ),
+      );
+    };
+  }
+
+  /// What the selection's own bar offers, in the order and by the ids of a
+  /// row's menu; asked for on the row [id].
+  List<RowAction> _selectionActions(String id, {required Offset at}) {
+    final l10n = AppLocalizations.of(context)!;
+    return [
+      RowAction(
+        icon: Icons.drive_file_move_outlined,
+        label: l10n.moveToFolder,
+        identifier: SemanticsIds.rowActionMove,
+        onSelected: _moveSelected,
+      ),
+      RowAction(
+        icon: Icons.label_outline_rounded,
+        label: l10n.labelAction,
+        identifier: SemanticsIds.rowActionLabel,
+        onSelected: () =>
+            unawaited(_rings?.whileMenu(id, () => _labelSelected(at: at))),
+      ),
+      RowAction(
+        icon: Icons.share_rounded,
+        label: l10n.shareNote,
+        identifier: SemanticsIds.rowActionSendCopy,
+        onSelected: _shareSelected,
+      ),
+      RowAction(
+        icon: Icons.delete_rounded,
+        label: l10n.delete,
+        identifier: SemanticsIds.rowActionDelete,
+        isDestructive: true,
+        onSelected: _deleteSelected,
+      ),
+    ];
+  }
 
   /// Turns a drop on the flat row list into a reorder of the content items,
   /// clamped to the dragged row's own group.

@@ -17,6 +17,7 @@ import '../controllers/note_chart_door.dart';
 import '../controllers/selection_controller.dart';
 import '../controllers/shared_note_copy.dart';
 import '../l10n/app_localizations.dart';
+import '../models/item_label.dart';
 import '../models/label_style.dart';
 import '../models/movable_item.dart';
 import '../models/note_metadata.dart';
@@ -95,6 +96,9 @@ class NoteRow extends StatelessWidget {
   /// the card.
   final FlatRow? flat;
 
+  /// Opens the menu of a flat row, which takes no long press.
+  final RowMenuOpener? onMenu;
+
   const NoteRow({
     super.key,
     required this.metadata,
@@ -111,6 +115,7 @@ class NoteRow extends StatelessWidget {
     this.onTapInSelection,
     this.partnerLook,
     this.flat,
+    this.onMenu,
   });
 
   /// The sheet's way to the note's chart, one for every row: its guard then
@@ -176,6 +181,7 @@ class NoteRow extends StatelessWidget {
           : RowMetrics.dividerIndentPlain,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
+      onSecondaryClick: onMenu == null ? null : _openMenu,
       child: InkWell(
         hoverColor: isFlat && isFilled ? Colors.transparent : null,
         focusColor: isFlat ? Colors.transparent : null,
@@ -196,13 +202,15 @@ class NoteRow extends StatelessWidget {
                   if (context.mounted) onReturn();
                 });
               },
-        onLongPress: () {
-          if (isSelecting) {
-            onTapInSelection?.call(ref);
-          } else {
-            _showActionSheet(context);
-          }
-        },
+        onLongPress: isFlat
+            ? null
+            : () {
+                if (isSelecting) {
+                  onTapInSelection?.call(ref);
+                } else {
+                  _showActionSheet(context);
+                }
+              },
         child: labelled(
           ConstrainedBox(
             constraints: BoxConstraints(
@@ -383,13 +391,10 @@ class NoteRow extends StatelessWidget {
   /// act of its own: "Copy to my notes" (ff).
   void _showActionSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final enterSelection = onLongPressItem;
-    final ref = _refFor(context);
-    final theirs = metadata.fromPartner;
     showRowActionSheet(
       context,
       title: metadata.title.isEmpty ? l10n.untitledNote : metadata.title,
-      headerBuilder: (sheetContext) => theirs
+      headerBuilder: (sheetContext) => metadata.fromPartner
           ? SharedReadOnlyLine(
               partner: partnerLook?.partner,
               text: l10n.shareOnlyPartnerChanges(
@@ -401,94 +406,149 @@ class NoteRow extends StatelessWidget {
               value: metadata.label,
               onChanged: (label) {
                 Navigator.of(sheetContext).pop();
-                if (label == metadata.label) return;
-                context.read<OptimizedNoteBloc>().add(
-                  SetOptimizedNoteLabel(noteId: metadata.id, label: label),
-                );
+                _setLabel(context, label);
               },
             ),
-      actions: [
-        if (enterSelection != null || theirs)
-          RowAction(
-            icon: Icons.check_circle_outline,
-            label: l10n.select,
-            identifier: SemanticsIds.rowActionSelect,
-            enabled: !theirs,
-            onSelected: () => enterSelection?.call(ref),
-          ),
-        RowAction(
-          icon: Icons.edit_rounded,
-          label: l10n.rename,
-          identifier: SemanticsIds.rowActionRename,
-          enabled: !theirs,
-          onSelected: () => _showRenameDialog(context),
-        ),
-        RowAction(
-          icon: Icons.drive_file_move_outlined,
-          label: l10n.moveToFolder,
-          identifier: SemanticsIds.rowActionMove,
-          enabled: !theirs,
-          onSelected: () => MoveCoordinator.moveNote(
-            context,
-            metadata: metadata,
-            currentFolderId: folderId,
-          ),
-        ),
-        RowAction(
-          icon: Icons.share_rounded,
-          label: l10n.shareNote,
-          identifier: SemanticsIds.rowActionSendCopy,
-          enabled: !theirs,
-          onSelected: () => _showExportFormatDialog(context),
-        ),
-        // Absent, not off, on her note: it is never read into a chart (M).
-        if (!theirs)
-          RowAction(
-            icon: Icons.show_chart_rounded,
-            label: l10n.chart,
-            identifier: SemanticsIds.noteRowChart,
-            onSelected: () => unawaited(
-              chartDoor.open(
-                context,
-                noteId: metadata.id,
-                title: metadata.title,
-              ),
-            ),
-          ),
-        if (theirs)
-          RowAction(
-            icon: Icons.content_copy_rounded,
-            label: l10n.sharedNoteCopy,
-            identifier: SemanticsIds.rowActionCopyToMine,
-            onSelected: () => unawaited(
-              copySharedNoteToMine(
-                context,
-                metadata,
-                partnerName: partnerLook?.name,
-              ),
-            ),
-          ),
-        RowAction(
-          icon: Icons.delete_rounded,
-          label: l10n.delete,
-          identifier: SemanticsIds.rowActionDelete,
-          isDestructive: true,
-          enabled: !theirs,
-          onSelected: () => _confirmDelete(context),
-        ),
-      ],
+      actions: _actions(context, isThere: () => context.mounted),
     );
   }
 
-  void _showExportFormatDialog(BuildContext context) async {
+  /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
+  /// the sheet's strip, is an entry of it.
+  void _openMenu(Offset at) => onMenu?.call(
+    at,
+    (page, isThere) => _actions(
+      page,
+      isThere: isThere,
+      onLabel: () => unawaited(
+        flat?.rings.whileMenu(
+          metadata.id,
+          () => _chooseLabel(page, at: at, isThere: isThere),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _chooseLabel(
+    BuildContext context, {
+    required Offset at,
+    required ValueGetter<bool> isThere,
+  }) async {
+    final label = await showLabelMenu(context, at: at, value: metadata.label);
+    if (label == null || !context.mounted || !isThere()) return;
+    _setLabel(context, label);
+  }
+
+  void _setLabel(BuildContext context, ItemLabel label) {
+    if (label == metadata.label) return;
+    context.read<OptimizedNoteBloc>().add(
+      SetOptimizedNoteLabel(noteId: metadata.id, label: label),
+    );
+  }
+
+  /// What the sheet and the menu offer, from a [context] that outlives what is
+  /// chosen, while [isThere] says the note is still in the list. [onLabel] is
+  /// the menu's, for the sheet has its colour strip.
+  List<RowAction> _actions(
+    BuildContext context, {
+    required ValueGetter<bool> isThere,
+    VoidCallback? onLabel,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final enterSelection = onLongPressItem;
+    final ref = _refFor(context);
+    final theirs = metadata.fromPartner;
+    return [
+      if (enterSelection != null || theirs)
+        RowAction(
+          icon: Icons.check_circle_outline,
+          label: l10n.select,
+          identifier: SemanticsIds.rowActionSelect,
+          enabled: !theirs,
+          onSelected: () => enterSelection?.call(ref),
+        ),
+      RowAction(
+        icon: Icons.edit_rounded,
+        label: l10n.rename,
+        identifier: SemanticsIds.rowActionRename,
+        enabled: !theirs,
+        onSelected: () => _showRenameDialog(context, isThere),
+      ),
+      if (onLabel != null)
+        RowAction(
+          icon: Icons.label_outline_rounded,
+          label: l10n.labelAction,
+          identifier: SemanticsIds.rowActionLabel,
+          enabled: !theirs,
+          onSelected: onLabel,
+        ),
+      RowAction(
+        icon: Icons.drive_file_move_outlined,
+        label: l10n.moveToFolder,
+        identifier: SemanticsIds.rowActionMove,
+        enabled: !theirs,
+        onSelected: () => MoveCoordinator.moveNote(
+          context,
+          metadata: metadata,
+          currentFolderId: folderId,
+        ),
+      ),
+      RowAction(
+        icon: Icons.share_rounded,
+        label: l10n.shareNote,
+        identifier: SemanticsIds.rowActionSendCopy,
+        enabled: !theirs,
+        onSelected: () => _showExportFormatDialog(context, isThere),
+      ),
+      // Absent, not off, on her note: it is never read into a chart (M).
+      if (!theirs)
+        RowAction(
+          icon: Icons.show_chart_rounded,
+          label: l10n.chart,
+          identifier: SemanticsIds.noteRowChart,
+          onSelected: () => unawaited(
+            chartDoor.open(context, noteId: metadata.id, title: metadata.title),
+          ),
+        ),
+      if (theirs)
+        RowAction(
+          icon: Icons.content_copy_rounded,
+          label: l10n.sharedNoteCopy,
+          identifier: SemanticsIds.rowActionCopyToMine,
+          onSelected: () => unawaited(
+            copySharedNoteToMine(
+              context,
+              metadata,
+              partnerName: partnerLook?.name,
+            ),
+          ),
+        ),
+      RowAction(
+        icon: Icons.delete_rounded,
+        label: l10n.delete,
+        identifier: SemanticsIds.rowActionDelete,
+        isDestructive: true,
+        enabled: !theirs,
+        onSelected: () => _confirmDelete(context, isThere),
+      ),
+    ];
+  }
+
+  void _showExportFormatDialog(
+    BuildContext context,
+    ValueGetter<bool> isThere,
+  ) async {
     final format = await NoteExportDialog.chooseFormat(context);
-    if (format == null || !context.mounted) return;
+    if (format == null || !context.mounted || !isThere()) return;
     context.read<ImportExportBloc>().add(
       ExportNoteRequested(metadata: metadata, format: format, share: true),
     );
   }
 
-  void _showRenameDialog(BuildContext context) async {
+  void _showRenameDialog(
+    BuildContext context,
+    ValueGetter<bool> isThere,
+  ) async {
     final l10n = AppLocalizations.of(context)!;
     final name = await AppDialogs.textInput(
       context,
@@ -496,7 +556,7 @@ class NoteRow extends StatelessWidget {
       hintText: l10n.enterNewName,
       initialValue: metadata.title,
     );
-    if (name == null || !context.mounted) return;
+    if (name == null || !context.mounted || !isThere()) return;
     final trimmed = name.trim();
     if (trimmed.toLowerCase() == metadata.title.trim().toLowerCase()) return;
     if (trimmed.isNotEmpty) {
@@ -506,7 +566,7 @@ class NoteRow extends StatelessWidget {
             title: trimmed,
             excludeId: metadata.id,
           );
-      if (!context.mounted) return;
+      if (!context.mounted || !isThere()) return;
       if (exists) {
         CustomSnackbar.showError(context, l10n.noteTitleAlreadyExists(trimmed));
         return;
@@ -518,11 +578,11 @@ class NoteRow extends StatelessWidget {
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24).
-  void _confirmDelete(BuildContext context) async {
+  void _confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
-    if (!context.mounted) return;
+    if (!context.mounted || !isThere()) return;
     if (confirm) {
       final confirmed = await AppDialogs.confirm(
         context,
@@ -533,7 +593,7 @@ class NoteRow extends StatelessWidget {
         confirmText: l10n.delete,
         isDestructive: true,
       );
-      if (!confirmed || !context.mounted) return;
+      if (!confirmed || !context.mounted || !isThere()) return;
     }
     context.read<OptimizedNoteBloc>().add(DeleteOptimizedNote(metadata.id));
   }

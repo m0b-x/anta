@@ -844,14 +844,8 @@ Future<void> _closeStub(WidgetTester tester) async {
 }
 
 /// Starts a selection with the row [id].
-Future<void> _select(WidgetTester tester, String id) async {
-  await tester.longPress(_row(id));
-  await SeatedListHarness.settle(tester);
-  final select = _id(SemanticsIds.rowActionSelect);
-  await tester.ensureVisible(select);
-  await tester.tap(select);
-  await SeatedListHarness.settle(tester);
-}
+Future<void> _select(WidgetTester tester, String id) =>
+    SeatedListHarness.selectRow(tester, _row(id));
 
 /// Drags the selected row [id] down past two others.
 Future<void> _dragHandleOf(WidgetTester tester, String id) async {

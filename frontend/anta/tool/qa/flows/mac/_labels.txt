@@ -19,3 +19,6 @@ Copy
 # read as the second match (--nth 1), after the sidebar row of that name.
 All notes
 Recent
+# What 41_row_menu gives its note: a label, which the row speaks, and a name.
+Red label
+February

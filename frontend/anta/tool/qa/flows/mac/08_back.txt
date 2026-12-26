@@ -34,7 +34,7 @@ expect "Session 1" "Day 1"
 key back
 expect "Session 1" "Day 1" id:sidebar-list
 tap id:sidebar-root --wait "Money"
-longpress "Money" --wait id:row-action-select
+click "Money" --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 key back --wait-gone id:selection-label
 expect "Money" id:create-folder id:sidebar-list

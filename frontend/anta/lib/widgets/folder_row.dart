@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -14,6 +16,7 @@ import '../constants/shell_metrics.dart';
 import '../controllers/selection_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/folder.dart';
+import '../models/item_label.dart';
 import '../models/label_style.dart';
 import '../models/movable_item.dart';
 import '../models/partner_look.dart';
@@ -71,6 +74,9 @@ class FolderRow extends StatelessWidget {
   /// the card.
   final FlatRow? flat;
 
+  /// Opens the menu of a flat row, which takes no long press.
+  final RowMenuOpener? onMenu;
+
   const FolderRow({
     super.key,
     required this.folder,
@@ -89,6 +95,7 @@ class FolderRow extends StatelessWidget {
     this.partnerShare,
     this.onPartnerShare,
     this.flat,
+    this.onMenu,
   });
 
   MovableItemRef get _ref => MovableItemRef(
@@ -137,6 +144,7 @@ class FolderRow extends StatelessWidget {
           : RowMetrics.dividerIndentWithGlyph,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
+      onSecondaryClick: onMenu == null ? null : _openMenu,
       child: InkWell(
         hoverColor: isFlat && (isSelected || isDropTarget)
             ? Colors.transparent
@@ -159,13 +167,15 @@ class FolderRow extends StatelessWidget {
                   if (context.mounted) onReturn();
                 });
               },
-        onLongPress: () {
-          if (isSelecting) {
-            onTapInSelection?.call(_ref);
-          } else {
-            _showActionSheet(context);
-          }
-        },
+        onLongPress: isFlat
+            ? null
+            : () {
+                if (isSelecting) {
+                  onTapInSelection?.call(_ref);
+                } else {
+                  _showActionSheet(context);
+                }
+              },
         child: labelled(
           ConstrainedBox(
             constraints: BoxConstraints(
@@ -341,13 +351,10 @@ class FolderRow extends StatelessWidget {
   /// its top in place of the colour strip, a label being a write (§16.8).
   Future<void> _showActionSheet(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final enterSelection = onLongPressItem;
-    final theirs = folder.fromPartner;
-    final share = partnerShare?.call();
     await showRowActionSheet(
       context,
       title: folder.name,
-      headerBuilder: (sheetContext) => theirs
+      headerBuilder: (sheetContext) => folder.fromPartner
           ? SharedReadOnlyLine(
               partner: partnerLook?.partner,
               text: l10n.shareOnlyPartnerChanges(
@@ -359,71 +366,127 @@ class FolderRow extends StatelessWidget {
               value: folder.label,
               onChanged: (label) {
                 Navigator.of(sheetContext).pop();
-                if (label == folder.label) return;
-                context.read<OptimizedFolderBloc>().add(
-                  SetOptimizedFolderLabel(folderId: folder.id, label: label),
-                );
+                _setLabel(context, label);
               },
             ),
-      actions: [
-        if (enterSelection != null || theirs)
-          RowAction(
-            icon: Icons.check_circle_outline,
-            label: l10n.select,
-            identifier: SemanticsIds.rowActionSelect,
-            enabled: !theirs,
-            onSelected: () => enterSelection?.call(_ref),
-          ),
-        RowAction(
-          icon: Icons.edit_rounded,
-          label: l10n.rename,
-          identifier: SemanticsIds.rowActionRename,
-          enabled: !theirs,
-          onSelected: () => _showRenameDialog(context),
-        ),
-        RowAction(
-          icon: Icons.drive_file_move_outlined,
-          label: l10n.moveToFolder,
-          identifier: SemanticsIds.rowActionMove,
-          enabled: !theirs,
-          onSelected: () => MoveCoordinator.moveFolder(
-            context,
-            folder: folder,
-            currentParentId: parentId,
-          ),
-        ),
-        if (share != null && !theirs)
-          RowAction(
-            icon: Icons.group_rounded,
-            label: share.label,
-            identifier: SemanticsIds.rowActionShare,
-            enabled: share.enabled,
-            caption: share.caption,
-            checked: share.checked,
-            onSelected: () => onPartnerShare?.call(),
-          ),
-        RowAction(
-          icon: Icons.share_rounded,
-          label: l10n.shareFolder,
-          identifier: SemanticsIds.rowActionSendCopy,
-          enabled: !theirs,
-          onSelected: () => context.read<ImportExportBloc>().add(
-            ExportFolderRequested(folderId: folder.id, share: true),
-          ),
-        ),
-        RowAction(
-          icon: Icons.delete_rounded,
-          label: l10n.delete,
-          identifier: SemanticsIds.rowActionDelete,
-          isDestructive: true,
-          enabled: !theirs,
-          onSelected: () => _confirmDelete(context),
-        ),
-      ],
+      actions: _actions(context, isThere: () => context.mounted),
     );
   }
 
-  void _showRenameDialog(BuildContext context) async {
+  /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
+  /// the sheet's strip, is an entry of it.
+  void _openMenu(Offset at) => onMenu?.call(
+    at,
+    (page, isThere) => _actions(
+      page,
+      isThere: isThere,
+      onLabel: () => unawaited(
+        flat?.rings.whileMenu(
+          folder.id,
+          () => _chooseLabel(page, at: at, isThere: isThere),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _chooseLabel(
+    BuildContext context, {
+    required Offset at,
+    required ValueGetter<bool> isThere,
+  }) async {
+    final label = await showLabelMenu(context, at: at, value: folder.label);
+    if (label == null || !context.mounted || !isThere()) return;
+    _setLabel(context, label);
+  }
+
+  void _setLabel(BuildContext context, ItemLabel label) {
+    if (label == folder.label) return;
+    context.read<OptimizedFolderBloc>().add(
+      SetOptimizedFolderLabel(folderId: folder.id, label: label),
+    );
+  }
+
+  /// What the sheet and the menu offer, from a [context] that outlives what is
+  /// chosen, while [isThere] says the folder is still in the list. [onLabel]
+  /// is the menu's, for the sheet has its colour strip.
+  List<RowAction> _actions(
+    BuildContext context, {
+    required ValueGetter<bool> isThere,
+    VoidCallback? onLabel,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final enterSelection = onLongPressItem;
+    final theirs = folder.fromPartner;
+    final share = partnerShare?.call();
+    return [
+      if (enterSelection != null || theirs)
+        RowAction(
+          icon: Icons.check_circle_outline,
+          label: l10n.select,
+          identifier: SemanticsIds.rowActionSelect,
+          enabled: !theirs,
+          onSelected: () => enterSelection?.call(_ref),
+        ),
+      RowAction(
+        icon: Icons.edit_rounded,
+        label: l10n.rename,
+        identifier: SemanticsIds.rowActionRename,
+        enabled: !theirs,
+        onSelected: () => _showRenameDialog(context, isThere),
+      ),
+      if (onLabel != null)
+        RowAction(
+          icon: Icons.label_outline_rounded,
+          label: l10n.labelAction,
+          identifier: SemanticsIds.rowActionLabel,
+          enabled: !theirs,
+          onSelected: onLabel,
+        ),
+      RowAction(
+        icon: Icons.drive_file_move_outlined,
+        label: l10n.moveToFolder,
+        identifier: SemanticsIds.rowActionMove,
+        enabled: !theirs,
+        onSelected: () => MoveCoordinator.moveFolder(
+          context,
+          folder: folder,
+          currentParentId: parentId,
+        ),
+      ),
+      if (share != null && !theirs)
+        RowAction(
+          icon: Icons.group_rounded,
+          label: share.label,
+          identifier: SemanticsIds.rowActionShare,
+          enabled: share.enabled,
+          caption: share.caption,
+          checked: share.checked,
+          onSelected: () => onPartnerShare?.call(),
+        ),
+      RowAction(
+        icon: Icons.share_rounded,
+        label: l10n.shareFolder,
+        identifier: SemanticsIds.rowActionSendCopy,
+        enabled: !theirs,
+        onSelected: () => context.read<ImportExportBloc>().add(
+          ExportFolderRequested(folderId: folder.id, share: true),
+        ),
+      ),
+      RowAction(
+        icon: Icons.delete_rounded,
+        label: l10n.delete,
+        identifier: SemanticsIds.rowActionDelete,
+        isDestructive: true,
+        enabled: !theirs,
+        onSelected: () => _confirmDelete(context, isThere),
+      ),
+    ];
+  }
+
+  void _showRenameDialog(
+    BuildContext context,
+    ValueGetter<bool> isThere,
+  ) async {
     final l10n = AppLocalizations.of(context)!;
     final name = await AppDialogs.textInput(
       context,
@@ -432,7 +495,7 @@ class FolderRow extends StatelessWidget {
       initialValue: folder.name,
     );
     if (name == null || name.trim().isEmpty) return;
-    if (!context.mounted) return;
+    if (!context.mounted || !isThere()) return;
     final trimmed = name.trim();
     if (trimmed.toLowerCase() == folder.name.trim().toLowerCase()) return;
     final exists = await GetIt.I<FolderStorageService>()
@@ -441,7 +504,7 @@ class FolderRow extends StatelessWidget {
           name: trimmed,
           excludeId: folder.id,
         );
-    if (!context.mounted) return;
+    if (!context.mounted || !isThere()) return;
     if (exists) {
       CustomSnackbar.showError(context, l10n.folderNameAlreadyExists(trimmed));
       return;
@@ -453,11 +516,11 @@ class FolderRow extends StatelessWidget {
 
   /// Asks first unless "Confirm before delete" is off (record D24); off, the
   /// note count only the dialog shows is not looked up either.
-  void _confirmDelete(BuildContext context) async {
+  void _confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
-    if (!context.mounted) return;
+    if (!context.mounted || !isThere()) return;
     if (confirm) {
       // The dialog cannot be dismissed, so it is popped through the
       // navigator taken now, whatever the count does: a read that throws, or
@@ -475,7 +538,7 @@ class FolderRow extends StatelessWidget {
       } finally {
         navigator.pop();
       }
-      if (!context.mounted) return;
+      if (!context.mounted || !isThere()) return;
       if (noteCount == null) {
         CustomSnackbar.showError(context, l10n.error('$failure'));
         return;
@@ -490,7 +553,7 @@ class FolderRow extends StatelessWidget {
         confirmText: l10n.delete,
         isDestructive: true,
       );
-      if (!confirmed || !context.mounted) return;
+      if (!confirmed || !context.mounted || !isThere()) return;
     }
     context.read<OptimizedFolderBloc>().add(
       DeleteOptimizedFolder(folderId: folder.id, parentId: parentId),

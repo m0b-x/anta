@@ -37,6 +37,10 @@ class FormMenuItem<T> {
   /// (a check's Repeats: the four units, then Custom… and Doesn't repeat).
   final bool dividerBefore;
 
+  /// Drawn in the place of [icon] in colours of its own, where the choice is
+  /// a colour.
+  final Widget? mark;
+
   const FormMenuItem({
     required this.value,
     required this.label,
@@ -46,6 +50,7 @@ class FormMenuItem<T> {
     this.color,
     this.caption,
     this.dividerBefore = false,
+    this.mark,
   });
 }
 
@@ -304,6 +309,7 @@ FormMenuItemRow _rowOf<T>(FormMenuItem<T> item, {required bool checked}) =>
       checked: checked,
       enabled: item.enabled,
       color: item.enabled ? item.color : null,
+      mark: item.mark,
     );
 
 Future<T?> _showFormMenuAt<T>(
@@ -893,6 +899,7 @@ class FormMenuItemRow extends StatelessWidget {
     this.checked = false,
     this.enabled = true,
     this.color,
+    this.mark,
   });
 
   final String? identifier;
@@ -914,6 +921,9 @@ class FormMenuItemRow extends StatelessWidget {
   /// Glyph and label together — `error` on a destructive item (a preset's
   /// Delete). Null keeps the anatomy's own colours.
   final Color? color;
+
+  /// [FormMenuItem.mark].
+  final Widget? mark;
 
   @override
   Widget build(BuildContext context) {
@@ -952,7 +962,13 @@ class FormMenuItemRow extends StatelessWidget {
     }
     final row = Row(
       children: [
-        if (icon case final glyph?) ...[
+        if (mark case final mark?) ...[
+          SizedBox.square(
+            dimension: FormMetrics.menuIconSize,
+            child: Center(child: mark),
+          ),
+          SizedBox(width: FormMetrics.menuRowGap),
+        ] else if (icon case final glyph?) ...[
           Icon(
             glyph,
             size: FormMetrics.menuIconSize,

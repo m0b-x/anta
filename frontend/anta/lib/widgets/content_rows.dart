@@ -154,6 +154,7 @@ class ContentRowShell extends StatelessWidget {
         builder: (context, content) => _flat(
           colorScheme,
           content!,
+          hasMenu: place.rings.hasMenu(place.id),
           isBesideFilledOrRinged:
               place.isNextFilled ||
               place.rings.contains(place.id) ||
@@ -220,10 +221,18 @@ class ContentRowShell extends StatelessWidget {
   Widget _flat(
     ColorScheme colorScheme,
     Widget content, {
+    bool hasMenu = false,
     bool isBesideFilledOrRinged = false,
   }) {
     final borderRadius = BorderRadius.circular(ShellMetrics.listRowRadius);
     final isFilled = isSelected || isDropTarget;
+    final ring = BoxDecoration(
+      border: Border.all(
+        color: colorScheme.primary,
+        width: ShellMetrics.focusRingWidth,
+      ),
+      borderRadius: borderRadius,
+    );
     return Padding(
       padding: EdgeInsets.only(
         left: ShellMetrics.listInset,
@@ -242,16 +251,14 @@ class ContentRowShell extends StatelessWidget {
                   : Colors.transparent,
               borderRadius: borderRadius,
               child: Container(
-                foregroundDecoration: isDropTarget
-                    ? BoxDecoration(
-                        border: Border.all(
-                          color: colorScheme.primary,
-                          width: ShellMetrics.focusRingWidth,
-                        ),
-                        borderRadius: borderRadius,
-                      )
-                    : null,
-                child: FocusRing(borderRadius: borderRadius, child: content),
+                foregroundDecoration: isDropTarget ? ring : null,
+                // Always there, for the row under it keeps its state, and the
+                // keys if it has them, while its menu is open.
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: hasMenu ? ring : const BoxDecoration(),
+                  child: FocusRing(borderRadius: borderRadius, child: content),
+                ),
               ),
             ),
             if (!position.isLast)
@@ -614,11 +621,14 @@ Future<void> showRowActionSheet(
 /// caption to say why it is off, and one with nothing left does not open. The
 /// chosen action runs once the menu is closing, as it does from the sheet,
 /// and not at all when the row of [context] has left under the open menu (a
-/// sync took its note): its callbacks speak for a row that is gone.
+/// sync took its note): its callbacks speak for a row that is gone. Where
+/// [context] is a page's, [isThere] says whether the row is still one of its
+/// list.
 Future<void> showRowActionMenu(
   BuildContext context, {
   required Offset at,
   required List<RowAction> actions,
+  ValueGetter<bool>? isThere,
 }) async {
   final offered = [
     for (final action in actions)
@@ -646,9 +656,18 @@ Future<void> showRowActionMenu(
         ),
     ],
   );
-  if (!context.mounted) return;
+  if (!context.mounted || !(isThere?.call() ?? true)) return;
   chosen?.onSelected();
 }
+
+/// The actions of one row, for a menu a page opens on it: [page] outlives the
+/// row, which a lazy list drops as it is scrolled away, and [isThere] says
+/// whether what the row stands for is still in the list.
+typedef RowActionsBuilder =
+    List<RowAction> Function(BuildContext page, ValueGetter<bool> isThere);
+
+/// Opens the menu of a flat row at the pointer's global position [at].
+typedef RowMenuOpener = void Function(Offset at, RowActionsBuilder actions);
 
 /// This row's actions, on either layout, so that no surface asks which one it
 /// is on: the context menu at the pointer when the Mac hands over a position

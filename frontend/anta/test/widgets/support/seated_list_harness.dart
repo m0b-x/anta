@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,7 @@ import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/services/auth_service.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/folder_name_index.dart';
 import 'package:anta/services/folder_search_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
@@ -39,6 +41,7 @@ import 'package:anta/services/mixed_reorder_service.dart';
 import 'package:anta/services/move_history_service.dart';
 import 'package:anta/services/move_history_store.dart';
 import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
@@ -78,6 +81,8 @@ class SeatedListHarness {
       ..registerSingleton<FolderStorageService>(library.folderStorage)
       ..registerSingleton<NoteStorageService>(library.noteStorage)
       ..registerSingleton<FolderSearchService>(_Search(library))
+      ..registerSingleton<FolderNameIndex>(_Names())
+      ..registerSingleton(RecentDestinationsService())
       ..registerSingleton<MixedReorderService>(library.reorders)
       ..registerSingleton<MoveHistoryService>(
         MoveHistoryService(store: InMemoryMoveHistoryStore()),
@@ -180,6 +185,26 @@ class SeatedListHarness {
     await settle(tester);
   }
 
+  /// Opens the menu of [row] at its centre, by the mouse's second button.
+  static Future<void> openRowMenu(WidgetTester tester, Finder row) async {
+    await tester.tap(
+      row,
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await settle(tester);
+  }
+
+  /// Starts a selection with [row], or adds it to the one there is.
+  static Future<void> selectRow(WidgetTester tester, Finder row) async {
+    await openRowMenu(tester, row);
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.rowActionSelect),
+      kind: PointerDeviceKind.mouse,
+    );
+    await settle(tester);
+  }
+
   Future<Element> openRoot(WidgetTester tester) async {
     controller.showRoot();
     await settle(tester);
@@ -244,6 +269,10 @@ class NotesLibrary {
   final List<({String? folderId, int page, int pageSize, NotesSortOrder sort})>
   noteReads = [];
 
+  /// What the actions of a row wrote or sent, each as its name and what it was
+  /// about.
+  final List<String> acts = [];
+
   /// Holds an import or an export back until it is completed, which with an
   /// error has it fail.
   Completer<void>? transferGate;
@@ -294,7 +323,12 @@ class NotesLibrary {
 
   /// Each note is a minute newer than the one before it, so the last one
   /// added stands first.
-  NoteMetadata addNote(String id, String title, {required String folderId}) {
+  NoteMetadata addNote(
+    String id,
+    String title, {
+    required String folderId,
+    bool fromPartner = false,
+  }) {
     final at = _start.add(Duration(minutes: notes.length));
     return notes[id] = NoteMetadata(
       id: id,
@@ -306,6 +340,7 @@ class NotesLibrary {
       isCompressed: false,
       createdAt: at,
       updatedAt: at,
+      fromPartner: fromPartner,
     );
   }
 
@@ -324,8 +359,12 @@ class NotesLibrary {
   }
 
   /// A new name for the folder [id], by default another device's.
-  void renameFolder(String id, String name, {bool remote = true}) {
-    folders[id] = folders[id]!.copyWith(name: name);
+  void renameFolder(String id, String name, {bool remote = true}) =>
+      _changeFolder(folders[id]!.copyWith(name: name), remote: remote);
+
+  void _changeFolder(Folder folder, {required bool remote}) {
+    final id = folder.id;
+    folders[id] = folder;
     folderStorage._changes.add(
       FolderChange(
         type: FolderChangeType.updated,
@@ -360,11 +399,17 @@ class NotesLibrary {
   DateTime _lastSave = _start.add(const Duration(days: 30));
 
   /// A save of the note [id] here, which makes it the newest there is.
-  void saveNote(String id, {String? title, String? preview}) {
+  void saveNote(
+    String id, {
+    String? title,
+    String? preview,
+    ItemLabel? label,
+  }) {
     _lastSave = _lastSave.add(const Duration(minutes: 1));
     final note = notes[id] = notes[id]!.copyWith(
       title: title,
       preview: preview,
+      label: label,
       updatedAt: _lastSave,
     );
     noteStorage._changes.add(
@@ -572,7 +617,79 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   }
 
   @override
+  Future<Folder?> updateFolder({
+    required String folderId,
+    String? name,
+    String? parentId,
+  }) async {
+    _library
+      ..acts.add('rename $folderId $name')
+      ..renameFolder(folderId, name!, remote: false);
+    return _library.folders[folderId];
+  }
+
+  @override
+  Future<Folder?> setFolderLabel(String folderId, ItemLabel label) async {
+    _library
+      ..acts.add('label $folderId ${label.name}')
+      .._changeFolder(
+        _library.folders[folderId]!.copyWith(label: label),
+        remote: false,
+      );
+    return _library.folders[folderId];
+  }
+
+  @override
+  Future<int> setLabelForFolders(
+    List<String> folderIds,
+    ItemLabel label,
+  ) async {
+    for (final id in folderIds) {
+      await setFolderLabel(id, label);
+    }
+    return folderIds.length;
+  }
+
+  @override
+  Future<List<Folder>> loadAllFoldersForParent(String? parentId) async => [
+    for (final folder in _library.folders.values)
+      if (folder.parentId == parentId) folder,
+  ];
+
+  @override
+  Future<String> nearestLiveFolderId(String folderId) async => folderId;
+
+  @override
+  Future<List<String>> getDescendantIds(String folderId) async => [
+    ...(await subtreeIds(folderId)).where((id) => id != folderId),
+  ];
+
+  @override
+  Future<BulkMoveResult> moveFolders({
+    required List<String> folderIds,
+    required String? targetParentId,
+  }) async {
+    final moved = {
+      for (final id in folderIds) id: _library.folders[id]!.parentId,
+    };
+    for (final id in folderIds) {
+      _library
+        ..acts.add('move $id $targetParentId')
+        ..moveFolder(id, to: targetParentId!);
+    }
+    return BulkMoveResult(moved: moved);
+  }
+
+  @override
+  Future<void> deleteFolders(List<String> folderIds) async {
+    for (final id in folderIds) {
+      await deleteFolder(id);
+    }
+  }
+
+  @override
   Future<void> deleteFolder(String folderId) async {
+    _library.acts.add('delete $folderId');
     // As the real one does: what lies in it goes too, and of the folders it
     // alone is told of, of the notes each.
     final inIt = await subtreeIds(folderId);
@@ -721,6 +838,61 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   }
 
   @override
+  Future<NoteMetadata?> updateNote({
+    required String noteId,
+    String? title,
+    String? content,
+    NoteMetadata? current,
+  }) async {
+    _library
+      ..acts.add('rename $noteId $title')
+      ..saveNote(noteId, title: title);
+    return _library.notes[noteId];
+  }
+
+  @override
+  Future<NoteMetadata?> setNoteLabel(String noteId, ItemLabel label) async {
+    _library
+      ..acts.add('label $noteId ${label.name}')
+      ..saveNote(noteId, label: label);
+    return _library.notes[noteId];
+  }
+
+  @override
+  Future<int> setLabelForNotes(List<String> noteIds, ItemLabel label) async {
+    for (final id in noteIds) {
+      await setNoteLabel(id, label);
+    }
+    return noteIds.length;
+  }
+
+  @override
+  Future<BulkMoveResult> moveNotes({
+    required List<String> noteIds,
+    required String targetFolderId,
+  }) async {
+    final moved = {for (final id in noteIds) id: _library.notes[id]!.folderId};
+    for (final id in noteIds) {
+      _library
+        ..acts.add('move $id $targetFolderId')
+        ..moveNote(id, to: targetFolderId);
+    }
+    return BulkMoveResult(moved: moved);
+  }
+
+  @override
+  Future<void> deleteNotes(List<String> noteIds) async {
+    for (final id in noteIds) {
+      await deleteNote(id);
+    }
+  }
+
+  @override
+  Future<void> deleteNote(String noteId) async => _library
+    ..acts.add('delete $noteId')
+    ..removeNote(noteId);
+
+  @override
   void dispose() {}
 }
 
@@ -789,7 +961,10 @@ class _Search extends Fake implements FolderSearchService {
   );
 }
 
-/// Imports a file as one note, and exports a note to no file.
+/// The folder picker's index, which nobody searches here.
+class _Names extends Fake implements FolderNameIndex {}
+
+/// Imports a file as one note, and exports to no file.
 class _Imports extends Fake implements ImportExportService {
   _Imports(this._library);
 
@@ -813,6 +988,26 @@ class _Imports extends Fake implements ImportExportService {
     if (_library.transferGate case final gate?) await gate.future;
     return ExportResult(filePath: metadata.id, format: format);
   }
+
+  @override
+  Future<ExportResult> exportFolder({
+    required String folderId,
+    ExportFormat noteFormat = ExportFormat.json,
+  }) async => ExportResult(filePath: folderId, format: noteFormat);
+
+  @override
+  Future<ExportResult> exportItems({
+    required Set<String> noteIds,
+    required Set<String> folderIds,
+    required ExportFormat noteFormat,
+  }) async => ExportResult(
+    filePath: [...folderIds, ...noteIds].join('+'),
+    format: noteFormat,
+  );
+
+  @override
+  Future<void> shareExport(ExportResult result) async =>
+      _library.acts.add('send ${result.filePath} ${result.format!.name}');
 }
 
 /// The bar and the counters of an editor nobody types in.
