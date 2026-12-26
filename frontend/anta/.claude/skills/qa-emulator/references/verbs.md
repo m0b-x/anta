@@ -67,7 +67,7 @@ Every acting verb also takes `--wait T` / `--wait-gone T` / `--wait-timeout S`
 
 ### The Mac's verbs (2026-12-25)
 
-For the desktop build alone (`-d macos` on every one): a phone has no pointer and no window, and answers these with exit 1 and "is not available on …". Each takes the acting verbs' flags, except beside `--quits`. The output column is the shape of the line the tool prints: the points are examples, and `…` stands for the target's dump line. The suite that uses them is `qa pass mac -d macos` (`tool/qa/flows/mac/`; two minutes at twelve flows).
+For the desktop build alone (`-d macos` on every one): a phone has no pointer and no window, and answers these with exit 1 and "is not available on …". Each takes the acting verbs' flags, except beside `--quits`. The output column is the shape of the line the tool prints: the points are examples, and `…` stands for the target's dump line. The suite that uses them is `qa pass mac -d macos` (`tool/qa/flows/mac/`; about ten seconds a flow).
 
 | Verb | Example | Output |
 | --- | --- | --- |
