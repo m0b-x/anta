@@ -1,0 +1,510 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:re_editor/re_editor.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/models/folder.dart' as model;
+import 'package:anta/models/item_label.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_change.dart';
+import 'package:anta/models/note_metadata.dart';
+import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_exit_flush.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/auth_service.dart';
+import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/loading_service.dart';
+import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/note_position_service.dart';
+import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/quit_guard.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
+import 'package:anta/widgets/modern_editor_wrapper.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
+
+import '../../support/mac_layout_variant.dart';
+import 'shell_harness.dart';
+
+const String editorFolder = 'folder-1';
+
+/// The notes' storage, in memory: what a page wrote is read off it, and a
+/// gate holds a write or a title lookup until the test lets it go, all on the
+/// fake clock.
+class NoteShelf extends Fake implements NoteStorageService {
+  final Map<String, LazyNote> _rows = {};
+  final Set<String> _deleted = {};
+
+  /// Synchronous for no reason but the order: a listener hears of a merge in
+  /// the call that made it.
+  final _changes = StreamController<NoteChange>.broadcast(sync: true);
+  int _created = 0;
+
+  /// Every body a write carried, in the order the writes landed.
+  final List<String> writes = [];
+
+  Completer<void>? createGate;
+  Completer<void>? updateGate;
+  Completer<void>? titleGate;
+
+  /// While true every write to a stored note fails, as on a full disk.
+  bool failsUpdates = false;
+
+  /// The ids of the notes a page created, oldest first.
+  List<String> get created => [for (var i = 1; i <= _created; i++) 'new-$i'];
+
+  String? bodyOf(String id) => _rows[id]?.content;
+
+  /// The bodies of the notes a page created.
+  List<String?> get createdBodies => [for (final id in created) bodyOf(id)];
+
+  NoteMetadata put(String id, String body, {String title = ''}) {
+    final now = DateTime(2026, 12, 1);
+    final metadata = NoteMetadata(
+      id: id,
+      folderId: editorFolder,
+      title: title,
+      preview: body,
+      contentLength: body.length,
+      chunkCount: 1,
+      isCompressed: false,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _rows[id] = LazyNote(
+      metadata: metadata,
+      content: body,
+      isContentLoaded: true,
+    );
+    return metadata;
+  }
+
+  /// A sync pull merged [body] into [id] from another device.
+  void merge(String id, String body) {
+    put(id, body, title: _rows[id]!.title);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.updated,
+        noteId: id,
+        folderId: editorFolder,
+        remote: true,
+        remoteContent: body,
+      ),
+    );
+  }
+
+  /// A sync pull merged the delete of [id] from another device.
+  void mergeDelete(String id) {
+    _deleted.add(id);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.deleted,
+        noteId: id,
+        folderId: editorFolder,
+        remote: true,
+      ),
+    );
+  }
+
+  @override
+  Stream<NoteChange> get changes => _changes.stream;
+
+  @override
+  Stream<void> get shareFactsChanged => const Stream.empty();
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<LazyNote?> loadNoteWithContent(String noteId) async => _rows[noteId];
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
+      _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
+
+  @override
+  Future<bool> noteTitleExistsInFolder({
+    required String folderId,
+    required String title,
+    String? excludeId,
+  }) async {
+    await titleGate?.future;
+    return false;
+  }
+
+  @override
+  Future<NoteMetadata> createNote({
+    required String folderId,
+    required String title,
+    required String content,
+    ItemLabel label = ItemLabel.none,
+  }) async {
+    await createGate?.future;
+    writes.add(content);
+    return put('new-${++_created}', content, title: title);
+  }
+
+  @override
+  Future<NoteMetadata?> updateNote({
+    required String noteId,
+    String? title,
+    String? content,
+    NoteMetadata? current,
+  }) async {
+    await updateGate?.future;
+    if (failsUpdates) throw StateError('updateNote failed');
+    final row = _rows[noteId];
+    if (row == null || _deleted.contains(noteId)) return null;
+    final body = content ?? row.content!;
+    writes.add(body);
+    return put(noteId, body, title: title ?? row.title);
+  }
+
+  bool isDeleted(String id) => _deleted.contains(id);
+
+  @override
+  Future<void> deleteNote(String noteId) async => _deleted.add(noteId);
+
+  @override
+  Future<PaginatedNotes> loadNotesPaginated({
+    String? folderId,
+    int page = 1,
+    int pageSize = 20,
+    NotesSortOrder sortOrder = NotesSortOrder.updatedDesc,
+    bool ownOnly = false,
+  }) async => const PaginatedNotes(
+    notes: [],
+    currentPage: 1,
+    totalPages: 1,
+    totalCount: 0,
+    hasMore: false,
+  );
+
+  /// A bloc's to call as it closes, and nothing in the real service either.
+  @override
+  void dispose() {}
+}
+
+class _Folders extends Fake implements FolderStorageService {
+  @override
+  Future<model.Folder?> getFolderById(
+    String folderId, {
+    bool includeDeleted = true,
+    bool forceRefresh = false,
+  }) async => null;
+
+  @override
+  Future<String> nearestLiveFolderId(String folderId) async => folderId;
+}
+
+/// The real note editor in the Mac's shell, over a [NoteShelf].
+///
+/// The notes never touch a database. The page's settings, reading position
+/// and toolbar do: their services are singletons on the app's own database
+/// with no seam for a fake, so it is opened once in [open], outside the fake
+/// clock, and answers only while [settle] lends the test real time.
+///
+/// Where a note lands is this harness's to say, for `shellPlaces` has no rule
+/// for one yet: beside the list from the list, one level deeper from the
+/// detail. Built with `seated: false` the app's own rules stand, and a note
+/// is a route over the window, as on the build.
+class SeatedEditorHarness {
+  SeatedEditorHarness._(this._bars, this.counters);
+
+  final MarkdownBarBloc _bars;
+  final CounterBloc counters;
+
+  late NoteShelf shelf;
+  late ShellHarness shell;
+  late UnsavedWorkRegistry unsavedWork;
+
+  static late Directory _directory;
+  static late AppDatabase _database;
+
+  /// From `setUpAll`: the services that need real time to open.
+  static Future<SeatedEditorHarness> open() async {
+    _directory = await Directory.systemTemp.createTemp('anta_seated_editor');
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => _directory.path,
+        );
+    _database = await AppDatabase.getInstance();
+    await _database.customSelect('SELECT 1').get();
+    await NotePositionService.getInstance();
+    await SettingsService.getInstance();
+    final counters = CounterBloc(
+      counterService: await CounterService.getInstance(),
+    )..add(const LoadCounters());
+    await counters.stream.firstWhere((state) => state is CounterLoaded);
+    return SeatedEditorHarness._(
+      MarkdownBarBloc(barService: await MarkdownBarService.getInstance()),
+      counters,
+    );
+  }
+
+  /// From `tearDownAll`.
+  Future<void> close() async {
+    await _bars.close();
+    await counters.close();
+    await GetIt.I.reset();
+    await _database.close();
+    await _directory.delete(recursive: true);
+  }
+
+  /// From `setUp`: an empty shelf, holding the notes [notes] names.
+  Future<void> begin({required Map<String, String> notes}) async {
+    await GetIt.I.reset();
+    shelf = NoteShelf();
+    notes.forEach((id, body) => shelf.put(id, body, title: 'Title of $id'));
+    unsavedWork = UnsavedWorkRegistry();
+    final position = await NotePositionService.getInstance();
+    for (final id in notes.keys) {
+      await position.deletePosition(id);
+    }
+    GetIt.I
+      ..registerSingleton<NoteStorageService>(shelf)
+      ..registerSingleton<FolderStorageService>(_Folders())
+      ..registerSingleton<AuthService>(NoOpAuthService())
+      ..registerSingleton<UnsavedWorkRegistry>(unsavedWork)
+      ..registerFactory<OptimizedNoteBloc>(
+        () => OptimizedNoteBloc(storageService: shelf),
+      );
+  }
+
+  /// Mounts the shell with [list] in the list column and nothing beside it.
+  Future<void> pump(
+    WidgetTester tester, {
+    required Size surface,
+    bool seated = true,
+    Widget list = const StubPage('list'),
+  }) async {
+    PagePlace noteRule(ShellColumn? from) =>
+        from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail;
+    shell = ShellHarness(
+      places: {
+        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
+        if (seated) NavDestinationKind.note: noteRule,
+        if (seated) UnstampedPage.newNote: noteRule,
+      },
+    );
+    useMacLayout(tester, surface: surface);
+    final appWide = OptimizedNoteBloc(storageService: shelf);
+    addTearDown(() => unawaited(appWide.close()));
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<OptimizedNoteBloc>.value(value: appWide),
+          BlocProvider<MarkdownBarBloc>.value(value: _bars),
+          BlocProvider<CounterBloc>.value(value: counters),
+        ],
+        child: shell.app(),
+      ),
+    );
+    unawaited(shell.open(allNotesPlace, page: list));
+    await tester.pump();
+  }
+
+  /// Opens the note [id], or a new one for null, by the call the app opens a
+  /// note with, as asked for from the page [from] is in; answers its editor
+  /// once it takes text.
+  Future<Editor> openNote(
+    WidgetTester tester, {
+    required String? id,
+    Finder? from,
+  }) async {
+    final before = _pages.evaluate().toSet();
+    unawaited(
+      AppNavigator.toNoteEditor(
+        tester.element((from ?? find.text('page list')).first),
+        folderId: editorFolder,
+        noteId: id,
+        metadata: id == null ? null : await shelf.getNoteMetadata(id),
+      ),
+    );
+    await tester.pump();
+    final page = _pages.evaluate().singleWhere((it) => !before.contains(it));
+    final editor = Editor._(page as StatefulElement);
+    await settleUntil(tester, () => editor.isReady);
+    // A route has slid in by then, and nothing has been typed yet.
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    return editor;
+  }
+
+  static final Finder _pages = find.byType(
+    OptimizedNoteEditorPage,
+    skipOffstage: false,
+  );
+
+  /// Lends the page's database real time, then draws what it answered. Each
+  /// round moves the fake clock by [_round] alone, so an exit under test is
+  /// over long before the auto-save's debounce.
+  static Future<void> settle(WidgetTester tester, {int rounds = 12}) async {
+    for (var i = 0; i < rounds; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(_round);
+    }
+  }
+
+  static const Duration _round = Duration(milliseconds: 5);
+
+  static Future<void> settleUntil(
+    WidgetTester tester,
+    bool Function() ready,
+  ) async {
+    for (var i = 0; i < 200; i++) {
+      if (ready()) return;
+      await settle(tester, rounds: 1);
+    }
+    fail('the awaited condition never held');
+  }
+
+  /// Lets every timer a page could still write from run out: the debounce,
+  /// the retries and the periodic sweep.
+  static Future<void> outlastAutoSave(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+  }
+
+  /// The window loses the keys and is then hidden, as macOS reports a ⌘H or a
+  /// closed window: the states the page hears, and on `hidden` the flush
+  /// `main.dart` starts beside them.
+  Future<void> hideWindow(WidgetTester tester) async {
+    windowLosesKeys(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    unawaited(unsavedWork.flushAll());
+    await settle(tester);
+  }
+
+  /// `inactive` alone: another app is in front.
+  void windowLosesKeys(WidgetTester tester) {
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  }
+
+  /// The answer the app gives a quit, from the same two steps `main.dart`
+  /// takes: the forms are asked, then the unsaved work is flushed.
+  Future<AppExitResponse?> askToQuit(WidgetTester tester) async {
+    AppExitResponse? answer;
+    unawaited(
+      answerExitRequest(
+        mayQuit: QuitGuard.instance.mayQuit,
+        flush: () =>
+            flushBeforeAppExit(unsavedWork: unsavedWork, afterwards: const []),
+      ).then((response) => answer = response),
+    );
+    await settleUntil(tester, () => answer != null);
+    return answer;
+  }
+
+  /// Unmounts the app before the body ends: a page's timers end in its
+  /// `dispose`, and the binding counts what is left. The last pump is for a
+  /// read still out then, whose loading bar waits on a timer of its own.
+  static Future<void> unmount(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    await tester.pump(LoadingService.showDelay);
+  }
+}
+
+/// One mounted editor page.
+class Editor {
+  Editor._(this.page) : _state = page.state;
+
+  final StatefulElement page;
+  final State _state;
+
+  bool get isMounted => _state.mounted;
+
+  /// The widgets of [type] in this page alone, covered or not.
+  Finder _in(Type type) => find.descendant(
+    of: find.byElementPredicate(
+      (element) => identical(element, page),
+      skipOffstage: false,
+    ),
+    matching: find.byType(type, skipOffstage: false),
+    skipOffstage: false,
+  );
+
+  Finder get _wrapper => _in(ModernEditorWrapper);
+
+  bool get isReady => _wrapper.evaluate().isNotEmpty;
+
+  ModernEditorWrapper get _editor =>
+      _wrapper.evaluate().single.widget as ModernEditorWrapper;
+
+  CodeLineEditingController get _controller => _editor.controller;
+
+  String get text => _controller.text;
+
+  FocusNode get focusNode => _editor.focusNode;
+
+  ScaffoldState get scaffold =>
+      (_in(Scaffold).evaluate().first as StatefulElement).state
+          as ScaffoldState;
+
+  /// What the page's `_isCurrentRoute` answers: the same read, from the same
+  /// context.
+  bool get readsAsCurrentRoute => ModalRoute.of(page)?.isCurrent ?? false;
+
+  Future<void> moveCaret(WidgetTester tester, int offset) async {
+    _controller.selection = CodeLineSelection.collapsed(
+      index: 0,
+      offset: offset,
+    );
+    await tester.pump();
+  }
+
+  /// Gives the note [title] through the bar's rename dialog.
+  Future<void> rename(WidgetTester tester, String title) async {
+    tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(EditableText),
+      ),
+      title,
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  /// Types [text] at the end, by the path a keystroke takes once the input
+  /// method has handed it over.
+  Future<void> type(WidgetTester tester, String text) async {
+    final last = _controller.codeLines.length - 1;
+    _controller
+      ..selection = CodeLineSelection.collapsed(
+        index: last,
+        offset: _controller.codeLines[last].text.length,
+      )
+      ..replaceSelection(text);
+    await tester.pump();
+  }
+}

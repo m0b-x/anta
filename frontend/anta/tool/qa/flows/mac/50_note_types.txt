@@ -1,0 +1,20 @@
+# A line typed into a note is there when the note is opened again: the way
+# back wrote it, on the road a note takes today, a page over the window.
+# - Back is pressed right after the typing, long before the auto-save's 5 s,
+#   and with no step between that could take the app out of focus, which
+#   writes too: what is read back is the exit's own write.
+# - It is the page's arrow, which passes the exit; 05_quit has the other way
+#   out of a note just typed in.
+tap "Money" --wait "January"
+tap "January" --wait id:editor-body
+expect --absent id:sidebar-list --absent "QA typed line"
+tap id:editor-body
+type "QA typed line"
+key enter
+tap id:nav-back --wait-gone id:editor-body
+tap "January" --wait id:editor-body
+expect "QA typed line"
+shot 50_reopened
+tap id:nav-back --wait-gone id:editor-body
+expect "January"
+errors --strict
