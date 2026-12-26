@@ -36,6 +36,7 @@ import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/quick_alarm_request.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
@@ -193,14 +194,20 @@ class SeatedCalendar {
   }
 
   /// Replaces the bloc by a new one over the same store, as a launch does, or
-  /// without [loads] by one that has yet to read it. Called before the page is
-  /// pumped.
-  Future<void> relaunch(WidgetTester tester, {bool loads = true}) =>
-      real(tester, () async {
-        await bloc.close();
-        bloc = CalendarBloc(service: await CalendarEventService.getInstance());
-        if (loads) await _dispatch(const LoadCalendarEvents());
-      });
+  /// without [loads] by one that has yet to read it. It shares through [share]
+  /// if one is given. Called before the page is pumped.
+  Future<void> relaunch(
+    WidgetTester tester, {
+    bool loads = true,
+    ShareService? share,
+  }) => real(tester, () async {
+    await bloc.close();
+    bloc = CalendarBloc(
+      service: await CalendarEventService.getInstance(),
+      shareService: share == null ? null : () async => share,
+    );
+    if (loads) await _dispatch(const LoadCalendarEvents());
+  });
 
   /// Makes the event [id] the partner's, linking [noteId] if one is given.
   /// Called before the page is pumped.

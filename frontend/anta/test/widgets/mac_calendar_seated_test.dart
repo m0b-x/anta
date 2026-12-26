@@ -43,8 +43,10 @@ import 'package:anta/widgets/calendar_day_column.dart';
 import 'package:anta/widgets/calendar_filter_chips.dart';
 import 'package:anta/widgets/calendar_month_header.dart';
 import 'package:anta/widgets/day_summary_panel.dart';
+import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/event_template_picker_sheet.dart';
+import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
 import 'package:anta/widgets/quick_alarm_sheet.dart';
 import 'package:anta/widgets/upcoming_agenda_view.dart';
@@ -1668,7 +1670,32 @@ void main() {
       expect(calendar.shell.controller.section, calendarPlace);
       expect(find.byType(AlertsPage), findsNothing);
       expect(calendar.selected, SeatedCalendar.one);
-      expect(calendar.details, findsOneWidget);
+      expect(
+        find.descendant(of: calendar.panel, matching: calendar.details),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('lands on its day in a calendar that was left behind', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      unawaited(calendar.shell.open(alertsPlace));
+      await calendar.settle(tester);
+      expect(calendar.page, findsNothing);
+      unawaited(
+        AppNavigator.toCalendarOccurrence(
+          day: SeatedCalendar.one,
+          eventId: 'dentist',
+        ),
+      );
+      await calendar.settle(tester);
+      expect(calendar.shell.controller.path, [calendarPlace]);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(
+        find.descendant(of: calendar.panel, matching: calendar.details),
+        findsOneWidget,
+      );
     });
 
     testWidgets('with the calendar shown, turns it to the day and opens the '
@@ -1684,7 +1711,10 @@ void main() {
       expect(calendar.page, findsOneWidget);
       expect(calendar.selected, SeatedCalendar.may);
       expect(calendar.cell(SeatedCalendar.may), findsOneWidget);
-      expect(calendar.details, findsOneWidget);
+      expect(
+        find.descendant(of: calendar.panel, matching: calendar.details),
+        findsOneWidget,
+      );
       expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
     });
 
@@ -1721,29 +1751,164 @@ void main() {
         find.byType(QuickAlarmSheet),
       ),
     ]) {
-      testWidgets('today: with unsaved input over the calendar $name opens '
-          'over that page, and the way back is dropped', (tester) async {
-        await calendar.pump(tester);
-        calendar.shell.cover(const _Unsaved());
+      /// Shows [_Unsaved] over the calendar, with a page of its own over it, or
+      /// as a section of its own, and asks for [name].
+      Future<_UnsavedState> askPast(
+        WidgetTester tester, {
+        required bool isOver,
+      }) async {
+        if (isOver) {
+          await calendar.pump(tester);
+          calendar.shell.cover(const _Unsaved());
+          await calendar.settle(tester);
+          calendar.shell.cover(const StubPage('over'));
+        } else {
+          await calendar.pumpShell(tester);
+          unawaited(
+            calendar.shell.open(alertsPlace, page: const _Unsaved()),
+          );
+        }
         await calendar.settle(tester);
-        final page = tester.state<_UnsavedState>(find.byType(_Unsaved));
-
+        final page = tester.state<_UnsavedState>(
+          find.byType(_Unsaved, skipOffstage: false),
+        );
         unawaited(go());
         await calendar.settle(tester);
         expect(page.asked, 1);
-        expect(arrived, findsOneWidget);
-
-        page.answer.complete(true);
-        await calendar.settle(tester);
-        expect(page.mounted, isTrue);
-        expect(arrived, findsOneWidget);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await calendar.settle(tester);
         expect(arrived, findsNothing);
-        expect(find.text('unsaved').hitTestable(), findsOneWidget);
-      });
+        expect(calendar.selected, SeatedCalendar.june);
+        return page;
+      }
+
+      for (final (where, isOver) in [
+        ('over the calendar', true),
+        ('in its place', false),
+      ]) {
+        testWidgets('with unsaved input $where $name waits, and arrives when '
+            'the page may go', (tester) async {
+          final page = await askPast(tester, isOver: isOver);
+          page.answer.complete(true);
+          await calendar.settle(tester);
+          expect(page.mounted, isFalse);
+          expect(calendar.shell.controller.path, [calendarPlace]);
+          expect(arrived, findsOneWidget);
+          expect(
+            find.descendant(of: calendar.panel, matching: arrived),
+            findsOneWidget,
+          );
+        });
+
+        testWidgets('with unsaved input $where that is kept $name is dropped '
+            'for good', (tester) async {
+          final page = await askPast(tester, isOver: isOver);
+          page.answer.complete(false);
+          await calendar.settle(tester);
+          expect(page.mounted, isTrue);
+          expect(arrived, findsNothing);
+
+          page.isClean = true;
+          if (isOver) {
+            calendar.shell.controller.leaveToFirst(ShellColumn.detail);
+            await calendar.settle(tester);
+          } else {
+            await calendar.openCalendar(tester);
+          }
+          expect(page.mounted, isFalse);
+          expect(calendar.page, findsOneWidget);
+          expect(calendar.selected, SeatedCalendar.june);
+          expect(arrived, findsNothing);
+          expect(calendar.panel, findsNothing);
+        });
+      }
     }
+
+    testWidgets('of two events asked for past a page, the newest arrives', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      calendar.shell.cover(const _Unsaved());
+      await calendar.settle(tester);
+      final page = tester.state<_UnsavedState>(find.byType(_Unsaved));
+      for (final event in [SeatedCalendar.legDay, SeatedCalendar.dentist]) {
+        unawaited(
+          AppNavigator.toCalendarOccurrence(
+            day: event.startDate,
+            eventId: event.id,
+          ),
+        );
+        await calendar.settle(tester);
+      }
+      page.answer.complete(true);
+      await calendar.settle(tester);
+      expect(page.asked, 1);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(
+        tester.widget<EventDetailSheet>(calendar.details).event.id,
+        'dentist',
+      );
+    });
+
+    group('from a page over the window', () {
+      Future<void> pushOver(WidgetTester tester, Widget page) async {
+        await calendar.pumpShell(tester);
+        unawaited(calendar.shell.open(alertsPlace));
+        unawaited(calendar.shell.open(settingsPlace, page: page));
+        await calendar.settle(tester);
+        calendar.shell.routes.pushed.clear();
+      }
+
+      testWidgets('takes the content column, that page and its list gone', (
+        tester,
+      ) async {
+        await pushOver(tester, const StubPage('sharing'));
+        unawaited(
+          showFormSheet<void>(
+            calendar.shell.navigator.context,
+            kind: FormSheetKind.subSheet,
+            builder: (_) => const Text('events'),
+          ),
+        );
+        await calendar.settle(tester);
+        unawaited(
+          AppNavigator.toCalendarOccurrenceFromList(
+            day: SeatedCalendar.one,
+            eventId: 'dentist',
+          ),
+        );
+        await calendar.settle(tester);
+        expect(find.text('events'), findsNothing);
+        expect(find.text('page sharing'), findsNothing);
+        expect(calendar.shell.routes.pushed, isEmpty);
+        expect(calendar.shell.controller.path, [calendarPlace]);
+        expect(calendar.selected, SeatedCalendar.one);
+        expect(
+          find.descendant(of: calendar.panel, matching: calendar.details),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('that asks before it goes opens over it, as on the phone', (
+        tester,
+      ) async {
+        await pushOver(
+          tester,
+          const PopScope(canPop: false, child: StubPage('typed')),
+        );
+        unawaited(
+          AppNavigator.toCalendarOccurrence(
+            day: SeatedCalendar.one,
+            eventId: 'dentist',
+          ),
+        );
+        await calendar.settle(tester);
+        expect(calendar.details, findsOneWidget);
+        expect(calendar.shell.routes.pushed, hasLength(1));
+        expect(
+          find.text('page typed', skipOffstage: false),
+          findsOneWidget,
+        );
+      });
+    });
   });
 }
 

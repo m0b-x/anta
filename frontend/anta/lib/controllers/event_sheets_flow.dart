@@ -14,6 +14,7 @@ import '../constants/event_alerts.dart';
 import '../constants/event_presence.dart';
 import '../constants/occurrence_descriptions.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_event.dart';
@@ -46,6 +47,7 @@ import '../widgets/event_description_sheet.dart';
 import '../widgets/event_detail_sheet.dart';
 import '../widgets/event_editor_sheet.dart';
 import '../widgets/form_menu_item.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../widgets/shared_event_sheet.dart';
 import 'alert_permission_check.dart';
@@ -462,12 +464,32 @@ class EventSheetsFlow {
 
   /// A partner's event left while its sheet or its menu was open: [name] is
   /// the partner's as it opened, for the pair can have ended with it.
-  static void _sayGone(BuildContext context, String name) =>
-      OverlaySnackbar.show(
-        context,
-        ShareCopy.sentence(AppLocalizations.of(context)!.shareGoneEvent(name)),
-        duration: AppConstants.snackbarDuration,
-      );
+  static void _sayGone(BuildContext context, String name) => _say(
+    context,
+    ShareCopy.sentence(AppLocalizations.of(context)!.shareGoneEvent(name)),
+  );
+
+  /// A message of the trip, over whichever of its sheets is open.
+  ///
+  /// It is raised with the page's context, and on the Mac a message sits in
+  /// what raised it: while a panel lies over the window that is the window,
+  /// and over the bare page and beside a popover the page's column.
+  static void _say(
+    BuildContext context,
+    String message, {
+    Duration duration = AppConstants.snackbarDuration,
+  }) => OverlaySnackbar.showContent(
+    context,
+    content: Text(message),
+    duration: duration,
+    area: _isPanelOpen ? SnackbarArea.window : null,
+  );
+
+  /// Whether one of the Mac's panels lies over the window. Told by the routes:
+  /// the slot is held for a popover and between two sheets as well.
+  static bool get _isPanelOpen => AppNavigator.routeObserver.mountedRoutes.any(
+    (route) => route is FormPanelRoute && route.isActive,
+  );
 
   /// [copy] of an event of [name]'s, just made, in the editor.
   Future<void> _openCopy(
@@ -477,15 +499,19 @@ class EventSheetsFlow {
     String name,
   ) async {
     final l10n = AppLocalizations.of(context)!;
-    final editor = editorSheet(context, initialEvent: copy, occurrenceDay: day);
+    void say() => _say(context, l10n.sharedEventCopied(name));
+    final isMac = MacLayout.active;
+    final editor = editorSheet(
+      context,
+      initialEvent: copy,
+      occurrenceDay: day,
+      onOpen: isMac ? say : null,
+    );
     // Raised once the editor's route is in, on the overlay above it:
     // the copy is what the editor shows, and the line says it no longer
-    // follows the partner's event.
-    OverlaySnackbar.show(
-      context,
-      l10n.sharedEventCopied(name),
-      duration: AppConstants.snackbarDuration,
-    );
+    // follows the partner's event. The Mac waits for the route itself, which
+    // is not in yet where the share service has to be asked first.
+    if (!isMac) say();
     await editor;
   }
 
@@ -536,11 +562,7 @@ class EventSheetsFlow {
     } catch (e, st) {
       debugPrint('[EventSheetsFlow] copy to my calendar failed: $e\n$st');
       if (context.mounted) {
-        OverlaySnackbar.show(
-          context,
-          AppLocalizations.of(context)!.error('$e'),
-          duration: AppConstants.snackbarDuration,
-        );
+        _say(context, AppLocalizations.of(context)!.error('$e'));
       }
       return null;
     }
@@ -946,6 +968,7 @@ class EventSheetsFlow {
     DateTime? occurrenceDay,
     String? pendingOccurrenceDescription,
     bool showBack = false,
+    VoidCallback? onOpen,
   }) async {
     // A pull can tombstone the event between the tap that opened the trip and
     // this one: the form would then save an event that no longer exists, and
@@ -982,7 +1005,7 @@ class EventSheetsFlow {
     // The mark the switch starts from and a Save is a flip against: Sync &
     // sharing, opened from the form, can clear it, and the form is told.
     var storedMark = initialEvent?.markedShared ?? false;
-    final result = await EventEditorSheet.show(
+    final editor = EventEditorSheet.show(
       context,
       defaultDate: initialEvent?.startDate ?? day ?? DateTime.now(),
       initialEvent: initialEvent,
@@ -1011,6 +1034,8 @@ class EventSheetsFlow {
               );
             },
     );
+    onOpen?.call();
+    final result = await editor;
     if (result == null || !context.mounted) return result;
     final bloc = context.read<CalendarBloc>();
     switch (result) {
@@ -1134,11 +1159,7 @@ class EventSheetsFlow {
         AppLocalizations.of(context)!,
       );
       if (_guard.isOpen) {
-        OverlaySnackbar.show(
-          context,
-          message,
-          duration: AppConstants.snackbarDuration,
-        );
+        _say(context, message);
       } else {
         CustomSnackbar.show(context, message);
       }
@@ -1174,11 +1195,7 @@ class EventSheetsFlow {
           ? l10n.shareNeedsSync
           : l10n.shareChangeFailed;
       if (_guard.isOpen) {
-        OverlaySnackbar.show(
-          context,
-          message,
-          duration: AppConstants.snackbarErrorDuration,
-        );
+        _say(context, message, duration: AppConstants.snackbarErrorDuration);
       } else {
         CustomSnackbar.showError(context, message);
       }
@@ -1208,7 +1225,8 @@ class EventSheetsFlow {
       actionIdentifier: SemanticsIds.snackbarUndo,
       onAction: () =>
           bloc.add(SetEventShared(eventId: event.id, shared: !shared)),
-      overSheet: _guard.isOpen,
+      // As in [_say]: on the Mac it says whose bottom the bar sits at.
+      overSheet: MacLayout.active ? _isPanelOpen : _guard.isOpen,
     );
   }
 

@@ -109,6 +109,14 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
   - In a test the bloc answers on real time: a held key needs the day drawn before the grid moves and the bloc's answer after it (`hold` in `mac_calendar_keys_test.dart`), or a month is told a frame late and the package slides back.
   - Between two `window click` steps of a flow lies the harness's time, not a hand's; `click --double` is a pair.
   - The grid is a semantics node named as the page is, so "Calendar" is said by the heading, the grid and the sidebar's row.
+- **From the popover slice.** `showFormSheet(anchor:)` makes a `subSheet` or a `filler` a `FormPopoverRoute`; `placeFormPopover` is its place, a pure function. The place is read at opening and when the window is resized, and the last rectangle is kept by the anchor's context, so a trip through Edit comes back to a chip that left the grid. An anchor that is gone and was never stood beside, or a popover already open, gives a panel.
+  - A chip's anchor is the context `FormSheetAnchor` hands its builder: the route tells that one it is open, and it alone is built again. A control without a look of its own passes any context inside itself.
+  - `FormPopoverName` names the route from outside the sheet, for the header does not name it on a Mac. The ✕ has the keys from the start and shows it, after a click too.
+  - Nothing behind a popover or a panel is in the semantics tree: a flow clicks beside one by a point.
+  - `EventSheetsFlow._say` is the one road of the trip's messages, and asks the routes, not the slot, whether a panel is open. A message raised for a sheet waits for that sheet's route (`onOpen`): a form that asks the share service first is late.
+  - A request for an event or a quick alarm waits in `AppNavigator._onceShown` for a page that asks before it goes: one at a time, the newest, dropped by the first other move of the shell. Pages over the whole window go first (`_uncoverShell`), unless one asks before it goes or has a sheet open.
+  - Not there yet: a card of Overview or of the Report, and a check's page, open the details through a flow of their own, in place and as a panel. A share notice's View counts a panel as closable, not a popover (`share_notice_listener.dart`), and waits until it is closed.
+  - At 700 × 480 a cell draws bars: only a card has a popover there. It is as high as the window allows and can lie under the window's own buttons.
 
 ## 7. Slices
 

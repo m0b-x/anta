@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,16 +10,23 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/constants/calendar_cell_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_panel_mode.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/share_overview.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/widgets/day_timeline_view.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/shared_event_sheet.dart';
 
+import '../support/fake_share_service.dart';
 import 'support/seated_calendar_harness.dart';
 
 /// The small window an event's details stand in beside its title or its card
@@ -530,6 +539,128 @@ void main() {
       expect(inPopover(tester), isTrue);
       await escape(tester);
       expect(FocusManager.instance.primaryFocus, keys);
+    });
+  });
+
+  group('a message', () {
+    const audience = ShareAudience(
+      id: 'pair',
+      displayName: 'Maria',
+      members: [],
+    );
+    final change = ShareChange(sharedEvents: [SeatedCalendar.dentist]);
+
+    void expectMessage(
+      WidgetTester tester,
+      String words, {
+      required SnackbarArea area,
+    }) {
+      final message = find.byType(OverlaySnackbarBody);
+      expect(
+        find.descendant(of: message, matching: find.textContaining(words)),
+        findsOneWidget,
+      );
+      final start = area == SnackbarArea.window
+          ? 0.0
+          : calendar.shell.controller.contentStart.value;
+      expect(
+        tester
+            .getCenter(
+              find.descendant(
+                of: message,
+                matching: find.byType(PhysicalModel),
+              ),
+            )
+            .dx,
+        moreOrLessEquals((start + wide.width) / 2, epsilon: 0.5),
+      );
+    }
+
+    /// Saves the dentist's form as shared.
+    Future<void> saveShared(WidgetTester tester) async {
+      await calendar.click(tester, calendar.byId(SemanticsIds.eventDetailEdit));
+      Navigator.of(
+        tester.element(editor),
+      ).pop(EventEditorSaved(SeatedCalendar.dentist, shared: true));
+      await calendar.settle(tester);
+      expect(editor, findsNothing);
+      expect(calendar.details, findsOneWidget);
+    }
+
+    for (final hasPanel in [true, false]) {
+      final where = hasPanel ? 'under a panel' : 'beside a popover';
+      final area = hasPanel ? SnackbarArea.window : SnackbarArea.content;
+
+      Future<void> openDetails(WidgetTester tester) async {
+        await calendar.pump(tester, day: june);
+        if (hasPanel) {
+          unawaited(
+            AppNavigator.toCalendarOccurrence(
+              day: SeatedCalendar.one,
+              eventId: 'dentist',
+            ),
+          );
+          await calendar.settle(tester);
+        } else {
+          await calendar.click(tester, title('dentist', SeatedCalendar.one));
+        }
+        expect(calendar.panel, hasPanel ? findsOneWidget : findsNothing);
+        expect(calendar.popover, hasPanel ? findsNothing : findsOneWidget);
+      }
+
+      testWidgets('$where stands in the ${area.name}, and its Undo works once '
+          'that is gone', (tester) async {
+        final share = FakeShareService(availability: const ShareReady(audience))
+          ..nextChange = change;
+        await calendar.relaunch(tester, share: share);
+        await openDetails(tester);
+        await saveShared(tester);
+        expect(share.eventShares, [('dentist', true)]);
+        expectMessage(tester, 'Sharing', area: area);
+
+        await escape(tester);
+        expect(calendar.details, findsNothing);
+        expectMessage(tester, 'Sharing', area: area);
+        await calendar.click(tester, calendar.byId(SemanticsIds.snackbarUndo));
+        expect(share.eventShares.last, ('dentist', false));
+      });
+
+      testWidgets('$where that could not share stands in the ${area.name}', (
+        tester,
+      ) async {
+        await calendar.relaunch(tester, share: FakeShareService());
+        await openDetails(tester);
+        await saveShared(tester);
+        expectMessage(tester, "Sharing couldn't", area: area);
+      });
+    }
+
+    testWidgets("of a partner's event copied stands under the form it opened, "
+        'and of one that has gone over the bare page', (tester) async {
+      await calendar.makePartners(tester, 'leg');
+      await calendar.pump(tester, day: june);
+      await calendar.click(tester, title('leg', june));
+      await calendar.click(tester, calendar.byId(SemanticsIds.sharedEventCopy));
+      expect(
+        find.descendant(of: calendar.panel, matching: editor),
+        findsOneWidget,
+      );
+      expectMessage(tester, 'Copied', area: SnackbarArea.window);
+      await escape(tester);
+
+      await calendar.click(tester, title('leg', june));
+      await calendar.real(tester, () async {
+        final db = await AppDatabase.getInstance();
+        await db.sharedRowDao.writing(
+          () => db.customStatement(
+            "UPDATE calendar_events SET is_deleted = 1 WHERE id = 'leg'",
+          ),
+        );
+        await (await CalendarEventService.getInstance()).reload();
+      });
+      await calendar.dispatch(tester, const RefreshCalendarView());
+      expect(calendar.popover, findsNothing);
+      expectMessage(tester, 'no longer shares', area: SnackbarArea.content);
     });
   });
 }

@@ -566,17 +566,68 @@ abstract final class AppNavigator {
   ///
   /// Not from under a sheet or a dialog the collapse left standing: it may be
   /// the form of a page that would go.
+  ///
+  /// [onBack] is what the page is to be asked there. It runs in this call,
+  /// after the collapse, except over a page of the section that asks before it
+  /// goes ([_onceShown]): asked at once, the page would open a sheet over that
+  /// question, and the question's answer would then lead nowhere.
   static void _goBackOnto(
     NavigatorState navigator,
     List<Route<dynamic>> routes,
-    int index,
-  ) {
+    int index, {
+    VoidCallback? onBack,
+  }) {
+    // The newest request is the one that is served.
+    if (onBack != null) _stopWaiting?.call();
     _collapseOnto(navigator, routes, index);
     // After the pop, as in [popUntilFirst].
     final shell = AppNavigator.shell;
     if (shell != null && shell.isInFront && shell.isHome(routes[index])) {
       shell.showSection();
+      if (onBack == null) return;
+      _onceShown(
+        shell,
+        () => shell.stackOf(ShellColumn.detail).length == 1,
+        onBack,
+      );
+      return;
     }
+    onBack?.call();
+  }
+
+  /// Ends what [_onceShown] still waits with; null while nothing waits.
+  static VoidCallback? _stopWaiting;
+
+  /// Runs [act] once [isShown] of what [shell] was just asked to show: in this
+  /// call, or when the page that asks before it goes has let itself be taken.
+  ///
+  /// Where that page is kept, [act] is dropped for good. The shell says
+  /// nothing of a refusal, but whatever leads to the page later is a pick or
+  /// a way back of its own, and moves [ShellController.revision], which an
+  /// answered question does not.
+  static void _onceShown(
+    ShellController shell,
+    bool Function() isShown,
+    VoidCallback act,
+  ) {
+    _stopWaiting?.call();
+    if (isShown()) {
+      act();
+      return;
+    }
+    final asked = shell.revision;
+    late final VoidCallback stop;
+    void onMove() {
+      stop();
+      if (shell.revision == asked && isShown()) act();
+    }
+
+    stop = () {
+      shell.removeListener(onMove);
+      _stopWaiting = null;
+    };
+    _stopWaiting = stop;
+    shell.addListener(onMove);
   }
 
   /// The root browser's "All notes" row. Stamped: it holds no query and no
@@ -936,7 +987,9 @@ abstract final class AppNavigator {
   /// serve it in place instead of stacking a third.
   ///
   /// Such a view as the Mac's section is not above anything: the calendar
-  /// takes its place in the content column, as its sidebar row would.
+  /// takes its place in the content column, as its sidebar row would — where
+  /// that means a page with input to lose goes, once that page has let itself
+  /// be taken, and not at all if it stays.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -963,15 +1016,42 @@ abstract final class AppNavigator {
         );
       }
       if (index >= 0) {
-        pendingCalendarOccurrence.value = (day: day, eventId: eventId);
-        _goBackOnto(navigator, routes, index);
+        void ask() =>
+            pendingCalendarOccurrence.value = (day: day, eventId: eventId);
+        // The phone's page is asked while what goes still lies over it; the
+        // Mac's once it is back, for what lies over it may stay.
+        final isMac = shell != null;
+        if (!isMac) ask();
+        _goBackOnto(navigator, routes, index, onBack: isMac ? ask : null);
         return Future<void>.value();
       }
+      _uncoverShell(navigator, routes);
     }
     return rootPush<void>(
       CalendarPage(initialDay: day, initialEventId: eventId),
       destination: const NavDestination(NavDestinationKind.calendar),
     );
+  }
+
+  /// Takes the pages off that lie over the Mac's whole window, so that what
+  /// opens next is seated beside the sidebar as it is with none of them there:
+  /// the shell seats nothing while it is covered.
+  ///
+  /// They stay, and the next page opens over them as on the phone, where one
+  /// of them asks before it goes and where a sheet or a dialog is open: a pop
+  /// here asks nobody.
+  static void _uncoverShell(
+    NavigatorState navigator,
+    List<Route<dynamic>> routes,
+  ) {
+    final shell = AppNavigator.shell;
+    if (shell == null || !routes.last.isCurrent) return;
+    final home = routes.indexWhere(shell.isHome);
+    if (home < 0) return;
+    final mayGo = routes
+        .skip(home + 1)
+        .every((route) => route.popDisposition != RoutePopDisposition.doNotPop);
+    if (mayGo) _collapseOnto(navigator, routes, home);
   }
 
   /// [toCalendarOccurrence] for a tap on a list inside the app — a
@@ -1008,6 +1088,10 @@ abstract final class AppNavigator {
   /// root-pushed under the same `calendar` stamp. Published **after** the
   /// navigation, so a live page's listener runs once the collapse is under
   /// way and a pushed page finds the request waiting at mount.
+  ///
+  /// On the Mac the page may first have to wait for one that asks before it
+  /// goes, and is published to when it takes the content column: a request
+  /// that page's refusal left standing would open the sheet on the next visit.
   static Future<void> toCalendarQuickAlarm() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1016,16 +1100,30 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendar),
       );
       if (index >= 0) {
-        _goBackOnto(navigator, routes, index);
-        QuickAlarmRequest.instance.publish();
+        _goBackOnto(
+          navigator,
+          routes,
+          index,
+          onBack: QuickAlarmRequest.instance.publish,
+        );
         return Future<void>.value();
       }
     }
+    final shell = AppNavigator.shell;
+    final isSeated = shell != null && shell.isInFront;
     final pushed = rootPush<void>(
       const CalendarPage(),
       destination: const NavDestination(NavDestinationKind.calendar),
     );
-    QuickAlarmRequest.instance.publish();
+    if (isSeated) {
+      _onceShown(
+        shell,
+        () => shell.section?.kind == NavDestinationKind.calendar,
+        QuickAlarmRequest.instance.publish,
+      );
+    } else {
+      QuickAlarmRequest.instance.publish();
+    }
     return pushed;
   }
 

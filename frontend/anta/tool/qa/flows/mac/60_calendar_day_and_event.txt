@@ -6,7 +6,7 @@
 #   own. A day of today's month may be on no page of it. The suite's seed has
 #   no event there, so this flow brings the titles' one.
 # - A day cell has no id: it is named by its date, as in the calendar suite.
-# - The details are told from the page by the panel around them.
+# - The details are told from the page by the popover around them.
 # - A week is told by the same weekday a week later, which it cannot show.
 #   Today is no mark: the day column names it while it is selected.
 errors --strict
@@ -22,12 +22,12 @@ wait "{{longdate+7}}" --gone
 tap id:calendar-next --wait "{{longdate+7}}"
 expect --absent "{{longdate+14}}"
 tap "{{longdate+7}}" --wait id:event-row-qa-titles-next-week
-expect --absent id:mac-panel
+expect --absent id:mac-popover --absent id:mac-panel
 shot 60_week
 tap id:event-row-qa-titles-next-week --wait id:event-detail-edit
-expect id:mac-panel id:event-detail-close
+expect id:mac-popover id:event-detail-close --absent id:mac-panel
 shot 60_details
-tap id:event-detail-close --wait-gone id:mac-panel
+tap id:event-detail-close --wait-gone id:mac-popover
 expect id:calendar-month-title id:event-row-qa-titles-next-week
 tap id:calendar-format-month --settle 400
 expect "{{longdate+7}}" id:event-row-qa-titles-next-week

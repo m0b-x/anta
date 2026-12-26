@@ -7,6 +7,20 @@
     "holiday_profile": "germany",
     "calendar_fasting_traditions": "orthodox"
   },
+  "eventAlerts": [
+    {
+      "id": "qa-titles-next-week-notify",
+      "eventId": "qa-titles-next-week",
+      "mode": "notify",
+      "offsetMinutes": 0,
+      "daysBefore": 0,
+      "dayMinute": null,
+      "sound": null,
+      "enabled": true,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    }
+  ],
   "calendarEvents": [
     {
       "id": "qa-titles-trip",

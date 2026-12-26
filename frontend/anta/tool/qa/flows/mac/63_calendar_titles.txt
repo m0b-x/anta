@@ -14,9 +14,9 @@ wait id:calendar-title-qa-titles-trip-{{day}}
 expect id:calendar-title-qa-titles-walk-{{day}} id:calendar-more-events-{{day}} --absent id:calendar-title-qa-titles-reading-{{day}}
 shot 63_titles
 tap id:calendar-title-qa-titles-walk-{{day}} --wait id:event-detail-edit
-expect id:mac-panel id:event-detail-close
+expect id:mac-popover id:event-detail-close --absent id:mac-panel
 shot 63_details
-tap id:event-detail-close --wait-gone id:mac-panel
+tap id:event-detail-close --wait-gone id:mac-popover
 tap id:calendar-day-column-toggle --wait-gone id:panel-mode-day
 tap id:calendar-more-events-{{day}} --wait id:panel-mode-day
 expect id:event-row-qa-titles-reading --absent id:mac-panel
