@@ -1,0 +1,1204 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/alert_hub_entry.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_panel_mode.dart';
+import 'package:anta/models/event_alert.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/upcoming_agenda_filters.dart';
+import 'package:anta/pages/alerts_page.dart';
+import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/navigation_history_service.dart';
+import 'package:anta/services/page_seat.dart';
+import 'package:anta/services/shell_controller.dart';
+import 'package:anta/widgets/automation_id.dart';
+import 'package:anta/widgets/calendar_bottom_panel.dart';
+import 'package:anta/widgets/calendar_day_bars.dart';
+import 'package:anta/widgets/calendar_filter_chips.dart';
+import 'package:anta/widgets/event_editor_sheet.dart';
+import 'package:anta/widgets/event_template_picker_sheet.dart';
+import 'package:anta/widgets/month_year_picker_sheet.dart';
+import 'package:anta/widgets/quick_alarm_sheet.dart';
+import 'package:anta/widgets/upcoming_agenda_view.dart';
+
+import '../support/fake_alert_delivery.dart';
+import 'support/layout_errors.dart';
+import 'support/seated_calendar_harness.dart';
+import 'support/shell_harness.dart';
+
+/// What the phone's Calendar page does while it is seated in the Mac's
+/// content area, before `docs/macos-calendar.md` gives it an arrangement of
+/// its own. A case named "today: …" pins a gap that a later slice flips.
+void main() {
+  final calendar = SeatedCalendar.register();
+  final en = lookupAppLocalizations(const Locale('en'));
+
+  const small = SeatedCalendar.small;
+  const month = CalendarFormat.month;
+  const twoWeeks = CalendarFormat.twoWeeks;
+  const week = CalendarFormat.week;
+  const calendarPlace = NavDestination(NavDestinationKind.calendar);
+  const allNotesPlace = NavDestination(NavDestinationKind.allNotes);
+  const alertsPlace = NavDestination(NavDestinationKind.alerts);
+
+  final modeBar = find.byType(PanelModeBar);
+  final panel = find.byType(CalendarBottomPanel);
+  final expand = find.descendant(
+    of: modeBar,
+    matching: find.byType(IconButton),
+  );
+  final bar = find.byType(AppBar);
+  final editor = find.byType(EventEditorSheet);
+
+  double overflow(FlutterErrorDetails error) => double.parse(
+    RegExp(
+      r'overflowed by ([\d.]+) pixels on the bottom',
+    ).firstMatch(error.exceptionAsString())!.group(1)!,
+  );
+
+  /// Whether the empty day's column is what overflowed, not the page's own.
+  bool isInThePanel(FlutterErrorDetails error) =>
+      error.toString().contains('day_summary_panel.dart');
+
+  Finder row(String eventId) => calendar.byId(SemanticsIds.eventRow(eventId));
+
+  Finder arrow(IconData icon) =>
+      find.descendant(of: calendar.table, matching: find.byIcon(icon));
+
+  SemanticsData semantics(WidgetTester tester, Finder target) =>
+      tester.getSemantics(target).getSemanticsData();
+
+  group('the page in the content area', () {
+    for (final (format, day, weeks) in [
+      (month, SeatedCalendar.june, 6),
+      (month, SeatedCalendar.may, 5),
+      (month, SeatedCalendar.february, 4),
+      (twoWeeks, SeatedCalendar.june, 2),
+      (week, SeatedCalendar.june, 1),
+    ]) {
+      // A row is 62 whatever the window: the phone's header of 52, the
+      // weekday line of 24, the rows, a hairline, and the panel gets the rest.
+      final table = 52.0 + 24 + weeks * 62;
+      final name = '${format.name}, $weeks ${weeks == 1 ? 'week' : 'weeks'}';
+
+      testWidgets('at 1280 x 800, $name, fits, and leaves the panel '
+          '${800 - 52 - table - 1}', (tester) async {
+        expect(await calendar.pump(tester, day: day, format: format), isEmpty);
+        expect(
+          tester.getRect(calendar.page),
+          const Rect.fromLTRB(241, 0, 1280, 800),
+        );
+        expect(tester.getSize(bar), const Size(1039, 52));
+        expect(tester.getSize(calendar.table), Size(1039, table));
+        expect(tester.getSize(calendar.grid), Size(1039, table - 52));
+        expect(tester.getSize(calendar.cell(day)).height, 62);
+        expect(
+          tester.getSize(calendar.cell(day)).width,
+          moreOrLessEquals(1039 / 7),
+        );
+        expect(tester.getSize(panel), Size(1039, 800 - 52 - table - 1));
+      });
+
+      final left = 480 - 52 - table - 1;
+      testWidgets('${left < 60 ? 'today: ' : ''}at 700 x 480, $name, '
+          '${left < 0
+              ? 'overflows by ${-left} under the grid, no panel left'
+              : left < 60
+              ? 'leaves the panel $left, and its empty day overflows by 35'
+              : 'fits, and leaves the panel $left'}', (tester) async {
+        final errors = await calendar.pump(
+          tester,
+          surface: small,
+          day: day,
+          format: format,
+        );
+        expect(
+          tester.getRect(calendar.page),
+          const Rect.fromLTRB(0, 0, 700, 480),
+        );
+        expect(tester.getSize(calendar.table), Size(700, table));
+        expect(tester.getSize(calendar.cell(day)).height, 62);
+        expect(tester.getSize(panel), Size(700, left < 0 ? 0 : left));
+        if (left < 0) {
+          expect(overflow(errors.single), -left);
+          expect(isInThePanel(errors.single), isFalse);
+        } else if (left < 60) {
+          expect(overflow(errors.single), 35);
+          expect(isInThePanel(errors.single), isTrue);
+        } else {
+          expect(errors, isEmpty);
+        }
+      });
+    }
+
+    testWidgets('today: at 700 x 480 going from Month to 2 weeks overflows in '
+        'the panel while it slides open', (tester) async {
+      await calendar.pump(tester, surface: small);
+      final errors = await layoutErrorsDuring(
+        () => calendar.dispatch(
+          tester,
+          const ChangeCalendarFormat(format: twoWeeks),
+        ),
+      );
+      expect(errors, isNotEmpty);
+      expect(tester.getSize(panel).height, 480 - 52 - (52 + 24 + 124) - 1);
+    });
+
+    testWidgets("today: the panel's expand button takes the whole grid away, "
+        'its header with it, and gives it back', (tester) async {
+      await calendar.pump(tester);
+      expect(tester.getSize(expand), const Size(28, 28));
+      expect(tester.widget<IconButton>(expand).tooltip, en.panelExpand);
+
+      await calendar.click(tester, expand);
+      expect(calendar.table, findsNothing);
+      expect(tester.getSize(panel), const Size(1039, 800 - 52 - 1));
+      expect(tester.widget<IconButton>(expand).tooltip, en.panelShowCalendar);
+
+      await calendar.click(tester, expand);
+      expect(calendar.table, findsOneWidget);
+      expect(tester.getSize(panel).height, 299);
+    });
+  });
+
+  group('the add button', () {
+    testWidgets('floats at the end of the page, over the panel at 1280 x 800', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      final add = tester.getRect(calendar.add);
+      expect(add.bottomRight, const Offset(1264, 784));
+      expect(tester.getRect(panel).contains(add.topLeft), isTrue);
+      final data = semantics(
+        tester,
+        calendar.byId(SemanticsIds.calendarAddEvent),
+      );
+      expect(data.tooltip, en.addEvent);
+      expect(data.flagsCollection.isButton, isTrue);
+    });
+
+    testWidgets('today: at 700 x 480 it lies over the last days of a month of '
+        'six weeks and takes their clicks', (tester) async {
+      await calendar.pump(tester, surface: small);
+      final add = tester.getRect(calendar.add);
+      final covered = [
+        for (var i = 0; i < 42; i++)
+          if (add.overlaps(
+            tester.getRect(calendar.cell(DateTime.utc(2025, 5, 26 + i))),
+          ))
+            DateTime.utc(2025, 5, 26 + i),
+      ];
+      expect(covered, [
+        DateTime.utc(2025, 6, 28),
+        DateTime.utc(2025, 6, 29),
+        DateTime.utc(2025, 7, 5),
+        DateTime.utc(2025, 7, 6),
+      ]);
+      await calendar.clickAt(
+        tester,
+        add.intersect(tester.getRect(calendar.cell(covered[1]))).center,
+      );
+      expect(calendar.selected, SeatedCalendar.june);
+      expect(editor, findsOneWidget);
+    });
+
+    testWidgets('today: at 700 x 480 it lies over the expand button of a month '
+        'of five weeks and takes its click', (tester) async {
+      await calendar.pump(tester, surface: small, day: SeatedCalendar.may);
+      expect(
+        tester.getRect(calendar.add).contains(tester.getCenter(expand)),
+        isTrue,
+      );
+      await calendar.click(tester, expand);
+      expect(calendar.table, findsOneWidget);
+      expect(editor, findsOneWidget);
+    });
+
+    testWidgets('opens a new event on the selected day as a panel, and its '
+        'long press the templates', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, calendar.add);
+      expect(
+        find.descendant(of: calendar.panel, matching: editor),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<EventEditorSheet>(editor).defaultDate,
+        SeatedCalendar.june,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(editor, findsNothing);
+
+      await tester.longPress(calendar.add);
+      await calendar.settle(tester);
+      expect(find.byType(EventTemplatePickerSheet), findsOneWidget);
+    });
+  });
+
+  group('a cell', () {
+    /// Reads what the markers of [day] say and count.
+    (int, int, String) marks(WidgetTester tester, DateTime day) {
+      final bars = calendar.bars(day);
+      final widget = tester.widget<CalendarDayBars>(bars);
+      return (
+        widget.bars.length,
+        widget.maxBars,
+        tester.getSemantics(bars).label,
+      );
+    }
+
+    testWidgets('today: names no event on the grid, only its number and bars', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      for (final title in ['Dentist', 'Leg day', 'Six 1', 'Whit 1']) {
+        expect(
+          find.descendant(of: calendar.table, matching: find.text(title)),
+          findsNothing,
+        );
+      }
+      expect(marks(tester, SeatedCalendar.one), (1, 3, 'Dentist'));
+      expect(marks(tester, SeatedCalendar.two), (2, 3, 'Checkup, Leg day'));
+    });
+
+    testWidgets('with six events draws two bars and "+4": the count takes the '
+        'third place', (tester) async {
+      await calendar.pump(tester);
+      expect(marks(tester, SeatedCalendar.six), (6, 3, 'Six 1, Six 2, +4'));
+      expect(
+        find.descendant(
+          of: calendar.bars(SeatedCalendar.six),
+          matching: find.text('+4'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('on a holiday counts it among its bars, after the events: '
+        'three of them leave it unseen in "+2"', (tester) async {
+      await calendar.pump(tester);
+      expect(marks(tester, SeatedCalendar.holiday), (
+        4,
+        3,
+        'Whit 1, Whit 2, +2',
+      ));
+    });
+
+    testWidgets('is a day to semantics, with a tap and a long press, no id, '
+        'and its events beside it', (tester) async {
+      await calendar.pump(tester);
+      final data = semantics(tester, calendar.cell(SeatedCalendar.one));
+      expect(data.label, 'Wednesday, June 11, 2025');
+      expect(data.identifier, isEmpty);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      expect(data.hasAction(SemanticsAction.longPress), isTrue);
+      expect(data.flagsCollection.isButton, isFalse);
+    });
+  });
+
+  group('the bar', () {
+    testWidgets('at 700 x 480 starts after the button that shows the sidebar', (
+      tester,
+    ) async {
+      await calendar.pump(tester, surface: small);
+      expect(
+        tester.getRect(calendar.byId(SemanticsIds.calendarViewMenu)).left,
+        greaterThanOrEqualTo(
+          tester.getRect(calendar.byId(SemanticsIds.shellSidebarShow)).right,
+        ),
+      );
+    });
+
+    testWidgets('holds the title menu, Saved filters, Filter and More, and no '
+        'way back', (tester) async {
+      await calendar.pump(tester);
+      expect(
+        [
+          for (final id in tester.widgetList<AutomationId>(
+            find.descendant(of: bar, matching: find.byType(AutomationId)),
+          ))
+            id.identifier,
+        ],
+        [
+          SemanticsIds.calendarViewMenu,
+          SemanticsIds.calendarSavedFiltersOpen,
+          SemanticsIds.calendarFilterOpen,
+          SemanticsIds.calendarMore,
+        ],
+      );
+      expect(tester.widget<AppBar>(bar).automaticallyImplyLeading, isFalse);
+      for (final (id, tooltip) in [
+        (SemanticsIds.calendarViewMenu, en.calendarViewMenuTooltip),
+        (SemanticsIds.calendarSavedFiltersOpen, en.filterPresetsTitle),
+        (SemanticsIds.calendarFilterOpen, en.filterCalendar),
+      ]) {
+        expect(semantics(tester, calendar.byId(id)).tooltip, tooltip);
+      }
+    });
+
+    testWidgets('the title is a menu of the four pages and the three formats, '
+        'which changes the format', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.calendarViewMenu),
+      );
+      for (final id in [
+        SemanticsIds.calendarViewCalendar,
+        SemanticsIds.calendarOverviewOpen,
+        SemanticsIds.calendarReportOpen,
+        SemanticsIds.calendarChecksOpen,
+        SemanticsIds.calendarFormatMonth,
+        SemanticsIds.calendarFormatTwoWeeks,
+        SemanticsIds.calendarFormatWeek,
+      ]) {
+        expect(calendar.byId(id), findsOneWidget, reason: id);
+      }
+      expect(calendar.byId(SemanticsIds.calendarViewLinkedViews), findsNothing);
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.calendarFormatWeek),
+      );
+      expect(calendar.state.format, week);
+      expect(tester.getSize(calendar.grid).height, 24 + 62);
+    });
+
+    testWidgets('More holds Alerts, Categories, Export, the guide and the '
+        'settings', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, calendar.byId(SemanticsIds.calendarMore));
+      for (final id in [
+        SemanticsIds.calendarAlertsOpen,
+        SemanticsIds.calendarMenuCategories,
+        SemanticsIds.calendarExport,
+        SemanticsIds.calendarGuideOpen,
+        SemanticsIds.calendarSettingsOpen,
+      ]) {
+        expect(calendar.byId(id), findsOneWidget, reason: id);
+      }
+    });
+
+    testWidgets('a filter puts its count on Filter and a row of chips of 48 '
+        'over the grid, which the panel pays for', (tester) async {
+      await calendar.pump(tester);
+      Finder badge(String count) =>
+          find.descendant(of: bar, matching: find.text(count));
+      expect(badge('0'), findsNothing);
+      await calendar.dispatch(
+        tester,
+        const ChangeCalendarFilters(
+          filters: CalendarGridFilters(timing: CalendarEventTiming.timed),
+        ),
+      );
+      expect(badge('1'), findsOneWidget);
+      expect(tester.getSize(find.byType(CalendarFilterChips)).height, 48);
+      expect(tester.getSize(panel).height, 299 - 48);
+      expect(
+        tester.widget<CalendarDayBars>(calendar.bars(SeatedCalendar.two)).bars,
+        hasLength(1),
+      );
+    });
+  });
+
+  group("the package's header", () {
+    testWidgets('today: its arrows are 44 square buttons with no name, no '
+        'tooltip and no id', (tester) async {
+      await calendar.pump(tester);
+      for (final icon in [
+        Icons.chevron_left_rounded,
+        Icons.chevron_right_rounded,
+      ]) {
+        final node = tester.getSemantics(arrow(icon));
+        final data = node.getSemanticsData();
+        expect(node.rect.size, const Size(44, 44));
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        expect((data.label, data.tooltip, data.identifier), ('', '', ''));
+      }
+    });
+
+    testWidgets('its month opens Pick a date as a panel, which Escape closes', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      final title = calendar.byId(SemanticsIds.calendarMonthTitle);
+      expect(semantics(tester, title).tooltip, en.monthYearPickerTitle);
+      await calendar.click(tester, title);
+      final picker = find.byType(MonthYearPickerSheet);
+      expect(
+        find.descendant(of: calendar.panel, matching: picker),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(picker, findsNothing);
+      expect(calendar.selected, SeatedCalendar.june);
+    });
+
+    testWidgets('Today selects today and turns the grid to it', (tester) async {
+      await calendar.pump(tester);
+      final today = calendar.byId(SemanticsIds.calendarToday);
+      expect(semantics(tester, today).tooltip, en.goToToday);
+      expect(tester.getSize(today), const Size(28, 28));
+      await calendar.click(tester, today);
+      final now = DateTime.now();
+      expect(calendar.selected, DateTime.utc(now.year, now.month, now.day));
+      expect(isSameDay(calendar.state.focusedDay, now), isTrue);
+      expect(calendar.cell(calendar.selected), findsOneWidget);
+    });
+
+    for (final (format, next) in [
+      (month, DateTime.utc(2025, 7)),
+      (twoWeeks, DateTime.utc(2025, 7, 2)),
+      (week, DateTime.utc(2025, 6, 25)),
+    ]) {
+      testWidgets('its arrows turn a page of ${format.name} and leave the '
+          'selected day', (tester) async {
+        await calendar.pump(tester, format: format);
+        await calendar.click(tester, arrow(Icons.chevron_right_rounded));
+        expect(calendar.state.focusedDay, next);
+        expect(calendar.selected, SeatedCalendar.june);
+        await calendar.click(tester, arrow(Icons.chevron_left_rounded));
+        expect(calendar.cell(SeatedCalendar.june), findsOneWidget);
+        expect(calendar.selected, SeatedCalendar.june);
+      });
+    }
+  });
+
+  group('the pointer', () {
+    testWidgets('a click selects a day at once and the panel shows it', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      expect(row('leg'), findsOneWidget);
+      await calendar.click(tester, calendar.cell(SeatedCalendar.one));
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(row('dentist'), findsOneWidget);
+      expect(row('leg'), findsNothing);
+    });
+
+    testWidgets('today: a second click on a day does nothing', (tester) async {
+      await calendar.pump(tester);
+      final one = calendar.cell(SeatedCalendar.one);
+      await calendar.click(tester, one);
+      final before = calendar.state;
+      await calendar.click(tester, one);
+      expect(calendar.state, before);
+      expect(calendar.panel, findsNothing);
+    });
+
+    testWidgets('today: a secondary click on a day does nothing, not even '
+        'select it', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(
+        tester,
+        calendar.cell(SeatedCalendar.one),
+        buttons: kSecondaryButton,
+      );
+      expect(calendar.selected, SeatedCalendar.june);
+      expect(calendar.panel, findsNothing);
+      expect(find.byType(PopupMenuItem), findsNothing);
+    });
+
+    testWidgets('a click on a day of the next month selects it and stays on '
+        'the month', (tester) async {
+      await calendar.pump(tester);
+      final outside = DateTime.utc(2025, 7, 2);
+      await calendar.click(tester, calendar.cell(outside));
+      expect(calendar.selected, outside);
+      expect(calendar.state.focusedDay, DateTime.utc(2025, 6, 30));
+      expect(calendar.cell(SeatedCalendar.june), findsOneWidget);
+    });
+
+    testWidgets('holding the mouse on a day opens the templates and does not '
+        'select it', (tester) async {
+      await calendar.pump(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(calendar.cell(SeatedCalendar.one)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await calendar.frame(tester, const Duration(milliseconds: 600));
+      await gesture.up();
+      await calendar.settle(tester);
+      expect(find.byType(EventTemplatePickerSheet), findsOneWidget);
+      expect(calendar.selected, SeatedCalendar.june);
+    });
+
+    /// Drags over the grid's first shown week, by hand or on the trackpad.
+    Future<void> drag(
+      WidgetTester tester,
+      PointerDeviceKind kind,
+      Offset by,
+    ) async {
+      final from = tester.getCenter(calendar.cell(SeatedCalendar.june));
+      if (kind == PointerDeviceKind.trackpad) {
+        final gesture = await tester.createGesture(kind: kind);
+        await gesture.panZoomStart(from);
+        for (var i = 1; i <= 10; i++) {
+          await gesture.panZoomUpdate(from, pan: by * (i / 10));
+          await calendar.frame(tester);
+        }
+        await gesture.panZoomEnd();
+      } else {
+        final gesture = await tester.startGesture(from, kind: kind);
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(by / 10);
+          await calendar.frame(tester);
+        }
+        await gesture.up();
+      }
+      await calendar.settle(tester);
+    }
+
+    for (final kind in [
+      PointerDeviceKind.touch,
+      PointerDeviceKind.mouse,
+      PointerDeviceKind.trackpad,
+    ]) {
+      final isGap = kind != PointerDeviceKind.touch;
+      for (final (name, by, format) in [
+        ('up', const Offset(0, -120), week),
+        ('down', const Offset(0, 120), month),
+      ]) {
+        testWidgets('${isGap ? 'today: ' : ''}a drag $name by ${kind.name} '
+            'changes 2 weeks to ${format.name}', (tester) async {
+          await calendar.pump(tester, format: twoWeeks);
+          await drag(tester, kind, by);
+          expect(calendar.state.format, format);
+        });
+      }
+
+      for (final (name, by, page) in [
+        ('left', const Offset(-600, 0), DateTime.utc(2025, 7, 2)),
+        ('right', const Offset(600, 0), DateTime.utc(2025, 6, 4)),
+      ]) {
+        final turns = kind != PointerDeviceKind.mouse;
+        testWidgets('a drag to the $name by ${kind.name} '
+            '${turns ? 'turns the page' : 'does nothing'}', (tester) async {
+          await calendar.pump(tester, format: twoWeeks);
+          await drag(tester, kind, by);
+          expect(calendar.state.format, twoWeeks);
+          expect(calendar.state.focusedDay, turns ? page : SeatedCalendar.june);
+          expect(calendar.selected, SeatedCalendar.june);
+        });
+      }
+    }
+
+    for (final (name, by, turns) in [
+      ('down', const Offset(0, 120), false),
+      ('up', const Offset(0, -120), false),
+      ('a little sideways', const Offset(300, 0), false),
+      ('far sideways', const Offset(900, 0), true),
+    ]) {
+      testWidgets('a wheel rolled $name ${turns ? 'turns' : 'leaves'} the '
+          'month', (tester) async {
+        await calendar.pump(tester);
+        final wheel = TestPointer(1, PointerDeviceKind.mouse);
+        wheel.hover(tester.getCenter(calendar.cell(SeatedCalendar.june)));
+        await tester.sendEventToBinding(wheel.scroll(by));
+        await calendar.settle(tester);
+        expect(calendar.state.format, month);
+        expect(
+          calendar.state.focusedDay,
+          turns ? DateTime.utc(2025, 7) : SeatedCalendar.june,
+        );
+      });
+    }
+  });
+
+  group('the keys', () {
+    /// The name of the focused control: its id, else its tooltip, else its
+    /// glyph, for the arrows have nothing else.
+    String stop() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return 'nothing';
+      String? id;
+      String? tooltip;
+      context.visitAncestorElements((element) {
+        switch (element.widget) {
+          case Semantics(:final properties) when properties.identifier != null:
+            id = properties.identifier;
+          case Tooltip(:final message?):
+            tooltip ??= message;
+          default:
+        }
+        return id == null && element.widget is! Scaffold;
+      });
+      if ((id ?? tooltip) case final name?) return name;
+      // A segment's id is on its label, inside the button.
+      IconData? glyph;
+      void look(Element element) {
+        switch (element.widget) {
+          case Icon(:final icon):
+            glyph ??= icon;
+          case Semantics(:final properties):
+            id ??= properties.identifier;
+          default:
+        }
+        element.visitChildren(look);
+      }
+
+      look(context as Element);
+      if (id case final name?) return name;
+      if (glyph == Icons.chevron_left_rounded) return 'left';
+      if (glyph == Icons.chevron_right_rounded) return 'right';
+      return '${FocusManager.instance.primaryFocus!.debugLabel}';
+    }
+
+    testWidgets('today: the arrow keys move the focus from the shell, not the '
+        'selected day', (tester) async {
+      await calendar.pump(tester);
+      final stops = <String>[];
+      for (final key in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowRight,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await calendar.settle(tester);
+        stops.add(stop());
+        expect(calendar.selected, SeatedCalendar.june);
+        expect(calendar.state.focusedDay, SeatedCalendar.june);
+      }
+      expect(stops, [
+        SemanticsIds.sidebarCalendar,
+        SemanticsIds.sidebarCalendarOverview,
+        'left',
+      ]);
+    });
+
+    testWidgets('today: after a click on a day no key reaches it', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      final focused = FocusManager.instance.primaryFocus;
+      await calendar.click(tester, calendar.cell(SeatedCalendar.one));
+      expect(FocusManager.instance.primaryFocus, focused);
+      final before = calendar.state;
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.escape,
+      ]) {
+        expect(await tester.sendKeyEvent(key), isFalse, reason: key.keyLabel);
+        await calendar.settle(tester);
+      }
+      expect(calendar.state, before);
+      expect(calendar.panel, findsNothing);
+    });
+
+    testWidgets('today: Tab goes through the sidebar, the bar, the header, '
+        'the panel and the add button, and stops on no day', (tester) async {
+      await calendar.pump(tester);
+      final stops = <String>[];
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await calendar.frame(tester);
+        final name = stop();
+        if (stops.isNotEmpty && name == stops.first) break;
+        stops.add(name);
+      }
+      expect(stops.skipWhile((name) => name != SemanticsIds.calendarViewMenu), [
+        SemanticsIds.calendarViewMenu,
+        SemanticsIds.calendarSavedFiltersOpen,
+        SemanticsIds.calendarFilterOpen,
+        SemanticsIds.calendarMore,
+        'left',
+        SemanticsIds.calendarToday,
+        SemanticsIds.calendarMonthTitle,
+        'right',
+        for (final mode in CalendarPanelMode.values)
+          SemanticsIds.panelMode(mode.name),
+        en.panelExpand,
+        SemanticsIds.eventRow('checkup'),
+        SemanticsIds.eventRow('leg'),
+        SemanticsIds.calendarAddEvent,
+      ]);
+    });
+  });
+
+  group("the menu bar's calendar commands", () {
+    for (final id in [
+      AppCommandId.newEvent,
+      AppCommandId.newEventFromTemplate,
+      AppCommandId.exportEvents,
+      AppCommandId.showMonth,
+      AppCommandId.showTwoWeeks,
+      AppCommandId.showWeek,
+      AppCommandId.hideDayColumn,
+      AppCommandId.goToToday,
+      AppCommandId.goToPrevious,
+      AppCommandId.goToNext,
+      AppCommandId.goToDate,
+    ]) {
+      testWidgets('today: ${id.name} is answered by nobody and does nothing', (
+        tester,
+      ) async {
+        await calendar.pump(tester);
+        final before = calendar.state;
+        expect(AppCommands.instance.bindingOf(id), isNull);
+        AppCommands.instance.invoke(id);
+        await calendar.settle(tester);
+        expect(calendar.state, before);
+        expect(calendar.panel, findsNothing);
+      });
+    }
+  });
+
+  group("an event's details", () {
+    testWidgets("today: open from the day panel's card as a panel of 480 "
+        "under the window's top, not at the card", (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, row('leg'));
+      expect(
+        find.descendant(of: calendar.panel, matching: calendar.details),
+        findsOneWidget,
+      );
+      final surface = tester.getRect(calendar.panel);
+      expect(surface.topCenter, const Offset(640, 56));
+      expect(surface.width, 480);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(calendar.details, findsNothing);
+      expect(calendar.selected, SeatedCalendar.june);
+    });
+
+    testWidgets('today: a click on another card, or on a day, only closes '
+        'them', (tester) async {
+      await calendar.pump(tester);
+      for (final beside in [
+        row('checkup'),
+        calendar.cell(SeatedCalendar.june.subtract(const Duration(days: 2))),
+      ]) {
+        await calendar.click(tester, row('leg'));
+        expect(calendar.details, findsOneWidget);
+        final at = tester.getRect(beside).centerLeft + const Offset(24, 0);
+        expect(tester.getRect(calendar.panel).contains(at), isFalse);
+        await calendar.clickAt(tester, at);
+        expect(calendar.details, findsNothing);
+        expect(calendar.selected, SeatedCalendar.june);
+      }
+    });
+
+    testWidgets('two clicks in one frame open one of them', (tester) async {
+      await calendar.pump(tester);
+      await tester.tap(row('leg'), kind: PointerDeviceKind.mouse);
+      await tester.tap(
+        row('checkup'),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await calendar.settle(tester);
+      expect(calendar.details, findsOneWidget);
+      expect(
+        find.descendant(of: calendar.details, matching: find.text('Leg day')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Edit puts the form in their place, and leaving it brings '
+        'them back', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, row('leg'));
+      await calendar.click(tester, calendar.byId(SemanticsIds.eventDetailEdit));
+      expect(calendar.details, findsNothing);
+      expect(
+        find.descendant(of: calendar.panel, matching: editor),
+        findsOneWidget,
+      );
+      expect(calendar.panel, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(editor, findsNothing);
+      expect(calendar.details, findsOneWidget);
+    });
+
+    testWidgets('today: a message over them stands in the middle of the '
+        "content area, not of the window's panel", (tester) async {
+      bindAlertDelivery(canDeliver: true);
+      final now = DateTime.now();
+      final tomorrow = SeatedCalendar.legDay.copyWith(
+        id: 'tomorrow',
+        startDate: DateTime.utc(now.year, now.month, now.day + 1),
+      );
+      await calendar.pump(tester, day: tomorrow.startDate);
+      await calendar.dispatch(tester, CreateCalendarEvent(event: tomorrow));
+      await calendar.click(tester, row('tomorrow'));
+      await calendar.click(tester, calendar.byId(SemanticsIds.eventDetailEdit));
+      Navigator.of(tester.element(editor)).pop(
+        EventEditorSaved(
+          tomorrow,
+          alerts: const [EventAlert(id: 'a1', eventId: 'tomorrow')],
+        ),
+      );
+      final countdown = find.textContaining(RegExp(r'^Reminder in \d'));
+      await calendar.waitFor(tester, () => countdown.evaluate().isNotEmpty);
+      await calendar.settle(tester);
+
+      expect(calendar.details, findsOneWidget);
+      expect(countdown.hitTestable(), findsOneWidget);
+      final message = tester.getRect(
+        find.ancestor(of: countdown, matching: find.byType(Material)).first,
+      );
+      expect(message.center.dx, moreOrLessEquals((241 + 1280) / 2, epsilon: 1));
+      expect(tester.getCenter(calendar.panel).dx, 640);
+    });
+  });
+
+  group('coming back', () {
+    testWidgets('after another section the day, the format, the filters and '
+        "the panel's mode are kept", (tester) async {
+      await calendar.pump(tester);
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(SeatedCalendar.one),
+      );
+      await calendar.dispatch(
+        tester,
+        const ChangeCalendarFormat(format: twoWeeks),
+      );
+      await calendar.dispatch(
+        tester,
+        const ChangeCalendarFilters(
+          filters: CalendarGridFilters(timing: CalendarEventTiming.timed),
+        ),
+      );
+      await calendar.click(
+        tester,
+        calendar.byId(SemanticsIds.panelMode(CalendarPanelMode.timeline.name)),
+      );
+
+      unawaited(calendar.shell.open(allNotesPlace));
+      await calendar.settle(tester);
+      expect(calendar.page, findsNothing);
+      await calendar.openCalendar(tester);
+
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(calendar.state.format, twoWeeks);
+      expect(find.byType(CalendarFilterChips), findsOneWidget);
+      expect(
+        tester.widget<PanelModeBar>(modeBar).mode,
+        CalendarPanelMode.timeline,
+      );
+    });
+
+    testWidgets("today: after another section the panel's expansion and the "
+        "agenda's scroll are lost", (tester) async {
+      await calendar.real(tester, () async {
+        await calendar.settings.setCalendarPanelMode(
+          CalendarPanelMode.upcoming,
+        );
+        await calendar.settings.saveUpcomingAgendaFilters(
+          const UpcomingAgendaFilters(
+            eventDisplay: AgendaEventDisplay.everyOccurrence,
+          ),
+        );
+      });
+      await calendar.pump(tester);
+      final now = DateTime.now();
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.dentist.copyWith(
+            id: 'daily',
+            startDate: DateTime.utc(now.year, now.month, now.day),
+            rule: const DailyRecurrence(),
+          ),
+        ),
+      );
+      await calendar.click(tester, expand);
+      expect(calendar.table, findsNothing);
+      ScrollPosition agenda() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(UpcomingAgendaView),
+                  matching: find.byWidgetPredicate(
+                    (widget) =>
+                        widget is Scrollable &&
+                        widget.axisDirection == AxisDirection.down,
+                  ),
+                )
+                .first,
+          )
+          .position;
+      expect(agenda().maxScrollExtent, greaterThan(200));
+      agenda().jumpTo(200);
+      await calendar.settle(tester);
+
+      unawaited(calendar.shell.open(allNotesPlace));
+      await calendar.settle(tester);
+      await calendar.openCalendar(tester);
+
+      expect(calendar.table, findsOneWidget);
+      expect(agenda().pixels, 0);
+    });
+
+    testWidgets('an agenda that starts on the selected day starts there '
+        'again', (tester) async {
+      await calendar.real(tester, () async {
+        await calendar.settings.setCalendarPanelMode(
+          CalendarPanelMode.upcoming,
+        );
+        await calendar.settings.saveUpcomingAgendaFilters(
+          const UpcomingAgendaFilters(followSelectedDay: true),
+        );
+      });
+      await calendar.pump(tester);
+      await calendar.click(tester, calendar.cell(SeatedCalendar.one));
+      unawaited(calendar.shell.open(allNotesPlace));
+      await calendar.settle(tester);
+      await calendar.openCalendar(tester);
+      expect(
+        tester
+            .widget<UpcomingAgendaView>(find.byType(UpcomingAgendaView))
+            .anchorDay,
+        SeatedCalendar.one,
+      );
+    });
+
+    /// The most bars a day may draw, which the page reads with its settings.
+    int most(WidgetTester tester) => tester
+        .widget<CalendarDayBars>(calendar.bars(SeatedCalendar.six))
+        .maxBars;
+
+    testWidgets('from a page over the window it reads its settings again', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      expect(most(tester), 3);
+      unawaited(
+        calendar.shell.navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const StubPage('over')),
+        ),
+      );
+      await calendar.settle(tester);
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarMaxDayBars(1),
+      );
+      calendar.shell.navigator.pop();
+      await calendar.settle(tester);
+      expect(most(tester), 1);
+      expect(calendar.selected, SeatedCalendar.june);
+    });
+
+    testWidgets('from a page over it in its column it reads its settings '
+        'again', (tester) async {
+      await calendar.pump(tester);
+      final entry = calendar.shell.cover(const StubPage('over'));
+      await calendar.settle(tester);
+      expect(calendar.page.hitTestable(), findsNothing);
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarMaxDayBars(1),
+      );
+      ColumnSeat(calendar.shell.controller, ShellColumn.detail, entry).leave();
+      await calendar.settle(tester);
+      expect(most(tester), 1);
+    });
+
+    testWidgets('today: from a panel over it, it does not', (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, row('leg'));
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarMaxDayBars(1),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(calendar.details, findsNothing);
+      expect(most(tester), 3);
+    });
+
+    testWidgets('after a relaunch the filters and the mode are kept, and the '
+        'day and the format are today and Month', (tester) async {
+      await calendar.real(tester, () async {
+        await calendar.settings.saveLastLocationStack([calendarPlace]);
+        await calendar.settings.setCalendarPanelMode(
+          CalendarPanelMode.timeline,
+        );
+        await calendar.settings.setCalendarGridFilters(
+          const CalendarGridFilters(timing: CalendarEventTiming.timed),
+        );
+      });
+      await calendar.relaunch(tester);
+      GetIt.I.registerSingleton<NavigationHistoryService>(
+        calendar.shell.history,
+      );
+      addTearDown(() => GetIt.I.unregister<NavigationHistoryService>());
+      await calendar.pumpShell(tester);
+      await calendar.real(tester, AppNavigator.restoreLastLocation);
+      await calendar.waitFor(
+        tester,
+        () => find.byType(CalendarDayBars).evaluate().isNotEmpty,
+      );
+      await calendar.settle(tester);
+
+      expect(calendar.shell.controller.section, calendarPlace);
+      expect(isSameDay(calendar.selected, DateTime.now()), isTrue);
+      expect(calendar.state.format, month);
+      expect(calendar.state.filters.activeCount, 1);
+      expect(
+        tester.widget<PanelModeBar>(modeBar).mode,
+        CalendarPanelMode.timeline,
+      );
+    });
+  });
+
+  group('an event opened from another page', () {
+    testWidgets('from Alerts lands on its day, the details open over the '
+        "calendar in Alerts' place", (tester) async {
+      await calendar.pumpShell(tester);
+      unawaited(
+        calendar.shell.open(
+          alertsPlace,
+          page: AlertsPage.forTesting(
+            loadEntries: () async => [
+              AlertHubEntry(
+                event: SeatedCalendar.dentist,
+                alert: const EventAlert(id: 'a1', eventId: 'dentist'),
+                day: SeatedCalendar.one,
+                fireAt: DateTime(2025, 6, 11, 8, 45),
+              ),
+            ],
+          ),
+        ),
+      );
+      await calendar.settle(tester);
+      await calendar.click(tester, find.text('Dentist'));
+      await calendar.settle(tester);
+
+      expect(calendar.shell.controller.section, calendarPlace);
+      expect(find.byType(AlertsPage), findsNothing);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(calendar.details, findsOneWidget);
+    });
+
+    testWidgets('with the calendar shown, turns it to the day and opens the '
+        'details', (tester) async {
+      await calendar.pump(tester);
+      unawaited(
+        AppNavigator.toCalendarOccurrence(
+          day: SeatedCalendar.may,
+          eventId: 'dentist',
+        ),
+      );
+      await calendar.settle(tester);
+      expect(calendar.page, findsOneWidget);
+      expect(calendar.selected, SeatedCalendar.may);
+      expect(calendar.cell(SeatedCalendar.may), findsOneWidget);
+      expect(calendar.details, findsOneWidget);
+      expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
+    });
+
+    testWidgets('with a page over the calendar that may go, takes it away', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      calendar.shell.cover(const StubPage('over'));
+      await calendar.settle(tester);
+      unawaited(
+        AppNavigator.toCalendarOccurrence(
+          day: SeatedCalendar.one,
+          eventId: 'dentist',
+        ),
+      );
+      await calendar.settle(tester);
+      expect(find.text('page over'), findsNothing);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(calendar.details, findsOneWidget);
+    });
+
+    for (final (name, go, arrived) in [
+      (
+        'an occurrence',
+        () => AppNavigator.toCalendarOccurrence(
+          day: SeatedCalendar.one,
+          eventId: 'dentist',
+        ),
+        calendar.details,
+      ),
+      (
+        'the quick alarm',
+        AppNavigator.toCalendarQuickAlarm,
+        find.byType(QuickAlarmSheet),
+      ),
+    ]) {
+      testWidgets('today: with unsaved input over the calendar $name opens '
+          'over that page, and the way back is dropped', (tester) async {
+        await calendar.pump(tester);
+        calendar.shell.cover(const _Unsaved());
+        await calendar.settle(tester);
+        final page = tester.state<_UnsavedState>(find.byType(_Unsaved));
+
+        unawaited(go());
+        await calendar.settle(tester);
+        expect(page.asked, 1);
+        expect(arrived, findsOneWidget);
+
+        page.answer.complete(true);
+        await calendar.settle(tester);
+        expect(page.mounted, isTrue);
+        expect(arrived, findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await calendar.settle(tester);
+        expect(arrived, findsNothing);
+        expect(find.text('unsaved').hitTestable(), findsOneWidget);
+      });
+    }
+  });
+}
+
+/// A page with input to lose: it is asked before it goes, and answers when
+/// the test does.
+class _Unsaved extends StatefulWidget {
+  const _Unsaved();
+
+  @override
+  State<_Unsaved> createState() => _UnsavedState();
+}
+
+class _UnsavedState extends State<_Unsaved> {
+  final Completer<bool> answer = Completer<bool>();
+  bool isClean = false;
+  int asked = 0;
+  late final VoidCallback _release;
+
+  @override
+  void initState() {
+    super.initState();
+    _release = PageSeat.of(context)!.guard(
+      isClean: () => isClean,
+      ask: (_) async {
+        asked++;
+        return isClean = await answer.future;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('unsaved'));
+}

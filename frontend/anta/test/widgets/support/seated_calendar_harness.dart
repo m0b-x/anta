@@ -1,0 +1,358 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/calendar_links.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_selection_source.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_page.dart';
+import 'package:anta/repositories/folder_repository.dart';
+import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/import_export_service.dart';
+import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/quick_alarm_request.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/widgets/calendar_day_bars.dart';
+import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/event_detail_sheet.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
+
+import '../../database/support/db_test_support.dart';
+import 'layout_errors.dart';
+import 'shell_harness.dart';
+
+/// The real Calendar page seated in the Mac's content area, over the real
+/// event service and an in-memory database.
+///
+/// Its days are in the past and never today, so a month has the same rows and
+/// a cell the same look whenever the suite runs: [june] is a month of six
+/// weeks with Monday first, [may] one of five and [february] one of four.
+class SeatedCalendar {
+  /// Registers the set-up and the tear-down of the suite that calls it.
+  SeatedCalendar.register() {
+    setUpAll(_setUpAll);
+    tearDownAll(_tearDownAll);
+    setUp(_setUp);
+    tearDown(_tearDown);
+  }
+
+  static const Size wide = Size(1280, 800);
+  static const Size small = Size(700, 480);
+
+  static final DateTime june = DateTime.utc(2025, 6, 18);
+  static final DateTime may = DateTime.utc(2025, 5, 14);
+  static final DateTime february = DateTime.utc(2021, 2, 10);
+
+  /// The day of [legDay] and [checkup].
+  static final DateTime two = DateTime.utc(2025, 6, 18);
+
+  /// The day of [dentist] alone.
+  static final DateTime one = DateTime.utc(2025, 6, 11);
+
+  /// The day of six events.
+  static final DateTime six = DateTime.utc(2025, 6, 24);
+
+  /// Whit Monday, a holiday, with three events on it.
+  static final DateTime holiday = DateTime.utc(2025, 6, 9);
+
+  static final CalendarEvent legDay = _event('leg', 'Leg day', two, 18 * 60);
+  static final CalendarEvent checkup = _event('checkup', 'Checkup', two);
+  static final CalendarEvent dentist = _event('dentist', 'Dentist', one, 540);
+
+  static CalendarEvent _event(
+    String id,
+    String title,
+    DateTime day, [
+    int? startMinute,
+  ]) => CalendarEvent(
+    id: id,
+    title: title,
+    categoryId: 'gym',
+    startDate: day,
+    rule: const OneTimeRecurrence(),
+    time: startMinute == null ? null : EventTime(startMinute: startMinute),
+  );
+
+  late Directory _tempDir;
+  late AppDatabase db;
+  late SettingsService settings;
+  late CalendarBloc bloc;
+  late ImportExportBloc _importExport;
+
+  /// What the event form reads as it mounts, loaded already: a read it asked
+  /// for itself would never come back under a test's clock.
+  late MarkdownBarBloc _markdownBar;
+  late ShellHarness shell;
+
+  Future<void> _setUpAll() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    _tempDir = await Directory.systemTemp.createTemp('anta_calendar_seated');
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => _tempDir.path,
+        );
+  }
+
+  Future<void> _tearDownAll() async {
+    await (await AppDatabase.getInstance()).close();
+    try {
+      await _tempDir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  Future<void> _setUp() async {
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    SettingsService.reset();
+    CalendarLinks.resetConfiguration();
+    AppNavigator.pendingCalendarOccurrence.value = null;
+    QuickAlarmRequest.instance.clearForTesting();
+    db = await openTestDatabase();
+    settings = SettingsService.forTesting(db);
+    final service = await CalendarEventService.getInstance();
+    await service.tombstoneAll();
+    bloc = CalendarBloc(service: service);
+    await _dispatch(const LoadCalendarEvents());
+    for (final event in [
+      legDay,
+      checkup,
+      dentist,
+      for (var i = 1; i <= 6; i++) _event('six$i', 'Six $i', six),
+      for (var i = 1; i <= 3; i++) _event('whit$i', 'Whit $i', holiday),
+    ]) {
+      await _dispatch(CreateCalendarEvent(event: event));
+    }
+    await _dispatch(select(june));
+    _markdownBar = MarkdownBarBloc(
+      barService: await MarkdownBarService.getInstance(),
+    );
+    final barLoaded = _markdownBar.stream.firstWhere(
+      (state) => state is MarkdownBarLoaded,
+    );
+    _markdownBar.add(const LoadMarkdownBar());
+    await barLoaded;
+    final notes = NoteRepository(database: db);
+    _importExport = ImportExportBloc(
+      service: ImportExportService(
+        noteStorage: NoteStorageService(repository: notes),
+        folderStorage: FolderStorageService(
+          repository: FolderRepository(database: db),
+        ),
+        noteRepository: notes,
+      ),
+    );
+    shell = ShellHarness();
+  }
+
+  Future<void> _tearDown() async {
+    OverlaySnackbar.hide();
+    await bloc.close();
+    await _importExport.close();
+    await _markdownBar.close();
+    AppNavigator.pendingCalendarOccurrence.value = null;
+    QuickAlarmRequest.instance.clearForTesting();
+    CalendarLinks.resetConfiguration();
+    SettingsService.reset();
+    await db.close();
+  }
+
+  Future<void> _dispatch(CalendarPageEvent event) async {
+    final next = bloc.stream.first.timeout(const Duration(seconds: 30));
+    bloc.add(event);
+    await next;
+  }
+
+  /// Replaces the bloc by a new one over the same store, as a launch does.
+  /// Called before the page is pumped.
+  Future<void> relaunch(WidgetTester tester) => real(tester, () async {
+    await bloc.close();
+    bloc = CalendarBloc(service: await CalendarEventService.getInstance());
+    await _dispatch(const LoadCalendarEvents());
+  });
+
+  static SelectCalendarDay select(DateTime day) => SelectCalendarDay(
+    day: day,
+    focusedDay: day,
+    source: CalendarSelectionSource.navigation,
+  );
+
+  CalendarPageLoaded get state => bloc.state as CalendarPageLoaded;
+
+  DateTime get selected => state.selectedDay;
+
+  /// Mounts the shell alone, under the blocs `main.dart` puts above it.
+  Future<void> pumpShell(
+    WidgetTester tester, {
+    Size surface = wide,
+    Locale locale = const Locale('en'),
+  }) async {
+    await shell.pump(
+      tester,
+      surface: surface,
+      locale: locale,
+      builder: (context, child) => MultiBlocProvider(
+        providers: [
+          BlocProvider<CalendarBloc>.value(value: bloc),
+          BlocProvider<ImportExportBloc>.value(value: _importExport),
+          BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
+        ],
+        child: child!,
+      ),
+    );
+    await frame(tester);
+  }
+
+  /// Opens the Calendar as its sidebar row does, and waits for its grid.
+  Future<void> openCalendar(WidgetTester tester) async {
+    unawaited(AppNavigator.toCalendar(shell.navigator.context));
+    await waitFor(
+      tester,
+      () => find.byType(CalendarDayBars).evaluate().isNotEmpty,
+    );
+    await settle(tester);
+  }
+
+  /// Opens the Calendar on [day] in [format], with what it reported meanwhile.
+  /// Both are the bloc's before the page is built, so the page never slides
+  /// from one arrangement to another here.
+  Future<List<FlutterErrorDetails>> pump(
+    WidgetTester tester, {
+    Size surface = wide,
+    DateTime? day,
+    CalendarFormat format = CalendarFormat.month,
+  }) => layoutErrorsDuring(() async {
+    await real(tester, () async {
+      if (day != null && day != selected) await _dispatch(select(day));
+      if (format != state.format) {
+        await _dispatch(ChangeCalendarFormat(format: format));
+      }
+    });
+    await pumpShell(tester, surface: surface);
+    await openCalendar(tester);
+  });
+
+  /// Runs [body], a write or a read of the store, on real time.
+  Future<void> real(WidgetTester tester, Future<void> Function() body) async {
+    await tester.runAsync(body);
+  }
+
+  /// Dispatches [event] and waits until the page has drawn its answer.
+  Future<void> dispatch(WidgetTester tester, CalendarPageEvent event) async {
+    bloc.add(event);
+    await settle(tester);
+  }
+
+  /// Clicks at [at] as a mouse does, or as [kind].
+  Future<void> clickAt(
+    WidgetTester tester,
+    Offset at, {
+    PointerDeviceKind kind = PointerDeviceKind.mouse,
+    int buttons = kPrimaryButton,
+  }) async {
+    await tester.tapAt(at, kind: kind, buttons: buttons);
+    await settle(tester);
+  }
+
+  Future<void> click(
+    WidgetTester tester,
+    Finder target, {
+    int buttons = kPrimaryButton,
+  }) => clickAt(tester, tester.getCenter(target), buttons: buttons);
+
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
+
+  /// Runs the idle tasks the page queued, then pumps [duration].
+  ///
+  /// The page prewarms the neighbouring months as idle tasks, and a timed pump
+  /// over a refused one spins for ever while an animation is pending; see
+  /// `frame` in `calendar_page_linked_date_test.dart`.
+  Future<void> frame(
+    WidgetTester tester, [
+    Duration duration = const Duration(milliseconds: 16),
+  ]) async {
+    final binding = tester.binding;
+    final strategy = binding.schedulingStrategy;
+    binding.schedulingStrategy =
+        ({required int priority, required SchedulerBinding scheduler}) => true;
+    try {
+      while (binding.handleEventLoopCallback()) {}
+    } finally {
+      binding.schedulingStrategy = strategy;
+    }
+    await tester.pump(duration);
+  }
+
+  /// A real turn, in which the bloc and the database answer, then two frames.
+  Future<void> _turn(WidgetTester tester) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
+    );
+    await frame(tester, const Duration(microseconds: 1));
+    await frame(tester);
+  }
+
+  Future<void> waitFor(WidgetTester tester, bool Function() until) async {
+    for (var turn = 0; turn < 120 && !until(); turn++) {
+      await _turn(tester);
+    }
+    expect(until(), isTrue, reason: 'it never came');
+  }
+
+  /// What `pumpAndSettle` cannot be on this page: turns enough for a write and
+  /// its reload, then time enough for a route, a page of the grid and the
+  /// panel to have moved.
+  Future<void> settle(WidgetTester tester) async {
+    for (var turn = 0; turn < 8; turn++) {
+      await _turn(tester);
+    }
+    for (var i = 0; i < 12; i++) {
+      await frame(tester, const Duration(milliseconds: 50));
+    }
+    await _turn(tester);
+  }
+
+  Finder get page => find.byType(CalendarPage);
+
+  /// The grid as the package builds it, its own header included.
+  Finder get table => find.byType(TableCalendar<CalendarEvent>);
+
+  /// The grid's rows with the weekday line over them.
+  Finder get grid =>
+      find.descendant(of: table, matching: find.byType(PageView));
+
+  Finder get details => find.byType(EventDetailSheet);
+  Finder get panel => find.bySemanticsIdentifier(SemanticsIds.panel);
+  Finder get add => find.byType(FloatingActionButton);
+
+  /// The cell of [day] on the page of the grid that is shown.
+  Finder cell(DateTime day) => find.byWidgetPredicate(
+    (widget) => widget is CalendarDayCell && isSameDay(widget.day, day),
+    description: 'the cell of $day',
+  );
+
+  /// What lies over [cell]: the package stacks the markers on the day.
+  Finder bars(DateTime day) => find.descendant(
+    of: find.ancestor(of: cell(day), matching: find.byType(Stack)).first,
+    matching: find.byType(CalendarDayBars),
+  );
+}
