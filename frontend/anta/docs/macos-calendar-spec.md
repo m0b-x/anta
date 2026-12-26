@@ -98,7 +98,7 @@ All text in a cell is clamped. `line` = ceil(11 × scale × 1.3): 15 at 1.0, 19 
 
 ## 5. The event chip
 
-Radius 4, padding 4, a stripe 3 × 12 of radius 1.5, 4, then the title: 11 / w500 `onSurface`, one line, ellipsis. Stripe colour = the bar's rule (`colorValue`, else the category's). The order is the day column's, `EventAgenda.compareWithinDay`. Constants: **`chipRadius`** 4, **`stripeWidth`** 3, **`stripeHeight`** 12, **`stripeGap`** 4.
+Radius 4, padding 4, a stripe 3 × 12 of radius 1.5, 4, then the title: 11 / w500 `onSurface`, one line, ellipsis, 4 clear of the chip's end. Stripe colour = the bar's rule (`colorValue`, else the category's). The order is the day column's, `EventAgenda.compareWithinDay`. Constants: **`chipRadius`** 4, **`stripeWidth`** 3, **`stripeHeight`** 12, **`stripeGap`** 4.
 
 | Kind | Stripe | Ground | Title |
 | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ Radius 4, padding 4, a stripe 3 × 12 of radius 1.5, 4, then the title: 11 / w50
 | Partner's, look `outlined` | hollow, a 1 px line in `MarkerContrast.atLeast` | none; all-day a 1 px outline in that colour | `onSurface` |
 | Partner's, looks `avatar` and `plain` | as mine | as mine | `onSurface` |
 | Hover / pressed | — | `onSurface` 8 % / 10 % over it | — |
-| Its popover is open | — | a 1.5 px line in the stripe's colour, `atLeast` | — |
+| Its popover is open | — | a 1.5 px line in the stripe's colour, 3 : 1 on the cell and on the chip's own ground (`atLeastOnAll`) | — |
 
 Contrast, light / dark: a title on the worst ground 12.1 / 9.3, on the focused day 9.8 / 6.5, on the strongest wash of the selected day at least 4.5, and under the pointer there 4.5 / 3.5, the one exception; missed 7.7 / 9.1; holiday 6.2 / 10.9; "+N more" 8.9 / 10.9; outside text on a chip 5.1 / 6.4; the selection's line 6.1 / 10.9. A stripe may fall under 3 : 1 (yellow 1.3, with its hairline; light green 2.4): it repeats what the title and the category say and is never the only carrier. The all-day ground is 1.1 to 1.5 : 1 against `surface`; all-day or timed is also in the tooltip and the spoken label.
 
@@ -136,13 +136,15 @@ Hidden, the grid takes the whole width; the toolbar does not move.
 | Element | Value | Constant |
 | --- | --- | --- |
 | Width | 320, fixed | `ShellMetrics.popoverWidth` |
-| Shape | radius 14, line 1 `outlineVariant`, ground `pageGround`, elevation 3 (a menu's), no arrow | `popoverRadius`, `panelEdge`, `AppTheme.menuElevation` |
+| Shape | radius 14, line 1 `outlineVariant`, in dark `outline`, where its ground is the page's and no shadow shows; ground `pageGround`, elevation 3 (a menu's), no arrow | `popoverRadius`, `panelEdge`, `AppTheme.menuElevation` |
 | Gap to what was clicked | 8 | **`ShellMetrics.popoverGap`** |
-| Side | after the anchor; before it when 336 is not free there; when neither side has it, the side with more room, moved in until it is 8 from the window's edge | **`popoverWindowMargin`** 8 |
-| Height | its content's, at most the window less 16; the body scrolls. Its top is 20 over the anchor's, moved up until it is 8 from the bottom | — |
+| Side | after the anchor; before it when 336 is not free there; when neither side has it, the side with more room, the start one for a tie, moved in until it is 8 from the window's edge | **`popoverWindowMargin`** 8 |
+| Height | its content's, at most the window less 16; the body scrolls, its scrollbar 8 clear of the corners. Its top is 20 over the anchor's, moved up until it is 8 from the bottom, and under the title bar where it reaches in under the window's own buttons | **`popoverScrollbarInset`** 8 |
+| What it belongs to | while it is open a line of 1.5 in the event's colour round the chip, card, block or all-day chip it was opened from, 3 : 1 on what lies on either side; 1.5 wider than its own outline round a partner's in the Outlined look | `openStroke`, `EventAnchor` |
 | Barrier, motion | no scrim; a click outside closes it and does nothing else; Esc closes it. A fade of 150 ms, none under reduced motion | `ShellMetrics.panelFade` |
+| A message meanwhile | beside it, in the wider part of the pages, where it reaches down to the message's place, and there it stays | `ShellMetrics.snackbarRoom` 80 |
 
-The anchor is the clicked chip or card. Content: the phone's details sheet with its own header, rows and order. Against the panel a form opens in: 320 to 480 wide, radius 14 to 16, beside its anchor and not centred, no scrim to 32 %. Heights measured for a dated event: 331 at 1.0, 369 at 1.3, 565 at 2.0 (`de`). Semantics: a route named by the sheet's title, focus on its close button, and back to the chip or card on closing.
+The anchor is the clicked chip or card. Content: the phone's details sheet with its own header, rows and order; a value takes the lines it needs, and a date is never broken. Against the panel a form opens in: 320 to 480 wide, radius 14 to 16, beside its anchor and not centred, no scrim to 32 %. Heights measured at 1.0: 405 for a one-time event, 569 to 682 for a tracked repeating one, so that from the grid's middle row down the card stands on the window's bottom and its header far over the chip. Semantics: a route named by the sheet's title, focus on its close button, which shows it only to who uses the keys, and back to the chip or card on closing.
 
 ## 9. Pointer, keys, semantics of the grid
 
@@ -174,7 +176,7 @@ Each was taken as drawn by the lead on 2026-12-26 and can be reversed on its own
 | K | Selected line 1, focused 2 with a deeper wash where the day has no tint | 1.5 for both |
 | L | The day column's switch as the toolbar's, 28 / 12 | the phone's 32 / 14 |
 | M | The popover without an arrow | an arrow at the anchor, a shape the app does not draw |
-| N | The details sheet's own header, 52, in the popover | `popoverHeaderHeight`, 40 |
+| N | The details sheet's own header, 52, in the popover | one of 40, as the mock had |
 | O | "+N more" shows a hidden day column | it only selects the day |
 | P | No time in a chip; it is in the tooltip | the time after the title in 2 Weeks and Week |
 | Q | A popover with no free side covers part of its anchor | the centred panel in that case |
