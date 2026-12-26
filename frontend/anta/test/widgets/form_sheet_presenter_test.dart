@@ -285,6 +285,385 @@ void main() {
     });
   });
 
+  group("a popover's place", () {
+    const window = Size(1280, 800);
+    const size = Size(320, 300);
+
+    test('is after its anchor, a gap away and a little higher', () {
+      expect(
+        placeFormPopover(
+          window: window,
+          anchor: const Rect.fromLTWH(300, 200, 100, 18),
+          size: size,
+        ),
+        const Rect.fromLTWH(408, 180, 320, 300),
+      );
+    });
+
+    test('is before it from where 336 is not free after it', () {
+      Rect at(double right) => placeFormPopover(
+        window: window,
+        anchor: Rect.fromLTRB(right - 100, 200, right, 218),
+        size: size,
+      );
+      expect(at(1280 - 336).left, 1280 - 336 + 8);
+      expect(at(1280 - 335).right, 1280 - 335 - 100 - 8);
+    });
+
+    test('covers a part of an anchor that has neither side, on the one with '
+        'more room, the end one for a tie', () {
+      Rect at(double left, double right) => placeFormPopover(
+        window: const Size(700, 480),
+        anchor: Rect.fromLTRB(left, 100, right, 140),
+        size: size,
+      );
+      expect(at(200, 500).left, 700 - 8 - 320);
+      expect(at(200, 510).left, 8);
+      expect(at(190, 500).left, 700 - 8 - 320);
+      expect(at(0, 700).left, 700 - 8 - 320);
+    });
+
+    test('keeps 8 from the top and the bottom', () {
+      Rect at(double top, {double height = 300}) => placeFormPopover(
+        window: window,
+        anchor: Rect.fromLTWH(300, top, 100, 18),
+        size: Size(320, height),
+      );
+      expect(at(10).top, 8);
+      expect(at(512).top, 492);
+      expect(at(513).top, 492);
+      expect(at(780).bottom, 792);
+      expect(at(400, height: 784), const Rect.fromLTWH(408, 8, 320, 784));
+    });
+
+    test('keeps the top it has while its content grows, and moves up only at '
+        'the margin', () {
+      Rect at(double height, double top) => placeFormPopover(
+        window: window,
+        anchor: const Rect.fromLTWH(300, 200, 100, 18),
+        size: Size(320, height),
+        top: top,
+      );
+      expect(at(400, 180).top, 180);
+      expect(at(612, 180).top, 180);
+      expect(at(700, 180).top, 92);
+      expect(at(300, 92).top, 92);
+    });
+
+    test('is in the window for an anchor that no longer is', () {
+      for (final (anchor, place) in const [
+        (Rect.fromLTWH(1900, 200, 100, 18), Rect.fromLTWH(852, 180, 320, 300)),
+        (Rect.fromLTWH(-400, 200, 100, 18), Rect.fromLTWH(108, 180, 320, 300)),
+        (Rect.fromLTWH(300, 2000, 100, 18), Rect.fromLTWH(408, 492, 320, 300)),
+      ]) {
+        expect(
+          placeFormPopover(window: window, anchor: anchor, size: size),
+          place,
+        );
+      }
+    });
+  });
+
+  group('beside what was clicked', () {
+    late final popover = find.bySemanticsIdentifier(SemanticsIds.popover);
+    late final panel = find.bySemanticsIdentifier(SemanticsIds.panel);
+
+    /// Presses a small button at [at] that opens a sheet of [kind] beside
+    /// itself, showing [content], and is there while [isHere] says so. [looks]
+    /// are the looks it was built with, and [others] those of an anchor beside
+    /// it that opens nothing.
+    Future<_Outcome> openBeside(
+      WidgetTester tester, {
+      FormSheetKind kind = FormSheetKind.subSheet,
+      Offset at = const Offset(100, 200),
+      Widget content = const SizedBox(key: _content, height: 120),
+      bool isStill = false,
+      ValueNotifier<bool>? isHere,
+      List<bool>? looks,
+      List<bool>? others,
+    }) async {
+      final outcome = _Outcome();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: isStill),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: isHere ?? ValueNotifier(true),
+              builder: (context, isHere, _) => Stack(
+                children: [
+                  if (isHere)
+                    Positioned(
+                      left: at.dx,
+                      top: at.dy,
+                      width: 100,
+                      height: 20,
+                      child: FormSheetAnchor(
+                        builder: (anchor, isOpen) {
+                          looks?.add(isOpen);
+                          return InkWell(
+                            onTap: () async {
+                              outcome.result = await showFormSheet<Object?>(
+                                context,
+                                kind: kind,
+                                anchor: anchor,
+                                builder: (_) => content,
+                              );
+                              outcome.returned = true;
+                            },
+                            child: const Text('beside'),
+                          );
+                        },
+                      ),
+                    ),
+                  if (others != null)
+                    Positioned.fill(
+                      child: FormSheetAnchor(
+                        builder: (_, isOpen) {
+                          others.add(isOpen);
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('beside'));
+      await tester.pumpAndSettle();
+      return outcome;
+    }
+
+    for (final kind in FormSheetKind.values) {
+      final isPopover =
+          kind == FormSheetKind.subSheet || kind == FormSheetKind.filler;
+      testWidgets('${kind.name}: ${isPopover ? 'a popover' : 'a panel'}', (
+        tester,
+      ) async {
+        await openBeside(tester, kind: kind);
+        expect(popover, isPopover ? findsOneWidget : findsNothing);
+        expect(panel, isPopover ? findsNothing : findsOneWidget);
+        if (!isPopover) return;
+        expect(
+          tester.getRect(popover),
+          kind == FormSheetKind.filler
+              ? const Rect.fromLTWH(208, 8, 320, 784)
+              : const Rect.fromLTWH(208, 180, 320, 120),
+        );
+      }, variant: const MacLayoutVariant());
+    }
+
+    testWidgets('the phone knows no anchor', (tester) async {
+      await openBeside(tester);
+      expect(popover, findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
+    });
+
+    testWidgets('has the ground, the line, the corners and the shade of its '
+        'spec, and dims nothing', (tester) async {
+      await openBeside(tester);
+      final colors = AppTheme.light().colorScheme;
+      final card = tester.widget<Material>(
+        find
+            .ancestor(of: find.byKey(_content), matching: find.byType(Material))
+            .first,
+      );
+      expect(card.color, colors.pageGround);
+      expect(card.elevation, 3);
+      expect(
+        card.shape,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+      );
+      expect(
+        ModalRoute.of(tester.element(find.byKey(_content)))!.barrierColor,
+        isNull,
+      );
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('fades in, and stands at once under reduced motion', (
+      tester,
+    ) async {
+      for (final isStill in [false, true]) {
+        await openBeside(tester, isStill: isStill);
+        final route = ModalRoute.of(tester.element(find.byKey(_content)))!;
+        expect(
+          route.transitionDuration,
+          isStill ? Duration.zero : const Duration(milliseconds: 150),
+        );
+        Navigator.of(tester.element(find.byKey(_content))).pop();
+        await tester.pumpAndSettle();
+      }
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('follows its anchor as the window is resized, and not as the '
+        'page moves under it', (tester) async {
+      final height = ValueNotifier<double>(120);
+      addTearDown(height.dispose);
+      await openBeside(
+        tester,
+        at: const Offset(900, 600),
+        content: ValueListenableBuilder(
+          valueListenable: height,
+          builder: (_, height, _) => SizedBox(height: height),
+        ),
+      );
+      expect(tester.getRect(popover), const Rect.fromLTWH(572, 580, 320, 120));
+
+      height.value = 400;
+      await tester.pump();
+      expect(tester.getRect(popover), const Rect.fromLTWH(572, 392, 320, 400));
+      height.value = 120;
+      await tester.pump();
+      expect(tester.getRect(popover).top, 392);
+
+      tester.view.physicalSize = const Size(1400, 700);
+      await tester.pump();
+      expect(tester.getRect(popover), const Rect.fromLTWH(1008, 572, 320, 120));
+      // The button is outside this one.
+      tester.view.physicalSize = const Size(700, 480);
+      await tester.pump();
+      expect(tester.getRect(popover), const Rect.fromLTWH(272, 352, 320, 120));
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('keeps the last place of an anchor that is gone, also for the '
+        'next one it opens', (tester) async {
+      final isHere = ValueNotifier<bool>(true);
+      addTearDown(isHere.dispose);
+      await openBeside(tester, isHere: isHere);
+      final anchor = tester.element(find.byType(FormSheetAnchor));
+      final place = tester.getRect(popover);
+      isHere.value = false;
+      await tester.pump();
+      expect(tester.getRect(popover), place);
+      tester.view.physicalSize = const Size(700, 480);
+      await tester.pump();
+      expect(tester.getRect(popover), place);
+
+      final page = tester.element(find.byType(Scaffold));
+      Navigator.of(page).pop();
+      await tester.pumpAndSettle();
+      unawaited(
+        showFormSheet<void>(
+          page,
+          kind: FormSheetKind.subSheet,
+          anchor: anchor,
+          builder: (_) => const SizedBox(height: 120),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(popover), place);
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('one is open at a time: a sheet asked for from it is a panel', (
+      tester,
+    ) async {
+      await openBeside(
+        tester,
+        content: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showFormSheet<void>(
+              context,
+              kind: FormSheetKind.subSheet,
+              anchor: context,
+              builder: (_) => const SizedBox(height: 60),
+            ),
+            child: const Text('second'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('second'));
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      expect(panel, findsOneWidget);
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('its anchor alone is built again, as it opens and as it '
+        'closes', (tester) async {
+      final looks = <bool>[];
+      final others = <bool>[];
+      await openBeside(tester, looks: looks, others: others);
+      expect(looks, [false, true]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(looks, [false, true, false]);
+      expect(others, [false]);
+      expect(popover, findsNothing);
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('a click beside it and a screen reader on its ground close it, '
+        'and ⌘↩ does nothing', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final outcome = await openBeside(tester);
+      expect(await pressCommand(tester, LogicalKeyboardKey.enter), isFalse);
+      expect(popover, findsOneWidget);
+      expect(find.semantics.byLabel('beside'), findsNothing);
+      tester.semantics.tap(
+        find.semantics.byPredicate(
+          (node) =>
+              node.getSemanticsData().identifier == SemanticsIds.popoverBarrier,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+
+      await tester.tap(find.text('beside'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(1000, 700));
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      semantics.dispose();
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('has the keys on its first control, and gives them back', (
+      tester,
+    ) async {
+      final first = FocusNode();
+      addTearDown(first.dispose);
+      await openBeside(
+        tester,
+        content: FormPopoverName(
+          title: 'Details',
+          child: Row(
+            children: [
+              IconButton(
+                focusNode: first,
+                onPressed: () {},
+                icon: const Icon(Icons.close),
+              ),
+              TextButton(onPressed: () {}, child: const Text('Edit')),
+            ],
+          ),
+        ),
+      );
+      expect(first.hasPrimaryFocus, isTrue);
+      final name = tester.getSemantics(find.byType(FormPopoverName));
+      expect(name.label, 'Details');
+      expect(name.flagsCollection.namesRoute, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final button = Focus.of(tester.element(find.text('beside')));
+      button.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(first.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isTrue);
+    }, variant: const MacLayoutVariant());
+  });
+
   group('on the Mac', () {
     // Late: the finder may only be made while a test runs.
     late final card = find.bySemanticsIdentifier(SemanticsIds.panel);

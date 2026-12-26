@@ -8,10 +8,10 @@ import 'form_sheet_presenter.dart';
 /// The Mac's one rule for a click that comes right after another: where the
 /// first has opened or closed something, the second presses nothing.
 ///
-/// A panel or a dialog is under the pointer from its first frame, with its
-/// ground, its rows and its Delete; and where one has just gone, the page it
-/// covered, or the panel under it, is there as soon. A hand that clicks twice
-/// meant neither.
+/// A panel, a popover or a dialog is under the pointer from its first frame,
+/// with its ground, its rows and its Delete; and where one has just gone, the
+/// page it covered, or the panel under it, is there as soon. A hand that clicks
+/// twice meant neither.
 ///
 /// One for the whole window, above the navigator, so that it holds for what a
 /// route uncovers as well as for the route. With it the app hears its clicks
@@ -19,8 +19,8 @@ import 'form_sheet_presenter.dart';
 class SecondClickArea extends StatelessWidget {
   const SecondClickArea({super.key, required this.child});
 
-  /// Tells of the panels and the dialogs that come and go, in `main.dart`'s
-  /// `navigatorObservers`.
+  /// Tells of the panels, the popovers and the dialogs that come and go, in
+  /// `main.dart`'s `navigatorObservers`.
   static final NavigatorObserver routes = _SpendingRoutes();
 
   final Widget child;
@@ -63,7 +63,9 @@ class _SpendingRoutes extends NavigatorObserver {
   /// Not on a menu: a second click on its button closes it again, as the
   /// system's does.
   static void _spendOn(Route<dynamic> route) {
-    if (route is FormPanelRoute || route is RawDialogRoute) {
+    if (route is FormPanelRoute ||
+        route is FormPopoverRoute ||
+        route is RawDialogRoute) {
       SecondClick.instance.spend();
     }
   }

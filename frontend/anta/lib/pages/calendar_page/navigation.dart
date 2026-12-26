@@ -223,14 +223,19 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   }
 
   /// An event's title in a cell: its day, and its details by the road of its
-  /// card in the day column.
-  void _openTitle(BuildContext context, CalendarEvent event, DateTime day) {
+  /// card in the day column, beside the title, whose context [anchor] is.
+  void _openTitle(
+    BuildContext context,
+    CalendarEvent event,
+    DateTime day,
+    BuildContext anchor,
+  ) {
     // The details refuse a second click by themselves; the day must not move
     // under them either.
     if (_sheetGuard.isOpen) return;
     _takeClick();
     _selectInGrid(day);
-    unawaited(_sheets.openDetail(context, event, day));
+    unawaited(_sheets.openDetail(context, event, day, anchor: anchor));
   }
 
   /// "+N more": the day, and the column, which in its Day mode lists all of

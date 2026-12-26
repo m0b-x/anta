@@ -41,6 +41,9 @@ class DayTimelineView extends StatefulWidget {
   /// guide's stages show the timeline without opening anything from it.
   final ValueChanged<CalendarEvent>? onEventTap;
 
+  /// As `DaySummaryPanel.onEventTapFrom`, with a block's or a chip's context.
+  final void Function(CalendarEvent event, BuildContext anchor)? onEventTapFrom;
+
   /// As `DaySummaryPanel.onEventMenu`.
   final void Function(CalendarEvent event, Offset at)? onEventMenu;
 
@@ -66,6 +69,7 @@ class DayTimelineView extends StatefulWidget {
     required this.day,
     required this.events,
     this.onEventTap,
+    this.onEventTapFrom,
     this.onEventMenu,
     this.missedDisplay = CalendarMissedDisplay.faded,
     this.isMissed,
@@ -280,7 +284,7 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                                   : 1.0,
                               child: _withMenu(
                                 block.event,
-                                _TimelineBlockCard(
+                                (anchor) => _TimelineBlockCard(
                                   block: block,
                                   color: _colorFor(block.event),
                                   text: blockText,
@@ -290,10 +294,7 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                                   look: block.event.fromPartner
                                       ? widget.partnerLook
                                       : null,
-                                  onTap: switch (widget.onEventTap) {
-                                    final onTap? => () => onTap(block.event),
-                                    null => null,
-                                  },
+                                  onTap: _tapOf(block.event, anchor),
                                 ),
                               ),
                             ),
@@ -370,8 +371,7 @@ class _DayTimelineViewState extends State<DayTimelineView> {
     final side = outlined
         ? BorderSide(color: MarkerContrast.atLeast(_colorFor(event), ground))
         : null;
-    final onTap = widget.onEventTap;
-    if (onTap == null) {
+    if (widget.onEventTap == null) {
       return Chip(
         avatar: avatar,
         label: label,
@@ -382,25 +382,34 @@ class _DayTimelineViewState extends State<DayTimelineView> {
     }
     return _withMenu(
       event,
-      ActionChip(
+      (anchor) => ActionChip(
         avatar: avatar,
         label: label,
         visualDensity: VisualDensity.compact,
         backgroundColor: background,
         side: side,
-        onPressed: () => onTap(event),
+        onPressed: _tapOf(event, anchor),
       ),
     );
   }
 
-  /// [drawn], a block or a chip of [event], with its menu.
-  Widget _withMenu(CalendarEvent event, Widget drawn) => SecondaryClickArea(
-    onPressed: switch (widget.onEventMenu) {
-      final onMenu? => (at) => onMenu(event, at),
-      null => null,
-    },
-    child: drawn,
-  );
+  VoidCallback? _tapOf(CalendarEvent event, BuildContext anchor) =>
+      switch ((widget.onEventTapFrom, widget.onEventTap)) {
+        (final onTap?, _) => () => onTap(event, anchor),
+        (null, final onTap?) => () => onTap(event),
+        (null, null) => null,
+      };
+
+  /// What [drawn] builds, a block or a chip of [event], with its menu. The
+  /// context it is given is that event's own, and its key says whose.
+  Widget _withMenu(CalendarEvent event, WidgetBuilder drawn) =>
+      SecondaryClickArea(
+        onPressed: switch (widget.onEventMenu) {
+          final onMenu? => (at) => onMenu(event, at),
+          null => null,
+        },
+        child: Builder(key: ValueKey(event.id), builder: drawn),
+      );
 
   /// Vertical offset of a minute-of-day inside the grid. The single source
   /// of truth for placement, so gridlines, blocks and the now-line can never

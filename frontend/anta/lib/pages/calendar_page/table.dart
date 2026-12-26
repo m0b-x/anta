@@ -67,8 +67,10 @@ class _CalendarTable extends StatelessWidget {
   final Map<DateTime, List<DayRailMark>> railOutputCache;
   final Map<DateTime, DayTitles> titlesOutputCache;
 
-  /// An event named in a cell, and the count of those that are not.
-  final void Function(CalendarEvent event, DateTime day) onTitlePressed;
+  /// An event named in a cell, with the context of its name, and the count of
+  /// those that are not.
+  final void Function(CalendarEvent event, DateTime day, BuildContext anchor)
+  onTitlePressed;
   final ValueChanged<DateTime> onMorePressed;
 
   /// A click on a day where it does more than the package's own, on the Mac.
@@ -492,7 +494,7 @@ class _CalendarTable extends StatelessWidget {
       fastingNumberColor: _fastingNumberOn(key),
       railMarks: railOutputCache[key] ?? const [],
       railLabel: railLabel,
-      onEventPressed: (event) => onTitlePressed(event, key),
+      onEventPressed: (event, anchor) => onTitlePressed(event, key, anchor),
       onEventMenu: (event, at) => onTitleMenu(event, key, at),
       onMorePressed: () => onMorePressed(key),
     );

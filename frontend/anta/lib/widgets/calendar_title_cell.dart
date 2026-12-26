@@ -20,6 +20,7 @@ import 'calendar_day_bars.dart';
 import 'calendar_day_cell.dart';
 import 'calendar_day_rail.dart';
 import 'click_areas.dart';
+import 'form_sheet_presenter.dart';
 
 /// What of a day a row has room for: the first [titles] of its events, with
 /// "+N more" for the rest, over [bars] of its bars.
@@ -280,8 +281,9 @@ class CalendarTitleCell extends StatelessWidget {
   });
 
   /// A click on an event's name, and on "+N more". Anywhere else in the cell
-  /// the click is the package's, which selects the day.
-  final ValueChanged<CalendarEvent> onEventPressed;
+  /// the click is the package's, which selects the day. The name's own context
+  /// goes with it, for its details to stand beside.
+  final void Function(CalendarEvent event, BuildContext anchor) onEventPressed;
   final VoidCallback onMorePressed;
 
   /// A right click on an event's name, with where it was. Anywhere else in the
@@ -723,42 +725,57 @@ class CalendarTitleCell extends StatelessWidget {
         : EventTimeFormatter.formatRangeOfContext(time, context);
     final words = '${event.title}, $when';
     final partner = title.partnerLabel;
-    void open() => onEventPressed(event);
-    return Semantics(
+    return FormSheetAnchor(
       key: ValueKey(event.id),
-      container: true,
-      button: true,
-      identifier: SemanticsIds.calendarTitle(event.id, day),
-      label: [
-        title.missed ? l10n.calendarRailMarkMissedLabel(words) : words,
-        ?partner,
-      ].join(', '),
-      onTap: open,
-      excludeSemantics: true,
-      child: SecondaryClickArea(
-        onPressed: switch (onEventMenu) {
-          final onMenu? => (at) => onMenu(event, at),
-          null => null,
-        },
-        child: _PointerArea(
+      builder: (anchor, isOpen) {
+        void open() => onEventPressed(event, anchor);
+        return Semantics(
+          container: true,
+          button: true,
+          identifier: SemanticsIds.calendarTitle(event.id, day),
+          label: [
+            title.missed ? l10n.calendarRailMarkMissedLabel(words) : words,
+            ?partner,
+          ].join(', '),
           onTap: open,
-          tooltip: [event.title, when, ?partner].join('\n'),
-          builder: (_, pointer) => Padding(
-            padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
-            child: _chip(title, _overlay(pointer)),
+          excludeSemantics: true,
+          child: SecondaryClickArea(
+            onPressed: switch (onEventMenu) {
+              final onMenu? => (at) => onMenu(event, at),
+              null => null,
+            },
+            child: _PointerArea(
+              onTap: open,
+              tooltip: [event.title, when, ?partner].join('\n'),
+              builder: (_, pointer) => Padding(
+                padding: const EdgeInsets.only(
+                  bottom: CalendarCellMetrics.chipGap,
+                ),
+                child: _chip(title, _overlay(pointer), isOpen: isOpen),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _chip(DayTitle title, Color? overlay) {
+  /// [isOpen] is whether the event's details stand beside it.
+  Widget _chip(DayTitle title, Color? overlay, {required bool isOpen}) {
     final missed = title.missed;
     final isAllDay = title.event.allDay;
     final outline = title.hollow
         ? Border.all(
             color: _fadeGround(MarkerContrast.atLeast(title.color, _ground)),
             width: CalendarCellMetrics.hollowStroke,
+          )
+        : null;
+    // In a neighbouring month's day too it is whole: it says which one the
+    // details are of.
+    final openLine = isOpen
+        ? Border.all(
+            color: MarkerContrast.atLeast(title.color, _ground),
+            width: CalendarCellMetrics.openStroke,
           )
         : null;
     final ground = !isAllDay || title.hollow
@@ -778,7 +795,7 @@ class CalendarTitleCell extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: _chipShape,
-          border: isAllDay ? outline : null,
+          border: openLine ?? (isAllDay ? outline : null),
           color: overlay == null || ground == null
               ? overlay ?? ground
               : Color.alphaBlend(overlay, ground),

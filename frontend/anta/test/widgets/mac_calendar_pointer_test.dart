@@ -11,18 +11,20 @@ import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/event_skips.dart';
 import 'package:anta/constants/semantics_ids.dart';
-import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_panel_mode.dart';
 import 'package:anta/models/calendar_view_page.dart';
+import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/event_template.dart';
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/share_settings.dart';
 import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/repositories/note_repository.dart';
-import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/event_alert_service.dart';
 import 'package:anta/services/event_template_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/utils/second_click.dart';
 import 'package:anta/widgets/alert_editor_sheet.dart';
@@ -32,7 +34,9 @@ import 'package:anta/widgets/day_timeline_view.dart';
 import 'package:anta/widgets/event_description_sheet.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
+import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/quick_alarm_sheet.dart';
+import 'package:anta/widgets/shared_event_sheet.dart';
 import 'package:anta/widgets/upcoming_agenda_view.dart';
 
 import '../support/fake_alert_delivery.dart';
@@ -176,14 +180,14 @@ void main() {
         await calendar.pump(tester, surface: size);
         await calendar.pairAt(tester, tester.getCenter(card('leg')));
         expect(calendar.details, findsOneWidget);
-        expect(calendar.panel, findsOneWidget);
+        expect(calendar.popover, findsOneWidget);
         expect(EventSkips.isSkipped('leg', SeatedCalendar.two), isFalse);
         // The next click is one of its own, and the ground closes.
         await calendar.clickAt(
           tester,
-          tester.getRect(calendar.panel).centerLeft - const Offset(20, 0),
+          tester.getRect(calendar.popover).centerLeft - const Offset(20, 0),
         );
-        expect(calendar.panel, findsNothing);
+        expect(calendar.popover, findsNothing);
       });
 
       testWidgets('of the right button is no second click', (tester) async {
@@ -296,9 +300,8 @@ void main() {
       expect(editor, findsNothing);
     });
 
-    testWidgets('on a title presses no row that comes to stand under it', (
-      tester,
-    ) async {
+    testWidgets('on a title marks and skips nothing, wherever its details '
+        'stand', (tester) async {
       await calendar.pump(tester);
       final events = [
         for (final day in [16, 17, 18, 19, 20, 23, 24, 25, 26, 27])
@@ -319,24 +322,24 @@ void main() {
         tester,
         SeatedCalendar.select(SeatedCalendar.june),
       );
-      var pressed = 0;
+      var opened = 0;
       for (final event in events) {
         final name = title(event.id, event.startDate);
         if (name.evaluate().isEmpty) continue;
         final at = tester.getCenter(name);
         await calendar.pairAt(tester, at);
         expect(calendar.details, findsOneWidget, reason: event.id);
-        expect(calendar.panel, findsOneWidget, reason: event.id);
+        expect(calendar.popover, findsOneWidget, reason: event.id);
         expect(editor, findsNothing, reason: event.id);
         expect(EventSkips.isSkipped(event.id, event.startDate), isFalse);
         expect(
           EventPresence.isMissed(held(event.id), event.startDate),
           isFalse,
         );
-        if (tester.getRect(calendar.panel).contains(at)) pressed++;
+        opened++;
         await escape(tester);
       }
-      expect(pressed, greaterThan(2), reason: 'none lay under the panel');
+      expect(opened, greaterThan(2));
     });
 
     for (final isHidden in [true, false]) {
@@ -818,37 +821,105 @@ void main() {
       });
     }
 
-    testWidgets("of a partner's event offers what its read sheet does, and no "
-        'change of it', (tester) async {
-      await calendar.real(tester, () async {
-        final db = await AppDatabase.getInstance();
-        final service = await CalendarEventService.getInstance();
-        await db.customStatement(
-          "UPDATE calendar_events SET owner_id = 'partner' WHERE id = 'leg'",
-        );
-        await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner');
-        await service.reload();
+    for (final (name, shareAlerts, ownAlerts, noteId, offers) in [
+      (
+        "a partner's event",
+        ShareAlerts.own,
+        0,
+        null,
+        {SharedEventOffer.addAlert: true, SharedEventOffer.copy: true},
+      ),
+      (
+        "a partner's event, its alerts off,",
+        ShareAlerts.off,
+        0,
+        null,
+        {SharedEventOffer.addAlert: false, SharedEventOffer.copy: true},
+      ),
+      (
+        "a partner's event with every alert it may have",
+        ShareAlerts.own,
+        kMaxAlertsPerEvent,
+        null,
+        {SharedEventOffer.copy: true},
+      ),
+      (
+        "a partner's event with a note that is here",
+        ShareAlerts.own,
+        0,
+        _PartnersNotes.note.id,
+        {
+          SharedEventOffer.addAlert: true,
+          SharedEventOffer.openNote: true,
+          SharedEventOffer.copy: true,
+        },
+      ),
+    ]) {
+      testWidgets('of $name offers what its read sheet does', (tester) async {
+        GetIt.I.registerSingleton<NoteStorageService>(_PartnersNotes());
+        addTearDown(() => GetIt.I.unregister<NoteStorageService>());
+        await calendar.makePartners(tester, 'leg', noteId: noteId);
+        final alerts = [
+          for (var i = 0; i < ownAlerts; i++)
+            EventAlert(id: 'alert$i', eventId: 'leg', offsetMinutes: i),
+        ];
+        Future<void> setAlerts(List<EventAlert> next) async =>
+            (await EventAlertService.getInstance()).replaceForEvent(
+              'leg',
+              next,
+              knownIds: {for (final alert in alerts) alert.id},
+            );
+        await calendar.real(tester, () async {
+          await calendar.settings.setShareAlerts(shareAlerts);
+          if (alerts.isNotEmpty) await setAlerts(alerts);
+        });
+        addTearDown(() async {
+          EventAlerts.configureShareAlerts(null);
+          if (alerts.isNotEmpty) await setAlerts(const []);
+        });
+        await calendar.pump(tester, day: SeatedCalendar.two);
+        expect(held('leg').fromPartner, isTrue);
+        expect(EventAlerts.alertsFor('leg'), hasLength(ownAlerts));
+
+        final name = title('leg', SeatedCalendar.two);
+        await calendar.click(tester, name);
+        expect(find.byType(SharedEventSheet), findsOneWidget);
+        // The sheet's rows, by their words and whether they answer.
+        final rows = <String, bool>{
+          for (final row in tester.widgetList<FormActionRow>(
+            find.byType(FormActionRow),
+          ))
+            row.label: row.onTap != null,
+          for (final row in tester.widgetList<FormPickerRow>(
+            find.byType(FormPickerRow),
+          ))
+            row.label: row.onTap != null,
+        };
+        final shown = {
+          for (final (offer, label) in const [
+            (SharedEventOffer.addAlert, 'Add alert'),
+            (SharedEventOffer.openNote, 'Linked note'),
+            (SharedEventOffer.copy, 'Copy to my calendar'),
+          ])
+            offer: ?rows[label],
+        };
+        expect(shown, offers);
+
+        await escape(tester);
+        await rightClick(tester, name);
+        expect({
+          for (final item in tester.widgetList<PopupMenuItem<Object?>>(menu))
+            item.value: item.enabled,
+        }, shown);
+        await escape(tester);
       });
-      addTearDown(() async {
-        final db = await AppDatabase.getInstance();
-        await db.sharedRowDao.writing(
-          () => db.customStatement(
-            'UPDATE calendar_events SET owner_id = NULL, is_deleted = 1 '
-            "WHERE id = 'leg'",
-          ),
-        );
-        await db.syncDao.deleteValue(SyncDao.keySharedOwner);
-      });
-      await calendar.relaunch(tester);
+    }
+
+    testWidgets("of a partner's event offers no change of it", (tester) async {
+      await calendar.makePartners(tester, 'leg');
       await calendar.pump(tester, day: SeatedCalendar.two);
-      expect(held('leg').fromPartner, isTrue);
       await rightClick(tester, title('leg', SeatedCalendar.two));
       expect(lines(tester), ['Add alert', 'Copy to my calendar']);
-      final alert = find.ancestor(of: find.text('Add alert'), matching: menu);
-      expect(
-        tester.widget<PopupMenuItem>(alert).enabled,
-        EventAlerts.shareAlerts != ShareAlerts.off,
-      );
       await pick(tester, SemanticsIds.calendarEventMenu('copy'));
       expect(editor, findsOneWidget);
       expect(form(tester).initialEvent!.id, isNot('leg'));
@@ -887,6 +958,26 @@ void main() {
     await calendar.clickAt(tester, calendar.beside(tester, day));
     expect(CalendarLinks.dateOf(CalendarViewPage.overview), day);
   });
+}
+
+/// The partner's one note that is here.
+class _PartnersNotes extends Fake implements NoteStorageService {
+  static final NoteMetadata note = NoteMetadata(
+    id: 'shared-note',
+    folderId: 'shared-folder',
+    title: 'Plan',
+    preview: '',
+    contentLength: 0,
+    chunkCount: 0,
+    isCompressed: false,
+    createdAt: SeatedCalendar.one,
+    updatedAt: SeatedCalendar.one,
+    fromPartner: true,
+  );
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
+      noteId == note.id ? note : null;
 }
 
 /// Farther than a hand moves between two clicks of a pair.

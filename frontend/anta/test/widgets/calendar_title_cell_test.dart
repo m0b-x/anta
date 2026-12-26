@@ -156,7 +156,7 @@ void main() {
                   fastingNumberColor: fastingNumberColor,
                   railMarks: railMarks,
                   railLabel: railLabel,
-                  onEventPressed: (event) => pressed.add(event.title),
+                  onEventPressed: (event, _) => pressed.add(event.title),
                   onMorePressed: () => pressed.add('more'),
                 ),
               ),

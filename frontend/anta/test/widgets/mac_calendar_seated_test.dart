@@ -1293,17 +1293,20 @@ void main() {
   });
 
   group("an event's details", () {
-    testWidgets("today: open from the day panel's card as a panel of 480 "
-        "under the window's top, not at the card", (tester) async {
+    testWidgets("open from the day panel's card as a popover before it, and "
+        'not as a panel', (tester) async {
       await calendar.pump(tester);
       await calendar.click(tester, row('leg'));
       expect(
-        find.descendant(of: calendar.panel, matching: calendar.details),
+        find.descendant(of: calendar.popover, matching: calendar.details),
         findsOneWidget,
       );
-      final surface = tester.getRect(calendar.panel);
-      expect(surface.topCenter, const Offset(640, 56));
-      expect(surface.width, 480);
+      expect(calendar.panel, findsNothing);
+      final surface = tester.getRect(calendar.popover);
+      final card = tester.getRect(row('leg'));
+      expect(surface.right, card.left - ShellMetrics.popoverGap);
+      expect(surface.top, card.top - ShellMetrics.popoverAnchorLift);
+      expect(surface.width, ShellMetrics.popoverWidth);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await calendar.settle(tester);
@@ -1311,8 +1314,9 @@ void main() {
       expect(calendar.selected, SeatedCalendar.june);
     });
 
-    testWidgets('today: a click on another card, or on a day, only closes '
-        'them', (tester) async {
+    testWidgets('a click on another card, or on a day, only closes them', (
+      tester,
+    ) async {
       await calendar.pump(tester);
       for (final beside in [
         row('checkup'),
@@ -1321,7 +1325,7 @@ void main() {
         await calendar.click(tester, row('leg'));
         expect(calendar.details, findsOneWidget);
         final at = tester.getRect(beside).centerLeft + const Offset(24, 0);
-        expect(tester.getRect(calendar.panel).contains(at), isFalse);
+        expect(tester.getRect(calendar.popover).contains(at), isFalse);
         await calendar.clickAt(tester, at);
         expect(calendar.details, findsNothing);
         expect(calendar.selected, SeatedCalendar.june);
@@ -1361,8 +1365,8 @@ void main() {
       expect(calendar.details, findsOneWidget);
     });
 
-    testWidgets('today: a message over them stands in the middle of the '
-        "content area, not of the window's panel", (tester) async {
+    testWidgets('a message beside them stands in the middle of the content '
+        'area', (tester) async {
       bindAlertDelivery(canDeliver: true);
       final now = DateTime.now();
       final tomorrow = SeatedCalendar.legDay.copyWith(
@@ -1389,7 +1393,7 @@ void main() {
         find.ancestor(of: countdown, matching: find.byType(Material)).first,
       );
       expect(message.center.dx, moreOrLessEquals((241 + 1280) / 2, epsilon: 1));
-      expect(tester.getCenter(calendar.panel).dx, 640);
+      expect(calendar.popover, findsOneWidget);
     });
   });
 
@@ -1593,7 +1597,7 @@ void main() {
       });
     }
 
-    testWidgets('today: from a panel over it, it does not', (tester) async {
+    testWidgets('today: from a popover over it, it does not', (tester) async {
       await calendar.pump(tester, surface: small);
       await calendar.click(tester, row('leg'));
       await calendar.real(

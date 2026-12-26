@@ -233,8 +233,11 @@ class EventDetailSheet extends StatefulWidget {
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
   /// height, the route's own drag. There is no discard guard because the sheet
   /// holds nothing that can be lost — a pending tick is flushed on every exit.
+  ///
+  /// [anchor] is [showFormSheet]'s: the title or the card that was clicked.
   static Future<EventDetailAction?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required CalendarEvent event,
     required DateTime day,
     MarkdownColorPalette colorPalette = MarkdownColorPalette.presets,
@@ -252,19 +255,23 @@ class EventDetailSheet extends StatefulWidget {
     return showFormSheet<EventDetailAction>(
       context,
       kind: FormSheetKind.subSheet,
-      builder: (_) => EventDetailSheet(
-        event: event,
-        day: day,
-        colorPalette: colorPalette,
-        pendingOccurrenceDescription: pendingOccurrenceDescription,
-        onEventChanged: onEventChanged,
-        onOccurrenceChanged: onOccurrenceChanged,
-        onPresenceChanged: onPresenceChanged,
-        onCancelChanged: onCancelChanged,
-        onOpenWikiLink: onOpenWikiLink,
-        resolveNoteTitle: resolveNoteTitle,
-        isMissed: isMissed,
-        profileOf: profileOf,
+      anchor: anchor,
+      builder: (context) => FormPopoverName(
+        title: AppLocalizations.of(context)!.eventDetailsTitle,
+        child: EventDetailSheet(
+          event: event,
+          day: day,
+          colorPalette: colorPalette,
+          pendingOccurrenceDescription: pendingOccurrenceDescription,
+          onEventChanged: onEventChanged,
+          onOccurrenceChanged: onOccurrenceChanged,
+          onPresenceChanged: onPresenceChanged,
+          onCancelChanged: onCancelChanged,
+          onOpenWikiLink: onOpenWikiLink,
+          resolveNoteTitle: resolveNoteTitle,
+          isMissed: isMissed,
+          profileOf: profileOf,
+        ),
       ),
     );
   }

@@ -22,6 +22,11 @@ abstract final class SemanticsIds {
   static const String panel = 'mac-panel';
   static const String panelBarrier = 'mac-panel-barrier';
 
+  /// The same two where the sheet stands beside what was clicked; the window
+  /// behind it is not dimmed.
+  static const String popover = 'mac-popover';
+  static const String popoverBarrier = 'mac-popover-barrier';
+
   /// The browser's create bar. `createNote` only exists below the root — a
   /// note cannot live at the database root, where that half is the importer.
   static const String createNote = 'create-note';

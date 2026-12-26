@@ -16,6 +16,7 @@ import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -200,6 +201,37 @@ class SeatedCalendar {
         bloc = CalendarBloc(service: await CalendarEventService.getInstance());
         if (loads) await _dispatch(const LoadCalendarEvents());
       });
+
+  /// Makes the event [id] the partner's, linking [noteId] if one is given.
+  /// Called before the page is pumped.
+  Future<void> makePartners(
+    WidgetTester tester,
+    String id, {
+    String? noteId,
+  }) async {
+    await real(tester, () async {
+      final db = await AppDatabase.getInstance();
+      await db.customStatement(
+        "UPDATE calendar_events SET owner_id = 'partner', note_id = ? "
+        'WHERE id = ?',
+        [noteId, id],
+      );
+      await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner');
+      await (await CalendarEventService.getInstance()).reload();
+    });
+    addTearDown(() async {
+      final db = await AppDatabase.getInstance();
+      await db.sharedRowDao.writing(
+        () => db.customStatement(
+          'UPDATE calendar_events SET owner_id = NULL, note_id = NULL, '
+          'is_deleted = 1 WHERE id = ?',
+          [id],
+        ),
+      );
+      await db.syncDao.deleteValue(SyncDao.keySharedOwner);
+    });
+    await relaunch(tester);
+  }
 
   static SelectCalendarDay select(DateTime day) => SelectCalendarDay(
     day: day,
@@ -470,6 +502,7 @@ class SeatedCalendar {
 
   Finder get details => find.byType(EventDetailSheet);
   Finder get panel => find.bySemanticsIdentifier(SemanticsIds.panel);
+  Finder get popover => find.bySemanticsIdentifier(SemanticsIds.popover);
   Finder get add => byId(SemanticsIds.calendarAddEvent);
   Finder get previous => byId(SemanticsIds.calendarPrevious);
   Finder get next => byId(SemanticsIds.calendarNext);

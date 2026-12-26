@@ -50,9 +50,6 @@ import '../widgets/overlay_snackbar.dart';
 import '../widgets/shared_event_sheet.dart';
 import 'alert_permission_check.dart';
 
-/// What [SharedEventSheet] offers to do with a partner's event.
-enum _SharedEventOffer { addAlert, openNote, copy }
-
 /// An event's trip through its sheets — the detail sheet, and from it the
 /// editor, the quick description edit, the dates picker, a skip, the linked
 /// note or a wiki link — for every page that opens one: the calendar and the
@@ -164,14 +161,19 @@ class EventSheetsFlow {
   /// A partner's event opens its read sheet instead, from every list, the
   /// grid, a search result and an alert tap alike — this door and
   /// [openEditor] are the only ways into an event's sheets (§6.9).
+  ///
+  /// [anchor] is the context of the title or the card that was clicked: on the
+  /// Mac the details stand beside it, each time the trip comes back to them.
+  /// An event that was asked for from elsewhere has none.
   Future<void> openDetail(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) => _guard.run<void>(
+    DateTime day, {
+    BuildContext? anchor,
+  }) => _guard.run<void>(
     () => event.fromPartner
-        ? _sharedSheetTrip(context, event, day)
-        : _detailSheetLoop(context, event, day),
+        ? _sharedSheetTrip(context, event, day, anchor: anchor)
+        : _detailSheetLoop(context, event, day, anchor: anchor),
   );
 
   /// The Mac's context menu of [event] on [day], at the global point [at]:
@@ -262,9 +264,7 @@ class EventSheetsFlow {
     }
   }
 
-  /// A partner's event offers what [SharedEventSheet] does, by the same
-  /// conditions: an alert of mine, the note it links while that lies here as
-  /// the partner's, and the copy.
+  /// A partner's event offers what [SharedEventSheet] does.
   Future<void> _sharedMenuTrip(
     BuildContext context,
     CalendarEvent event,
@@ -276,16 +276,18 @@ class EventSheetsFlow {
     final name = ShareCopy.partnerName(l10n, _partnerLook().name);
     final note = await _readPartnersNote(event.noteId);
     if (!context.mounted) return;
+    final offers = sharedEventOffersOn(
+      ownAlerts: EventAlerts.alertsFor(event.id).length,
+      shareAlerts: EventAlerts.shareAlerts,
+      note: note,
+    );
     final offer = await _showMenu(context, at, [
-      if (EventAlerts.alertsFor(event.id).length < kMaxAlertsPerEvent)
-        _menuItem(
-          _SharedEventOffer.addAlert,
-          l10n.eventAlertAdd,
-          isEnabled: EventAlerts.shareAlerts != ShareAlerts.off,
-        ),
-      if (note != null)
-        _menuItem(_SharedEventOffer.openNote, l10n.eventLinkedNote),
-      _menuItem(_SharedEventOffer.copy, l10n.sharedEventCopy),
+      for (final MapEntry(key: offer, value: isEnabled) in offers.entries)
+        _menuItem(offer, switch (offer) {
+          SharedEventOffer.addAlert => l10n.eventAlertAdd,
+          SharedEventOffer.openNote => l10n.eventLinkedNote,
+          SharedEventOffer.copy => l10n.sharedEventCopy,
+        }, isEnabled: isEnabled),
     ]);
     if (offer == null || !context.mounted) return;
     final current = _heldBy(bloc, event);
@@ -294,14 +296,14 @@ class EventSheetsFlow {
       return;
     }
     switch (offer) {
-      case _SharedEventOffer.addAlert:
+      case SharedEventOffer.addAlert:
         await _addAlertToShared(context, bloc, current, name);
-      case _SharedEventOffer.openNote:
+      case SharedEventOffer.openNote:
         // Asked again: the note can have left under the open menu.
         final note = await _readPartnersNote(current.noteId);
         if (note == null || !context.mounted) return;
         await _openPartnersNote(context, note);
-      case _SharedEventOffer.copy:
+      case SharedEventOffer.copy:
         final copy = await _copyToMine(context, bloc, current, day);
         if (copy == null || !context.mounted) return;
         await _openCopy(context, copy, day, name);
@@ -395,8 +397,9 @@ class EventSheetsFlow {
   Future<void> _sharedSheetTrip(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) async {
+    DateTime day, {
+    BuildContext? anchor,
+  }) async {
     final bloc = context.read<CalendarBloc>();
     final l10n = AppLocalizations.of(context)!;
     final look = _partnerLook();
@@ -415,6 +418,7 @@ class EventSheetsFlow {
     if (!context.mounted) return;
     final exit = await SharedEventSheet.show(
       context,
+      anchor: anchor,
       event: event,
       day: day,
       partner: look,
@@ -548,8 +552,9 @@ class EventSheetsFlow {
   Future<void> _detailSheetLoop(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) async {
+    DateTime day, {
+    BuildContext? anchor,
+  }) async {
     final bloc = context.read<CalendarBloc>();
     var current = event;
     // The occurrence write is dispatched, not awaited, and the sheet pops in
@@ -587,6 +592,7 @@ class EventSheetsFlow {
       if (!context.mounted) return;
       final action = await EventDetailSheet.show(
         context,
+        anchor: anchor,
         event: current,
         day: day,
         colorPalette: _palette(),

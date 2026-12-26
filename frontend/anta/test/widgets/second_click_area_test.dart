@@ -26,6 +26,7 @@ void main() {
   const variant = MacLayoutVariant();
 
   late final panels = find.bySemanticsIdentifier(SemanticsIds.panel);
+  late final popovers = find.bySemanticsIdentifier(SemanticsIds.popover);
   late final dialogs = find.byType(Dialog);
 
   /// What was pressed, in order.
@@ -229,6 +230,59 @@ void main() {
       await tester.pump(between);
       await click(tester, middle, kind: PointerDeviceKind.touch);
       expect(pressed, ['page', 'row']);
+    }, variant: variant);
+  });
+
+  group('a popover that a click opens', () {
+    // The page's one button is as large as the window, so a popover stands
+    // over a part of it: at the end, the middle one of its rows under this.
+    const over = Offset(1100, 100);
+
+    Future<void> mountPopover(WidgetTester tester) => mount(
+      tester,
+      (context) => unawaited(
+        showFormSheet<void>(
+          context,
+          kind: FormSheetKind.subSheet,
+          anchor: context,
+          builder: (_) => button('row', height: 300),
+        ),
+      ),
+    );
+
+    for (final (name, at) in [
+      ('a row of it', over),
+      ('the ground beside it', beside),
+    ]) {
+      testWidgets('neither the second of the run nor the third presses $name', (
+        tester,
+      ) async {
+        await mountPopover(tester);
+        await clicks(tester, at, again: 2);
+        await tester.pumpAndSettle();
+        expect(popovers, findsOneWidget);
+        expect(tester.getRect(popovers).contains(over), isTrue);
+        expect(pressed, ['page']);
+
+        await tester.pump(SecondClick.timeout);
+        await click(tester, over);
+        expect(pressed, ['page', 'row']);
+      }, variant: variant);
+    }
+
+    testWidgets('and one beside it closes: the second of that run presses '
+        'nothing under it', (tester) async {
+      await mountPopover(tester);
+      await click(tester, beside);
+      await rest(tester);
+      await clicks(tester, beside, again: 2);
+      await tester.pumpAndSettle();
+      expect(popovers, findsNothing);
+      expect(pressed, ['page']);
+
+      await tester.pump(SecondClick.timeout);
+      await click(tester, beside);
+      expect(pressed, ['page', 'page']);
     }, variant: variant);
   });
 

@@ -70,6 +70,9 @@ abstract final class CalendarCellMetrics {
   static const double stripeGap = 4;
   static const double hollowStroke = 1;
 
+  /// Round the chip of the event whose details are open beside it.
+  static const double openStroke = 1.5;
+
   /// The hairline round a stripe too pale for the ground, as the bars draw it.
   static const double stripeOutline = 0.4;
 

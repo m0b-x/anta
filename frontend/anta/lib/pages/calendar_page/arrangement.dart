@@ -133,7 +133,8 @@ mixin _CalendarArrangement on _CalendarKeys {
         tintOutputCache: _tintOutputCache,
         railOutputCache: _railOutputCache,
         titlesOutputCache: _titlesOutputCache,
-        onTitlePressed: (event, day) => _openTitle(context, event, day),
+        onTitlePressed: (event, day, anchor) =>
+            _openTitle(context, event, day, anchor),
         onMorePressed: _showDay,
         onDayClicked: fillsHeight ? _clickDay : null,
         onDayMenu: fillsHeight ? _openDayMenu : null,
@@ -212,6 +213,14 @@ mixin _CalendarArrangement on _CalendarKeys {
               onEditEvent: (eventId, day) => _editEvent(context, eventId, day),
               onShowEvent: (event, day) =>
                   _sheets.openDetail(context, event, day),
+              onShowEventFrom: !MacLayout.active
+                  ? null
+                  : (event, day, anchor) => _sheets.openDetail(
+                      context,
+                      event,
+                      day,
+                      anchor: anchor,
+                    ),
               onEventMenu: !MacLayout.active
                   ? null
                   : (event, day, at) =>

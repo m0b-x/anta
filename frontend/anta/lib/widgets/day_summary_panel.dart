@@ -36,6 +36,10 @@ class DaySummaryPanel extends StatelessWidget {
   /// Non-event entries (weekend, holiday) are non-interactive.
   final ValueChanged<CalendarEvent>? onEventTap;
 
+  /// In place of [onEventTap] where the event opens beside its card: with the
+  /// card's own context.
+  final void Function(CalendarEvent event, BuildContext anchor)? onEventTapFrom;
+
   /// Called with where the Mac's right click on such an entry was; null on the
   /// phone, whose row has no menu.
   final void Function(CalendarEvent event, Offset at)? onEventMenu;
@@ -71,6 +75,7 @@ class DaySummaryPanel extends StatelessWidget {
     required this.day,
     required this.entries,
     this.onEventTap,
+    this.onEventTapFrom,
     this.onEventMenu,
     this.onOpenNote,
     this.onSuppressHoliday,
@@ -257,7 +262,7 @@ class DaySummaryPanel extends StatelessWidget {
                     : onEventTap == null
                     ? null
                     : const Icon(Icons.chevron_right_rounded);
-                final card = Card(
+                Widget card(BuildContext anchor) => Card(
                   // Entry-keyed so a row — and the opacity layer a missed
                   // occurrence puts inside it — is never reused for a
                   // different entry.
@@ -357,7 +362,10 @@ class DaySummaryPanel extends StatelessWidget {
                                       : null),
                             onTap: event == null || onEventTap == null
                                 ? null
-                                : () => onEventTap!(event),
+                                : switch (onEventTapFrom) {
+                                    final onTap? => () => onTap(event, anchor),
+                                    null => () => onEventTap!(event),
+                                  },
                           ),
                         ),
                       ],
@@ -365,7 +373,7 @@ class DaySummaryPanel extends StatelessWidget {
                   ),
                 );
                 return event == null
-                    ? card
+                    ? card(context)
                     : AutomationId(
                         identifier: SemanticsIds.eventRow(event.id),
                         child: SecondaryClickArea(
@@ -373,7 +381,11 @@ class DaySummaryPanel extends StatelessWidget {
                             final onMenu? => (at) => onMenu(event, at),
                             null => null,
                           },
-                          child: card,
+                          // Keyed, as the card is: an anchor is one event's.
+                          child: Builder(
+                            key: ValueKey(event.id),
+                            builder: card,
+                          ),
                         ),
                       );
               },
