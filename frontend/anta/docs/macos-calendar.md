@@ -1,6 +1,6 @@
 # ANTA for macOS — W4, the Calendar page (2026-12-26)
 
-**Status: PLAN — no issue and no branch yet; it starts when a builder is free.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: PLAN — the visual spec is in; no issue and no branch yet; it starts when a builder is free.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -8,7 +8,7 @@ Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5
 
 - Load `program`, `delegation`, `ui-revamp`, `calendar-events`, `calendar-ui`, `ui-language`, `anta-context` and `flutter-principles`; `verify` and `qa-emulator` for a build or a pass. Switch to the branch the status line names.
 - Before a brief is written, read `.claude/skills/anta-context/references/mac-shell.md`: how a page joins the Mac layout, as W1 built it. What W1 left for this workstream is in the seam record's §6 and §9, in the entries that name W4.
-- A Fable session leads and builds nothing. C0 and C1 need no drawing and start at once; one `designer` pass (§4) runs beside them for C2, C3 and C5. Each slice of §7 goes to one `implementer` in a worktree of its own, is committed when its gate is green and read by one `reviewer` from its commit. One `design-reviewer` after C3; the device pass by a `qa-runner`.
+- A Fable session leads and builds nothing. C0 and C1 need no drawing; C2, C3 and C5 build from the spec of §4, by its sections. Each slice of §7 goes to one `implementer` in a worktree of its own, is committed when its gate is green and read by one `reviewer` from its commit. One `design-reviewer` after C3; the device pass by a `qa-runner`.
 - The workstream owns the paths of §6. A hot file of the program's §5.7 — the three ARBs, a metric class, the presenter — is changed by the lead between two slices, on a line in the implementer's report.
 - W5, the calendar's sheets, and W6, the other calendar pages, come after it or beside it: this one never edits a sheet's rows, and it leaves the Overview, Report and Checks pages their bodies.
 
@@ -36,10 +36,13 @@ The lead's, 2026-12-26, from the program's §5.1, §5.2 and §5.4, the survey's 
 | C12 | An event's details open as a popover anchored to what was clicked — a title in the grid, a card in the day column — one at a time; a click outside closes it and does nothing else; Edit opens the form as a panel. Until the presenter has an anchor the details are the panel every sheet is | §5.4; program §5.2 lets a first build ship a sheet as a panel. Row 44: one slot per page, which a second click must not find taken |
 | C13 | An event clicked on another page arrives here with its day selected and its details open (P19), and still does when a page with unsaved input stood over the calendar | Seam §6: that return is dropped today (`app_navigator.dart:966, 1019`) |
 | C14 | What the page did on `didPopNext` — settings, the filters' links, the partner re-read, a stale reload, the linked date — it does whenever it is shown again: it hears through `AppNavigator.listen`, and a section that comes back is a page built anew | Row 45. Settings as a panel is the program's P22: the shell tells the pages beneath, and this page builds no listener of its own |
+| C15 | An event the day rail draws is named as a title too, and the rail stays. Amends C4 | 2026-12-26, from the render with the rail on: in a cell 103 wide a tracked day showed a line and named nothing. On the phone the rail spares a bar; here there is room for both |
+| C16 | The cap of four titles holds in Month; 2 Weeks and Week show as many as their row fits. A page draws titles in all its cells or bars in all of them, by the cell's width (60) and the row's height, judged on six rows in Month so that turning a page never changes the look. Amends C4 | 2026-12-26, from the renders: a row of 340 that says "+2 more" over an empty column; and at 480 high a Month's row is 60, under the 67 one title needs |
+| C17 | One toolbar stands over the grid and the day column, and nothing in it moves when the column is put away. A cell with bars keeps the phone's filled selected day; the tinted, ringed cell of C5 is the look of a cell with titles. Amends C5, and says what C7 left open | 2026-12-26, from the renders: at 700 a bar over the grid alone has 241 beside the window's buttons; and "the phone's bars, unchanged" cannot hold beside a tinted cell |
 
 ## 4. The spec
 
-`docs/macos-calendar-spec.md`, from one `designer` pass over real-font renders at 1280 × 800 and 700 × 480, light and dark, zoom 1.0, 1.3 and 2.0, in German where a string decides a width. It covers: the toolbar (the switch, the add button, the badge, the toggle); the header above the grid; a cell with titles at 103 pt and at the least width that still takes titles, with the chip's three states, the number, today, the selected day, a holiday's line, "+N more", a tint and the rail beside them; the hairline and the day column's edge; the popover (width, anchor gap, where it turns when it does not fit); the focus line on a day. Its lettered defaults are decided here before C2 is briefed.
+`docs/macos-calendar-spec.md`, from one `designer` pass over real-font renders at 1280 × 800, 1000 × 800 and 700 × 480, light and dark, zoom 1.0, 1.3 and 2.0, in German and Romanian where a string decides a width: the toolbar and what gives way in it, the header above the grid, when a cell takes titles and how many, the cell and its chip in every state, the cell with bars, the frame and the day column, the popover, the pointer and the grid's semantics. Its defaults A–R are taken (its §11); C15–C17 are what they changed here.
 
 ## 5. Behaviour
 
@@ -61,7 +64,9 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
 - **The commands exist:** `AppCommandId.newEvent`, `newEventFromTemplate`, `exportEvents`, `showMonth`, `showTwoWeeks`, `showWeek`, `hideDayColumn`, `goToToday`, `goToPrevious`, `goToNext`, `goToDate`, with their menu strings in three languages. `ShellMetrics.dayColumnWidth` is 320.
 - **State that survives a rebuild:** selection, focus, format and filters live in the app-wide `CalendarBloc`. The format is not persisted.
 - **Left by the seam:** the overflow of 35 at 700 × 480 (`calendar_bottom_panel.dart:374` inside `calendar_page.dart:595`), for which the flow `07_sidebar_small` leaves the Calendar out; `event_sheets_flow.dart:241, 860, 900` raise a message with the page's context while a panel may be open, and should pass the window's area; that the calendar's bars imply no leading when seated is pinned as source text only; the calendar's four bars keep `CalendarViewMenu.titleSpacing` and their own gaps, which D44's title start does not reach.
-- **Strings to add** (the lead, in three languages): "+N more" for a cell — `categoriesMore` is worded for categories — and the tooltips of the header's arrows where no string fits.
+- **Strings to add** (the lead, in three languages, before C3): "+N more" for a cell, worded as `categoriesMore` is. The header's tooltips exist (`previous`, `next`, `goToToday`, `monthYearPickerTitle`).
+- **In the seam's files, by the lead's word, this workstream's builder adds:** the spec's new constants in `lib/constants/shell_metrics.dart` (the toolbar's switch, badge, add button and gaps; the calendar's header; the popover's gap and margin), and a side for the painter of `SidebarToggleButton` in `lib/widgets/app_sidebar.dart`, which the day column's toggle mirrors. Nothing else there.
+- **From the spec's renders.** `table_calendar` speaks a day's content as its date alone (`excludeSemantics`): the holiday's line, the chips and "+N more" are built in `markerBuilder` to be spoken and targeted. A `SegmentedButton` ignores `minimumSize`: its 28 comes from the visual density. The system font is up to 10 % wider than the test's: at 700 × 480 with the sidebar folded the toolbar only just holds German, and Romanian drops its title.
 
 ## 7. Slices
 
@@ -87,7 +92,7 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
 
 ## 9. Deferred
 
-- **The toolbar's search** (C7): with the accessory slot W2 builds.
+- **The toolbar's search** (C7): with the accessory slot W2 builds — and only from about 1000 wide: at 700 the toolbar has no room for a field (the spec's §1).
 - **A vertical scroll through the weeks** (C6): the package pages sideways; scrolling a month's rows under the wheel is a different grid.
 - **Popovers for the page's other sheets** — Pick a date, the filter, the saved filters, the templates: W5, once the presenter anchors one.
 - **A click outside a popover that also acts** on what it hits (C12).
