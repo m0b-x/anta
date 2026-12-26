@@ -1,0 +1,28 @@
+# The Calendar's cells name their events: a title opens its event, and
+# "+N more" shows the day column that was put away.
+# - The seed has six events on every day, so that today names some and counts
+#   the rest whatever the month and the weekday.
+# - In a window of 700 a cell is under the width of a title: the page draws
+#   bars, and nothing in a cell can be clicked but the day.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-calendar
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:calendar-title-qa-titles-trip-{{day}}
+expect id:calendar-title-qa-titles-walk-{{day}} id:calendar-more-events-{{day}} --absent id:calendar-title-qa-titles-reading-{{day}}
+shot 63_titles
+tap id:calendar-title-qa-titles-walk-{{day}} --wait id:event-detail-edit
+expect id:mac-panel id:event-detail-close
+shot 63_details
+tap id:event-detail-close --wait-gone id:mac-panel
+tap id:calendar-day-column-toggle --wait-gone id:panel-mode-day
+tap id:calendar-more-events-{{day}} --wait id:panel-mode-day
+expect id:event-row-qa-titles-reading --absent id:mac-panel
+shot 63_more
+window size 700x480
+wait id:calendar-title-qa-titles-trip-{{day}} --gone
+expect id:calendar-month-title --absent id:calendar-more-events-{{day}}
+shot 63_bars
+errors --strict

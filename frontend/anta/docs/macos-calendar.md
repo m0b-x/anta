@@ -83,6 +83,15 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
   - The add button's right-click (C4) goes to `_CalendarAddButton`; the phone's long press is still `CalendarAddFab`'s. `_addFromTemplate` stamps a template on a day for the menu and the picker alike.
   - The suites mount the window's three buttons (79) and `mac_calendar_toolbar_test.dart` loads the phone's font: without either, what gives way at 700 is not what the window shows. With the title dropped the page has no level-1 heading.
   - An Escape in a panel's first frames goes nowhere: a flow that opens one from a menu needs a step before it.
+- **From the titles slice.** A titled cell is one widget, `CalendarTitleCell`, drawn whole in `markerBuilder`, the number included; the package's own builders draw nothing there. A page of bars keeps the phone's cell.
+  - The package's detector lies round the cell and answers a click and a long press on whatever in it takes none. A chip and "+N more" are detectors inside it: they win the click, a sideways drag goes past them to the page, and a handler of the package's never hears of a click on them. A double click added to any detector there holds every single click back.
+  - `_openTitle` and `_showDay` (`navigation.dart`) are what the two do; `_selectInGrid` selects a day as a click on its cell does, a neighbour's day without turning the page.
+  - `_event` in the cell is keyed by the event's id and is a chip's one place for a popover's anchor and the line round it. `_PointerArea` holds hover, pressed and the tooltip, which is mounted only under the pointer; a rebuild of the page does not lose them.
+  - Nothing in a cell takes the focus: the grid can be one stop. `CalendarCellMetrics` has the pointer's washes and the selected day's wash and line; the stronger pair of a focused grid is not there yet.
+  - The selected day says `selected` in both kinds of cell; a day's titles are nodes inside the day's own.
+  - What a cell names is cached per day beside the bars (`_titlesOutputCache`) and dropped with them: an input that changes a title without dropping them shows the old one.
+  - Where the toolbar drops its title the page keeps its level-1 heading, undrawn.
+  - `calendar_titles.json` fills every day of any month with six events; the flows `60` and `63` bring it themselves, for the suite's seed has nothing on today.
 
 ## 7. Slices
 

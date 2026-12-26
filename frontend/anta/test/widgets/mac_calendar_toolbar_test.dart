@@ -283,6 +283,35 @@ void main() {
       );
     });
 
+    testWidgets('its title gone for want of room, the page keeps its heading: '
+        'spoken before the switch and after the button that shows the '
+        'sidebar, and not drawn', (tester) async {
+      await calendar.pump(tester, surface: small, zoom: 1.3);
+      expect(title(const Locale('en')), findsNothing);
+      final heading = find.bySemanticsLabel(en.calendar).first;
+      final data = semantics(tester, heading);
+      expect(data.flagsCollection.isHeader, isTrue);
+      expect(data.headingLevel, 1);
+      final order = [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal())
+          node.getSemanticsData(),
+      ];
+      final at = order.indexWhere((node) => node.headingLevel == 1);
+      expect(
+        order.indexWhere(
+          (node) => node.identifier == SemanticsIds.shellSidebarShow,
+        ),
+        allOf(greaterThanOrEqualTo(0), lessThan(at)),
+      );
+      expect(
+        order.indexWhere(
+          (node) => node.identifier == SemanticsIds.calendarFormatMonth,
+        ),
+        greaterThan(at),
+      );
+      expect(order.where((node) => node.headingLevel == 1), hasLength(1));
+    });
+
     for (final surface in [wide, small]) {
       testWidgets('nothing in it moves at ${surface.width.round()} when a day '
           'is picked or the day column goes', (tester) async {

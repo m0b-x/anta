@@ -262,7 +262,25 @@ class CalendarToolbar extends StatelessWidget {
           KeyedSubtree(key: ValueKey(part), child: child);
       return Row(
         children: [
-          SizedBox(width: start),
+          SizedBox(
+            width: start,
+            height: ShellMetrics.toolbarButtonSize,
+            // The page keeps its heading where the bar has no room to draw
+            // it, where the bar begins, so that it is read before the switch
+            // as the title is. It has a width of its own: beside the window's
+            // buttons the start is nothing, and a node without a width, or
+            // before the slot's clip, is not spoken.
+            child: fit.hasTitle
+                ? null
+                : OverflowBox(
+                    alignment: AlignmentDirectional.centerStart,
+                    minWidth: ShellMetrics.toolbarDetailGap,
+                    maxWidth: ShellMetrics.toolbarDetailGap,
+                    child: AppBarHeading(
+                      child: Semantics(label: l10n.calendar),
+                    ),
+                  ),
+          ),
           if (fit.hasTitle)
             SizedBox(
               key: const ValueKey(_ToolbarPart.title),

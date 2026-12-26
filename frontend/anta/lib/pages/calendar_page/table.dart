@@ -59,6 +59,10 @@ class _CalendarTable extends StatelessWidget {
   final Map<DateTime, List<DayRailMark>> railOutputCache;
   final Map<DateTime, DayTitles> titlesOutputCache;
 
+  /// An event named in a cell, and the count of those that are not.
+  final void Function(CalendarEvent event, DateTime day) onTitlePressed;
+  final ValueChanged<DateTime> onMorePressed;
+
   /// Long-press quick-add. The grid only reports the day; deciding what to do
   /// with it (pick a template, create, undo) belongs to the page, which owns
   /// the sheets and the bloc.
@@ -100,6 +104,8 @@ class _CalendarTable extends StatelessWidget {
     required this.tintOutputCache,
     required this.railOutputCache,
     required this.titlesOutputCache,
+    required this.onTitlePressed,
+    required this.onMorePressed,
     required this.onDayLongPressed,
     required this.onPickDate,
     required this.onToday,
@@ -364,6 +370,8 @@ class _CalendarTable extends StatelessWidget {
       fastingNumberColor: _fastingNumberOn(key),
       railMarks: railOutputCache[key] ?? const [],
       railLabel: railLabel,
+      onEventPressed: (event) => onTitlePressed(event, key),
+      onMorePressed: () => onMorePressed(key),
     );
   }
 
@@ -771,7 +779,7 @@ class _CalendarTable extends StatelessWidget {
               now: now,
             );
           }
-          return _buildMarkers(
+          final markers = _buildMarkers(
             day,
             events,
             fit: fitAround(month),
@@ -779,6 +787,11 @@ class _CalendarTable extends StatelessWidget {
             surface: colorScheme.surface,
             cellStyle: cellStyle,
           );
+          // Joins the day's own node, which the package lets say its date
+          // alone.
+          return fillsHeight && isSameDay(day, state.selectedDay)
+              ? Semantics(selected: true, child: markers)
+              : markers;
         },
       ),
       onDaySelected: (selectedDay, focusedDay) {

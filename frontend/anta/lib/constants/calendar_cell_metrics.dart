@@ -85,6 +85,11 @@ abstract final class CalendarCellMetrics {
   static const double selectedWash = 0.09;
   static const double selectedLine = 1;
 
+  /// The pointer over a cell, and over what of it can be clicked.
+  static const double cellHover = 0.04;
+  static const double targetHover = 0.08;
+  static const double targetPressed = 0.1;
+
   /// A day of a neighbouring month keeps its texts readable where its colours
   /// fade as the phone's do: at the phone's strength a text is 2.2 : 1.
   static const double outsideTextAlpha = 0.65;

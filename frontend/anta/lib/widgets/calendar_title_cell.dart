@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../constants/calendar_cell_metrics.dart';
 import '../constants/calendar_colors.dart';
+import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
+import '../models/calendar_event.dart';
 import '../models/day_cell_tint.dart';
 import '../models/day_rail_mark.dart';
 import '../services/day_titles_resolver.dart';
+import '../services/event_time_formatter.dart';
 import '../utils/marker_contrast.dart';
 import '../utils/single_line_width.dart';
 import 'calendar_day_bars.dart';
@@ -254,7 +257,14 @@ class CalendarTitleCell extends StatelessWidget {
     this.fastingNumberColor,
     this.railMarks = const [],
     this.railLabel,
+    required this.onEventPressed,
+    required this.onMorePressed,
   });
+
+  /// A click on an event's name, and on "+N more". Anywhere else in the cell
+  /// the click is the package's, which selects the day.
+  final ValueChanged<CalendarEvent> onEventPressed;
+  final VoidCallback onMorePressed;
 
   final DateTime day;
   final CalendarTitleLook look;
@@ -279,6 +289,9 @@ class CalendarTitleCell extends StatelessWidget {
 
   static final BorderRadius _shape = BorderRadius.circular(
     CalendarCellMetrics.cellRadius,
+  );
+  static final BorderRadius _chipShape = BorderRadius.circular(
+    CalendarCellMetrics.chipRadius,
   );
 
   Color _fadeText(Color color) => isOutside
@@ -325,10 +338,29 @@ class CalendarTitleCell extends StatelessWidget {
       bars: bars,
       cap: look.cap,
     );
+    final l10n = AppLocalizations.of(context)!;
+    return Semantics(
+      // The day's own node, the package's, is told that it is the one.
+      selected: isSelected ? true : null,
+      // It keeps the pointer while a title has it: they lie inside it.
+      child: _PointerArea(
+        builder: (context, pointer) => _cell(context, l10n, fit, bars, pointer),
+      ),
+    );
+  }
+
+  Widget _cell(
+    BuildContext context,
+    AppLocalizations l10n,
+    CalendarTitleFit fit,
+    int bars,
+    _Pointer pointer,
+  ) {
+    final count = content.titles.length;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _cellGround(),
+        _cellGround(isHovered: pointer != _Pointer.away),
         ..._rail(),
         PositionedDirectional(
           top: CalendarCellMetrics.inset,
@@ -358,16 +390,10 @@ class CalendarTitleCell extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (content.holiday case final holiday?)
-                  _line(
-                    holiday,
-                    _textOn(look.holiday),
-                    gap: CalendarCellMetrics.holidayGap,
-                  ),
+                if (content.holiday case final holiday?) _holiday(holiday),
                 for (final title in content.titles.take(fit.titles))
-                  _chip(title),
-                if (count > fit.titles)
-                  _line(look.moreLabel(count - fit.titles), _textOn(look.more)),
+                  _event(context, l10n, title),
+                if (count > fit.titles) _more(l10n, count - fit.titles),
               ],
             ),
           ),
@@ -375,7 +401,7 @@ class CalendarTitleCell extends StatelessWidget {
     );
   }
 
-  Widget _cellGround() {
+  Widget _cellGround({required bool isHovered}) {
     Widget? marks;
     if (isSelected) {
       marks = DecoratedBox(
@@ -387,6 +413,17 @@ class CalendarTitleCell extends StatelessWidget {
             width: CalendarCellMetrics.selectedLine,
           ),
         ),
+      );
+    }
+    if (isHovered) {
+      marks = DecoratedBox(
+        decoration: BoxDecoration(
+          color: look.onSurface.withValues(
+            alpha: CalendarCellMetrics.cellHover,
+          ),
+          borderRadius: _shape,
+        ),
+        child: marks ?? const SizedBox.expand(),
       );
     }
     if (tint.wash case final wash?) {
@@ -543,13 +580,64 @@ class CalendarTitleCell extends StatelessWidget {
     );
   }
 
-  /// A line of text that is no chip.
-  Widget _line(String text, TextStyle style, {double gap = 0}) => Padding(
-    padding: EdgeInsetsDirectional.only(
-      start: CalendarCellMetrics.textInset,
-      bottom: gap,
+  /// What the pointer lays over a target, or null.
+  Color? _overlay(_Pointer pointer) => switch (pointer) {
+    _Pointer.away => null,
+    _Pointer.over => look.onSurface.withValues(
+      alpha: CalendarCellMetrics.targetHover,
     ),
-    child: SizedBox(height: look.line, child: _text(text, style)),
+    _Pointer.pressed => look.onSurface.withValues(
+      alpha: CalendarCellMetrics.targetPressed,
+    ),
+  };
+
+  /// Its name, cut at the end of the cell and whole in the tooltip. It is no
+  /// target: a click on it selects the day.
+  Widget _holiday(String name) => Padding(
+    padding: const EdgeInsetsDirectional.only(
+      start: CalendarCellMetrics.textInset,
+      bottom: CalendarCellMetrics.holidayGap,
+    ),
+    child: Semantics(
+      container: true,
+      label: name,
+      excludeSemantics: true,
+      child: _PointerArea(
+        tooltip: name,
+        builder: (_, _) => SizedBox(
+          height: look.line,
+          child: _text(name, _textOn(look.holiday)),
+        ),
+      ),
+    ),
+  );
+
+  Widget _more(AppLocalizations l10n, int count) => Semantics(
+    container: true,
+    button: true,
+    identifier: SemanticsIds.calendarMoreEvents(day),
+    // In words where the cell has room for the number alone.
+    label: l10n.calendarMoreEvents(count),
+    onTap: onMorePressed,
+    excludeSemantics: true,
+    child: _PointerArea(
+      onTap: onMorePressed,
+      builder: (_, pointer) => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: _chipShape,
+          color: _overlay(pointer),
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(
+            start: CalendarCellMetrics.textInset,
+          ),
+          child: SizedBox(
+            height: look.line,
+            child: _text(look.moreLabel(count), _textOn(look.more)),
+          ),
+        ),
+      ),
+    ),
   );
 
   Text _text(String text, TextStyle style) => Text(
@@ -560,54 +648,82 @@ class CalendarTitleCell extends StatelessWidget {
     style: style,
   );
 
-  Widget _chip(DayTitle title) {
+  /// An event's chip as the button it is, the gap under it included: at the
+  /// Mac's smallest a target would be 28 high, and the same event is a whole
+  /// card in the day column.
+  Widget _event(BuildContext context, AppLocalizations l10n, DayTitle title) {
+    final event = title.event;
+    final time = event.time;
+    final when = time == null
+        ? l10n.eventAllDay
+        : EventTimeFormatter.formatRangeOfContext(time, context);
+    final words = '${event.title}, $when';
+    void open() => onEventPressed(event);
+    return Semantics(
+      key: ValueKey(event.id),
+      container: true,
+      button: true,
+      identifier: SemanticsIds.calendarTitle(event.id, day),
+      label: [
+        title.missed ? l10n.calendarRailMarkMissedLabel(words) : words,
+        ?title.partnerLabel,
+      ].join(', '),
+      onTap: open,
+      excludeSemantics: true,
+      child: _PointerArea(
+        onTap: open,
+        tooltip: '${event.title}\n$when',
+        builder: (_, pointer) => Padding(
+          padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
+          child: _chip(title, _overlay(pointer)),
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(DayTitle title, Color? overlay) {
     final missed = title.missed;
+    final isAllDay = title.event.allDay;
     final outline = title.hollow
         ? Border.all(
             color: _fadeGround(MarkerContrast.atLeast(title.color, _ground)),
             width: CalendarCellMetrics.hollowStroke,
           )
         : null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: CalendarCellMetrics.chipGap),
-      child: SizedBox(
-        height: look.line + CalendarCellMetrics.chipPadding,
-        // Not a `Container`, which would inset the title by the outline.
-        child: DecoratedBox(
-          decoration: !title.event.allDay
-              ? const BoxDecoration()
-              : BoxDecoration(
-                  borderRadius: BorderRadius.circular(
-                    CalendarCellMetrics.chipRadius,
-                  ),
-                  border: outline,
-                  color: title.hollow
-                      ? null
-                      : _fadeGround(
-                          title.color.withValues(
-                            alpha:
-                                CalendarCellMetrics.allDayGround *
-                                (missed
-                                    ? CalendarCellMetrics.missedGroundScale
-                                    : 1),
-                          ),
-                        ),
-                ),
-          child: Row(
-            children: [
-              const SizedBox(width: CalendarCellMetrics.stripeGap),
-              _stripe(title, outline),
-              const SizedBox(width: CalendarCellMetrics.stripeGap),
-              Expanded(
-                child: _text(
-                  title.event.title,
-                  missed
-                      ? _textOn(look.missedTitle)
-                      : look.title.copyWith(color: _fadeText(look.onSurface)),
-                ),
+    final ground = !isAllDay || title.hollow
+        ? null
+        : _fadeGround(
+            title.color.withValues(
+              alpha:
+                  CalendarCellMetrics.allDayGround *
+                  (missed ? CalendarCellMetrics.missedGroundScale : 1),
+            ),
+          );
+    return SizedBox(
+      height: look.line + CalendarCellMetrics.chipPadding,
+      // Not a `Container`, which would inset the title by the outline.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: _chipShape,
+          border: isAllDay ? outline : null,
+          color: overlay == null || ground == null
+              ? overlay ?? ground
+              : Color.alphaBlend(overlay, ground),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: CalendarCellMetrics.stripeGap),
+            _stripe(title, outline),
+            const SizedBox(width: CalendarCellMetrics.stripeGap),
+            Expanded(
+              child: _text(
+                title.event.title,
+                missed
+                    ? _textOn(look.missedTitle)
+                    : look.title.copyWith(color: _fadeText(look.onSurface)),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -641,6 +757,71 @@ class CalendarTitleCell extends StatelessWidget {
               ),
             ),
       ),
+    );
+  }
+}
+
+/// Where the pointer is to a [_PointerArea].
+enum _Pointer { away, over, pressed }
+
+/// The part of a cell that answers the pointer: the whole of it, or one line.
+///
+/// Not an `InkWell`: that is a stop for Tab, and the grid is one stop in all;
+/// and a page has up to 168 of these. For the same reason the tooltip is
+/// mounted only under the pointer, where its wait then starts.
+class _PointerArea extends StatefulWidget {
+  const _PointerArea({this.onTap, this.tooltip, required this.builder});
+
+  /// Null for what only shows that the pointer is there: a click on it goes
+  /// to what lies round it.
+  final VoidCallback? onTap;
+
+  final String? tooltip;
+  final Widget Function(BuildContext context, _Pointer pointer) builder;
+
+  @override
+  State<_PointerArea> createState() => _PointerAreaState();
+}
+
+class _PointerAreaState extends State<_PointerArea> {
+  bool _isOver = false;
+  bool _isPressed = false;
+
+  void _press(bool isPressed) => setState(() => _isPressed = isPressed);
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = widget.onTap;
+    var child = widget.builder(context, switch ((_isPressed, _isOver)) {
+      (true, _) => _Pointer.pressed,
+      (_, true) => _Pointer.over,
+      _ => _Pointer.away,
+    });
+    if (_isOver) {
+      if (widget.tooltip case final tooltip?) {
+        child = Tooltip(
+          message: tooltip,
+          excludeFromSemantics: true,
+          child: child,
+        );
+      }
+    }
+    if (onTap != null) {
+      child = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onTap,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        child: child,
+      );
+    }
+    return MouseRegion(
+      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isOver = true),
+      onExit: (_) => setState(() => _isOver = false),
+      child: child,
     );
   }
 }

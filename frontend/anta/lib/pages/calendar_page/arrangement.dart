@@ -126,6 +126,8 @@ mixin _CalendarArrangement on _CalendarNavigation {
         tintOutputCache: _tintOutputCache,
         railOutputCache: _railOutputCache,
         titlesOutputCache: _titlesOutputCache,
+        onTitlePressed: (event, day) => _openTitle(context, event, day),
+        onMorePressed: _showDay,
         onDayLongPressed: (day) => _quickAddFromTemplate(context, day),
         onPickDate: _openMonthYearPicker,
         onToday: _goToToday,

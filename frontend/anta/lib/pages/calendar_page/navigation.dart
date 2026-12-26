@@ -88,6 +88,47 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
     );
   }
 
+  /// Selects [day] from something in its cell as a click on the cell does,
+  /// which the package answers and never hears of this one: a neighbouring
+  /// month's day turns no page.
+  void _selectInGrid(DateTime day) {
+    final bloc = context.read<CalendarBloc>();
+    final state = bloc.state;
+    if (state is! CalendarPageLoaded) return;
+    var focused = day;
+    if (state.format == CalendarFormat.month) {
+      final DateTime(:year, :month) = state.focusedDay;
+      final first = DateTime.utc(year, month);
+      final last = DateTime.utc(year, month + 1, 0);
+      if (day.isBefore(first)) focused = first;
+      if (day.isAfter(last)) focused = last;
+    }
+    _linkedDate.picked(day);
+    bloc.add(
+      SelectCalendarDay(
+        day: day,
+        focusedDay: focused,
+        source: CalendarSelectionSource.grid,
+      ),
+    );
+  }
+
+  /// An event's title in a cell: its day, and its details by the road of its
+  /// card in the day column.
+  void _openTitle(BuildContext context, CalendarEvent event, DateTime day) {
+    // The details refuse a second click by themselves; the day must not move
+    // under them either.
+    if (_sheetGuard.isOpen) return;
+    _selectInGrid(day);
+    unawaited(_sheets.openDetail(context, event, day));
+  }
+
+  /// "+N more": the day and the column that lists all of it.
+  void _showDay(DateTime day) {
+    _selectInGrid(day);
+    DayColumnHidden.instance.value = false;
+  }
+
   void _changeFormat(CalendarFormat format) =>
       context.read<CalendarBloc>().add(ChangeCalendarFormat(format: format));
 }

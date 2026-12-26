@@ -1,27 +1,35 @@
 # The Calendar in the content area: a day with an event is selected on the
 # grid, the event's details open from the day panel and close again, and the
 # toolbar's switch takes the grid to a week and back to the month.
-# - The seed's weekly Lifting session falls two days from now whatever the
-#   weekday. A day cell has no id, so the day is named by its date, as in the
-#   calendar suite; on the last days of a month that ends its week, the grid
-#   shows no day of the next one and this flow cannot find it.
+# - The day is a week from today, for that day alone is found on any date: it
+#   is on the next week's page, and the month a turned week leads to is its
+#   own. A day of today's month may be on no page of it. The suite's seed has
+#   no event there, so this flow brings the titles' one.
+# - A day cell has no id: it is named by its date, as in the calendar suite.
 # - The details are told from the page by the panel around them.
-# - A week is told from a month by the same weekday a week later, which only
-#   the longer grids can show.
+# - A week is told by the same weekday a week later, which it cannot show.
+#   Today is no mark: the day column names it while it is selected.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-calendar
 tap id:sidebar-calendar --wait id:calendar-month-title
-expect id:calendar-format-month id:calendar-add-event --absent id:calendar-view-menu --absent id:event-row-qa-event-weekly-lift
+expect id:calendar-format-month id:calendar-add-event --absent id:calendar-view-menu --absent id:event-row-qa-titles-next-week
 shot 60_month
-tap "{{longdate+2}}" --wait id:event-row-qa-event-weekly-lift
+tap id:calendar-format-week --settle 400
+wait "{{longdate+7}}" --gone
+tap id:calendar-next --wait "{{longdate+7}}"
+expect --absent "{{longdate+14}}"
+tap "{{longdate+7}}" --wait id:event-row-qa-titles-next-week
 expect --absent id:mac-panel
-tap id:event-row-qa-event-weekly-lift --wait id:event-detail-edit
+shot 60_week
+tap id:event-row-qa-titles-next-week --wait id:event-detail-edit
 expect id:mac-panel id:event-detail-close
 shot 60_details
 tap id:event-detail-close --wait-gone id:mac-panel
-expect id:calendar-month-title id:event-row-qa-event-weekly-lift
-tap id:calendar-format-week --settle 400
-expect "{{longdate+2}}" id:event-row-qa-event-weekly-lift --absent "{{longdate+9}}"
-shot 60_week
+expect id:calendar-month-title id:event-row-qa-titles-next-week
 tap id:calendar-format-month --settle 400
-expect "{{longdate+2}}" id:event-row-qa-event-weekly-lift
+expect "{{longdate+7}}" id:event-row-qa-titles-next-week
 shot 60_month_again
 errors --strict

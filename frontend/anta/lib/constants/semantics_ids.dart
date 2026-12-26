@@ -688,6 +688,13 @@ abstract final class SemanticsIds {
   static const String calendarPrevious = 'calendar-previous';
   static const String calendarNext = 'calendar-next';
 
+  /// An event named in a day of the Mac's grid, and the "+N more" under them.
+  /// Both carry the day: an event that repeats has a title in each of its own.
+  static String calendarTitle(String eventId, DateTime day) =>
+      'calendar-title-$eventId-${_isoDate(day)}';
+  static String calendarMoreEvents(DateTime day) =>
+      'calendar-more-events-${_isoDate(day)}';
+
   /// The bottom panel's mode segments (`day`, `timeline`, `upcoming`), keyed
   /// by `CalendarPanelMode.name`.
   static String panelMode(String mode) => 'panel-mode-$mode';

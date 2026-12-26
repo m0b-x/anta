@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,6 +78,10 @@ void main() {
     semanticLabel: 'Fast',
   );
 
+  /// What was clicked in the cell.
+  final pressed = <String>[];
+  setUp(pressed.clear);
+
   Future<void> pump(
     WidgetTester tester,
     DayTitles content, {
@@ -133,6 +139,8 @@ void main() {
                   fastingNumberColor: fastingNumberColor,
                   railMarks: railMarks,
                   railLabel: railLabel,
+                  onEventPressed: (event) => pressed.add(event.title),
+                  onMorePressed: () => pressed.add('more'),
                 ),
               ),
             ),
@@ -760,6 +768,214 @@ void main() {
       ];
       expect(shown, [1, 2, 3]);
       expect(find.text('+6 more'), findsOneWidget);
+    });
+  });
+
+  group('the pointer', () {
+    Future<TestGesture> mouse(WidgetTester tester) async {
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: const Offset(700, 500));
+      addTearDown(gesture.removePointer);
+      return gesture;
+    }
+
+    /// The cell's own boxes, before those of its chips.
+    List<Color?> marks(WidgetTester tester) => [
+      for (final box
+          in tester
+              .widgetList<DecoratedBox>(
+                find.descendant(of: cell, matching: find.byType(DecoratedBox)),
+              )
+              .skip(1))
+        (box.decoration as BoxDecoration).color,
+    ];
+
+    MouseCursor? cursor() =>
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1);
+
+    testWidgets('over a cell lays 4 % on it, under the selection, with the '
+        'arrow, and keeps it there while it is on a title', (tester) async {
+      await pump(
+        tester,
+        DayTitles(titles: [title('Timed', allDay: false)]),
+        isSelected: true,
+      );
+      final scheme = schemeOf(tester);
+      final hover = scheme.onSurface.withValues(alpha: 0.04);
+      final selection = scheme.primary.withValues(alpha: 0.09);
+      expect(marks(tester).first, selection);
+
+      final gesture = await mouse(tester);
+      await gesture.moveTo(const Offset(50, 100));
+      await tester.pump();
+      expect(marks(tester).take(2), [hover, selection]);
+      expect(cursor(), SystemMouseCursors.basic);
+
+      await gesture.moveTo(tester.getCenter(chip('Timed')));
+      await tester.pump();
+      expect(marks(tester).take(2), [hover, selection]);
+
+      await gesture.moveTo(const Offset(700, 500));
+      await tester.pump();
+      expect(marks(tester).first, selection);
+    });
+
+    testWidgets('over a title and "+N more" is a hand, and lays 8 % on them, '
+        'and 10 % as it presses', (tester) async {
+      await pump(
+        tester,
+        DayTitles(
+          titles: [title('Day'), title('Timed', allDay: false), ...titles(4)],
+        ),
+      );
+      final onSurface = schemeOf(tester).onSurface;
+      final day = decorationOf(tester, chip('Day')).color!;
+      final gesture = await mouse(tester);
+      for (final (text, ground) in [
+        ('Day', day),
+        ('Timed', null),
+        ('+2 more', null),
+      ]) {
+        Color? over(double alpha) => ground == null
+            ? onSurface.withValues(alpha: alpha)
+            : Color.alphaBlend(onSurface.withValues(alpha: alpha), ground);
+        expect(decorationOf(tester, chip(text)).color, ground);
+        await gesture.moveTo(tester.getCenter(find.text(text)));
+        await tester.pump();
+        expect(cursor(), SystemMouseCursors.click);
+        expect(decorationOf(tester, chip(text)).color, over(0.08));
+        expect(
+          decorationOf(tester, chip(text)).borderRadius,
+          BorderRadius.circular(4),
+        );
+        await gesture.down(tester.getCenter(find.text(text)));
+        await tester.pump(kPressTimeout);
+        expect(decorationOf(tester, chip(text)).color, over(0.1));
+        await gesture.up();
+        await tester.pump();
+        expect(decorationOf(tester, chip(text)).color, over(0.08));
+      }
+      expect(pressed, ['Day', 'Timed', 'more']);
+    });
+
+    testWidgets('resting on a title names it whole and when it is, after the '
+        "wait, and on a holiday its name", (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await pump(
+          tester,
+          DayTitles(
+            holiday: 'Assumption of the Virgin Mary',
+            titles: [title('Day'), title('Timed', allDay: false)],
+          ),
+        );
+        expect(find.byType(Tooltip), findsNothing);
+        final gesture = await mouse(tester);
+        for (final (text, words) in [
+          ('Day', 'Day\nAll day'),
+          ('Timed', 'Timed\n9:00 AM'),
+          ('Assumption of the Virgin Mary', 'Assumption of the Virgin Mary'),
+        ]) {
+          await gesture.moveTo(tester.getCenter(find.text(text)));
+          await tester.pump();
+          await tester.pump();
+          expect(find.byType(Tooltip), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 700));
+          expect(find.text(words), findsWidgets, reason: words);
+          await gesture.moveTo(const Offset(700, 500));
+          await tester.pump();
+          expect(find.byType(Tooltip), findsNothing);
+          await tester.pumpAndSettle();
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('has the whole width of a title and the gap under it, and '
+        "goes past a holiday's name", (tester) async {
+      await pump(tester, DayTitles(holiday: 'Whit', titles: titles(1)));
+      final at = tester.getRect(chip('E1'));
+      await tester.tapAt(at.bottomRight + const Offset(-1, 1));
+      await tester.tapAt(at.topLeft + const Offset(1, 1));
+      expect(pressed, ['E1', 'E1']);
+      await tester.tap(find.text('Whit'));
+      await tester.tapAt(const Offset(50, 120));
+      expect(pressed, hasLength(2));
+    });
+
+    testWidgets('has all of it to itself: no title is a stop for Tab, and no '
+        'cell measures itself', (tester) async {
+      await pump(tester, DayTitles(titles: titles(9)));
+      for (final type in [Focus, LayoutBuilder]) {
+        expect(
+          find.descendant(
+            of: cell,
+            matching: find.byWidgetPredicate(
+              (widget) => widget.runtimeType == type,
+            ),
+          ),
+          findsNothing,
+        );
+      }
+    });
+  });
+
+  group('what is spoken', () {
+    SemanticsData spoken(WidgetTester tester, String id) =>
+        tester.getSemantics(find.bySemanticsIdentifier(id)).getSemanticsData();
+
+    for (final (locale, timed, missed, theirs) in [
+      ('en', 'Timed, 9:00 AM', 'Gone, All day, missed', 'From Ana'),
+      ('de', 'Timed, 09:00', 'Gone, Ganztägig, verpasst', 'From Ana'),
+      ('ro', 'Timed, 09:00', 'Gone, Toată ziua, ratat', 'From Ana'),
+    ]) {
+      testWidgets('in $locale a title is a button that says when it is, that '
+          'it was missed and whose it is', (tester) async {
+        await pump(
+          tester,
+          DayTitles(
+            titles: [
+              title('Timed', allDay: false),
+              title('Gone', missed: true),
+              title('Theirs', hollow: true, allDay: false),
+            ],
+          ),
+          locale: Locale(locale),
+        );
+        for (final (name, label) in [
+          ('Timed', timed),
+          ('Gone', missed),
+          ('Theirs', '${timed.replaceFirst('Timed', 'Theirs')}, $theirs'),
+        ]) {
+          final data = spoken(tester, 'calendar-title-$name-2025-06-18');
+          expect(data.label, label);
+          expect(data.flagsCollection.isButton, isTrue);
+          expect(data.hasAction(SemanticsAction.tap), isTrue);
+        }
+      });
+    }
+
+    testWidgets('"+N more" is a button, in words where the cell has room for '
+        'the number alone, and a holiday its name', (tester) async {
+      await pump(
+        tester,
+        DayTitles(holiday: 'Whit Monday', titles: titles(9)),
+        size: const Size(60, 136),
+        appearance: const CalendarAppearance(dayRailStyle: DayRailStyle.dot),
+      );
+      expect(find.text('+6'), findsOneWidget);
+      final data = spoken(tester, 'calendar-more-events-2025-06-18');
+      expect(data.label, '+6 more');
+      expect(data.flagsCollection.isButton, isTrue);
+      final holiday = tester.getSemantics(find.bySemanticsLabel('Whit Monday'));
+      expect(
+        holiday.getSemanticsData().hasAction(SemanticsAction.tap),
+        isFalse,
+      );
+      tester.semantics.tap(find.semantics.byLabel('+6 more'));
+      tester.semantics.tap(find.semantics.byLabel('E1, All day'));
+      expect(pressed, ['more', 'E1']);
     });
   });
 }

@@ -1,3 +1,8 @@
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -6,6 +11,7 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/public_holidays.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
@@ -15,6 +21,7 @@ import 'package:anta/services/sidebar_hidden.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_title_cell.dart';
+import 'package:anta/widgets/event_detail_sheet.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/layout_errors.dart';
@@ -412,6 +419,149 @@ void main() {
           .content;
       expect(after, isNot(same(before)));
       expect(after.titles, hasLength(3));
+    });
+  });
+
+  group('a click', () {
+    Finder title(String id, DateTime day) =>
+        calendar.byId(SemanticsIds.calendarTitle(id, day));
+
+    testWidgets('on a title selects its day and opens its details, once '
+        'however fast', (tester) async {
+      await calendar.pump(tester);
+      expect(calendar.selected, SeatedCalendar.june);
+      final at = tester.getCenter(title('dentist', SeatedCalendar.one));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      // Nor does a title of another day clicked before the first answers.
+      await tester.tap(
+        title('checkup', SeatedCalendar.two),
+        kind: PointerDeviceKind.mouse,
+      );
+      await calendar.settle(tester);
+      expect(calendar.selected, SeatedCalendar.one);
+      expect(calendar.details, findsOneWidget);
+      expect(
+        tester.widget<EventDetailSheet>(calendar.details).event.id,
+        'dentist',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await calendar.settle(tester);
+      expect(calendar.details, findsNothing);
+      expect(calendar.selected, SeatedCalendar.one);
+    });
+
+    testWidgets("on a title of a neighbour's day turns no page", (
+      tester,
+    ) async {
+      final outside = DateTime.utc(2025, 7, 2);
+      await calendar.pump(tester);
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.checkup.copyWith(
+            id: 'july',
+            startDate: outside,
+          ),
+        ),
+      );
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(SeatedCalendar.june),
+      );
+      await calendar.click(tester, title('july', outside));
+      expect(calendar.details, findsOneWidget);
+      expect(calendar.selected, outside);
+      expect(calendar.state.focusedDay, DateTime.utc(2025, 6, 30));
+    });
+
+    for (final isHidden in [true, false]) {
+      testWidgets('on "+N more" selects the day, with the day column '
+          '${isHidden ? 'hidden, which it shows' : 'shown'}', (tester) async {
+        DayColumnHidden.instance.value = isHidden;
+        await calendar.pump(tester);
+        await calendar.click(
+          tester,
+          calendar.byId(SemanticsIds.calendarMoreEvents(SeatedCalendar.six)),
+        );
+        expect(calendar.selected, SeatedCalendar.six);
+        expect(DayColumnHidden.instance.value, isFalse);
+        expect(calendar.byId(SemanticsIds.eventRow('six6')), findsOneWidget);
+        expect(calendar.details, findsNothing);
+      });
+    }
+
+    testWidgets('beside a title, on the number or on a holiday selects the '
+        'day at once and opens nothing', (tester) async {
+      await calendar.pump(tester);
+      for (final (day, at) in [
+        (SeatedCalendar.one, const Offset(50, 100)),
+        (SeatedCalendar.two, const Offset(90, 16)),
+        (SeatedCalendar.holiday, const Offset(40, 36)),
+      ]) {
+        await tester.tapAt(
+          tester.getTopLeft(calendar.titleCell(day)) + at,
+          kind: PointerDeviceKind.mouse,
+        );
+        // No wait for a second click, nor for a long press.
+        await calendar.answer(tester);
+        expect(calendar.selected, day);
+        await calendar.settle(tester);
+        expect(calendar.details, findsNothing);
+      }
+    });
+
+    testWidgets('that goes on as a sideways drag turns the page, and opens '
+        'nothing', (tester) async {
+      await calendar.pump(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(title('checkup', SeatedCalendar.two)),
+      );
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(-40, 0));
+        await calendar.frame(tester);
+      }
+      await gesture.up();
+      await calendar.settle(tester);
+      expect(calendar.state.focusedDay.month, 7);
+      expect(calendar.selected, SeatedCalendar.june);
+      expect(calendar.details, findsNothing);
+    });
+  });
+
+  group('to a screen reader', () {
+    SemanticsNode node(WidgetTester tester, String label) =>
+        tester.getSemantics(find.bySemanticsLabel(label));
+
+    testWidgets('a day is its date with its titles inside it, and the one '
+        'selected says so', (tester) async {
+      await calendar.pump(tester);
+      final two = node(tester, 'Wednesday, June 18, 2025');
+      final data = two.getSemanticsData();
+      expect(data.flagsCollection.isSelected, Tristate.isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      final inside = <String>[];
+      two.visitChildren((child) {
+        inside.add(child.label);
+        return true;
+      });
+      expect(inside, ['Checkup, All day', 'Leg day, 6:00 PM']);
+      expect(
+        node(
+          tester,
+          'Wednesday, June 11, 2025',
+        ).getSemanticsData().flagsCollection.isSelected,
+        Tristate.none,
+      );
+    });
+
+    testWidgets('the selected day says so in a cell with bars too', (
+      tester,
+    ) async {
+      await calendar.pump(tester, surface: small);
+      final data = node(tester, 'Wednesday, June 18, 2025').getSemanticsData();
+      expect(data.flagsCollection.isSelected, Tristate.isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
     });
   });
 
