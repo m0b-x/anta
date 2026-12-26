@@ -10,6 +10,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import 'flat_row.dart';
 import 'focus_ring.dart';
 import 'form_menu_item.dart';
 import 'form_sheet_presenter.dart';
@@ -66,6 +67,10 @@ class ContentRowShell extends StatelessWidget {
   /// has no such column and draws the card whatever this says.
   final bool isFlat;
 
+  /// The flat row's place among its neighbours, by which the line under it is
+  /// left out next to a filled or a ringed row.
+  final FlatRow? flat;
+
   /// Called with the pointer's global position on a right-click, on the Mac
   /// only: the phone's way to a row's actions is the long press, which stays
   /// the child's own.
@@ -81,6 +86,7 @@ class ContentRowShell extends StatelessWidget {
     this.edgeStripe,
     this.edgeStripeSemantics,
     this.isFlat = false,
+    this.flat,
     this.onSecondaryClick,
   });
 
@@ -106,40 +112,58 @@ class ContentRowShell extends StatelessWidget {
     // inside the InkWell — without it a screen reader stops twice per row.
     // The hairline is the dot's ring, for the dot's reason: yellow on a light
     // row needs an edge.
-    final content = stripe == null
+    final striped = stripe == null
         ? child
-        : MergeSemantics(
-            child: Stack(
-              children: [
-                child,
-                Positioned(
-                  left: 0,
-                  top: RowMetrics.labelStripeInset,
-                  bottom: RowMetrics.labelStripeInset,
-                  width: RowMetrics.labelStripeWidth,
-                  child: Semantics(
-                    label: edgeStripeSemantics,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: stripe,
-                        border: Border.all(
-                          color: AppColors.labelRing(
-                            Theme.of(context).brightness,
-                          ),
-                          width: 1,
+        : Stack(
+            children: [
+              child,
+              Positioned(
+                left: 0,
+                top: RowMetrics.labelStripeInset,
+                bottom: RowMetrics.labelStripeInset,
+                width: RowMetrics.labelStripeWidth,
+                child: Semantics(
+                  label: edgeStripeSemantics,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: stripe,
+                      border: Border.all(
+                        color: AppColors.labelRing(
+                          Theme.of(context).brightness,
                         ),
-                        borderRadius: const BorderRadius.horizontal(
-                          right: Radius.circular(RowMetrics.labelStripeRadius),
-                        ),
+                        width: 1,
+                      ),
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(RowMetrics.labelStripeRadius),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
 
-    if (isFlat && MacLayout.active) return _flat(colorScheme, content);
+    if (isFlat && MacLayout.active) {
+      // Unmerged: a flat row says whether it is selected on the node around
+      // it, and a node of the content's own would be a second stop without
+      // that word.
+      final place = flat;
+      if (place == null) return _flat(colorScheme, striped);
+      return ListenableBuilder(
+        listenable: place.rings,
+        builder: (context, content) => _flat(
+          colorScheme,
+          content!,
+          isBesideFilledOrRinged:
+              place.isNextFilled ||
+              place.rings.contains(place.id) ||
+              place.rings.contains(place.nextId),
+        ),
+        child: striped,
+      );
+    }
+
+    final content = stripe == null ? striped : MergeSemantics(child: striped);
 
     final body = Container(
       foregroundDecoration: isDropTarget
@@ -191,9 +215,15 @@ class ContentRowShell extends StatelessWidget {
 
   /// The row of the Mac's list column. Every one is clipped, selected or not:
   /// the pointer's hover fills the same rounded rectangle the selection does.
-  /// The divider stays outside of it, so a selected row is not cut by one.
-  Widget _flat(ColorScheme colorScheme, Widget content) {
+  /// The divider stays outside of it, so a selected row is not cut by one, and
+  /// next to a filled or ringed row it keeps its point and is not painted.
+  Widget _flat(
+    ColorScheme colorScheme,
+    Widget content, {
+    bool isBesideFilledOrRinged = false,
+  }) {
     final borderRadius = BorderRadius.circular(ShellMetrics.listRowRadius);
+    final isFilled = isSelected || isDropTarget;
     return Padding(
       padding: EdgeInsets.only(
         left: ShellMetrics.listInset,
@@ -207,7 +237,7 @@ class ContentRowShell extends StatelessWidget {
             Material(
               type: MaterialType.card,
               clipBehavior: Clip.antiAlias,
-              color: isSelected
+              color: isFilled
                   ? colorScheme.secondaryContainer
                   : Colors.transparent,
               borderRadius: borderRadius,
@@ -216,7 +246,7 @@ class ContentRowShell extends StatelessWidget {
                     ? BoxDecoration(
                         border: Border.all(
                           color: colorScheme.primary,
-                          width: 2,
+                          width: ShellMetrics.focusRingWidth,
                         ),
                         borderRadius: borderRadius,
                       )
@@ -229,8 +259,10 @@ class ContentRowShell extends StatelessWidget {
                 height: 1,
                 thickness: 1,
                 indent: dividerIndent,
-                endIndent: 0,
-                color: colorScheme.rowDivider,
+                endIndent: ShellMetrics.listRowInset,
+                color: isFilled || isBesideFilledOrRinged
+                    ? Colors.transparent
+                    : colorScheme.rowDivider,
               ),
           ],
         ),
@@ -266,18 +298,34 @@ class ContentSectionHeader extends StatelessWidget {
   /// the categories page's In use and Archived, whose words are translated.
   final String? identifier;
 
-  const ContentSectionHeader({super.key, required this.label, this.identifier});
+  /// Over rows drawn flat ([ContentRowShell.isFlat]), whose text it starts
+  /// with; nothing off the Mac layout.
+  final bool isFlat;
+
+  const ContentSectionHeader({
+    super.key,
+    required this.label,
+    this.identifier,
+    this.isFlat = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        RowMetrics.groupInset + RowMetrics.sectionLabelInset,
-        0,
-        RowMetrics.groupInset,
-        RowMetrics.sectionLabelBottomPadding,
-      ),
+      padding: isFlat && MacLayout.active
+          ? const EdgeInsets.fromLTRB(
+              ShellMetrics.listInset + ShellMetrics.listRowInset,
+              0,
+              ShellMetrics.listInset + ShellMetrics.listRowInset,
+              RowMetrics.sectionLabelBottomPadding,
+            )
+          : const EdgeInsets.fromLTRB(
+              RowMetrics.groupInset + RowMetrics.sectionLabelInset,
+              0,
+              RowMetrics.groupInset,
+              RowMetrics.sectionLabelBottomPadding,
+            ),
       child: Text(
         label.toUpperCase(),
         style: theme.textTheme.labelSmall?.copyWith(
@@ -311,11 +359,19 @@ class ContentSectionHeader extends StatelessWidget {
 class RowCountChevron extends StatelessWidget {
   final int? count;
 
-  const RowCountChevron({super.key, this.count});
+  /// What a selected flat row has in the chevron's place, as wide as that and
+  /// the air around it: the count does not move.
+  final FlatRowHandle? handle;
+
+  const RowCountChevron({super.key, this.count, this.handle});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    // The outline is 4.33:1 on the light ground of the Mac's list column.
+    final color = MacLayout.active
+        ? colorScheme.onSurfaceVariant
+        : colorScheme.outline;
     final value = count;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -328,20 +384,53 @@ class RowCountChevron extends StatelessWidget {
             maxLines: 1,
             style: TextStyle(
               fontSize: RowMetrics.countFontSize,
-              color: colorScheme.outline,
+              color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
-        SizedBox(width: RowMetrics.gap),
-        Icon(
-          Icons.chevron_right,
-          size: RowMetrics.chevronSize,
-          color: colorScheme.outline,
-        ),
+        if (handle case final handle?)
+          handle
+        else ...[
+          SizedBox(width: RowMetrics.gap),
+          Icon(Icons.chevron_right, size: RowMetrics.chevronSize, color: color),
+        ],
       ],
     );
   }
+}
+
+/// The drag handle of a selected flat row, with the air on its near side; the
+/// row's own padding is the air on the other.
+class FlatRowHandle extends StatelessWidget {
+  /// The row's place in the reorderable list.
+  final int index;
+
+  const FlatRowHandle({super.key, required this.index});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: ShellMetrics.listHandleGap),
+    child: Semantics(
+      container: true,
+      identifier: SemanticsIds.browserDragHandle(index),
+      child: ReorderableDragStartListener(
+        index: index,
+        // The whole slot takes the press, not the glyph's own box alone.
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: SizedBox.square(
+            dimension: FormMetrics.dragHandleSlot,
+            child: Icon(
+              Icons.drag_handle,
+              size: FormMetrics.dragHandleGlyphSize,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One row of a row's long-press sheet.

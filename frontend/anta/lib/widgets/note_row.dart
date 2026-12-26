@@ -12,6 +12,7 @@ import '../bloc/optimized_note/optimized_note_event.dart';
 import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../controllers/note_chart_door.dart';
 import '../controllers/selection_controller.dart';
 import '../controllers/shared_note_copy.dart';
@@ -28,6 +29,7 @@ import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'app_dialogs.dart';
 import 'content_rows.dart';
+import 'flat_row.dart';
 import 'label_dot.dart';
 import 'label_swatch_strip.dart';
 import 'note_export_dialog.dart';
@@ -89,6 +91,10 @@ class NoteRow extends StatelessWidget {
   /// a shared folder is not, its folder is.
   final PartnerLook? partnerLook;
 
+  /// Draws the row flat, for a list in a column of the Mac's shell; null is
+  /// the card.
+  final FlatRow? flat;
+
   const NoteRow({
     super.key,
     required this.metadata,
@@ -104,6 +110,7 @@ class NoteRow extends StatelessWidget {
     this.onLongPressItem,
     this.onTapInSelection,
     this.partnerLook,
+    this.flat,
   });
 
   /// The sheet's way to the note's chart, one for every row: its guard then
@@ -150,13 +157,33 @@ class NoteRow extends StatelessWidget {
     final path = pathLabel;
     final mark = RowShareMark.forNote(metadata, partnerLook, l10n);
     Widget labelled(Widget content) => mark?.labelled(content) ?? content;
+    final flat = this.flat;
+    final isFlat = flat != null;
+    final isFilled = isSelected || (flat?.isCurrent ?? false);
+    // The Mac's list has the handle on the rows that are picked alone.
+    final hasHandle = isReorderMode && (!isFlat || isSelected);
+    final onRow = isFlat && isFilled
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurface;
 
     final row = ContentRowShell(
       position: groupPosition,
-      isSelected: isSelected,
+      isSelected: isFilled,
+      isFlat: isFlat,
+      flat: flat,
+      dividerIndent: isFlat
+          ? ShellMetrics.listRowInset
+          : RowMetrics.dividerIndentPlain,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
       child: InkWell(
+        hoverColor: isFlat && isFilled ? Colors.transparent : null,
+        focusColor: isFlat ? Colors.transparent : null,
+        onFocusChange: flat == null
+            ? null
+            : (hasKeys) {
+                if (hasKeys) flat.rings.tookKeys(flat.id);
+              },
         onTap: isSelecting
             ? () => onTapInSelection?.call(ref)
             : () {
@@ -182,10 +209,16 @@ class NoteRow extends StatelessWidget {
               minHeight: RowMetrics.twoLineMinHeight,
             ),
             child: Padding(
-              padding: RowMetrics.twoLinePadding,
+              padding: !isFlat
+                  ? RowMetrics.twoLinePadding
+                  : hasHandle
+                  ? ShellMetrics.listTwoLinePadding.copyWith(
+                      right: ShellMetrics.listHandleGap,
+                    )
+                  : ShellMetrics.listTwoLinePadding,
               child: Row(
                 children: [
-                  if (isSelected) ...[
+                  if (isSelected && !isFlat) ...[
                     Icon(
                       Icons.check_circle,
                       size: RowMetrics.glyphSize,
@@ -218,11 +251,17 @@ class NoteRow extends StatelessWidget {
                           style: TextStyle(
                             fontSize: RowMetrics.titleFontSize,
                             fontWeight: FontWeight.w500,
-                            color: colorScheme.onSurface,
+                            color: onRow,
                           ),
                         ),
                         const SizedBox(height: RowMetrics.lineGap),
-                        _buildSecondLine(context, l10n, colorScheme, mark),
+                        _buildSecondLine(
+                          context,
+                          l10n,
+                          colorScheme,
+                          mark,
+                          onRow,
+                        ),
                       ],
                     ),
                   ),
@@ -230,7 +269,9 @@ class NoteRow extends StatelessWidget {
                     SizedBox(width: RowMetrics.gap),
                     LabelDot(label: metadata.label),
                   ],
-                  if (isReorderMode) ...[
+                  if (hasHandle && isFlat)
+                    FlatRowHandle(index: index ?? 0)
+                  else if (hasHandle) ...[
                     SizedBox(width: RowMetrics.gap),
                     Semantics(
                       container: true,
@@ -283,6 +324,8 @@ class NoteRow extends StatelessWidget {
     return Semantics(
       container: true,
       identifier: SemanticsIds.browserRow(metadata.id),
+      button: isFlat ? true : null,
+      selected: isFlat ? isFilled : null,
       child: result,
     );
   }
@@ -297,6 +340,7 @@ class NoteRow extends StatelessWidget {
     AppLocalizations l10n,
     ColorScheme colorScheme,
     RowShareMark? mark,
+    Color dateColor,
   ) {
     final date = formatRowDate(
       date: metadata.updatedAt,
@@ -317,10 +361,7 @@ class NoteRow extends StatelessWidget {
           ?mark?.inlineFace(),
           TextSpan(
             text: date,
-            style: TextStyle(
-              fontWeight: FontWeight.w500,
-              color: colorScheme.onSurface,
-            ),
+            style: TextStyle(fontWeight: FontWeight.w500, color: dateColor),
           ),
           if (preview.isNotEmpty) TextSpan(text: ' · $preview'),
         ],

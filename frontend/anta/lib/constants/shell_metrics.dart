@@ -65,6 +65,17 @@ abstract final class ShellMetrics {
   static const double listInset = 8;
   static const double listRowInset = 10;
   static const double listRowRadius = 8;
+  static const EdgeInsets listSingleLinePadding = EdgeInsets.symmetric(
+    horizontal: listRowInset,
+  );
+  static const EdgeInsets listTwoLinePadding = EdgeInsets.symmetric(
+    horizontal: listRowInset,
+    vertical: 6,
+  );
+
+  /// On either side of a selected row's drag handle: the slot ends this far
+  /// inside the fill, in place of [listRowInset].
+  static const double listHandleGap = 2;
 
   /// Also what `AppTheme` holds every icon button of the Mac to.
   static const double toolbarButtonSize = 28;

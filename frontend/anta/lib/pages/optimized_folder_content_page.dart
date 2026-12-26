@@ -22,6 +22,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
 import '../controllers/selection_controller.dart';
 import '../models/content_item.dart';
@@ -49,6 +50,7 @@ import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
+import '../widgets/flat_row.dart';
 import '../widgets/folder_overflow_menu.dart';
 import '../widgets/folder_row.dart';
 import '../widgets/folder_sliver_app_bar.dart';
@@ -344,6 +346,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// [_syncLocal] keeps the optimistic order only in between.
   bool _reorderPending = false;
 
+  /// The note open beside this list in a column of the Mac's shell, whose row
+  /// is marked and while which the rows keep their order; null on a route.
+  OpenNote? _openNote;
+
+  /// The rows with a ring, where they are drawn flat; null where they are
+  /// cards.
+  RingedRows? _rings;
+
   // Drag-in-progress tracking for multi-selection visual feedback. While a
   // drag is active, other selected cards are dimmed so the user sees the
   // whole batch is travelling along with the lifted card.
@@ -483,6 +493,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         setState(() {});
       }
     });
+    if (_isSeated) _rings = RingedRows();
+    if (_column != null) {
+      _openNote = OpenNote(AppNavigator.shell!)..addListener(_onOpenNote);
+    }
     _subscribeToContentChanges();
     ShareLeaveVoice.open(this, _leavesWithThisRun);
     _loadSettings();
@@ -497,18 +511,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// a burst into a single re-read of every visible folder.
   void _subscribeToContentChanges() {
     _folderChangesSub = _folderStorageService.changes.listen((change) {
+      _openNote?.folders.heard(change.folderId);
       _followFolder(change);
       _scheduleCountRefresh();
     });
-    _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen(
-      (_) => _scheduleCountRefresh(),
-    );
+    _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen((change) {
+      _openNote?.heard(change.noteId);
+      _scheduleCountRefresh();
+    });
     _shareFactsSub = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
       (_) => _scheduleShareRefresh(),
     );
   }
 
   void _onPartnerLook() {
+    if (mounted) setState(() {});
+  }
+
+  void _onOpenNote() {
     if (mounted) setState(() {});
   }
 
@@ -1202,6 +1222,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _shareRefreshDebounce?.cancel();
     _countDebounce?.cancel();
     ShareLeaveVoice.exit(this);
+    _openNote?.dispose();
+    _rings?.dispose();
     _partnerLook.dispose();
     _selection.dispose();
     _search.dispose();
@@ -1588,8 +1610,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   /// [_refreshData] on the person's word, which has a short list ask again for
-  /// the notes a failed read owes it.
+  /// the notes a failed read owes it, and rows held in place take their order.
   void _refreshByHand() {
+    _openNote?.release();
     if (_isSeated) setState(() => _refreshes++);
     _refreshData();
   }
@@ -2412,6 +2435,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   void _sortFoldersBy(FoldersSortOrder order) {
+    _openNote?.folders.release(isAnswered: true);
     setState(() {
       _foldersSortOrder = order;
       _localMixed = null;
@@ -2430,6 +2454,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   void _sortNotesBy(NotesSortOrder order) {
+    _openNote?.notes.release(isAnswered: true);
     setState(() {
       _notesSortOrder = order;
       _localMixed = null;
@@ -2959,11 +2984,32 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               folders: folders,
               notes: notes,
             );
-            final display = _syncLocal<ContentItem>(
+            var display = _syncLocal<ContentItem>(
               _localMixed,
               grouped,
               (i) => i.id,
             );
+            // A drag's order is the list's until it is read back, and what the
+            // rows are held in from then on ([_handleReorderMixed]).
+            if (_openNote case final openNote? when !_reorderPending) {
+              _visibleFolders = openNote.arrangeFolders(
+                folders,
+                read: folderState.paginatedFolders,
+              );
+              _visibleNotes = openNote.arrangeNotes(
+                notes,
+                read: _notesReadIn(noteState),
+                hasMore: NoteStateHelper.hasMoreForFolder(
+                  noteState,
+                  widget.folderId,
+                ),
+                holds: (note) => note.folderId == widget.folderId,
+              );
+              display = groupFoldersThenNotes(
+                folders: _visibleFolders,
+                notes: _visibleNotes,
+              );
+            }
             _localMixed = display;
 
             final hasMore = widget.folderId != null
@@ -2987,6 +3033,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       },
     );
   }
+
+  /// The page of notes [state] carries, which tells one read from another.
+  PaginatedNotes? _notesReadIn(OptimizedNoteState state) => switch (state) {
+    OptimizedNoteLoaded(:final paginatedNotes) => paginatedNotes,
+    OptimizedNoteContentLoaded(:final previousPaginatedNotes) =>
+      previousPaginatedNotes,
+    _ => null,
+  };
 
   /// The flat row sequence for [items]: a section label above each group,
   /// then that group's rows carrying the corner and divider treatment that
@@ -3134,7 +3188,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       case _SectionEntry(:final label, :final identifier):
         return KeyedSubtree(
           key: ValueKey('section:$label'),
-          child: ContentSectionHeader(label: label, identifier: identifier),
+          child: ContentSectionHeader(
+            label: label,
+            identifier: identifier,
+            isFlat: _rings != null,
+          ),
         );
       case _PartnerEntry(:final folder, :final position):
         final row = FolderRow(
@@ -3144,6 +3202,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           groupPosition: position,
           onReturn: _onRowReturn,
           partnerLook: _partnerLook.value,
+          flat: _flatRow(folder.id, index),
         );
         if (!isSelecting) return row;
         // Drawn, so the root keeps its shape, but out of reach: the
@@ -3173,6 +3232,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               partnerLook: _partnerLook.value,
               partnerShare: () => _shareEntryFor(folder),
               onPartnerShare: () => _toggleShared(folder),
+              flat: _flatRow(folder.id, index),
             );
           case NoteItem(:final metadata):
             return NoteRow(
@@ -3189,10 +3249,38 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onLongPressItem: _onCardLongPress,
               onTapInSelection: _onCardTapInSelection,
               partnerLook: _partnerLook.value,
+              flat: _flatRow(metadata.id, index),
             );
         }
     }
   }
+
+  /// What the flat row [id], the [index]th of [_entries], is told of its
+  /// place; null where rows are cards.
+  FlatRow? _flatRow(String id, int index) {
+    final rings = _rings;
+    if (rings == null) return null;
+    final next = index + 1 < _entries.length ? _entries[index + 1] : null;
+    return FlatRow(
+      id: id,
+      rings: rings,
+      nextId: switch (next) {
+        _ItemEntry(:final item) => item.id,
+        _PartnerEntry(:final folder) => folder.id,
+        _SectionEntry() || null => null,
+      },
+      isNextFilled: switch (next) {
+        _ItemEntry(:final item) =>
+          _isCurrent(item.id) || _selection.contains(_refForContentItem(item)),
+        _ => false,
+      },
+      isCurrent: _isCurrent(id),
+    );
+  }
+
+  /// Whether [id] is the open note, as the rows show it: a selection has the
+  /// fill to itself.
+  bool _isCurrent(String id) => !_selection.isActive && id == _openNote?.id;
 
   /// Turns a drop on the flat row list into a reorder of the content items,
   /// clamped to the dragged row's own group.
@@ -3271,6 +3359,16 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       // confirm it and end the pending state.
       _reorderPending = changed.isNotEmpty;
     });
+    if (_openNote case final openNote?) {
+      openNote.folders.drew([
+        for (final item in reordered)
+          if (item is FolderItem) item.folder,
+      ]);
+      openNote.notes.drew([
+        for (final item in reordered)
+          if (item is NoteItem) item.metadata,
+      ]);
+    }
     if (changed.isEmpty) return;
 
     // Drags are written one after another. A drop made while an earlier
@@ -3390,6 +3488,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         }
       }
       if (!mounted) return;
+      _openNote?.release(isAnswered: true);
       setState(() {
         _reorderPending = false;
         _localMixed = null;

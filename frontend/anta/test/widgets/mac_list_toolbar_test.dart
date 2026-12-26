@@ -1131,7 +1131,18 @@ void main() {
             tester,
             theme: _theme(brightness),
             library: (library) {
-              if (!clears) return;
+              if (!clears) {
+                library
+                  ..addFolder('hers', 'Hers', fromPartner: true)
+                  ..addFolder(
+                    'plan',
+                    'Plan',
+                    parentId: 'hers',
+                    fromPartner: true,
+                  )
+                  ..addNote('h1', 'Her note', folderId: 'hers');
+                return;
+              }
               library.notes.clear();
               library.folders.clear();
               library.addFolder('empty', 'Empty');
@@ -1166,6 +1177,24 @@ void main() {
             await tester.tap(find.widgetWithText(FolderRow, 'Week 1'));
             await settle(tester);
             await expectClear('a deep folder');
+            for (final (open, place) in [
+              (seated.openAllNotes, 'All notes'),
+              (seated.openRecent, 'Recent'),
+            ]) {
+              await open(tester);
+              await expectClear(place);
+              unawaited(
+                seated.shell.open(
+                  SeatedListHarness.notePlace('m1', folderId: 'money'),
+                  page: const StubPage('note'),
+                ),
+              );
+              await settle(tester);
+              await expectClear('$place, with the open note');
+            }
+            await seated.openFolder(tester, 'hers');
+            await tester.pump(const Duration(seconds: 3));
+            await expectClear('a partner\'s folder');
           }
           semantics.dispose();
         });

@@ -272,7 +272,7 @@ class NotesLibrary {
 
   late final FakeFolderStorage folderStorage = FakeFolderStorage._(this);
   late final FakeNoteStorage noteStorage = FakeNoteStorage._(this);
-  late final RecordingReorders reorders = RecordingReorders();
+  late final RecordingReorders reorders = RecordingReorders._(this);
 
   void forgetReads() {
     folderReads.clear();
@@ -330,6 +330,7 @@ class NotesLibrary {
       FolderChange(
         type: FolderChangeType.updated,
         folderId: id,
+        parentId: folders[id]!.parentId,
         remote: remote,
       ),
     );
@@ -355,6 +356,25 @@ class NotesLibrary {
   /// Says that something about sharing changed, which every open folder page
   /// answers by a load, covered or not.
   void shareFactsMoved() => _shareFacts.add(null);
+
+  DateTime _lastSave = _start.add(const Duration(days: 30));
+
+  /// A save of the note [id] here, which makes it the newest there is.
+  void saveNote(String id, {String? title, String? preview}) {
+    _lastSave = _lastSave.add(const Duration(minutes: 1));
+    final note = notes[id] = notes[id]!.copyWith(
+      title: title,
+      preview: preview,
+      updatedAt: _lastSave,
+    );
+    noteStorage._changes.add(
+      NoteChange(
+        type: NoteChangeType.updated,
+        noteId: id,
+        folderId: note.folderId,
+      ),
+    );
+  }
 
   /// Another device's edit of the note [id], as a merge announces it.
   void retitle(String id, String title) => _announce(
@@ -446,8 +466,13 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
         if (folder.parentId == parentId)
           if (!holdsShared || parentId != null || !folder.fromPartner) folder,
     ]..sort((a, b) => a.name.compareTo(b.name));
-    if (sortOrder == FoldersSortOrder.nameDesc) {
-      all.setAll(0, all.reversed.toList());
+    switch (sortOrder) {
+      case FoldersSortOrder.nameDesc:
+        all.setAll(0, all.reversed.toList());
+      case FoldersSortOrder.positionAsc:
+        all.sort((a, b) => a.position.compareTo(b.position));
+      default:
+        break;
     }
     return PaginatedFolders(
       folders: all,
@@ -636,6 +661,16 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
       for (final note in _library.notes.values)
         if (folderId == null || note.folderId == folderId) note,
     ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    switch (sortOrder) {
+      case NotesSortOrder.updatedAsc:
+        all.setAll(0, all.reversed.toList());
+      case NotesSortOrder.titleAsc:
+        all.sort((a, b) => a.title.compareTo(b.title));
+      case NotesSortOrder.positionAsc:
+        all.sort((a, b) => a.position.compareTo(b.position));
+      default:
+        break;
+    }
     final totalPages = (all.length / pageSize).ceil().clamp(1, 1 << 30);
     return PaginatedNotes(
       notes: all.skip((page - 1) * pageSize).take(pageSize).toList(),
@@ -689,8 +724,12 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   void dispose() {}
 }
 
-/// Keeps what a drag wrote, and writes nothing.
+/// Keeps what a drag wrote, and gives the rows it wrote their positions, above
+/// those that were not in it.
 class RecordingReorders extends Fake implements MixedReorderService {
+  RecordingReorders._(this._library);
+
+  final NotesLibrary _library;
   final List<List<String>> written = [];
 
   /// Holds the writes back until it is completed.
@@ -706,6 +745,19 @@ class RecordingReorders extends Fake implements MixedReorderService {
   }) async {
     if (gate case final gate?) await gate.future;
     written.add([for (final item in items) item.id]);
+    for (final (index, item) in items.indexed) {
+      final position = index - items.length;
+      switch (item) {
+        case FolderItem():
+          _library.folders[item.id] = _library.folders[item.id]!.copyWith(
+            position: position,
+          );
+        case NoteItem():
+          _library.notes[item.id] = _library.notes[item.id]!.copyWith(
+            position: position,
+          );
+      }
+    }
   }
 }
 

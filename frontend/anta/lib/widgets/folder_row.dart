@@ -10,6 +10,7 @@ import '../constants/app_colors.dart';
 import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../controllers/selection_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/folder.dart';
@@ -24,6 +25,7 @@ import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'app_dialogs.dart';
 import 'content_rows.dart';
+import 'flat_row.dart';
 import 'folder_overflow_menu.dart' show FolderShareEntry;
 import 'label_dot.dart';
 import 'label_swatch_strip.dart';
@@ -65,6 +67,10 @@ class FolderRow extends StatelessWidget {
   final FolderShareEntry? Function()? partnerShare;
   final VoidCallback? onPartnerShare;
 
+  /// Draws the row flat, for a list in a column of the Mac's shell; null is
+  /// the card.
+  final FlatRow? flat;
+
   const FolderRow({
     super.key,
     required this.folder,
@@ -82,6 +88,7 @@ class FolderRow extends StatelessWidget {
     this.partnerLook,
     this.partnerShare,
     this.onPartnerShare,
+    this.flat,
   });
 
   MovableItemRef get _ref => MovableItemRef(
@@ -114,15 +121,32 @@ class FolderRow extends StatelessWidget {
         ? null
         : RowShareMark.forFolder(folder, look, AppLocalizations.of(context)!);
     Widget labelled(Widget content) => mark?.labelled(content) ?? content;
+    final flat = this.flat;
+    final isFlat = flat != null;
+    // The Mac's list has the handle on the rows that are picked alone.
+    final hasHandle = isReorderMode && (!isFlat || isSelected);
 
     Widget buildRow({bool isDropTarget = false}) => ContentRowShell(
       position: groupPosition,
       isSelected: isSelected,
       isDropTarget: isDropTarget,
-      dividerIndent: RowMetrics.dividerIndentWithGlyph,
+      isFlat: isFlat,
+      flat: flat,
+      dividerIndent: isFlat
+          ? ShellMetrics.listRowInset + RowMetrics.glyphSize + RowMetrics.gap
+          : RowMetrics.dividerIndentWithGlyph,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
       child: InkWell(
+        hoverColor: isFlat && (isSelected || isDropTarget)
+            ? Colors.transparent
+            : null,
+        focusColor: isFlat ? Colors.transparent : null,
+        onFocusChange: flat == null
+            ? null
+            : (hasKeys) {
+                if (hasKeys) flat.rings.tookKeys(flat.id);
+              },
         onTap: isSelecting
             ? () => onTapInSelection?.call(_ref)
             : () {
@@ -148,10 +172,16 @@ class FolderRow extends StatelessWidget {
               minHeight: RowMetrics.singleLineMinHeight,
             ),
             child: Padding(
-              padding: RowMetrics.singleLinePadding,
+              padding: !isFlat
+                  ? RowMetrics.singleLinePadding
+                  : hasHandle
+                  ? ShellMetrics.listSingleLinePadding.copyWith(
+                      right: ShellMetrics.listHandleGap,
+                    )
+                  : ShellMetrics.listSingleLinePadding,
               child: Row(
                 children: [
-                  isSelected
+                  isSelected && !isFlat
                       ? Icon(
                           Icons.check_circle,
                           size: RowMetrics.glyphSize,
@@ -171,12 +201,19 @@ class FolderRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: RowMetrics.titleFontSize,
                         fontWeight: FontWeight.w400,
-                        color: colorScheme.onSurface,
+                        color: isFlat && (isSelected || isDropTarget)
+                            ? colorScheme.onSecondaryContainer
+                            : colorScheme.onSurface,
                       ),
                     ),
                   ),
                   SizedBox(width: RowMetrics.gap),
-                  _buildTrailing(context, decoration, mark),
+                  _buildTrailing(
+                    context,
+                    decoration,
+                    mark,
+                    hasHandle: hasHandle,
+                  ),
                 ],
               ),
             ),
@@ -204,10 +241,18 @@ class FolderRow extends StatelessWidget {
     if (onAcceptDrop != null) {
       final idle = result;
       result = DragTarget<Set<MovableItemRef>>(
-        onWillAcceptWithDetails: (details) => !details.data.any(
-          (r) => r.kind == MovableItemKind.folder && r.id == folder.id,
-        ),
-        onAcceptWithDetails: (details) => onAcceptDrop!(folder, details.data),
+        onWillAcceptWithDetails: (details) {
+          final takes = !details.data.any(
+            (r) => r.kind == MovableItemKind.folder && r.id == folder.id,
+          );
+          if (takes) flat?.rings.dropTarget = flat.id;
+          return takes;
+        },
+        onLeave: flat == null ? null : (_) => flat.rings.dropTarget = null,
+        onAcceptWithDetails: (details) {
+          flat?.rings.dropTarget = null;
+          onAcceptDrop!(folder, details.data);
+        },
         builder: (context, candidate, rejected) {
           if (candidate.isEmpty) return idle;
           return wrapDraggable(buildRow(isDropTarget: true));
@@ -231,6 +276,8 @@ class FolderRow extends StatelessWidget {
     return Semantics(
       container: true,
       identifier: SemanticsIds.browserRow(folder.id),
+      button: isFlat ? true : null,
+      selected: isFlat ? isSelected : null,
       child: result,
     );
   }
@@ -240,9 +287,15 @@ class FolderRow extends StatelessWidget {
   Widget _buildTrailing(
     BuildContext context,
     LabelRowDecoration decoration,
-    RowShareMark? mark,
-  ) {
-    final count = isReorderMode
+    RowShareMark? mark, {
+    required bool hasHandle,
+  }) {
+    final count = flat != null
+        ? RowCountChevron(
+            count: noteCount,
+            handle: hasHandle ? FlatRowHandle(index: index ?? 0) : null,
+          )
+        : isReorderMode
         ? Semantics(
             container: true,
             identifier: SemanticsIds.browserDragHandle(index ?? 0),

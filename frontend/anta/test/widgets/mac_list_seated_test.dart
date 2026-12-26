@@ -2401,10 +2401,11 @@ Future<void> _selectNote(WidgetTester tester, Finder row) async {
   await SeatedListHarness.settle(tester);
 }
 
-/// Drags the first note down past two others by its handle, with a mouse.
+/// Drags the one selected note down past two others by its handle, with a
+/// mouse.
 Future<void> _dragByHandle(WidgetTester tester) async {
   final drag = await tester.startGesture(
-    tester.getCenter(_id(SemanticsIds.browserDragHandle(3))),
+    tester.getCenter(find.byIcon(Icons.drag_handle)),
     kind: PointerDeviceKind.mouse,
   );
   await tester.pump(const Duration(milliseconds: 50));

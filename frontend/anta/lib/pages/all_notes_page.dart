@@ -16,6 +16,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
 import '../l10n/app_localizations.dart';
 import '../models/note_change.dart';
@@ -33,6 +34,7 @@ import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
+import '../widgets/flat_row.dart';
 import '../widgets/folder_sliver_app_bar.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/import_export_feedback.dart';
@@ -113,6 +115,14 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// Mac's shell the page's own — does not blank the list on its way back.
   List<NoteMetadata> _lastNotes = const [];
 
+  /// The note open beside this list in a column of the Mac's shell, whose row
+  /// is marked and while which the rows keep their order; null on a route.
+  OpenNote? _openNote;
+
+  /// The rows with a ring, where they are drawn flat; null where they are
+  /// cards.
+  RingedRows? _rings;
+
   /// The line under the title of the Mac's toolbar as it last was, which stays
   /// while the list is read again; empty until it was read once.
   String _shownCount = '';
@@ -159,9 +169,14 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   @override
   void initState() {
     super.initState();
-    _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen(
-      (_) => _scheduleReload(),
-    );
+    if (_isSeated) _rings = RingedRows();
+    if (_column != null) {
+      _openNote = OpenNote(AppNavigator.shell!)..addListener(_onOpenNote);
+    }
+    _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen((change) {
+      _openNote?.heard(change.noteId);
+      _scheduleReload();
+    });
     // A share marks notes that no change announces. On a route every way back
     // reads the list again and shows the marks with it.
     if (_column != null) {
@@ -220,6 +235,8 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     _noteChangesSub?.cancel();
     _shareFactsSub?.cancel();
     _reloadDebounce?.cancel();
+    _openNote?.dispose();
+    _rings?.dispose();
     _partnerLook.dispose();
     _search.dispose();
     _scrollController.dispose();
@@ -251,6 +268,17 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   void _onPartnerLook() {
     if (mounted) setState(() {});
+  }
+
+  void _onOpenNote() {
+    if (mounted) setState(() {});
+  }
+
+  /// [_loadData] on the person's word, with which rows held in place take
+  /// their order.
+  void _refreshByHand() {
+    _openNote?.release(isAnswered: true);
+    _loadData();
   }
 
   /// A note written anywhere changes this list, and the bloc's own refresh —
@@ -419,7 +447,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       notificationPredicate: (notification) =>
           !_searching && defaultScrollNotificationPredicate(notification),
       onRefresh: () async {
-        _loadData();
+        _refreshByHand();
       },
       child: BlocBuilder<SearchBloc, SearchState>(
         bloc: _search.bloc,
@@ -555,7 +583,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
               ],
               PopupMenuItem<void>(
                 height: AppTheme.menuItemHeight,
-                onTap: _loadData,
+                onTap: _refreshByHand,
                 child: FormMenuItemRow(
                   identifier: SemanticsIds.listMenuRefresh,
                   icon: Icons.refresh,
@@ -571,17 +599,20 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   /// How many notes the list is of, null while [state] does not say.
   int? _countFrom(OptimizedNoteState state) {
-    final page = switch (state) {
-      OptimizedNoteLoaded(:final paginatedNotes) => paginatedNotes,
-      OptimizedNoteContentLoaded(:final previousPaginatedNotes) =>
-        previousPaginatedNotes,
-      _ => null,
-    };
+    final page = _pageFrom(state);
     if (page == null || widget.mode == AllNotesMode.all) {
       return page?.totalCount;
     }
     return math.min(page.totalCount, AllNotesPage.recentLimit);
   }
+
+  /// The page of notes [state] carries, null when it carries none.
+  PaginatedNotes? _pageFrom(OptimizedNoteState state) => switch (state) {
+    OptimizedNoteLoaded(:final paginatedNotes) => paginatedNotes,
+    OptimizedNoteContentLoaded(:final previousPaginatedNotes) =>
+      previousPaginatedNotes,
+    _ => null,
+  };
 
   /// One row, because there is one thing this page can do that its bar does
   /// not already show. It exists at all so the drawer keeps the third of its
@@ -629,9 +660,17 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           );
         }
 
-        final notes = widget.mode == AllNotesMode.recent
+        var notes = widget.mode == AllNotesMode.recent
             ? fresh.take(AllNotesPage.recentLimit).toList(growable: false)
             : fresh;
+        if (_openNote case final openNote?) {
+          notes = openNote.arrangeNotes(
+            notes,
+            read: _pageFrom(state),
+            hasMore: _hasMore(state),
+            holds: (_) => true,
+          );
+        }
         _lastNotes = notes;
         unawaited(_loadPaths(notes));
         if (PartnerLookReader.mayShare(
@@ -679,6 +718,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         pathLabel: _pathLabelFor(metadata),
         onReturn: _onRowReturn,
         partnerLook: _partnerLook.value,
+        flat: _flatRow(notes, index),
       ),
     );
     if (!isSeated) return list;
@@ -688,6 +728,22 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         bottom: ShellMetrics.listBottomPadding,
       ),
       sliver: list,
+    );
+  }
+
+  /// What the flat row of the [index]th of [notes] is told of its place; null
+  /// where rows are cards.
+  FlatRow? _flatRow(List<NoteMetadata> notes, int index) {
+    final rings = _rings;
+    if (rings == null) return null;
+    final nextId = index + 1 < notes.length ? notes[index + 1].id : null;
+    final openId = _openNote?.id;
+    return FlatRow(
+      id: notes[index].id,
+      rings: rings,
+      nextId: nextId,
+      isNextFilled: nextId != null && nextId == openId,
+      isCurrent: notes[index].id == openId,
     );
   }
 
