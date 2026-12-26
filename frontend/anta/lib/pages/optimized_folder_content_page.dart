@@ -322,8 +322,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// its rows.
   bool _sortIsKnown = false;
 
-  /// Set when a page of the Mac's columns has lost its folder. It outlives
-  /// that only while it is covered, or while a note beside it keeps it.
+  /// Set as a page of the Mac's columns leaves with its folder: it hears of
+  /// what else was deleted until the frame that takes it down.
   bool _folderIsGone = false;
 
   /// This page's route, kept from [didChangeDependencies] so [_inFront] can
@@ -451,7 +451,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// a burst into a single re-read of every visible folder.
   void _subscribeToContentChanges() {
     _folderChangesSub = _folderStorageService.changes.listen((change) {
-      _leaveIfFolderGone(change);
+      _followFolder(change);
       _scheduleCountRefresh();
     });
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen(
@@ -510,22 +510,43 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   ColumnSeat? get _column =>
       AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
 
-  /// In a column the page has no route of its own to go back from, and its
-  /// folder can be deleted beside it: it leaves with its folder, whoever
-  /// deleted that, and with one above it, whose deletion is announced for that
-  /// one alone.
-  void _leaveIfFolderGone(FolderChange change) {
+  /// In a column the page has no route of its own to go back from, and stands
+  /// for as long as its section does, while its folder is changed and deleted
+  /// beside it. It leaves with its folder, whoever deleted that, and with one
+  /// above it, whose deletion is announced for that one alone; and it shows a
+  /// rename and a move that were not its own.
+  void _followFolder(FolderChange change) {
     final seat = mounted ? _column : null;
     if (seat == null) {
       _leaveIfPartnerFolderGone(change);
       return;
     }
-    if (change.type != FolderChangeType.deleted) return;
-    if (change.folderId == widget.folderId) {
+    if (widget.folderId == null) return;
+    final isOwn = change.folderId == widget.folderId;
+    if (change.type != FolderChangeType.deleted) {
+      if (isOwn) unawaited(_readFolderAgain());
+    } else if (isOwn) {
       _leaveWithFolder(seat);
     } else if (_ancestors?.any((above) => above.id == change.folderId) ??
-        false) {
+        true) {
       unawaited(_leaveIfDeletedToo(seat));
+    }
+  }
+
+  /// The folder's row and the path to it; its sorts are this page's to write
+  /// and stay as it has them.
+  Future<void> _readFolderAgain() async {
+    try {
+      final folder = await _folderStorageService.getFolderById(
+        widget.folderId!,
+        includeDeleted: false,
+        forceRefresh: true,
+      );
+      if (!mounted || folder == null) return;
+      setState(() => _folder = folder);
+      await _loadAncestors();
+    } catch (e, stackTrace) {
+      debugPrint('[FolderPage] folder not read again: $e\n$stackTrace');
     }
   }
 
@@ -555,19 +576,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _leaveColumn(seat);
   }
 
-  /// Goes back from a page that lies on another. A section's own page has
-  /// none beneath it and gives way to Root, once nothing lies on it: what
-  /// does may be a folder that is still there ([didPopNext]).
-  void _leaveColumn(ColumnSeat seat) {
-    if (seat.below != null) {
-      seat.leave();
-      return;
-    }
-    final shell = AppNavigator.shell;
-    if (identical(shell?.stackOf(seat.column).lastOrNull, seat.entry)) {
-      shell?.showRoot();
-    }
-  }
+  /// Takes the page away at once, covered or not. Each of the two does nothing
+  /// where the other is the page's way: a section's own gives way to Root, and
+  /// any other goes from over the page beneath.
+  void _leaveColumn(ColumnSeat seat) => seat
+    ..leave()
+    ..leaveSection();
 
   /// One voice per leave ([ShareLeaveVoice]), on [host], or from [navigator]
   /// where the answer comes after the page is gone.
@@ -831,17 +845,26 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   Future<void> _loadSortPreferencesAndData() async {
     // Load sort preferences from DB for this folder
     if (widget.folderId != null) {
-      final folder = await _folderStorageService.getFolderById(
-        widget.folderId!,
-      );
-      if (folder != null && mounted) {
-        setState(() {
-          _folder = folder;
-          _notesSortOrder = _parseNotesSortOrder(folder.noteSortOrder);
-          _foldersSortOrder = _parseFoldersSortOrder(folder.subfolderSortOrder);
-        });
+      try {
+        final folder = await _folderStorageService.getFolderById(
+          widget.folderId!,
+        );
+        if (folder != null && mounted) {
+          setState(() {
+            _folder = folder;
+            _notesSortOrder = _parseNotesSortOrder(folder.noteSortOrder);
+            _foldersSortOrder = _parseFoldersSortOrder(
+              folder.subfolderSortOrder,
+            );
+          });
+        }
+        await _loadAncestors();
+      } catch (e, st) {
+        // On a route the builder has asked for the rows by now. In a column
+        // they wait for this, and would never come.
+        if (!mounted || _column == null) rethrow;
+        debugPrint('[FolderContent] sort not read: $e\n$st');
       }
-      await _loadAncestors();
     }
     _sortIsKnown = true;
     if (_inFront()) {
@@ -855,8 +878,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// launch restore builds a whole stack at once — through the blocs'
   /// answer-only events, which move neither bloc off the page in front. The
   /// reveal re-aims both blocs at this folder and replaces what this read.
+  ///
+  /// The root's first load runs inside initState, where [_route] is unknown
+  /// still. Only a column can have it covered by then.
   void _readWhileCovered() {
-    if (!mounted || !(_route?.isActive ?? false)) return;
+    if (!mounted) return;
+    if (_column == null && !(_route?.isActive ?? false)) return;
     final folderId = widget.folderId;
     final folders = Completer<PaginatedFolders>();
     context.read<OptimizedFolderBloc>().add(
@@ -1013,14 +1040,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// [_inFront], which marks the page stale.
   @override
   void didPopNext() {
-    if (_column case final seat?) {
-      if (_folderIsGone) {
-        _leaveColumn(seat);
-        return;
-      }
-      // Covered and shown again while it opens: the first load is on its way.
-      if (!_sortIsKnown) return;
-    }
+    // Covered and shown again while it opens: the first load is on its way.
+    if (_column != null && !_sortIsKnown) return;
     final stale = _staleWhileCovered;
     _staleWhileCovered = false;
     final folderBloc = context.read<OptimizedFolderBloc>();

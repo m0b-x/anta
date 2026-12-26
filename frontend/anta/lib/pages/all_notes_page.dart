@@ -129,6 +129,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// Set when [_isCovered] turned a reload away, which [didPopNext] then makes
   /// up for.
   bool _staleWhileCovered = false;
+
+  /// Whether the list was asked for once, from when on [_isCovered] may turn
+  /// a reload away.
+  bool _hasRead = false;
   Timer? _reloadDebounce;
   static const _reloadDebounceDuration = Duration(milliseconds: 120);
 
@@ -251,11 +255,17 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   }
 
   void _loadData() {
-    if (_isCovered) {
+    // The first read is made all the same: the page would be shown as a
+    // spinner.
+    if (_isCovered && _hasRead) {
       _staleWhileCovered = true;
       return;
     }
+    _hasRead = true;
     _staleWhileCovered = false;
+    // This read has what an armed reload is for. On a route that one is made
+    // too, as it always was.
+    if (_column != null) _reloadDebounce?.cancel();
     context.read<OptimizedNoteBloc>().add(
       LoadNotesPaginated(
         folderId: null,
@@ -451,10 +461,11 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     );
     return BlocProvider<SearchBloc>.value(
       value: _search.bloc,
-      // On the phone the root browser beneath answers for this page's rows.
+      // On the phone the root browser beneath answers, and the way back reads
+      // what came in.
       child: ShellSeat.of(context) == null
           ? page
-          : ImportExportFeedback(child: page),
+          : ImportExportFeedback(onImported: _scheduleReload, child: page),
     );
   }
 

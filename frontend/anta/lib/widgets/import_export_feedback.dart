@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +7,6 @@ import '../bloc/import_export/import_export_state.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
-import '../services/shell_controller.dart';
 import '../utils/custom_snackbar.dart';
 import 'app_dialogs.dart';
 
@@ -19,14 +16,22 @@ import 'app_dialogs.dart';
 /// behavior stays consistent whether the trigger came from a folder row or a
 /// note row.
 ///
-/// On the phone every mounted one answers. On the Mac one alone does, the
-/// list on screen (N12 of `docs/macos-notes.md`): the page on top of the list
-/// column, or the last such page opened over the window. Another page over the
-/// window, a note's, leaves the list beneath it to answer for what it exports.
+/// On the phone every mounted one answers. On the Mac the shell's alone does
+/// ([ImportExportFeedback.ofShell]), for a list there can be replaced while
+/// the work runs, or be absent (N16 of `docs/macos-notes.md`); a page's own
+/// then only calls [onImported].
 class ImportExportFeedback extends StatefulWidget {
-  const ImportExportFeedback({super.key, required this.child, this.onImported});
+  const ImportExportFeedback({super.key, required this.child, this.onImported})
+    : _isOfShell = false;
+
+  /// The one that answers on the Mac, whatever page asked and whichever is
+  /// shown when the work ends.
+  const ImportExportFeedback.ofShell({super.key, required this.child})
+    : onImported = null,
+      _isOfShell = true;
 
   final Widget child;
+  final bool _isOfShell;
 
   /// Asked after an import, of a page that does not answer too: what came in
   /// may be in any of their lists.
@@ -37,46 +42,11 @@ class ImportExportFeedback extends StatefulWidget {
 }
 
 class _ImportExportFeedbackState extends State<ImportExportFeedback> {
-  /// Every mounted one, the last opened last.
-  static final List<_ImportExportFeedbackState> _mounted = [];
+  /// Whether the loading dialog is up, so that the listener pops it exactly
+  /// once on the terminal state transition.
+  bool _isLoadingShown = false;
 
-  /// The navigator this page's loading dialog is on, so that the listener can
-  /// pop it exactly once on the terminal state transition.
-  NavigatorState? _loadingOn;
-
-  bool get _answers =>
-      !MacLayout.active ||
-      identical(
-        _mounted.where((other) => other._isTopOfColumn).lastOrNull,
-        this,
-      );
-
-  /// True on a route of its own too, whose place [_mounted] tells.
-  bool get _isTopOfColumn {
-    final seat = ShellSeat.of(context)?.seat;
-    final shell = AppNavigator.shell;
-    if (seat == null || shell == null) return true;
-    return identical(shell.stackOf(seat.column).lastOrNull, seat.entry);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _mounted.add(this);
-  }
-
-  @override
-  void dispose() {
-    _mounted.remove(this);
-    // A page of the Mac's columns can go with its dialog up, its folder
-    // deleted on another device, and nobody else would close that.
-    if (_loadingOn case final navigator? when MacLayout.active) {
-      scheduleMicrotask(() {
-        if (navigator.mounted) navigator.pop();
-      });
-    }
-    super.dispose();
-  }
+  bool get _answers => widget._isOfShell || !MacLayout.active;
 
   @override
   Widget build(BuildContext context) =>
@@ -100,11 +70,14 @@ class _ImportExportFeedbackState extends State<ImportExportFeedback> {
         operation == ImportExportOperation.exportText) {
       return;
     }
+    if (!_answers) {
+      if (state is ImportExportImportSuccess) widget.onImported?.call();
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
-    final answers = _answers;
     if (state is ImportExportInProgress) {
-      if (!answers || _loadingOn != null) return;
-      _loadingOn = Navigator.of(context, rootNavigator: true);
+      if (_isLoadingShown) return;
+      _isLoadingShown = true;
       AppDialogs.showLoading(
         context,
         message: _progressMessage(state.operation, l10n),
@@ -115,20 +88,24 @@ class _ImportExportFeedbackState extends State<ImportExportFeedback> {
     if (state is ImportExportInitial) return;
 
     // Terminal state: pop the loading dialog once if it's still up.
-    if (_loadingOn != null) {
-      _loadingOn = null;
+    if (_isLoadingShown) {
+      _isLoadingShown = false;
       AppNavigator.pop(context);
     }
 
-    if (answers) _say(context, state, l10n);
+    // The shell speaks through the navigator, whose message finds its place
+    // by what is in front: the columns, or a page over the window.
+    _say(
+      widget._isOfShell ? Navigator.of(context).context : context,
+      state,
+      l10n,
+    );
     // The import wrote new folders/notes; refresh the visible list so
     // the user sees them immediately.
     if (state is ImportExportImportSuccess) widget.onImported?.call();
     // Reset the bloc back to Initial so the next operation starts from a
     // clean slate (also so the next InProgress emission triggers).
-    if (answers) {
-      context.read<ImportExportBloc>().add(const ImportExportReset());
-    }
+    context.read<ImportExportBloc>().add(const ImportExportReset());
   }
 
   void _say(

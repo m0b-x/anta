@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -86,8 +88,10 @@ void main() {
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     locale: locale,
-    builder: (context, child) =>
-        AppMenuBar(window: MacWindow(), zoom: zoom, child: child!),
+    builder: (context, child) => BlocProvider<ImportExportBloc>(
+      create: (_) => ImportExportBloc(service: NoImportExport()),
+      child: AppMenuBar(window: MacWindow(), zoom: zoom, child: child!),
+    ),
     home: shell == null ? home ?? const StubPage('home') : null,
     onGenerateRoute: shell == null
         ? null

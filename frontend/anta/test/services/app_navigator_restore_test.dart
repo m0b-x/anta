@@ -13,6 +13,7 @@ import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -620,6 +621,9 @@ void main() {
       // Opened from All notes or Root, which the road does not name.
       await expectRoad([allNotesPlace, week], [allNotesPlace, week]);
       await expectRoad([week], [null, week]);
+      // Opened from a section that is no list: its own comes with it.
+      await expectRoad([calendarPlace, week], [winter, week]);
+      await expectRoad([calendarPlace, monday], [winter, week, monday]);
       // The phone's, with every folder on the way.
       await expectRoad(chain, [winter, week, monday]);
 
@@ -854,6 +858,49 @@ void main() {
       expect(history.isRecording, isTrue);
 
       await teardownApp(tester);
+    });
+
+    // Its depth is read before it is seated: until then only the ask tells.
+    testWidgets('a folder clicked during resolution cancels the replay, '
+        'whichever is read first', (tester) async {
+      final training = await folders.createFolder(name: 'Training');
+      final money = await folders.createFolder(name: 'Money');
+      final slow = _SlowFolders(FolderRepository(database: db));
+      await tester.runAsync(slow.initialize);
+      GetIt.I.unregister<FolderStorageService>();
+      GetIt.I.registerSingleton<FolderStorageService>(slow);
+
+      for (final held in [money, training]) {
+        await tester.runAsync(
+          () => settings.saveLastLocationStack([
+            NavDestination.folder(folderId: training.id, title: 'Training'),
+          ]),
+        );
+        final shell = await launch(tester);
+        final page = tester.element(find.text('page root'));
+
+        await tester.runAsync(() async {
+          final gate = Completer<void>();
+          slow.gates
+            ..clear()
+            ..[held.id] = gate;
+          final replay = AppNavigator.restoreLastLocation();
+          unawaited(
+            AppNavigator.toFolder(page, folderId: money.id, title: 'Money'),
+          );
+          if (held == training) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            gate.complete();
+          }
+          await replay;
+          if (held == money) gate.complete();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+
+        expect(listOf(shell).map((place) => place?.folderId), [money.id]);
+        expect(pushedOver(shell), isEmpty);
+        await teardownApp(tester);
+      }
     });
 
     testWidgets('a dialog open when the replay lands cancels it', (
@@ -1221,6 +1268,22 @@ class _RecordingBlocObserver extends BlocObserver {
   void onClose(BlocBase<dynamic> bloc) {
     super.onClose(bloc);
     closed.add(bloc);
+  }
+}
+
+/// Answers what lies above a folder once its gate is open.
+class _SlowFolders extends FolderStorageService {
+  _SlowFolders(FolderRepository repository) : super(repository: repository);
+
+  final Map<String, Completer<void>> gates = {};
+
+  @override
+  Future<List<model.Folder>> getAncestors(
+    String folderId, {
+    bool stopAtDeleted = false,
+  }) async {
+    if (gates[folderId] case final gate?) await gate.future;
+    return super.getAncestors(folderId, stopAtDeleted: stopAtDeleted);
   }
 }
 

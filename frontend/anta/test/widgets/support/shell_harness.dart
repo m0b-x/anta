@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -113,7 +116,12 @@ class ShellHarness {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: locale,
-      builder: builder,
+      // What the shell answers for. A suite whose pages use one hands its own,
+      // which is the nearer.
+      builder: (context, child) => BlocProvider<ImportExportBloc>(
+        create: (_) => ImportExportBloc(service: NoImportExport()),
+        child: builder?.call(context, child) ?? child,
+      ),
       // The route keeps its first builder, so a remount reaches it here.
       onGenerateRoute: (settings) =>
           ShellHomeRoute(settings: settings, builder: (_) => _home),
@@ -154,6 +162,9 @@ Widget inAColumn(Widget page) {
     child: page,
   );
 }
+
+/// For a shell over pages that export and import nothing: every call throws.
+class NoImportExport extends Fake implements ImportExportService {}
 
 class StubPage extends StatelessWidget {
   const StubPage(this.name, {super.key});

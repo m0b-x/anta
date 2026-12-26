@@ -11,7 +11,7 @@
 # - The settle after each show is the slide: a row is tapped where it rests.
 window size 700x480
 wait id:shell-sidebar-show
-expect id:shell-list id:shell-detail id:create-folder --absent id:sidebar-list
+expect id:shell-list id:shell-detail id:create-folder --absent id:sidebar-list --absent id:create-note
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
 wait id:sidebar-list --gone
@@ -51,6 +51,7 @@ wait id:sidebar-list --gone
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-root --wait id:create-folder
 wait id:sidebar-list --gone
+expect id:create-folder --absent id:create-note
 shot 07_root
 longpress "Money" --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label

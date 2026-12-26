@@ -404,6 +404,38 @@ void main() {
       expectColumns([], [calendar, null, null, null]);
     });
 
+    testWidgets('a section comes with the pages over it in one move, and in '
+        'none while something is over the shell', (tester) async {
+      await mount(tester);
+      final road = [
+        for (final destination in [allNotes, folder, inner])
+          (page: page as Widget, destination: destination),
+      ];
+      open(calendar);
+      open(note);
+      final revision = shell.revision;
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      expect(shell.placeRoad(road), isNotNull);
+      expectColumns([allNotes, folder, inner], []);
+      expect(shell.section, allNotes);
+      expect(shell.landed, list);
+      expect((shell.revision, heard), (revision + 1, 1));
+      expect(
+        [for (final entry in shell.stackOf(list)) entry.openedFrom],
+        [null, list, list],
+      );
+
+      await shell.leaveTop(list);
+      expectColumns([allNotes, folder], []);
+
+      shell.detach('mounted');
+      expect(shell.placeRoad(road), isNull);
+      expect(shell.landed, isNull);
+      expectColumns([allNotes, folder], []);
+    });
+
     testWidgets('a second click on a row does not stack or replace its page, '
         'and a page nothing names is a new one each time', (tester) async {
       await mount(tester);

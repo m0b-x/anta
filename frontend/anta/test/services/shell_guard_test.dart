@@ -688,6 +688,117 @@ void main() {
     });
   });
 
+  group("a section's own page that takes itself away", () {
+    ColumnSeat sectionSeat() =>
+        ColumnSeat(shell, list, shell.stackOf(list).first);
+
+    testWidgets('gives way to Root under what lies over it, asking nobody, '
+        'and the detail keeps its page', (tester) async {
+      await mount(tester);
+      final answers = pick(allNotes);
+      final gone = sectionSeat();
+      final own = _Guard(gone);
+      final over = cover();
+      replace();
+      final beside = shell.stackOf(detail).single;
+      final before = (shell.revision, heard);
+
+      gone.leaveSection();
+      await tester.pump();
+
+      expect(shell.section, isNull);
+      expect(shell.path, [null, null], reason: 'the two stubs, and no Root');
+      expect(shell.stackOf(list), [isNot(same(gone.entry)), same(over)]);
+      expect(shell.stackOf(detail), [same(beside)]);
+      expect(answers, [null]);
+      expect(own.asked, isEmpty);
+      expect((shell.revision, heard), (before.$1 + 1, before.$2 + 1));
+
+      // Gone, over another, beside the list, Root itself.
+      final now = [...shell.stackOf(list), ...shell.stackOf(detail)];
+      for (final seat in [
+        gone,
+        ColumnSeat(shell, list, over),
+        ColumnSeat(shell, detail, beside),
+        sectionSeat(),
+      ]) {
+        seat.leaveSection();
+      }
+      expect([...shell.stackOf(list), ...shell.stackOf(detail)], now);
+      expect(heard, before.$2 + 1);
+
+      await shell.leaveTop(list);
+      expect(shell.stackOf(list), [same(now.first)]);
+    });
+
+    testWidgets('leaves a pick that waits for another page waiting', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(allNotes);
+      replace();
+      final beside = _Guard(topSeat());
+      final answers = pick(alerts);
+
+      sectionSeat().leaveSection();
+      await tester.pump();
+      expect(shell.section, isNull);
+      expect(answers, isEmpty);
+
+      beside.answer(true);
+      await tester.pump();
+      expect(shell.section, alerts);
+      expect(beside.asked, hasLength(1));
+    });
+
+    testWidgets('while it is asked has answered', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      final asked = _Guard(sectionSeat());
+      pick(alerts);
+      expect(asked.asked, hasLength(1));
+
+      sectionSeat().leaveSection();
+      expect(shell.section, alerts);
+    });
+
+    testWidgets('has none to leave where a section has no list', (
+      tester,
+    ) async {
+      await mount(tester);
+      pick(calendar);
+      topSeat().leaveSection();
+
+      expect(shell.section, calendar);
+    });
+  });
+
+  testWidgets('a section picked with the pages over it asks once: a no seats '
+      'none of them, a yes all', (tester) async {
+    await mount(tester);
+    final over = NavDestination.folder(folderId: 'f1', title: 'Week 1');
+    pick(calendar);
+    for (final mayGo in [false, true]) {
+      final guard = _Guard(topSeat());
+      final answers = <Object?>[];
+      unawaited(
+        shell.placeRoad([
+          (page: page, destination: allNotes),
+          (page: page, destination: over),
+        ])!.then(answers.add),
+      );
+      expect(shell.landed, isNull);
+      expect(guard.asked, [LeaveReason.section]);
+
+      guard.answer(mayGo);
+      await tester.pump();
+      expect(guard.asked, hasLength(1));
+      expect(shell.path, mayGo ? [allNotes, over] : [calendar]);
+      expect(answers, mayGo ? isEmpty : [null]);
+      guard.leave();
+    }
+  });
+
   group("back to the section's own page", () {
     testWidgets('asks what lies over it, top first, and one no keeps it all', (
       tester,

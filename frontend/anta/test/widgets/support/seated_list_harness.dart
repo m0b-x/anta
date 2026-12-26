@@ -17,6 +17,7 @@ import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
 import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/models/content_item.dart';
+import 'package:anta/models/export_format.dart';
 import 'package:anta/models/folder.dart';
 import 'package:anta/models/folder_change.dart';
 import 'package:anta/models/item_label.dart';
@@ -207,8 +208,15 @@ class NotesLibrary {
   final List<({String? folderId, int page, int pageSize, NotesSortOrder sort})>
   noteReads = [];
 
-  /// Holds an import back until it is completed.
-  Completer<void>? importGate;
+  /// Holds an import or an export back until it is completed, which with an
+  /// error has it fail.
+  Completer<void>? transferGate;
+
+  /// Hold back what lies above a folder, by its id, until completed.
+  final Map<String, Completer<void>> ancestorGates = {};
+
+  /// The folders whose own row cannot be read.
+  final Set<String> unreadable = {};
 
   late final FakeFolderStorage folderStorage = FakeFolderStorage._(this);
   late final FakeNoteStorage noteStorage = FakeNoteStorage._(this);
@@ -258,6 +266,29 @@ class NotesLibrary {
         type: FolderChangeType.deleted,
         folderId: id,
         parentId: folder.parentId,
+        remote: true,
+      ),
+    );
+  }
+
+  /// Another device's new name for the folder [id].
+  void renameFolder(String id, String name) {
+    folders[id] = folders[id]!.copyWith(name: name);
+    folderStorage._changes.add(
+      FolderChange(type: FolderChangeType.updated, folderId: id, remote: true),
+    );
+  }
+
+  /// Another device's move of the folder [id] into another.
+  void moveFolder(String id, {required String to}) {
+    final from = folders[id]!.parentId;
+    folders[id] = folders[id]!.copyWith(parentId: to);
+    folderStorage._changes.add(
+      FolderChange(
+        type: FolderChangeType.moved,
+        folderId: id,
+        parentId: to,
+        sourceParentId: from,
         remote: true,
       ),
     );
@@ -365,13 +396,16 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     String folderId, {
     bool includeDeleted = true,
     bool forceRefresh = false,
-  }) async => _library.folders[folderId];
+  }) async => _library.unreadable.contains(folderId)
+      ? throw StateError('$folderId is not read')
+      : _library.folders[folderId];
 
   @override
   Future<List<Folder>> getAncestors(
     String folderId, {
     bool stopAtDeleted = false,
   }) async {
+    if (_library.ancestorGates[folderId] case final gate?) await gate.future;
     final chain = <Folder>[];
     var parentId = _library.folders[folderId]?.parentId;
     while (parentId != null) {
@@ -442,11 +476,18 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
 
   @override
   Future<void> deleteFolder(String folderId) async {
-    // As the real one does: what lies in it goes too, and it alone is told of.
+    // As the real one does: what lies in it goes too, and of the folders it
+    // alone is told of, of the notes each.
     final inIt = await subtreeIds(folderId);
     final folder = _library.folders[folderId]!;
+    final notes = [
+      for (final note in _library.notes.values)
+        if (inIt.contains(note.folderId)) note,
+    ];
     _library.folders.removeWhere((id, _) => inIt.contains(id));
-    _library.notes.removeWhere((_, note) => inIt.contains(note.folderId));
+    for (final note in notes) {
+      _library.notes.remove(note.id);
+    }
     _changes.add(
       FolderChange(
         type: FolderChangeType.deleted,
@@ -454,6 +495,15 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
         parentId: folder.parentId,
       ),
     );
+    for (final note in notes) {
+      _library.noteStorage._changes.add(
+        NoteChange(
+          type: NoteChangeType.deleted,
+          noteId: note.id,
+          folderId: note.folderId,
+        ),
+      );
+    }
   }
 
   @override
@@ -611,7 +661,7 @@ class _Search extends Fake implements FolderSearchService {
   );
 }
 
-/// Imports a file as one note, and exports nothing.
+/// Imports a file as one note, and exports a note to no file.
 class _Imports extends Fake implements ImportExportService {
   _Imports(this._library);
 
@@ -622,9 +672,18 @@ class _Imports extends Fake implements ImportExportService {
     required String filePath,
     required String targetFolderId,
   }) async {
-    if (_library.importGate case final gate?) await gate.future;
+    if (_library.transferGate case final gate?) await gate.future;
     _library.addNote(filePath, filePath, folderId: targetFolderId);
     return const ConvertImportResult(notesImported: 1);
+  }
+
+  @override
+  Future<ExportResult> exportNote({
+    required NoteMetadata metadata,
+    required ExportFormat format,
+  }) async {
+    if (_library.transferGate case final gate?) await gate.future;
+    return ExportResult(filePath: metadata.id, format: format);
   }
 }
 
