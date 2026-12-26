@@ -428,7 +428,9 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
 
   /// A context inside the page in front, which is what picks the bar's road
   /// (`CustomSnackbar._showSnackBar`): the navigator's own sits above its
-  /// overlay, where the road a non-resizing page takes finds no overlay.
+  /// overlay, where the road a non-resizing page takes finds no overlay. On
+  /// the Mac it picks the bar's `SnackbarArea` too: the home route's stands
+  /// for its columns.
   BuildContext? _pageInFront() {
     final navigator = AppNavigator.navigatorKey.currentState;
     if (navigator == null) return null;

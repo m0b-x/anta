@@ -607,8 +607,10 @@ void main() {
   });
 
   group('on the Mac a bar', () {
+    // Every message rides the overlay here (D20 of `docs/macos-seam.md`), so
+    // what may not tell is the kind of page it is raised from.
     for (final resize in [false, true]) {
-      final road = resize ? 'the Scaffold road' : 'the overlay road';
+      final page = resize ? 'a page that resizes' : 'a page that does not';
       for (final (name, raise) in <(String, void Function(BuildContext))>[
         ('a message', show),
         (
@@ -622,7 +624,7 @@ void main() {
         ),
       ]) {
         testWidgets('is 480 wide, centred, 16 above the bottom ($name on '
-            '$road)', (tester) async {
+            '$page)', (tester) async {
           useMacLayout(tester);
           await pumpHost(
             tester,
@@ -641,7 +643,7 @@ void main() {
         });
       }
 
-      testWidgets('keeps 16 at its sides where there is less room ($road)', (
+      testWidgets('keeps 16 at its sides where there is less room ($page)', (
         tester,
       ) async {
         useMacLayout(tester, surface: const Size(460, 480));
@@ -664,38 +666,6 @@ void main() {
         await disposeHost(tester);
       });
     }
-
-    testWidgets('is centred in the column it is shown in, and follows it', (
-      tester,
-    ) async {
-      useMacLayout(tester);
-      final width = ValueNotifier<double>(980);
-      addTearDown(width.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(),
-          home: Align(
-            alignment: Alignment.centerRight,
-            child: ValueListenableBuilder<double>(
-              valueListenable: width,
-              builder: (context, width, child) =>
-                  SizedBox(width: width, child: child),
-              child: _Host(resizeToAvoidBottomInset: true, onShow: show),
-            ),
-          ),
-        ),
-      );
-      await showBar(tester);
-      expect(barRect(tester).width, 480);
-      expect(barRect(tester).center.dx, 1280 - 980 / 2);
-
-      width.value = 700;
-      await tester.pump();
-      expect(barRect(tester).width, 480);
-      expect(barRect(tester).center.dx, 1280 - 700 / 2);
-
-      await disposeHost(tester);
-    });
 
     testWidgets('spans a wide window as it did without the Mac layout', (
       tester,
