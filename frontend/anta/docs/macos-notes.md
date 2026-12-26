@@ -1,6 +1,6 @@
 # ANTA for macOS — W2, Notes (2026-12-25)
 
-**Status: PLAN — waits for W1's merge; no issue and no branch yet.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — N0, the safety net, is building. Issue #31, branch `feature/31-macos-notes`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract, and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
