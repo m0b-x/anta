@@ -178,35 +178,57 @@ class EventSheetsFlow {
         : _detailSheetLoop(context, event, day, anchor: anchor),
   );
 
-  /// The route of the details the trip stands at, known on the Mac alone.
-  ModalRoute<dynamic>? _details;
+  /// The slot of a trip that has shown nothing yet: a partner's event is read
+  /// up on first.
+  Future<void>? _reading;
 
-  /// Waits for [answer], a details sheet's that has just been shown over
-  /// [context].
-  Future<T?> _atDetails<T>(BuildContext context, Future<T?> answer) async {
-    if (!MacLayout.active) return answer;
+  /// Whether that trip is to end where it would show something.
+  bool _isCalledOff = false;
+
+  /// The route the trip stands at that holds nothing to lose, its details or an
+  /// event's menu; known on the Mac alone.
+  ModalRoute<dynamic>? _resting;
+
+  void _startReading() {
+    _reading = _guard.freed;
+    _isCalledOff = false;
+  }
+
+  /// Waits for [answer], that of a route which has just been shown over
+  /// [context] and holds nothing to lose.
+  Future<T?> _restAt<T>(BuildContext context, Future<T?> answer) {
+    _reading = null;
+    return MacLayout.active ? _whileAt(context, answer) : answer;
+  }
+
+  Future<T?> _whileAt<T>(BuildContext context, Future<T?> answer) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     // A push is heard of in the call that makes it.
     for (final route in AppNavigator.routeObserver.mountedRoutes) {
       if (route.isCurrent && identical(route.navigator, navigator)) {
-        _details = route;
+        _resting = route;
       }
     }
     try {
       return await answer;
     } finally {
-      _details = null;
+      _resting = null;
     }
   }
 
-  /// Closes the details a trip of the Mac's stands at, so that another event's
-  /// can take their place: they hold nothing that could be lost. What lies over
-  /// them may, and then they stay. Completes with the trip.
+  /// Ends the trip under way on the Mac where nothing can be lost by it, so
+  /// that another event's details can take the place of its own: at them, at an
+  /// event's menu, or before either. What lies over the details may be a form,
+  /// and then they stay. Completes with the trip.
   Future<void> leaveDetails() async {
-    final details = _details;
-    if (details == null || !details.isCurrent) return;
     final freed = _guard.freed;
-    details.navigator!.pop();
+    if (identical(_reading, freed)) {
+      _isCalledOff = true;
+    } else if (_resting case final route? when route.isCurrent) {
+      route.navigator!.pop();
+    } else {
+      return;
+    }
     await freed;
   }
 
@@ -308,8 +330,9 @@ class EventSheetsFlow {
     final l10n = AppLocalizations.of(context)!;
     final bloc = context.read<CalendarBloc>();
     final name = ShareCopy.partnerName(l10n, _partnerLook().name);
+    _startReading();
     final note = await _readPartnersNote(event.noteId);
-    if (!context.mounted) return;
+    if (!context.mounted || _isCalledOff) return;
     final offers = sharedEventOffersOn(
       ownAlerts: EventAlerts.alertsFor(event.id).length,
       shareAlerts: EventAlerts.shareAlerts,
@@ -355,17 +378,20 @@ class EventSheetsFlow {
     identifier: SemanticsIds.calendarEventMenu(offer.name),
   );
 
-  static Future<T?> _showMenu<T>(
+  Future<T?> _showMenu<T>(
     BuildContext context,
     Offset at,
     List<FormMenuItem<T>> items,
-  ) => showFormMenu<T>(
+  ) => _restAt(
     context,
-    at: at,
-    isChoice: false,
-    selected: null,
-    menuWidth: AppTheme.menuWidth,
-    items: items,
+    showFormMenu<T>(
+      context,
+      at: at,
+      isChoice: false,
+      selected: null,
+      menuWidth: AppTheme.menuWidth,
+      items: items,
+    ),
   );
 
   /// [event] as [bloc] holds it now, null once it does not. Before it has
@@ -440,6 +466,7 @@ class EventSheetsFlow {
     final name = ShareCopy.partnerName(l10n, look.name);
     AlertSettings? alertSettings;
     ShareAlerts? shareAlerts;
+    _startReading();
     try {
       final settings = await SettingsService.getInstance();
       alertSettings = await settings.getAlertSettings();
@@ -449,8 +476,8 @@ class EventSheetsFlow {
       // and the published setting answers what may ring.
       debugPrint('[EventSheetsFlow] shared sheet settings: $e\n$st');
     }
-    if (!context.mounted) return;
-    final exit = await _atDetails(
+    if (!context.mounted || _isCalledOff) return;
+    final exit = await _restAt(
       context,
       SharedEventSheet.show(
         context,
@@ -651,7 +678,7 @@ class EventSheetsFlow {
       // Every path back to the top of the loop already checks, but the check
       // has to be here for the analyzer to see it across the back edge.
       if (!context.mounted) return;
-      final action = await _atDetails(
+      final action = await _restAt(
         context,
         EventDetailSheet.show(
           context,

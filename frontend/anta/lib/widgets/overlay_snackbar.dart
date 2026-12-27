@@ -223,6 +223,9 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
   /// was last: closing, it leaves the message where that is.
   Rect? _popover;
 
+  /// The window [_popover] was placed in.
+  Size? _window;
+
   @override
   void initState() {
     super.initState();
@@ -230,6 +233,16 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
     _contentStart = AppNavigator.shell?.contentStart?..addListener(_onMoved);
     if (FormPopoverRoute.isAnyOpen) _popover = FormPopoverRoute.place.value;
     FormPopoverRoute.place.addListener(_onPopover);
+  }
+
+  /// A popover that has closed is placed no more: in a window of another size
+  /// what it left would put the message anywhere, past the edge included.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final window = MediaQuery.sizeOf(context);
+    if (window != _window && !FormPopoverRoute.isAnyOpen) _popover = null;
+    _window = window;
   }
 
   @override
@@ -259,10 +272,12 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
         (widget.area == SnackbarArea.content || popover != null
             ? _contentStart?.value ?? 0
             : 0);
+    if (popover == null) return (start: start, end: edge);
     final window = MediaQuery.sizeOf(context);
-    if (popover == null ||
-        popover.bottom <=
-            window.height - widget.bottomOffset - ShellMetrics.snackbarRoom) {
+    final height = MediaQuery.textScalerOf(
+      context,
+    ).scale(ShellMetrics.snackbarRoom);
+    if (popover.bottom <= window.height - widget.bottomOffset - height) {
       return (start: start, end: edge);
     }
     final before = popover.left - ShellMetrics.popoverGap;

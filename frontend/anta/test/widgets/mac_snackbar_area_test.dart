@@ -364,16 +364,25 @@ void main() {
     const end = Offset(900, 300);
 
     /// Shows a page with a button at each of [at], which open a popover of
-    /// [height].
+    /// [height], at the text [zoom] of the View menu.
     Future<void> pump(
       WidgetTester tester,
       List<Offset> at, {
       double height = 600,
+      double zoom = 1,
     }) async {
       shell = ShellHarness(
         root: _AnchorPage(at: at, height: height),
       );
-      await shell.pump(tester, surface: wide);
+      await shell.pump(
+        tester,
+        surface: wide,
+        builder: (_, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: zoom,
+          maxScaleFactor: zoom,
+          child: child!,
+        ),
+      );
     }
 
     Future<Rect> open(WidgetTester tester, [int which = 0]) async {
@@ -419,6 +428,48 @@ void main() {
       await raise(tester, root);
       expect(place.bottom, lessThan(bar(tester).top));
       expect(bar(tester).center.dx, contentCentre(wide));
+    });
+
+    for (final (zoom, isBeside) in [(1.0, false), (2.0, true)]) {
+      testWidgets('that ends ${isBeside ? 'less' : 'more'} than three lines of '
+          'text over it at the zoom $zoom has it '
+          '${isBeside ? 'beside itself' : 'there too'}', (tester) async {
+        await pump(tester, [start], height: 380, zoom: zoom);
+        final place = await open(tester);
+        final above = wide.height - AppSpacing.lg - place.bottom;
+        expect(above, inInclusiveRange(ShellMetrics.snackbarRoom + 30, 130));
+        await raise(tester, root);
+        expect(
+          bar(tester).center.dx,
+          isBeside ? centreBeside(place) : contentCentre(wide),
+        );
+      });
+    }
+
+    testWidgets('has it follow the window, in the content once it has closed', (
+      tester,
+    ) async {
+      await pump(tester, [end]);
+      await open(tester);
+      await raise(tester, root);
+      const narrower = Size(1240, 800);
+      tester.view.physicalSize = narrower;
+      await tester.pumpAndSettle();
+      final place = tester.getRect(popover);
+      expect(bar(tester).center.dx, centreBeside(place));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(bar(tester).center.dx, centreBeside(place));
+      for (final window in const [
+        Size(ShellMetrics.windowMinWidth, ShellMetrics.windowMinHeight),
+        wide,
+      ]) {
+        tester.view.physicalSize = window;
+        await tester.pumpAndSettle();
+        expect(bar(tester).center.dx, contentCentre(window));
+        expect(bar(tester).right, lessThan(window.width));
+      }
     });
 
     testWidgets('that opens while it shows has it go beside itself, and so has '

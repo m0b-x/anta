@@ -196,7 +196,8 @@ abstract final class ShellMetrics {
   static const double snackbarMaxWidth = panelWidth;
 
   /// What a message of three lines takes up from its bottom edge, a gap over
-  /// it included: a popover that ends higher is clear of it.
+  /// it included: a popover that ends higher is clear of it. At the zoom 1.0,
+  /// and scaled with it.
   static const double snackbarRoom = 80;
 
   /// What a context menu that has to pass the pointer's height keeps beside

@@ -23,6 +23,7 @@ import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/pages/alerts_page.dart';
@@ -31,6 +32,7 @@ import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sidebar_hidden.dart';
@@ -49,6 +51,7 @@ import 'package:anta/widgets/event_template_picker_sheet.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
 import 'package:anta/widgets/quick_alarm_sheet.dart';
+import 'package:anta/widgets/shared_event_sheet.dart';
 import 'package:anta/widgets/upcoming_agenda_view.dart';
 
 import '../support/fake_alert_delivery.dart';
@@ -1955,6 +1958,89 @@ void main() {
         await calendar.settle(tester);
         expect(shown(tester), 'leg');
       });
+
+      testWidgets('or none are, the newer of two asked for in one frame '
+          'arrives alone', (tester) async {
+        await calendar.pump(tester);
+        for (final day in [SeatedCalendar.june, SeatedCalendar.one]) {
+          for (final event in [SeatedCalendar.legDay, SeatedCalendar.dentist]) {
+            unawaited(
+              AppNavigator.toCalendarOccurrence(
+                day: event.startDate,
+                eventId: event.id,
+              ),
+            );
+          }
+          expect(calendar.selected, day);
+          await calendar.settle(tester);
+          expect(calendar.selected, SeatedCalendar.one);
+          expect(shown(tester), 'dentist');
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await calendar.settle(tester);
+        expect(calendar.details, findsNothing);
+      });
+    });
+
+    group('while an event of the day is about to show', () {
+      final item = find.byWidgetPredicate((widget) => widget is PopupMenuItem);
+      final theirs = find.byType(SharedEventSheet);
+
+      testWidgets('its menu, takes the place of that', (tester) async {
+        await calendar.pump(tester);
+        await calendar.click(tester, row('leg'), buttons: kSecondaryButton);
+        expect(item, findsWidgets);
+        await askFor(tester, SeatedCalendar.dentist);
+        expect(item, findsNothing);
+        expect(calendar.selected, SeatedCalendar.one);
+        expect(shown(tester), 'dentist');
+      });
+
+      for (final (what, buttons) in [
+        ('its details', kPrimaryButton),
+        ('its menu', kSecondaryButton),
+      ]) {
+        testWidgets("a partner's, $what, which are read up on first, never "
+            'come', (tester) async {
+          final note = Completer<NoteMetadata?>();
+          GetIt.I.registerSingleton<NoteStorageService>(_HeldNote(note.future));
+          addTearDown(() => GetIt.I.unregister<NoteStorageService>());
+          await calendar.makePartners(tester, 'leg', noteId: 'theirs');
+          await calendar.pump(tester, day: SeatedCalendar.june);
+
+          // The details read the settings, which wait for the store, and the
+          // menu the note.
+          final settings = Completer<void>();
+          unawaited(calendar.db.transaction(() => settings.future));
+          await calendar.press(
+            tester,
+            tester.getCenter(row('leg')),
+            buttons: buttons,
+          );
+          unawaited(
+            AppNavigator.toCalendarOccurrence(
+              day: SeatedCalendar.one,
+              eventId: 'dentist',
+            ),
+          );
+          settings.complete();
+          note.complete(null);
+          await calendar.settle(tester);
+          expect(theirs, findsNothing);
+          expect(item, findsNothing);
+          expect(calendar.selected, SeatedCalendar.one);
+          expect(shown(tester), 'dentist');
+
+          // The next click on it finds the way free.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await calendar.dispatch(
+            tester,
+            SeatedCalendar.select(SeatedCalendar.june),
+          );
+          await calendar.click(tester, row('leg'), buttons: buttons);
+          expect(buttons == kPrimaryButton ? theirs : item, findsWidgets);
+        });
+      }
     });
 
     group('from a page over the window', () {
@@ -2002,6 +2088,28 @@ void main() {
           find.descendant(of: calendar.panel, matching: calendar.details),
           findsOneWidget,
         );
+      });
+
+      testWidgets('that asks before it goes has the quick alarm open over it, '
+          'and is there after it', (tester) async {
+        await pushOver(
+          tester,
+          const PopScope(canPop: false, child: StubPage('typed')),
+          isCalendarShown: true,
+        );
+        unawaited(AppNavigator.toCalendarQuickAlarm());
+        await calendar.settle(tester);
+        final sheet = find.descendant(
+          of: calendar.panel,
+          matching: find.byType(QuickAlarmSheet),
+        );
+        expect(sheet, findsOneWidget);
+        expect(calendar.shell.routes.pushed, isEmpty);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await calendar.settle(tester);
+        expect(sheet, findsNothing);
+        expect(find.text('page typed'), findsOneWidget);
       });
 
       for (final isCalendarShown in [false, true]) {
@@ -2052,6 +2160,16 @@ void main() {
       }
     });
   });
+}
+
+/// A store of notes that finds one only when the test says so.
+class _HeldNote extends Fake implements NoteStorageService {
+  _HeldNote(this.note);
+
+  final Future<NoteMetadata?> note;
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) => note;
 }
 
 /// A page with input to lose: it asks in a dialog before it goes, which the

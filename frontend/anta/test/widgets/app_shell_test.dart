@@ -1131,6 +1131,87 @@ void main() {
         expect(find.text('page ${place.kind.name}'), findsOneWidget);
       }
     });
+
+    const alerts = NavDestination(NavDestinationKind.alerts);
+    const checks = NavDestination(NavDestinationKind.calendarChecks);
+    for (final (name, place, go, pushes) in [
+      ('toAlertsFromPlatform', alerts, AppNavigator.toAlertsFromPlatform, true),
+      (
+        'toCalendarQuickAlarm',
+        calendarPlace,
+        AppNavigator.toCalendarQuickAlarm,
+        false,
+      ),
+      (
+        'toCalendarChecksFromPlatform',
+        checks,
+        AppNavigator.toCalendarChecksFromPlatform,
+        false,
+      ),
+      (
+        'toCalendarOverviewLook',
+        overview,
+        () => AppNavigator.toCalendarOverviewLook(
+          start: day,
+          end: weekEnd,
+          categoryIds: const {'gym'},
+        ),
+        true,
+      ),
+      (
+        'toCalendarReportLook',
+        report,
+        () => AppNavigator.toCalendarReportLook(
+          start: day,
+          end: weekEnd,
+          categoryIds: const {'gym'},
+        ),
+        true,
+      ),
+    ]) {
+      testWidgets('$name leaves a page over the window that asks before it '
+          'goes, and ${pushes ? 'opens its own over it' : 'opens none'}', (
+        tester,
+      ) async {
+        await shell.pump(tester);
+        // What the page beneath takes: nothing is for it.
+        final looks = <OverviewLook>[];
+        unawaited(
+          shell.open(
+            place,
+            page: _Serving<OverviewLook>(
+              notifier: AppNavigator.pendingOverviewLook,
+              serves: AppNavigator.servesOverviewLook,
+              taken: looks,
+            ),
+          ),
+        );
+        unawaited(
+          shell.open(
+            settingsPlace,
+            page: const PopScope(canPop: false, child: StubPage('asks')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        shell.routes.pushed.clear();
+
+        unawaited(go());
+        // No frame after a push: that page is the app's own.
+        if (!pushes) await tester.pumpAndSettle();
+
+        expect(shell.routes.pushed, hasLength(pushes ? 1 : 0));
+        expect(find.text('page asks'), findsOneWidget);
+        expect(shell.controller.section, place);
+        expect(looks, isEmpty);
+        expect(
+          AppNavigator.pendingOverviewLook.value,
+          place == overview ? isNotNull : isNull,
+        );
+        expect(AppNavigator.pendingReportLook.value, isNull);
+        expect(QuickAlarmRequest.instance.hasPending, place == calendarPlace);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   });
 
   group('recording', () {

@@ -256,6 +256,11 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// Whether the `initialDay` / `initialEventId` request has been served.
   bool _initialTargetDone = false;
 
+  /// How many times the Mac's page was asked for a day or an event. Details
+  /// that open a frame after they were asked for, and find another number, are
+  /// not the newest any more.
+  int _occurrencesAsked = 0;
+
   /// This page's side of the date its period links share
   /// (`docs/calendar-linked-views-roadmap.md` §4.3). Here, not in its
   /// mixin, because an occurrence served by [_CalendarNotices] reports its

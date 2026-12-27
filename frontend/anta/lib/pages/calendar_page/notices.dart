@@ -170,17 +170,22 @@ mixin _CalendarNotices on _CalendarActions {
   /// place either way.
   ///
   /// On the Mac the details that are open give way: they stand beside a card
-  /// of the day that is left here. Not for a page opened on neither, which is
-  /// told so by the first state it hears of, a click's.
+  /// of the day that is left here. So does an occurrence asked for before this
+  /// one and still to be opened, for this one's day is shown by then. Neither
+  /// for a page opened on nothing, which is told so by the first state it
+  /// hears of, a click's.
   void _openOccurrence(
     CalendarPageState state,
     DateTime? requested,
     String? eventId,
   ) {
     if (state is! CalendarPageLoaded) return;
-    final left = MacLayout.active && (requested != null || eventId != null)
-        ? _sheets.leaveDetails()
-        : null;
+    Future<void>? left;
+    if (MacLayout.active && (requested != null || eventId != null)) {
+      _occurrencesAsked++;
+      left = _sheets.leaveDetails();
+    }
+    final asked = _occurrencesAsked;
 
     final day = requested == null
         ? state.selectedDay
@@ -214,7 +219,7 @@ mixin _CalendarNotices on _CalendarActions {
     // it describes rather than over the previous one.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (left != null) await left;
-      if (!mounted) return;
+      if (!mounted || asked != _occurrencesAsked) return;
       unawaited(_sheets.openDetail(context, event, day));
     });
     // A request served by the page already on top pops nothing, and a day

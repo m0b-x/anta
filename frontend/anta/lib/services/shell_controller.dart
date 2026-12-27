@@ -791,6 +791,13 @@ class ShellController extends ChangeNotifier {
     }
     final dirty = _firstDirty(going);
     if (dirty == null) {
+      // Picked from under a question ([takesSections]) whose page has saved
+      // itself since, or stays where it is. The answer comes first: given
+      // later, it would be about a page nobody sees any more.
+      if (_asked != null && !isInFront) {
+        move.hasWaited = true;
+        return;
+      }
       // Before the move: its listeners may ask for another.
       _pending = null;
       move.carryOut();

@@ -751,6 +751,16 @@ void main() {
           isNull,
         );
 
+        // As on the way to another app.
+        for (final modifier in [
+          LogicalKeyboardKey.metaLeft,
+          LogicalKeyboardKey.shiftRight,
+        ]) {
+          await tester.sendKeyEvent(modifier);
+          await tester.pump();
+          expect(lineOf(tester, IconButton), 0);
+        }
+
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         expect(lineOf(tester, TextButton), ShellMetrics.focusRingWidth);

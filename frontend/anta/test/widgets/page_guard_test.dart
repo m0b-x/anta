@@ -363,6 +363,55 @@ void main() {
       expect(find.text('page alerts'), findsOneWidget);
     });
 
+    testWidgets("is not the guard's own question: a section picked from under "
+        'it waits for its answer, though the page has saved itself since', (
+      tester,
+    ) async {
+      await show(tester, asks: _question);
+      for (final (answer, landed) in [
+        ('Keep', calendarPlace),
+        ('Discard', alertsPlace),
+      ]) {
+        page.isClean = false;
+        unawaited(shell.open(allNotesPlace));
+        await tester.pumpAndSettle();
+        page.isClean = true;
+        unawaited(shell.open(alertsPlace));
+        await tester.pumpAndSettle();
+        expect(find.text('question'), findsOneWidget);
+        expect(shell.controller.section, calendarPlace);
+
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(shell.controller.section, landed);
+      }
+      expect(find.text('page alerts'), findsOneWidget);
+    });
+
+    testWidgets("is not the guard's own question: its section picked again "
+        'from under it leaves what lies over the page until the answer', (
+      tester,
+    ) async {
+      await show(tester, asks: _question);
+      for (final answer in ['Keep', 'Discard']) {
+        page.isClean = false;
+        shell.cover(const StubPage('above'));
+        await tester.pumpAndSettle();
+        unawaited(shell.open(allNotesPlace));
+        await tester.pumpAndSettle();
+        shell.controller.leaveToFirst(ShellColumn.detail);
+        await tester.pumpAndSettle();
+        expect(find.text('question'), findsOneWidget);
+        expect(shell.controller.stackOf(ShellColumn.detail), hasLength(2));
+
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(shell.controller.section, calendarPlace);
+        expect(shell.controller.stackOf(ShellColumn.detail), hasLength(1));
+        expect(page.mounted, isTrue);
+      }
+    });
+
     testWidgets('holds back every other page, and beside the question or a '
         'form after it sections too', (tester) async {
       await show(tester, asks: _question);

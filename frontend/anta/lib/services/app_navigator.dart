@@ -1056,6 +1056,9 @@ abstract final class AppNavigator {
   /// [_collapseOnto], which asks nobody: on the Mac not where one of them asks
   /// before it goes, and not under a sheet or a dialog, which may be a form of
   /// theirs. The phone takes them as they are.
+  ///
+  /// For what comes from elsewhere, the platform or another section: a page
+  /// that is left by its own control has been asked by that.
   static bool _mayUncover(List<Route<dynamic>> routes, int index) =>
       shell == null ||
       index == routes.length - 1 ||
@@ -1074,6 +1077,9 @@ abstract final class AppNavigator {
   /// it goes, the pages the tap came from with it, and the occurrence is
   /// served there, so no second calendar is stacked; with none, only the
   /// sheets go and the calendar opens over the page, which Back returns to.
+  ///
+  /// Nothing that goes is asked: the page of such a list holds no text of the
+  /// person's. A caller on a page that does has to ask it first.
   static Future<void> toCalendarOccurrenceFromList({
     required DateTime day,
     required String? eventId,
@@ -1104,6 +1110,8 @@ abstract final class AppNavigator {
   /// On the Mac the page may first have to wait for one that asks before it
   /// goes, and is published to when it takes the content column: a request
   /// that page's refusal left standing would open the sheet on the next visit.
+  /// Under a page over the window that may not go ([_mayUncover]) it stays, and
+  /// opens the sheet over that.
   static Future<void> toCalendarQuickAlarm() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1112,6 +1120,10 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendar),
       );
       if (index >= 0) {
+        if (!_mayUncover(routes, index)) {
+          QuickAlarmRequest.instance.publish();
+          return Future<void>.value();
+        }
         _goBackOnto(
           navigator,
           routes,
@@ -1496,6 +1508,7 @@ abstract final class AppNavigator {
   /// onto a live calendar, so a second tap on the line never stacks two hubs;
   /// otherwise a root push under the same `alerts` stamp [toAlerts] uses, so
   /// the hub reached this way restores like the hub reached from the drawer.
+  /// So too over a page that may not go ([_mayUncover]).
   static Future<void> toAlertsFromPlatform() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1503,7 +1516,7 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.alerts),
       );
-      if (index >= 0) {
+      if (index >= 0 && _mayUncover(routes, index)) {
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
@@ -1529,7 +1542,8 @@ abstract final class AppNavigator {
   /// so the collapse's one pop would take the sheet and its typed text. The
   /// check opens over what is there instead, and Back returns to the sheet.
   /// Not [_clearAbove], which closes the draft unasked, and not opening
-  /// nothing, which would be a tap that does nothing.
+  /// nothing, which would be a tap that does nothing. The same over a page
+  /// that may not go ([_mayUncover]).
   static Future<void> toCalendarChecksFromPlatform() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1538,7 +1552,9 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
-        if (routes.last.isCurrent) _goBackOnto(navigator, routes, index);
+        if (routes.last.isCurrent && _mayUncover(routes, index)) {
+          _goBackOnto(navigator, routes, index);
+        }
         return Future<void>.value();
       }
     }
@@ -1586,10 +1602,14 @@ abstract final class AppNavigator {
     required DateTime end,
     required Set<String> categoryIds,
   }) {
-    pendingOverviewLook.value = (
+    void publish() => pendingOverviewLook.value = (
       start: start,
       end: end,
       categoryIds: categoryIds,
+    );
+    Future<void> pushOne() => rootPush<void>(
+      const CalendarOverviewPage(),
+      destination: const NavDestination(NavDestinationKind.calendarOverview),
     );
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1598,14 +1618,19 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
       if (index >= 0) {
+        if (!_mayUncover(routes, index)) {
+          // Not published first here: the page beneath would serve it.
+          final pushed = pushOne();
+          publish();
+          return pushed;
+        }
+        publish();
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
-    return rootPush<void>(
-      const CalendarOverviewPage(),
-      destination: const NavDestination(NavDestinationKind.calendarOverview),
-    );
+    publish();
+    return pushOne();
   }
 
   /// Whether the overview on [route] is the one a published
@@ -1671,7 +1696,7 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendarReport),
       );
-      if (index >= 0) {
+      if (index >= 0 && _mayUncover(routes, index)) {
         pendingReportLook.value = look;
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();

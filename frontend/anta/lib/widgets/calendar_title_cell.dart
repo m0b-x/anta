@@ -910,16 +910,23 @@ class _PointerAreaState extends State<_PointerArea> {
       }
     }
     if (onTap != null) {
-      child = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: onTap,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
-        onLongPressStart: (_) => _press(true),
-        onLongPressEnd: _letGo,
-        child: child,
+      child = Listener(
+        // A page or a sheet that opens under a held button cancels the press,
+        // of which a long press that has begun tells nobody.
+        onPointerCancel: (_) {
+          if (mounted) _press(false);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTap,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onLongPressStart: (_) => _press(true),
+          onLongPressEnd: _letGo,
+          child: child,
+        ),
       );
     }
     return MouseRegion(

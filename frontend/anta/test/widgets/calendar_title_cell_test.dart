@@ -1147,6 +1147,27 @@ void main() {
       expect(pressed, ['Day', 'Timed', 'more']);
     });
 
+    testWidgets('held on a title and then taken away, as by a page that opens '
+        'meanwhile, leaves it as it was', (tester) async {
+      await pump(tester, DayTitles(titles: [title('Day')]));
+      final day = decorationOf(tester, chip('Day')).color!;
+      Color over(double alpha) => Color.alphaBlend(
+        schemeOf(tester).onSurface.withValues(alpha: alpha),
+        day,
+      );
+      final gesture = await mouse(tester);
+      final at = tester.getCenter(find.text('Day'));
+      await gesture.moveTo(at);
+      await gesture.down(at);
+      await tester.pump(kLongPressTimeout + kPressTimeout);
+      expect(decorationOf(tester, chip('Day')).color, over(0.1));
+
+      await gesture.cancel();
+      await tester.pump();
+      expect(decorationOf(tester, chip('Day')).color, over(0.08));
+      expect(pressed, isEmpty);
+    });
+
     for (final isDark in [false, true]) {
       testWidgets('leaves a title readable on every ground, '
           '${isDark ? 'dark' : 'light'}: 4.5 : 1, and on the strongest wash of '

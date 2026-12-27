@@ -674,11 +674,13 @@ class _FirstControlFocusState extends State<_FirstControlFocus> {
     super.dispose();
   }
 
-  /// Not for Escape, or the mark would come as the popover goes.
+  /// Not for Escape, or the mark would come as the popover goes, and not for a
+  /// modifier alone, which goes with a click or takes the app away as often.
   bool _onKey(KeyEvent event) {
     if (!_isMarked &&
         event is KeyDownEvent &&
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape &&
+        event.logicalKey.synonyms.isEmpty) {
       setState(() => _isMarked = true);
     }
     return false;
