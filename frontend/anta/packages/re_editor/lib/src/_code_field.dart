@@ -1046,10 +1046,8 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     if (!allowOverflow && !isValidPointer(localPosition)) {
       return null;
     }
-    final CodeLinePosition? result = calculateTextPosition(Offset(
-        min(size.width, max(0, localPosition.dx)),
-        min(size.height - _preferredLineHeight / 2,
-            max(_preferredLineHeight / 2, localPosition.dy))));
+    final CodeLinePosition? result =
+        calculateTextPosition(_nearestInView(localPosition));
     if (result == null) {
       return null;
     }
@@ -1084,6 +1082,57 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       return null;
     }
     return _selectWord(localPosition);
+  }
+
+  /// [localPosition] itself, or the nearest place in the field to one that a
+  /// drag took out of it.
+  Offset _nearestInView(Offset localPosition) => Offset(
+      min(size.width, max(0, localPosition.dx)),
+      min(size.height - _preferredLineHeight / 2,
+          max(_preferredLineHeight / 2, localPosition.dy)));
+
+  /// The word under [position] where it is on one: on a drawn row, and a
+  /// range that has a letter or a digit in it, so no gap and no punctuation.
+  CodeLineRange? wordUnder(Offset position) {
+    final Offset localPosition = globalToLocal(position);
+    if (!isValidPointer(localPosition) || !_isOverText(localPosition)) {
+      return null;
+    }
+    final CodeLineRange? word = _selectWord(localPosition);
+    if (word == null ||
+        !_SmartTextEditingDelta._wordCharacter.hasMatch(
+            _codes[word.index].text.substring(word.start, word.end))) {
+      return null;
+    }
+    return word;
+  }
+
+  /// The word or, [byParagraph], the paragraph with its line break at
+  /// [position], as a selection that runs forwards; where there is no word,
+  /// the caret's place. A [position] a drag took out of the field counts at
+  /// its nearest edge.
+  CodeLineSelection? unitAt({
+    required Offset position,
+    required bool byParagraph,
+  }) {
+    final Offset seen = _nearestInView(globalToLocal(position));
+    final CodeLinePosition? at = calculateTextPosition(seen);
+    if (at == null) {
+      return null;
+    }
+    if (!byParagraph) {
+      final CodeLineRange? word = _selectWord(seen);
+      return word == null
+          ? CodeLineSelection.fromPosition(position: at)
+          : CodeLineSelection.fromRange(range: word);
+    }
+    final bool isLast = at.index == _codes.length - 1;
+    return CodeLineSelection(
+      baseIndex: at.index,
+      baseOffset: 0,
+      extentIndex: isLast ? at.index : at.index + 1,
+      extentOffset: isLast ? _codes[at.index].text.length : 0,
+    );
   }
 
   void _jumpVerticallyTo(double offset) {

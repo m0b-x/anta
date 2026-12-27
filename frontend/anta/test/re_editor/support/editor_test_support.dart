@@ -13,6 +13,7 @@
 /// desktop path must resolve them itself before calling any of this.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -248,6 +249,96 @@ Future<ScrollEditor> pumpScrollEditor(
   }
   return (controller: controller, scroll: scrollController, notifier: notifier);
 }
+
+typedef MacEditor = ({
+  CodeLineEditingController controller,
+  CodeScrollController scroll,
+  FocusNode focusNode,
+});
+
+/// Resolves the fork's platform `final`s as macOS; for `setUpAll`, before
+/// any editor is built.
+void resolveForkAsMac() {
+  debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  expect(kIsMacOS, isTrue);
+  expect(kIsAndroid, isFalse);
+  expect(kIsIOS, isFalse);
+  debugDefaultTargetPlatformOverride = null;
+}
+
+/// A [CodeEditor] that behaves as a Mac's text, in a [width] x [height] box
+/// at the window's top left corner, with the keys unless [focused] says no.
+/// [macText] false is the same editor as every other desktop has it.
+Future<MacEditor> pumpMacEditor(
+  WidgetTester tester, {
+  required String text,
+  double width = 420,
+  double height = 280,
+  bool macText = true,
+  bool readOnly = false,
+  bool focused = true,
+  EdgeInsets padding = EdgeInsets.zero,
+  double fontSize = kTestFontSize,
+  CodeLineSpanBuilder? spanBuilder,
+  SelectionToolbarController? toolbar,
+  CodeEditorTapInterceptor? interceptor,
+  Widget Function(Widget editor)? within,
+}) async {
+  final controller = CodeLineEditingController(spanBuilder: spanBuilder)
+    ..loadText(text);
+  final scroll = CodeScrollController();
+  final focusNode = FocusNode();
+  addTearDown(() {
+    focusNode.dispose();
+    scroll.dispose();
+    controller.dispose();
+  });
+  final Widget editor = SizedBox(
+    width: width,
+    height: height,
+    child: CodeEditor(
+      controller: controller,
+      scrollController: scroll,
+      focusNode: focusNode,
+      autofocus: false,
+      readOnly: readOnly,
+      padding: padding,
+      style: CodeEditorStyle(fontSize: fontSize),
+      toolbarController: toolbar,
+      tapInterceptor: interceptor,
+      macText: macText,
+    ),
+  );
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: within?.call(editor) ?? editor,
+        ),
+      ),
+    ),
+  );
+  await settle(tester);
+  if (focused) {
+    focusNode.requestFocus();
+    await settle(tester);
+  }
+  return (controller: controller, scroll: scroll, focusNode: focusNode);
+}
+
+/// The render of the one editor there is, for where its text is drawn.
+CodeFieldRenderForTesting renderOfEditor(WidgetTester tester) =>
+    CodeFieldRenderForTesting.of(tester.renderObject(find.byType(CodeEditor)));
+
+/// The middle of the character at [offset] of line [index], as drawn.
+Offset characterAt(WidgetTester tester, int index, int offset) =>
+    renderOfEditor(tester).rectsOf(index, offset, offset + 1).first.center;
+
+/// [selection] as `line:offset-line:offset`, base before extent.
+String described(CodeLineSelection selection) =>
+    '${selection.baseIndex}:${selection.baseOffset}-'
+    '${selection.extentIndex}:${selection.extentOffset}';
 
 /// Vertical scroll offset of a [pumpScrollEditor] fixture.
 double pixelsOf(CodeScrollController scroll) =>

@@ -10,6 +10,7 @@ import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/utils/re_editor_search_controller.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_search_bar.dart';
@@ -404,6 +405,42 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('opens a thing once for a double or a triple click, and '
+        'again for a click after a while', (tester) async {
+      final editor = await pump(tester);
+      final pointer = await mouse(tester);
+      Future<void> click((int, int) place) async {
+        await pointer.moveTo(at(tester, place.$1, place.$2));
+        await pointer.down(at(tester, place.$1, place.$2));
+        await pointer.up();
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+
+      for (final place in [link, wiki, tag, money]) {
+        final had = editor.done.length;
+        for (var i = 0; i < 3; i++) {
+          await click(place);
+        }
+        expect(editor.done, hasLength(had + 1), reason: 'line ${place.$1}');
+      }
+      // Another place is another click, however soon.
+      await click(link);
+      await click(wiki);
+      expect(editor.done, hasLength(6));
+      await tester.pump(kMacClickInterval);
+      await click(wiki);
+      expect(editor.done, hasLength(7));
+
+      final open = editor.controller.text;
+      await click(task);
+      expect(editor.controller.text, contains('- [x] a task'));
+      await click(task);
+      expect(editor.controller.text, open);
+      await click(task);
+      expect(editor.controller.text, contains('- [x] a task'));
+      await unmount(tester);
+    });
+
     testWidgets('follows an edit under a mouse that rests', (tester) async {
       final editor = await pump(tester);
       final pointer = await mouse(tester);
@@ -597,6 +634,36 @@ void main() {
         beam,
       );
       expect(find.byType(OverlaySnackbarBody), findsOneWidget);
+    });
+
+    testNote('keeps the paragraph a third click took, and the keys, through a '
+        'click on its bar', (tester) async {
+      final editor = await mount(tester);
+      final pointer = await mouse(tester);
+      final place = over(tester, note, 8, 'last');
+      await pointer.moveTo(place);
+      for (var i = 0; i < 3; i++) {
+        await pointer.down(place);
+        await pointer.up();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pump(const Duration(milliseconds: 600));
+      final text = tester
+          .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+          .controller;
+      expect(text.selectedText, 'the last line');
+      final button = tester.getCenter(
+        find.descendant(
+          of: find.byType(MarkdownBar),
+          matching: find.byTooltip('Bold'),
+        ),
+      );
+      await pointer.moveTo(button);
+      await pointer.down(button);
+      await pointer.up();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(editor.text, endsWith('**the last line**'));
     });
 
     testNote('has the arrow over the scroll rail, and the I-beam in the '

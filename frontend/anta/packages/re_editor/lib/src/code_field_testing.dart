@@ -80,3 +80,10 @@ class CodeFieldRenderForTesting {
 set debugUndoGroupingClock(Duration Function()? clock) {
   _debugUndoGroupingClock = clock;
 }
+
+/// Replaces the clock a run of clicks is counted by, so a test can wait
+/// between two without sleeping; `null` restores the real one.
+@visibleForTesting
+set debugClickClock(Duration Function()? clock) {
+  _debugClickClock = clock;
+}

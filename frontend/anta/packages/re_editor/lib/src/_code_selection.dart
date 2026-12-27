@@ -6,6 +6,9 @@ part of re_editor;
 /// the field's bottom keeps the toolbar off whatever is docked below.
 const double _kToolbarExtentBelow = 64.0;
 
+/// The click of a run that takes the paragraph, and the last of it.
+const int _kParagraphClick = 3;
+
 class _CodeSelectionGestureDetector extends StatefulWidget {
   final CodeLineEditingController controller;
   final _CodeInputController inputController;
@@ -15,6 +18,7 @@ class _CodeSelectionGestureDetector extends StatefulWidget {
   final _SelectionOverlayController selectionOverlayController;
   final CodeEditorTapInterceptor? tapInterceptor;
   final CodeEditorLineSwipeHandler? lineSwipeHandler;
+  final bool macText;
   final Widget child;
 
   const _CodeSelectionGestureDetector({
@@ -26,6 +30,7 @@ class _CodeSelectionGestureDetector extends StatefulWidget {
     required this.selectionOverlayController,
     this.tapInterceptor,
     this.lineSwipeHandler,
+    this.macText = false,
     required this.child,
   });
 
@@ -66,6 +71,13 @@ class _CodeSelectionGestureDetectorState
   bool? _handleByNextEvent;
   bool _longPressOnSelection = false;
   CodeLineSelection? _anchorSelection;
+
+  /// The run of clicks at one place, counted only for
+  /// [_CodeSelectionGestureDetector.macText]: how many it has, and when and
+  /// where the last one was.
+  int _clickCount = 0;
+  Duration _lastClickAt = Duration.zero;
+  Offset _lastClickPosition = Offset.zero;
 
   _CodeFieldRender? get render {
     if (!mounted) {
@@ -143,6 +155,7 @@ class _CodeSelectionGestureDetectorState
     // into a double-tap word-select.
     _pointerTapTimestamp = null;
     _pointerTapPosition = null;
+    _clickCount = 0;
     return true;
   }
 
@@ -447,6 +460,10 @@ class _CodeSelectionGestureDetectorState
                 widget.inputController.ensureInput();
               }
             });
+            if (widget.macText && event.buttons == kSecondaryButton) {
+              _onMacSecondaryPress(event.position);
+              return;
+            }
             _onDesktopTapDown(event.position);
           },
           onPointerMove: (event) {
@@ -573,6 +590,10 @@ class _CodeSelectionGestureDetectorState
     if (widget.controller.isComposing) {
       return;
     }
+    if (widget.macText) {
+      _onMacPress(position);
+      return;
+    }
     final DateTime now = DateTime.now();
     if (_pointerTapTimestamp != null &&
         (now.millisecondsSinceEpoch -
@@ -599,9 +620,116 @@ class _CodeSelectionGestureDetectorState
     }
   }
 
+  /// A press as AppKit counts it: one places the caret, two take the word,
+  /// three the paragraph, and the next begins again. With Shift the first
+  /// extends the selection to the place and counts all the same, so that the
+  /// second and the third extend it to the word's or the paragraph's edge.
+  void _onMacPress(Offset position) {
+    final Duration now = _clickNow();
+    final bool continues = _clickCount > 0 &&
+        _clickCount < _kParagraphClick &&
+        now - _lastClickAt < kMacClickInterval &&
+        _lastClickPosition.isSamePosition(position);
+    _clickCount = continues ? _clickCount + 1 : 1;
+    _lastClickAt = now;
+    _lastClickPosition = position;
+    if (_clickCount == 1) {
+      if (_isShiftPressed && widget.controller.selection.baseOffset != -1) {
+        _extendSelection(position, _SelectionChangedCause.tapDown);
+      } else {
+        _selectPosition(position, _SelectionChangedCause.tapDown);
+      }
+      return;
+    }
+    final CodeLineSelection? unit = _macUnitAt(position);
+    if (unit == null) {
+      return;
+    }
+    final CodeLineSelection selection = widget.controller.selection;
+    if (_isShiftPressed && !selection.base.isAfter(unit.start)) {
+      _anchorSelection = CodeLineSelection.fromPosition(
+        position: selection.base,
+      );
+      widget.controller.selection = _joinedFrom(selection.base, unit.end);
+    } else if (_isShiftPressed && !selection.base.isBefore(unit.end)) {
+      _anchorSelection = CodeLineSelection.fromPosition(
+        position: selection.base,
+      );
+      widget.controller.selection = _joinedFrom(selection.base, unit.start);
+    } else {
+      _anchorSelection = unit;
+      widget.controller.selection = unit;
+    }
+    // Nothing is brought into view: the press was on what is seen, and a
+    // paragraph's end may be a screen below the pointer.
+  }
+
+  /// What a second or a third click takes at [position], and what the drag
+  /// after it goes on by.
+  CodeLineSelection? _macUnitAt(Offset position) => render?.unitAt(
+        position: position,
+        byParagraph: _clickCount == _kParagraphClick,
+      );
+
+  static CodeLineSelection _joinedFrom(
+    CodeLinePosition base,
+    CodeLinePosition extent,
+  ) =>
+      CodeLineSelection(
+        baseIndex: base.index,
+        baseOffset: base.offset,
+        baseAffinity: base.affinity,
+        extentIndex: extent.index,
+        extentOffset: extent.offset,
+        extentAffinity: extent.affinity,
+      );
+
+  /// The drag after a second or a third click: whole words or paragraphs
+  /// from the one that was clicked, which stays selected both ways.
+  void _extendByMacUnit(Offset position, CodeLineSelection anchor) {
+    final CodeLineSelection? unit = _macUnitAt(position);
+    if (unit == null) {
+      return;
+    }
+    final CodeLineSelection selection = unit.start.isBefore(anchor.start)
+        ? _joinedFrom(anchor.end, unit.start)
+        : _joinedFrom(
+            anchor.start,
+            unit.end.isAfter(anchor.end) ? unit.end : anchor.end,
+          );
+    if (widget.controller.selection != selection) {
+      widget.controller.selection = selection;
+    }
+  }
+
+  /// A secondary press as a Mac takes it: on the selection it keeps it, and
+  /// elsewhere it selects the word under the pointer, or puts the caret there
+  /// where there is none, so that the menu it opens acts where it was
+  /// pressed. At the press, for the menu reads the selection as it opens.
+  void _onMacSecondaryPress(Offset position) {
+    _clickCount = 0;
+    widget.controller.clearComposing();
+    if (_isPositionOnSelection(position)) {
+      return;
+    }
+    final CodeLineRange? word = render?.wordUnder(position);
+    if (word == null) {
+      final CodeLineSelection? caret = render?.setPositionAt(
+        position: position,
+      );
+      if (caret != null) {
+        widget.controller.selection = caret;
+      }
+      return;
+    }
+    widget.controller.selection = CodeLineSelection.fromRange(range: word);
+  }
+
   void _onDesktopTapUp(Offset position) {
     _anchorSelection = null;
     if (_dragPosition != null) {
+      // A drag is no click: a press after it starts a run of its own.
+      _clickCount = 0;
       return;
     }
     if (_handleByNextEvent != true) {
@@ -685,6 +813,13 @@ class _CodeSelectionGestureDetectorState
     if (cause == _SelectionChangedCause.tapDown ||
         cause == _SelectionChangedCause.tapUp) {
       if (expandChunkIfNeeded(render.chunkIndicatorHitIndex(offset))) {
+        return;
+      }
+    }
+    if (widget.macText && cause == _SelectionChangedCause.drag) {
+      final CodeLineSelection? anchor = _anchorSelection;
+      if (anchor != null) {
+        _extendByMacUnit(offset, anchor);
         return;
       }
     }

@@ -316,6 +316,13 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
         },
       );
 
+  /// What a click on the Mac last opened, until [kMacClickInterval] has
+  /// passed without another on it: the second and the third press of an
+  /// impatient double click find it still set and open nothing. A box is not
+  /// held back, each click on one being a toggle of its own.
+  EditorTapAction? _justOpened;
+  Timer? _justOpenedExpiry;
+
   static const Duration _ghostTapWindow = Duration(milliseconds: 350);
 
   /// Bound of [_zoneMemo] — the semantics path enumerates only the
@@ -468,6 +475,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   @override
   void dispose() {
     _ghostTapExpiry?.cancel();
+    _justOpenedExpiry?.cancel();
     widget.searchController.clearFindController();
     widget.controller.removeListener(_onControllerChanged);
     _scrollMetricsTick.dispose();
@@ -972,22 +980,37 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
             ? () => widget.onReadOnlyTaskTap?.call()
             : () => _toggleTaskLine(lineIndex),
       EditorOpenLinkAction(:final url) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenLink?.call(url);
       },
       EditorOpenWikiLinkAction(:final title) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenWikiLink?.call(title);
       },
       EditorOpenMoneyAction(:final lineIndex) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onMoneyTap?.call(lineIndex);
       },
       EditorOpenTagAction(:final tag) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenTag?.call(tag);
       },
     };
+  }
+
+  /// Whether [action] is only a further click of the run that opened it (see
+  /// [_justOpened]). A phone's taps are never held back.
+  bool _opensAgain(EditorTapAction action) {
+    if (!MacLayout.active) return false;
+    final again = _justOpened == action;
+    _justOpened = action;
+    _justOpenedExpiry?.cancel();
+    _justOpenedExpiry = Timer(kMacClickInterval, () => _justOpened = null);
+    return again;
   }
 
   /// The four openers' confirmation, read when the tap fires so a setting
@@ -1259,6 +1282,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           ? _tapInterceptor
           : null,
       lineSwipeHandler: _lineSwipeHandler,
+      macText: MacLayout.active,
       chunkAnalyzer: const NonCodeChunkAnalyzer(),
       // List-aware Tab / Shift-Tab: indent/outdent the whole list item
       // when the caret is on one; otherwise re_editor's default applies.

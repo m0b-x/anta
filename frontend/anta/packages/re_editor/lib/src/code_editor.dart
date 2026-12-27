@@ -327,6 +327,7 @@ class CodeEditor extends StatefulWidget {
     this.commentFormatter,
     this.tapInterceptor,
     this.lineSwipeHandler,
+    this.macText = false,
   }) : assert(indicatorBuilder != null ||
             (indicatorBuilder == null && sperator == null));
 
@@ -465,6 +466,14 @@ class CodeEditor extends StatefulWidget {
   /// Turns a horizontal touch swipe on a line the host accepts into a
   /// line action. See [CodeEditorLineSwipeHandler].
   final CodeEditorLineSwipeHandler? lineSwipeHandler;
+
+  /// Whether the text answers a mouse as a Mac's own text does: a third
+  /// click takes the paragraph, a drag after two or three clicks goes on by
+  /// the word or the paragraph, a run of clicks may take [kMacClickInterval]
+  /// between two, and a secondary click outside the selection selects what
+  /// is under it. Off, which is the default, the clicks of every desktop
+  /// stay as they are. A phone never asks.
+  final bool macText;
 
   @override
   State<StatefulWidget> createState() => _CodeEditorState();
@@ -730,6 +739,7 @@ class _CodeEditorState extends State<CodeEditor> {
         behavior: HitTestBehavior.translucent,
         editorKey: _editorKey,
         tapInterceptor: widget.tapInterceptor,
+        macText: widget.macText,
         // A swipe is an edit, so a read-only editor never offers one —
         // the same rule the touch Tab path applies before the host's
         // override.
