@@ -373,6 +373,11 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       _saveOnLifecycleEvent();
+      // A write tries these again ahead of itself. A page with nothing of its
+      // own to write has none, and a phone may end the app from here on.
+      if (_unfiled.isNotEmpty && _isInItsDatabase()) {
+        unawaited(_retryUnfiled());
+      }
     }
   }
 
@@ -476,7 +481,13 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     context.read<MarkdownBarBloc>().add(
       ResolveBarForNote(noteId: _saves.effectiveNoteId ?? widget.noteId),
     );
-    unawaited(_reread = _reloadContentIfChanged());
+    final reread = _reread = _reloadContentIfChanged();
+    unawaited(
+      reread.catchError((Object e) {
+        debugPrint('[NoteEditor] note not read on the way back: $e');
+        return null;
+      }),
+    );
     // The page above may have been the Sharing page.
     unawaited(_refreshSharedSign(returning: true));
     _leaveIfDeletedWhileCovered();

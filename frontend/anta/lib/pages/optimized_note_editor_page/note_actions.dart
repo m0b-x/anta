@@ -124,8 +124,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// Even a page that is written, and claimed nothing, hands one on while a
   /// page of changes is committed and not announced yet: its text may have
-  /// landed over one of them. One with a write still out looks again once that
-  /// has landed, for it may have waited behind a merge not committed by now.
+  /// landed over one of them. One with a write still out listens until that has
+  /// landed and what is being announced by then is over: the write may wait
+  /// behind a merge not committed by now, or go over one announced before it.
   ///
   /// Over another database as well, where the writer holds it all until the
   /// page's own is back; of a database that was deleted nothing is left to keep.
@@ -185,9 +186,15 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       keptBeside: isKept,
       onKept: tellKept,
     );
-    // The page's last text or an earlier one, which may have landed between the
-    // merge and its announcement, where no count of landings tells it.
-    bool isOwnText(String? body) => body != null && _isBaseline(body);
+    // Whether a write of the page's went over a merge: one that landed since the
+    // page had [landings] of them, or one whose text the note holds, for that
+    // may have landed between the merge and its announcement. The text alone
+    // says too little: what is asked late may find another over it, and an
+    // early write may land late, with a text the page has long taken for past.
+    bool Function(String? body) goneOver(int landings) =>
+        (body) =>
+            _saves.bodyLandings > landings ||
+            (body != null && _isBaseline(body));
     for (final (arrival, filing) in undealtWith) {
       final merged = arrival.change.noteId;
       final arrived = arrival.change.remoteContent;
@@ -202,8 +209,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
                 await filing.attempt;
                 return !_unfiled.contains(filing);
               },
-        overwritten: (body) =>
-            _saves.bodyLandings > arrival.landings || isOwnText(body),
+        overwritten: goneOver(arrival.landings),
         database: _database,
       );
     }
@@ -213,19 +219,17 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         mergeInto(noteId, claimed: true),
         database: _database,
         isPast: _isUnsettled,
-        overwritten: isOwnText,
+        overwritten: goneOver(_claimLandings),
       );
     }
-    final merge = mergeInto(noteId, claimed: false);
-    void awaitMergeUntil(Future<void>? announced) {
-      if (announced == null || !_isInItsDatabase()) return;
-      writer.awaitMerge(merge, until: announced, overwritten: isOwnText);
-    }
-
-    awaitMergeUntil(announcing);
-    if (note == null) return;
-    unawaited(
-      note.settled().then((_) => awaitMergeUntil(OpenNoteRegistry.announcing)),
+    final until = note == null
+        ? announcing
+        : note.settled().then((_) => OpenNoteRegistry.announcing);
+    if (until == null || !_isInItsDatabase()) return;
+    writer.awaitMerge(
+      mergeInto(noteId, claimed: false),
+      until: until,
+      overwritten: goneOver(_saves.bodyLandings),
     );
   }
 

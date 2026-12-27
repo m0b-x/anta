@@ -258,12 +258,14 @@ class NoteShelf extends Fake implements NoteStorageService {
     // Read, then held: what a page is answered can be older than the row.
     final row = _rows[noteId];
     await (heldReads ?? loadGate)?.future;
+    await _untilOver();
     _ensureReadable();
     return heldReads == null ? _rows[noteId] : row;
   }
 
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    await _untilOver();
     _ensureReadable();
     return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
   }
@@ -288,6 +290,7 @@ class NoteShelf extends Fake implements NoteStorageService {
   }) async {
     titlesLookedUpIn.add(folderId);
     await titleGate?.future;
+    await _untilOver();
     return takenTitles.contains(title);
   }
 
@@ -303,6 +306,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     ItemLabel label = ItemLabel.none,
   }) async {
     await createGate?.future;
+    await _untilOver();
     _ensureOpen();
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
@@ -339,6 +343,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     String? onlyOver,
   }) async {
     await updateGate?.future;
+    await _untilOver();
     _ensureOpen();
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
@@ -359,6 +364,44 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   bool isDeleted(String id) => _deleted.contains(id);
+
+  /// What the notes that are there hold, by their ids.
+  Map<String, String> get live => {
+    for (final MapEntry(key: id, value: row) in _rows.entries)
+      if (!_deleted.contains(id)) id: row.content ?? '',
+  };
+
+  /// While a merge's transaction runs: whoever writes or reads waits for it.
+  Completer<void>? transaction;
+
+  Future<void> _untilOver() async {
+    while (transaction != null) {
+      await transaction!.future;
+    }
+  }
+
+  NoteMetadata? storedMetadata(String id) => _rows[id]?.metadata;
+
+  /// Announces the delete another device made of [id], stored before by
+  /// [buryUnannounced].
+  void announceBuried(String id) => _changes.add(
+    NoteChange(
+      type: NoteChangeType.deleted,
+      noteId: id,
+      folderId: _rows[id]?.metadata.folderId,
+      remote: true,
+    ),
+  );
+
+  /// What is announced of a merge whose rows cannot be read back.
+  void announceUnread(String id, String? body) => _changes.add(
+    NoteChange(
+      type: body == null ? NoteChangeType.deleted : NoteChangeType.updated,
+      noteId: id,
+      remote: true,
+      remoteContent: body,
+    ),
+  );
 
   /// The ids of the notes a label was written to.
   final List<String> labelled = [];
@@ -746,6 +789,11 @@ class SeatedEditorHarness {
     OptimizedNoteEditorPage,
     skipOffstage: false,
   );
+
+  /// Every editor there is, covered or not.
+  List<Editor> get editors => [
+    for (final page in _pages.evaluate()) Editor._(page as StatefulElement),
+  ];
 
   /// Lends the page's database real time, then draws what it answered. Each
   /// round moves the fake clock by [_round] alone, so an exit under test is

@@ -40,7 +40,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (_readOnly) return false;
     if (noteId != (_saves.effectiveNoteId ?? widget.noteId)) return false;
     if (!_bodyIsUnsaved || !_isInItsDatabase()) return false;
-    _claim ??= Completer<void>();
+    _takeClaim();
     return true;
   }
 
@@ -54,6 +54,16 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// waits for that. A leave does not, and hands the claim on
   /// ([LateNoteWriter.awaitMerge]).
   Completer<void>? _claim;
+
+  /// How many of the page's writes had landed as [_claim] was made. One that
+  /// lands after that has waited for the merge, and is over it.
+  int _claimLandings = 0;
+
+  void _takeClaim() {
+    if (_claim != null) return;
+    _claim = Completer<void>();
+    _claimLandings = _saves.bodyLandings;
+  }
 
   void _endClaim() {
     _claim?.complete();
@@ -87,7 +97,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (_readOnly || noteId == null) return;
     if (!GetIt.I.isRegistered<LateNoteWriter>()) return;
     if (GetIt.I<LateNoteWriter>().takeBack(noteId, _contentController.text)) {
-      _claim ??= Completer<void>();
+      _takeClaim();
     }
   }
 
@@ -413,11 +423,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
 
   /// Whether another device's text is still this page's to deal with: one it
   /// has not filed, one announced and not handled, one a merge has yet to
-  /// announce.
+  /// announce, be it only that a write of the page's may be over it.
   bool get _owesOtherText =>
       _claim != null ||
       _arriving.isNotEmpty ||
-      _unfiled.any((filing) => !filing.keepsText);
+      _unfiled.any((filing) => !filing.keepsText) ||
+      (_saves.bodyLandings > 0 && OpenNoteRegistry.announcing != null);
 
   /// The updates this page has not dealt with, for whoever does once it is
   /// gone, each with the filing that may still have ended it. None of a page
@@ -685,28 +696,31 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
   }
 
-  /// Files the editor's title and text as a new note — the deleted one's
-  /// label, in its folder while that is live, else the nearest live ancestor,
-  /// else the root — and points the page's saves, reading position and
-  /// counters at it, so editing simply continues there.
+  /// Where the text of the note that [change] deleted goes, and under which
+  /// label: that note's, in its folder while that is live, else the nearest
+  /// live ancestor, else the root.
+  Future<({String folderId, ItemLabel label})> _placeAfter(
+    NoteChange change,
+  ) async {
+    // The tombstone, read past the cache the merge announcement dropped.
+    final deleted = (await GetIt.I<NoteStorageService>().loadNoteWithContent(
+      change.noteId,
+    ))?.metadata;
+    return (
+      folderId: await GetIt.I<FolderStorageService>().nearestLiveFolderId(
+        deleted?.folderId ?? change.folderId ?? _folderId,
+      ),
+      label: deleted?.label ?? ItemLabel.none,
+    );
+  }
+
+  /// Files the editor's title and text as a new note ([_placeAfter]) and points
+  /// the page's saves, reading position and counters at it, so editing simply
+  /// continues there.
   ///
   /// Once for a note, whoever says first that it is gone: its delete, or the
   /// save it refused ([_fileRefusedText]).
   Future<void> _keepTextAsNewNote(NoteChange change) async {
-    if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
-    final departures = _departures;
-    final storage = GetIt.I<NoteStorageService>();
-    // The tombstone, read past the cache the merge announcement dropped.
-    final deleted = (await storage.loadNoteWithContent(
-      change.noteId,
-    ))?.metadata;
-    final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
-      deleted?.folderId ?? change.folderId ?? _folderId,
-    );
-    // The folder may be another database's by now, and this runs once more.
-    if (!mounted || departures != _departures) return;
-    // Asked again: a leave keeps the text without waiting for its turn, and a
-    // delete of this device's own user, heard of meanwhile, wants it gone.
     if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
     if (_saves.isOff) return;
     final l10n = AppLocalizations.of(context)!;
@@ -714,16 +728,32 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // make the retry create a second note (S4b-1 review L11).
     NoteMetadata? created;
     late String content;
+    ({String folderId, ItemLabel label})? place;
     await _fileOrHold(() async {
       if (created == null) {
+        // Here and not ahead of the filing: where the note cannot be read, the
+        // text is listed all the same, and tried again. Left out, it would be
+        // on the page alone, behind saves that the row refuses.
+        if (place == null) {
+          final departures = _departures;
+          final found = await _placeAfter(change);
+          // It may be another database's by now.
+          if (departures != _departures) {
+            throw StateError('another database was open meanwhile');
+          }
+          place = found;
+        }
+        // A page gone meanwhile has handed its text on, and a delete of this
+        // device's own user, heard of meanwhile, wants it gone.
+        if (!mounted || !_shows(change.noteId) || _saves.isOff) return;
         final title = _titleController.text;
         content = _contentController.text;
         final note = created = await createNoteWithFreeTitle(
-          storage,
-          folderId: folderId,
+          GetIt.I<NoteStorageService>(),
+          folderId: place!.folderId,
           title: (copy) => numberedNoteTitle(title, copy),
           content: content,
-          label: deleted?.label ?? ItemLabel.none,
+          label: place!.label,
         );
         _keptAs = (note: note, content: content);
       }

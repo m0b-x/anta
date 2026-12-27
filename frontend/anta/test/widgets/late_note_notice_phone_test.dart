@@ -9,7 +9,8 @@ import 'package:anta/services/app_navigator.dart';
 import 'support/seated_editor_harness.dart';
 
 /// On the phone, the notice of a text that became a new note behind its page,
-/// over whatever is in front by then.
+/// over whatever is in front by then; and what a page tries again as the app
+/// hides, after which a phone may end it.
 ///
 /// A file of its own: re_editor works out its platform once a process, and
 /// `mac_editor_seated_test.dart` needs the other answer.
@@ -77,4 +78,42 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets('another device\'s text that could not be filed is tried again '
+      'as the app hides, by a page with nothing of its own to write', (
+    tester,
+  ) async {
+    Future<void> hideAndComeBack() async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      app.windowComesBack(tester);
+      await settle(tester);
+    }
+
+    try {
+      await app.pumpPhone(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await editor.type(tester, ' typed');
+      app.shelf.failsCreates = true;
+      app.shelf.merge('a', 'theirs');
+      await settle(tester);
+      await hideAndComeBack();
+      expect(app.shelf.bodyOf('a'), 'alpha typed');
+      expect(app.shelf.created, isEmpty);
+
+      app.shelf.failsCreates = false;
+      await hideAndComeBack();
+      expect(app.shelf.createdBodies, ['theirs']);
+      expect(app.shelf.bodyOf('a'), 'alpha typed');
+    } finally {
+      await SeatedEditorHarness.unmount(tester);
+    }
+  });
 }

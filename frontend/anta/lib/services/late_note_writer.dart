@@ -233,7 +233,8 @@ class LateNoteWriter {
             change.type != NoteChangeType.deleted) {
           return;
         }
-        _awaited.remove(key)?.cancel();
+        // Without a claim it need not be the only one under the text.
+        if (merge.claimed) _awaited.remove(key)?.cancel();
         fileMerge(
           merge,
           change,
