@@ -1,0 +1,69 @@
+# Words typed into a note are in the database whichever way it is left, each
+# way taken at once: another note picked, another section, the window closed
+# and shown again, and cmd+q.
+# - Nothing stands between the typing and the way out but what reads and is
+#   over in milliseconds: the auto-save, 5 s after the last letter, would
+#   write the words too.
+# - Each time they are read in a page built since, which had them from the
+#   database, and in the note's own text, which alone has the marks its lines
+#   begin with: the note's row shows them too.
+# - The window that comes back has the page it left, so the words in it prove
+#   nothing yet: `relaunch` ends the app as a crash would, with no last write,
+#   and the launch after it lands in the note again.
+# - Each is a line of its own: the tap finds the caret the same place every
+#   time, and on one line it would come to lie inside the words before.
+# - Session 1's row is the second match: Session 2 links to it.
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap "January" --wait id:editor-body
+tap id:editor-body
+key enter
+type "QA note"
+tap "Session 1" --nth 1
+expect "# Session 1" --absent "# January"
+tap "January"
+expect "# January" --absent "# Session 1"
+text "$= 1000 opening balance" --match "QA note"
+
+tap id:editor-body
+key enter
+type "QA section"
+tap id:sidebar-counters --wait-gone id:editor-body
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+tap "January" --wait id:editor-body
+expect "# January"
+text "$= 1000 opening balance" --match "QA note"
+text "$= 1000 opening balance" --match "QA section"
+
+tap id:editor-body
+key enter
+type "QA closed"
+window close
+window show
+expect "# January" id:editor-body
+text "$= 1000 opening balance" --match "QA closed"
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:editor-body
+expect "# January" id:shell-list id:sidebar-list
+text "$= 1000 opening balance" --match "QA closed"
+
+tap id:editor-body
+key enter
+type "QA quit"
+errors --strict
+window key cmd+q --quits
+launch
+window show
+window size 1280x800
+wait id:editor-body
+expect "# January" id:shell-list id:sidebar-list
+text "$= 1000 opening balance" --match "QA note"
+text "$= 1000 opening balance" --match "QA section"
+text "$= 1000 opening balance" --match "QA closed"
+text "$= 1000 opening balance" --match "QA quit"
+shot 51_after_quit
+errors --strict

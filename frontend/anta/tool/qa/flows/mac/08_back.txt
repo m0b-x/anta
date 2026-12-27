@@ -1,5 +1,5 @@
 # Back, from a page over the shell and inside it.
-# - A note covers the sidebar today, so its back is the navigator's own: the
+# - Sync & sharing covers the sidebar, so its back is the navigator's own: the
 #   folder's list is there again.
 # - A folder below the sidebar's two levels lies over the list that opened
 #   it, and back leaves it alone; the seed has none, so the flow makes one.
@@ -8,9 +8,9 @@
 #   ends and Root stays.
 # - Once nothing in the section wants it either, back leaves the app as it is.
 tap "Money" --wait "January"
-tap "January" --wait id:editor-body
+tap id:sidebar-sync --wait id:nav-back
 wait id:sidebar-list --gone
-key back --wait-gone id:editor-body
+key back --wait-gone id:nav-back
 expect "January" id:sidebar-list id:shell-list --absent id:shell-list-back
 tap id:sidebar-root --wait "Training"
 tap "Training" --wait "Week 1"
