@@ -134,6 +134,12 @@ abstract final class SemanticsIds {
   static const String editorToolbar = 'editor-toolbar';
   static const String editorMore = 'editor-more';
 
+  /// The note's title in the Mac's toolbar, a button where it can be edited,
+  /// and the two actions that stand before ⋮ there.
+  static const String editorTitle = 'editor-title';
+  static const String editorPreview = 'editor-preview';
+  static const String editorShare = 'editor-share';
+
   /// The editor ⋮ menu's first entry, which names the note's folder and
   /// opens it.
   static const String editorMenuFolder = 'editor-menu-folder';

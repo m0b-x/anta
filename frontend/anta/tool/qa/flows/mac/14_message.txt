@@ -23,7 +23,7 @@ expect "A folder named \"Week 9\" already exists here" id:sidebar-list --timeout
 shot 14_folder
 tap id:create-note --wait id:editor-body
 type "squat"
-tap "Edit title" --wait id:sheet-confirm
+tap id:editor-title --wait id:sheet-confirm
 type "January"
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 expect "A note titled \"January\" already exists here" id:editor-body id:shell-list id:sidebar-list --absent id:nav-back --timeout 15

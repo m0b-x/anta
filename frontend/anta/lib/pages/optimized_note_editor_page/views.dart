@@ -18,13 +18,70 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     return ownsInput ? inset : 0;
   }
 
+  /// What the Mac's toolbar has before ⋮. Find is the Edit menu's there, and
+  /// the window has a search field of its own over the bar's end.
+  List<Widget> _buildMacActions() {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    return [
+      if (_canPreview)
+        AutomationId(
+          identifier: SemanticsIds.editorPreview,
+          child: IconButton(
+            isSelected: _isPreviewMode,
+            icon: const Icon(Icons.visibility_outlined),
+            selectedIcon: const Icon(Icons.visibility),
+            tooltip: l10n.previewMarkdown,
+            style: ButtonStyle(
+              backgroundColor: WidgetStateProperty<Color?>.fromMap({
+                WidgetState.selected: colorScheme.secondaryContainer,
+              }),
+              foregroundColor: WidgetStateProperty<Color?>.fromMap({
+                WidgetState.selected: colorScheme.onSecondaryContainer,
+              }),
+            ),
+            onPressed: _togglePreviewMode,
+          ),
+        ),
+      AutomationId(
+        identifier: SemanticsIds.editorShare,
+        child: IconButton(
+          icon: const Icon(Icons.share_outlined),
+          tooltip: l10n.shareNote,
+          // Off on a partner's note, as the menu's row is.
+          onPressed: _readOnly ? null : _showExportFormatDialog,
+        ),
+      ),
+    ];
+  }
+
   /// "From {name} · Read only", pinned between the bar and the body.
+  ///
+  /// The Mac's starts where the toolbar's title and the text do, which is
+  /// further in than the lists have it: the line stands on a band of its own
+  /// here, [SharedReadOnlyLine] without one.
   Widget _buildSharedLine() {
     final l10n = AppLocalizations.of(context)!;
-    return SharedReadOnlyLine(
+    final line = SharedReadOnlyLine(
       partner: _partner,
       text: l10n.sharedNoteLine(_partnerNameIn(l10n)),
+      banded: !MacLayout.active,
       identifier: SemanticsIds.sharedNoteLine,
+    );
+    if (!MacLayout.active) return line;
+    final colorScheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colorScheme.brightness == Brightness.light
+          ? colorScheme.surfaceContainerHigh
+          : colorScheme.surfaceContainer,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start:
+              ShellMetrics.toolbarDetailPadding.start -
+              RowMetrics.sharedLinePadding.left,
+        ),
+        child: line,
+      ),
     );
   }
 

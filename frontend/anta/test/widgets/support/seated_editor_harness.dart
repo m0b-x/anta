@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -619,12 +620,18 @@ class SeatedEditorHarness {
   String _asking = 'page list';
 
   /// Mounts the shell with [list] in the list column and nothing beside it;
-  /// where a note is not to be [seated], under a page over the window.
+  /// where a note is not to be [seated], under a page over the window. With no
+  /// [list] a note has the content to itself, one level under the section's
+  /// page. The rest is the window's, as [ShellHarness.app] takes it.
   Future<void> pump(
     WidgetTester tester, {
     required Size surface,
     bool seated = true,
-    Widget list = const StubPage('list'),
+    Widget? list = const StubPage('list'),
+    ThemeData Function()? theme,
+    Locale locale = const Locale('en'),
+    TransitionBuilder? builder,
+    ValueListenable<double>? leadingInset,
   }) async {
     shell = ShellHarness();
     useMacLayout(tester, surface: surface);
@@ -638,9 +645,20 @@ class SeatedEditorHarness {
           BlocProvider<CounterBloc>.value(value: counters),
           BlocProvider(create: (_) => AppSettingsBloc()),
         ],
-        child: shell.app(),
+        child: shell.app(
+          theme: theme?.call(),
+          locale: locale,
+          builder: builder,
+          leadingInset: leadingInset,
+        ),
       ),
     );
+    if (list == null) {
+      unawaited(shell.open(calendarPlace, page: const StubPage('section')));
+      await tester.pump();
+      _asking = 'page section';
+      return;
+    }
     unawaited(shell.open(allNotesPlace, page: list));
     await tester.pump();
     _asking = 'page list';
@@ -954,11 +972,26 @@ class Editor {
       .map((button) => button.widget as IconButton)
       .singleWhere(
         (button) => switch (button.icon) {
-          Icon(icon: Icons.visibility || Icons.edit) => true,
+          Icon(icon: Icons.visibility || Icons.visibility_outlined) => true,
           _ => false,
         },
       )
       .onPressed!();
+
+  /// Whether the text is what the page shows, and not its preview.
+  bool get isTextShown => !_wrapper
+      .evaluate()
+      .single
+      .findAncestorWidgetOfExactType<Offstage>()!
+      .offstage;
+
+  /// Opens the find of this note by the call the phone's button makes.
+  Future<void> openFind(WidgetTester tester) async {
+    _editor.searchController.openSearch();
+    page.markNeedsBuild();
+    await tester.pump();
+    await tester.pump();
+  }
 
   /// Asks for the Generator's sheet by the call its button in the bar makes.
   void openGenerator() =>

@@ -17,6 +17,7 @@ mixin _NoteEditorMount on _NoteEditorInputs {
   void _onEditorSettingsChanged() {
     if (!mounted) return;
     final settings = _editorSettings.value;
+    if (!settings.canPreview) _handKeysOver(toPreview: false);
     setState(() {
       // The preview just became unreachable while the user was looking at
       // it — the only mode change a settings load may force. On the first

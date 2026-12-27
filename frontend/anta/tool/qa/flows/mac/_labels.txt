@@ -19,8 +19,6 @@ Week 9
 Copy
 # A row of the root's own menu, which has no id.
 Settings
-# A note's title in its bar, which has no id.
-Edit title
 # All notes' search button, which has no id: 09_pointer says why it is the
 # one to hover over.
 Search all notes

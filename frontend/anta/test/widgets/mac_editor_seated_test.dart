@@ -14,7 +14,6 @@ import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
-import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/folder_name_index.dart';
@@ -4088,9 +4087,8 @@ void main() {
       });
 
       group('what a seated editor brings along:', () {
-        testInShell("no drawer: the menu's Settings opens the settings", (
-          tester,
-        ) async {
+        testInShell('no drawer, and no Settings in its menu: the sidebar and '
+            'the menu bar have them', (tester) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           expect(editor.scaffold.hasDrawer, isFalse);
@@ -4098,12 +4096,17 @@ void main() {
 
           await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
           await tester.pumpAndSettle();
-          await tester.tap(find.text(l10n.settings).last);
-          await settle(tester);
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(find.byType(SettingsHubPage), findsOneWidget);
-          expect(editor.isMounted, isTrue);
-          expect(app.shell.controller.hasLocalHistory, isFalse);
+          expect(find.text(l10n.deleteNote), findsOneWidget);
+          final menu = ModalRoute.of(
+            tester.element(find.text(l10n.deleteNote)),
+          )!;
+          expect(
+            find
+                .text(l10n.settings)
+                .evaluate()
+                .where((row) => ModalRoute.of(row) == menu),
+            isEmpty,
+          );
         });
 
         testInShell('its reading position, kept when it is replaced and by the '

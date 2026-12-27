@@ -315,9 +315,12 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
 
   /// The stored auto-reveal flag, gated on reachability: a `true` left
   /// over from before the preview was deprecated must not resurrect a
-  /// surface the user can no longer reach.
+  /// surface the user can no longer reach. Never on the Mac, which shows no
+  /// keyboard: the note could not be edited at all.
   bool get _previewWhenKeyboardHidden =>
-      _canPreview && _editorSettings.value.previewWhenKeyboardHidden;
+      !MacLayout.active &&
+      _canPreview &&
+      _editorSettings.value.previewWhenKeyboardHidden;
 
   /// Whether the preview surface is what the user is looking at *right now*
   /// — the manual toggle, or the keyboard-hidden auto-reveal.

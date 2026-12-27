@@ -97,15 +97,19 @@ import '../services/pairing_service.dart';
 import '../services/share_service.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
+import '../widgets/automation_id.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../services/vocabulary_service.dart';
 import '../services/tag_catalog_service.dart';
+import '../constants/app_bar_metrics.dart';
 import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../database/database_lifecycle.dart';
 
@@ -695,11 +699,16 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
             key: _scaffoldKey,
             resizeToAvoidBottomInset: false,
             // None in a column of the Mac's shell, whose bar draws no menu
-            // button either: the sidebar is the drawer.
-            drawer: _isSeated ? null : const AppDrawer(),
+            // button either, over the whole window too: the sidebar is the
+            // drawer.
+            drawer: MacLayout.active ? null : const AppDrawer(),
             drawerEnableOpenDragGesture: _editorSettings.value.noteSwipeEnabled,
             appBar: ValueListenableAppBar<bool>(
               valueListenable: _saves.hasChanges,
+              // The phone's body starts at Material's own bar height.
+              preferredSize: Size.fromHeight(
+                MacLayout.active ? AppBarMetrics.toolbarHeight : kToolbarHeight,
+              ),
               builder: (context, hasChanges) => NoteAppBar(
                 // A page opened to create a note is "New Note" for its
                 // whole session, even once autosave has given the note an
@@ -724,24 +733,28 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                       )
                     : null,
                 actions: [
-                  IconButton(
-                    icon: const Icon(Icons.search),
-                    onPressed: _toggleSearch,
-                    tooltip: AppLocalizations.of(context)!.search,
-                  ),
-                  if (_canPreview)
-                    Tooltip(
-                      message: _isPreviewMode
-                          ? AppLocalizations.of(context)!.previewMarkdown
-                          : AppLocalizations.of(context)!.switchToEditMode,
-                      waitDuration: AppConstants.debounceDelay,
-                      child: IconButton(
-                        icon: Icon(
-                          _isPreviewMode ? Icons.visibility : Icons.edit,
-                        ),
-                        onPressed: () => _togglePreviewMode(),
-                      ),
+                  if (MacLayout.active)
+                    ..._buildMacActions()
+                  else ...[
+                    IconButton(
+                      icon: const Icon(Icons.search),
+                      onPressed: _toggleSearch,
+                      tooltip: AppLocalizations.of(context)!.search,
                     ),
+                    if (_canPreview)
+                      Tooltip(
+                        message: _isPreviewMode
+                            ? AppLocalizations.of(context)!.previewMarkdown
+                            : AppLocalizations.of(context)!.switchToEditMode,
+                        waitDuration: AppConstants.debounceDelay,
+                        child: IconButton(
+                          icon: Icon(
+                            _isPreviewMode ? Icons.visibility : Icons.edit,
+                          ),
+                          onPressed: () => _togglePreviewMode(),
+                        ),
+                      ),
+                  ],
                   NoteOverflowMenu(
                     folderName:
                         _folderName ?? AppLocalizations.of(context)!.folders,
@@ -754,9 +767,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                     onShare: _showExportFormatDialog,
                     onChart: _openChart,
                     onDelete: _deleteNote,
-                    // With no drawer to list the settings they open.
-                    onSettings: _isSeated
-                        ? () => unawaited(AppNavigator.toSettingsHub(context))
+                    onSettings: MacLayout.active
+                        ? null
                         : () => _scaffoldKey.currentState?.openDrawer(),
                     fromPartner: _readOnly,
                     onCopyToMine: _readOnly ? _copyToMine : null,

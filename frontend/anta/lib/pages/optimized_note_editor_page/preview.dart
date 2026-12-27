@@ -72,6 +72,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
     if (saved == null || !mounted) return;
     final next = _canPreview && saved;
     if (next == _isPreviewMode) return;
+    _handKeysOver(toPreview: next);
     setState(() => _isPreviewMode = next);
     if (next && !_isLoading) {
       _pushPreviewContent(_contentController.text);
@@ -143,6 +144,30 @@ mixin _NoteEditorPreview on _NoteEditorState {
 
   static const Duration _kLivePreviewDebounce = Duration(milliseconds: 500);
 
+  /// Whether the text had the keys as the preview covered it.
+  bool _textHadKeys = false;
+
+  /// On the Mac the text cannot have the keys while the preview hides it,
+  /// whoever asks for them, a find that ends among them: its keyboard would go
+  /// on writing into a note nobody sees. The page has them meanwhile, and the
+  /// text again after it where they were its own.
+  ///
+  /// To be called with every change of [_isPreviewMode], before what follows
+  /// it asks for the text's focus.
+  void _handKeysOver({required bool toPreview}) {
+    if (!MacLayout.active) return;
+    if (_contentFocusNode.canRequestFocus != toPreview) return;
+    if (toPreview) {
+      _textHadKeys = _contentFocusNode.hasFocus;
+      _contentFocusNode
+        ..unfocus()
+        ..canRequestFocus = false;
+    } else {
+      _contentFocusNode.canRequestFocus = true;
+      if (_textHadKeys) _contentFocusNode.requestFocus();
+    }
+  }
+
   void _togglePreviewMode() {
     if (!_canPreview) return;
     if (_isTogglingPreview) return;
@@ -153,6 +178,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
     // Force-save when switching to preview – a natural checkpoint
     // Compute text once — reused for force-save, cached preview, and search.
     final currentText = switchingToPreview ? _contentController.text : null;
+    _handKeysOver(toPreview: switchingToPreview);
 
     if (switchingToPreview) {
       unawaited(_saves.forceSave(content: currentText));

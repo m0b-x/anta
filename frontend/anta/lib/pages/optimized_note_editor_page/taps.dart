@@ -162,6 +162,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     final endCol = TextPositionUtils.getColumnFromOffset(text, end);
 
     // Leave preview and select the run so it reads as an active field.
+    _handKeysOver(toPreview: false);
     setState(() => _isPreviewMode = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -375,6 +376,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
         : lineText.length;
 
     // Switch to editor mode
+    _handKeysOver(toPreview: false);
     setState(() {
       _isPreviewMode = false;
     });
