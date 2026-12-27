@@ -329,6 +329,7 @@ class CodeEditor extends StatefulWidget {
     this.lineSwipeHandler,
     this.macText = false,
     this.keepsPlaceThroughZoom = false,
+    this.keepsFindSelection = false,
   }) : assert(indicatorBuilder != null ||
             (indicatorBuilder == null && sperator == null));
 
@@ -484,6 +485,11 @@ class CodeEditor extends StatefulWidget {
   /// Off, which is the default, the scroll offset stays and the rows move
   /// under it.
   final bool keepsPlaceThroughZoom;
+
+  /// Whether the match find stands at stays selected when its session ends,
+  /// as a Mac's own text leaves it. Off, which is the default, the caret goes
+  /// to the start of it.
+  final bool keepsFindSelection;
 
   @override
   State<StatefulWidget> createState() => _CodeEditorState();
@@ -744,6 +750,7 @@ class _CodeEditorState extends State<CodeEditor> {
       onSemanticsPerformZone: _handleSemanticsPerformZone,
       tapInterceptor: widget.tapInterceptor,
       keepsPlaceThroughZoom: widget.keepsPlaceThroughZoom,
+      keepsFindSelection: widget.keepsFindSelection,
     );
     final Widget detector = _CodeSelectionGestureDetector(
         controller: _editingController,

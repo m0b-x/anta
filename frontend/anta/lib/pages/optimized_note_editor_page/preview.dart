@@ -191,7 +191,9 @@ mixin _NoteEditorPreview on _NoteEditorState {
     } else {
       _contentFocusNode.canRequestFocus = true;
       final areHere = _contentFocusNode.enclosingScope?.hasFocus ?? false;
-      if (_textHadKeys && (isAsked || areHere)) {
+      // Whoever went from the preview into the find bar goes on writing there.
+      final isFinding = _searchBarKey.currentState?.hasKeys ?? false;
+      if (_textHadKeys && !isFinding && (isAsked || areHere)) {
         _contentFocusNode.requestFocus();
       }
     }

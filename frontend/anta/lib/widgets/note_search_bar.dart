@@ -36,6 +36,17 @@ class NoteSearchBar extends StatefulWidget {
   /// it itself: on the Mac its rows never grow by a line.
   final ValueChanged<int>? onReplaced;
 
+  /// Goes to the next match, or to the one before, for a host whose menu bar
+  /// does the same without the bar. Null leaves the step to the bar.
+  final void Function({required bool forward})? onStep;
+
+  /// Whether the query has the keys as the bar opens. Read as it is mounted,
+  /// as [startsWithReplace] is.
+  final bool takesKeys;
+
+  /// Whether the replacement's row is there from the first frame.
+  final bool startsWithReplace;
+
   const NoteSearchBar({
     super.key,
     required this.searchController,
@@ -44,10 +55,24 @@ class NoteSearchBar extends StatefulWidget {
     this.showReplaceField = false,
     this.onReplace,
     this.onReplaced,
+    this.onStep,
+    this.takesKeys = true,
+    this.startsWithReplace = false,
   });
 
   @override
   State<NoteSearchBar> createState() => NoteSearchBarState();
+
+  /// Tells a screen reader that a step went round the end of the note, which
+  /// is silent otherwise and reads as a stuck button.
+  static void announceWrap(BuildContext context, {required bool forward}) {
+    final l10n = AppLocalizations.of(context)!;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      forward ? l10n.wrappedToFirstMatch : l10n.wrappedToLastMatch,
+      Directionality.of(context),
+    );
+  }
 }
 
 /// What a click may land on without taking the keys from the fields of the
@@ -98,6 +123,16 @@ class NoteSearchBarState extends State<NoteSearchBar>
 
   final OrderedTraversalPolicy _macTraversal = OrderedTraversalPolicy();
 
+  /// Around the Mac's bar, no stop itself: whether the keys are in it.
+  final FocusNode _keysNode = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  /// Whether anything was typed into a field since the last replacement: that
+  /// field's own undo comes before the replacement's then.
+  bool _hasTyped = false;
+
   ReEditorSearchController get _search => widget.searchController;
 
   @override
@@ -113,8 +148,17 @@ class NoteSearchBarState extends State<NoteSearchBar>
     );
     _loadHaptics();
 
+    if (MacLayout.active) {
+      _showReplace = widget.startsWithReplace;
+      _search.addListener(_followQuery);
+      if (!widget.takesKeys) return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _searchFocus.requestFocus();
+      if (MacLayout.active) {
+        if (mounted) takeKeys(withReplace: _showReplace);
+      } else {
+        _searchFocus.requestFocus();
+      }
     });
   }
 
@@ -155,6 +199,8 @@ class NoteSearchBarState extends State<NoteSearchBar>
 
   @override
   void dispose() {
+    _search.removeListener(_followQuery);
+    _keysNode.dispose();
     _messageTimer?.cancel();
     _navigateTimer?.cancel();
     _animController
@@ -188,20 +234,25 @@ class NoteSearchBarState extends State<NoteSearchBar>
     if (match != null) widget.onNavigateToMatch?.call(match.start);
   }
 
-  void _next() {
+  void _next() => _step(forward: true);
+  void _previous() => _step(forward: false);
+
+  void _step({required bool forward}) {
+    if (widget.onStep case final step?) {
+      step(forward: forward);
+      return;
+    }
     final before = _search.currentMatchIndex;
-    _search.nextMatch();
-    _afterStep(before, forward: true);
+    if (forward) {
+      _search.nextMatch();
+    } else {
+      _search.previousMatch();
+    }
+    _afterStep(before, forward: forward);
   }
 
-  void _previous() {
-    final before = _search.currentMatchIndex;
-    _search.previousMatch();
-    _afterStep(before, forward: false);
-  }
-
-  /// Wrap-around is silent otherwise and reads as a stuck button, so it gets
-  /// its own haptic and its own screen-reader announcement.
+  /// Wrap-around gets its own haptic and its own screen-reader announcement
+  /// ([NoteSearchBar.announceWrap]).
   void _afterStep(int before, {required bool forward}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -210,12 +261,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
           _search.matchCount > 1 && (forward ? after < before : after > before);
       if (wrapped) {
         if (_hapticsEnabled) HapticFeedback.lightImpact();
-        final l10n = AppLocalizations.of(context)!;
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          forward ? l10n.wrappedToFirstMatch : l10n.wrappedToLastMatch,
-          Directionality.of(context),
-        );
+        NoteSearchBar.announceWrap(context, forward: forward);
       } else {
         _selectionHaptic();
       }
@@ -238,7 +284,11 @@ class NoteSearchBarState extends State<NoteSearchBar>
     // gives the keys back to what had them.
     if (!MacLayout.active) _searchFocus.requestFocus();
     if (index == null) return;
-    _search.goToMatch(index);
+    if (MacLayout.active) {
+      _search.showMatchAt(index);
+    } else {
+      _search.goToMatch(index);
+    }
     _navigateToCurrent();
   }
 
@@ -249,6 +299,30 @@ class NoteSearchBarState extends State<NoteSearchBar>
   /// Puts the caret back in the query field, for the app bar's toggle while
   /// the row is already open.
   void focusField() => _searchFocus.requestFocus();
+
+  /// Whether a control of the bar has the keys.
+  bool get hasKeys => _keysNode.hasFocus;
+
+  /// Gives the keys to the query, or to the replacement where [withReplace]
+  /// asks for its row and there is something to replace, with all that stands
+  /// there selected.
+  void takeKeys({required bool withReplace}) {
+    if (withReplace && !_showReplace) setState(() => _showReplace = true);
+    final replaces =
+        withReplace &&
+        widget.showReplaceField &&
+        _searchController.text.isNotEmpty;
+    _selectAllOf(replaces ? _replaceController : _searchController);
+    (replaces ? _replaceFocus : _searchFocus).requestFocus();
+  }
+
+  /// Shows what is looked for where somebody else than the field has said it.
+  void _followQuery() {
+    if (_search.isSearching && _search.query != _searchController.text) {
+      _searchController.text = _search.query;
+      _selectAllOf(_searchController);
+    }
+  }
 
   Future<void> _close() async {
     _messageTimer?.cancel();
@@ -307,6 +381,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
     _search.updateReplacement(_replaceController.text);
     final result = _search.replaceCurrent();
     if (result is ReplaceSuccessState) {
+      _hasTyped = false;
       widget.onReplace?.call('', result.newContent);
       _sayReplaced(1);
     }
@@ -318,6 +393,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
     _search.updateReplacement(_replaceController.text);
     final result = _search.replaceAll();
     if (result is ReplaceSuccessState) {
+      _hasTyped = false;
       widget.onReplace?.call('', result.newContent);
       _sayReplaced(count);
     }
@@ -525,34 +601,65 @@ class NoteSearchBarState extends State<NoteSearchBar>
       child: CodeEditorTapRegion(
         child: FocusTraversalGroup(
           policy: _macTraversal,
-          child: Shortcuts(
-            shortcuts: const {
-              SingleActivator(LogicalKeyboardKey.escape): _CloseSearchIntent(),
-            },
-            child: Actions(
-              actions: {
-                _CloseSearchIntent: key<_CloseSearchIntent>(_close),
-                _NextMatchIntent: key<_NextMatchIntent>(() {
-                  if (_search.hasMatches) _next();
-                }),
-                _PreviousMatchIntent: key<_PreviousMatchIntent>(() {
-                  if (_search.hasMatches) _previous();
-                }),
-                _ReplaceMatchIntent: key<_ReplaceMatchIntent>(_replaceCurrent),
-                NextFocusIntent: _MacNextStopAction(_selectRestingFields),
-                PreviousFocusIntent: _MacPreviousStopAction(
-                  _selectRestingFields,
-                ),
+          child: Focus(
+            focusNode: _keysNode,
+            includeSemantics: false,
+            child: Shortcuts(
+              shortcuts: const {
+                SingleActivator(LogicalKeyboardKey.escape):
+                    _CloseSearchIntent(),
               },
-              child: ListenableBuilder(
-                listenable: Listenable.merge([_searchController, _search]),
-                builder: (context, _) => _buildMacRows(context),
+              child: Actions(
+                actions: {
+                  _CloseSearchIntent: key<_CloseSearchIntent>(_close),
+                  _NextMatchIntent: key<_NextMatchIntent>(() {
+                    if (_takesStep) _next();
+                  }),
+                  _PreviousMatchIntent: key<_PreviousMatchIntent>(() {
+                    if (_takesStep) _previous();
+                  }),
+                  _ReplaceMatchIntent: key<_ReplaceMatchIntent>(
+                    _replaceCurrent,
+                  ),
+                  NextFocusIntent: _MacNextStopAction(_selectRestingFields),
+                  PreviousFocusIntent: _MacPreviousStopAction(
+                    _selectRestingFields,
+                  ),
+                  UndoTextIntent: _MacHistoryAction<UndoTextIntent>(
+                    isFieldFirst: () => _hasTyped,
+                    ofReplacement: _undoReplacement,
+                  ),
+                  RedoTextIntent: _MacHistoryAction<RedoTextIntent>(
+                    isFieldFirst: () => _hasTyped,
+                    ofReplacement: _redoReplacement,
+                  ),
+                },
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([_searchController, _search]),
+                  builder: (context, _) => _buildMacRows(context),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// Whether Return in the query leads anywhere. While a search is out it
+  /// does: the step waits for what is found.
+  bool get _takesStep => _searchController.text.isNotEmpty && _search.canStep;
+
+  bool _undoReplacement() {
+    if (!_search.canUndoReplacement) return false;
+    _search.undoReplacement();
+    return true;
+  }
+
+  bool _redoReplacement() {
+    if (!_search.canRedoReplacement) return false;
+    _search.redoReplacement();
+    return true;
   }
 
   Widget _buildMacRows(BuildContext context) {
@@ -600,7 +707,10 @@ class NoteSearchBarState extends State<NoteSearchBar>
                           hint: l10n.findInNote,
                           action: TextInputAction.search,
                           identifier: SemanticsIds.editorFindField,
-                          onChanged: _onSearch,
+                          onChanged: (value) {
+                            _hasTyped = true;
+                            _onSearch(value);
+                          },
                           trailing: hasQuery
                               ? _MacStop.count.around(
                                   AutomationId(
@@ -677,7 +787,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
                       glyph: Icons.find_replace_rounded,
                       hint: l10n.replaceWith,
                       action: TextInputAction.done,
-                      onChanged: (_) {},
+                      onChanged: (_) => _hasTyped = true,
                     ),
                   ),
                 ),

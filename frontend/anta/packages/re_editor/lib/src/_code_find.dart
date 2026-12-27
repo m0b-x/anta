@@ -1,5 +1,23 @@
 part of re_editor;
 
+/// A move to a match by [by], 0 for the one find stands at, that may have to
+/// wait for the search that is out.
+class _CodeFindStep {
+  final int by;
+  final bool fromSelection;
+  final ValueChanged<bool>? onShown;
+
+  const _CodeFindStep(this.by, {this.fromSelection = false, this.onShown});
+}
+
+/// The match a step leads to, and whether it lies round the end of the text.
+class _CodeFindTarget {
+  final int index;
+  final bool wrapped;
+
+  const _CodeFindTarget(this.index, {this.wrapped = false});
+}
+
 class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     implements CodeFindController {
   late final CodeLineEditingController _controller;
@@ -10,6 +28,10 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   late final FocusNode _replaceInputFocusNode;
   late bool _shouldNotUpdateResults;
   late bool _replacingMatch;
+  _CodeFindStep? _waitingStep;
+
+  @override
+  CodeLineSelection? shownMatch;
 
   _CodeFindControllerImpl(CodeLineEditingController controller,
       [CodeFindValue? value])
@@ -88,6 +110,101 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   }
 
   @override
+  void find(CodeFindOption option) {
+    _findInputController.removeListener(_onFindPatternChanged);
+    _findInputController.text = option.pattern;
+    _findInputController.addListener(_onFindPatternChanged);
+    if (value?.option == option) {
+      return;
+    }
+    _waitingStep = null;
+    value = (value ?? const CodeFindValue.empty())
+        .copyWith(option: option, result: null, searching: true);
+    _updateResult();
+  }
+
+  @override
+  void step({
+    required bool forward,
+    bool fromSelection = false,
+    ValueChanged<bool>? onShown,
+  }) =>
+      _take(_CodeFindStep(forward ? 1 : -1,
+          fromSelection: fromSelection, onShown: onShown));
+
+  @override
+  void showMatch({VoidCallback? onShown}) => _take(_CodeFindStep(0,
+      onShown: onShown == null ? null : (_) => onShown()));
+
+  void _take(_CodeFindStep step) {
+    final CodeFindValue? current = value;
+    if (current == null || current.option.pattern.isEmpty) {
+      return;
+    }
+    final CodeFindResult? result = current.result;
+    if (current.searching ||
+        (result != null &&
+            (result.dirty || !_controller.codeLines.equals(result.codeLines)))) {
+      _waitingStep = step;
+      return;
+    }
+    if (result != null) {
+      _show(current, step);
+    }
+  }
+
+  /// Makes [found] the value with [step] taken from it. Where the step leads
+  /// is asked before the value is set: whoever hears of it may select the match
+  /// find stood at, and the step would count from there.
+  void _show(CodeFindValue found, _CodeFindStep step) {
+    final CodeFindResult result = found.result!;
+    final _CodeFindTarget target = step.by == 0
+        ? _CodeFindTarget(result.index)
+        : step.fromSelection
+            ? _besideSelection(result.matches, forward: step.by > 0)
+            : _beside(result, forward: step.by > 0);
+    final CodeFindValue shown = CodeFindValue(
+        option: found.option,
+        replaceMode: found.replaceMode,
+        result: result.copyWith(index: target.index));
+    _expandChunkIfNeeded(shown);
+    value = shown;
+    final CodeLineSelection? match = currentMatchSelection;
+    if (match == null) {
+      return;
+    }
+    shownMatch = match;
+    _controller.selection = match;
+    _controller.makePositionCenterIfInvisible(match.start);
+    step.onShown?.call(target.wrapped);
+  }
+
+  static _CodeFindTarget _beside(CodeFindResult result,
+      {required bool forward}) {
+    final int count = result.matches.length;
+    final int index = result.index + (forward ? 1 : -1);
+    return _CodeFindTarget(index % count,
+        wrapped: index < 0 || index >= count);
+  }
+
+  _CodeFindTarget _besideSelection(List<CodeLineSelection> matches,
+      {required bool forward}) {
+    final CodeLineSelection from = _controller.unfoldLineSelection;
+    // A match of no width lies after the caret that shows it, and before it.
+    bool isShown(CodeLineSelection match) =>
+        !match.start.isBefore(from.start) && !match.end.isAfter(from.end);
+    final int index = forward
+        ? matches.indexWhere((match) =>
+            !match.start.isBefore(from.end) && !isShown(match))
+        : matches.lastIndexWhere((match) =>
+            !match.end.isAfter(from.start) && !isShown(match));
+    if (index != -1) {
+      return _CodeFindTarget(index);
+    }
+    return _CodeFindTarget(forward ? 0 : matches.length - 1, wrapped: true);
+  }
+
+  @override
   void findMode() {
     _findInputFocusNode.requestFocus();
     final String? autoFilled = _autoFilledPattern();
@@ -162,6 +279,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
 
   @override
   void close() {
+    _waitingStep = null;
     value = null;
   }
 
@@ -171,6 +289,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (option == null) {
       return;
     }
+    _waitingStep = null;
     value = value?.copyWith(
         option: option.copyWith(
           regex: !option.regex,
@@ -186,6 +305,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (option == null) {
       return;
     }
+    _waitingStep = null;
     value = value?.copyWith(
         option: option.copyWith(
           caseSensitive: !option.caseSensitive,
@@ -330,6 +450,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (_findInputController.text == option.pattern) {
       return;
     }
+    _waitingStep = null;
     value = value?.copyWith(
         option: option.copyWith(
           pattern: _findInputController.text,
@@ -360,6 +481,13 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (!optionChanged &&
         _controller.codeLines.equals(value?.result?.codeLines)) {
       value = value?.copyWith(result: value?.result, searching: false);
+      final _CodeFindStep? waiting = _waitingStep;
+      if (waiting != null) {
+        // An undo brought back the lines of the result that stands, and the
+        // run the step waited for will be dropped.
+        _waitingStep = null;
+        _take(waiting);
+      }
       return;
     }
     // The isolate gets the text and sends back positions only; the result
@@ -391,6 +519,12 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
       if (option == value?.option) {
         final CodeFindValue newValue =
             value!.copyWith(result: result, searching: false);
+        final _CodeFindStep? waiting = _waitingStep;
+        _waitingStep = null;
+        if (waiting != null && result != null) {
+          _show(newValue, waiting);
+          return;
+        }
         if (optionChanged) {
           _expandChunkIfNeeded(newValue);
         }

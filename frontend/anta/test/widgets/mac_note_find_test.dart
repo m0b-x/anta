@@ -11,6 +11,7 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/utils/re_editor_search_controller.dart';
@@ -23,6 +24,7 @@ import 'package:anta/widgets/note_search_bar.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_editor_harness.dart';
 
@@ -147,9 +149,10 @@ void main() {
     ),
   ).first;
 
-  ReEditorSearchController searchOf(WidgetTester tester) => tester
-      .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
-      .searchController;
+  // The text stands behind the preview as well.
+  final editorOfNote = find.byType(ModernEditorWrapper, skipOffstage: false);
+  ReEditorSearchController searchOf(WidgetTester tester) =>
+      tester.widget<ModernEditorWrapper>(editorOfNote).searchController;
 
   /// Lends the search its isolate, then draws what it found.
   Future<void> found(WidgetTester tester) async {
@@ -390,7 +393,7 @@ void main() {
 
     testNote('takes the place of the markdown bar in one frame and gives it '
         'back in one, its strips where they were', (tester) async {
-      final editor = await mount(tester, surface: _narrow);
+      await mount(tester, surface: _narrow);
       final strip = tester.state<ScrollableState>(
         find
             .descendant(
@@ -404,8 +407,7 @@ void main() {
       final place = tester.getRect(find.byType(MarkdownBar));
       final under = tester.getRect(text);
 
-      searchOf(tester).openSearch();
-      editor.page.markNeedsBuild();
+      AppCommands.instance.invoke(AppCommandId.findInNote);
       await tester.pump();
       expect(tester.getRect(bar), place);
       expect(tester.getRect(text), under);
@@ -657,6 +659,798 @@ void main() {
       expect(inBar(find.byType(TextField)), findsOne);
       expect(tester.getRect(bar).height, 37);
       expect(tester.widget<TextField>(fieldAt(0)).focusNode!.hasFocus, isTrue);
+    });
+  });
+
+  CodeLineEditingController textOf(WidgetTester tester) =>
+      tester.widget<ModernEditorWrapper>(editorOfNote).controller;
+
+  bool isOn(AppCommandId id) =>
+      AppCommands.instance.bindingOf(id)?.read().isEnabled ?? false;
+
+  Future<void> run(WidgetTester tester, AppCommandId id) async {
+    AppCommands.instance.invoke(id);
+    await found(tester);
+  }
+
+  /// Whether the app took the key, which else goes to the menu bar.
+  Future<bool> press(
+    WidgetTester tester,
+    LogicalKeyboardKey key, {
+    List<LogicalKeyboardKey> held = const [],
+  }) async {
+    for (final modifier in held) {
+      await tester.sendKeyDownEvent(modifier);
+    }
+    final isTaken = await tester.sendKeyEvent(key);
+    for (final modifier in held.reversed) {
+      await tester.sendKeyUpEvent(modifier);
+    }
+    await tester.pump();
+    if (searchOf(tester).isSearching) await found(tester);
+    return isTaken;
+  }
+
+  const command = LogicalKeyboardKey.metaLeft;
+  const shift = LogicalKeyboardKey.shiftLeft;
+  const option = LogicalKeyboardKey.altLeft;
+
+  TextField field(WidgetTester tester, int index) =>
+      tester.widget<TextField>(fieldAt(index));
+
+  /// Whether the field [index] has the keys, with all that stands there
+  /// selected.
+  bool isSelectedField(WidgetTester tester, int index) {
+    final widget = field(tester, index);
+    final words = widget.controller!;
+    return widget.focusNode!.hasFocus &&
+        words.selection.start == 0 &&
+        words.selection.end == words.text.length;
+  }
+
+  Future<void> putCaret(
+    WidgetTester tester,
+    Editor editor,
+    int line,
+    int offset,
+  ) async {
+    editor.focusNode.requestFocus();
+    textOf(tester).selection = CodeLineSelection.collapsed(
+      index: line,
+      offset: offset,
+    );
+    await settle(tester);
+  }
+
+  CodeLineSelection words(int line, int start, int end) => CodeLineSelection(
+    baseIndex: line,
+    baseOffset: start,
+    extentIndex: line,
+    extentOffset: end,
+  );
+
+  /// The three matches of "squat" in [_squats].
+  final squats = [words(0, 7, 12), words(2, 5, 10), words(4, 6, 11)];
+
+  group('the commands', () {
+    testNote('are on where they lead somewhere', (tester) async {
+      final editor = await mount(tester);
+      expect(isOn(AppCommandId.findInNote), isTrue);
+      expect(isOn(AppCommandId.findAndReplace), isTrue);
+      expect(isOn(AppCommandId.findNext), isFalse);
+      expect(isOn(AppCommandId.findPrevious), isFalse);
+
+      var told = 0;
+      void count() => told++;
+      AppCommands.instance.addListener(count);
+      addTearDown(() => AppCommands.instance.removeListener(count));
+      await editor.openFind(tester);
+      expect(isOn(AppCommandId.findNext), isFalse);
+      told = 0;
+      await look(tester, 'squat');
+      expect(isOn(AppCommandId.findNext), isTrue);
+      expect(isOn(AppCommandId.findPrevious), isTrue);
+      expect(told, greaterThan(0));
+
+      await look(tester, 'zzz');
+      expect(isOn(AppCommandId.findNext), isFalse);
+      await look(tester, 'squat');
+      await tester.tap(close);
+      await tester.pump();
+      expect(isOn(AppCommandId.findNext), isTrue);
+    });
+
+    testNote('are off under the panel of the matches', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await click(tester, chip);
+      expect(find.byType(NoteMatchListSheet), findsOne);
+      for (final id in const [
+        AppCommandId.findInNote,
+        AppCommandId.findAndReplace,
+        AppCommandId.findNext,
+        AppCommandId.findPrevious,
+      ]) {
+        expect(isOn(id), isFalse, reason: '$id');
+      }
+    });
+
+    testNote('have no replacement on a note that is only read, or over a '
+        'preview', (tester) async {
+      await allowPreview(tester);
+      await mountPartners(tester);
+      expect(isOn(AppCommandId.findInNote), isTrue);
+      expect(isOn(AppCommandId.findAndReplace), isFalse);
+      final own = await app.openNote(tester, id: 'rows');
+      expect(isOn(AppCommandId.findAndReplace), isTrue);
+      own.togglePreview();
+      await settle(tester);
+      expect(isOn(AppCommandId.findInNote), isTrue);
+      expect(isOn(AppCommandId.findAndReplace), isFalse);
+    });
+
+    testNote('are the note\'s while the list beside it has the keys', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await press(tester, LogicalKeyboardKey.escape);
+      final list = FocusScope.of(tester.element(find.text('page list')));
+      list.requestFocus();
+      await tester.pump();
+      expect(editor.focusNode.hasFocus, isFalse);
+
+      await run(tester, AppCommandId.findNext);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(textOf(tester).selection, squats[1]);
+      expect(list.hasFocus, isTrue);
+
+      await run(tester, AppCommandId.findInNote);
+      expect(isSelectedField(tester, 0), isTrue);
+    });
+  });
+
+  group('⌘F', () {
+    testNote('opens the bar from the text, and goes back to its field', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await putCaret(tester, editor, 1, 2);
+      expect(
+        await press(tester, LogicalKeyboardKey.keyF, held: const [command]),
+        isTrue,
+      );
+      expect(bar, findsOne);
+      expect(field(tester, 0).controller!.text, isEmpty);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+
+      await look(tester, 'squat');
+      await putCaret(tester, editor, 1, 2);
+      expect(field(tester, 0).focusNode!.hasFocus, isFalse);
+      final scrolled = editor.scrolled;
+      await press(tester, LogicalKeyboardKey.keyF, held: const [command]);
+      expect(isSelectedField(tester, 0), isTrue);
+      expect(field(tester, 0).controller!.text, 'squat');
+      expect(
+        textOf(tester).selection,
+        const CodeLineSelection.collapsed(index: 1, offset: 2),
+      );
+      expect(editor.scrolled, scrolled);
+    });
+
+    testNote('looks for the words selected on one line', (tester) async {
+      final editor = await mount(tester);
+      await putCaret(tester, editor, 0, 0);
+      textOf(tester).selection = words(4, 0, 11);
+      await press(tester, LogicalKeyboardKey.keyF, held: const [command]);
+      expect(field(tester, 0).controller!.text, 'front squat');
+      expect(isSelectedField(tester, 0), isTrue);
+      expect(inBar(find.text('1/1')), findsOne);
+      expect(textOf(tester).selection, words(4, 0, 11));
+
+      // With the bar open too, from the text.
+      editor.focusNode.requestFocus();
+      textOf(tester).selection = words(1, 0, 5);
+      await settle(tester);
+      await run(tester, AppCommandId.findInNote);
+      expect(field(tester, 0).controller!.text, 'bench');
+      expect(isSelectedField(tester, 0), isTrue);
+      expect(inBar(find.text('1/1')), findsOne);
+    });
+
+    testNote('comes back with what was looked for last and its options, and '
+        'not with what find has selected', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, r's.uat');
+      await choose(tester, l10n.useRegex);
+      await choose(tester, l10n.matchCase);
+      expect(inBar(find.text('1/3')), findsOne);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(textOf(tester).selection, squats[0]);
+
+      await press(tester, LogicalKeyboardKey.keyF, held: const [command]);
+      expect(field(tester, 0).controller!.text, r's.uat');
+      expect(isSelectedField(tester, 0), isTrue);
+      expect(inBar(find.text('1/3')), findsOne);
+      expect(searchOf(tester).useRegex, isTrue);
+      expect(searchOf(tester).caseSensitive, isTrue);
+      expect(searchOf(tester).wholeWord, isFalse);
+
+      // Two lines are no words to look for.
+      await press(tester, LogicalKeyboardKey.escape);
+      textOf(tester).selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 1,
+        extentOffset: 3,
+      );
+      await press(tester, LogicalKeyboardKey.keyF, held: const [command]);
+      expect(field(tester, 0).controller!.text, r's.uat');
+    });
+
+    testNote('shows the replacement as well where that is asked for', (
+      tester,
+    ) async {
+      await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      expect(tester.getRect(bar).height, 74);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await run(tester, AppCommandId.findInNote);
+      expect(isSelectedField(tester, 0), isTrue);
+      expect(tester.getRect(bar).height, 74);
+      await run(tester, AppCommandId.findAndReplace);
+      expect(isSelectedField(tester, 1), isTrue);
+
+      await press(tester, LogicalKeyboardKey.escape);
+      await run(tester, AppCommandId.findInNote);
+      expect(tester.getRect(bar).height, 37);
+      await run(tester, AppCommandId.findAndReplace);
+      expect(field(tester, 1).focusNode!.hasFocus, isTrue);
+    });
+
+    testNote('has the last query in the preview, and shows its match there', (
+      tester,
+    ) async {
+      await allowPreview(tester);
+      final editor = await mount(tester);
+      await putCaret(tester, editor, 1, 2);
+      editor.togglePreview();
+      await settle(tester);
+      expect(editor.isTextShown, isFalse);
+      textOf(tester).selection = words(1, 0, 5);
+
+      await run(tester, AppCommandId.findInNote);
+      expect(field(tester, 0).controller!.text, isEmpty);
+      await look(tester, 'squat');
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(bar, findsNothing);
+      expect(editor.focusNode.hasFocus, isFalse);
+      expect(primaryFocus!.context!.widget, isA<Focus>());
+      // The keys are the preview's: Escape there has find again to close.
+      await run(tester, AppCommandId.findNext);
+      expect(bar, findsOne);
+      expect(field(tester, 0).controller!.text, 'squat');
+      expect(field(tester, 0).focusNode!.hasFocus, isFalse);
+      expect(await press(tester, LogicalKeyboardKey.escape), isTrue);
+      expect(bar, findsNothing);
+
+      editor.togglePreview();
+      await settle(tester);
+      expect(editor.focusNode.hasFocus, isTrue);
+    });
+
+    testNote('takes no keys from the bar as the preview gives them back', (
+      tester,
+    ) async {
+      await allowPreview(tester);
+      final editor = await mount(tester);
+      await putCaret(tester, editor, 1, 2);
+      editor.togglePreview();
+      await settle(tester);
+      await run(tester, AppCommandId.findInNote);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+      editor.togglePreview();
+      await settle(tester);
+      expect(editor.isTextShown, isTrue);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+    });
+
+    testNote('leaves ⌥⌘F to the window, and starts no search without a bar', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await putCaret(tester, editor, 0, 0);
+      for (final (key, isTaken) in const [
+        (LogicalKeyboardKey.keyF, false),
+        (LogicalKeyboardKey.keyC, true),
+        (LogicalKeyboardKey.keyR, true),
+      ]) {
+        expect(
+          await press(tester, key, held: const [option, command]),
+          isTaken,
+          reason: '$key',
+        );
+        expect(searchOf(tester).findController!.value, isNull);
+        expect(bar, findsNothing);
+        expect(editor.focusNode.hasFocus, isTrue);
+      }
+
+      // With the bar they are its options.
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'Squat');
+      await putCaret(tester, editor, 0, 0);
+      await press(
+        tester,
+        LogicalKeyboardKey.keyC,
+        held: const [option, command],
+      );
+      expect(searchOf(tester).caseSensitive, isTrue);
+      expect(inBar(find.text('0')), findsOne);
+      expect(editor.focusNode.hasFocus, isTrue);
+    });
+
+    testWidgets('is let go by a text without a find bar', (tester) async {
+      useMacLayout(tester);
+      final controller = CodeLineEditingController.fromText('a squat');
+      final focusNode = FocusNode();
+      final search = ReEditorSearchController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModernEditorWrapper(
+              controller: controller,
+              focusNode: focusNode,
+              scrollController: CodeScrollController(),
+              searchController: search,
+              editorFontSize: 16,
+              onTextChanged: () {},
+            ),
+          ),
+        ),
+      );
+      focusNode.requestFocus();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(focusNode.hasFocus, isTrue);
+      for (final held in const [
+        [command],
+        [option, command],
+      ]) {
+        expect(
+          await press(tester, LogicalKeyboardKey.keyF, held: held),
+          isFalse,
+        );
+      }
+      expect(search.findController!.value, isNull);
+      await SeatedEditorHarness.unmount(tester);
+      focusNode.dispose();
+      search.dispose();
+      controller.dispose();
+    });
+
+    testNote('keeps the queries of two notes apart', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await press(tester, LogicalKeyboardKey.escape);
+      await app.openNote(tester, id: 'rows');
+      expect(isOn(AppCommandId.findNext), isFalse);
+      await run(tester, AppCommandId.findInNote);
+      expect(field(tester, 0).controller!.text, isEmpty);
+    });
+  });
+
+  group('⌘G', () {
+    testNote('goes on from the caret while the text has the keys, and leaves '
+        'them there', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await putCaret(tester, editor, 1, 2);
+      expect(
+        await press(tester, LogicalKeyboardKey.keyG, held: const [command]),
+        isFalse,
+      );
+
+      await run(tester, AppCommandId.findNext);
+      expect(textOf(tester).selection, squats[1]);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await run(tester, AppCommandId.findNext);
+      expect(textOf(tester).selection, squats[2]);
+      tester.takeAnnouncements();
+      await run(tester, AppCommandId.findNext);
+      expect(textOf(tester).selection, squats[0]);
+      expect(tester.takeAnnouncements().map((said) => said.message), [
+        l10n.wrappedToFirstMatch,
+      ]);
+      await run(tester, AppCommandId.findPrevious);
+      expect(textOf(tester).selection, squats[2]);
+      expect(tester.takeAnnouncements().map((said) => said.message), [
+        l10n.wrappedToLastMatch,
+      ]);
+      expect(editor.focusNode.hasFocus, isTrue);
+    });
+
+    testNote('opens the bar with the last query and goes on from the caret', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await press(tester, LogicalKeyboardKey.escape);
+      await putCaret(tester, editor, 3, 1);
+
+      await run(tester, AppCommandId.findPrevious);
+      expect(bar, findsOne);
+      expect(field(tester, 0).controller!.text, 'squat');
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(textOf(tester).selection, squats[1]);
+      expect(editor.focusNode.hasFocus, isTrue);
+    });
+
+    testNote('leaves the keys in the bar, and looks for the last query again '
+        'where the field is empty', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await run(tester, AppCommandId.findNext);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(textOf(tester).selection, squats[1]);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+
+      await look(tester, '');
+      expect(isOn(AppCommandId.findNext), isTrue);
+      await run(tester, AppCommandId.findNext);
+      expect(field(tester, 0).controller!.text, 'squat');
+      expect(searchOf(tester).matchCount, 3);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+    });
+
+    for (final inText in const [false, true]) {
+      testNote('brings a match far down into view with the keys in the '
+          '${inText ? 'text' : 'bar'}', (tester) async {
+        final editor = await mount(tester, id: 'long');
+        await editor.openFind(tester);
+        await look(tester, 'squat');
+        await run(tester, AppCommandId.findNext);
+        await tester.pump(const Duration(milliseconds: 500));
+        if (inText) await putCaret(tester, editor, 95, 0);
+        await editor.scrollTo(tester, 0);
+        expect(editor.linesShown, isNot(contains(140)));
+
+        await run(tester, AppCommandId.findNext);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        expect(textOf(tester).selection.startIndex, 140);
+        expect(editor.linesShown, contains(140));
+        expect(editor.focusNode.hasFocus, inText);
+      });
+    }
+  });
+
+  testNote('a match far down comes into view in the preview too, by ⌘F with '
+      'the last query and by ⌘G', (tester) async {
+    await allowPreview(tester);
+    final editor = await mount(tester, id: 'long');
+    await editor.openFind(tester);
+    await look(tester, 'squat');
+    await run(tester, AppCommandId.findNext);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(textOf(tester).selection.startIndex, 90);
+    await putCaret(tester, editor, 0, 0);
+    editor.togglePreview();
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    Finder line(int number) =>
+        find.textContaining('line $number squat', findRichText: true);
+    expect(line(40).hitTestable(), findsNothing);
+
+    await run(tester, AppCommandId.findInNote);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(inBar(find.text('1/4')), findsOne);
+    expect(line(40).hitTestable(), findsOne);
+    await run(tester, AppCommandId.findPrevious);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(inBar(find.text('4/4')), findsOne);
+    expect(line(190).hitTestable(), findsOne);
+  });
+
+  group('Escape', () {
+    for (final from in const [
+      'the query',
+      'the replacement',
+      'a button',
+      'the text',
+      'the ✕',
+    ]) {
+      testNote('from $from closes the bar, gives the text the keys and leaves '
+          'the match selected', (tester) async {
+        final editor = await mount(tester);
+        await editor.openFind(tester);
+        await look(tester, 'squat');
+        await choose(tester, l10n.findAndReplace);
+        await click(tester, next);
+        expect(inBar(find.text('2/3')), findsOne);
+        expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+        final scrolled = editor.scrolled;
+        switch (from) {
+          case 'the replacement':
+            await tester.tap(fieldAt(1));
+          case 'a button':
+            await _tab(tester);
+            await _tab(tester);
+            await _tab(tester);
+          case 'the text':
+            editor.focusNode.requestFocus();
+        }
+        await tester.pump();
+        if (from == 'the ✕') {
+          await click(tester, close);
+        } else {
+          expect(await press(tester, LogicalKeyboardKey.escape), isTrue);
+        }
+        await settle(tester);
+
+        expect(bar, findsNothing);
+        expect(searchOf(tester).isSearching, isFalse);
+        expect(searchOf(tester).findController!.value, isNull);
+        expect(editor.focusNode.hasFocus, isTrue);
+        expect(textOf(tester).selection, squats[1]);
+        expect(editor.scrolled, scrolled);
+        expect(editor.text, _squats);
+      });
+    }
+
+    testNote('lets go of what is selected only after find', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      editor.focusNode.requestFocus();
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(textOf(tester).selection, squats[0]);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(textOf(tester).selection.isCollapsed, isTrue);
+    });
+  });
+
+  group('the keys', () {
+    testNote('stay in the query through the buttons, whose Return goes on', (
+      tester,
+    ) async {
+      await allowPreview(tester);
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await click(tester, next);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(inBar(find.text('3/3')), findsOne);
+      await press(tester, LogicalKeyboardKey.enter, held: const [shift]);
+      expect(inBar(find.text('2/3')), findsOne);
+      await click(tester, previous);
+      expect(inBar(find.text('1/3')), findsOne);
+      expect(textOf(tester).selection, squats[0]);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+
+      await choose(tester, l10n.matchCase);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+      await click(tester, find.byTooltip(l10n.previewMarkdown));
+      expect(editor.isTextShown, isFalse);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+      await click(tester, find.byTooltip(l10n.previewMarkdown));
+      expect(editor.isTextShown, isTrue);
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+    });
+
+    testNote('stay in the text through the buttons of the bar', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await putCaret(tester, editor, 1, 0);
+      await click(tester, next);
+      expect(textOf(tester).selection, squats[1]);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await click(tester, chip);
+      final number = find.descendant(
+        of: find.byType(NoteMatchListSheet),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(number.first, '1');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      expect(textOf(tester).selection, squats[0]);
+      expect(editor.focusNode.hasFocus, isTrue);
+    });
+
+    testNote('go from the text to the bar by ⌃⇧⇥', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await putCaret(tester, editor, 1, 0);
+      await press(
+        tester,
+        LogicalKeyboardKey.tab,
+        held: const [LogicalKeyboardKey.controlLeft, shift],
+      );
+      expect(Focus.of(tester.element(close)).hasFocus, isTrue);
+    });
+
+    testNote('step where the search is still out', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await tester.enterText(fieldAt(0), 'squat');
+      expect(searchOf(tester).isSearchPending, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await found(tester);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(textOf(tester).selection, squats[1]);
+    });
+
+    testNote('replace this one and go on by Return in the replacement', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await _tab(tester);
+      expect(isSelectedField(tester, 1), isTrue);
+      await tester.enterText(fieldAt(1), 'press');
+      await press(tester, LogicalKeyboardKey.enter);
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => searchOf(tester).matchCount == 2,
+      );
+      await settle(tester);
+      expect(editor.text, _squats.replaceFirst('squat', 'press'));
+      expect(textOf(tester).selection, squats[1]);
+      expect(field(tester, 1).focusNode!.hasFocus, isTrue);
+      await _tab(tester, back: true);
+      expect(isSelectedField(tester, 0), isTrue);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('are the input method\'s while it composes', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      for (final index in const [0, 1]) {
+        await tester.tap(fieldAt(index));
+        await tester.pump();
+        final before = field(tester, index).controller!.text;
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: '${before}n',
+            selection: TextSelection.collapsed(offset: before.length + 1),
+            composing: TextRange(start: before.length, end: before.length + 1),
+          ),
+        );
+        await found(tester);
+        for (final key in const [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.escape,
+        ]) {
+          expect(
+            await press(tester, key),
+            isFalse,
+            reason: '$index, ${key.debugName}',
+          );
+        }
+        expect(bar, findsOne);
+        expect(editor.text, _squats);
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: before,
+            selection: TextSelection.collapsed(offset: before.length),
+          ),
+        );
+        await found(tester);
+      }
+    });
+  });
+
+  group('⌘Z in the bar', () {
+    Future<void> undo(WidgetTester tester, {bool again = false}) => press(
+      tester,
+      LogicalKeyboardKey.keyZ,
+      held: again ? const [shift, command] : const [command],
+    );
+
+    testNote('takes a replacement of all back in one step, and ⇧⌘Z brings it '
+        'again', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await click(tester, inBar(find.widgetWithText(FilledButton, 'All')));
+      final replaced = _squats.replaceAll('squat', 'press');
+      expect(editor.text, replaced);
+      expect(field(tester, 1).focusNode!.hasFocus, isTrue);
+
+      await undo(tester);
+      expect(editor.text, _squats);
+      expect(field(tester, 1).controller!.text, 'press');
+      expect(field(tester, 1).focusNode!.hasFocus, isTrue);
+      await undo(tester, again: true);
+      expect(editor.text, replaced);
+      await undo(tester);
+      expect(editor.text, _squats);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('is the field\'s own once something was typed there, and never '
+        'takes back what was typed in the text', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await tester.pump(const Duration(seconds: 1));
+      await click(tester, inBar(find.widgetWithText(FilledButton, 'All')));
+      final replaced = _squats.replaceAll('squat', 'press');
+      await tester.enterText(fieldAt(1), 'press up');
+      await tester.pump(const Duration(seconds: 1));
+
+      await undo(tester);
+      expect(editor.text, replaced);
+      expect(field(tester, 1).controller!.text, 'press');
+
+      await editor.type(tester, ' x');
+      await undo(tester);
+      await undo(tester);
+      await undo(tester);
+      expect(editor.text, '$replaced x');
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('the text under the bar', () {
+    testNote('moves neither its caret nor its scroll as it is typed in', (
+      tester,
+    ) async {
+      final editor = await mount(tester, id: 'long');
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await run(tester, AppCommandId.findNext);
+      await tester.pump(const Duration(milliseconds: 500));
+      await putCaret(tester, editor, 92, 0);
+      final scrolled = editor.scrolled;
+      textOf(tester).replaceSelection('squat ');
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => searchOf(tester).matchCount == 5,
+      );
+      await settle(tester);
+      expect(
+        textOf(tester).selection,
+        const CodeLineSelection.collapsed(index: 92, offset: 6),
+      );
+      expect(editor.scrolled, scrolled);
+      expect(find.textContaining('/5'), findsOne);
+    });
+
+    testNote('keeps the bar and its query as another device\'s text lands', (
+      tester,
+    ) async {
+      await mount(tester);
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      app.shelf.merge('squats', '$_squats\nsquat 1x1');
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => searchOf(tester).matchCount == 4,
+      );
+      await settle(tester);
+      expect(field(tester, 0).controller!.text, 'squat');
+      expect(field(tester, 0).focusNode!.hasFocus, isTrue);
+      expect(inBar(find.text('1/4')), findsOne);
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

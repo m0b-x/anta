@@ -27,6 +27,7 @@ import 'package:anta/models/item_label.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
@@ -1086,10 +1087,9 @@ class Editor {
       .findAncestorWidgetOfExactType<Offstage>()!
       .offstage;
 
-  /// Opens the find of this note by the call the phone's button makes.
+  /// Opens the find of the note shown by the command the menu bar runs.
   Future<void> openFind(WidgetTester tester) async {
-    _editor.searchController.openSearch();
-    page.markNeedsBuild();
+    AppCommands.instance.invoke(AppCommandId.findInNote);
     await tester.pump();
     await tester.pump();
   }

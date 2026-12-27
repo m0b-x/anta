@@ -220,6 +220,37 @@ void main() {
     });
   });
 
+  testWidgets('a session of the host\'s own goes on in an editor that is '
+      'mounted anew, options and all', (tester) async {
+    final edit = CodeLineEditingController.fromText('squat\nSquat');
+    var ended = 0;
+    final controller = ReEditorSearchController(onSessionEnded: () => ended++)
+      ..initialize(edit)
+      ..setFindController(CodeFindController(edit))
+      ..open(readsSelection: false)
+      ..search('Squat')
+      ..toggleCaseSensitive();
+    final anew = CodeFindController(edit);
+    controller.setFindController(anew);
+    // In the app a build hands it over, and its frame is on its way.
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    expect(ended, 0);
+    expect(controller.isSearching, isTrue);
+    expect(anew.value!.option.pattern, 'Squat');
+    expect(anew.value!.option.caseSensitive, isTrue);
+    expect(anew.value!.searching, isTrue);
+
+    // And ends where the text ends it.
+    anew.close();
+    expect(ended, 1);
+    expect(controller.isSearching, isFalse);
+    expect(controller.canStep, isTrue);
+    controller.open(readsSelection: true);
+    expect(controller.query, 'Squat');
+    expect(controller.caseSensitive, isTrue);
+  });
+
   test('matches are converted once per find result', () {
     final text = List.generate(200, (i) => 'row $i squat').join('\n');
     final editor = _editorWith(text, 'squat');

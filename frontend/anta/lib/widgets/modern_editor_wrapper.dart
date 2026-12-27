@@ -96,6 +96,11 @@ class ModernEditorWrapper extends StatefulWidget {
   /// [ShortcutApplier.toggleWrap] for hosts with no such path.
   final ValueChanged<String>? onFormatShortcut;
 
+  /// ⌘F with the keys in the text, on the Mac alone: Flutter has the key
+  /// before the menu bar does. Null for a host without a find bar, whose text
+  /// then lets the key go.
+  final VoidCallback? onFind;
+
   final GlobalKey? lineNumbersKey;
   final GlobalKey? scrollIndicatorKey;
 
@@ -175,6 +180,7 @@ class ModernEditorWrapper extends StatefulWidget {
     this.hapticsEnabled = true,
     this.revealWhenUnfocused,
     this.onFormatShortcut,
+    this.onFind,
     this.hint,
     this.followsTextScale = false,
     this.lineNumbersKey,
@@ -1045,7 +1051,17 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   /// start (the markdown-editor convention) instead of inserting spaces
   /// at the caret. Multi-line selections and non-list lines fall through
   /// to re_editor's default indent behavior.
+  ///
+  /// ⌘F of the text is the host's as well, so that the fork starts no session
+  /// of its own under a bar that is not there.
   late final Map<Type, Action<Intent>> _shortcutOverrides = {
+    if (widget.onFind != null)
+      CodeShortcutFindIntent: CallbackAction<CodeShortcutFindIntent>(
+        onInvoke: (intent) {
+          widget.onFind?.call();
+          return null;
+        },
+      ),
     CodeShortcutIndentIntent: CallbackAction<CodeShortcutIndentIntent>(
       onInvoke: (intent) {
         _onListIndent(outdent: false);
@@ -1284,6 +1300,12 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
       lineSwipeHandler: _lineSwipeHandler,
       macText: MacLayout.active,
       keepsPlaceThroughZoom: MacLayout.active,
+      keepsFindSelection: MacLayout.active,
+      shortcutsActivatorsBuilder: !MacLayout.active
+          ? null
+          : widget.onFind == null
+          ? const _MacTextActivators(hasFind: false)
+          : const _MacTextActivators(hasFind: true),
       chunkAnalyzer: const NonCodeChunkAnalyzer(),
       // List-aware Tab / Shift-Tab: indent/outdent the whole list item
       // when the caret is on one; otherwise re_editor's default applies.
@@ -1325,6 +1347,27 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           : CallbackShortcuts(bindings: formatShortcuts, child: editor),
     );
   }
+}
+
+/// The fork's keys for a text of the Mac's, without those the menu bar has or
+/// nobody. One it answers never gets to the menu bar, and an override that is
+/// not enabled does not let it go either: the fork then runs its own.
+class _MacTextActivators extends DefaultCodeShortcutsActivatorsBuilder {
+  const _MacTextActivators({required this.hasFind});
+
+  /// Whether the host has a find bar. Without one a session would paint its
+  /// matches with nothing to end it by.
+  final bool hasFind;
+
+  @override
+  List<ShortcutActivator>? build(CodeShortcutType type) => switch (type) {
+    // ⌥⌘F is the window's search of all notes.
+    CodeShortcutType.replace => null,
+    CodeShortcutType.find ||
+    CodeShortcutType.findToggleMatchCase ||
+    CodeShortcutType.findToggleRegex when !hasFind => null,
+    _ => super.build(type),
+  };
 }
 
 /// Runs [onShow] once when the selection toolbar mounts. The fork builds

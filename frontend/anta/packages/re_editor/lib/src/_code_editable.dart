@@ -54,6 +54,7 @@ class _CodeEditable extends StatefulWidget {
   final ValueChanged<CodeLinePosition> onSemanticsPerformZone;
   final CodeEditorTapInterceptor? tapInterceptor;
   final bool keepsPlaceThroughZoom;
+  final bool keepsFindSelection;
 
   const _CodeEditable({
     required this.editorKey,
@@ -103,6 +104,7 @@ class _CodeEditable extends StatefulWidget {
     required this.onSemanticsPerformZone,
     required this.tapInterceptor,
     required this.keepsPlaceThroughZoom,
+    required this.keepsFindSelection,
   });
 
   @override
@@ -120,15 +122,6 @@ class _CodeEditableState extends State<_CodeEditable>
 
   late _CodeHighlighter _highlighter;
   late CodeIndicatorValueNotifier _codeIndicatorValueNotifier;
-
-  /// The selection [_onCodeFindChanged] last applied for a match.
-  ///
-  /// A settled search with no match must give that range back — left in
-  /// place it paints in `selectionColor` and reads as a hit that is no
-  /// longer there. Anything the user selected since is not ours to touch,
-  /// which is why the identity of the applied range is remembered rather
-  /// than merely the fact that one was applied.
-  CodeLineSelection? _findSelection;
 
   @override
   bool get wantKeepAlive => widget.focusNode.hasFocus;
@@ -405,7 +398,9 @@ class _CodeEditableState extends State<_CodeEditable>
     }
     final CodeFindValue? value = widget.findController.value;
     if (value == null) {
-      _releaseFindSelection();
+      if (!widget.keepsFindSelection) {
+        _releaseFindSelection();
+      }
       widget.focusNode.requestFocus();
       return;
     }
@@ -420,7 +415,7 @@ class _CodeEditableState extends State<_CodeEditable>
       }
       return;
     }
-    _findSelection = currentMatch;
+    widget.findController.shownMatch = currentMatch;
     widget.controller.selection = currentMatch;
     if (currentMatch.isSameLine) {
       widget.controller.makePositionCenterIfInvisible(CodeLinePosition(
@@ -431,12 +426,19 @@ class _CodeEditableState extends State<_CodeEditable>
     }
   }
 
+  /// Gives back the range find has selected.
+  ///
+  /// A settled search with no match must do it — left in place the range
+  /// paints in `selectionColor` and reads as a hit that is no longer there.
+  /// Anything the user selected since is not ours to touch, which is why the
+  /// range itself is remembered rather than merely the fact that one was
+  /// applied.
   void _releaseFindSelection() {
-    final CodeLineSelection? applied = _findSelection;
+    final CodeLineSelection? applied = widget.findController.shownMatch;
     if (applied == null) {
       return;
     }
-    _findSelection = null;
+    widget.findController.shownMatch = null;
     if (widget.controller.selection != applied) {
       return;
     }

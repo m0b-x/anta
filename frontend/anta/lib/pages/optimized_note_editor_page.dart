@@ -99,6 +99,8 @@ import '../services/pairing_service.dart';
 import '../services/share_service.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
+import '../services/app_commands.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/overlay_snackbar.dart';
@@ -128,6 +130,7 @@ part 'optimized_note_editor_page/beside.dart';
 part 'optimized_note_editor_page/note_actions.dart';
 part 'optimized_note_editor_page/taps.dart';
 part 'optimized_note_editor_page/toolbar.dart';
+part 'optimized_note_editor_page/find.dart';
 part 'optimized_note_editor_page/views.dart';
 
 class OptimizedNoteEditorPage extends StatefulWidget {
@@ -191,6 +194,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         _NoteEditorNoteActions,
         _NoteEditorTaps,
         _NoteEditorToolbar,
+        _NoteEditorFind,
         _NoteEditorViews {
   @override
   void initState() {
@@ -249,7 +253,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _render.bindFocus(_contentFocusNode);
     _render.bindRevealWhenUnfocused(_findActive);
     _editorScrollController = CodeScrollController();
-    _searchController = ReEditorSearchController();
+    _searchController = ReEditorSearchController(
+      onSessionEnded: MacLayout.active ? _onFindClosed : null,
+    );
     _searchController.initialize(_contentController);
     _previewBloc = MarkdownPreviewBloc();
     _previewBloc.bindContentProvider(() => _contentController.text);
@@ -589,7 +595,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     final bottomSpacing = keyboardVisible
         ? 0.0
         : MediaQuery.viewPaddingOf(context).bottom;
-    return BlocProvider<MarkdownPreviewBloc>.value(
+    final page = BlocProvider<MarkdownPreviewBloc>.value(
       value: _previewBloc,
       child: MultiBlocListener(
         listeners: [
@@ -834,11 +840,16 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                             NoteSearchBar(
                               key: _searchBarKey,
                               searchController: _searchController,
-                              onClose: () => setState(() {}),
+                              onClose: MacLayout.active
+                                  ? _onFindClosed
+                                  : () => setState(() {}),
                               onNavigateToMatch: _navigateToSearchMatch,
-                              showReplaceField: !showPreview && !_readOnly,
+                              showReplaceField: _hasReplaceRow,
                               onReplace: _handleSearchReplace,
                               onReplaced: _sayReplaced,
+                              onStep: MacLayout.active ? _findStep : null,
+                              takesKeys: _findTakesKeys,
+                              startsWithReplace: _findWithReplace,
                             ),
                           if (_editorSettings.value.showStatsBar)
                             RepaintBoundary(child: _buildNoteStats()),
@@ -955,6 +966,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         ),
       ),
     );
+    return AppCommandScope(commands: _findCommands, child: page);
   }
 }
 

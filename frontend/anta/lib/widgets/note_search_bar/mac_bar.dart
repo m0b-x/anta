@@ -287,6 +287,37 @@ class _MacPreviousStopAction extends PreviousFocusAction {
   }
 }
 
+/// ⌘Z and ⇧⌘Z in the bar: straight after a replacement in the note that one is
+/// meant, else a step of the field with the keys.
+class _MacHistoryAction<T extends Intent> extends Action<T> {
+  _MacHistoryAction({required this.isFieldFirst, required this.ofReplacement});
+
+  final ValueGetter<bool> isFieldFirst;
+
+  /// Takes a replacement back or brings it again, and says whether there was
+  /// one.
+  final ValueGetter<bool> ofReplacement;
+
+  @override
+  void invoke(T intent) {
+    if (!isFieldFirst()) {
+      if (!ofReplacement()) callingAction?.invoke(intent);
+      return;
+    }
+    // A field whose steps are used up does nothing and does not say so.
+    if (!_changesField(intent)) ofReplacement();
+  }
+
+  bool _changesField(T intent) {
+    final field = primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (field == null) return false;
+    final before = field.textEditingValue.text;
+    callingAction?.invoke(intent);
+    return field.textEditingValue.text != before;
+  }
+}
+
 /// What a key of the bar does, unless an input method is composing in the
 /// field that has the keys: Return, Escape and the arrows are its own then.
 class _MacKeyAction<T extends Intent> extends Action<T> {

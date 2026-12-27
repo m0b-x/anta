@@ -65,6 +65,16 @@ class SearchMatchPreview {
   });
 }
 
+/// What a find looks for: the words as they were typed, and the options.
+typedef _FindQuery = ({
+  String query,
+  bool caseSensitive,
+  bool regex,
+  bool wholeWord,
+});
+
+typedef _Replacement = ({CodeLines before, CodeLines after});
+
 /// A search controller that wraps re_editor's CodeFindController
 /// to leverage native search functionality for better performance.
 ///
@@ -74,6 +84,33 @@ class SearchMatchPreview {
 /// Also supports a "preview mode" for searching without CodeFindController,
 /// useful when the editor is not mounted (e.g., preview mode).
 class ReEditorSearchController extends ChangeNotifier {
+  ReEditorSearchController({this.onSessionEnded});
+
+  /// Hears that the search was closed from within the text, whose Escape ends
+  /// the fork's session and knows nothing of the bar over it.
+  ///
+  /// With it the search and that session are one thing, opened by [open] and
+  /// never by [openSearch]: what was looked for is kept for the next time, and
+  /// the match stood at is selected in the text wherever the keys are. Null
+  /// leaves the bar open over an ended session.
+  final VoidCallback? onSessionEnded;
+
+  /// What was looked for last, with its options, for as long as the host
+  /// lives.
+  _FindQuery? _last;
+
+  /// What the fork looks for while [onSessionEnded] has a listener: its own
+  /// value is gone as its session ends, and with an editor that is mounted
+  /// anew.
+  CodeFindOption? _standingOption;
+
+  /// The text on both sides of each replacement that ⌘Z in the bar can take
+  /// back, and of each it took back. They are compared with the text as it
+  /// stands: once anything else changed it, its history has another step on
+  /// top.
+  final List<_Replacement> _replacements = [];
+  final List<_Replacement> _undoneReplacements = [];
+
   CodeFindController? _findController;
   CodeLineEditingController? _editingController;
   bool _findControllerDisposed = false;
@@ -112,13 +149,21 @@ class ReEditorSearchController extends ChangeNotifier {
   /// This should be called from the findBuilder in CodeEditor
   void setFindController(CodeFindController controller) {
     if (_findController != controller) {
+      final standing = _isSearching ? _standingOption : null;
       _findController?.removeListener(_onFindControllerChanged);
       _findController = controller;
       _findControllerDisposed = false;
       _findController!.addListener(_onFindControllerChanged);
 
       // Restore search state if there's an active search
-      if (_isSearching && _currentQuery.isNotEmpty) {
+      if (standing != null) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (_isSearching && identical(_findController, controller)) {
+            controller.find(standing);
+          }
+          notifyListeners();
+        });
+      } else if (_isSearching && _currentQuery.isNotEmpty) {
         // Need to activate find mode first, then set the query
         SchedulerBinding.instance.addPostFrameCallback((_) {
           if (_findController != null && !_findControllerDisposed) {
@@ -162,6 +207,16 @@ class ReEditorSearchController extends ChangeNotifier {
   }
 
   void _onFindControllerChanged() {
+    final ended = onSessionEnded;
+    if (ended != null && _isSearching) {
+      final option = _findController?.value?.option;
+      if (option == null) {
+        closeSearch();
+        ended();
+        return;
+      }
+      _standingOption = option;
+    }
     notifyListeners();
   }
 
@@ -496,8 +551,162 @@ class ReEditorSearchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Opens the search on what the bar is to show: the text selected in the
+  /// note, else what was looked for last, else nothing. A host whose note
+  /// shows no selection, its preview, says so by [readsSelection].
+  ///
+  /// [onShown] is told once the match it stands at is selected in the text.
+  void open({required bool readsSelection, VoidCallback? onShown}) {
+    _isSearching = true;
+    _lastReplacementCount = 0;
+    _lookFor(
+      (readsSelection ? _selectedQuery(null) : null) ?? _last ?? _nothing,
+      onShown: onShown,
+    );
+  }
+
+  static const _FindQuery _nothing = (
+    query: '',
+    caseSensitive: false,
+    regex: false,
+    wholeWord: false,
+  );
+
+  /// Looks for the text selected in the note from now on, with the options as
+  /// they are but for regex, which would read it as a pattern. Nothing
+  /// selected leaves the search as it is.
+  void lookForSelection() {
+    final selected = _selectedQuery(_standing);
+    if (selected != null && selected.query != _currentQuery) _lookFor(selected);
+  }
+
+  /// Puts what was looked for last back into a bar that stands empty.
+  void lookForLast() {
+    final last = _last;
+    if (last != null) _lookFor(last);
+  }
+
+  void _lookFor(_FindQuery query, {VoidCallback? onShown}) {
+    _currentQuery = query.query;
+    _wholeWord = query.wholeWord;
+    final option = CodeFindOption(
+      pattern: _applyWholeWord(query.query),
+      caseSensitive: query.caseSensitive,
+      regex: query.regex,
+    );
+    _standingOption = option;
+    if (_hasFindController) {
+      _findController!
+        ..find(option)
+        ..showMatch(onShown: onShown);
+    }
+    notifyListeners();
+  }
+
+  _FindQuery get _standing => (
+    query: _currentQuery,
+    caseSensitive: _standingOption?.caseSensitive ?? false,
+    regex: _standingOption?.regex ?? false,
+    wholeWord: _wholeWord,
+  );
+
+  /// The words selected on one line of the note, unless find itself has
+  /// selected them: those are what the query found, not what it looks for.
+  _FindQuery? _selectedQuery(_FindQuery? options) {
+    final editing = _editingController;
+    if (editing == null) return null;
+    final selection = editing.selection;
+    if (selection.isCollapsed ||
+        !selection.isSameLine ||
+        selection == _findController?.shownMatch) {
+      return null;
+    }
+    return (
+      query: editing.selectedText,
+      caseSensitive: options?.caseSensitive ?? false,
+      regex: false,
+      wholeWord: options?.wholeWord ?? false,
+    );
+  }
+
+  void _remember() {
+    if (_currentQuery.isNotEmpty) _last = _standing;
+  }
+
+  /// Whether [step] leads anywhere: to a match of what the bar looks for, or
+  /// to what was looked for last while the bar is closed or stands empty.
+  bool get canStep => _isSearching && _currentQuery.isNotEmpty
+      ? hasMatches || isSearchPending
+      : _last != null;
+
+  /// Goes to the next match or the one before, selects it in the text and
+  /// brings it into view wherever the keys are ([CodeFindController.step]).
+  ///
+  /// It goes on from the text's own selection with [fromSelection], and where
+  /// that is no longer the match find has selected: a click in the text says
+  /// where to go on.
+  void step({
+    required bool forward,
+    bool fromSelection = false,
+    ValueChanged<bool>? onShown,
+  }) {
+    _remember();
+    if (!_hasFindController) return;
+    final shown = _findController!.shownMatch;
+    final moved = shown != null && _editingController?.selection != shown;
+    _findController!.step(
+      forward: forward,
+      fromSelection: fromSelection || moved,
+      onShown: onShown,
+    );
+  }
+
+  /// Goes to the match at [index] as [step] goes to the next one.
+  void showMatchAt(int index, {VoidCallback? onShown}) {
+    goToMatch(index);
+    if (_hasFindController) _findController!.showMatch(onShown: onShown);
+  }
+
+  bool get canUndoReplacement =>
+      _replacements.isNotEmpty && _textIs(_replacements.last.after);
+
+  bool get canRedoReplacement =>
+      _undoneReplacements.isNotEmpty &&
+      _textIs(_undoneReplacements.last.before);
+
+  bool _textIs(CodeLines lines) =>
+      _editingController?.codeLines.equals(lines) ?? false;
+
+  /// Takes the last replacement back, *All* as one step.
+  void undoReplacement() {
+    if (!canUndoReplacement) return;
+    _undoneReplacements.add(_replacements.removeLast());
+    _editingController!.undo();
+  }
+
+  void redoReplacement() {
+    if (!canRedoReplacement) return;
+    _replacements.add(_undoneReplacements.removeLast());
+    _editingController!.redo();
+  }
+
+  /// Runs [replace] and keeps the text on both sides of it.
+  void _keepingBothSides(VoidCallback replace) {
+    final before = _editingController?.codeLines;
+    replace();
+    final after = _editingController?.codeLines;
+    if (onSessionEnded == null || before == null || after == null) return;
+    _remember();
+    if (before.equals(after)) return;
+    _replacements.add((before: before, after: after));
+    _undoneReplacements.clear();
+  }
+
   /// Close search
   void closeSearch() {
+    if (_isSearching && onSessionEnded != null) _remember();
+    _replacements.clear();
+    _undoneReplacements.clear();
     _isSearching = false;
     _showReplace = false;
     _replacement = '';
@@ -608,9 +817,16 @@ class ReEditorSearchController extends ChangeNotifier {
     if (!hasMatches || !_hasFindController) {
       return const ReplaceFailureState('No match selected');
     }
+    // The fork passes over a Return that comes before the search after the
+    // last replacement is back, and the bar must not say it replaced one.
+    if (onSessionEnded != null && _findController!.value!.result!.dirty) {
+      return const ReplaceFailureState('Search is out');
+    }
 
     _findController!.replaceInputController.text = _replacement;
-    _findController!.replaceMatch();
+    _keepingBothSides(_findController!.replaceMatch);
+    // With the keys in the text nothing else goes on to the next match there.
+    if (onSessionEnded != null) _findController!.showMatch();
     _lastReplacementCount = 1;
 
     return ReplaceSuccessState(
@@ -628,7 +844,7 @@ class ReEditorSearchController extends ChangeNotifier {
 
     final count = matchCount;
     _findController!.replaceInputController.text = _replacement;
-    _findController!.replaceAllMatches();
+    _keepingBothSides(_findController!.replaceAllMatches);
     _lastReplacementCount = count;
 
     return ReplaceSuccessState(

@@ -189,6 +189,35 @@ abstract class CodeFindController extends ValueNotifier<CodeFindValue?> {
 
   CodeLineSelection? get currentMatchSelection;
 
+  /// The selection find has put into the text to show a match, null once it
+  /// let go of it. The text's own selection may be another by now; as long as
+  /// it is this one, nobody but find has selected it.
+  CodeLineSelection? shownMatch;
+
+  /// Looks for [option], in a new session or in the one that runs, with one
+  /// search for the pattern and its switches together.
+  ///
+  /// Unlike [findMode] it neither reads the selection nor moves the keys: a
+  /// host with a bar of its own says both.
+  void find(CodeFindOption option);
+
+  /// Goes to the next match, or to the one before, round the end of the text,
+  /// selects it there and brings it into view, also while the text has the
+  /// keys, where [nextMatch] and [previousMatch] leave the selection alone.
+  ///
+  /// It counts from the match find stands at or, with [fromSelection], from
+  /// the caret or the selection of the text. While a search is out the step
+  /// waits for what it finds, and one that asks for something else drops it.
+  /// [onShown] says whether it went round the end.
+  void step({
+    required bool forward,
+    bool fromSelection = false,
+    ValueChanged<bool>? onShown,
+  });
+
+  /// As [step], for the match find stands at.
+  void showMatch({VoidCallback? onShown});
+
   void findMode();
 
   void replaceMode();
