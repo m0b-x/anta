@@ -1,17 +1,19 @@
 # 00_sidebar again in the smallest window the app allows, 700 x 480. The
-# sidebar is away there and slides over for each pick: every row but
-# Calendar's still opens its page without a layout error, the lower ones
-# after a scroll of the sidebar, closes the sidebar over it, and a second
-# click changes as little as it does there, proven for the same three
-# sections.
-# - Calendar is left out: at this size the panel under its month grid
-#   overflows ("A RenderFlex overflowed by 35 pixels on the bottom"), and the
-#   closing `errors --strict` would be red for it. The Calendar workstream
-#   fixes that and puts the row back.
+# sidebar is away there and slides over for each pick: every row still opens
+# its page without a layout error, the lower ones after a scroll of the
+# sidebar, closes the sidebar over it, and a second click changes as little as
+# it does there, proven for the same three sections.
 # - The settle after each show is the slide: a row is tapped where it rests.
 window size 700x480
 wait id:shell-sidebar-show
 expect id:shell-content id:drawer-recent --absent id:sidebar-list
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar --wait-gone id:sidebar-list
+expect id:calendar-month-title id:shell-content
+shot 07_calendar
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
 wait id:sidebar-list --gone

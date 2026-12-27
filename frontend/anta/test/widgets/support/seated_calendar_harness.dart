@@ -265,13 +265,8 @@ class SeatedCalendar {
       locale: locale,
       // The window's three buttons, which a bar at 700 has over it.
       leadingInset: const AlwaysStoppedAnimation(79),
-      builder: (context, child) => MultiBlocProvider(
-        providers: [
-          BlocProvider<CalendarBloc>.value(value: bloc),
-          BlocProvider<ImportExportBloc>.value(value: _importExport),
-          BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
-        ],
-        child: MediaQuery.withClampedTextScaling(
+      builder: (context, child) => underBlocs(
+        MediaQuery.withClampedTextScaling(
           minScaleFactor: zoom,
           maxScaleFactor: zoom,
           child: isDark ? Theme(data: AppTheme.dark(), child: child!) : child!,
@@ -281,6 +276,17 @@ class SeatedCalendar {
     await frame(tester);
   }
 
+  /// [child] under the blocs `main.dart` puts above the app, for a suite that
+  /// mounts [shell] in an app of its own.
+  Widget underBlocs(Widget child) => MultiBlocProvider(
+    providers: [
+      BlocProvider<CalendarBloc>.value(value: bloc),
+      BlocProvider<ImportExportBloc>.value(value: _importExport),
+      BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
+    ],
+    child: child,
+  );
+
   /// Mounts the page as the phone has it, without the shell.
   Future<void> pumpPhone(WidgetTester tester) async {
     addTearDown(tester.view.reset);
@@ -288,13 +294,8 @@ class SeatedCalendar {
       ..physicalSize = const Size(412, 915)
       ..devicePixelRatio = 1;
     await tester.pumpWidget(
-      MultiBlocProvider(
-        providers: [
-          BlocProvider<CalendarBloc>.value(value: bloc),
-          BlocProvider<ImportExportBloc>.value(value: _importExport),
-          BlocProvider<MarkdownBarBloc>.value(value: _markdownBar),
-        ],
-        child: const MaterialApp(
+      underBlocs(
+        const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: CalendarPage(),
