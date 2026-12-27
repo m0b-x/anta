@@ -3376,9 +3376,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               hasMore: hasMore,
               isLoadingMore: isLoadingMore,
             );
-            _keys?.update([
-              for (final entry in _entries) ?_idOf(entry),
-            ], hasMore: hasMore);
+            _keys?.update(
+              [for (final entry in _entries) ?_idOf(entry)],
+              hasMore: hasMore,
+              isReading: isLoadingMore,
+            );
             return list;
           },
         );

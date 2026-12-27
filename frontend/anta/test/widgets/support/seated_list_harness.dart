@@ -147,20 +147,8 @@ class SeatedListHarness {
       surface: surface,
       locale: locale,
       leadingInset: leadingInset,
-      // The app's own blocs, above its navigator: a page over the window
-      // reads these, a seated one its own.
-      builder: (context, child) => MultiBlocProvider(
-        providers: [
-          BlocProvider(create: (_) => AppSettingsBloc()),
-          BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
-          BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
-          BlocProvider<ImportExportBloc>(
-            create: (_) => ImportExportBloc(service: _Imports(library)),
-          ),
-          BlocProvider<MarkdownBarBloc>(create: (_) => _QuietBar()),
-          BlocProvider<CounterBloc>(create: (_) => _QuietCounters()),
-        ],
-        child: MediaQuery(
+      builder: (context, child) => underBlocs(
+        MediaQuery(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(textScale)),
@@ -170,6 +158,23 @@ class SeatedListHarness {
     );
     await settle(tester);
   }
+
+  /// [child] under the app's own blocs, which are above its navigator: a page
+  /// over the window reads these, a seated one its own. For a suite that
+  /// mounts [shell] itself, as a golden does.
+  Widget underBlocs(Widget child) => MultiBlocProvider(
+    providers: [
+      BlocProvider(create: (_) => AppSettingsBloc()),
+      BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
+      BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
+      BlocProvider<ImportExportBloc>(
+        create: (_) => ImportExportBloc(service: _Imports(library)),
+      ),
+      BlocProvider<MarkdownBarBloc>(create: (_) => _QuietBar()),
+      BlocProvider<CounterBloc>(create: (_) => _QuietCounters()),
+    ],
+    child: child,
+  );
 
   /// Every read answers in microtasks, so a few frames past the longest
   /// debounce show what came of them. Not `pumpAndSettle`: a page that never

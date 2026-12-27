@@ -703,12 +703,15 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           );
         }
         _lastNotes = notes;
+        final isLoadingMore = NoteStateHelper.isLoadingMore(state);
         if (_keys case final keys?) {
           _places = {for (final (index, note) in notes.indexed) note.id: index};
           _gone.removeWhere((id) => !_places.containsKey(id));
-          keys.update([
-            for (final note in notes) note.id,
-          ], hasMore: _hasMore(state));
+          keys.update(
+            [for (final note in notes) note.id],
+            hasMore: _hasMore(state),
+            isReading: isLoadingMore,
+          );
         }
         unawaited(_loadPaths(notes));
         if (PartnerLookReader.mayShare(
@@ -723,7 +726,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           notes,
           from: state is OptimizedNoteLoaded ? state.paginatedNotes : null,
           hasMore: _hasMore(state),
-          isLoadingMore: NoteStateHelper.isLoadingMore(state),
+          isLoadingMore: isLoadingMore,
         );
       },
     );

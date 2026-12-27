@@ -555,7 +555,7 @@ const Map<String, (Object, Object)> _shell = {
     ShellMetrics.dragChipPadding,
     EdgeInsets.symmetric(horizontal: 10, vertical: 5),
   ),
-  'dragBadgeOffset': (ShellMetrics.dragBadgeOffset, Offset(2, -6)),
+  'dragBadgeOffset': (ShellMetrics.dragBadgeOffset, Offset(2, -12)),
   'dragBadgePadding': (
     ShellMetrics.dragBadgePadding,
     EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -594,6 +594,7 @@ const Map<String, (Object, Object)> _shell = {
   'searchFieldInset': (ShellMetrics.searchFieldInset, 10.0),
   'searchFieldGlyphGap': (ShellMetrics.searchFieldGlyphGap, 6.0),
   'searchFieldTextSize': (ShellMetrics.searchFieldTextSize, 13.0),
+  'searchFieldCaretHeight': (ShellMetrics.searchFieldCaretHeight, 14.0),
   'searchStripPadding': (
     ShellMetrics.searchStripPadding,
     EdgeInsets.symmetric(horizontal: 18, vertical: 4),

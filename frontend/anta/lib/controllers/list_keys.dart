@@ -73,6 +73,13 @@ class ListKeys {
   /// given up: a list knows the height of what it has built alone.
   static const int _lookings = 8;
 
+  /// How many rows a jump goes past in one frame. The list builds every row it
+  /// is taken past, and rows that leave in one frame cost the square of their
+  /// number, each being looked up among the listeners of what they all follow:
+  /// from one end of 6,000 to the other in one go, the window stood still for
+  /// six seconds.
+  static const int _stride = 100;
+
   /// How much of what the list shows Page Up and Page Down go by, and in what
   /// time: `ScrollAction`'s own.
   static const double _pageShare = 0.8;
@@ -80,6 +87,7 @@ class ListKeys {
 
   List<String> _rows = const [];
   bool _hasMore = false;
+  bool _isReading = false;
 
   /// The row the keys are on, or were last.
   String? _on;
@@ -102,9 +110,14 @@ class ListKeys {
   /// What a key asked for past the last row that is read: to go on by one, or
   /// to the very last.
   ({bool toLast, bool picks})? _goal;
+
+  /// The step that is taken next on the way to a row that was not built as the
+  /// list set out for it; null on none. A new way takes its place, for two at
+  /// once would each find the list where the other has put it.
+  Object? _way;
   bool _isDisposed = false;
 
-  String? _marked;
+  ({String? marked, bool isOnTheWay}) _said = (marked: null, isOnTheWay: false);
   bool _marksAfterFrame = false;
 
   /// The row with the keys while a person can see that it is: by its ring, in
@@ -113,17 +126,26 @@ class ListKeys {
   /// It is still that row while the window is closed, for the menu bar is
   /// there then and has the window back first. Kept, and not looked up as it
   /// is asked for, so that [AppCommands] hears of each change of it.
-  String? get marked => _marked;
+  String? get marked => _said.marked;
+
+  /// Whether the list is going to a row out of view, or on to its very last
+  /// one, and nobody could say which row is meant meanwhile. Kept like
+  /// [marked].
+  bool get isOnTheWay => _said.isOnTheWay;
 
   void _mark() {
     if (_isDisposed) return;
     final on = _on;
-    final marked =
-        on != null && _isKeyed && AppCommands.hasKeys(node) && _isInView(on)
-        ? on
-        : null;
-    if (marked == _marked) return;
-    _marked = marked;
+    final isOnTheWay = _way != null || (_isReading && (_goal?.toLast ?? false));
+    final isMarked =
+        on != null &&
+        !isOnTheWay &&
+        _isKeyed &&
+        AppCommands.hasKeys(node) &&
+        _isInView(on);
+    final said = (marked: isMarked ? on : null, isOnTheWay: isOnTheWay);
+    if (said == _said) return;
+    _said = said;
     AppCommands.instance.refresh();
   }
 
@@ -159,11 +181,16 @@ class ListKeys {
   }
 
   /// The list has [rows] now, in the order they stand in, and [hasMore] to be
-  /// read. While it is read again it says nothing: its rows stay until then.
+  /// read, of which it [isReading] the next page. While it is read again it
+  /// says nothing: its rows stay until then.
   ///
   /// To be called as the page builds, so what follows of it waits for the end
   /// of the frame.
-  void update(List<String> rows, {required bool hasMore}) {
+  void update(
+    List<String> rows, {
+    required bool hasMore,
+    bool isReading = false,
+  }) {
     picks?.update(rows);
     // The rows are other ones to the menu bar too, or have another label, and
     // no page is built anew by a read of its list.
@@ -172,6 +199,7 @@ class ListKeys {
     final before = _rows;
     _rows = rows;
     _hasMore = hasMore;
+    _isReading = isReading;
     node.skipTraversal = rows.isEmpty;
     final on = _on;
     final isGone = on != null && !rows.contains(on);
@@ -324,10 +352,26 @@ class ListKeys {
   }
 
   void _onAnyPointer(PointerEvent event) {
-    if (event is! PointerDownEvent) return;
-    _isKeyed = _isTabbed = false;
-    _goal = null;
+    switch (event) {
+      case PointerDownEvent():
+        _isKeyed = _isTabbed = false;
+      // The wheel or two fingers. Beside the list they are not about it.
+      case PointerSignalEvent() || PointerPanZoomStartEvent()
+          when (_way != null || _goal != null) &&
+              node.rect.contains(event.position):
+        break;
+      default:
+        return;
+    }
+    _stay();
     _show();
+  }
+
+  /// Where the list was going to it goes no further: the person scrolls it, or
+  /// has gone on to something else.
+  void _stay() {
+    _goal = null;
+    _way = null;
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -375,7 +419,7 @@ class ListKeys {
         }
       case LogicalKeyboardKey.pageUp || LogicalKeyboardKey.pageDown
           when held == none:
-        _goal = null;
+        _stay();
         _turnPage(event.logicalKey == LogicalKeyboardKey.pageUp ? -1 : 1);
       // The framework would take the keys to another column.
       case LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight
@@ -403,28 +447,22 @@ class ListKeys {
       default:
         return KeyEventResult.ignored;
     }
+    _mark();
     return KeyEventResult.handled;
   }
 
   /// Edit ▸ Delete as it is chosen. The key it shows is [_onKey]'s, for Flutter
   /// has one before the menu bar does. With the keys in the list, or the item
   /// is off.
-  ///
-  /// The menu bar is there while the window is closed too, when nobody sees
-  /// which row this is: chosen then it only brings the window back. The app is
-  /// told a quarter of a second after the window went; sooner than that the row
-  /// has just been seen.
-  void delete() {
-    final app = WidgetsBinding.instance.lifecycleState;
-    if (app != AppLifecycleState.hidden) _delete(wasRinged: _isKeyed);
-  }
+  void delete() => _delete(wasRinged: _isKeyed);
 
   /// What is picked goes, or nothing while the mode has nothing picked. Else
   /// the row with the keys does, once it can be seen that they are on it: by
   /// the ring, if it was there before the press, or by the fill of the open
   /// note. A row that nothing marked is only shown, and the next press deletes
-  /// it.
+  /// it; so is one that the list was only passing on its way.
   void _delete({required bool wasRinged}) {
+    final isPassing = isOnTheWay;
     _goal = null;
     if (picks case final picks? when picks.isActive) {
       if (picks.count > 0) onDelete(null);
@@ -433,7 +471,7 @@ class ListKeys {
     final open = openId();
     final on = _on ?? (_rows.contains(open) ? open : null);
     if (on == null) return;
-    if (on == open || (wasRinged && _isInView(on))) {
+    if (on == open || (wasRinged && !isPassing && _isInView(on))) {
       onDelete(on);
     } else {
       _isKeyed = true;
@@ -515,29 +553,46 @@ class ListKeys {
 
   /// Where the row's text begins, for there is no pointer to open it at.
   void _openMenu(String id) => _reveal(
-    then: (box) => onMenu(
-      id,
-      box.localToGlobal(
-        Offset(ShellMetrics.listTextInset, box.size.height / 2),
-      ),
-    ),
+    then: (box) {
+      // They can go elsewhere on a long way.
+      if (!node.hasPrimaryFocus) return;
+      onMenu(
+        id,
+        box.localToGlobal(
+          Offset(ShellMetrics.listTextInset, box.size.height / 2),
+        ),
+      );
+    },
   );
 
   /// Brings the row with the keys into view with the one on either side of it,
   /// and [then] calls back with its box. At once and not in a movement, which
-  /// a key held down would outrun.
+  /// a key held down would outrun; to one that is not built it is a way of
+  /// some frames, which [_stay] ends.
   void _reveal({ValueChanged<RenderBox>? then, int lookings = _lookings}) {
+    _way = null;
+    _look(then: then, lookings: lookings);
+    _mark();
+  }
+
+  /// One frame of that: the row where it is built, else a step on the way.
+  void _look({required ValueChanged<RenderBox>? then, required int lookings}) {
     final id = _on;
     final at = id == null ? -1 : _rows.indexOf(id);
     if (at < 0 || !scroll.hasClients) return;
     final position = scroll.position;
     if (!position.hasContentDimensions) return;
-    void lookAgain() {
+    void lookAgain({bool isOnTheWay = false}) {
       if (lookings == 0) return;
+      final way = _way = Object();
       WidgetsBinding.instance
         ..addPostFrameCallback((_) {
-          if (!_isDisposed && _on == id) {
-            _reveal(then: then, lookings: lookings - 1);
+          if (_isDisposed || !identical(way, _way)) return;
+          if (_on == id) {
+            _reveal(then: then, lookings: isOnTheWay ? lookings : lookings - 1);
+          } else {
+            _way = null;
+            _mark();
           }
         })
         ..scheduleFrame();
@@ -545,8 +600,9 @@ class ListKeys {
 
     final box = rings.boxOf(id!);
     if (box == null) {
-      _jumpTo(_placeOf(at));
-      lookAgain();
+      final (:offset, :isOnTheWay) = _placeOf(at);
+      // A way that comes no further is given up like a row that is not found.
+      lookAgain(isOnTheWay: _jumpTo(offset) && isOnTheWay);
       return;
     }
     final least = at < _rows.length - 1 || _hasMore
@@ -577,18 +633,32 @@ class ListKeys {
       ).getOffsetToReveal(box, atEnd ? 1 : 0).offset;
 
   /// Where the row at [at], which is not built, is to be looked for: as far
-  /// from the nearest one that is as the rows between them are high.
-  double _placeOf(int at) {
-    if (at == 0) return scroll.position.minScrollExtent;
+  /// from the nearest one that is as the rows between them are high. Further
+  /// than a [_stride] away it is the end of one on the way there.
+  ({double offset, bool isOnTheWay}) _placeOf(int at) {
+    final (:box, :rows) = _nearestBuilt(at);
+    final isOnTheWay = rows.abs() > _stride;
+    if (at == 0 && !isOnTheWay) {
+      return (offset: scroll.position.minScrollExtent, isOnTheWay: false);
+    }
+    if (box == null) return (offset: scroll.offset, isOnTheWay: false);
+    final by = rows.clamp(-_stride, _stride);
+    return (
+      offset: _offsetOf(box, atEnd: false) + by * box.size.height,
+      isOnTheWay: isOnTheWay,
+    );
+  }
+
+  /// The built row nearest to the one at [at], and how many rows down from it
+  /// that is, less than none for up; null while none is built.
+  ({RenderBox? box, int rows}) _nearestBuilt(int at) {
     for (var away = 1; away < _rows.length; away++) {
       for (final near in [at - away, at + away]) {
         if (near < 0) continue;
-        if (_neighbour(near) case final box?) {
-          return _offsetOf(box, atEnd: false) + (at - near) * box.size.height;
-        }
+        if (_neighbour(near) case final box?) return (box: box, rows: at - near);
       }
     }
-    return scroll.offset;
+    return (box: null, rows: 0);
   }
 
   /// Whether that was another place than it is at.
