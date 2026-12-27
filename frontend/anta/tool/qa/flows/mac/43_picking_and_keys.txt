@@ -74,7 +74,9 @@ key down
 key enter --wait id:editor-body
 tap id:nav-back --wait-gone id:editor-body
 
-# Delete asks, and leaves the list without its one row.
+# Delete asks, and leaves the list without its one row. It takes only a row that
+# is seen to have the keys, and the tap took the ring away.
+key down
 key meta+backspace --wait id:sheet-confirm
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 wait "January" --gone
