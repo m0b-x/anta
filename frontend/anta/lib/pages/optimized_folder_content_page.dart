@@ -318,8 +318,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// In a list column, the orders that drags gave the two groups and that are
   /// not read back yet.
-  final DraggedOrder _draggedFolders = DraggedOrder();
-  final DraggedOrder _draggedNotes = DraggedOrder();
+  late final DraggedOrder _draggedFolders = DraggedOrder(
+    onLapse: () => setState(() {}),
+  );
+  late final DraggedOrder _draggedNotes = DraggedOrder(
+    onLapse: () => setState(() {}),
+  );
 
   /// Both of the bars that can replace the tall sliver one are shorter than
   /// it, so keeping the scroll offset across a swap would carry every row up
@@ -391,10 +395,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   bool _isDraggingMulti = false;
 
   /// In the Mac's list, the group a drag of several rows by a handle stays in,
-  /// null for one onto a folder; and how many rows such a drag takes, which the
-  /// lifted one says until it has landed.
+  /// null for one onto a folder; and the rows such a drag took as it began,
+  /// whatever is picked or let go of by its end. The lifted one says how many
+  /// until it has landed.
   MovableItemKind? _reorderedKind;
-  int _reorderedCount = 1;
+  Set<MovableItemRef> _reordered = const {};
 
   /// Up from the first await of [_deleteSelected] until it returns, so a
   /// second tap during the settings read neither stacks a second dialog nor
@@ -573,21 +578,23 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _subscribeToContentChanges() {
     _folderChangesSub = _folderStorageService.changes.listen((change) {
       _openNote?.folders.heard(change.folderId);
-      if (change.type == FolderChangeType.deleted ||
-          (change.type == FolderChangeType.moved &&
-              change.parentId != widget.folderId)) {
-        _letGoOf(change.folderId);
-      }
+      _heardOfRow(
+        change.folderId,
+        isDeleted: change.type == FolderChangeType.deleted,
+        isMoved: change.type == FolderChangeType.moved,
+        parentId: change.parentId,
+      );
       _followFolder(change);
       _scheduleCountRefresh();
     });
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen((change) {
       _openNote?.heard(change.noteId);
-      if (change.type == NoteChangeType.deleted ||
-          (change.type == NoteChangeType.moved &&
-              change.folderId != widget.folderId)) {
-        _letGoOf(change.noteId);
-      }
+      _heardOfRow(
+        change.noteId,
+        isDeleted: change.type == NoteChangeType.deleted,
+        isMoved: change.type == NoteChangeType.moved,
+        parentId: change.folderId,
+      );
       _scheduleCountRefresh();
     });
     _shareFactsSub = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
@@ -1322,6 +1329,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _shareRefreshDebounce?.cancel();
     _countDebounce?.cancel();
     ShareLeaveVoice.exit(this);
+    _draggedFolders.drop();
+    _draggedNotes.drop();
     _openNote?.dispose();
     _keys?.dispose();
     _picks?.dispose();
@@ -1449,7 +1458,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       AppCommands.hasKeys(_keys!.node) &&
       _pickable.any((row) => row.ref != null);
 
-  bool _isListed(String id) => _entries.any((entry) => _idOf(entry) == id);
+  /// Whether the row [id] is one of this list still: not one that has left and
+  /// is drawn until the list is read again.
+  bool _isListed(String id) =>
+      !(_picks?.hasLeft(id) ?? false) &&
+      _entries.any((entry) => _idOf(entry) == id);
 
   /// Every row of the folder that can be picked, with the notes that no page of
   /// the list has brought yet.
@@ -1485,14 +1498,32 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       ? KeyEventResult.handled
       : KeyEventResult.ignored;
 
-  /// The row [id] is gone from this folder. On the phone the selection counts
-  /// it until it ends.
-  void _letGoOf(String id) => _picks?.left(id);
+  /// What a change says of the row [id] and this folder, for the picking. The
+  /// phone's selection counts one that has left until it ends.
+  void _heardOfRow(
+    String id, {
+    required bool isDeleted,
+    required bool isMoved,
+    required String? parentId,
+  }) {
+    if (!isDeleted && parentId == widget.folderId) {
+      _picks?.cameBack(id);
+    } else if (isDeleted || isMoved) {
+      _picks?.left(id);
+    }
+  }
+
+  /// Ends the selection by the person's word, in the Mac's list with a read
+  /// for all of its rows that is under way.
+  void _endSelection() {
+    final picks = _picks;
+    picks == null ? _selection.clear() : picks.end();
+  }
 
   /// Has the column beside the list say what is picked here, with a way out.
   void _showPicked() => _column?.showPicked(
     _selection.isActive ? _selection.count : null,
-    onCancel: _selection.clear,
+    onCancel: _endSelection,
   );
 
   /// Multi-item reorder.
@@ -1519,8 +1550,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }) {
     final draggedItem = source[oldIndex];
     final draggedRef = refOf(draggedItem);
-    final selectionContainsDragged = _selection.contains(draggedRef);
-    final isMulti = selectionContainsDragged && _selection.count > 1;
+    final taken = _isSeated ? _reordered : _selection.items;
+    final isMulti = taken.length > 1 && taken.contains(draggedRef);
 
     if (!isMulti) {
       // `onReorderItem` hands over the post-removal index, so it can be used
@@ -1543,8 +1574,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     var unselectedBeforeTarget = 0;
     for (var i = 0; i < source.length; i++) {
       final item = source[i];
-      final inSelection = _selection.contains(refOf(item));
-      if (inSelection) {
+      if (taken.contains(refOf(item))) {
         selected.add(item);
       } else {
         final positionWithoutDragged = i < oldIndex ? i : i - 1;
@@ -1574,8 +1604,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// default behavior with no extra rebuilds.
   void _onReorderStart(int index) {
     if (_isSeated) {
-      _reorderedCount = _countTakenBy(index);
-      if (_reorderedCount > 1) {
+      _reordered = _takenBy(index);
+      if (_reordered.length > 1) {
         setState(() {
           _isDraggingMulti = true;
           _reorderedKind = (_entries[index] as _ItemEntry).item.kind;
@@ -1597,24 +1627,21 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
-  /// How many rows of the Mac's list a drag by the handle of the [index]th one
+  /// The rows of the Mac's list that a drag by the handle of the [index]th one
   /// takes: all that are picked and there of its group, or it alone where it is
   /// none of them.
-  int _countTakenBy(int index) {
+  Set<MovableItemRef> _takenBy(int index) {
     final entry = _entries[index];
-    if (entry is! _ItemEntry ||
-        !_selection.contains(_refForContentItem(entry.item))) {
-      return 1;
-    }
-    var count = 0;
-    for (final other in _entries) {
-      if (other is _ItemEntry &&
-          other.item.kind == entry.item.kind &&
-          _selection.contains(_refForContentItem(other.item))) {
-        count++;
-      }
-    }
-    return count;
+    if (entry is! _ItemEntry) return const {};
+    final lifted = _refForContentItem(entry.item);
+    if (!_selection.contains(lifted)) return {lifted};
+    return {
+      for (final other in _entries)
+        if (other is _ItemEntry && other.item.kind == entry.item.kind)
+          if (_refForContentItem(other.item) case final ref
+              when _selection.contains(ref))
+            ref,
+    };
   }
 
   /// Whether rows of [kind] that are picked are dragged now: onto a folder all
@@ -1677,7 +1704,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         SetOptimizedNotesLabel(noteIds: noteIds, label: picked),
       );
     }
-    _selection.clear();
+    _endSelection();
   }
 
   Future<void> _moveSelected() async {
@@ -1759,7 +1786,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         share: true,
       ),
     );
-    _selection.clear();
+    _endSelection();
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24).
@@ -1864,6 +1891,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// the notes a failed read owes it, and rows held in place take their order.
   void _refreshByHand() {
     _openNote?.release();
+    _draggedFolders.drop();
+    _draggedNotes.drop();
     if (_isSeated) setState(() => _refreshes++);
     _refreshData();
   }
@@ -2206,6 +2235,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         moveHistoryCount: snapshot.data ?? 0,
         onSortBy: _showQuickSortOptions,
         onSelect: () {
+          _picks?.callOff();
           _selection.activate();
           _keys?.take();
         },
@@ -2264,7 +2294,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   void _onBackIntercepted() {
     if (_column case final seat? when !seat.isShown) return;
     if (_selection.isActive) {
-      _selection.clear();
+      _endSelection();
       return;
     }
     if (_searching) {
@@ -3535,7 +3565,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           ? RowReorder(
               idAt: (index) => _idOf(entries[index]),
               proxyDecorator: (child, index, animation) =>
-                  DraggedCountBadge(count: _reorderedCount, child: child),
+                  DraggedCountBadge(count: _reordered.length, child: child),
               onStart: _onReorderStart,
               onEnd: _onReorderEnd,
               onReorder: _onReorderEntry,
@@ -3832,9 +3862,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       _reorderPending = changed.isNotEmpty;
       if (_isSeated) {
         for (final kind in changed) {
-          _draggedOf(
-            kind,
-          ).dragged(idsOf(reordered, kind), before: idsOf(before, kind));
+          _draggedOf(kind).dragged(
+            idsOf(reordered, kind),
+            before: idsOf(before, kind),
+            drag: reordered,
+          );
         }
       }
     });
@@ -3971,7 +4003,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       return;
     }
     for (final kind in changed) {
-      _draggedOf(kind).written();
+      _draggedOf(kind).written(reordered);
     }
     if (!mounted) return;
     // Covered by now, the page reads its rows when it is back in front.

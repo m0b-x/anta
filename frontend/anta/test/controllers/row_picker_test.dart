@@ -156,10 +156,15 @@ void main() {
     expect(selection.isActive, isFalse);
   });
 
-  test('all of them', () {
+  test('all of them, after which the next stretch begins where the last one '
+      'went', () {
     picker.cameTo('b');
-    stretch('c');
+    stretch('d');
     picker.pickAll([for (final id in 'abcdef'.split('')) ref(id)]);
     expect(picked(), 'abcdef');
+    selection.clear();
+    picker.ended();
+    stretch('e');
+    expect(picked(), 'de');
   });
 }

@@ -88,7 +88,8 @@ class ListKeys {
   /// be the one that shows it.
   bool _wasRinged = false;
 
-  /// Whether that key is the one that goes from control to control.
+  /// Whether that key is the one that goes from control to control, and has not
+  /// brought the keys to the list yet.
   bool _isTabbed = false;
 
   /// What a key asked for past the last row that is read: to go on by one, or
@@ -109,6 +110,7 @@ class ListKeys {
   /// To be called as the page builds, so what follows of it waits for the end
   /// of the frame.
   void update(List<String> rows, {required bool hasMore}) {
+    picks?.update(rows);
     final before = _rows;
     _rows = rows;
     _hasMore = hasMore;
@@ -180,12 +182,20 @@ class ListKeys {
     if (meaning == RowPress.opens) open();
   }
 
-  /// Another note is open beside the list. The keys are on its row then, for
-  /// the arrows to go on from what the person looks at, unless a ring or a
-  /// selection says that they are elsewhere.
+  /// The open note whose row [followOpen] came to last, whether the keys went
+  /// to it or not.
+  String? _followed;
+
+  /// Something is new about the note open beside the list. Where it is another
+  /// one the keys are on its row then, for the arrows to go on from what the
+  /// person looks at, unless a ring or a selection says that they are
+  /// elsewhere.
   void followOpen() {
     final open = openId();
+    if (open == _followed) return;
+    _followed = null;
     if (open == null || !_rows.contains(open)) return;
+    _followed = open;
     if (_isRinged || (picks?.isActive ?? false)) return;
     _on = open;
     picks?.cameTo(open);
@@ -221,6 +231,7 @@ class ListKeys {
       if (_on case final on?) picks?.cameTo(on);
     }
     if (isChosen || _isTabbed) _reveal();
+    _isTabbed = false;
   }
 
   static final Set<LogicalKeyboardKey> _modifiers = {

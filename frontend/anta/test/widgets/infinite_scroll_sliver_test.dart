@@ -348,7 +348,7 @@ void main() {
                 onLoadMore: () => told.add('read'),
                 reorder: isByHand
                     ? RowReorder(
-                        idAt: (index) => rows.elementAtOrNull(index),
+                        idAt: (index) => rows[index],
                         onStart: (index) => told.add('lifted $index'),
                         onEnd: () => told.add('over'),
                         onReorder: (from, to) => told.add('$from to $to'),
@@ -457,6 +457,77 @@ void main() {
       expect(told, ['lifted 1', 'over']);
       expect(find.byKey(lifted), findsNothing);
       expect(find.text('row 1'), findsOneWidget);
+    });
+
+    for (final (name, isLetGo) in [
+      ('let go where it was', true),
+      ('called off as a row leaves', false),
+    ]) {
+      testWidgets('of the very last row, $name, is nothing to the rows that '
+          'are read after it', (tester) async {
+        await tester.pumpWidget(list(hasMore: false));
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        final drag = await tester.startGesture(
+          tester.getCenter(find.text('row 19')),
+          pointer: pointer,
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(0, 4));
+        await tester.pump();
+        expect(told, ['lifted 19']);
+        if (isLetGo) {
+          await drag.up();
+          await tester.pumpAndSettle();
+        }
+        for (final hasMore in [false, false, true]) {
+          await tester.pumpWidget(list(count: 19, hasMore: hasMore));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+        expect(told, ['lifted 19', 'over']);
+        expect(find.text('row 18'), findsOneWidget);
+        if (!isLetGo) await drag.up();
+      });
+    }
+
+    testWidgets('of the last row that is read ends where it leaves and more '
+        'are said to follow', (tester) async {
+      await tester.pumpWidget(list(hasMore: false));
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+      final drag = await tester.startGesture(
+        tester.getCenter(find.text('row 19')),
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 4));
+      await tester.pump();
+      await tester.pumpWidget(list(count: 19));
+      await tester.pump();
+      expect(told, ['lifted 19', 'over']);
+      expect(find.byKey(lifted), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(told.where((said) => said != 'read'), ['lifted 19', 'over']);
+    });
+
+    testWidgets('that another begins under ends then, and Escape is given back '
+        'once', (tester) async {
+      final drag = await lift(tester);
+      final other = await tester.startGesture(
+        tester.getCenter(find.text('row 8')),
+        pointer: pointer + 1,
+        kind: PointerDeviceKind.touch,
+      );
+      await other.moveBy(const Offset(0, kTouchSlop + 1));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(told, ['lifted 1', 'over', 'lifted 8']);
+      await other.up();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(told.take(4), ['lifted 1', 'over', 'lifted 8', 'over']);
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
     });
 
     testWidgets('ends with the list, and leaves Escape to others', (

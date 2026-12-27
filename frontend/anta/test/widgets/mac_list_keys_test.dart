@@ -7,6 +7,7 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
@@ -124,6 +125,17 @@ void main() {
       await _tabInto(tester);
       expect(_ringed(tester), ['s44']);
       expect(_offset(tester), lessThan(offset));
+
+      // The Tab was the last key there was, and has had its row.
+      for (var i = 0; i < 4; i++) {
+        await _wheel(tester, 500);
+      }
+      final left = _offset(tester);
+      beside.requestFocus();
+      await settle(tester);
+      _listNode(tester).requestFocus();
+      await settle(tester);
+      expect(_offset(tester), left);
     });
 
     testWidgets('does not stop at a list with no rows', (tester) async {
@@ -193,6 +205,36 @@ void main() {
       await _openField(tester, seated, 's42');
       await _press(tester, up);
       expect(_ringed(tester), ['s43']);
+    });
+
+    testWidgets('has them stay on its row through a save of the open note', (
+      tester,
+    ) async {
+      // The oldest first, so that the save takes the open note's row out of
+      // what is read, and the list reads it for itself.
+      final seated = await pump(
+        tester,
+        library: (library) => library.folders.update(
+          'training',
+          (folder) =>
+              folder.copyWith(noteSortOrder: NotesSortOrder.updatedAsc.name),
+        ),
+      );
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's2');
+      seated.library.saveNote('s2', title: 'Hills');
+      await settle(tester);
+      // Picked with the open one, which is let go of, and then let go of too.
+      for (final id in ['s5', 's2', 's5']) {
+        await SeatedListHarness.clickWith(tester, command, _row(id));
+      }
+      expect(_count(tester), isNull);
+      expect(_ringed(tester), isEmpty);
+      seated.library.saveNote('s2', title: 'Hills again');
+      await settle(tester);
+      expect(find.text('Hills again'), findsOneWidget);
+      await _press(tester, down);
+      expect(_ringed(tester), ['s6']);
     });
   });
 
@@ -712,6 +754,43 @@ void main() {
       expect(_ringed(tester), ['s45']);
       await delete(tester);
       expect(seated.library.acts, ['delete s45']);
+
+      // Past the edge and no further, where the row is built still.
+      seated.library.acts.clear();
+      expect(_ringed(tester), ['s44']);
+      final top = tester.getTopLeft(find.byType(CustomScrollView)).dy;
+      await _wheel(tester, tester.getBottomLeft(_row('s44')).dy - top + 1);
+      final beyond = find.bySemanticsIdentifier(
+        SemanticsIds.browserRow('s44'),
+        skipOffstage: false,
+      );
+      expect(tester.getBottomLeft(beyond).dy, lessThan(top));
+      await delete(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(tester.getTopLeft(_row('s44')).dy, greaterThanOrEqualTo(top));
+      await delete(tester);
+      expect(seated.library.acts, ['delete s44']);
+    });
+
+    testWidgets('says nothing to a row that has left and is drawn still', (
+      tester,
+    ) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await _press(tester, down);
+      final read = seated.library.notesGate = Completer<void>();
+      seated.library.moveNote('s45', to: 'week');
+      await settle(tester);
+      expect(_ringed(tester), ['s45']);
+      await delete(tester);
+      expect(seated.library.acts, isEmpty);
+      read.complete();
+      await settle(tester);
+      expect(_ringed(tester), ['s44']);
+      await delete(tester);
+      expect(seated.library.acts, ['delete s44']);
     });
 
     testWidgets('deletes the open note after a mere click, for its row has the '
@@ -793,6 +872,39 @@ void main() {
         expect(_count(tester), isNull);
       });
     }
+
+    testWidgets('gives way to the mode of More that is chosen before the rows '
+        'are read', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final gate = seated.library.wholeReadGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      await tester.tap(find.byType(FolderOverflowMenu));
+      await settle(tester);
+      await tester.tap(find.text(l10n.select));
+      await settle(tester);
+      gate.complete();
+      await settle(tester);
+      expect(_count(tester), 0);
+    });
+
+    testWidgets('goes on though one of the picked rows leaves before the rest '
+        'is read, and leaves that out', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await _press(tester, down);
+      await _press(tester, down, held: shift);
+      expect(_picked(tester), ['s45', 's44']);
+      final gate = seated.library.wholeReadGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      seated.library.moveNote('s44', to: 'week');
+      await settle(tester);
+      expect(_picked(tester), ['s45']);
+      gate.complete();
+      await settle(tester);
+      expect(_count(tester), 45);
+    });
 
     testWidgets('that cannot be read says so, and leaves what was picked', (
       tester,

@@ -182,6 +182,55 @@ void main() {
     expect(picked(), 'd');
   });
 
+  group('a row that left and is drawn still', () {
+    setUp(() async {
+      picks.left('c');
+      await turn();
+    });
+
+    test('is picked by nothing', () {
+      expect(command('c'), RowPress.nothing);
+      expect(shift('c'), RowPress.nothing);
+      picks.add(ref('c'));
+      expect(selection.isActive, isFalse);
+      command('b');
+      shift('d');
+      expect(picked(), 'bd');
+      picks.end();
+      picks.cameTo('b');
+      picks.stretchTo('d');
+      expect(picked(), 'bd');
+      picks.end();
+      picks.add(ref('a'));
+      expect(click('c'), RowPress.nothing);
+      expect(picked(), 'a');
+    });
+
+    test('is not picked with the open note\'s', () {
+      open = 'c';
+      command('a');
+      expect(picked(), 'a');
+    });
+
+    test('is one like the others once it is back', () {
+      picks.cameBack('c');
+      expect(command('c'), RowPress.picks);
+      expect(picked(), 'c');
+    });
+
+    test('is remembered until the list is read without it', () {
+      picks.update(rows.split(''));
+      expect(picks.hasLeft('c'), isTrue);
+      expect(command('c'), RowPress.nothing);
+      rows = 'abdef';
+      picks.update(rows.split(''));
+      expect(picks.hasLeft('c'), isFalse);
+      rows = 'abcdef';
+      picks.update(rows.split(''));
+      expect(command('c'), RowPress.picks);
+    });
+  });
+
   group('all of the rows', () {
     List<MovableItemRef> all() => [
       for (final id in 'abcdefgh'.split('')) ref(id),
@@ -211,13 +260,35 @@ void main() {
       });
     }
 
-    test('are not picked over another pick', () async {
-      final asked = picks.pickAll();
+    for (final (name, act) in <(String, void Function())>[
+      ('another pick', () => command('b')),
+      ('a stretch by the keys', () => picks.stretchTo('b')),
+      ('Select in the menu of a row', () => picks.add(ref('b'))),
+    ]) {
+      test('are not picked over $name', () async {
+        final asked = picks.pickAll();
+        act();
+        await turn();
+        read.complete(all());
+        await asked;
+        expect(picked(), 'b');
+      });
+    }
+
+    test('are picked though one of those that were leaves meanwhile, and '
+        'without it', () async {
       command('b');
+      command('d');
       await turn();
+      final asked = picks.pickAll();
+      picks.left('d');
+      await turn();
+      expect(picked(), 'b');
+      rows = 'abcef';
+      picks.update(rows.split(''));
       read.complete(all());
       await asked;
-      expect(picked(), 'b');
+      expect(picked(), 'abcefgh');
     });
 
     test(

@@ -4,11 +4,14 @@ import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/utils/dragged_order.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
@@ -862,6 +865,15 @@ void main() {
         _opacity(tester, id),
     ];
 
+    /// On from [_liftHandle], to where the lifted row alone would stand under
+    /// the next two.
+    Future<void> pastTwo(WidgetTester tester, TestGesture drag) async {
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
     testWidgets('a drag by the handle takes the picked rows of its group: it '
         'says how many at the lifted one\'s start, and dims the others', (
       tester,
@@ -878,8 +890,7 @@ void main() {
         tester.getTopLeft(badge.first) - tester.getTopLeft(lifted),
         ShellMetrics.dragBadgeOffset,
       );
-      await drag.moveBy(const Offset(0, 100));
-      await tester.pump(const Duration(milliseconds: 50));
+      await pastTwo(tester, drag);
       await drag.up();
       await settle(tester);
       expect(dimmed(tester), everyElement(1));
@@ -925,6 +936,37 @@ void main() {
       expect(_picked(tester), ['autumn', 's45', 's43']);
       await _escape(tester);
       expect(_count(tester), isNull);
+    });
+
+    testWidgets('a drag by the handle moves the rows it took, though the '
+        'selection ends before they have come to rest', (tester) async {
+      final seated = await pickThree(tester);
+      final drag = await _liftHandle(tester, 's45');
+      await pastTwo(tester, drag);
+      await drag.up();
+      await _escape(tester);
+      expect(_count(tester), isNull);
+      expect(_notes(tester).take(4), ['s44', 's45', 's43', 's42']);
+      expect(seated.library.reorders.written, hasLength(1));
+    });
+
+    testWidgets('outlives a drag by the handle of its very last row, once that '
+        'leaves', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addNote('w2', 'Hills', folderId: 'winter')
+          ..sortByHand('winter'),
+      );
+      await seated.openFolder(tester, 'winter');
+      final [first, last] = _notes(tester);
+      final drag = await _liftHandle(tester, last);
+      await drag.up();
+      await settle(tester);
+      seated.library.removeNote(last);
+      await settle(tester);
+      await pick(tester, first);
+      expect(_picked(tester), [first]);
     });
 
     testWidgets(
@@ -1001,6 +1043,63 @@ void main() {
       expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
     });
 
+    testWidgets('by the second Escape from a sidebar over the list, which the '
+        'first one closes', (tester) async {
+      final seated = await pump(tester, surface: small);
+      await seated.openFolder(tester, 'winter');
+      await pick(tester, 'w1');
+      await tester.tap(_id(SemanticsIds.shellSidebarShow));
+      await settle(tester);
+      final folders = _id(SemanticsIds.sidebarRoot);
+      Focus.of(
+        tester.element(
+          find.descendant(of: folders, matching: find.byType(Text)).first,
+        ),
+      ).requestFocus();
+      await settle(tester);
+      expect(folders.hitTestable(), findsOneWidget);
+      await _escape(tester);
+      expect(folders.hitTestable(), findsNothing);
+      expect(_count(tester), 1);
+      await _escape(tester);
+      expect(_count(tester), isNull);
+    });
+
+    final ways = <String, Future<void> Function(WidgetTester tester)>{
+      'the button beside the list': (tester) =>
+          tester.tap(_id(SemanticsIds.selectionCancel)),
+      'the way back': (_) => AppNavigator.goBack(),
+      'a label': (tester) async {
+        await tester.tap(_id(SemanticsIds.selectionLabel));
+        await settle(tester);
+        await tester.tap(_id(SemanticsIds.labelSwatch('blue')));
+      },
+      'a copy': (tester) async {
+        await tester.tap(_id(SemanticsIds.selectionSendCopy));
+        await settle(tester);
+        await tester.tap(find.text(l10n.exportAsText));
+      },
+    };
+    for (final MapEntry(key: name, value: end) in ways.entries) {
+      testWidgets('by $name, though all of the rows are being read for it', (
+        tester,
+      ) async {
+        final seated = await open(tester);
+        final gate = seated.library.wholeReadGate = Completer<void>();
+        await tester.sendKeyDownEvent(command);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyUpEvent(command);
+        await settle(tester);
+        expect(seated.library.wholeReads, ['winter']);
+        await end(tester);
+        await settle(tester);
+        expect(_count(tester), isNull);
+        gate.complete();
+        await settle(tester);
+        expect(_count(tester), isNull);
+      });
+    }
+
     testWidgets('by the first Escape under a tooltip of the picked row', (
       tester,
     ) async {
@@ -1069,6 +1168,63 @@ void main() {
       await settle(tester);
       expect(_count(tester), isNull);
       expect(seated.controller.picked, isNull);
+    });
+  });
+
+  group('a row that has left and is drawn still', () {
+    /// Training from which s44 was moved, and which is not read since.
+    Future<(SeatedListHarness, Completer<void>)> left(
+      WidgetTester tester,
+    ) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'training');
+      final read = seated.library.notesGate = Completer<void>();
+      seated.library.moveNote('s44', to: 'week');
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+      return (seated, read);
+    }
+
+    testWidgets('is picked by no click, and not deleted with what a stretch '
+        'over it picks', (tester) async {
+      final (seated, read) = await left(tester);
+      await pick(tester, 's44');
+      expect(_count(tester), isNull);
+      await pick(tester, 's45');
+      await stretch(tester, 's43');
+      expect(_picked(tester), ['s45', 's43']);
+      read.complete();
+      await settle(tester);
+      expect(_picked(tester), ['s45', 's43']);
+      await tester.tap(_id(SemanticsIds.selectionDelete));
+      await settle(tester);
+      expect(seated.library.acts, ['delete s45', 'delete s43']);
+    });
+
+    testWidgets('is picked again once it is back', (tester) async {
+      final (seated, _) = await left(tester);
+      seated.library.moveNote('s44', to: 'training');
+      await settle(tester);
+      await pick(tester, 's44');
+      expect(_picked(tester), ['s44']);
+    });
+
+    testWidgets('is picked again where the list was read without it and then '
+        'with it, and nothing was said', (tester) async {
+      final (seated, read) = await left(tester);
+      read.complete();
+      await settle(tester);
+      expect(_notes(tester).take(2), ['s45', 's43']);
+      seated.library.notes.update(
+        's44',
+        (note) => note.copyWith(folderId: 'training'),
+      );
+      seated.library.retitle('s45', 'Hills');
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+      await pick(tester, 's44');
+      expect(_picked(tester), ['s44']);
     });
   });
 
@@ -1267,6 +1423,51 @@ void main() {
       read.complete();
       await settle(tester);
       expect(_notes(tester).take(3), ['s43', 's44', 's45']);
+    });
+
+    /// The drag is written, and what is read after it has the order from before
+    /// it: another device put that back meanwhile.
+    Future<SeatedListHarness> putBack(WidgetTester tester) async {
+      final (seated, gate) = await dragged(tester);
+      final read = seated.library.notesGate = Completer<void>();
+      gate.complete();
+      await tester.pump();
+      seated.library.placeNote('s45', -5000);
+      read.complete();
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s44', 's43', 's45']);
+      return seated;
+    }
+
+    testWidgets('is let go of with the list', (tester) async {
+      final seated = await putBack(tester);
+      await seated.openFolder(tester, 'winter');
+      expect(
+        find.byType(OptimizedFolderContentPage, skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.pump(DraggedOrder.lateness);
+    });
+
+    testWidgets('gives way to the order from before it, where that stands a '
+        'while after its write', (tester) async {
+      await putBack(tester);
+      await tester.pump(DraggedOrder.lateness);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+    });
+
+    testWidgets('gives way to that order at once where the person has the list '
+        'read again', (tester) async {
+      await putBack(tester);
+      await _escape(tester);
+      await tester.tap(
+        find.descendant(of: _bar, matching: find.byIcon(Icons.more_vert)),
+      );
+      await settle(tester);
+      await tester.tap(_id(SemanticsIds.listMenuRefresh));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
     });
 
     testWidgets('takes further rows at its end', (tester) async {

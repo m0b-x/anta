@@ -139,9 +139,11 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
     final reorder = widget.reorder;
     if (reorder == null || _countOf(oldWidget) != _countOf(widget)) {
       // Called off by the framework, which tells nobody.
+      _lifted = null;
       _endReorder(isBuilding: true);
     } else if (_lifted case final lifted?
-        when reorder.idAt(lifted.index) != lifted.id) {
+        when lifted.index >= widget.items.length ||
+            reorder.idAt(lifted.index) != lifted.id) {
       // Not called off by it, which would now drop the row that came there.
       _callOffReorder(isBuilding: true);
     }
@@ -154,6 +156,8 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
       widget.items.length + (widget.hasMore ? 1 : 0);
 
   void _startReorder(int index) {
+    // Of the drag before it, where that ended and nobody was told.
+    _endReorder();
     _reordering = widget.reorder;
     _lifted = (index: index, id: widget.reorder?.idAt(index));
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);

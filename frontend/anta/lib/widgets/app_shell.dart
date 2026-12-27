@@ -224,10 +224,12 @@ class _AppShellState extends State<AppShell>
 
   /// Ends what is picked in the list from wherever the keys are in the shell:
   /// the list's page answers this Escape itself, and the sidebar and the
-  /// button in the detail are not in it.
+  /// button in the detail are not in it. One from a sidebar over the content
+  /// is the sidebar's, under which the list lies ([_onKeyNobodyTook]).
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final picked = widget.controller.picked;
     if (picked == null ||
+        _isOver && _sidebarKeys.hasFocus ||
         event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
       return KeyEventResult.ignored;

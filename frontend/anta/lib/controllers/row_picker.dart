@@ -99,10 +99,10 @@ class RowPicker {
     _selection.letGoOf((ref) => ids.contains(ref.id));
   }
 
-  /// The selection is over. The next stretch begins where this one went last,
-  /// which is the row that has the keys.
+  /// The selection is over. The next stretch begins where the last one went,
+  /// which is the row that has the keys: also where all was picked after it.
   void ended() {
-    if (_isStretching && _from.isNotEmpty) _from = [_from.last];
+    if (_from.length > 1) _from = [_from.last];
     _beside = const {};
     _isStretching = false;
   }

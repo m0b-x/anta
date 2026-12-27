@@ -56,6 +56,19 @@ class ListPicks {
   final Set<String> _leaving = {};
   Timer? _leavingTimer;
 
+  /// The rows that left, which nothing picks any more: the list draws them
+  /// until it is read again, and what a read for [pickAll] brings may have them
+  /// still.
+  final Set<String> _gone = {};
+
+  /// [rows], where one that left is there for its place alone.
+  List<PickableRow> get _rowsThere => _gone.isEmpty
+      ? rows()
+      : [
+          for (final row in rows())
+            hasLeft(row.id) ? (id: row.id, ref: null) : row,
+        ];
+
   bool get isActive => _selection.isActive;
 
   /// See [SelectionController.isMode].
@@ -72,7 +85,7 @@ class ListPicks {
   /// or Return was pressed on it. Answers what that meant: where it opens the
   /// row, the selection is over. The partner's row says nothing to a pick.
   RowPress press(String id, {bool hasCommand = false, bool hasShift = false}) {
-    final all = rows();
+    final all = _rowsThere;
     final row = all.where((row) => row.id == id).firstOrNull;
     if (row == null) return RowPress.nothing;
     if (!hasCommand && !hasShift && !isMode) {
@@ -81,6 +94,7 @@ class ListPicks {
       return RowPress.opens;
     }
     if (row.ref == null) return RowPress.nothing;
+    callOff();
     final open = _openRow(all);
     if (hasShift) {
       _picker.stretchTo(id, rows: all, open: open);
@@ -90,9 +104,12 @@ class ListPicks {
     return RowPress.picks;
   }
 
-  /// *Select* in the menu of a row. Onto what Command or Shift picked it only
-  /// adds: a plain click goes on ending that selection.
+  /// *Select* in the menu of a row, which may have left under the menu. Onto
+  /// what Command or Shift picked it only adds: a plain click goes on ending
+  /// that selection.
   void add(MovableItemRef ref) {
+    if (!_rowsThere.any((row) => row.ref == ref)) return;
+    callOff();
     _picker.cameTo(ref.id);
     if (isActive) {
       _selection.replaceAll({..._selection.items, ref});
@@ -117,13 +134,15 @@ class ListPicks {
 
   /// An arrow with Shift took the keys to the row [id].
   void stretchTo(String id) {
-    final all = rows();
+    callOff();
+    final all = _rowsThere;
     _picker.stretchTo(id, rows: all, open: _openRow(all));
   }
 
   /// Picks every row. Those that are not read yet are read for it, once it was
-  /// asked for: what is picked by then in another way stands, and so does what
-  /// was picked before where the read fails.
+  /// asked for: what the person picks or ends by then stands, and so does what
+  /// was picked before where the read fails. A row that leaves meanwhile is
+  /// neither, and is not in what is picked.
   Future<void> pickAll() async {
     final generation = ++_generation;
     _isReading = true;
@@ -136,7 +155,11 @@ class ListPicks {
     if (generation != _generation) return;
     _isReading = false;
     if (!isShown()) return;
-    all == null ? onReadFailed() : _picker.pickAll(all);
+    if (all == null) {
+      onReadFailed();
+    } else {
+      _picker.pickAll(all.where((ref) => !hasLeft(ref.id)));
+    }
   }
 
   /// Drops what a read for [pickAll] is still to bring.
@@ -156,6 +179,7 @@ class ListPicks {
 
   /// The row [id] left the list.
   void left(String id) {
+    _gone.add(id);
     _leaving.add(id);
     _leavingTimer ??= Timer(Duration.zero, () {
       _leavingTimer = null;
@@ -164,8 +188,20 @@ class ListPicks {
     });
   }
 
+  /// Whether the row [id] left, and the list draws it still.
+  bool hasLeft(String id) => _gone.contains(id);
+
+  /// The row [id] is one of the list again, which may not have been read
+  /// without it.
+  void cameBack(String id) => _gone.remove(id);
+
+  /// The list was read, and has the rows [ids] now.
+  void update(List<String> ids) {
+    if (_gone.isEmpty || _isReading) return;
+    _gone.retainAll(ids.toSet());
+  }
+
   void _onChange() {
-    callOff();
     if (!isActive) _picker.ended();
   }
 
