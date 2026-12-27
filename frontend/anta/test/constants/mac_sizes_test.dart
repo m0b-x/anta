@@ -432,6 +432,12 @@ final List<_Size> _sizes = [
     28.0,
   ),
   (
+    'NoteSearchMetrics.optionsDotSize',
+    () => NoteSearchMetrics.optionsDotSize,
+    8.0,
+    6.0,
+  ),
+  (
     'NoteSearchMetrics.iconButtonWidthCompact',
     () => NoteSearchMetrics.iconButtonWidthCompact,
     36.0,

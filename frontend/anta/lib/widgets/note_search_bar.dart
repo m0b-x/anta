@@ -22,6 +22,7 @@ import 'automation_id.dart';
 import 'focus_ring.dart';
 import 'form_menu_item.dart';
 import 'note_match_list_sheet.dart';
+import 'note_search_bar/mac_pill.dart';
 
 part 'note_search_bar/mac_bar.dart';
 
@@ -119,7 +120,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
   /// letter would lose the keys to one of them, and the chip would change its
   /// width twice.
   bool _settledHasMatches = false;
-  String? _settledCount;
+  int? _settledCount;
 
   final OrderedTraversalPolicy _macTraversal = OrderedTraversalPolicy();
 
@@ -595,8 +596,16 @@ class NoteSearchBarState extends State<NoteSearchBar>
   /// click on one of its buttons leaves the keys where they are, in a field
   /// or in the text.
   Widget _buildMac() {
-    _MacKeyAction<T> key<T extends Intent>(VoidCallback onInvoke) =>
-        _MacKeyAction<T>(isComposing: () => _isComposing, onInvoke: onInvoke);
+    // While an input method composes in a field, Return and Escape are its
+    // own. Return [inField] is that field's alone: the count stands in the
+    // query's, and there it opens the list.
+    _MacKeyAction<T> key<T extends Intent>(
+      VoidCallback onInvoke, {
+      FocusNode? inField,
+    }) => _MacKeyAction<T>(
+      isOn: () => !_isComposing && (inField?.hasFocus ?? true),
+      onInvoke: onInvoke,
+    );
     return NoteFindTapRegion(
       child: CodeEditorTapRegion(
         child: FocusTraversalGroup(
@@ -614,10 +623,10 @@ class NoteSearchBarState extends State<NoteSearchBar>
                   _CloseSearchIntent: key<_CloseSearchIntent>(_close),
                   _NextMatchIntent: key<_NextMatchIntent>(() {
                     if (_takesStep) _next();
-                  }),
+                  }, inField: _searchFocus),
                   _PreviousMatchIntent: key<_PreviousMatchIntent>(() {
                     if (_takesStep) _previous();
-                  }),
+                  }, inField: _searchFocus),
                   _ReplaceMatchIntent: key<_ReplaceMatchIntent>(
                     _replaceCurrent,
                   ),
@@ -667,12 +676,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
     final hasQuery = _searchController.text.isNotEmpty;
     if (!_search.isSearchPending) {
       _settledHasMatches = _search.hasMatches;
-      _settledCount = hasQuery
-          ? _MatchCountChip.labelOf(
-              _search.currentMatchIndex,
-              _search.matchCount,
-            )
-          : null;
+      _settledCount = hasQuery ? _search.matchCount : null;
     }
     final canStep = _settledHasMatches && hasQuery;
     void openMatchList() => _openMatchList(focusJumpField: true);
@@ -720,7 +724,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
                                       matchCount: _search.matchCount,
                                       isSearchPending: _search.isSearchPending,
                                       hasMatches: _search.hasMatches,
-                                      settledLabel: _settledCount,
+                                      settledCount: _settledCount,
                                       onTap: _search.hasMatches
                                           ? openMatchList
                                           : null,
@@ -796,7 +800,6 @@ class NoteSearchBarState extends State<NoteSearchBar>
               _MacStop.replaceOne.around(
                 _MacReplaceButton(
                   label: l10n.replaceOne,
-                  isFilled: false,
                   onPressed: canStep ? _replaceCurrent : null,
                 ),
               ),
@@ -804,7 +807,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
               _MacStop.replaceAll.around(
                 _MacReplaceButton(
                   label: l10n.replaceAll,
-                  isFilled: true,
+                  spokenLabel: l10n.replaceAllMatches,
                   onPressed: canStep ? _replaceAll : null,
                 ),
               ),
@@ -838,11 +841,14 @@ class _SearchOptions {
     required this.onToggleReplace,
   });
 
+  /// Whether the button of the options shows that one is on. The Mac's leaves
+  /// the replacement out, whose row is there to be seen: what the button has
+  /// to tell is why a search finds nothing.
   bool get hasActive =>
       caseSensitive ||
       wholeWord ||
       useRegex ||
-      (showReplace && showReplaceOption);
+      (showReplace && showReplaceOption && !MacLayout.active);
 }
 
 /// The match counter, riding inside the field's trailing edge. Numbers only —
@@ -860,22 +866,24 @@ class _MatchCountChip extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
-  /// What the chip said before the search that is out, whose room it keeps
-  /// meanwhile. Null lets it shrink to the spinner.
-  final String? settledLabel;
+  /// How many the last search that came back found, for the room the Mac's
+  /// chip keeps: the place of a match has fewer digits than their number, and
+  /// a search that is out has none.
+  final int? settledCount;
 
   const _MatchCountChip({
     required this.currentIndex,
     required this.matchCount,
     required this.isSearchPending,
     required this.hasMatches,
-    this.settledLabel,
+    this.settledCount,
     this.onTap,
     this.onLongPress,
   });
 
   static String labelOf(int currentIndex, int matchCount) {
     if (matchCount == 0) return '0';
+    if (MacLayout.active) return '${currentIndex + 1}/$matchCount';
     final total = matchCount > NoteSearchMetrics.maxDisplayedMatches
         ? '${NoteSearchMetrics.maxDisplayedMatches}+'
         : '$matchCount';
@@ -972,26 +980,30 @@ class _MatchCountChip extends StatelessWidget {
     );
   }
 
-  /// The tints Material gives the buttons beside it.
   static WidgetStateProperty<Color?> _macTint(Color foreground) =>
       WidgetStateProperty<Color?>.fromMap({
         WidgetState.pressed | WidgetState.focused: foreground.withValues(
-          alpha: 0.10,
+          alpha: NoteSearchMetrics.macCounterPressedTint,
         ),
-        WidgetState.hovered: foreground.withValues(alpha: 0.08),
+        WidgetState.hovered: foreground.withValues(
+          alpha: NoteSearchMetrics.macCounterHoverTint,
+        ),
       });
 
   Widget _buildMacValue(Color foreground) {
-    final settled = settledLabel;
-    if (!isSearchPending || settled == null) return _buildValue(foreground);
+    final value = _buildValue(foreground);
+    final count = settledCount;
+    if (count == null || !isSearchPending && currentIndex + 1 >= count) {
+      return value;
+    }
     return Stack(
       alignment: Alignment.center,
       children: [
         Visibility.maintain(
           visible: false,
-          child: _buildLabel(settled, foreground),
+          child: _buildLabel(labelOf(count - 1, count), foreground),
         ),
-        _buildValue(foreground),
+        value,
       ],
     );
   }
@@ -1384,7 +1396,14 @@ class _OptionsMenu extends StatelessWidget {
       child: PopupMenuButton<String>(
         iconSize: NoteSearchMetrics.iconSize,
         padding: EdgeInsets.zero,
-        constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
+        // Colours the button under the pointer as its neighbours are there.
+        iconColor: MacLayout.active ? colors.onSurfaceVariant : null,
+        constraints: BoxConstraints(
+          minWidth: AppTheme.menuWidth,
+          maxWidth: MacLayout.active
+              ? AppTheme.menuMaxWidth
+              : AppTheme.menuWidth,
+        ),
         icon: Stack(
           children: [
             Icon(
@@ -1399,8 +1418,8 @@ class _OptionsMenu extends StatelessWidget {
                 end: 0,
                 top: 0,
                 child: Container(
-                  width: AppSpacing.sm,
-                  height: AppSpacing.sm,
+                  width: NoteSearchMetrics.optionsDotSize,
+                  height: NoteSearchMetrics.optionsDotSize,
                   decoration: BoxDecoration(
                     color: colors.primary,
                     shape: BoxShape.circle,

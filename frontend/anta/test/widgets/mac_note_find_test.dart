@@ -12,8 +12,10 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
+import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/re_editor_search_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/focus_ring.dart';
@@ -21,12 +23,15 @@ import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_match_list_sheet.dart';
 import 'package:anta/widgets/note_search_bar.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
+import 'package:anta/widgets/source_mapped_markdown_view.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
 import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_editor_harness.dart';
+import 'support/shell_harness.dart';
 
 /// Windows whose detail column, beside a list, is 860 and 399 wide.
 const Size _wide = Size(1402, 800);
@@ -53,7 +58,14 @@ void main() {
   setUp(() async {
     zoom.value = 1;
     await app.begin(
-      notes: {'squats': _squats, 'rows': 'row 3x10\nrow 4x8', 'long': _long},
+      notes: {
+        'squats': _squats,
+        'rows': 'row 3x10\nrow 4x8',
+        'long': _long,
+        'near': _near,
+        'many': List.filled(1001, 'x').join(' '),
+        'forms': _forms,
+      },
     );
   });
 
@@ -165,8 +177,20 @@ void main() {
     await settle(tester);
   }
 
+  /// Lends the search after a change of the text its isolate.
+  Future<void> searched(WidgetTester tester) async {
+    await SeatedEditorHarness.settleUntil(
+      tester,
+      () => searchOf(tester).findController!.isUpToDate,
+    );
+    await settle(tester);
+  }
+
   /// The words of the bar's first field, whatever its hint says by then.
   Finder fieldAt(int index) => inBar(find.byType(TextField)).at(index);
+
+  /// What the note says over its text, that something was replaced say.
+  final message = find.byType(OverlaySnackbarBody);
 
   Future<void> look(WidgetTester tester, String words) async {
     await tester.enterText(fieldAt(0), words);
@@ -240,7 +264,7 @@ void main() {
       expect(words.left, glyph.right + 6);
       expect(
         words.center.dy,
-        moreOrLessEquals(fieldRect.center.dy, epsilon: 1),
+        moreOrLessEquals(fieldRect.center.dy, epsilon: 0.5),
       );
       final typed = tester.widget<EditableText>(
         inBar(find.byType(EditableText)),
@@ -274,6 +298,16 @@ void main() {
         expect(
           tester.widget<Icon>(icon).color ??
               IconTheme.of(tester.element(icon)).color,
+          colors.onSurfaceVariant,
+          reason: '$glyph',
+        );
+        // And what the pointer raises behind it is of that colour too.
+        final button = find.ancestor(
+          of: icon,
+          matching: find.byType(IconButton),
+        );
+        expect(
+          tester.widget<IconButton>(button).color,
           colors.onSurfaceVariant,
           reason: '$glyph',
         );
@@ -352,6 +386,27 @@ void main() {
         expect(tester.widget<IconButton>(arrow).onPressed, isNull);
       }
       expect(tester.getRect(pill(Icons.search_rounded)), field);
+    });
+
+    testNote('counts past nine and past a thousand in one room, both numbers '
+        'whole', (tester) async {
+      final editor = await mount(tester, id: 'many');
+      await editor.openFind(tester);
+      await look(tester, 'x');
+      expect(inBar(find.text('1/1001')), findsOne);
+      final room = tester.getRect(chip);
+      for (var i = 0; i < 9; i++) {
+        await tester.tap(next);
+        await tester.pump();
+      }
+      expect(inBar(find.text('10/1001')), findsOne);
+      expect(tester.getRect(chip), room);
+      for (var i = 0; i < 10; i++) {
+        await tester.tap(previous);
+        await tester.pump();
+      }
+      expect(inBar(find.text('1001/1001')), findsOne);
+      expect(tester.getRect(chip), room);
     });
 
     for (final (how, act) in <(String, Future<void> Function(WidgetTester))>[
@@ -499,7 +554,7 @@ void main() {
       }
 
       final replaceOne = inBar(find.widgetWithText(OutlinedButton, 'Replace'));
-      final replaceAll = inBar(find.widgetWithText(FilledButton, 'All'));
+      final replaceAll = inBar(find.widgetWithText(OutlinedButton, 'All'));
       final stops = <String, Finder>{
         'query': inBar(find.byIcon(Icons.search_rounded)),
         'replacement': inBar(find.byIcon(Icons.find_replace_rounded)),
@@ -551,7 +606,9 @@ void main() {
           of: find.text(label),
           matching: find.byType(InkWell),
         );
-        expect(tester.getSize(row.first).height, 28, reason: label);
+        // As wide as the longest words ask for, up to the Mac's widest menu:
+        // in this suite's boxes for letters they ask for more.
+        expect(tester.getSize(row.first), const Size(280, 28), reason: label);
         expect(tester.getRect(row.first).top, greaterThan(top));
         top = tester.getRect(row.first).top;
         expect(scaledSizeOf(tester, find.text(label)), 13);
@@ -577,6 +634,14 @@ void main() {
         tester.getSemantics(find.text(l10n.matchCase)).getSemanticsData(),
         isSemantics(hasCheckedState: true, isChecked: true),
       );
+      expect(tester.getSize(dot), const Size.square(6));
+
+      // The second row says for itself that it is there.
+      await click(tester, find.text(l10n.matchCase));
+      await found(tester);
+      await choose(tester, l10n.findAndReplace);
+      expect(tester.getRect(bar).height, 74);
+      expect(dot, findsNothing);
     });
   });
 
@@ -603,7 +668,7 @@ void main() {
         tester.getSize(fieldAt(1)),
       );
       final one = inBar(find.widgetWithText(OutlinedButton, 'Replace'));
-      final all = inBar(find.widgetWithText(FilledButton, 'All'));
+      final all = inBar(find.widgetWithText(OutlinedButton, 'All'));
       expect(tester.getRect(one).left, field.right + 8);
       expect(tester.getRect(one).height, 28);
       expect(tester.getRect(all).left, tester.getRect(one).right + 4);
@@ -642,6 +707,34 @@ void main() {
       await tester.pump();
       expect(tester.getRect(text).top, under);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('and the query say their names with words in them as well, and '
+        'All what it replaces', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await choose(tester, l10n.findAndReplace);
+      for (final (index, name, words) in [
+        (0, l10n.findInNote, 'squat'),
+        (1, l10n.replaceWith, 'press'),
+      ]) {
+        SemanticsData spoken() =>
+            tester.getSemantics(fieldAt(index)).getSemanticsData();
+        expect(spoken(), isSemantics(isTextField: true, label: name));
+        await tester.enterText(fieldAt(index), words);
+        await found(tester);
+        expect(
+          spoken(),
+          isSemantics(isTextField: true, label: name, value: words),
+        );
+      }
+      for (final (label, spoken) in [
+        (l10n.replaceOne, 'Replace'),
+        (l10n.replaceAll, 'Replace all'),
+      ]) {
+        final button = inBar(find.widgetWithText(OutlinedButton, label));
+        expect(tester.getSemantics(button).label, spoken);
+      }
     });
 
     testNote('is not there over a preview, whose keys the query takes', (
@@ -764,6 +857,50 @@ void main() {
       expect(isOn(AppCommandId.findNext), isTrue);
     });
 
+    testNote('are set anew by what was found, and by no letter on its way '
+        'there', (tester) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'z');
+      expect(isOn(AppCommandId.findNext), isFalse);
+      var told = 0;
+      void count() => told++;
+      AppCommands.instance.addListener(count);
+      addTearDown(() => AppCommands.instance.removeListener(count));
+      await look(tester, 'zz');
+      await look(tester, 'zzz');
+      expect(told, 0);
+      await look(tester, 'squat');
+      expect(told, 1);
+      expect(isOn(AppCommandId.findNext), isTrue);
+    });
+
+    testNote('are the note\'s in front where one lies over another', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      editor.tapWikiLink('Title of rows');
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => app.editors.length == 2 && app.editors.last.isReady,
+      );
+      await settle(tester);
+      expect(bar, findsNothing);
+      AppCommands.instance.invoke(AppCommandId.findInNote);
+      await settle(tester);
+      expect(bar, findsOne);
+      expect(field(tester, 0).controller!.text, isEmpty);
+
+      expect(await AppNavigator.goBack(), isTrue);
+      await settle(tester);
+      expect(bar, findsOne);
+      expect(field(tester, 0).controller!.text, 'squat');
+      await run(tester, AppCommandId.findNext);
+      expect(inBar(find.text('2/3')), findsOne);
+    });
+
     testNote('are off under the panel of the matches', (tester) async {
       final editor = await mount(tester);
       await editor.openFind(tester);
@@ -862,6 +999,33 @@ void main() {
       expect(field(tester, 0).controller!.text, 'bench');
       expect(isSelectedField(tester, 0), isTrue);
       expect(inBar(find.text('1/1')), findsOne);
+
+      // Three clicks take the break of their line along.
+      editor.focusNode.requestFocus();
+      textOf(tester).selection = const CodeLineSelection(
+        baseIndex: 3,
+        baseOffset: 0,
+        extentIndex: 4,
+        extentOffset: 0,
+      );
+      await settle(tester);
+      await run(tester, AppCommandId.findInNote);
+      expect(field(tester, 0).controller!.text, 'row 3x10');
+    });
+
+    testNote('looks for other words that stand where the match stood', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(textOf(tester).selection, squats[0]);
+      textOf(tester).replaceSelection('press');
+      textOf(tester).selection = squats[0];
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.keyF, held: const [command]);
+      expect(field(tester, 0).controller!.text, 'press');
     });
 
     testNote('comes back with what was looked for last and its options, and '
@@ -1157,6 +1321,176 @@ void main() {
     }
   });
 
+  group('the preview', () {
+    final view = find.byType(SourceMappedMarkdownView);
+
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(of: view, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+
+    /// Where [words] are drawn.
+    Rect drawn(WidgetTester tester, String words) {
+      for (final paragraph in tester.renderObjectList<RenderParagraph>(
+        find.descendant(
+          of: view,
+          matching: find.byType(RichText, skipOffstage: false),
+        ),
+      )) {
+        final at = paragraph.text.toPlainText().indexOf(words);
+        if (at < 0) continue;
+        final box = paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: at, extentOffset: at + words.length),
+            )
+            .first
+            .toRect();
+        return box.shift(paragraph.localToGlobal(Offset.zero));
+      }
+      fail('"$words" is not drawn');
+    }
+
+    /// What follows the current match in its line, to the next space.
+    List<String> turnedAround(WidgetTester tester, ColorScheme colors) => [
+      for (final paragraph in tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: view, matching: find.byType(RichText)),
+      ))
+        ..._behindRunsOf(
+          TextStyle(backgroundColor: colors.tertiary, color: colors.onTertiary),
+          paragraph.text,
+        ),
+    ];
+
+    Future<Editor> mountPreview(
+      WidgetTester tester, {
+      required String id,
+      bool isDark = false,
+    }) async {
+      await allowPreview(tester);
+      final editor = await mount(tester, id: id, isDark: isDark);
+      editor.togglePreview();
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      return editor;
+    }
+
+    testNote('stands still while the match is in view, and as find closes', (
+      tester,
+    ) async {
+      await mountPreview(tester, id: 'squats');
+      final before = drawn(tester, 'warmup');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      for (final id in const [
+        AppCommandId.findNext,
+        AppCommandId.findNext,
+        AppCommandId.findNext,
+        AppCommandId.findPrevious,
+      ]) {
+        await run(tester, id);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(drawn(tester, 'warmup'), before, reason: '$id');
+      }
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(drawn(tester, 'warmup'), before);
+    });
+
+    testNote('has a match out of view in its middle, and nothing past the '
+        'note\'s ends', (tester) async {
+      await mountPreview(tester, id: 'long');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      for (final (place, line) in const [
+        (1, 40),
+        (2, 90),
+        (3, 140),
+        (4, 190),
+        (1, 40),
+      ]) {
+        expect(inBar(find.text('$place/4')), findsOne);
+        final match = drawn(tester, 'line $line squat');
+        final seen = tester.getRect(view);
+        final position = scrollOf(tester);
+        if (line == 190) {
+          expect(position.pixels, position.maxScrollExtent);
+          expect(match.bottom, lessThan(seen.bottom));
+        } else {
+          expect(
+            match.center.dy,
+            moreOrLessEquals(seen.center.dy, epsilon: 1),
+            reason: '$line',
+          );
+        }
+        await run(tester, AppCommandId.findNext);
+      }
+    });
+
+    testNote('stands still far down for a match in view, drawn or not, and '
+        'goes to the lines around one that is neither', (tester) async {
+      await mountPreview(tester, id: 'near');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      final seen = tester.getRect(view);
+      final before = drawn(tester, 'line 90 squat');
+      expect(before.center.dy, moreOrLessEquals(seen.center.dy, epsilon: 1));
+      for (final place in const [2, 3]) {
+        await run(tester, AppCommandId.findNext);
+        expect(inBar(find.text('$place/4')), findsOne);
+        expect(drawn(tester, 'line 90 squat'), before, reason: '$place');
+      }
+      await run(tester, AppCommandId.findNext);
+      expect(inBar(find.text('4/4')), findsOne);
+      final around = drawn(tester, 'line 160');
+      expect(around.top, greaterThanOrEqualTo(seen.top));
+      expect(around.bottom, lessThanOrEqualTo(seen.bottom));
+    });
+
+    for (final isDark in const [false, true]) {
+      testNote('turns the current match around, in every form a line has, '
+          '${isDark ? 'dark' : 'light'}', (tester) async {
+        await mountPreview(tester, id: 'forms', isDark: isDark);
+        final colors = (isDark ? AppTheme.dark : AppTheme.light)().colorScheme;
+        final before = drawn(tester, 'title');
+        await run(tester, AppCommandId.findInNote);
+        await look(tester, 'squat');
+        final places = ['title', 'task', 'quote', 'strong', 'link', 'cell'];
+        expect(inBar(find.text('1/${places.length + 1}')), findsOne);
+        for (final place in places) {
+          expect(turnedAround(tester, colors), [place]);
+          expect(drawn(tester, 'title'), before, reason: place);
+          await run(tester, AppCommandId.findNext);
+        }
+        // The last one is in a link's address, which is not drawn.
+        expect(inBar(find.text('7/7')), findsOne);
+        expect(turnedAround(tester, colors), isEmpty);
+        expect(drawn(tester, 'title'), before);
+      });
+    }
+
+    testNote('leaves its bar and its query to the text once it is switched '
+        'off', (tester) async {
+      final editor = await mountPreview(tester, id: 'squats');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+      await settle(tester);
+      expect(bar, findsNothing);
+      await tester.runAsync(
+        () async =>
+            (await SettingsService.getInstance()).setPreviewModeEnabled(false),
+      );
+      expect(await AppNavigator.goBack(), isTrue);
+      await SeatedEditorHarness.settleUntil(tester, () => editor.isTextShown);
+      await found(tester);
+      expect(inBar(find.text('1/3')), findsOne);
+      expect(field(tester, 0).controller!.text, 'squat');
+      await run(tester, AppCommandId.findNext);
+      expect(textOf(tester).selection, squats[1]);
+    });
+  });
+
   testNote('a match far down comes into view in the preview too, by ⌘F with '
       'the last query and by ⌘G', (tester) async {
     await allowPreview(tester);
@@ -1272,6 +1606,24 @@ void main() {
       expect(field(tester, 0).focusNode!.hasFocus, isTrue);
     });
 
+    testNote('open the list by Return on the count, and go to no match', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squat');
+      await _tab(tester);
+      expect(
+        Focus.of(tester.element(inBar(find.text('1/3')))).hasPrimaryFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(NoteMatchListSheet), findsOne);
+      expect(searchOf(tester).currentMatchIndex, 0);
+    });
+
     testNote('stay in the text through the buttons of the bar', (tester) async {
       final editor = await mount(tester);
       await editor.openFind(tester);
@@ -1340,6 +1692,96 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testNote('replace the last match and go on with the first', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await click(tester, previous);
+      expect(textOf(tester).selection, squats[2]);
+      await press(tester, LogicalKeyboardKey.enter);
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => searchOf(tester).matchCount == 2,
+      );
+      await settle(tester);
+      expect(editor.text, _squats.replaceFirst('front squat', 'front press'));
+      expect(inBar(find.text('1/2')), findsOne);
+      expect(textOf(tester).selection, squats[0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('replace every match once, with the query in what replaces it '
+        'too', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await _tab(tester);
+      await tester.enterText(fieldAt(1), 'split squat');
+      final lines = _squats.split('\n');
+      for (final match in squats) {
+        expect(textOf(tester).selection, match);
+        await press(tester, LogicalKeyboardKey.enter);
+        await searched(tester);
+        final line = match.startIndex;
+        lines[line] = lines[line].replaceFirst('squat', 'split squat');
+        expect(editor.text, lines.join('\n'));
+      }
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('replace nothing while the search after a change is out', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await tester.pump();
+      // Another device's words before the match, which stays selected.
+      final match = textOf(tester).selection;
+      textOf(tester)
+        ..selection = const CodeLineSelection.collapsed(index: 0, offset: 0)
+        ..replaceSelection('two squats, a ')
+        ..selection = match;
+      final changed = editor.text;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(message, findsNothing);
+      await tester.tap(inBar(find.widgetWithText(OutlinedButton, 'All')));
+      await tester.pump();
+      expect(message, findsNothing);
+      expect(editor.text, changed);
+
+      await searched(tester);
+      await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
+      expect(editor.text, changed.replaceAll('squat', 'press'));
+      expect(find.text(l10n.replacedCount(4)), findsOne);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('replace the match after a caret put elsewhere, once it is '
+        'shown', (tester) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await putCaret(tester, editor, 1, 2);
+      final one = inBar(find.widgetWithText(OutlinedButton, 'Replace'));
+      await click(tester, one);
+      expect(editor.text, _squats);
+      expect(textOf(tester).selection, squats[1]);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(message, findsNothing);
+
+      await click(tester, one);
+      await searched(tester);
+      expect(editor.text, _squats.replaceFirst('back squat', 'back press'));
+      expect(textOf(tester).selection, squats[2]);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testNote('are the input method\'s while it composes', (tester) async {
       final editor = await mount(tester);
       await run(tester, AppCommandId.findAndReplace);
@@ -1392,7 +1834,7 @@ void main() {
       await run(tester, AppCommandId.findAndReplace);
       await look(tester, 'squat');
       await tester.enterText(fieldAt(1), 'press');
-      await click(tester, inBar(find.widgetWithText(FilledButton, 'All')));
+      await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
       final replaced = _squats.replaceAll('squat', 'press');
       expect(editor.text, replaced);
       expect(field(tester, 1).focusNode!.hasFocus, isTrue);
@@ -1415,7 +1857,7 @@ void main() {
       await look(tester, 'squat');
       await tester.enterText(fieldAt(1), 'press');
       await tester.pump(const Duration(seconds: 1));
-      await click(tester, inBar(find.widgetWithText(FilledButton, 'All')));
+      await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
       final replaced = _squats.replaceAll('squat', 'press');
       await tester.enterText(fieldAt(1), 'press up');
       await tester.pump(const Duration(seconds: 1));
@@ -1429,6 +1871,25 @@ void main() {
       await undo(tester);
       await undo(tester);
       expect(editor.text, '$replaced x');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('takes back no letter typed in the text and out of it again', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await tester.pump(const Duration(seconds: 1));
+      await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
+      final replaced = editor.text;
+      await editor.type(tester, 'x');
+      textOf(tester).deleteBackward();
+      await settle(tester);
+      expect(editor.text, replaced);
+      await undo(tester);
+      expect(editor.text, replaced);
       await tester.pump(const Duration(seconds: 5));
     });
   });
@@ -1455,7 +1916,7 @@ void main() {
         const CodeLineSelection.collapsed(index: 92, offset: 6),
       );
       expect(editor.scrolled, scrolled);
-      expect(find.textContaining('/5'), findsOne);
+      expect(inBar(find.text('3/5')), findsOne);
     });
 
     testNote('keeps the bar and its query as another device\'s text lands', (
@@ -1477,6 +1938,33 @@ void main() {
     });
   });
 
+  testNote('the text\'s caret stays as another device\'s text lands while '
+      'another app is in front', (tester) async {
+    final editor = await mount(tester);
+    await run(tester, AppCommandId.findInNote);
+    await look(tester, 'squat');
+    await putCaret(tester, editor, 1, 2);
+    // A test's focus is made for the phone, which keeps it through this.
+    FocusManager.instance.listenToApplicationLifecycleChangesIfSupported();
+    app.windowLosesKeys(tester);
+    await tester.pump();
+    expect(editor.focusNode.hasFocus, isFalse);
+    app.shelf.merge('squats', '$_squats\nsquat 1x1');
+    await SeatedEditorHarness.settleUntil(
+      tester,
+      () => searchOf(tester).matchCount == 4,
+    );
+    await settle(tester);
+    app.windowComesBack(tester);
+    await settle(tester);
+    expect(editor.focusNode.hasFocus, isTrue);
+    expect(
+      textOf(tester).selection,
+      const CodeLineSelection.collapsed(index: 1, offset: 2),
+    );
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   for (final surface in const [_wide, _narrow]) {
     for (final locale in const ['en', 'de', 'ro']) {
       for (final isDark in const [false, true]) {
@@ -1495,7 +1983,7 @@ void main() {
           final errors = await layoutErrorsDuring(() async {
             for (final rows in const [1, 2]) {
               if (rows == 2) await choose(tester, words.findAndReplace);
-              for (final scale in const [0.85, 1.0, 1.3, 2.0]) {
+              for (final scale in const [0.85, 1.0, 1.15, 1.3, 1.5, 2.0]) {
                 zoom.value = scale;
                 await tester.pump();
                 await tester.pump(const Duration(milliseconds: 300));
@@ -1519,6 +2007,30 @@ void main() {
                 );
                 expect(typed.textScaler.scale(13), moreOrLessEquals(13 * held));
                 expect(typed.size.width, greaterThan(40), reason: reason);
+                for (final (index, glyph) in const [
+                  (0, Icons.search_rounded),
+                  (1, Icons.find_replace_rounded),
+                ].take(rows)) {
+                  final line = tester.getRect(
+                    find.descendant(
+                      of: fieldAt(index),
+                      matching: find.byType(EditableText),
+                    ),
+                  );
+                  final room = tester.getRect(pill(glyph));
+                  // A click above or below the line is one into the field.
+                  expect(
+                    tester.getSize(fieldAt(index)).height,
+                    moreOrLessEquals(28, epsilon: 1),
+                    reason: reason,
+                  );
+                  expect(line.height, lessThanOrEqualTo(28), reason: reason);
+                  expect(
+                    line.center.dy,
+                    moreOrLessEquals(room.center.dy, epsilon: 0.5),
+                    reason: '$glyph, $reason',
+                  );
+                }
                 if (rows == 1) continue;
                 for (final label in [words.replaceOne, words.replaceAll]) {
                   final drawn = inBar(find.text(label));
@@ -1554,6 +2066,21 @@ void main() {
   }
 }
 
+/// The word behind each run of [style] in [text].
+Iterable<String> _behindRunsOf(TextStyle style, InlineSpan text) {
+  final words = text.toPlainText();
+  final behind = <String>[];
+  var offset = 0;
+  text.visitChildren((span) {
+    offset += span is TextSpan ? span.text!.length : 1;
+    if (span.style == style) {
+      behind.add(words.substring(offset).trimLeft().split(RegExp(r'\s')).first);
+    }
+    return true;
+  });
+  return behind;
+}
+
 /// ⇥, which a field lets the text input have first and a button does not.
 Future<void> _tab(WidgetTester tester, {bool back = false}) async {
   if (tester.testTextInput.hasAnyClients) {
@@ -1587,6 +2114,33 @@ const String _squats =
     'row 3x10\n'
     'front squat 5x3';
 
+/// "squat" once in every form of a line, and last in what the preview does
+/// not draw.
+const String _forms =
+    '# squat title\n'
+    '- [ ] squat task\n'
+    '> squat quote\n'
+    'a **squat strong** one\n'
+    '[squat link](https://example.org)\n'
+    '\n'
+    '| a | b |\n'
+    '|---|---|\n'
+    '| squat cell | c |\n'
+    '\n'
+    '[an address](https://squat.org)';
+
 final String _long = [
   for (var i = 0; i < 200; i++) i % 50 == 40 ? 'line $i squat' : 'line $i',
+].join('\n');
+
+/// Two matches one view apart from the note's ends and close to each other,
+/// then two in addresses, which the preview does not draw: one beside them,
+/// one far off.
+final String _near = [
+  for (var i = 0; i < 200; i++)
+    switch (i) {
+      90 || 95 => 'line $i squat',
+      98 || 160 => '[line $i](https://squat.org)',
+      _ => 'line $i',
+    },
 ].join('\n');

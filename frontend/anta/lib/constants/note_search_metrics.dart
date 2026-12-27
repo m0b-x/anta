@@ -17,6 +17,9 @@ class NoteSearchMetrics {
   static double get touchTarget => MacLayout.active ? 28.0 : 44.0;
   static double get iconButtonWidthCompact => MacLayout.active ? 28.0 : 36.0;
 
+  /// The dot over the options' glyph while one of them is on.
+  static double get optionsDotSize => MacLayout.active ? 6.0 : 8.0;
+
   // Match counter: a small tinted pill at the end of the query, sized by
   // its digits — it reads as a count, not as a control-sized cap.
   static const double counterChipRadius = 10.0;
@@ -38,18 +41,30 @@ class NoteSearchMetrics {
   // The Mac's two rows alone, whose field is a pill with its glyph and its
   // count inside.
   static const double macSidePadding = 16.0;
+  // The theme's line of 1.5 is taller than the field from a zoom of 1.4 on,
+  // and a line too tall for its field hangs from the top.
+  static const double macFieldLineHeight = 1.2;
   static const double macFieldGlyphSize = 14.0;
   static const double macFieldGlyphStart = 10.0;
   static const double macFieldGlyphGap = 6.0;
   static const double macFieldGap = 4.0;
   static const double macButtonGap = 2.0;
-  static const double macOptionsDotSize = 6.0;
   static const double macCounterHeight = 20.0;
+  // The count's ground is lighter than the field around it: the tints of a
+  // button on the bar would bring the two together.
+  static const double macCounterHoverTint = 0.16;
+  static const double macCounterPressedTint = 0.20;
   static const double macReplaceGapBefore = 8.0;
   static const double macReplaceGapBetween = 4.0;
   static const double macReplaceFontSize = 13.0;
   static const double macReplacePaddingH = 12.0;
   static const double macReplaceMaxTextScale = 1.3;
+
+  // The Mac's panel of the matches: two lines of a snippet in a row, and a
+  // field for its longest hint, "Nr. potrivire".
+  static const double macMatchRowExtent = 48.0;
+  static const double macNumberFieldWidth = 112.0;
+  static const double macNumberFieldInset = 12.0;
 
   // In-field clear button on the replace row.
   static const double clearButtonWidth = 36.0;

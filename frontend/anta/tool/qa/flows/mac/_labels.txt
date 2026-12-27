@@ -30,7 +30,7 @@ Next
 Options
 Whole word
 Replace with
-All
+Replace all
 Replaced 3 matches
 # A row of the root's own menu, which has no id.
 Settings

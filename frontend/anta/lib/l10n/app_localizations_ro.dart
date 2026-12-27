@@ -3052,6 +3052,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get replaceAll => 'Toate';
 
   @override
+  String get replaceAllMatches => 'Înlocuiește toate';
+
+  @override
   String replacedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

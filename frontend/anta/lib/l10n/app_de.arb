@@ -1818,6 +1818,10 @@
   "@replaceAll": {
     "description": "Button to replace all matches"
   },
+  "replaceAllMatches": "Alle ersetzen",
+  "@replaceAllMatches": {
+    "description": "What a screen reader says for the button labelled replaceAll, away from the Replace button beside it"
+  },
   "replacedCount": "{count, plural, =1{1 Treffer ersetzt} other{{count} Treffer ersetzt}}",
   "@replacedCount": {
     "description": "Message showing how many matches were replaced",

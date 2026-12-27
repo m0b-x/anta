@@ -3006,6 +3006,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get replaceAll => 'All';
 
   @override
+  String get replaceAllMatches => 'Replace all';
+
+  @override
   String replacedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

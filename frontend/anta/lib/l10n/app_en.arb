@@ -3742,6 +3742,10 @@
   "@replaceAll": {
     "description": "Button to replace all matches"
   },
+  "replaceAllMatches": "Replace all",
+  "@replaceAllMatches": {
+    "description": "What a screen reader says for the button labelled replaceAll, away from the Replace button beside it"
+  },
   "replacedCount": "{count, plural, =1{Replaced 1 match} other{Replaced {count} matches}}",
   "@replacedCount": {
     "description": "Message showing how many matches were replaced",

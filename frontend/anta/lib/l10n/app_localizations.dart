@@ -5113,6 +5113,12 @@ abstract class AppLocalizations {
   /// **'All'**
   String get replaceAll;
 
+  /// What a screen reader says for the button labelled replaceAll, away from the Replace button beside it
+  ///
+  /// In en, this message translates to:
+  /// **'Replace all'**
+  String get replaceAllMatches;
+
   /// Message showing how many matches were replaced
   ///
   /// In en, this message translates to:

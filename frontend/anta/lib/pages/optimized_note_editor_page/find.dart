@@ -9,8 +9,8 @@ mixin _NoteEditorFind on _NoteEditorToolbar {
   bool _findTakesKeys = true;
   bool _findWithReplace = false;
 
-  /// Whether the menu bar was last told that Find Next leads somewhere.
-  bool _toldCanStep = false;
+  /// Whether Find Next led somewhere as the menu bar read it last.
+  bool _readCanStep = false;
 
   /// Published by `build`. Only what find has: the text's own commands are
   /// none of these.
@@ -25,13 +25,16 @@ mixin _NoteEditorFind on _NoteEditorToolbar {
     ),
     AppCommandId.findNext: AppCommandBinding(
       invoke: () => _findStep(forward: true),
-      isEnabled: () => !_isLoading && _searchController.canStep,
+      isEnabled: _canFindStep,
     ),
     AppCommandId.findPrevious: AppCommandBinding(
       invoke: () => _findStep(forward: false),
-      isEnabled: () => !_isLoading && _searchController.canStep,
+      isEnabled: _canFindStep,
     ),
   };
+
+  bool _canFindStep() =>
+      _readCanStep = !_isLoading && _searchController.canStep;
 
   /// Whether something can be replaced: the note is one's own and its text
   /// shown.
@@ -115,8 +118,12 @@ mixin _NoteEditorFind on _NoteEditorToolbar {
   @override
   void _onSearchChanged() {
     super._onSearchChanged();
-    if (_searchController.canStep == _toldCanStep) return;
-    _toldCanStep = !_toldCanStep;
-    AppCommands.instance.refresh();
+    // A step waits for the search that is out, so each letter of a query
+    // without a match would have the menu bar set anew on its way out and on
+    // its way back.
+    if (_searchController.isSearchPending) return;
+    if (_searchController.canStep != _readCanStep) {
+      AppCommands.instance.refresh();
+    }
   }
 }

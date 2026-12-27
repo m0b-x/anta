@@ -69,121 +69,70 @@ class _MacField extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(NoteSearchMetrics.fieldRadius);
-    final style = TextStyle(
-      fontSize: NoteSearchMetrics.queryFontSize,
-      color: colors.onSurface,
-    );
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: NoteSearchMetrics.fieldMaxWidth),
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: NoteSearchMetrics.maxTextScaleForFixedExtent,
-        child: FocusRing(
-          borderRadius: radius,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHigh,
-              borderRadius: radius,
-            ),
-            child: SizedBox(
-              height: NoteSearchMetrics.fieldHeight,
-              child: Row(
-                children: [
-                  // To the pointer a part of the field, as it looks.
-                  MouseRegion(
-                    cursor: SystemMouseCursors.text,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: focusNode.requestFocus,
-                      excludeFromSemantics: true,
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          start: NoteSearchMetrics.macFieldGlyphStart,
-                          end: NoteSearchMetrics.macFieldGlyphGap,
-                        ),
-                        child: SizedBox(
-                          height: NoteSearchMetrics.fieldHeight,
-                          child: Icon(
-                            glyph,
-                            size: NoteSearchMetrics.macFieldGlyphSize,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: NoteSearchMetrics.fieldMaxWidth),
+    child: MacPill(
+      child: Row(
+        children: [
+          // To the pointer a part of the field, as it looks.
+          MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: focusNode.requestFocus,
+              excludeFromSemantics: true,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: NoteSearchMetrics.macFieldGlyphStart,
+                  end: NoteSearchMetrics.macFieldGlyphGap,
+                ),
+                child: SizedBox(
+                  height: NoteSearchMetrics.fieldHeight,
+                  child: Icon(
+                    glyph,
+                    size: NoteSearchMetrics.macFieldGlyphSize,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
-                  Expanded(child: _input(style, colors)),
-                  if (trailing case final widget?) ...[
-                    const SizedBox(width: NoteSearchMetrics.macFieldGap),
-                    widget,
-                  ],
-                  const SizedBox(width: NoteSearchMetrics.macFieldGap),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          Expanded(
+            child: MacPillInput(
+              controller: controller,
+              focusNode: focusNode,
+              groupId: NoteSearchBar,
+              hint: hint,
+              identifier: identifier,
+              action: action,
+              onChanged: onChanged,
+            ),
+          ),
+          if (trailing case final widget?) ...[
+            const SizedBox(width: NoteSearchMetrics.macFieldGap),
+            widget,
+          ],
+          const SizedBox(width: NoteSearchMetrics.macFieldGap),
+        ],
       ),
-    );
-  }
-
-  Widget _input(TextStyle style, ColorScheme colors) {
-    final field = TextField(
-      controller: controller,
-      focusNode: focusNode,
-      groupId: NoteSearchBar,
-      // A menu or a panel of the bar gives the keys back to the field, where
-      // the next letter has to go on with the query and not replace it. The
-      // roads that do select it say so themselves.
-      selectAllOnFocus: false,
-      style: style,
-      textAlignVertical: TextAlignVertical.center,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintMaxLines: 1,
-        hintStyle: style.copyWith(color: colors.onSurfaceVariant),
-        border: InputBorder.none,
-        isCollapsed: true,
-      ),
-      onChanged: onChanged,
-      // Material's own answer to Return gives up the keys.
-      onEditingComplete: () {},
-      textInputAction: action,
-      autocorrect: false,
-      enableSuggestions: false,
-      keyboardType: TextInputType.text,
-      textCapitalization: TextCapitalization.none,
-      smartDashesType: SmartDashesType.disabled,
-      smartQuotesType: SmartQuotesType.disabled,
-      spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
-    );
-    return SizedBox(
-      height: NoteSearchMetrics.fieldHeight,
-      // One node of its own either way: a field without one lends its name to
-      // the whole bar, and VoiceOver draws its frame around both rows.
-      child: identifier == null
-          ? MergeSemantics(child: field)
-          : AutomationId(identifier: identifier!, child: field),
-    );
-  }
+    ),
+  );
 }
 
-/// *Replace* and *All*, labels at the size of the field beside them.
-///
-/// Both draw their focus as every button of the Mac's theme does, but the
-/// filled one's ground is the line's own colour, so its line runs around it.
+/// *Replace* and *All*, labels at the size of the field beside them. Neither
+/// is the filled one, which on the Mac is what Return does.
 class _MacReplaceButton extends StatelessWidget {
   const _MacReplaceButton({
     required this.label,
-    required this.isFilled,
     required this.onPressed,
+    this.spokenLabel,
   });
 
   final String label;
-  final bool isFilled;
   final VoidCallback? onPressed;
+
+  /// For a [label] that says what it does only beside the other button.
+  final String? spokenLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -214,22 +163,24 @@ class _MacReplaceButton extends StatelessWidget {
             ? BorderSide(
                 color: colors.primary,
                 width: ShellMetrics.focusRingWidth,
-                strokeAlign: isFilled ? _outside : BorderSide.strokeAlignInside,
               )
             : null,
       ),
     );
-    final words = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: NoteSearchMetrics.macReplaceMaxTextScale,
-      child: isFilled
-          ? FilledButton(onPressed: onPressed, style: style, child: words)
-          : OutlinedButton(onPressed: onPressed, style: style, child: words),
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: style,
+        child: Text(
+          label,
+          semanticsLabel: spokenLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     );
   }
-
-  /// A line's width of ground between the button and its focus line.
-  static const double _outside = 3;
 }
 
 /// A choice of the options' menu that is on or off by itself, and is told as
@@ -320,16 +271,15 @@ class _MacHistoryAction<T extends Intent> extends Action<T> {
   }
 }
 
-/// What a key of the bar does, unless an input method is composing in the
-/// field that has the keys: Return, Escape and the arrows are its own then.
+/// What a key of the bar does while [isOn]; it is somebody else's otherwise.
 class _MacKeyAction<T extends Intent> extends Action<T> {
-  _MacKeyAction({required this.isComposing, required this.onInvoke});
+  _MacKeyAction({required this.isOn, required this.onInvoke});
 
-  final ValueGetter<bool> isComposing;
+  final ValueGetter<bool> isOn;
   final VoidCallback onInvoke;
 
   @override
-  bool isEnabled(T intent) => !isComposing();
+  bool isEnabled(T intent) => isOn();
 
   @override
   void invoke(T intent) => onInvoke();

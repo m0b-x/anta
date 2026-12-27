@@ -920,6 +920,7 @@
   "replaceWith": "Înlocuiește cu",
   "replaceOne": "Înlocuiește",
   "replaceAll": "Toate",
+  "replaceAllMatches": "Înlocuiește toate",
   "replacedCount": "{count, plural, =1{1 potrivire înlocuită} other{{count} potriviri înlocuite}}",
   "matchCase": "Potrivire majuscule",
   "wholeWord": "Cuvânt întreg",
