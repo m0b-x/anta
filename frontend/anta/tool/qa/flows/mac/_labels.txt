@@ -32,6 +32,8 @@ Whole word
 Replace with
 Replace all
 Replaced 3 matches
+# The title of a note's Send a Copy dialog, which has no id: 56_note_commands.
+Choose Export Format
 # A row of the root's own menu, which has no id.
 Settings
 # All notes' search button, which has no id: 09_pointer says why it is the
