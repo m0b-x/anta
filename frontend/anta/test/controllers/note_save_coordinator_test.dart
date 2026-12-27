@@ -1776,6 +1776,23 @@ void main() {
       });
     });
 
+    test(
+      'and the one the page opened with, typed again over it, is an edit',
+      () {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          final opened = h.title;
+          h.rename('Mine');
+          h.coordinator.rowReadAs('Listed');
+          expect(h.coordinator.isSavedTitle('Listed'), isTrue);
+          h.rename(opened);
+          async.elapse(_Harness.debounce);
+          expect(h.updates.single.title, opened);
+          h.dispose();
+        });
+      },
+    );
+
     /// The order the above relies on is the repository's: the change of a
     /// write is heard before the write is over, whoever else writes meanwhile.
     test('over the real repository, whichever write lands first', () async {

@@ -41,10 +41,14 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
 
   /// What the page's messages are raised from. On the Mac they stand at the
   /// foot of the note, over its text, and move with its column; the window's
-  /// overlay would centre them over the list as well. A page covered in its
-  /// column still speaks through that one, or nobody would see it.
-  BuildContext get _messageContext =>
-      (_isShown ? _messagesKey.currentContext : null) ?? context;
+  /// overlay would centre them over the list as well. That one has them all
+  /// the same while anything lies over the note, which would hide them, and
+  /// while the page may be on its way out, which would take them along unread.
+  BuildContext get _messageContext {
+    final own = _messagesKey.currentContext;
+    if (own == null || !_isFrontmost) return context;
+    return _isExiting || _askedToLeave.isCompleted ? context : own;
+  }
 
   /// Whether a message has the markdown bar of the phone's bottom edge to
   /// clear.
@@ -225,6 +229,13 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// still there (found on the emulator, 2026-09-07).
   bool _isExiting = false;
 
+  /// Completed while the Mac's shell has the page asked whether it can go
+  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but
+  /// [_NoteEditorRemote._isUnsettled] then, one that is waiting in it too. What
+  /// a hold protects is another device's text, and that goes to the
+  /// [LateNoteWriter] with the page.
+  Completer<void> _askedToLeave = Completer<void>();
+
   /// Whether the [LoadNoteContent] *this page* dispatched is still
   /// unanswered.
   ///
@@ -373,7 +384,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
 
   /// Whether the page may say what is said once or never. In a column that is
   /// while no page is over it, for a sheet or a dialog there hides neither the
-  /// note nor the message; a route stays silent under those too.
+  /// note nor the message ([_messageContext]); a route stays silent under those
+  /// too.
   bool get _isShown => _isSeated
       ? PageSeat.of(context)?.isShown ?? false
       : ModalRoute.of(context)?.isCurrent ?? false;

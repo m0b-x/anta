@@ -390,9 +390,13 @@ class NoteSaveCoordinator {
   void rowMergedAs(String title) => _rowTitle = title;
 
   /// The row held [title] as the text was first read, under one typed since,
-  /// which stays the page's. A taken one falls back to it, and it is no rename
-  /// for [adoptRename] later either.
-  void rowReadAs(String title) => _originalTitle = _rowTitle = title;
+  /// which stays the page's. A taken one falls back to it, it is no rename for
+  /// [adoptRename] later either, and the one the page opened with, typed again,
+  /// is an edit of it.
+  void rowReadAs(String title) {
+    _originalTitle = _rowTitle = title;
+    _autoSave.adoptSavedTitle(title);
+  }
 
   /// Applies the Settings auto-save switch and debounce to the service; the
   /// page calls it with every editor-settings bundle it applies, so a change
@@ -581,6 +585,9 @@ class NoteSaveCoordinator {
     _autoSave.stopTracking();
     _setHasChanges(false);
   }
+
+  /// Whether [disableSaves] has run.
+  bool get isOff => _savesDisabled;
 
   /// The database this note lives in was replaced by another under the page:
   /// nothing is written until [regainStore], and unlike after [disableSaves]

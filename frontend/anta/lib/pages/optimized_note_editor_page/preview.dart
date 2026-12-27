@@ -153,8 +153,10 @@ mixin _NoteEditorPreview on _NoteEditorState {
   /// text again after it where they were its own.
   ///
   /// To be called with every change of [_isPreviewMode], before what follows
-  /// it asks for the text's focus.
-  void _handKeysOver({required bool toPreview}) {
+  /// it asks for the text's focus. One that nobody made in the note, as when
+  /// the setting is switched off, is not [isAsked]: a list that has the keys by
+  /// then goes on having them.
+  void _handKeysOver({required bool toPreview, bool isAsked = true}) {
     if (!MacLayout.active) return;
     if (_contentFocusNode.canRequestFocus != toPreview) return;
     if (toPreview) {
@@ -164,7 +166,10 @@ mixin _NoteEditorPreview on _NoteEditorState {
         ..canRequestFocus = false;
     } else {
       _contentFocusNode.canRequestFocus = true;
-      if (_textHadKeys) _contentFocusNode.requestFocus();
+      final areHere = _contentFocusNode.enclosingScope?.hasFocus ?? false;
+      if (_textHadKeys && (isAsked || areHere)) {
+        _contentFocusNode.requestFocus();
+      }
     }
   }
 

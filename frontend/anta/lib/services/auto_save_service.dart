@@ -408,6 +408,11 @@ class AutoSaveService {
     _baselineGeneration++;
   }
 
+  /// Makes [title] the saved one without touching the one to save, as
+  /// [adoptSavedContent] does for the text: the row was read to hold it under
+  /// another typed since.
+  void adoptSavedTitle(String title) => _savedTitle = title;
+
   /// The note was given [title] by another hand than this service's: it is
   /// the title to save from now on, and the saved one, so that nothing is
   /// written for it. A body still pending stays so, on the deadline it has; a

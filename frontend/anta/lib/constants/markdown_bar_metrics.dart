@@ -55,7 +55,9 @@ abstract final class MarkdownBarMetrics {
 
   /// How far an edge fade reaches into a scroller that has more content
   /// beyond that edge — the strip's only cue that it scrolls.
-  static double get edgeFadeExtent => MacLayout.active ? 16 : 24;
+  /// On the Mac a whole button, which ends in blank ground on either side of
+  /// its glyph: a shorter one could lie on that alone and show nothing.
+  static double get edgeFadeExtent => MacLayout.active ? 28 : 24;
 
   /// The suggestion row: the gap after a scoped session's label, the gap
   /// between two pills (a form chip's, since the pills are outlined chips)
@@ -159,6 +161,11 @@ abstract final class MarkdownBarMetrics {
   static const double reorderChipRadius = 10;
   static const double reorderChipGlyphSize = 18;
   static const double reorderChipLetterSize = 16;
+
+  /// The line of such a letter, null for the text's own. That one is higher
+  /// than the label's beside it, which the Mac's chip, with no least height to
+  /// hide it in, would show.
+  static double? get reorderChipLetterHeight => MacLayout.active ? 1 : null;
   static const double reorderChipLabelFontSize = 13;
   static const double reorderChipHandleGap = 6;
   static const double reorderChipLabelGap = 8;

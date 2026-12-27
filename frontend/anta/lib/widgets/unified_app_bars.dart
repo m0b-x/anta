@@ -310,6 +310,10 @@ class _MacNoteTitle extends StatelessWidget {
   /// What the target reaches beyond the words at either side.
   static const double _reach = 4;
 
+  /// The tints Material gives the buttons beside it.
+  static const double _pressedTint = 0.10;
+  static const double _hoveredTint = 0.08;
+
   final NoteAppBar bar;
 
   /// Whether the words themselves start where the column's bars start, the
@@ -383,29 +387,28 @@ class _MacNoteTitle extends StatelessWidget {
     if (onTap == null) {
       return AppBarHeading(identifier: SemanticsIds.editorTitle, child: words);
     }
-    final name = AppLocalizations.of(context)!.editTitle;
+    final rename = AppLocalizations.of(context)!.editTitle;
     final radius = BorderRadius.circular(ShellMetrics.toolbarButtonRadius);
     return MergeSemantics(
       child: AppBarHeading(
         identifier: SemanticsIds.editorTitle,
         child: Semantics(
           button: true,
-          label: name,
-          value: bar.title,
+          label: bar.title,
+          hint: rename,
           child: Tooltip(
-            message: name,
+            message: rename,
             excludeFromSemantics: true,
             child: FocusRing(
               borderRadius: radius,
               child: InkWell(
                 borderRadius: radius,
-                // The tints Material gives the buttons beside it.
                 overlayColor: WidgetStateProperty<Color?>.fromMap({
                   WidgetState.pressed | WidgetState.focused: colorScheme
                       .onSurface
-                      .withValues(alpha: 0.10),
+                      .withValues(alpha: _pressedTint),
                   WidgetState.hovered: colorScheme.onSurface.withValues(
-                    alpha: 0.08,
+                    alpha: _hoveredTint,
                   ),
                 }),
                 onTap: onTap,
