@@ -125,7 +125,7 @@ mixin _CalendarArrangement on _CalendarKeys {
         barsResolver: barsResolver,
         tintResolver: tintResolver,
         railResolver: railResolver,
-        titlesResolver: _titlesResolver!,
+        titlesResolver: _titlesResolver,
         railStyle: _railStyle,
         railBasePosition: _appearance.dayRailBasePosition,
         maxRailMarks: _maxRailMarks,

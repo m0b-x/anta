@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_bounds.dart';
+import 'package:anta/constants/calendar_cell_metrics.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/public_holidays.dart';
@@ -27,6 +29,7 @@ import 'package:anta/widgets/calendar_title_cell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_calendar_harness.dart';
 
@@ -613,6 +616,61 @@ void main() {
       });
       expect(calendar.selected, june(13));
       expect(built, [june(12), june(13)]);
+    });
+
+    testWidgets('a cell it has kept goes with the theme, the language and the '
+        'zoom', (tester) async {
+      const english = Locale('en');
+      final around = ValueNotifier((
+        theme: AppTheme.light(),
+        locale: english,
+        zoom: 1.0,
+      ));
+      addTearDown(around.dispose);
+      useMacLayout(tester, surface: wide);
+      await tester.pumpWidget(
+        calendar.shell.app(
+          builder: (_, child) => calendar.underBlocs(
+            ValueListenableBuilder(
+              valueListenable: around,
+              builder: (context, around, _) => Localizations.override(
+                context: context,
+                locale: around.locale,
+                child: MediaQuery.withClampedTextScaling(
+                  minScaleFactor: around.zoom,
+                  maxScaleFactor: around.zoom,
+                  child: Theme(data: around.theme, child: child!),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await calendar.frame(tester);
+      await calendar.openCalendar(tester);
+      final grid = tester.state(calendar.table);
+
+      for (final next in [
+        (theme: AppTheme.dark(), locale: english, zoom: 1.0),
+        (theme: AppTheme.dark(), locale: const Locale('de'), zoom: 1.0),
+        (theme: AppTheme.dark(), locale: const Locale('de'), zoom: 1.3),
+      ]) {
+        around.value = next;
+        await calendar.settle(tester);
+        final look = tester
+            .widget<CalendarTitleCell>(calendar.titleCell(SeatedCalendar.two))
+            .look;
+        expect(look.surface, next.theme.colorScheme.surface);
+        expect(
+          look.moreWords(2),
+          lookupAppLocalizations(next.locale).calendarMoreEvents(2),
+        );
+        expect(
+          look.line,
+          CalendarCellMetrics.lineHeight(TextScaler.linear(next.zoom)),
+        );
+      }
+      expect(tester.state(calendar.table), same(grid));
     });
   });
 

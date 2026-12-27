@@ -62,6 +62,7 @@ void main() {
     Size size = const Size(412, 915),
     Brightness brightness = Brightness.light,
     PartnerLook partnerLook = const PartnerLook(),
+    bool settles = true,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
@@ -90,7 +91,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settles) await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
 
@@ -521,6 +522,53 @@ void main() {
       expect(block.shape, isNull);
       expect(tester.widget<ActionChip>(chipOf('Their day')).side, isNull);
       expect(faceIn(find.byType(DayTimelineView)), findsNothing);
+    });
+
+    testWidgets('Outlined, the ring of the next day\'s block and chip fades '
+        'from the one it takes the place of', (tester) async {
+      Future<void> show(String name, int colorValue) => pump(
+        tester,
+        [
+          of(name, 600, 60, fromPartner: true, colorValue: colorValue),
+          of('$name day', null, 0, fromPartner: true, colorValue: colorValue),
+        ],
+        scale: 1,
+        size: phone,
+        settles: false,
+      );
+      Color ringIn(Finder of) {
+        final drawn = tester.widget<PhysicalShape>(
+          find
+              .descendant(
+                of: find
+                    .ancestor(of: of, matching: find.byType(Material))
+                    .first,
+                matching: find.byType(PhysicalShape),
+              )
+              .first,
+        );
+        final shape = (drawn.clipper as ShapeBorderClipper).shape;
+        return (shape as OutlinedBorder).side.color;
+      }
+
+      Map<String, Color> rings(String name) => {
+        'block': ringIn(find.text(name)),
+        'chip': ringIn(find.text('$name day')),
+      };
+
+      await show('First', yellow);
+      await tester.pumpAndSettle();
+      final before = rings('First');
+      await show('Second', brown);
+      // A chip's own takes 75 ms.
+      await tester.pump(const Duration(milliseconds: 40));
+      final fading = rings('Second');
+      await tester.pumpAndSettle();
+      final after = rings('Second');
+      for (final MapEntry(key: what, value: ring) in fading.entries) {
+        expect(ring, isNot(before[what]), reason: what);
+        expect(ring, isNot(after[what]), reason: what);
+      }
     });
   });
 

@@ -405,12 +405,13 @@ class _DayTimelineViewState extends State<DayTimelineView> {
         (null, null) => null,
       };
 
-  /// What [drawn] builds, a block or a chip of [event], with its menu. The
-  /// context it is given is that event's own, and its key says whose.
+  /// What [drawn] builds, a block or a chip of [event], with its menu.
   ///
-  /// Where the details open beside it, it has [EventAnchor]'s lines, of
-  /// [radius], over its [ground] of the event's colour or, in the Outlined
-  /// look, beside its [outline].
+  /// Where the details open beside it, the context it is given is that event's
+  /// own, a key says whose, and it has [EventAnchor]'s lines, of [radius], over
+  /// its [ground] of the event's colour or, in the Outlined look, beside its
+  /// [outline]. Elsewhere it has no key: the next day's block takes over what
+  /// the one in its place was drawn as, and its line fades.
   Widget _anchored(
     CalendarEvent event,
     WidgetBuilder drawn, {
@@ -418,7 +419,6 @@ class _DayTimelineViewState extends State<DayTimelineView> {
     required double ground,
     required double outline,
   }) {
-    final key = ValueKey(event.id);
     Widget faded(BuildContext anchor) => _faded(event, drawn(anchor));
     final color = _colorFor(event);
     final page = Theme.of(context).colorScheme.pageGround;
@@ -429,9 +429,9 @@ class _DayTimelineViewState extends State<DayTimelineView> {
         null => null,
       },
       child: widget.onEventTapFrom == null
-          ? Builder(key: key, builder: faded)
+          ? Builder(builder: faded)
           : EventAnchor(
-              key: key,
+              key: ValueKey(event.id),
               color: color,
               grounds: [
                 page,

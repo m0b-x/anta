@@ -73,8 +73,8 @@ class _CalendarTable extends StatelessWidget {
   final int maxRailMarks;
 
   /// And for what a cell names, where the cells are wide and high enough to:
-  /// [barsResolver] is then not asked.
-  final DayTitlesResolver titlesResolver;
+  /// [barsResolver] is then not asked. Null on the phone, whose cells never are.
+  final DayTitlesResolver? titlesResolver;
 
   /// Per-day memo of [barsResolver]/[tintResolver] **output**, owned by
   /// [_CalendarViewState] and kept valid by its
@@ -145,7 +145,7 @@ class _CalendarTable extends StatelessWidget {
     required this.railStyle,
     required this.railBasePosition,
     required this.maxRailMarks,
-    required this.titlesResolver,
+    this.titlesResolver,
     required this.barsOutputCache,
     required this.tintOutputCache,
     required this.railOutputCache,
@@ -549,7 +549,7 @@ class _CalendarTable extends StatelessWidget {
     return CalendarTitleCell(
       day: key,
       look: from.look,
-      content: titlesOutputCache[key] ??= titlesResolver.resolve(key, events),
+      content: titlesOutputCache[key] ??= titlesResolver!.resolve(key, events),
       rowHeight: from.rowHeight,
       isToday: from.isToday,
       isSelected: from.isSelected,

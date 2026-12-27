@@ -39,13 +39,10 @@ mixin _CalendarActions on _CalendarFilters {
   Future<void> _showAddMenu(BuildContext context, DateTime day, Offset at) =>
       _sheetGuard.run<void>(() async {
         final l10n = AppLocalizations.of(context)!;
-        final choice = await showFormMenu<EventTemplateChoice>(
+        final choice = await _sheets.showMenuAt<EventTemplateChoice>(
           context,
-          at: at,
-          isChoice: false,
-          selected: null,
-          menuWidth: AppTheme.menuWidth,
-          items: [
+          at,
+          [
             FormMenuItem(
               value: const EventTemplateBlank(),
               label: l10n.addEvent,

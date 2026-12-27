@@ -20,7 +20,6 @@ import '../controllers/event_sheets_flow.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_icon_sizes.dart';
 import '../constants/app_spacing.dart';
-import '../constants/app_theme.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_cell_metrics.dart';

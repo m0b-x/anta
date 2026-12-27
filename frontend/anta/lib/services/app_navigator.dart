@@ -1746,6 +1746,9 @@ abstract final class AppNavigator {
   /// would otherwise stack two editors of it — and otherwise root-pushes
   /// under the same stamp [toNoteEditor] uses, so the restore stack records
   /// it like any other note; [metadata] seeds the editor's title bar.
+  ///
+  /// Under a page or a sheet that may not go ([_mayUncover]) the live editor
+  /// stays as it is, for what a push would open over them is a second one.
   static Future<void> toNoteFromPlatform({
     required String folderId,
     required String noteId,
@@ -1761,7 +1764,9 @@ abstract final class AppNavigator {
             destination.noteId == noteId;
       });
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        if (_mayUncover(routes, index)) {
+          _collapseOnto(navigator, routes, index);
+        }
         return Future<void>.value();
       }
     }

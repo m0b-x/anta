@@ -4,6 +4,7 @@
 # sidebar, closes the sidebar over it, and a second click changes as little as
 # it does there, proven for the same three sections.
 # - The settle after each show is the slide: a row is tapped where it rests.
+# - Report steps to another month once it has loaded, as in 00_sidebar.
 window size 700x480
 wait id:shell-sidebar-show
 expect id:shell-content id:drawer-recent --absent id:sidebar-list
@@ -24,8 +25,10 @@ expect id:overview-search
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-report --wait id:report-nav-title
 wait id:sidebar-list --gone
+scroll-to id:report-show-list --in id:report-body --max 30
+text id:report-nav-title --match "^.+" --capture now
 tap id:report-nav-previous
-text id:report-nav-title --match "^.+" --capture month
+text id:report-nav-title --match "^(?!{{var:now}}).+" --capture month
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-report --wait-gone id:sidebar-list
 expect id:report-nav-title "{{var:month}}"

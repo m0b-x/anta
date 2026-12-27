@@ -134,7 +134,7 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   CalendarMissedDisplay? _barsMissedDisplay;
 
   /// What a cell names where the Mac's grid has room for titles, built with
-  /// [_barsResolver] and of the same inputs.
+  /// [_barsResolver] and of the same inputs. The phone has none.
   DayTitlesResolver? _titlesResolver;
 
   bool? _barsRailActive;

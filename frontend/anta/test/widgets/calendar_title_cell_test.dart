@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -1386,5 +1388,25 @@ void main() {
       final before = await plain();
       expect(await lookOf(change()), isNot(before), reason: name);
     }
+  });
+
+  // Read, not run: most of the changes above move several fields at once, and
+  // a new one that is left out of the comparison would go unseen.
+  test('a look is compared by every field it has', () {
+    final source = File(
+      'lib/widgets/calendar_title_cell.dart',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
+    final start = source.indexOf('class CalendarTitleLook ');
+    final look = source.substring(start, source.indexOf('\n}\n', start));
+    final fields = RegExp(
+      r'^  final .*?(\w+);$',
+      multiLine: true,
+    ).allMatches(look).map((field) => field[1]!);
+    final compared = RegExp(
+      r'get props => \[(.*?)\];',
+      dotAll: true,
+    ).firstMatch(look)![1]!.split(',').map((name) => name.trim());
+    expect(fields, hasLength(greaterThan(20)));
+    expect(compared.where((name) => name.isNotEmpty), fields);
   });
 }

@@ -1996,6 +1996,29 @@ void main() {
         expect(shown(tester), 'dentist');
       });
 
+      for (final (whose, at) in [
+        (
+          'the day',
+          (WidgetTester tester) => calendar.beside(tester, SeatedCalendar.june),
+        ),
+        (
+          'the add button',
+          (WidgetTester tester) => tester.getCenter(calendar.add),
+        ),
+      ]) {
+        testWidgets('the menu of $whose, takes the place of that', (
+          tester,
+        ) async {
+          await calendar.pump(tester);
+          await calendar.clickAt(tester, at(tester), buttons: kSecondaryButton);
+          expect(item, findsWidgets);
+          await askFor(tester, SeatedCalendar.dentist);
+          expect(item, findsNothing);
+          expect(calendar.selected, SeatedCalendar.one);
+          expect(shown(tester), 'dentist');
+        });
+      }
+
       for (final (what, buttons) in [
         ('its details', kPrimaryButton),
         ('its menu', kSecondaryButton),

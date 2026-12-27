@@ -185,8 +185,8 @@ class EventSheetsFlow {
   /// Whether that trip is to end where it would show something.
   bool _isCalledOff = false;
 
-  /// The route the trip stands at that holds nothing to lose, its details or an
-  /// event's menu; known on the Mac alone.
+  /// The route the trip stands at that holds nothing to lose, its details or a
+  /// menu; known on the Mac alone.
   ModalRoute<dynamic>? _resting;
 
   void _startReading() {
@@ -217,9 +217,9 @@ class EventSheetsFlow {
   }
 
   /// Ends the trip under way on the Mac where nothing can be lost by it, so
-  /// that another event's details can take the place of its own: at them, at an
-  /// event's menu, or before either. What lies over the details may be a form,
-  /// and then they stay. Completes with the trip.
+  /// that another event's details can take the place of its own: at them, at the
+  /// menu of an event or a day, or before any. What lies over the details may be
+  /// a form, and then they stay. Completes with the trip.
   Future<void> leaveDetails() async {
     final freed = _guard.freed;
     if (identical(_reading, freed)) {
@@ -257,7 +257,7 @@ class EventSheetsFlow {
     final hasDescription =
         OccurrenceDescriptions.descriptionFor(event, day)?.trim().isNotEmpty ??
         false;
-    final offer = await _showMenu(context, at, [
+    final offer = await showMenuAt(context, at, [
       for (final offer in eventOffersOn(event, day))
         _menuItem(offer, switch (offer) {
           EventOffer.edit => l10n.edit,
@@ -338,7 +338,7 @@ class EventSheetsFlow {
       shareAlerts: EventAlerts.shareAlerts,
       note: note,
     );
-    final offer = await _showMenu(context, at, [
+    final offer = await showMenuAt(context, at, [
       for (final MapEntry(key: offer, value: isEnabled) in offers.entries)
         _menuItem(offer, switch (offer) {
           SharedEventOffer.addAlert => l10n.eventAlertAdd,
@@ -378,7 +378,9 @@ class EventSheetsFlow {
     identifier: SemanticsIds.calendarEventMenu(offer.name),
   );
 
-  Future<T?> _showMenu<T>(
+  /// The menu of [items] at the global point [at], inside the slot its caller
+  /// holds: an event's, and the page's own of a day. [leaveDetails] closes it.
+  Future<T?> showMenuAt<T>(
     BuildContext context,
     Offset at,
     List<FormMenuItem<T>> items,

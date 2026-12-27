@@ -5,6 +5,8 @@
 #   by something a fresh opening does not have: Overview's open search,
 #   Report's month before this one, and Root's selection. For the others a
 #   section built again would look the same, and pass.
+# - Report steps to another month only once it has loaded, which its footer
+#   says, and the month read afterwards must be another one than before.
 expect id:sidebar-list id:shell-content id:drawer-recent
 tap id:sidebar-calendar --wait id:calendar-month-title
 tap id:sidebar-calendar
@@ -14,8 +16,10 @@ tap id:overview-search-open --wait id:overview-search
 tap id:sidebar-calendar-overview
 expect id:overview-search id:sidebar-calendar-overview
 tap id:sidebar-calendar-report --wait id:report-nav-title
+scroll-to id:report-show-list --in id:report-body --max 30
+text id:report-nav-title --match "^.+" --capture now
 tap id:report-nav-previous
-text id:report-nav-title --match "^.+" --capture month
+text id:report-nav-title --match "^(?!{{var:now}}).+" --capture month
 tap id:sidebar-calendar-report
 expect id:report-nav-title "{{var:month}}" id:sidebar-calendar-report
 tap id:sidebar-calendar-checks --wait id:checks-nav-title

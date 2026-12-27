@@ -125,7 +125,7 @@ mixin _CalendarBar on _CalendarArrangement {
   Widget _moreButton({bool withSavedFilters = false}) =>
       BlocBuilder<CalendarBloc, CalendarPageState>(
         buildWhen: (previous, current) =>
-            _isLoaded(previous) != _isLoaded(current) ||
+            withSavedFilters && _isLoaded(previous) != _isLoaded(current) ||
             _hasEvents(previous) != _hasEvents(current),
         builder: (context, state) {
           return CalendarOverflowMenu(

@@ -36,14 +36,16 @@ mixin _CalendarResolvers on _CalendarViewBase {
         showMoney: layers.money,
         partner: _partnerLook,
       );
-      _titlesResolver = DayTitlesResolver.defaults(
-        l10n,
-        missedDisplay: missed,
-        showHolidays: layers.holidays,
-        showFasting: layers.fasting,
-        showMoney: layers.money,
-        partner: _partnerLook,
-      );
+      _titlesResolver = MacLayout.active
+          ? DayTitlesResolver.defaults(
+              l10n,
+              missedDisplay: missed,
+              showHolidays: layers.holidays,
+              showFasting: layers.fasting,
+              showMoney: layers.money,
+              partner: _partnerLook,
+            )
+          : null;
       _barsL10n = l10n;
       _barsMissedDisplay = missed;
       _barsRailActive = railActive;

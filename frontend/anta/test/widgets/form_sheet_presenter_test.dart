@@ -751,14 +751,16 @@ void main() {
           isNull,
         );
 
-        // As on the way to another app.
-        for (final modifier in [
+        // As on the way to another app, or to another language.
+        for (final silent in [
           LogicalKeyboardKey.metaLeft,
           LogicalKeyboardKey.shiftRight,
+          LogicalKeyboardKey.capsLock,
+          LogicalKeyboardKey.fn,
         ]) {
-          await tester.sendKeyEvent(modifier);
+          await tester.sendKeyEvent(silent);
           await tester.pump();
-          expect(lineOf(tester, IconButton), 0);
+          expect(lineOf(tester, IconButton), 0, reason: silent.debugName);
         }
 
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -769,6 +771,43 @@ void main() {
         await tester.pump();
         expect(first.hasPrimaryFocus, isTrue);
         expect(lineOf(tester, IconButton), ShellMetrics.focusRingWidth);
+      }, variant: const MacLayoutVariant());
+
+      testWidgets("is a sheet header's ✕, which stands on no tint of its own "
+          'until then', (tester) async {
+        await openBeside(
+          tester,
+          device: PointerDeviceKind.mouse,
+          content: FormSheetHeader(
+            leadingIcon: Icons.close_rounded,
+            leadingTooltip: 'Close',
+            onLeading: () {},
+            title: 'Details',
+            trailing: const SizedBox.shrink(),
+          ),
+        );
+        Color? tint(Set<WidgetState> states) => tester
+            .widget<InkWell>(
+              find.descendant(
+                of: find.byType(IconButton),
+                matching: find.byType(InkWell),
+              ),
+            )
+            .overlayColor!
+            .resolve(states);
+        final ink = AppTheme.light().colorScheme.onSurfaceVariant;
+
+        expect(tint({WidgetState.focused}), Colors.transparent);
+        expect(
+          tint({WidgetState.focused, WidgetState.hovered}),
+          isSameColorAs(ink.withValues(alpha: 0.08)),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          tint({WidgetState.focused}),
+          isSameColorAs(ink.withValues(alpha: 0.1)),
+        );
       }, variant: const MacLayoutVariant());
 
       testWidgets('shows them at once where a key opened it', (tester) async {

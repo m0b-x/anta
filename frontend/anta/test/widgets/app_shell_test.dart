@@ -1212,6 +1212,49 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+
+    for (final (what, page, hasSheet) in [
+      ('a page that may go', const StubPage('above'), false),
+      (
+        'a page that asks before it goes',
+        const PopScope(canPop: false, child: StubPage('above')),
+        false,
+      ),
+      ('a page with a sheet open', const StubPage('above'), true),
+    ]) {
+      final stays = hasSheet || page is PopScope;
+      testWidgets('toNoteFromPlatform ${stays ? 'leaves' : 'takes'} $what '
+          '${stays ? 'over' : 'off'} the note, and opens no second one', (
+        tester,
+      ) async {
+        await shell.pump(tester);
+        unawaited(
+          shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')),
+        );
+        unawaited(shell.open(settingsPlace, page: page));
+        await tester.pumpAndSettle();
+        if (hasSheet) {
+          unawaited(
+            showDialog<void>(
+              context: shell.navigator.context,
+              builder: (_) => const AlertDialog(content: Text('typed')),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        shell.routes.pushed.clear();
+
+        unawaited(
+          AppNavigator.toNoteFromPlatform(folderId: 'f1', noteId: 'n1'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(shell.routes.pushed, isEmpty);
+        expect(find.text('page above'), stays ? findsOneWidget : findsNothing);
+        expect(find.text('page note'), stays ? findsNothing : findsOneWidget);
+        expect(find.text('typed'), hasSheet ? findsOneWidget : findsNothing);
+      });
+    }
   });
 
   group('recording', () {
