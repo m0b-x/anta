@@ -308,9 +308,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   }
 
   /// "Copy to my notes" from the ⋮ menu of the partner's note.
-  Future<void> _copyToMine() => _openDoor(() async {
+  Future<void> _copyToMine() => _openDoor((mayOpen) async {
     final metadata = await _currentNoteMetadata();
-    if (!mounted || metadata == null) return;
+    if (!mounted || metadata == null || !mayOpen()) return;
     await copySharedNoteToMine(context, metadata, partnerName: _partnerName);
   });
 
@@ -372,9 +372,13 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// In a column of the Mac's shell the folder lands where its place rule
   /// puts it ([_openFolderFromSeat]).
-  Future<void> _openFolder() => _openDoor(() async {
-    if (_isExiting) return;
-    if (_isSeated) return _openFolderFromSeat();
+  Future<void> _openFolder() async {
+    // Pressed on the way out: it would call that off ([_openDoor]).
+    if (!_isExiting) await _openDoor(_goToFolder);
+  }
+
+  Future<void> _goToFolder(ValueGetter<bool> mayOpen) async {
+    if (_isSeated) return _openFolderFromSeat(mayOpen);
     _isExiting = true;
     try {
       await _saveBeforeExit();
@@ -392,6 +396,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       _folderId,
     );
     if (!mounted) return;
+    if (!mayOpen()) {
+      _isExiting = false;
+      _saves.exitAborted();
+      return;
+    }
     if (folderId.isEmpty) {
       await AppNavigator.popToAncestor(context);
     } else {
@@ -408,7 +417,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       _isExiting = false;
       _saves.exitAborted();
     }
-  });
+  }
 
   /// [_openFolder] for a seated page, which only asks for the folder. Where
   /// that takes the note's place the shell asks the page's guard on the way;
@@ -417,11 +426,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// Over once the columns have changed: what the ask answers is the folder's
   /// going, and the note may stand beside it until then, with every other door
   /// shut ([_openDoor]).
-  Future<void> _openFolderFromSeat() async {
+  Future<void> _openFolderFromSeat(ValueGetter<bool> mayOpen) async {
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       _folderId,
     );
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (folderId.isEmpty) return AppNavigator.popToAncestor(context);
     final columns = AppNavigator.shell!;
     final changed = Completer<void>();
@@ -445,9 +454,10 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     }
   }
 
-  Future<void> _moveNote() => _openDoor(() async {
+  Future<void> _moveNote() => _openDoor((mayOpen) async {
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null || !_isInItsDatabase()) return;
+    if (!mayOpen()) return;
     await MoveCoordinator.moveNote(
       context,
       metadata: metadata,
@@ -474,7 +484,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// `widget.metadata`, which is whatever the browser held when it pushed
   /// this page. Deliberately no flush first: a label is not an edit, and the
   /// partial companion `updateNote` writes never touches the column.
-  Future<void> _labelNote() => _openDoor(() async {
+  Future<void> _labelNote() => _openDoor((mayOpen) async {
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return;
     final current = _isInItsDatabase()
@@ -488,6 +498,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       );
       return;
     }
+    if (!mayOpen()) return;
     final picked = await showLabelPickerSheet(context, value: current.label);
     if (!mounted || picked == null || picked == current.label) return;
     // The picker stays up as long as its user takes.
@@ -504,13 +515,13 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// would write into a row that is already a tombstone, and the early
   /// create of a never-persisted note would bring it back outright.
   /// "Confirm before delete" off skips the dialog (record D24).
-  Future<void> _deleteNote() => _openDoor(() async {
+  Future<void> _deleteNote() => _openDoor((mayOpen) async {
     final l10n = AppLocalizations.of(context)!;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     final title = _titleController.text.trim();
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (confirm) {
       final confirmed = await AppDialogs.confirm(
         context,
@@ -530,24 +541,30 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     AppNavigator.pop(context);
   });
 
-  Future<void> _showExportFormatDialog() => _openDoor(() async {
-    final format = await NoteExportDialog.chooseFormat(context);
+  /// The door is over with the choice: the copy waits for the note's writes,
+  /// and opens nothing of the page's.
+  Future<void> _showExportFormatDialog() async {
+    final format = await _openDoor(
+      (mayOpen) async =>
+          mayOpen() ? await NoteExportDialog.chooseFormat(context) : null,
+    );
     if (format == null || !mounted) return;
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null) return;
     context.read<ImportExportBloc>().add(
       ExportNoteRequested(metadata: metadata, format: format, share: true),
     );
-  });
+  }
 
   /// The note's chart from the ⋮ menu. The stored row first, as Share takes
   /// it: the chart reads the note by id, so the line just typed is flushed
   /// before it is read. The menu offered Chart from a read-only flag that
   /// can still be the list's stale one; the stored row is the word on whose
   /// note it is (M).
-  Future<void> _openChart() => _openDoor(() async {
+  Future<void> _openChart() => _openDoor((mayOpen) async {
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null || metadata.fromPartner) return;
+    if (!mayOpen()) return;
     await OptimizedNoteEditorPage.chartDoor.open(
       context,
       noteId: metadata.id,
@@ -555,7 +572,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     );
   });
 
-  Future<void> _editTitle() => _openDoor(() async {
+  Future<void> _editTitle() => _openDoor((mayOpen) async {
+    if (!mayOpen()) return;
     final l10n = AppLocalizations.of(context)!;
     // Answers of the folder's title check, by lower-cased title; the dialog
     // asks again as each one lands, so a taken title is flagged before Save.

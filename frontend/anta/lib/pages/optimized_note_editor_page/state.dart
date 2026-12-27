@@ -234,25 +234,39 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// still there (found on the emulator, 2026-09-07).
   bool _isExiting = false;
 
-  /// Whether something the page opens is on its way or up.
-  bool _isOpening = false;
+  /// Whether a run of [_openDoor] has opened something and is not over.
+  bool _isDoorOpen = false;
 
-  /// Runs [open], whatever leads from the note to a sheet, a dialog or a page,
-  /// unless another such run is not over.
+  /// Counts those runs, each of which calls off the one before it.
+  int _doorRuns = 0;
+
+  /// Runs [open], which leads from the note to a sheet, a dialog or a page.
   ///
   /// Nearly every one of them reads something first, the note's row or a
   /// setting or the counters, and until its sheet is there nothing keeps a
-  /// second press out: each would open one of its own over the first. One
-  /// guard for them all, for a press on another meanwhile would do the same.
-  /// It is dropped and not kept, or it would open by itself once the first is
-  /// closed. What only writes into the note does not come through here.
-  Future<void> _openDoor(Future<void> Function() open) async {
-    if (_isOpening) return;
-    _isOpening = true;
+  /// second press out: each would open one of its own over the first. So the
+  /// last press goes ahead and calls off what still reads, and does not wait
+  /// for it: that may wait for a write of the note's which never ends.
+  ///
+  /// [open] asks `mayOpen` once it has read what it needs, right before it
+  /// opens anything, and of a mounted page alone: false where it was called
+  /// off, or where another page has come over the note, whose reader pressed
+  /// nothing here. From then on every door is shut until the run is over. What
+  /// only writes into the note does not come through here.
+  Future<T?> _openDoor<T>(
+    Future<T?> Function(ValueGetter<bool> mayOpen) open,
+  ) async {
+    if (_isDoorOpen) return null;
+    final run = ++_doorRuns;
+    bool mayOpen() {
+      if (run != _doorRuns || !_isFrontmost) return false;
+      return _isDoorOpen = true;
+    }
+
     try {
-      await open();
+      return await open(mayOpen);
     } finally {
-      _isOpening = false;
+      if (run == _doorRuns) _isDoorOpen = false;
     }
   }
 

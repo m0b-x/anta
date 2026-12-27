@@ -300,7 +300,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   /// balance-changing entries (clamped to the current period) from
   /// their baseline through the tapped row; `$~ N` sheets span the last
   /// N `$=` checkpoints, reaching across period boundaries.
-  Future<void> _handleMoneyTap(int lineIndex) => _openDoor(() async {
+  Future<void> _handleMoneyTap(int lineIndex) async {
     final codeLines = _contentController.codeLines;
     if (lineIndex < 0 || lineIndex >= codeLines.length) return;
     final tapped = MarkdownMoneySyntax.parse(codeLines[lineIndex].text);
@@ -335,13 +335,16 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       ),
       _ => collected.entries,
     };
-    await MoneyDetailSheet.show(
-      context,
-      entries: entries,
-      tappedKind: tapped.kind,
-      config: _render.moneyConfig,
-    );
-  });
+    await _openDoor((mayOpen) async {
+      if (!mayOpen()) return;
+      await MoneyDetailSheet.show(
+        context,
+        entries: entries,
+        tappedKind: tapped.kind,
+        config: _render.moneyConfig,
+      );
+    });
+  }
 
   void _scrollToOffsetInPreview(int charOffset) {
     // Use the PreviewScrollController which delegates to the

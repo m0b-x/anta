@@ -40,7 +40,9 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   ///
   /// One wait at a time ([_openDoor]): every tap in it would resume on the
   /// same load and stack a picker of its own, each able to count.
-  Future<void> _showCounterPicker() => _openDoor(() async {
+  Future<void> _showCounterPicker() => _openDoor(_pickCounter);
+
+  Future<void> _pickCounter(ValueGetter<bool> mayOpen) async {
     final bloc = context.read<CounterBloc>();
     var counterState = bloc.state;
     if (counterState is! CounterLoaded && counterState is! CounterError) {
@@ -54,8 +56,8 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
         // switch replacing it: there is nothing left to pick from.
         return;
       }
-      if (!mounted) return;
     }
+    if (!mounted || !mayOpen()) return;
     if (counterState is CounterError) {
       CustomSnackbar.showError(
         _messageContext,
@@ -112,7 +114,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       });
     });
     _onTextChanged();
-  });
+  }
 
   void _showNotCounted() {
     CustomSnackbar.showError(
@@ -311,15 +313,15 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   /// focus, and the series is lost; what its counters already counted stays
   /// counted, as a shortcut's does.
   ///
-  /// The door ([_openDoor]) stays shut from the settings it reads to the
-  /// series it writes: a second sheet would open behind the counting too.
+  /// The door ([_openDoor]) is over with the series it writes, not with its
+  /// sheet: anything opened while that is counted would have it lost.
   Future<void> _showGenerator() => _openDoor(_runGenerator);
 
   /// Whether a late write may still land here: the page is on top and not on
   /// its way out. Asked only of a mounted page.
   bool get _takesLateWrite => _isFrontmost && !_isExiting;
 
-  Future<void> _runGenerator() async {
+  Future<void> _runGenerator(ValueGetter<bool> mayOpen) async {
     var config = GeneratorConfig.fresh;
     var maxLines = SettingsKeys.defaultGeneratorMaxLines;
     var appearance = const CalendarAppearance();
@@ -333,8 +335,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
     } catch (e) {
       debugPrint('[NoteEditor] Generator settings read error: $e');
     }
-    // A link tapped during the reads has its own page in front by now.
-    if (!mounted || !_isFrontmost) return;
+    if (!mounted || !mayOpen()) return;
 
     final counterState = context.read<CounterBloc>().state;
     final dateFormat = _barDateFormat;
@@ -430,7 +431,8 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   }
 
   /// Opens the bar switcher bottom sheet and applies the selection.
-  Future<void> _showBarSwitcher() => _openDoor(() async {
+  Future<void> _showBarSwitcher() => _openDoor((mayOpen) async {
+    if (!mayOpen()) return;
     final result = await BarSwitcherSheet.show(
       context,
       currentProfileId: _activeBarProfileId,

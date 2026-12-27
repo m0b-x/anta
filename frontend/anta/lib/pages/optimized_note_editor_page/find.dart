@@ -65,6 +65,12 @@ mixin _NoteEditorFind on _NoteEditorToolbar {
     });
   }
 
+  /// What the bar opens its list of matches through.
+  Future<void> _openMatches(Future<void> Function() open) =>
+      _openDoor((mayOpen) async {
+        if (mayOpen()) await open();
+      });
+
   /// Goes to the next match, or to the one before, and leaves the keys where
   /// they are. With the bar closed it comes with what was looked for last.
   void _findStep({required bool forward}) {
