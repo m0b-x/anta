@@ -93,12 +93,15 @@ It takes the markdown bar's row, at once and without a slide, and gives it back 
 | `iconButtonWidth`, `iconButtonWidthCompact` | 40, 36 | 28, 28 |
 
 - **Row:** ground `surface`, not the phone's tinted strip; side padding 16.
-- **Field:** `surfaceContainerHigh`; a 14 search glyph 10 from its start, 6 before the text; query `onSurface`, hint `onSurfaceVariant`. It is 320 wide where there is room, else what the buttons leave (243 in a 399 column).
-- **Count:** a chip at the field's end, 20 high, radius 10, tabular figures, `onSurfaceVariant` on `surface`; no match: "0" in `onErrorContainer` on `errorContainer`, previous and next disabled; while it searches the chip has no ground and holds the 12 px spinner of today. One click, or a long press, opens the match list with the number field focused; its tooltip is `jumpToMatch`.
+- **Field:** `surfaceContainerHigh`; a 14 search glyph 10 from its start, 6 before the text; query `onSurface`, hint `onSurfaceVariant`, both on a line of 1.2, in the middle of the 28 at every zoom. It is 320 wide where there is room, else what the buttons leave (243 in a 399 column).
+- **Count:** a chip at the field's end, 20 high, radius 10, tabular figures, `onSurfaceVariant` on `surface`; no match: "0" in `onErrorContainer` on `errorContainer`, previous and next disabled; while it searches the chip has no ground and holds the 12 px spinner of today. Both numbers stand in full, in the room of the widest pair, so the chip keeps its width through the steps and while it searches. Under the pointer its ground is tinted 16 %, pressed 20 %. One click, or a long press, opens the match list with the number field focused; its tooltip is `jumpToMatch`.
+- **Options:** the menu is 208 to 280 wide, as its words ask. A dot of 6 stands on the glyph while case, whole word or regex is on, never for the replacement's row.
 - **Close:** ✕ and Esc close the bar whether or not a query stands; the caret returns to the text.
-- **Replace:** a second row of the same 36 + 1 under the first; the text moves down by 37, once, when the user asks for it. Field 28 as above, `replaceOne` outlined and `replaceAll` filled, 28 high, 13 / w500, 12 at the sides, 8 before and 4 between. The result is a message, not a line under the row. Absent in the preview and on a read-only note.
+- **Replace:** a second row of the same 36 + 1 under the first; the text moves down by 37, once, when the user asks for it. Field 28 as above, `replaceOne` and `replaceAll` outlined, 28 high, 13 / w500, 12 at the sides, 8 before and 4 between. The result is a message, not a line under the row. Absent in the preview and on a read-only note.
 - **Zoom:** field and count stop at 1.5, the two replace labels at 1.3; the field shrinks before a button does.
-- **Semantics:** as today; new identifiers `editor-find-field`, `editor-find-count`, `editor-find-close`.
+- **Matches in the text:** in the light `tertiary` at 0.18 over `surface`, the current one's opaque, for it is selected too; in the dark `primaryContainer` and the current one `tertiaryContainer`, as on the phone. In both a line of 2 in `tertiary` stands on the current one's edge; in the preview that one is `onTertiary` on `tertiary`.
+- **List of the matches:** a panel of 480, as tall as its rows up to 0.6 of the window. In the header, before the arrow of 28 that goes there, a field like the bar's, 112 wide, its text 12 from the edge, hint `matchNumberHint`; under it the number of the matches, or in `error` the numbers there are. Rows of 48 in one group: the line's number, 11.5 / w500 with tabular figures, in the room of the last one's, then the snippet in 13, two lines at most. The current row is `secondaryContainer` with the marker of the phone's at its start, the one the number leads to has a line in `primary`.
+- **Semantics:** as today; new identifiers `editor-find-field`, `editor-find-count`, `editor-find-close`. A field keeps its name with words in it, and *All* is spoken `replaceAllMatches`.
 
 ## 5. The text
 
@@ -138,7 +141,7 @@ The hand shows exactly where a click would be claimed instead of placing the car
 
 ## 8. What stays
 
-The phone's editor at every size. How markdown is drawn in the text, its sizes and its colours. The palette and `SurfaceRoles`. Every existing `SemanticsIds` value. The bar's settings and what each button does. The scroll rail. The match list's own look. Auto-save's timing and the cross-fade between statuses.
+The phone's editor at every size. How markdown is drawn in the text, its sizes and its colours, but for the matches of a find (§4). The palette and `SurfaceRoles`. Every existing `SemanticsIds` value. The bar's settings and what each button does. The scroll rail. Auto-save's timing and the cross-fade between statuses.
 
 ## 9. Lettered defaults
 
