@@ -1379,8 +1379,14 @@ class _MacTextActivators extends DefaultCodeShortcutsActivatorsBuilder {
 
   @override
   List<ShortcutActivator>? build(CodeShortcutType type) => switch (type) {
-    // ⌥⌘F is the window's search of all notes.
-    CodeShortcutType.replace => null,
+    // ⌥⌘F is the window's search of all notes, ⌘S the menu bar's Save, and
+    // ⇧⌘/ the system's search of the Help menu; on a German keyboard it is
+    // also what types the bulleted list's ⇧⌘7. The fork did nothing with the
+    // last three.
+    CodeShortcutType.replace ||
+    CodeShortcutType.save ||
+    CodeShortcutType.singleLineComment ||
+    CodeShortcutType.multiLineComment => null,
     CodeShortcutType.find ||
     CodeShortcutType.findToggleMatchCase ||
     CodeShortcutType.findToggleRegex when !hasFind => null,

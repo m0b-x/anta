@@ -12,8 +12,7 @@ mixin _NoteEditorFind on _NoteEditorToolbar {
   /// Whether Find Next led somewhere as the menu bar read it last.
   bool _readCanStep = false;
 
-  /// Published by `build`. Only what find has: the text's own commands are
-  /// none of these.
+  /// Published among the note's others ([_NoteEditorCommands._commands]).
   late final Map<AppCommandId, AppCommandBinding> _findCommands = {
     AppCommandId.findInNote: AppCommandBinding(
       invoke: _findInNote,

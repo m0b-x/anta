@@ -1,0 +1,903 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:re_editor/re_editor.dart';
+
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/config/default_markdown_shortcuts.dart';
+import 'package:anta/models/custom_markdown_shortcut.dart';
+import 'package:anta/models/markdown_bar_profile.dart';
+import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/share_service.dart';
+import 'package:anta/services/shell_controller.dart';
+import 'package:anta/widgets/app_menu_model.dart';
+import 'package:anta/widgets/markdown_bar.dart';
+import 'package:anta/widgets/modern_editor_wrapper.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import '../support/fake_share_service.dart';
+import 'support/seated_editor_harness.dart';
+import 'support/shell_harness.dart';
+
+const Set<AppCommandId> _edits = {
+  AppCommandId.undo,
+  AppCommandId.redo,
+  AppCommandId.cut,
+  AppCommandId.copy,
+  AppCommandId.paste,
+  AppCommandId.selectAll,
+};
+
+const Set<AppCommandId> _writes = {
+  AppCommandId.save,
+  AppCommandId.bold,
+  AppCommandId.italic,
+  AppCommandId.checkbox,
+  AppCommandId.bulletedList,
+  AppCommandId.numberedList,
+  AppCommandId.yourShortcuts,
+};
+
+const Set<AppCommandId> _others = {
+  ..._writes,
+  AppCommandId.previewNote,
+  AppCommandId.sendCopy,
+};
+
+/// Where the keys are while the menus are read.
+enum _Keys { text, findBar, list }
+
+/// The menu bar on the open note: when each of its lines is on, and that the
+/// line, its key and the bar's button do one thing.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late SeatedEditorHarness app;
+  const settle = SeatedEditorHarness.settle;
+  final commands = AppCommands.instance;
+
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+    app = await SeatedEditorHarness.open();
+  });
+  tearDownAll(() => app.close());
+
+  setUp(
+    () => app.begin(
+      notes: {'a': 'one two\nthree\nfour', 'b': 'beta', 'empty': ''},
+    ),
+  );
+
+  void testNote(String name, WidgetTesterCallback body) =>
+      testWidgets(name, (tester) async {
+        try {
+          await body(tester);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+
+  CustomMarkdownShortcut own(
+    String id,
+    String label, {
+    String before = '(',
+    String after = ')',
+    bool isVisible = true,
+  }) => CustomMarkdownShortcut(
+    id: id,
+    label: label,
+    iconCodePoint: Icons.star.codePoint,
+    iconFontFamily: 'MaterialIcons',
+    beforeText: before,
+    afterText: after,
+    isVisible: isVisible,
+  );
+
+  Future<void> tell(WidgetTester tester, MarkdownBarEvent event) async {
+    app.bars.add(event);
+    await settle(tester);
+  }
+
+  /// Mounts the shell with [shortcuts] on the one bar there is: the shipped
+  /// ones and one of the person's own, unless a case says otherwise.
+  Future<void> mount(
+    WidgetTester tester, {
+    List<CustomMarkdownShortcut>? shortcuts,
+  }) async {
+    await app.pump(tester, surface: const Size(1402, 800));
+    await tell(tester, const LoadMarkdownBar());
+    await tell(
+      tester,
+      UpdateShortcuts(
+        profileId: MarkdownBarProfile.defaultProfileId,
+        shortcuts:
+            shortcuts ??
+            [...DefaultMarkdownShortcuts.shortcuts, own('mine', 'Mine')],
+      ),
+    );
+  }
+
+  Future<void> allowPreview(WidgetTester tester) async {
+    await tester.runAsync(
+      () async =>
+          (await SettingsService.getInstance()).setPreviewModeEnabled(true),
+    );
+    addTearDown(
+      () async =>
+          (await SettingsService.getInstance()).setPreviewModeEnabled(false),
+    );
+  }
+
+  Future<Editor> openPartners(WidgetTester tester) async {
+    OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+      availability: const ShareReady(
+        ShareAudience(id: 'pair', displayName: 'Partner', members: []),
+      ),
+    );
+    addTearDown(
+      () => OptimizedNoteEditorPage.shareService = ShareService.getInstance,
+    );
+    final note = await app.shelf.getNoteMetadata('a');
+    return app.openNote(
+      tester,
+      id: 'a',
+      row: note!.copyWith(fromPartner: true),
+    );
+  }
+
+  // The text stands behind the preview as well.
+  CodeLineEditingController textOf(Editor editor) =>
+      (find
+                  .descendant(
+                    of: find.byElementPredicate(
+                      (element) => identical(element, editor.page),
+                    ),
+                    matching: find.byType(
+                      ModernEditorWrapper,
+                      skipOffstage: false,
+                    ),
+                    skipOffstage: false,
+                  )
+                  .evaluate()
+                  .single
+                  .widget
+              as ModernEditorWrapper)
+          .controller;
+
+  bool isOn(AppCommandId id) =>
+      commands.bindingOf(id)?.read().isEnabled ?? false;
+  Set<AppCommandId> onOf(Set<AppCommandId> ids) => ids.where(isOn).toSet();
+  bool isChecked(AppCommandId id) =>
+      commands.bindingOf(id)?.read().isChecked ?? false;
+
+  /// The page's own answer, wherever the keys are.
+  Future<void> run(WidgetTester tester, AppCommandId id) async {
+    commands.invoke(id);
+    await tester.pump();
+    await settle(tester);
+  }
+
+  List<AppCommandChild> ownLines() =>
+      commands.bindingOf(AppCommandId.yourShortcuts)!.read().children;
+
+  const command = LogicalKeyboardKey.metaLeft;
+  const shift = LogicalKeyboardKey.shiftLeft;
+
+  /// Whether the app took the key, which else goes to the menu bar.
+  Future<bool> press(
+    WidgetTester tester,
+    LogicalKeyboardKey key, {
+    List<LogicalKeyboardKey> held = const [command],
+  }) async {
+    for (final modifier in held) {
+      await tester.sendKeyDownEvent(modifier, platform: 'macos');
+    }
+    final isTaken = await tester.sendKeyEvent(key, platform: 'macos');
+    for (final modifier in held.reversed) {
+      await tester.sendKeyUpEvent(modifier, platform: 'macos');
+    }
+    await tester.pump();
+    await settle(tester);
+    return isTaken;
+  }
+
+  Future<void> giveKeys(WidgetTester tester, Editor editor, _Keys to) async {
+    switch (to) {
+      case _Keys.text:
+        editor.focusNode.requestFocus();
+      case _Keys.findBar:
+        await editor.openFind(tester);
+      case _Keys.list:
+        FocusScope.of(tester.element(find.text('page list'))).requestFocus();
+    }
+    await tester.pump();
+    await settle(tester);
+  }
+
+  CodeLineSelection caret(int line, int offset) =>
+      CodeLineSelection.collapsed(index: line, offset: offset);
+  CodeLineSelection words(int line, int start, int end) => CodeLineSelection(
+    baseIndex: line,
+    baseOffset: start,
+    extentIndex: line,
+    extentOffset: end,
+  );
+
+  /// How often the menu bar is told to read the commands again.
+  int Function() tellings() {
+    var told = 0;
+    void count() => told++;
+    commands.addListener(count);
+    addTearDown(() => commands.removeListener(count));
+    return () {
+      final since = told;
+      told = 0;
+      return since;
+    };
+  }
+
+  /// What is copied and pasted, in a clipboard of the case's own.
+  List<String> clipboard(WidgetTester tester, {String holds = ''}) {
+    final copied = <String>[];
+    var now = holds;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          now = (call.arguments as Map)['text'] as String;
+          copied.add(now);
+        }
+        return switch (call.method) {
+          'Clipboard.getData' => {'text': now},
+          'Clipboard.hasStrings' => {'value': now.isNotEmpty},
+          _ => null,
+        };
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    return copied;
+  }
+
+  group('a line is on', () {
+    for (final keys in _Keys.values) {
+      final isInText = keys == _Keys.text;
+
+      /// Edit's six are the field's own in the find bar. None acts on the
+      /// note from anywhere but its text.
+      Future<void> expectEdits(
+        WidgetTester tester,
+        Editor editor,
+        Set<AppCommandId> inText,
+      ) async {
+        if (keys != _Keys.findBar) {
+          expect(onOf(_edits), isInText ? inText : isEmpty);
+        }
+        if (isInText) return;
+        final text = editor.text;
+        final selection = textOf(editor).selection;
+        for (final id in _edits) {
+          await run(tester, id);
+        }
+        expect(editor.text, text);
+        expect(textOf(editor).selection, selection);
+      }
+
+      testNote('on a note of one\'s own, keys in ${keys.name}', (tester) async {
+        await allowPreview(tester);
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        await editor.type(tester, '!');
+        await giveKeys(tester, editor, keys);
+
+        expect(onOf(_others), _others);
+        expect(isChecked(AppCommandId.previewNote), isFalse);
+        await expectEdits(
+          tester,
+          editor,
+          _edits.difference({AppCommandId.redo}),
+        );
+      });
+
+      testNote('on a partner\'s note, keys in ${keys.name}', (tester) async {
+        await allowPreview(tester);
+        await mount(tester);
+        final editor = await openPartners(tester);
+        await giveKeys(tester, editor, keys);
+
+        expect(onOf(_others), {AppCommandId.previewNote});
+        await expectEdits(tester, editor, const {
+          AppCommandId.copy,
+          AppCommandId.selectAll,
+        });
+      });
+
+      testNote('on a previewed note, keys in ${keys.name}', (tester) async {
+        await allowPreview(tester);
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        await editor.type(tester, '!');
+        await run(tester, AppCommandId.previewNote);
+        expect(editor.isTextShown, isFalse);
+        await giveKeys(tester, editor, keys);
+
+        expect(onOf(_others), {
+          AppCommandId.previewNote,
+          AppCommandId.sendCopy,
+        });
+        expect(isChecked(AppCommandId.previewNote), isTrue);
+        // The preview is a text to copy from and answers for itself.
+        if (keys == _Keys.text) {
+          expect(
+            onOf(const {
+              AppCommandId.undo,
+              AppCommandId.redo,
+              AppCommandId.cut,
+              AppCommandId.paste,
+            }),
+            isEmpty,
+          );
+        }
+        if (keys == _Keys.list) {
+          await expectEdits(tester, editor, const {});
+        }
+        expect(editor.text, 'one two\nthree\nfour!');
+
+        await run(tester, AppCommandId.previewNote);
+        expect(editor.isTextShown, isTrue);
+        expect(isChecked(AppCommandId.previewNote), isFalse);
+        expect(onOf(_writes), _writes);
+      });
+    }
+
+    testNote('on no note, and on none that is loading or could not be loaded', (
+      tester,
+    ) async {
+      await allowPreview(tester);
+      await mount(tester);
+      expect(onOf({..._others, ..._edits}), isEmpty);
+
+      final gate = app.shelf.loadGate = Completer<void>();
+      final editor = await app.openNote(tester, id: 'a', loaded: false);
+      await settle(tester);
+      expect(onOf({..._others, ..._edits}), isEmpty);
+      final read = tellings();
+      gate.complete();
+      app.shelf.loadGate = null;
+      await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+      await settle(tester);
+      expect(onOf(_others), _others);
+      expect(read(), greaterThan(0));
+
+      app.shelf.failsReads = true;
+      final unread = await app.openNote(
+        tester,
+        id: 'b',
+        row: app.shelf.storedMetadata('b'),
+        loaded: false,
+      );
+      await settle(tester);
+      expect(unread.isReady, isFalse);
+      expect(onOf({..._others, ..._edits}), isEmpty);
+    });
+
+    testNote('for Preview Note only where the setting has a preview', (
+      tester,
+    ) async {
+      await mount(tester);
+      await app.openNote(tester, id: 'a');
+      expect(isOn(AppCommandId.previewNote), isFalse);
+      expect(isChecked(AppCommandId.previewNote), isFalse);
+    });
+
+    testNote('for Send a Copy once a new note has a word to be stored by, and '
+        'the menu bar is told', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: null);
+      expect(isOn(AppCommandId.sendCopy), isFalse);
+      expect(isOn(AppCommandId.save), isTrue);
+      final read = tellings();
+      await editor.type(tester, 'w');
+      await settle(tester);
+      expect(isOn(AppCommandId.sendCopy), isTrue);
+      expect(read(), greaterThan(0));
+    });
+
+    testNote('for Undo and Redo as they have something, and the menu bar is '
+        'told as that turns', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await giveKeys(tester, editor, _Keys.text);
+      Set<AppCommandId> history() =>
+          onOf(const {AppCommandId.undo, AppCommandId.redo});
+      expect(history(), isEmpty);
+
+      final read = tellings();
+      await editor.type(tester, '!');
+      expect(history(), {AppCommandId.undo});
+      expect(read(), greaterThan(0));
+      await run(tester, AppCommandId.undo);
+      expect(editor.text, 'one two\nthree\nfour');
+      expect(history(), {AppCommandId.redo});
+      expect(read(), greaterThan(0));
+      await run(tester, AppCommandId.redo);
+      expect(editor.text, 'one two\nthree\nfour!');
+      expect(history(), {AppCommandId.undo});
+      expect(read(), greaterThan(0));
+    });
+
+    testNote('for the note that is shown, of two one after the other', (
+      tester,
+    ) async {
+      await mount(tester);
+      final first = await app.openNote(tester, id: 'a');
+      final second = await app.openNote(tester, id: 'b');
+      expect(onOf(_writes), _writes);
+      await run(tester, AppCommandId.checkbox);
+      expect(second.text, '- [ ] beta');
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour');
+      expect(first.isMounted, isFalse);
+    });
+  });
+
+  group('Edit', () {
+    /// Each of the six by its key and by its line, on the same text.
+    for (final (id, key, held) in const [
+      (AppCommandId.undo, LogicalKeyboardKey.keyZ, [command]),
+      (AppCommandId.cut, LogicalKeyboardKey.keyX, [command]),
+      (AppCommandId.copy, LogicalKeyboardKey.keyC, [command]),
+      (AppCommandId.paste, LogicalKeyboardKey.keyV, [command]),
+      (AppCommandId.selectAll, LogicalKeyboardKey.keyA, [command]),
+    ]) {
+      for (final selection in [caret(1, 2), words(0, 4, 7)]) {
+        testNote('${id.name} does what its key does, '
+            '${selection.isCollapsed ? 'at a caret' : 'on a word'}', (
+          tester,
+        ) async {
+          final results = <(String, CodeLineSelection, List<String>)>[];
+          await mount(tester);
+          for (final byKey in const [true, false]) {
+            final copied = clipboard(tester, holds: 'pasted');
+            app.shelf.put('a', 'one two\nthree\nfour', title: 'Title of a');
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, '!');
+            await giveKeys(tester, editor, _Keys.text);
+            textOf(editor).selection = selection;
+            await settle(tester);
+            if (byKey) {
+              expect(await press(tester, key, held: held), isTrue);
+            } else {
+              await run(tester, id);
+            }
+            results.add((editor.text, textOf(editor).selection, copied));
+            await app.openNote(tester, id: 'b');
+          }
+          expect(results.last.$1, results.first.$1);
+          expect(results.last.$2, results.first.$2);
+          expect(results.last.$3, results.first.$3);
+        });
+      }
+    }
+  });
+
+  group('Save', () {
+    testNote('writes at once what is unsaved, by the line, and its key gets '
+        'through to it from the text and the find bar', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      for (final keys in const [_Keys.text, _Keys.findBar]) {
+        await giveKeys(tester, editor, keys);
+        expect(await press(tester, LogicalKeyboardKey.keyS), isFalse);
+      }
+      await giveKeys(tester, editor, _Keys.text);
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.writes, isEmpty);
+
+      await editor.type(tester, '!');
+      expect(editor.saveStatus, SaveStatus.unsaved);
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.writes, ['one two\nthree\nfour!']);
+      expect(editor.saveStatus, SaveStatus.saved);
+    });
+
+    testNote('is on for a new note without a word in it, and creates none', (
+      tester,
+    ) async {
+      await mount(tester);
+      await app.openNote(tester, id: null);
+      expect(isOn(AppCommandId.save), isTrue);
+      await run(tester, AppCommandId.save);
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.created, isEmpty);
+      expect(app.shelf.writes, isEmpty);
+    });
+  });
+
+  group('Format', () {
+    Finder inBar(Finder glyph) =>
+        find.descendant(of: find.byType(MarkdownBar), matching: glyph);
+
+    for (final (id, key, letter, marker) in const [
+      (AppCommandId.bold, LogicalKeyboardKey.keyB, 'B', '**'),
+      (AppCommandId.italic, LogicalKeyboardKey.keyI, 'I', '_'),
+    ]) {
+      for (final (where, selection) in [
+        ('on a selection', words(0, 4, 7)),
+        ('in a word', caret(0, 5)),
+        ('on nothing', caret(2, 5)),
+      ]) {
+        // Two underscores in a word are taken for the name they stand in.
+        final comesOff = id == AppCommandId.bold || where != 'in a word';
+        testNote('${id.name} $where is one thing by its line, its key and its '
+            'button, on and off, and one undo', (tester) async {
+          await mount(tester);
+          final seen = <List<Object>>[];
+          for (final road in const ['line', 'key', 'button']) {
+            Future<void> format() async {
+              switch (road) {
+                case 'line':
+                  await run(tester, id);
+                case 'key':
+                  expect(await press(tester, key), isTrue);
+                case _:
+                  await tester.tap(inBar(find.text(letter)));
+                  await tester.pump();
+                  await settle(tester);
+              }
+            }
+
+            const body = 'one two\nthree\nfour ';
+            app.shelf.put('a', body, title: 'Title of a');
+            final editor = await app.openNote(tester, id: 'a');
+            await giveKeys(tester, editor, _Keys.text);
+            textOf(editor).selection = selection;
+            await settle(tester);
+            final steps = <Object>[];
+            void note() => steps.add((editor.text, textOf(editor).selection));
+            await format();
+            note();
+            expect(editor.text, contains(marker), reason: road);
+            await run(tester, AppCommandId.undo);
+            note();
+            expect(editor.text, body, reason: road);
+
+            textOf(editor).selection = selection;
+            await settle(tester);
+            await format();
+            await format();
+            if (comesOff) expect(editor.text, body, reason: road);
+            note();
+            expect(editor.focusNode.hasFocus, isTrue, reason: road);
+            seen.add(steps);
+            await app.openNote(tester, id: 'b');
+          }
+          expect(seen[1], seen[0], reason: 'the key');
+          expect(seen[2], seen[0], reason: 'the button');
+        });
+      }
+    }
+
+    for (final (id, glyph, line) in [
+      (AppCommandId.checkbox, Icons.check_box_outline_blank, '- [ ] one two'),
+      (AppCommandId.bulletedList, Icons.format_list_bulleted, '- one two'),
+      (AppCommandId.numberedList, Icons.format_list_numbered, '1. one two'),
+    ]) {
+      testNote('${id.name} by its line and its button, from the list too, and '
+          'one undo', (tester) async {
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        await giveKeys(tester, editor, _Keys.text);
+        textOf(editor).selection = caret(0, 3);
+        await settle(tester);
+        final before = editor.text;
+        await tester.tap(inBar(find.byIcon(glyph)));
+        await settle(tester);
+        final byButton = (editor.text, textOf(editor).selection);
+        expect(editor.text, startsWith('$line\n'));
+        await run(tester, AppCommandId.undo);
+        expect(editor.text, before);
+
+        textOf(editor).selection = caret(0, 3);
+        await giveKeys(tester, editor, _Keys.list);
+        expect(editor.focusNode.hasFocus, isFalse);
+        await run(tester, id);
+        expect((editor.text, textOf(editor).selection), byButton);
+        expect(editor.focusNode.hasFocus, isTrue);
+        await run(tester, AppCommandId.undo);
+        expect(editor.text, before);
+      });
+    }
+
+    for (final (id, first) in const [
+      (AppCommandId.bold, '**one two**'),
+      (AppCommandId.checkbox, '- [ ] one two'),
+      (AppCommandId.bulletedList, '- one two'),
+    ]) {
+      testNote('${id.name} on the paragraph a third click took leaves the next '
+          'line as it was', (tester) async {
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        final render = CodeFieldRenderForTesting.of(
+          tester.renderObject(find.byType(CodeEditor)),
+        );
+        final word = render.rectsOf(0, 1, 2).first.center;
+        for (var i = 0; i < 3; i++) {
+          await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await settle(tester);
+        expect(textOf(editor).selection.endIndex, 1);
+        expect(textOf(editor).selection.endOffset, 0);
+        await run(tester, id);
+        expect(editor.text, '$first\nthree\nfour');
+      });
+    }
+
+    testNote('runs the bar\'s own entry, hidden or not, and the shipped one '
+        'where the bar has none', (tester) async {
+      final shipped = DefaultMarkdownShortcuts.shortcuts;
+      final bold = shipped.firstWhere((s) => s.id == 'default_bold');
+      final rest = shipped.where((s) => s.id != 'default_bold').toList();
+      Future<void> bar(List<CustomMarkdownShortcut> shortcuts) => tell(
+        tester,
+        UpdateShortcuts(
+          profileId: MarkdownBarProfile.defaultProfileId,
+          shortcuts: shortcuts,
+        ),
+      );
+      // Another text under the shipped id, as a restored bar can have it.
+      final theirs = bold.copyWith(beforeText: '__', afterText: '__');
+      await mount(
+        tester,
+        shortcuts: [theirs.copyWith(isVisible: false), ...rest],
+      );
+      final editor = await app.openNote(tester, id: 'a');
+      await giveKeys(tester, editor, _Keys.text);
+      Future<void> expectBold(String word) async {
+        for (final byKey in const [false, true]) {
+          textOf(editor).selection = words(0, 4, 7);
+          await settle(tester);
+          byKey
+              ? await press(tester, LogicalKeyboardKey.keyB)
+              : await run(tester, AppCommandId.bold);
+          expect(editor.text, 'one $word\nthree\nfour', reason: '$byKey');
+          await run(tester, AppCommandId.undo);
+          expect(editor.text, 'one two\nthree\nfour');
+        }
+      }
+
+      expect(inBar(find.text('B')), findsNothing);
+      expect(inBar(find.text('I')), findsOne);
+      await expectBold('__two__');
+      await bar(rest);
+      await expectBold('**two**');
+      await bar([...rest, theirs]);
+      await expectBold('__two__');
+      // A bar that could not be read has no entry of any id.
+      await bar(const []);
+      await expectBold('**two**');
+      expect(isOn(AppCommandId.yourShortcuts), isFalse);
+    });
+  });
+
+  group('Your Shortcuts', () {
+    testNote('are the person\'s own that the bar shows, in its order, two of '
+        'one name each their own', (tester) async {
+      final shipped = DefaultMarkdownShortcuts.shortcuts;
+      await mount(
+        tester,
+        shortcuts: [
+          own('second', 'Set', before: '<', after: '>'),
+          ...shipped,
+          own('hidden', 'Hidden', isVisible: false),
+          own('first', 'Set'),
+          own('third', 'Warm-up', before: '[', after: ']'),
+        ],
+      );
+      final editor = await app.openNote(tester, id: 'a');
+      expect(ownLines().map((line) => line.label), ['Set', 'Set', 'Warm-up']);
+
+      for (final (index, word) in const [
+        (0, '<two>'),
+        (1, '(two)'),
+        (2, '[two]'),
+      ]) {
+        textOf(editor).selection = words(0, 4, 7);
+        await giveKeys(tester, editor, _Keys.list);
+        ownLines()[index].invoke();
+        await settle(tester);
+        expect(editor.text, 'one $word\nthree\nfour');
+        expect(editor.focusNode.hasFocus, isTrue);
+        await run(tester, AppCommandId.undo);
+      }
+    });
+
+    testNote('follow another bar chosen for the note, and what Settings '
+        'changed, once it is left', (tester) async {
+      await mount(tester);
+      await tell(tester, const AddBarProfile(name: 'Other'));
+      final other = (app.bars.state as MarkdownBarLoaded).profiles.last.id;
+      Future<void> put(String label) => tell(
+        tester,
+        UpdateShortcuts(
+          profileId: other,
+          shortcuts: [...DefaultMarkdownShortcuts.shortcuts, own('o', label)],
+        ),
+      );
+      await put('Theirs');
+      await app.openNote(tester, id: 'a');
+      expect(ownLines().map((line) => line.label), ['Mine']);
+
+      final read = tellings();
+      await tell(tester, SetNoteBarAssignment(noteId: 'a', profileId: other));
+      expect(ownLines().map((line) => line.label), ['Theirs']);
+      expect(read(), greaterThan(0));
+
+      app.shell.cover(const StubPage('settings'), from: ShellColumn.detail);
+      await tester.pumpAndSettle();
+      await put('Renamed');
+      unawaited(AppNavigator.goBack());
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      expect(find.text('page settings'), findsNothing);
+      expect(ownLines().map((line) => line.label), ['Renamed']);
+
+      await tell(
+        tester,
+        const SetNoteBarAssignment(noteId: 'a', profileId: null),
+      );
+      await tell(tester, DeleteBarProfile(profileId: other));
+      expect(ownLines().map((line) => line.label), ['Mine']);
+    });
+  });
+
+  group('the keys', () {
+    const lines = [
+      (LogicalKeyboardKey.keyL, [command, shift]),
+      (LogicalKeyboardKey.digit7, [command, shift]),
+      (LogicalKeyboardKey.digit9, [command, shift]),
+      (LogicalKeyboardKey.keyP, [command, shift]),
+      (LogicalKeyboardKey.keyS, [command]),
+      (LogicalKeyboardKey.slash, [command]),
+      (LogicalKeyboardKey.slash, [command, shift]),
+    ];
+
+    for (final keys in _Keys.values) {
+      testNote('of the lines get through to them and type nothing, keys in '
+          '${keys.name}', (tester) async {
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        await giveKeys(tester, editor, keys);
+        for (final (key, held) in lines) {
+          expect(
+            await press(tester, key, held: held),
+            isFalse,
+            reason: '${key.debugName}',
+          );
+        }
+        expect(editor.text, 'one two\nthree\nfour');
+        expect(editor.canUndo, isFalse);
+      });
+    }
+
+    testNote('⌘B and ⌘I are nobody\'s in a note that is only read or '
+        'previewed', (tester) async {
+      await allowPreview(tester);
+      await mount(tester);
+      final partners = await openPartners(tester);
+      await giveKeys(tester, partners, _Keys.text);
+      Future<void> expectNothing(Editor editor) async {
+        for (final key in const [
+          LogicalKeyboardKey.keyB,
+          LogicalKeyboardKey.keyI,
+        ]) {
+          expect(await press(tester, key), isFalse);
+        }
+        for (final id in _writes) {
+          await run(tester, id);
+        }
+        expect(editor.text, app.shelf.bodyOf(editor == partners ? 'a' : 'b'));
+      }
+
+      await expectNothing(partners);
+      final own = await app.openNote(tester, id: 'b');
+      await run(tester, AppCommandId.previewNote);
+      await expectNothing(own);
+    });
+
+    testNote('the text shares with the menu bar are those the text answers, '
+        'and no other', (tester) async {
+      await mount(tester);
+      await app.openNote(tester, id: 'a');
+      final table = tester
+          .widget<CodeEditor>(find.byType(CodeEditor))
+          .shortcutsActivatorsBuilder!;
+      final menus = {
+        for (final menu in appMenus)
+          for (final item in menu.groups.expand((group) => group))
+            if (item case AppMenuCommand(:final id, :final shortcut?))
+              shortcut: id,
+      };
+      bool isSame(SingleActivator a, SingleActivator b) =>
+          a.trigger == b.trigger &&
+          a.meta == b.meta &&
+          a.shift == b.shift &&
+          a.alt == b.alt &&
+          a.control == b.control;
+      expect(
+        {
+          for (final type in CodeShortcutType.values)
+            for (final key in table.build(type) ?? const <ShortcutActivator>[])
+              if (key is SingleActivator)
+                for (final MapEntry(key: menuKey, value: id) in menus.entries)
+                  if (isSame(key, menuKey)) (type, id),
+        },
+        {
+          (CodeShortcutType.undo, AppCommandId.undo),
+          (CodeShortcutType.redo, AppCommandId.redo),
+          (CodeShortcutType.cut, AppCommandId.cut),
+          (CodeShortcutType.copy, AppCommandId.copy),
+          (CodeShortcutType.paste, AppCommandId.paste),
+          (CodeShortcutType.selectAll, AppCommandId.selectAll),
+          (CodeShortcutType.find, AppCommandId.findInNote),
+          // Of the text these are a row's ends. The menu's are the calendar's
+          // and off with a note open.
+          (CodeShortcutType.cursorMoveLineStart, AppCommandId.goToPrevious),
+          (CodeShortcutType.cursorMoveLineEnd, AppCommandId.goToNext),
+        },
+      );
+    });
+  });
+
+  group('at rest', () {
+    testNote('a hundred keystrokes have the menu bar read nothing beyond what '
+        'the first turned', (tester) async {
+      await mount(tester);
+      for (final id in const ['a', null]) {
+        final editor = await app.openNote(tester, id: id);
+        await giveKeys(tester, editor, _Keys.text);
+        await editor.type(tester, 'w');
+        await settle(tester);
+        final read = tellings();
+        for (var i = 0; i < 100; i++) {
+          await editor.type(tester, i % 6 == 5 ? ' ' : 'x');
+        }
+        expect(read(), 0, reason: '$id');
+      }
+    });
+
+    testNote('a hundred steps of the caret have it read nothing', (
+      tester,
+    ) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await giveKeys(tester, editor, _Keys.text);
+      textOf(editor).selection = caret(0, 0);
+      await settle(tester);
+      final read = tellings();
+      for (var i = 0; i < 100; i++) {
+        await tester.sendKeyEvent(
+          i % 20 < 10
+              ? LogicalKeyboardKey.arrowRight
+              : LogicalKeyboardKey.arrowLeft,
+          platform: 'macos',
+        );
+        await tester.pump();
+      }
+      expect(textOf(editor).selection.extentIndex, 0);
+      expect(read(), 0);
+    });
+  });
+}

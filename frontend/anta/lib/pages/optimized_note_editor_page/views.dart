@@ -2,7 +2,7 @@ part of '../optimized_note_editor_page.dart';
 
 /// The pieces `build` assembles: the shared line, the stats, the markdown
 /// bar, the preview and the editor.
-mixin _NoteEditorViews on _NoteEditorFind {
+mixin _NoteEditorViews on _NoteEditorCommands {
   /// Bottom inset the body must give up to the on-screen keyboard.
   ///
   /// The raw `viewInsets.bottom` is only trusted while this page actually
@@ -335,7 +335,9 @@ mixin _NoteEditorViews on _NoteEditorFind {
           // The span builder reads the same listenable, so a find match's
           // line reveals for render and taps alike.
           revealWhenUnfocused: _findActive,
-          onFormatShortcut: _toggleFormatShortcut,
+          onFormatShortcut: MacLayout.active
+              ? _runFormat
+              : _toggleFormatShortcut,
           onFind: MacLayout.active ? _findInNote : null,
           hint: _readOnly ? null : AppLocalizations.of(context)!.editorHint,
           followsTextScale: true,

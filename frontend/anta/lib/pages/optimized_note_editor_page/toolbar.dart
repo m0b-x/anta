@@ -185,7 +185,9 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
 
   /// Ctrl/Cmd+B and Ctrl/Cmd+I, through the bookkeeping the bar's Bold
   /// and Italic get in [_handleShortcut]: the tracker's guard, the length
-  /// resync, the reflow of a wide wrap and the caret kept in view.
+  /// resync, the reflow of a wide wrap and the caret kept in view. Not the
+  /// Mac's, whose keys do what the menu bar's lines do
+  /// ([_NoteEditorCommands._runFormat]).
   void _toggleFormatShortcut(String marker) {
     final beforeLength = _contentController.textLength;
     _edits.runGuarded(

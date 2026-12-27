@@ -10,6 +10,7 @@ import 'package:get_it/get_it.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/default_markdown_shortcuts.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_dialogs.dart';
 import '../bloc/import_export/import_export_bloc.dart';
@@ -131,6 +132,7 @@ part 'optimized_note_editor_page/note_actions.dart';
 part 'optimized_note_editor_page/taps.dart';
 part 'optimized_note_editor_page/toolbar.dart';
 part 'optimized_note_editor_page/find.dart';
+part 'optimized_note_editor_page/commands.dart';
 part 'optimized_note_editor_page/views.dart';
 
 class OptimizedNoteEditorPage extends StatefulWidget {
@@ -195,6 +197,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         _NoteEditorTaps,
         _NoteEditorToolbar,
         _NoteEditorFind,
+        _NoteEditorCommands,
         _NoteEditorViews {
   @override
   void initState() {
@@ -966,7 +969,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         ),
       ),
     );
-    return AppCommandScope(commands: _findCommands, child: page);
+    return AppCommandScope(commands: _commands, child: page);
   }
 }
 
