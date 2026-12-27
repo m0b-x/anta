@@ -1577,6 +1577,31 @@ void main() {
         h.dispose();
       });
     });
+
+    test('is a text to keep elsewhere until one lands, and none once the '
+        'saves are off', () {
+      for (final saves in [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          h
+            ..refuseUpdates = true
+            ..updateGate = Completer<void>()
+            ..type('mine');
+          async.elapse(_Harness.debounce);
+          expect(h.coordinator.isRefused, isFalse);
+          if (!saves) h.coordinator.disableSaves();
+          h.updateGate!.complete();
+          async.flushMicrotasks();
+          expect(h.coordinator.isRefused, saves);
+
+          h.refuseUpdates = false;
+          unawaited(h.coordinator.forceSave());
+          async.flushMicrotasks();
+          expect(h.coordinator.isRefused, isFalse);
+          h.dispose();
+        });
+      }
+    });
   });
 
   group('the database of the note', () {
@@ -1734,6 +1759,23 @@ void main() {
       h.dispose();
     });
 
+    test('nor is one the row was read with under a typed one, which falls back '
+        'to it where it is taken', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator.rowReadAs('Listed');
+        expect(h.coordinator.adoptRename('Listed'), isFalse);
+        expect(h.coordinator.renames, 0);
+
+        h.taken.add('mine');
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, 'Listed');
+        expect(h.warnings, ['Mine']);
+        h.dispose();
+      });
+    });
+
     /// The order the above relies on is the repository's: the change of a
     /// write is heard before the write is over, whoever else writes meanwhile.
     test('over the real repository, whichever write lands first', () async {
@@ -1790,7 +1832,12 @@ void main() {
         await pumpEventQueue(times: 1);
         if (!listFirst) listBloc.add(rename);
         await own;
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        // Until the list's write has been heard and the page has nothing left
+        // to write over it, however long that takes on this machine.
+        for (var i = 0; i < 500; i++) {
+          if (heard.contains('Listed') && coordinator.isWritten) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
 
         final row = await db.noteDao.getNoteById(note.id);
         expect(heard, containsAll(['Mine', 'Listed']));

@@ -72,9 +72,10 @@ class NoteSaveCoordinator {
   final String folderId;
 
   /// The note's persisted title when the page opened (`null` for a new
-  /// note), the one [retarget] created, or the one [adoptRename] took over. A
-  /// save whose title would collide falls back to exactly this one, so a
-  /// rename that cannot be applied never rewrites what is stored.
+  /// note), the one [rowReadAs] corrected that to, the one [retarget] created,
+  /// or the one [adoptRename] took over. A save whose title would collide falls
+  /// back to exactly this one, so a rename that cannot be applied never
+  /// rewrites what is stored.
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
 
@@ -251,9 +252,12 @@ class NoteSaveCoordinator {
       _autoSave.saveStatusNotifier.value == SaveStatus.error;
 
   /// Whether the note's row refused the last write as a tombstone: nothing
-  /// typed lands on it any more.
+  /// typed lands on it any more, and the text is to be kept elsewhere. Not once
+  /// [disableSaves] ran: the text goes with the note then.
   bool get isRefused =>
-      _refusedNoteId != null && _refusedNoteId == _effectiveNoteId;
+      !_savesDisabled &&
+      _refusedNoteId != null &&
+      _refusedNoteId == _effectiveNoteId;
 
   /// How many writes of a body have gone out: a point in time for
   /// [hasWrittenBodySince].
@@ -384,6 +388,11 @@ class NoteSaveCoordinator {
   /// The row holds [title] by a merge, which the page deals with elsewhere: a
   /// title that arrived so is no rename for [adoptRename] later.
   void rowMergedAs(String title) => _rowTitle = title;
+
+  /// The row held [title] as the text was first read, under one typed since,
+  /// which stays the page's. A taken one falls back to it, and it is no rename
+  /// for [adoptRename] later either.
+  void rowReadAs(String title) => _originalTitle = _rowTitle = title;
 
   /// Applies the Settings auto-save switch and debounce to the service; the
   /// page calls it with every editor-settings bundle it applies, so a change

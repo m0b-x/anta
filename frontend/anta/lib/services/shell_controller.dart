@@ -1084,8 +1084,9 @@ class ColumnSeat implements PageSeat {
   /// scroll to, is for the live page to take from it.
   ///
   /// Called once the page is on top, after its `didPopNext`; for an ask that
-  /// was refused, dropped or lost with the page never, now or later. A
-  /// section's own page is not told. One [heard] a page, which goes with it.
+  /// was refused, dropped or lost with the page never, now or later. Nor for a
+  /// section asked for again as one, which [ShellController.showSection] goes
+  /// back to. One [heard] a page, which goes with it.
   void whenAskedAgain(ValueChanged<Widget> heard) => entry._askedAgain = heard;
 
   @override

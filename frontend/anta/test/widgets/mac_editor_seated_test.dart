@@ -23,12 +23,13 @@ import 'package:anta/services/note_position_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/widgets/generator_sheet.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
-import 'package:anta/widgets/unified_app_bars.dart';
 
+import '../support/fake_share_service.dart';
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
 
@@ -1401,6 +1402,23 @@ void main() {
             await outlastAutoSave(tester);
             expect(app.shelf.bodyOf('a'), 'theirs');
             expect(app.shelf.created, isEmpty);
+          });
+
+          testInShell('keeps a title typed over one that a merge brought as it '
+              'was left, moved in the list before it is written', (
+            tester,
+          ) async {
+            final editor = await openOwn(tester, 'a');
+            app.shelf.commitMerge('a', 'alpha', title: 'Theirs');
+            await leaveOwn(tester);
+            await editor.rename(tester, 'Mine');
+            app.shelf.updateGate = Completer<void>();
+            await app.switchTo(tester, 'mine');
+            app.shelf.moveInList('a', 'other');
+            app.shelf.updateGate!.complete();
+            await outlastAutoSave(tester);
+            expect(editor.title, 'Mine');
+            expect(app.shelf.titleWrites, ['Mine']);
           });
 
           testInShell('has a change it was handling as it was left handled '
@@ -2920,6 +2938,30 @@ void main() {
           expect(editor.scrolled, 0);
         });
 
+        testInShell('is scrolled to though the page is covered in the frame '
+            'that does it, and not on the way back', (tester) async {
+          final editor = await openLong(tester);
+          unawaited(
+            AppNavigator.toNoteEditor(
+              tester.element(find.text('page list')),
+              folderId: editorFolder,
+              noteId: 'a',
+              targetHeading: 'Warm-up',
+            ),
+          );
+          await tester.idle();
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await tester.pump();
+          expect(PageSeat.of(editor.page)!.isShown, isFalse);
+          final scrolled = editor.scrolled;
+          expect(scrolled, greaterThan(0));
+
+          unawaited(AppNavigator.goBack());
+          await settle(tester);
+          expect(editor.scrolled, scrolled);
+          expect(editor.linesShown, contains(warmUp));
+        });
+
         testInShell('waits for its text where that has not loaded yet', (
           tester,
         ) async {
@@ -2951,6 +2993,17 @@ void main() {
         const debounce = Duration(milliseconds: 5100);
 
         group('a rename', () {
+          /// The note a, renamed and moved in the list, by the row from before
+          /// both. Its text waits for the gate.
+          Future<Editor> openByOldRow(WidgetTester tester) async {
+            final row = await app.shelf.getNoteMetadata('a');
+            app.shelf
+              ..loadGate = Completer<void>()
+              ..renameInList('a', 'Listed')
+              ..moveInList('a', 'other');
+            return app.openNote(tester, id: 'a', row: row, loaded: false);
+          }
+
           testInShell('is in the bar at once and is no edit, and the text, its '
               'caret and its undo stay', (tester) async {
             await pump(tester);
@@ -3005,6 +3058,23 @@ void main() {
             expect(app.shelf.writes, isEmpty);
           });
 
+          testInShell('holds while the way back reads the note, though what is '
+              'read then is older', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await app.openNote(tester, id: 'b', from: detailPage());
+            app.shelf.heldReads = Completer<void>();
+            unawaited(AppNavigator.goBack());
+            await settle(tester);
+            app.shelf.renameInList('a', 'Listed');
+            app.shelf.heldReads!.complete();
+            await settle(tester);
+            expect(editor.title, 'Listed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleOf('a'), 'Listed');
+            expect(app.shelf.writes, isEmpty);
+          });
+
           testInShell('to nothing is a rename too', (tester) async {
             await pump(tester);
             final editor = await app.openNote(tester, id: 'a');
@@ -3037,29 +3107,47 @@ void main() {
           testInShell('that the row it was opened by did not show yet is taken '
               'from what is read', (tester) async {
             await pump(tester);
-            app.shelf.loadGate = Completer<void>();
-            final row = await app.shelf.getNoteMetadata('a');
-            app.shelf
-              ..renameInList('a', 'Listed')
-              ..moveInList('a', 'other');
-            unawaited(
-              AppNavigator.toNoteEditor(
-                tester.element(find.text('page list')),
-                folderId: editorFolder,
-                noteId: 'a',
-                metadata: row,
-              ),
-            );
-            await settle(tester);
+            final editor = await openByOldRow(tester);
             app.shelf.loadGate!.complete();
             await settle(tester);
-            expect(
-              tester.widget<NoteAppBar>(find.byType(NoteAppBar)).title,
-              'Listed',
-            );
+            expect(editor.title, 'Listed');
             expect(detail().single.destination?.folderId, 'other');
             await outlastAutoSave(tester);
             expect(app.shelf.writes, isEmpty);
+          });
+
+          testInShell('that the row it was opened by did not show yet leaves a '
+              'title typed before the text, which the folder does not wait '
+              'for', (tester) async {
+            await pump(tester);
+            final editor = await openByOldRow(tester);
+            await editor.rename(tester, 'Mine');
+            app.shelf.titlesLookedUpIn.clear();
+            app.shelf.loadGate!.complete();
+            await settle(tester);
+            expect(editor.title, 'Mine');
+            expect(detail().single.destination?.folderId, 'other');
+
+            app.shelf.announceUnchanged('a', NoteChangeType.updated);
+            await settle(tester);
+            expect(editor.title, 'Mine');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titlesLookedUpIn, ['other']);
+            expect(app.shelf.titleOf('a'), 'Mine');
+          });
+
+          testInShell('that a merge brought is none of the list\'s: a title '
+              'typed over it stays through a move', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.rename(tester, 'Mine');
+            app.shelf.merge('a', 'alpha', title: 'Theirs');
+            await settle(tester);
+            app.shelf.moveInList('a', 'other');
+            await settle(tester);
+            expect(editor.title, 'Mine');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleOf('a'), 'Mine');
           });
 
           testInShell('takes the place of a title typed before it, and a '
@@ -3146,12 +3234,16 @@ void main() {
         });
 
         group('a move', () {
-          Future<void> expectFolder(WidgetTester tester, String name) async {
+          /// The menu's first row names the folder [name], or none yet.
+          Future<void> expectFolder(WidgetTester tester, String? name) async {
             await tester.tap(
               find.bySemanticsIdentifier(SemanticsIds.editorMore),
             );
             await tester.pumpAndSettle();
-            expect(find.text(name), findsOneWidget);
+            expect(
+              name == null ? find.textContaining('Name of') : find.text(name),
+              name == null ? findsNothing : findsOneWidget,
+            );
             await tester.tapAt(Offset.zero);
             await tester.pumpAndSettle();
           }
@@ -3181,6 +3273,56 @@ void main() {
             }
           });
 
+          for (final answered in const [
+            ['other', 'third'],
+            ['third', 'other'],
+          ]) {
+            testInShell('and the next one have the menu name the last folder '
+                'alone, with ${answered.first} answered first', (tester) async {
+              await pump(tester);
+              await app.openNote(tester, id: 'a');
+              final gates = app.folders.readGates;
+              for (final folder in const ['other', 'third']) {
+                gates[folder] = Completer<void>();
+                app.folders.known = FolderShelf.folder(folder);
+                app.shelf.moveInList('a', folder);
+                await settle(tester);
+              }
+              for (final folder in answered) {
+                gates[folder]!.complete();
+                await settle(tester);
+                await expectFolder(
+                  tester,
+                  gates['third']!.isCompleted ? 'Name of third' : null,
+                );
+              }
+            });
+          }
+
+          testInShell('into a folder this account shares, and out of it, has '
+              'the bar say so', (tester) async {
+            OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+              availability: const ShareReady(
+                ShareAudience(id: 'pair', displayName: 'Maria', members: []),
+              ),
+            );
+            addTearDown(
+              () => OptimizedNoteEditorPage.shareService =
+                  ShareService.getInstance,
+            );
+            app.shelf.sharedFolders.add('other');
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            for (final (folder, isShared) in const [
+              ('other', true),
+              (editorFolder, false),
+            ]) {
+              app.shelf.moveInList('a', folder);
+              await settle(tester);
+              expect(editor.isMarkedShared, isShared);
+            }
+          });
+
           testInShell('has the text of a page under others kept where the note '
               'went', (tester) async {
             await pump(tester);
@@ -3203,9 +3345,12 @@ void main() {
               'and by a sync', (tester) async {
             await pump(tester);
             app.folders.known = FolderShelf.folder(editorFolder);
+            final read = app.folders.readGates[editorFolder] =
+                Completer<void>();
             await app.openNote(tester, id: 'a');
             app.folders.renameKnown('Here');
-            await tester.pump();
+            read.complete();
+            await settle(tester);
             await expectFolder(tester, 'Here');
             app.folders.renameKnown('Elsewhere', remote: true);
             await tester.pump();
@@ -3391,6 +3536,31 @@ void main() {
               expect(app.shelf.created, isEmpty);
             });
           }
+
+          testInShell('for the write of the page, a delete in the list that '
+              'has it refused before a frame keeps nothing', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            app.shelf.updateGate = Completer<void>();
+            await app.pickNote(tester, id: 'b');
+            await settle(tester);
+
+            await app.shelf.deleteNote('a');
+            app.shelf.updateGate!.complete();
+            // All of the page's own work and no frame, by which it would go.
+            for (var i = 0; i < 12; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 5)),
+              );
+            }
+            expect(editor.isMounted, isTrue);
+            await outlastAutoSave(tester);
+            expect(editor.isMounted, isFalse);
+            expect(detail().single.destination?.noteId, 'b');
+            expect(app.shelf.created, isEmpty);
+            expect(find.byType(OverlaySnackbarBody), findsNothing);
+          });
 
           testInShell('for the write of the page, a delete from another device '
               'keeps its text and lets the pick go on', (tester) async {

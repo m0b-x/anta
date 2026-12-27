@@ -122,6 +122,10 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// The bodies of the notes a page created.
   List<String?> get createdBodies => [for (final id in created) bodyOf(id)];
 
+  /// The folders this account shares with its partner: a note [put] into one
+  /// is shared through it.
+  final Set<String> sharedFolders = {};
+
   NoteMetadata put(
     String id,
     String body, {
@@ -139,6 +143,7 @@ class NoteShelf extends Fake implements NoteStorageService {
       isCompressed: false,
       createdAt: now,
       updatedAt: now,
+      sharedThroughFolderId: sharedFolders.contains(folderId) ? folderId : null,
     );
     _rows[id] = LazyNote(
       metadata: metadata,
@@ -445,12 +450,20 @@ class FolderShelf extends Fake implements FolderStorageService {
   static model.Folder folder(String id) =>
       model.Folder(id: id, name: 'Name of $id', createdAt: DateTime(2026));
 
+  /// What a folder asked for by its id waits for, once it is read: the answers
+  /// come in the order these complete.
+  final Map<String, Completer<void>> readGates = {};
+
   @override
   Future<model.Folder?> getFolderById(
     String folderId, {
     bool includeDeleted = true,
     bool forceRefresh = false,
-  }) async => known?.id == folderId ? known : null;
+  }) async {
+    final folder = known?.id == folderId ? known : null;
+    await readGates[folderId]?.future;
+    return folder;
+  }
 
   @override
   Future<List<model.Folder>> getAncestors(
@@ -666,19 +679,21 @@ class SeatedEditorHarness {
   }
 
   /// Asks for the note [id], or a new one for null, by the call the app opens
-  /// a note with, as from the page [from] is in. Whether it comes is for the
+  /// a note with, as from the page [from] is in, and by [row] where the list
+  /// there shows an older one than is stored. Whether it comes is for the
   /// pages it would take the place of.
   Future<void> pickNote(
     WidgetTester tester, {
     required String? id,
     Finder? from,
+    NoteMetadata? row,
   }) async {
     unawaited(
       AppNavigator.toNoteEditor(
         tester.element((from ?? find.text(_asking)).first),
         folderId: editorFolder,
         noteId: id,
-        metadata: id == null ? null : await shelf.getNoteMetadata(id),
+        metadata: row ?? (id == null ? null : await shelf.getNoteMetadata(id)),
       ),
     );
     await tester.pump();
@@ -690,10 +705,11 @@ class SeatedEditorHarness {
     WidgetTester tester, {
     required String? id,
     Finder? from,
+    NoteMetadata? row,
     bool loaded = true,
   }) async {
     final before = _pages.evaluate().toSet();
-    await pickNote(tester, id: id, from: from);
+    await pickNote(tester, id: id, from: from, row: row);
     bool isNew(Element page) => !before.contains(page);
     await settleUntil(tester, () => _pages.evaluate().any(isNew));
     final page = _pages.evaluate().singleWhere(isNew);
@@ -908,6 +924,9 @@ class Editor {
   SaveStatus get saveStatus => _bar.saveStatusNotifier!.value;
 
   String get title => _bar.title;
+
+  /// Whether the bar has the sign of a note its folder shares.
+  bool get isMarkedShared => _bar.shared;
 
   ScaffoldState get scaffold =>
       (_in(Scaffold).evaluate().first as StatefulElement).state

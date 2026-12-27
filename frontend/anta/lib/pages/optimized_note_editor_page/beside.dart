@@ -53,11 +53,15 @@ mixin _NoteEditorBeside on _NoteEditorRemote {
 
   /// The row as the first load read it: a list opens a note by the row it
   /// shows, which a rename or a move of a moment before may not have reached.
-  /// A title typed since is the later word.
+  /// A title typed since is the later word; the folder is the row's all the
+  /// same.
   void _followLoadedRow(NoteMetadata loaded) {
     if (!_isSeated || _hasHeardOfRow) return;
-    if (!_saves.isSavedTitle(_titleController.text)) return;
-    _followRow(loaded.title, loaded.folderId);
+    if (_saves.isSavedTitle(_titleController.text)) {
+      return _followRow(loaded.title, loaded.folderId);
+    }
+    _saves.rowReadAs(loaded.title);
+    _takeFolder(loaded.folderId);
   }
 
   /// Goes as after the page's own Delete ([_NoteEditorNoteActions._deleteNote]),

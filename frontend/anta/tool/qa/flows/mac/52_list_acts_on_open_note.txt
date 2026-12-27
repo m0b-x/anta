@@ -1,7 +1,9 @@
 # A note that is open follows what the list beside it does to it: a new name is
 # in its bar, a move in its menu, and a delete closes it with nothing said.
 # - The words typed just before the rename are stored under the new name, and
-#   those typed just before the delete go with the note.
+#   those typed just before the delete go with the note, whether the auto-save,
+#   5 s after the last letter, has had them by then or not: on a slow run it
+#   has, and unsaved words are the widget suite's to prove.
 # - The row has its actions under a long press. Its name is the first match:
 #   the note's bar has the same one after it.
 # - The picker gets a stem of the folder's name; the whole one would match the
