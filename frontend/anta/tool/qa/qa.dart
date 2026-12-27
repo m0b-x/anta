@@ -1266,9 +1266,10 @@ void addPostActionOptions(ArgParser parser) {
     ..addOption(
       'settle',
       help:
-          'Milliseconds to pause before --shot/--dump when not waiting '
-          '(default 300 on the adb path, 0 on the agent path, which '
-          'already waits for the frame).',
+          'Milliseconds to pause before --shot/--dump and the next step, '
+          'after what --wait/--wait-gone polled for. With neither of them '
+          'it defaults to 300 on the adb path and 0 on the agent path, '
+          'which already waits for the frame.',
     )
     ..addOption('shot', help: 'Take a screenshot afterwards, under this name.')
     ..addFlag(
@@ -1289,9 +1290,9 @@ mixin PostActions on QaCommand {
     }
     final ctx = context;
     String? waitFailure;
-    if ((waitTarget?.isNotEmpty ?? false) ||
-        (goneTarget?.isNotEmpty ?? false)) {
-      final gone = goneTarget?.isNotEmpty ?? false;
+    final gone = goneTarget?.isNotEmpty ?? false;
+    final waits = gone || (waitTarget?.isNotEmpty ?? false);
+    if (waits) {
       final wanted = (gone ? goneTarget : waitTarget)!;
       final seconds = intOption('wait-timeout') ?? 10;
       final outcome = await ctx.pollFor(
@@ -1312,13 +1313,14 @@ mixin PostActions on QaCommand {
           tree: outcome.lastTree,
         );
       }
-    } else {
-      final settle =
-          intOption('settle') ??
-          (await ctx.driver()).settleAfterAction.inMilliseconds;
-      if (settle > 0) {
-        await pause(Duration(milliseconds: settle));
-      }
+    }
+    // One asked for holds beside a wait too: what has come may still be on its
+    // way to its place, and two clicks may need time between them.
+    final settle =
+        intOption('settle') ??
+        (waits ? 0 : (await ctx.driver()).settleAfterAction.inMilliseconds);
+    if (settle > 0 && waitFailure == null) {
+      await pause(Duration(milliseconds: settle));
     }
 
     final shotName = argResults!['shot'] as String?;

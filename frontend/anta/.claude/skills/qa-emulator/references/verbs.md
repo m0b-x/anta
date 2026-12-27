@@ -9,7 +9,8 @@ Two moved lines point outside this file: the `devices` row's "see above" is the 
 ## Verbs
 
 Every acting verb also takes `--wait T` / `--wait-gone T` / `--wait-timeout S`
-/ `--settle MS` / `--shot NAME` / `--dump`.
+/ `--settle MS` / `--shot NAME` / `--dump`. A `--settle` beside a wait pauses once
+what was waited for is there (until 2026-12-27 it was dropped without a word).
 
 | Verb | Example | Real output (2026-09-16) |
 | --- | --- | --- |

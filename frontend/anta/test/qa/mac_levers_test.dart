@@ -15,9 +15,11 @@ import '../../tool/qa/qa.dart'
         QaMarkers,
         TapCommand,
         TargetLookup,
+        WaitOutcome,
         WheelCommand,
         WindowCommand,
-        parseWindowSize;
+        parseWindowSize,
+        presentMatch;
 import '../../tool/qa/src/agent_client.dart';
 import '../../tool/qa/src/agent_protocol.dart';
 import '../../tool/qa/src/device.dart';
@@ -432,6 +434,23 @@ void main() {
       });
     });
 
+    test('--settle pauses after what --wait polled for, and not after a wait '
+        'that failed', () async {
+      Future<(int?, int)> hover(List<String> then) async {
+        final since = Stopwatch()..start();
+        final code = await _Mac().run(['hover', 'id:near-row', ...then]);
+        return (code, since.elapsedMilliseconds);
+      }
+
+      const settle = ['--settle', '1500', '--wait-timeout', '0'];
+      final (done, whole) = await hover(['--wait', 'id:near-row', ...settle]);
+      expect(done, 0);
+      expect(whole, greaterThanOrEqualTo(1500));
+      final (missed, short) = await hover(['--wait', 'id:nowhere', ...settle]);
+      expect(missed, exitTarget);
+      expect(short, lessThan(1500));
+    });
+
     test('an agent that predates an op is named as the reason', () async {
       final mac = _Mac()..unknownOps = true;
       expect(await mac.run(['hover', '10,20']), exitDevice);
@@ -670,6 +689,22 @@ class _MacContext extends QaContext {
     resolved: TargetResolver(_tree).resolve(target, nth: nth),
     tree: _tree,
   );
+
+  // On the tree as it is: nothing comes or goes here.
+  @override
+  Future<WaitOutcome> pollFor(
+    String wanted, {
+    required bool gone,
+    required Duration timeout,
+    int? nth,
+  }) async {
+    final found = presentMatch(_tree, wanted, gone: gone, nth: nth);
+    return WaitOutcome(
+      satisfied: gone == (found == null),
+      lastTree: _tree,
+      found: found,
+    );
+  }
 
   // A verb's closing settle asks the driver, which has nothing to wait for.
   @override

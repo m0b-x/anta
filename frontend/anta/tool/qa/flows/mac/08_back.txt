@@ -3,7 +3,9 @@
 #   folder's list is there again.
 # - A folder below the sidebar's two levels lies over the list that opened
 #   it, and back leaves it alone; the seed has none, so the flow makes one.
-#   One the sidebar will list is a section, which back does not leave.
+#   One the sidebar will list is a section, which back does not leave. It is
+#   clicked again only after a while: sooner than half a second after the first
+#   click that would be its second, and mean nothing.
 # - With the section's own page in front back is asked of it: Root's selection
 #   ends and Root stays.
 # - Once nothing in the section wants it either, back leaves the app as it is.
@@ -29,7 +31,7 @@ tap "Day 1" --wait id:shell-list-back
 wait id:shell-list-path
 expect id:sidebar-list --absent "Session 1" --absent id:nav-back
 shot 08_deeper
-key back --wait-gone id:shell-list-back
+key back --wait-gone id:shell-list-back --settle 600
 expect "Session 1" "Day 1"
 tap "Day 1" --wait id:shell-list-back
 tap id:shell-list-back --wait-gone id:shell-list-back
