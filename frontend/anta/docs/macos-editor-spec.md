@@ -32,7 +32,7 @@ Actions, from the left. No Search button (⌘F and the Edit menu), no menu butto
 - **One level deeper:** `ShellBackButton` stands at its own 8 inset; the title's target follows after `backTitleGap` 4. The back label takes at most a third of the bar and never more than 140 (D39), and its text scale stops where the title's does, 1.34, so the way back never reads larger than the title.
 - **Sidebar folded, no list:** the title starts after `ToolbarEnds`' reserved start; 22 is the minimum, not an addition. At 700 wide it starts at 149.
 - **Zoom:** the title's scale stops at 1.34 (`AppBar`'s own clamp). What gives way is the title, by ellipsis; status and actions keep their size.
-- **Semantics:** the title is a button labelled `editTitle` and its tooltip says the same; on a read-only note it is plain text. New identifiers: `editor-title`, `editor-preview`, `editor-share`. Kept: `editor-more`, `shell-detail-back`.
+- **Semantics:** the title is a button, its label the note's name and its hint `editTitle`, which the tooltip says too (E40); on a read-only note it is plain text. New identifiers: `editor-title`, `editor-preview`, `editor-share`. Kept: `editor-more`, `shell-detail-back`.
 
 ## 2. States of a button, toolbar and row alike
 
@@ -56,15 +56,15 @@ The row: ground `surface`, 4 + 28 + 4, then the hairline in `rowDivider`, the co
 | `buttonSize` (and `reorderChipMinHeight`, which follows it) | 48 | 28 |
 | `glyphSize`, `letterGlyphSize` (B, I, H); both fixed | 24, 20 | 18, 15 |
 | `buttonGap`, new | 0 | 2 |
-| `sidePadding`, `edgeFadeExtent` | 12, 24 | 16, 16 |
+| `sidePadding`, `edgeFadeExtent` | 12, 24 | 16, 28 |
 | `verticalPadding` (reads `AppTheme.editorBarVerticalPadding`) | 3 | 4 |
 | `dividerHeight`, `dividerGap`, `singleRowDividerGap` | 24, 4, 8 | 16, 6, 6 |
 
 - **Colours:** glyphs `onSurfaceVariant`; undo and redo follow §2 when off; dividers `outlineVariant`, 1 wide.
 - **Split bar:** when both parts fit, they stand from the left at their own width with the divider between them. When they do not, the shortcuts take the user's ratio or whatever the tools leave free, whichever is more, and never more than they need. Each part scrolls by itself.
-- **Scrolling:** the wheel (either axis) and the trackpad move the part under the pointer. A part fades over 16 at an edge that hides something, and at no other. No scrollbar.
+- **Scrolling:** the wheel (either axis) and the trackpad move the part under the pointer. A part fades over 28 at an edge that hides something, and at no other: a whole button, whose sides are blank ground (E40). No scrollbar.
 - **Preview:** the tools only, in the same row, so the text's top does not move.
-- **The user's bar** (order, hidden buttons, ratio, one row or split) is read as it is. The heading menu opens below its button; the panel that reorders the buttons opens in the row's place and grows downwards, its line at the bottom.
+- **The user's bar** (order, hidden buttons, ratio, one row or split) is read as it is. The heading menu opens below its button; the panel that reorders the buttons opens in the row's place and grows downwards, its line at the bottom. Its chips are of one height and lift at once under the mouse, with the hand that grabs.
 - **Semantics:** as today, `editor-toolbar` around the row, whatever stands in it.
 
 **Suggestions**, in the same row in place of the buttons:
@@ -105,7 +105,7 @@ It takes the markdown bar's row, at once and without a slide, and gives it back 
 One function gives the padding, in a new `lib/constants/note_text_metrics.dart`, read by the editor, by the paste reflow (`EditorWidthCalculator`) and by the preview. The reflow then breaks a paste where the drawn text breaks.
 
 - cap = `ShellMetrics.contentMaxWidth` (640) × the larger of 1 and (scaled editor font size ÷ `FontConstants.defaultFontSize`)
-- side = the larger of 22 (`minSide`) and (column − cap) ÷ 2, on both sides; `top` 24, `bottom` 48
+- side = the larger of 22 (`minSide`) and (column − cap) ÷ 2, on both sides; `top` 24, `bottom` 72, more than a message of one line takes there (E40)
 
 | Column | Zoom 1.0 | 1.3 | 2.0 |
 | --- | --- | --- | --- |
