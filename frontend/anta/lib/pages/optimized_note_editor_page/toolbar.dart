@@ -4,14 +4,6 @@ part of '../optimized_note_editor_page.dart';
 /// text, the format keys, paste and indent, the bar switcher, and a dragged
 /// order.
 mixin _NoteEditorToolbar on _NoteEditorTaps {
-  /// Whether the counter button is waiting for a load in flight.
-  bool _counterLoadAwaited = false;
-
-  /// Whether a tap on the Generator is still being served, from the settings
-  /// it reads to the series it writes: a second one meanwhile would open a
-  /// sheet over the first's, or behind its counting.
-  bool _generatorRunning = false;
-
   /// Adopts a dragged shortcut order locally before the bloc answers, so
   /// the row does not snap back for the length of the write.
   Future<void> _handleReorderComplete(
@@ -46,14 +38,12 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   /// return from the counters page does, rather than call a press that
   /// would have worked a failure.
   ///
-  /// One wait at a time: every tap in it would resume on the same load and
-  /// stack a picker of its own, each able to count.
-  Future<void> _showCounterPicker() async {
+  /// One wait at a time ([_openDoor]): every tap in it would resume on the
+  /// same load and stack a picker of its own, each able to count.
+  Future<void> _showCounterPicker() => _openDoor(() async {
     final bloc = context.read<CounterBloc>();
     var counterState = bloc.state;
     if (counterState is! CounterLoaded && counterState is! CounterError) {
-      if (_counterLoadAwaited) return;
-      _counterLoadAwaited = true;
       try {
         counterState = await bloc.stream
             .where((s) => s is CounterLoaded || s is CounterError)
@@ -63,8 +53,6 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
         // The bloc closed under the wait — the page leaving, or a database
         // switch replacing it: there is nothing left to pick from.
         return;
-      } finally {
-        _counterLoadAwaited = false;
       }
       if (!mounted) return;
     }
@@ -124,7 +112,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       });
     });
     _onTextChanged();
-  }
+  });
 
   void _showNotCounted() {
     CustomSnackbar.showError(
@@ -322,15 +310,10 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   /// A page that is covered or leaving by then takes neither the text nor the
   /// focus, and the series is lost; what its counters already counted stays
   /// counted, as a shortcut's does.
-  Future<void> _showGenerator() async {
-    if (_generatorRunning) return;
-    _generatorRunning = true;
-    try {
-      await _runGenerator();
-    } finally {
-      _generatorRunning = false;
-    }
-  }
+  ///
+  /// The door ([_openDoor]) stays shut from the settings it reads to the
+  /// series it writes: a second sheet would open behind the counting too.
+  Future<void> _showGenerator() => _openDoor(_runGenerator);
 
   /// Whether a late write may still land here: the page is on top and not on
   /// its way out. Asked only of a mounted page.
@@ -447,7 +430,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
   }
 
   /// Opens the bar switcher bottom sheet and applies the selection.
-  Future<void> _showBarSwitcher() async {
+  Future<void> _showBarSwitcher() => _openDoor(() async {
     final result = await BarSwitcherSheet.show(
       context,
       currentProfileId: _activeBarProfileId,
@@ -478,7 +461,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
         );
       }
     }
-  }
+  });
 
   /// Opens the markdown settings page.
   ///

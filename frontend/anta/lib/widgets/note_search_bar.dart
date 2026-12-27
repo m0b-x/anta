@@ -41,6 +41,10 @@ class NoteSearchBar extends StatefulWidget {
   /// does the same without the bar. Null leaves the step to the bar.
   final void Function({required bool forward})? onStep;
 
+  /// Runs what opens the list of matches, for a host that lets one sheet open
+  /// at a time and may drop it. Null opens it at every press.
+  final Future<void> Function(Future<void> Function() open)? openThrough;
+
   /// Whether the query has the keys as the bar opens. Read as it is mounted,
   /// as [startsWithReplace] is.
   final bool takesKeys;
@@ -57,6 +61,7 @@ class NoteSearchBar extends StatefulWidget {
     this.onReplace,
     this.onReplaced,
     this.onStep,
+    this.openThrough,
     this.takesKeys = true,
     this.startsWithReplace = false,
   });
@@ -270,7 +275,12 @@ class NoteSearchBarState extends State<NoteSearchBar>
     });
   }
 
-  Future<void> _openMatchList({bool focusJumpField = false}) async {
+  Future<void> _openMatchList({bool focusJumpField = false}) {
+    Future<void> open() => _showMatchList(focusJumpField: focusJumpField);
+    return widget.openThrough?.call(open) ?? open();
+  }
+
+  Future<void> _showMatchList({required bool focusJumpField}) async {
     if (!_search.hasMatches) return;
     _selectionHaptic();
     final index = await NoteMatchListSheet.show(

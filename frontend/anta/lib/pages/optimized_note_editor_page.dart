@@ -851,6 +851,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                               onReplace: _handleSearchReplace,
                               onReplaced: _sayReplaced,
                               onStep: MacLayout.active ? _findStep : null,
+                              openThrough: _openDoor,
                               takesKeys: _findTakesKeys,
                               startsWithReplace: _findWithReplace,
                             ),

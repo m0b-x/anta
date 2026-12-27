@@ -308,11 +308,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   }
 
   /// "Copy to my notes" from the ⋮ menu of the partner's note.
-  Future<void> _copyToMine() async {
+  Future<void> _copyToMine() => _openDoor(() async {
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null) return;
     await copySharedNoteToMine(context, metadata, partnerName: _partnerName);
-  }
+  });
 
   /// The note as it is stored right now.
   ///
@@ -372,7 +372,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// In a column of the Mac's shell the folder lands where its place rule
   /// puts it ([_openFolderFromSeat]).
-  Future<void> _openFolder() async {
+  Future<void> _openFolder() => _openDoor(() async {
     if (_isExiting) return;
     if (_isSeated) return _openFolderFromSeat();
     _isExiting = true;
@@ -408,26 +408,44 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       _isExiting = false;
       _saves.exitAborted();
     }
-  }
+  });
 
   /// [_openFolder] for a seated page, which only asks for the folder. Where
   /// that takes the note's place the shell asks the page's guard on the way;
   /// where it opens over the window the note stays beneath.
+  ///
+  /// Over once the columns have changed: what the ask answers is the folder's
+  /// going, and the note may stand beside it until then, with every other door
+  /// shut ([_openDoor]).
   Future<void> _openFolderFromSeat() async {
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       _folderId,
     );
     if (!mounted) return;
     if (folderId.isEmpty) return AppNavigator.popToAncestor(context);
-    await AppNavigator.popToFolder(
-      context,
-      folderId: folderId,
-      title: folderId == _folderId ? _folderName ?? '' : '',
-      fromPartner: folderId == _folderId && _readOnly ? true : null,
-    );
+    final columns = AppNavigator.shell!;
+    final changed = Completer<void>();
+    void change() {
+      if (!changed.isCompleted) changed.complete();
+    }
+
+    columns.addListener(change);
+    try {
+      await Future.any([
+        AppNavigator.popToFolder(
+          context,
+          folderId: folderId,
+          title: folderId == _folderId ? _folderName ?? '' : '',
+          fromPartner: folderId == _folderId && _readOnly ? true : null,
+        ),
+        changed.future,
+      ]);
+    } finally {
+      columns.removeListener(change);
+    }
   }
 
-  Future<void> _moveNote() async {
+  Future<void> _moveNote() => _openDoor(() async {
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null || !_isInItsDatabase()) return;
     await MoveCoordinator.moveNote(
@@ -448,7 +466,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     });
     unawaited(_loadFolderName());
     if (readFacts) unawaited(_loadShareFacts());
-  }
+  });
 
   /// Assigns the note's colour label from the editor.
   ///
@@ -456,7 +474,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// `widget.metadata`, which is whatever the browser held when it pushed
   /// this page. Deliberately no flush first: a label is not an edit, and the
   /// partial companion `updateNote` writes never touches the column.
-  Future<void> _labelNote() async {
+  Future<void> _labelNote() => _openDoor(() async {
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return;
     final current = _isInItsDatabase()
@@ -477,7 +495,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     context.read<OptimizedNoteBloc>().add(
       SetOptimizedNoteLabel(noteId: noteId, label: picked),
     );
-  }
+  });
 
   /// Deletes the note the editor is showing, then leaves.
   ///
@@ -486,7 +504,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// would write into a row that is already a tombstone, and the early
   /// create of a never-persisted note would bring it back outright.
   /// "Confirm before delete" off skips the dialog (record D24).
-  Future<void> _deleteNote() async {
+  Future<void> _deleteNote() => _openDoor(() async {
     final l10n = AppLocalizations.of(context)!;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     final title = _titleController.text.trim();
@@ -510,9 +528,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       context.read<OptimizedNoteBloc>().add(DeleteOptimizedNote(noteId));
     }
     AppNavigator.pop(context);
-  }
+  });
 
-  Future<void> _showExportFormatDialog() async {
+  Future<void> _showExportFormatDialog() => _openDoor(() async {
     final format = await NoteExportDialog.chooseFormat(context);
     if (format == null || !mounted) return;
     final metadata = await _currentNoteMetadata();
@@ -520,14 +538,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     context.read<ImportExportBloc>().add(
       ExportNoteRequested(metadata: metadata, format: format, share: true),
     );
-  }
+  });
 
   /// The note's chart from the ⋮ menu. The stored row first, as Share takes
   /// it: the chart reads the note by id, so the line just typed is flushed
   /// before it is read. The menu offered Chart from a read-only flag that
   /// can still be the list's stale one; the stored row is the word on whose
   /// note it is (M).
-  Future<void> _openChart() async {
+  Future<void> _openChart() => _openDoor(() async {
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null || metadata.fromPartner) return;
     await OptimizedNoteEditorPage.chartDoor.open(
@@ -535,9 +553,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       noteId: metadata.id,
       title: metadata.title,
     );
-  }
+  });
 
-  void _editTitle() async {
+  Future<void> _editTitle() => _openDoor(() async {
     final l10n = AppLocalizations.of(context)!;
     // Answers of the folder's title check, by lower-cased title; the dialog
     // asks again as each one lands, so a taken title is flagged before Save.
@@ -581,7 +599,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     setState(() {
       _titleController.text = newTitle;
     });
-  }
+  });
 
   void _scrollToEdge({required bool toTop}) {
     if (_showPreview) {

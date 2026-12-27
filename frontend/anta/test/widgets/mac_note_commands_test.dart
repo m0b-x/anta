@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -14,12 +15,19 @@ import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/folder_name_index.dart';
+import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_menu_model.dart';
+import 'package:anta/widgets/label_swatch_strip.dart';
 import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
+import 'package:anta/widgets/note_overflow_menu.dart';
+import 'package:anta/widgets/note_search_bar.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
@@ -53,6 +61,9 @@ const Set<AppCommandId> _others = {
 
 /// Where the keys are while the menus are read.
 enum _Keys { text, findBar, list }
+
+/// For a folder picker nothing is looked for in.
+class _NoNames extends Fake implements FolderNameIndex {}
 
 /// The menu bar on the open note: when each of its lines is on, and that the
 /// line, its key and the bar's button do one thing.
@@ -858,6 +869,298 @@ void main() {
           (CodeShortcutType.cursorMoveLineEnd, AppCommandId.goToNext),
         },
       );
+    });
+  });
+
+  group('one door at a time:', () {
+    NoteOverflowMenu menu(WidgetTester tester) =>
+        tester.widget(find.byType(NoteOverflowMenu));
+    MarkdownBar bar(WidgetTester tester) =>
+        tester.widget(find.byType(MarkdownBar));
+
+    // What the folder picker and the bar's switcher ask the app for.
+    setUp(() async {
+      GetIt.I
+        ..registerSingleton<FolderNameIndex>(_NoNames())
+        ..registerSingleton(RecentDestinationsService())
+        ..registerSingleton(await MarkdownBarService.getInstance());
+    });
+
+    /// The sheets and dialogs over the note, opened or opening.
+    int opened() => AppNavigator.routeObserver.mountedRoutes
+        .whereType<PopupRoute<dynamic>>()
+        .length;
+
+    Future<void> close(WidgetTester tester) async {
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      expect(opened(), 0);
+    }
+
+    Future<Editor> mountOn(
+      WidgetTester tester, {
+      required bool isMac,
+      String id = 'a',
+      bool isPartners = false,
+    }) async {
+      if (isMac) {
+        await mount(tester);
+      } else {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await app.pumpPhone(tester);
+      }
+      return isPartners ? openPartners(tester) : app.openNote(tester, id: id);
+    }
+
+    for (final isMac in const [true, false]) {
+      final where = isMac ? 'the Mac' : 'the phone';
+
+      /// The doors that read the note's row first.
+      for (final (name, isPartners, press) in [
+        ('Move', false, (WidgetTester t) => menu(t).onMove()),
+        ('Label', false, (WidgetTester t) => menu(t).onLabel!()),
+        ('Copy to mine', true, (WidgetTester t) => menu(t).onCopyToMine!()),
+      ]) {
+        testNote('$name, pressed three times while its read is out, on '
+            '$where', (tester) async {
+          await mountOn(tester, isMac: isMac, isPartners: isPartners);
+          final gate = app.shelf.transaction = Completer<void>();
+          for (var i = 0; i < 3; i++) {
+            press(tester);
+            await settle(tester, rounds: 2);
+          }
+          expect(opened(), 0);
+          app.shelf.transaction = null;
+          gate.complete();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(opened(), 1);
+          await close(tester);
+
+          press(tester);
+          await settle(tester);
+          expect(opened(), 1, reason: 'the door is free again');
+          await tester.pump(const Duration(milliseconds: 500));
+          await close(tester);
+        });
+      }
+
+      /// The doors that read a setting, which is held for nobody, or open in
+      /// the turn they are pressed in.
+      for (final (name, press) in [
+        ('Delete', (WidgetTester t) => menu(t).onDelete()),
+        ('Send a copy', (WidgetTester t) => menu(t).onShare()),
+        (
+          'Edit title',
+          (WidgetTester t) =>
+              t.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!(),
+        ),
+        ('The counter picker', (WidgetTester t) => bar(t).onCounter!()),
+        ('The bar switcher', (WidgetTester t) => bar(t).onSwitchBar!()),
+        ('The Generator', (WidgetTester t) => bar(t).onGenerator!()),
+        (
+          'A money line',
+          (WidgetTester t) => t
+              .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+              .onMoneyTap!(0),
+        ),
+      ]) {
+        testNote('$name, pressed three times in one turn, on $where', (
+          tester,
+        ) async {
+          await tester.runAsync(
+            () async => (await SettingsService.getInstance())
+                .setMoneyLedgerEnabled(true),
+          );
+          addTearDown(
+            () async => (await SettingsService.getInstance())
+                .setMoneyLedgerEnabled(false),
+          );
+          app.shelf.put('money', r'$$ what is left', title: 'Money');
+          await tell(tester, const LoadMarkdownBar());
+          await tell(tester, const AddBarProfile(name: 'Other'));
+          final other = (app.bars.state as MarkdownBarLoaded).profiles.last.id;
+          await mountOn(tester, isMac: isMac, id: 'money');
+
+          for (var i = 0; i < 3; i++) {
+            press(tester);
+          }
+          await settle(tester);
+          expect(opened(), 1);
+          press(tester);
+          await settle(tester);
+          expect(opened(), 1);
+          await tester.pump(const Duration(milliseconds: 500));
+          await close(tester);
+
+          press(tester);
+          await settle(tester);
+          expect(opened(), 1, reason: 'the door is free again');
+          await tester.pump(const Duration(milliseconds: 500));
+          await close(tester);
+          await tell(tester, DeleteBarProfile(profileId: other));
+        });
+      }
+
+      testNote('the list of matches, by three clicks on the count, on $where', (
+        tester,
+      ) async {
+        await mountOn(tester, isMac: isMac);
+        final search = tester
+            .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+            .searchController;
+        if (isMac) {
+          await run(tester, AppCommandId.findInNote);
+        } else {
+          await tester.tap(find.byIcon(Icons.search));
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(NoteSearchBar),
+                matching: find.byType(TextField),
+              )
+              .first,
+          'o',
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await SeatedEditorHarness.settleUntil(
+          tester,
+          () => search.hasMatches && !search.isSearchPending,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        final count = find.descendant(
+          of: find.byType(NoteSearchBar),
+          matching: find.text('1/${search.matchCount}'),
+        );
+        final press = tester
+            .widget<InkWell>(
+              find.ancestor(of: count, matching: find.byType(InkWell)).first,
+            )
+            .onTap!;
+        for (var i = 0; i < 3; i++) {
+          press();
+        }
+        await settle(tester);
+        expect(opened(), 1);
+        await tester.pump(const Duration(milliseconds: 500));
+        await close(tester);
+        await tester.tap(count);
+        await settle(tester);
+        expect(opened(), 1, reason: 'the door is free again');
+        await tester.pump(const Duration(milliseconds: 500));
+        await close(tester);
+      });
+
+      testNote('another pressed meanwhile is dropped, and what writes is not '
+          'held up, on $where', (tester) async {
+        final editor = await mountOn(tester, isMac: isMac);
+        textOf(editor).selection = words(0, 4, 7);
+        final gate = app.shelf.transaction = Completer<void>();
+        menu(tester).onLabel!();
+        await settle(tester, rounds: 2);
+        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
+        menu(tester).onDelete();
+        bar(tester).onCounter!();
+        await settle(tester);
+        expect(opened(), 0);
+
+        bar(tester).onShortcutPressed(
+          DefaultMarkdownShortcuts.shortcuts.firstWhere(
+            (shortcut) => shortcut.id == 'default_bold',
+          ),
+        );
+        await settle(tester);
+        expect(editor.text, 'one **two**\nthree\nfour');
+        if (isMac) {
+          await run(tester, AppCommandId.checkbox);
+          expect(editor.text, '- [ ] one **two**\nthree\nfour');
+          expect(isOn(AppCommandId.save), isTrue);
+        }
+        app.shelf.transaction = null;
+        gate.complete();
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(LabelSwatchStrip), findsOne);
+        expect(opened(), 1);
+        await close(tester);
+        expect(opened(), 0, reason: 'nothing was kept for later');
+      });
+
+      testNote('one that ends early or throws frees it, on $where', (
+        tester,
+      ) async {
+        await mountOn(tester, isMac: isMac);
+        Future<void> expectFree() async {
+          tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
+          await settle(tester);
+          expect(opened(), 1);
+          await tester.pump(const Duration(milliseconds: 500));
+          await close(tester);
+        }
+
+        app.shelf.failsReads = true;
+        // Typed to answer nothing, and the case's to listen to: an error that
+        // nobody hears is the binding's.
+        final Function move = menu(tester).onMove;
+        await expectLater(move() as Future<void>, throwsStateError);
+        app.shelf.failsReads = false;
+        await expectFree();
+
+        app.shelf.buryUnannounced('a');
+        menu(tester).onLabel!();
+        await settle(tester);
+        expect(opened(), 0);
+        await expectFree();
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+
+    testNote('Open folder is over once the folder is there, the note beside '
+        'it, or once the note was kept', (tester) async {
+      app.folders
+        ..known = FolderShelf.folder(editorFolder)
+        ..above = [FolderShelf.folder('top'), FolderShelf.folder('mid')];
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      app.folders.refusesListeners = true;
+      Future<void> expectFree() async {
+        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
+        await settle(tester);
+        expect(opened(), 1);
+        await tester.pump(const Duration(milliseconds: 500));
+        await close(tester);
+      }
+
+      for (var i = 0; i < 3; i++) {
+        menu(tester).onOpenFolder();
+      }
+      await settle(tester);
+      tester.takeException();
+      expect(editor.isMounted, isTrue);
+      expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(2));
+      await expectFree();
+
+      // A section of the sidebar's instead, which would take its place.
+      app.folders
+        ..above = const []
+        ..known = FolderShelf.folder('elsewhere')
+        ..nearest = 'elsewhere';
+      app.shelf.failsUpdates = true;
+      await editor.type(tester, '!');
+      menu(tester).onOpenFolder();
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      tester.takeException();
+      expect(editor.isMounted, isTrue);
+      await expectFree();
+      app.shelf.failsUpdates = false;
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

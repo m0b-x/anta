@@ -234,6 +234,28 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// still there (found on the emulator, 2026-09-07).
   bool _isExiting = false;
 
+  /// Whether something the page opens is on its way or up.
+  bool _isOpening = false;
+
+  /// Runs [open], whatever leads from the note to a sheet, a dialog or a page,
+  /// unless another such run is not over.
+  ///
+  /// Nearly every one of them reads something first, the note's row or a
+  /// setting or the counters, and until its sheet is there nothing keeps a
+  /// second press out: each would open one of its own over the first. One
+  /// guard for them all, for a press on another meanwhile would do the same.
+  /// It is dropped and not kept, or it would open by itself once the first is
+  /// closed. What only writes into the note does not come through here.
+  Future<void> _openDoor(Future<void> Function() open) async {
+    if (_isOpening) return;
+    _isOpening = true;
+    try {
+      await open();
+    } finally {
+      _isOpening = false;
+    }
+  }
+
   /// Completed while the Mac's shell has the page asked whether it can go
   /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but
   /// [_NoteEditorRemote._isUnsettled] then, one that is waiting in it too. What
