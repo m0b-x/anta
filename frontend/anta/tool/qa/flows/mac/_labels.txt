@@ -21,6 +21,17 @@ Day 1
 Week 9
 # Flutter's own menu over a text field, whose rows take no id.
 Copy
+# The first line 55_find_in_note types, a heading: its mark tells the note's
+# own text from the row.
+## QA first line
+# The find bar's controls that take no id, a row of its options' menu, and
+# what All says it did: 55_find_in_note.
+Next
+Options
+Whole word
+Replace with
+All
+Replaced 3 matches
 # A row of the root's own menu, which has no id.
 Settings
 # All notes' search button, which has no id: 09_pointer says why it is the
