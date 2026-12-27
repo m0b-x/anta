@@ -4123,6 +4123,18 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{No notes} =1{1 note} other{{count} notes}}'**
   String noteCountLabel(int count);
 
+  /// In place of noteCountLabel where only so many are listed and there may be more: what a search found, on the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'{count}+ notes'**
+  String noteCountOrMore(int count);
+
+  /// Under the title of what a search found, on the Mac, while the folder it can be narrowed to is off. {notes} is noteCountLabel or noteCountOrMore
+  ///
+  /// In en, this message translates to:
+  /// **'{notes} in all folders'**
+  String notesInAllFolders(String notes);
+
   /// How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac
   ///
   /// In en, this message translates to:
@@ -5173,7 +5185,7 @@ abstract class AppLocalizations {
   /// **'Find & Replace'**
   String get findAndReplace;
 
-  /// Search options button tooltip
+  /// Tooltip of a button that opens options: those of the search in a note, those of All notes, and More in the toolbar of a list on the Mac
   ///
   /// In en, this message translates to:
   /// **'Options'**
@@ -21910,6 +21922,24 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get menuSave;
 
+  /// Mac menu bar, File menu: asks for a new name for the note or folder that is picked in the list
+  ///
+  /// In en, this message translates to:
+  /// **'Rename…'**
+  String get menuRename;
+
+  /// Mac menu bar, File menu: asks for the folder that what is picked in the list goes to
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Folder…'**
+  String get menuMoveToFolder;
+
+  /// Mac menu bar, File menu: the submenu of colour labels for what is picked in the list
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get menuLabel;
+
   /// Mac menu bar, File menu: opens the import
   ///
   /// In en, this message translates to:
@@ -21957,6 +21987,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Paste'**
   String get menuPaste;
+
+  /// Mac menu bar, Edit menu: deletes what is picked in the list, notes and folders
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get menuDelete;
 
   /// Mac menu bar, Edit menu
   ///
@@ -22059,6 +22095,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'2 Weeks'**
   String get menuTwoWeeks;
+
+  /// Mac menu bar, View menu: the submenu of orders for the notes of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Sort Notes By'**
+  String get menuSortNotesBy;
+
+  /// Mac menu bar, View menu: the submenu of orders for the folders of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Sort Folders By'**
+  String get menuSortFoldersBy;
+
+  /// Mac menu bar, View menu: reads the list again
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get menuRefresh;
 
   /// Mac menu bar, View menu: shows the open note's preview
   ///

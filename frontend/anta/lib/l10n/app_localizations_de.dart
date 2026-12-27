@@ -2429,6 +2429,16 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noteCountOrMore(int count) {
+    return '$count+ Notizen';
+  }
+
+  @override
+  String notesInAllFolders(String notes) {
+    return '$notes in allen Ordnern';
+  }
+
+  @override
   String selectedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -15156,6 +15166,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuSave => 'Sichern';
 
   @override
+  String get menuRename => 'Umbenennen …';
+
+  @override
+  String get menuMoveToFolder => 'In Ordner verschieben …';
+
+  @override
+  String get menuLabel => 'Etikett';
+
+  @override
   String get menuImport => 'Importieren …';
 
   @override
@@ -15178,6 +15197,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuPaste => 'Einsetzen';
+
+  @override
+  String get menuDelete => 'Löschen';
 
   @override
   String get menuSelectAll => 'Alles auswählen';
@@ -15229,6 +15251,15 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuTwoWeeks => '2 Wochen';
+
+  @override
+  String get menuSortNotesBy => 'Notizen sortieren nach';
+
+  @override
+  String get menuSortFoldersBy => 'Ordner sortieren nach';
+
+  @override
+  String get menuRefresh => 'Aktualisieren';
 
   @override
   String get menuPreviewNote => 'Notizvorschau';

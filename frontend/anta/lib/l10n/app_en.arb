@@ -2963,6 +2963,20 @@
       "count": { "type": "int" }
     }
   },
+  "noteCountOrMore": "{count}+ notes",
+  "@noteCountOrMore": {
+    "description": "In place of noteCountLabel where only so many are listed and there may be more: what a search found, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "notesInAllFolders": "{notes} in all folders",
+  "@notesInAllFolders": {
+    "description": "Under the title of what a search found, on the Mac, while the folder it can be narrowed to is off. {notes} is noteCountLabel or noteCountOrMore",
+    "placeholders": {
+      "notes": { "type": "String" }
+    }
+  },
   "selectedCount": "{count, plural, other{{count} selected}}",
   "@selectedCount": {
     "description": "How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac",
@@ -3792,7 +3806,7 @@
   },
   "options": "Options",
   "@options": {
-    "description": "Search options button tooltip"
+    "description": "Tooltip of a button that opens options: those of the search in a note, those of All notes, and More in the toolbar of a list on the Mac"
   },
   "previous": "Previous",
   "@previous": {
@@ -18530,6 +18544,18 @@
   "@menuSave": {
     "description": "Mac menu bar, File menu: writes the note at once"
   },
+  "menuRename": "Rename…",
+  "@menuRename": {
+    "description": "Mac menu bar, File menu: asks for a new name for the note or folder that is picked in the list"
+  },
+  "menuMoveToFolder": "Move to Folder…",
+  "@menuMoveToFolder": {
+    "description": "Mac menu bar, File menu: asks for the folder that what is picked in the list goes to"
+  },
+  "menuLabel": "Label",
+  "@menuLabel": {
+    "description": "Mac menu bar, File menu: the submenu of colour labels for what is picked in the list"
+  },
   "menuImport": "Import…",
   "@menuImport": {
     "description": "Mac menu bar, File menu: opens the import"
@@ -18561,6 +18587,10 @@
   "menuPaste": "Paste",
   "@menuPaste": {
     "description": "Mac menu bar, Edit menu"
+  },
+  "menuDelete": "Delete",
+  "@menuDelete": {
+    "description": "Mac menu bar, Edit menu: deletes what is picked in the list, notes and folders"
   },
   "menuSelectAll": "Select All",
   "@menuSelectAll": {
@@ -18629,6 +18659,18 @@
   "menuTwoWeeks": "2 Weeks",
   "@menuTwoWeeks": {
     "description": "Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week"
+  },
+  "menuSortNotesBy": "Sort Notes By",
+  "@menuSortNotesBy": {
+    "description": "Mac menu bar, View menu: the submenu of orders for the notes of the list"
+  },
+  "menuSortFoldersBy": "Sort Folders By",
+  "@menuSortFoldersBy": {
+    "description": "Mac menu bar, View menu: the submenu of orders for the folders of the list"
+  },
+  "menuRefresh": "Refresh",
+  "@menuRefresh": {
+    "description": "Mac menu bar, View menu: reads the list again"
   },
   "menuPreviewNote": "Preview Note",
   "@menuPreviewNote": {
