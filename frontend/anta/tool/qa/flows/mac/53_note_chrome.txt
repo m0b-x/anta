@@ -9,6 +9,8 @@
 #   widget suite (mac_editor_chrome_test) proves it, and every measure.
 # - The words typed after the insert follow its last line: the panel took the
 #   keys, and gave them back to the text at the caret the insert left.
+# - ⌘↩ is held down there: the panel is gone at the press, and no repeat of the
+#   key breaks a line of the note, which would part the last line from the words.
 # - The new name reaches the list as the note is saved, which leaving it does.
 # - The note refuses a title as it saves, seconds after the last letter.
 window key cmd+, --wait id:settings-bar-hub
@@ -38,7 +40,7 @@ expect --absent "{{day}}" --absent "{{day+6}}"
 tap id:editor-generator --wait id:generator-insert
 expect id:mac-panel id:generator-preview id:generator-count
 shot 53_generator
-window key cmd+enter --wait-gone id:generator-insert
+window key cmd+enter --hold 900 --wait-gone id:generator-insert
 expect "{{day}}" "{{day+6}}" id:editor-body
 type " QA after"
 text "$= 1000 opening balance" --match "{{day+6}} QA after"

@@ -22,7 +22,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/mac_layout_variant.dart';
 
-typedef _Size = (String name, Object Function() read, Object phone, Object mac);
+typedef _Size = (
+  String name,
+  Object? Function() read,
+  Object? phone,
+  Object? mac,
+);
 
 EdgeInsets _pad(double horizontal, double vertical) =>
     EdgeInsets.symmetric(horizontal: horizontal, vertical: vertical);
@@ -447,13 +452,19 @@ final List<_Size> _sizes = [
     'MarkdownBarMetrics.edgeFadeExtent',
     () => MarkdownBarMetrics.edgeFadeExtent,
     24.0,
-    16.0,
+    28.0,
   ),
   (
     'MarkdownBarMetrics.reorderChipMinHeight',
     () => MarkdownBarMetrics.reorderChipMinHeight,
     48.0,
     28.0,
+  ),
+  (
+    'MarkdownBarMetrics.reorderChipLetterHeight',
+    () => MarkdownBarMetrics.reorderChipLetterHeight,
+    null,
+    1.0,
   ),
   (
     'MarkdownBarMetrics.suggestionPillMinHeight',

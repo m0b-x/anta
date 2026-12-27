@@ -1058,7 +1058,7 @@ class _MarkdownBarReorderWrapState extends State<MarkdownBarReorderWrap> {
       _itemKeys.putIfAbsent(i, () => GlobalKey());
     }
 
-    return Padding(
+    final chips = Padding(
       padding: MarkdownBarMetrics.reorderSectionPadding,
       child: Wrap(
         spacing: MarkdownBarMetrics.reorderChipSpacing,
@@ -1069,12 +1069,24 @@ class _MarkdownBarReorderWrapState extends State<MarkdownBarReorderWrap> {
         ],
       ),
     );
+    if (!MacLayout.active) return chips;
+    return MouseRegion(
+      cursor: _draggingIndex == null
+          ? MouseCursor.defer
+          : SystemMouseCursors.grabbing,
+      child: chips,
+    );
   }
 
   Widget _buildItem(BuildContext context, int index) {
     final child = widget.itemBuilder(context, index);
     final isDragging = _draggingIndex == index;
     final isTarget = _targetIndex == index;
+    // A finger scrolls the panel by the same drag, so a chip waits for a long
+    // press under one; the Mac's mouse has a wheel for that.
+    final lift = MacLayout.active
+        ? Draggable<int>.new
+        : LongPressDraggable<int>.new;
 
     // A chip wider than the panel shrinks to it and wraps its label rather
     // than overflowing: the Wrap hands the stack the panel's width. The drop
@@ -1096,7 +1108,7 @@ class _MarkdownBarReorderWrapState extends State<MarkdownBarReorderWrap> {
             });
           },
           builder: (context, candidateData, rejectedData) {
-            return LongPressDraggable<int>(
+            final draggable = lift(
               data: index,
               onDragStarted: () {
                 if (widget.hapticsEnabled) {
@@ -1137,6 +1149,13 @@ class _MarkdownBarReorderWrapState extends State<MarkdownBarReorderWrap> {
                     : 1.0,
                 child: child,
               ),
+            );
+            if (!MacLayout.active) return draggable;
+            return MouseRegion(
+              cursor: _draggingIndex == null
+                  ? SystemMouseCursors.grab
+                  : MouseCursor.defer,
+              child: draggable,
             );
           },
         ),
@@ -1214,6 +1233,7 @@ class _ReorderableShortcutItem extends StatelessWidget {
         'B',
         style: TextStyle(
           fontSize: MarkdownBarMetrics.reorderChipLetterSize,
+          height: MarkdownBarMetrics.reorderChipLetterHeight,
           fontWeight: FontWeight.bold,
           color: Theme.of(context).colorScheme.onSurface,
         ),
@@ -1224,6 +1244,7 @@ class _ReorderableShortcutItem extends StatelessWidget {
         'I',
         style: TextStyle(
           fontSize: MarkdownBarMetrics.reorderChipLetterSize,
+          height: MarkdownBarMetrics.reorderChipLetterHeight,
           fontStyle: FontStyle.italic,
           color: Theme.of(context).colorScheme.onSurface,
         ),
@@ -1234,6 +1255,7 @@ class _ReorderableShortcutItem extends StatelessWidget {
         'H',
         style: TextStyle(
           fontSize: MarkdownBarMetrics.reorderChipLetterSize,
+          height: MarkdownBarMetrics.reorderChipLetterHeight,
           fontWeight: FontWeight.bold,
           color: Theme.of(context).colorScheme.onSurface,
         ),
@@ -1583,21 +1605,28 @@ class MarkdownBarEdgeFadeState extends State<MarkdownBarEdgeFade> {
 
   /// Turns the strip by a wheel, whichever way that turns, while the pointer
   /// is over it: a mouse can neither drag it nor, without Shift, scroll it
-  /// sideways. The strip's own way comes first where it takes the event; at
-  /// its end it does not, and what is under the bar has none of it either.
+  /// sideways. The strip's own way comes first where it takes the event.
+  ///
+  /// A bar shown for a try, on a page that scrolls, leaves that page a wheel
+  /// that turns up and down: the page would stop under the pointer otherwise.
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
+    final Offset(:dx, :dy) = event.scrollDelta;
+    final isSideways = dx.abs() > dy.abs();
+    if (!isSideways &&
+        Scrollable.maybeOf(context, axis: Axis.vertical) != null) {
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       final strip = _strip;
       if (strip == null || !strip.mounted) return;
-      final Offset(:dx, :dy) = event.scrollDelta;
-      strip.position.pointerScroll(dx.abs() > dy.abs() ? dx : dy);
+      strip.position.pointerScroll(isSideways ? dx : dy);
     });
   }
 
   bool _onMetrics(ScrollMetrics metrics, int depth, BuildContext? strip) {
     if (depth != 0) return false;
-    if (strip != null) _strip = Scrollable.maybeOf(strip);
+    if (MacLayout.active && strip != null) _strip = Scrollable.maybeOf(strip);
     final start = metrics.extentBefore > 0;
     final end = metrics.extentAfter > 0;
     if (start != _fadesStart || end != _fadesEnd) {

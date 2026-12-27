@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -23,6 +24,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/dev_options.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
@@ -104,11 +106,12 @@ void main() {
     bool isAlone = false,
     bool isFolded = false,
     String? id = 'a',
+    Widget list = const StubPage('list'),
   }) async {
     await app.pump(
       tester,
       surface: surface,
-      list: isAlone ? null : const StubPage('list'),
+      list: isAlone ? null : list,
       theme: isDark ? AppTheme.dark : AppTheme.light,
       locale: Locale(locale),
       leadingInset: const AlwaysStoppedAnimation(_windowButtonsEnd),
@@ -428,8 +431,8 @@ void main() {
         ),
         isSemantics(
           identifier: SemanticsIds.editorTitle,
-          label: l10n.editTitle,
-          value: _longTitle.substring(0, 12),
+          label: _longTitle.substring(0, 12),
+          hint: l10n.editTitle,
           isButton: true,
           isHeader: true,
           hasTapAction: true,
@@ -690,6 +693,51 @@ void main() {
       await press(tester, 'x');
       expect(editor.text, 'alxpha');
     });
+
+    for (final (who, isInList) in const [
+      ('the note', false),
+      ('a list', true),
+    ]) {
+      testNote('switched off in the settings leaves the keys with $who that '
+          'had them on the way there', (tester) async {
+        final keys = FocusNode();
+        addTearDown(keys.dispose);
+        await allowPreview(tester);
+        final editor = await mount(
+          tester,
+          list: Focus(focusNode: keys, child: const StubPage('list')),
+        );
+        await beginTyping(tester, editor);
+        await click(tester, off);
+        if (isInList) keys.requestFocus();
+        await tester.pump();
+
+        final navigator = AppNavigator.navigatorKey.currentState!;
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(builder: (_) => const StubPage('settings')),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.runAsync(() async {
+          final settings = await SettingsService.getInstance();
+          await settings.setPreviewModeEnabled(false);
+        });
+        navigator.pop();
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+
+        expect(editor.isTextShown, isTrue);
+        expect(keys.hasPrimaryFocus, isInList);
+        expect(editor.focusNode.hasFocus, !isInList);
+        await press(tester, 'x');
+        expect(editor.text, isInList ? 'alpha' : 'alxpha');
+        // Where they stayed with the list, a click in the note has them.
+        editor.focusNode.requestFocus();
+        await tester.pump();
+        expect(editor.focusNode.hasFocus, isTrue);
+      });
+    }
   });
 
   final row = find.byType(MarkdownBar);
@@ -1000,7 +1048,7 @@ void main() {
             )
             .first,
       );
-      expect(fade.width, 16);
+      expect(fade.width, 28);
 
       await wheel(tester, strips.at(0), const Offset(25, 0));
       expect(shortcuts.pixels, 65);
@@ -1017,7 +1065,7 @@ void main() {
       expect(editor.scrolled, 0);
     });
 
-    testNote('keeps a wheel from what it lies on, at its end too', (
+    testNote('leaves a wheel that turns up and down to a page it lies in', (
       tester,
     ) async {
       useMacLayout(tester, surface: const Size(400, 400));
@@ -1041,15 +1089,15 @@ void main() {
       );
       await tester.pump();
       final strip = find.byType(MarkdownBarEdgeFade);
-      for (final delta in const [
-        Offset(0, 300),
-        Offset(0, 300),
-        Offset(9, 0),
-      ]) {
-        await wheel(tester, strip, delta);
-        expect(under.offset, 0);
-      }
-      expect(positionOf(tester, strip).pixels, 100);
+      final inStrip = positionOf(tester, strip);
+      await wheel(tester, strip, const Offset(0, 10));
+      expect((under.offset, inStrip.pixels), (10, 0));
+      await wheel(tester, strip, const Offset(30, 10));
+      expect((under.offset, inStrip.pixels), (10, 30));
+      // Sideways at its end as well: that way is never the page's.
+      await wheel(tester, strip, const Offset(300, 10));
+      await wheel(tester, strip, const Offset(300, 10));
+      expect((under.offset, inStrip.pixels), (10, 100));
     });
 
     testNote('scrolls under two fingers on a trackpad', (tester) async {
@@ -1105,6 +1153,31 @@ void main() {
       await tester.tapAt(const Offset(640, 700), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       await pressed('# alxxxpha');
+    });
+
+    testNote('leaves them there through a click on a button that is off, and '
+        'on the cross of the suggestions', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      final undo = find.descendant(
+        of: row,
+        matching: find.widgetWithIcon(IconButton, Icons.undo),
+      );
+      await tester.ensureVisible(undo);
+      expect(tester.widget<IconButton>(undo).onPressed, isNull);
+      await click(tester, undo);
+      expect(editor.focusNode.hasFocus, isTrue);
+
+      await suggest(tester);
+      final dismiss = find.descendant(
+        of: find.byType(VocabularySuggestionBar),
+        matching: find.byType(IconButton),
+      );
+      await click(tester, dismiss);
+      expect(dismiss, findsNothing);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await press(tester, 'x');
+      expect(editor.text, 'alxpha');
     });
 
     testNote('opens its heading menu under the button at every size', (
@@ -1174,6 +1247,71 @@ void main() {
       expect(tester.getSize(row).height, 37);
       expect(editor.focusNode.hasFocus, isTrue);
       expect(editor.caret, 2);
+    });
+
+    testNote('reorders by a drag that a mouse starts at once, from chips of '
+        'one height', (tester) async {
+      await mount(tester);
+      tester
+          .widget<IconButton>(
+            find.descendant(
+              of: row,
+              matching: find.widgetWithIcon(IconButton, Icons.swap_horiz),
+            ),
+          )
+          .onPressed!();
+      await tester.pumpAndSettle();
+      final chips = find.descendant(
+        of: find.byType(MarkdownBarReorderWrap).first,
+        matching: find.byType(DragTarget<int>),
+      );
+      Rect at(int index) => tester.getRect(chips.at(index));
+      String nameOf(int index) => tester
+          .widget<Text>(
+            find
+                .descendant(of: chips.at(index), matching: find.byType(Text))
+                .last,
+          )
+          .data!;
+      for (final scale in const [1.0, 2.0]) {
+        zoom.value = scale;
+        await tester.pump();
+        expect(
+          {for (var i = 0; i < chips.evaluate().length; i++) at(i).height},
+          hasLength(1),
+          reason: 'zoom $scale',
+        );
+      }
+      zoom.value = 1;
+      await tester.pump();
+
+      MouseCursor cursor() =>
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1)!;
+      final names = [for (var i = 0; i < 3; i++) nameOf(i)];
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        pointer: 1,
+      );
+      await mouse.addPointer(location: at(0).center);
+      await tester.pump();
+      expect(cursor(), SystemMouseCursors.grab);
+
+      await mouse.down(at(0).center);
+      await tester.pump();
+      final goal = at(1).centerRight - const Offset(4, 0);
+      for (final step in const [0.2, 0.6, 1.0]) {
+        await mouse.moveTo(Offset.lerp(at(0).center, goal, step)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(cursor(), SystemMouseCursors.grabbing);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(
+        [for (var i = 0; i < 3; i++) nameOf(i)],
+        [names[1], names[0], names[2]],
+      );
+      expect(cursor(), SystemMouseCursors.grab);
+      await mouse.removePointer();
     });
 
     testNote('shows suggestions on one line each, in the same row', (
@@ -1274,6 +1412,12 @@ void main() {
       (settings) => settings.setEditorFontSize(FontConstants.defaultFontSize),
     );
 
+    Future<void> showLineNumbers(WidgetTester tester) => set(
+      tester,
+      (settings) => settings.setShowLineNumbers(true),
+      (settings) => settings.setShowLineNumbers(false),
+    );
+
     final field = find.byType(CodeEditor);
 
     /// How far the first line stands from the column's left edge, its top and
@@ -1333,23 +1477,34 @@ void main() {
       expect([left, right], [near(119.5), near(119.5)]);
     });
 
-    testNote('ends 48 over the window\'s bottom edge', (tester) async {
+    testNote('ends 72 over the window\'s bottom edge, more than a message '
+        'takes there', (tester) async {
       final editor = await mount(tester, id: 'long');
       await editor.scrollTo(tester, editor.scrollable);
       // The lines out of sight are counted at one row until they are drawn.
       await editor.scrollTo(tester, editor.scrollable);
       expect(
         columnOf(editor).bottom - _linesDrawn(tester).last.rect.bottom,
-        near(48),
+        near(72),
+      );
+      editor.tapWikiLink('Nowhere');
+      final message = find.descendant(
+        of: find.byType(OverlaySnackbarBody),
+        matching: find.byType(PhysicalModel),
+      );
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => message.evaluate().isNotEmpty,
+      );
+      await tester.pump();
+      expect(
+        tester.getRect(message).top,
+        greaterThan(_linesDrawn(tester).last.rect.bottom),
       );
     });
 
     testNote('stands at the left beside its line numbers', (tester) async {
-      await set(
-        tester,
-        (settings) => settings.setShowLineNumbers(true),
-        (settings) => settings.setShowLineNumbers(false),
-      );
+      await showLineNumbers(tester);
       for (final (isAlone, right) in const [(true, 367.0), (false, 66.0)]) {
         final editor = await mount(tester, isAlone: isAlone, id: 'prose');
         final column = columnOf(editor);
@@ -1414,17 +1569,21 @@ void main() {
       expect(overlay.editorPadding.right, near(right));
     });
 
-    for (final (place, isAlone, scale) in const [
-      ('a wide column', true, 1.0),
-      ('a narrow column', false, 1.0),
-      ('a narrow column, zoomed in', false, 2.0),
+    for (final (place, isAlone, scale, isNumbered) in const [
+      ('a wide column', true, 1.0, false),
+      ('a narrow column', false, 1.0, false),
+      ('a narrow column, zoomed in', false, 2.0, false),
+      ('a wide column, beside line numbers', true, 1.0, true),
+      ('a narrow column, beside line numbers', false, 1.0, true),
     ]) {
       testNote('breaks a paste where it breaks a line in $place', (
         tester,
       ) async {
         // The reflow keeps 2 px in hand, and the letters of the test font are
-        // all as wide as the font is high: at 16 a row could fill the 640.
-        await setFontSize(tester, 15);
+        // all as wide as the font is high: at 16 a row could fill the 640, at
+        // 15 the 300 beside line numbers.
+        await setFontSize(tester, 14);
+        if (isNumbered) await showLineNumbers(tester);
         zoom.value = scale;
         await mount(
           tester,
@@ -1522,6 +1681,61 @@ void main() {
       await expectKept('wide again');
       app.shell.controller.isSidebarHidden.value = false;
       await expectKept('unfolded');
+    });
+
+    testNote('keeps its state, its caret and about its place through a zoom '
+        'and a step of the font', (tester) async {
+      final editor = await mount(tester, id: 'long');
+      final state = tester.state(field);
+      await editor.scrollTo(tester, 900);
+      await tester.pump();
+      await tester.tapAt(
+        _linesDrawn(tester).elementAt(4).rect.topLeft + const Offset(40, 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      final caret = (editor.caretLine, editor.caret);
+      final view = tester.getRect(field);
+      int topLine() => _linesDrawn(
+        tester,
+      ).firstWhere((line) => line.rect.bottom > view.top).index;
+      final top = topLine();
+      expect(top, greaterThan(30));
+
+      Future<void> expectKept(String reason) async {
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.state(field), same(state), reason: reason);
+        expect((editor.caretLine, editor.caret), caret, reason: reason);
+        expect(editor.focusNode.hasFocus, isTrue, reason: reason);
+        // The fork has a line at the row height times its number, and the
+        // lines before it at one row, so a new height moves the place a little.
+        expect(topLine(), closeTo(top, 5), reason: reason);
+      }
+
+      for (final scale in const [1.3, 2.0, 1.0, 0.85, 1.0]) {
+        zoom.value = scale;
+        await tester.pump();
+        await expectKept('zoom $scale');
+      }
+      for (final step in const [Icons.text_increase, Icons.text_decrease]) {
+        tester
+            .widget<IconButton>(
+              find.descendant(
+                of: row,
+                matching: find.widgetWithIcon(IconButton, step),
+              ),
+            )
+            .onPressed!();
+        await tester.pump();
+        await expectKept('$step');
+        final line = _linesDrawn(
+          tester,
+        ).singleWhere((line) => line.index == caret.$1).rect;
+        expect(line.bottom, greaterThan(view.top), reason: '$step');
+        expect(line.top, lessThan(view.bottom), reason: '$step');
+      }
     });
   });
 
@@ -1681,6 +1895,50 @@ void main() {
       });
     }
 
+    testNote('inserts once for keys that are held, or pressed again while it '
+        'goes, and breaks no line of the note', (tester) async {
+      final (editor, robot) = await open(tester);
+      const inserted = 'al\nset 1\nset 2\npha';
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 20));
+      // Let go and pressed again, the panel on its way out.
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await SeatedEditorHarness.settleUntil(tester, () => !robot.isOpen);
+      await settle(tester);
+      expect(editor.text, inserted);
+
+      await editor.replaceAll(tester, 'alpha');
+      await beginTyping(tester, editor);
+      editor.openGenerator();
+      await SeatedEditorHarness.settleUntil(tester, () => robot.isOpen);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await SeatedEditorHarness.settleUntil(tester, () => !robot.isOpen);
+      await settle(tester);
+      expect(editor.focusNode.hasFocus, isTrue);
+      for (var repeat = 0; repeat < 3; repeat++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      // The return held on without the ⌘ that made it a command.
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(editor.text, inserted);
+
+      // The next press is the text's own again.
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await commandReturn(tester);
+      await settle(tester);
+      expect(editor.text, isNot(inserted));
+      expect(editor.text.split('\n'), hasLength(5));
+    });
+
     testNote('takes nothing by its keys while Insert is off', (tester) async {
       final (editor, robot) = await open(
         tester,
@@ -1809,6 +2067,63 @@ void main() {
       await settle(tester);
       expect((editor.caretLine, editor.caret), (0, 0));
     });
+
+    testNote('stands over a panel that lies over the note, and closes there', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      editor.openGenerator();
+      final robot = GeneratorSheetRobot(tester);
+      await SeatedEditorHarness.settleUntil(tester, () => robot.isOpen);
+      await tester.pumpAndSettle();
+      app.shelf.merge('a', 'theirs');
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => message.evaluate().isNotEmpty,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(l10n.syncNoteUpdatedElsewhere), findsOneWidget);
+      final close = find.descendant(
+        of: message,
+        matching: find.byIcon(Icons.close),
+      );
+      expect(close.hitTestable(), findsOneWidget);
+      await tester.tap(close, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(message, findsNothing);
+      expect(robot.isOpen, isTrue);
+    });
+
+    for (final (how, isSeated) in const [
+      ('for another', true),
+      ('by the way back over the window', false),
+    ]) {
+      testNote('of a title that is taken outlives a note that is left $how', (
+        tester,
+      ) async {
+        final Editor editor;
+        if (isSeated) {
+          editor = await mount(tester);
+        } else {
+          await app.pump(tester, surface: _wide, seated: false);
+          editor = await app.openNote(tester, id: 'a');
+        }
+        app.shelf.takenTitles.add('Taken');
+        await editor.rename(tester, 'Taken');
+        if (isSeated) {
+          await app.pickNote(tester, id: 'b');
+        } else {
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.navBack));
+        }
+        await SeatedEditorHarness.settleUntil(tester, () => !editor.isMounted);
+        await settle(tester);
+        expect(app.shelf.titleOf('a'), 'Title of a');
+        expect(find.text(l10n.noteTitleAlreadyExists('Taken')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        expect(message, findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testNote('about a note that is not mine to change is there as well', (
       tester,

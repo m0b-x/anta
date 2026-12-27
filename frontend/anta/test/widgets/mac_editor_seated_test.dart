@@ -3398,6 +3398,27 @@ void main() {
             await expectSilence(tester);
           });
 
+          testInShell('heard of while the text of a write it refused is being '
+              'kept leaves nothing of it', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            app.shelf
+              ..buryUnannounced('a')
+              ..loadGate = Completer<void>();
+            // Its last write, which finds the row gone before the page hears.
+            await app.hideWindow(tester);
+            await app.shelf.deleteNote('a');
+            // No frame has taken the page away yet.
+            expect(editor.isMounted, isTrue);
+            app.shelf.loadGate!.complete();
+            await settle(tester);
+            app.windowComesBack(tester);
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            await expectSilence(tester);
+          });
+
           testInShell('takes the write that is out with it', (tester) async {
             await pump(tester);
             final editor = await app.openNote(tester, id: 'a');

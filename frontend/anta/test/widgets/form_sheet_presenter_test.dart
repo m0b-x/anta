@@ -685,6 +685,96 @@ void main() {
         expect(saved, 1);
       }, variant: const MacLayoutVariant());
 
+      for (final (how, isDouble) in const [
+        ('held', false),
+        ('pressed again as the form goes', true),
+      ]) {
+        testWidgets('⌘↩ $how is no key of what lies under the form', (
+          tester,
+        ) async {
+          final under = FocusNode();
+          addTearDown(under.dispose);
+          final heard = <KeyEvent>[];
+          var saved = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Focus(
+                focusNode: under,
+                autofocus: true,
+                onKeyEvent: (_, event) {
+                  heard.add(event);
+                  return KeyEventResult.handled;
+                },
+                child: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showFormSheet<void>(
+                      context,
+                      kind: FormSheetKind.form,
+                      builder: (sheet) => FormSheetFrame(
+                        chrome: const FormSheetHandle(),
+                        body: const [],
+                        onLeave: () async {},
+                        isClean: () => true,
+                        onDismiss: () {},
+                        primaryAction: () => () {
+                          saved++;
+                          Navigator.of(sheet).pop();
+                        },
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          tester.widget<TextButton>(find.byType(TextButton)).onPressed!();
+          await tester.pumpAndSettle();
+          expect(find.byType(FormSheetFrame), findsOneWidget);
+
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          await tester.pump(const Duration(milliseconds: 20));
+          if (isDouble) {
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+            expect(find.byType(FormSheetFrame), findsOneWidget);
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          } else {
+            await tester.pumpAndSettle();
+            expect(find.byType(FormSheetFrame), findsNothing);
+            expect(under.hasPrimaryFocus, isTrue);
+            for (var repeat = 0; repeat < 3; repeat++) {
+              await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+            }
+            // Another key is not kept.
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+            await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          }
+          await tester.pumpAndSettle();
+          Iterable<KeyEvent> pressesOf(LogicalKeyboardKey key) => heard.where(
+            (event) => event is! KeyUpEvent && event.logicalKey == key,
+          );
+          expect(saved, 1);
+          expect(pressesOf(LogicalKeyboardKey.enter), isEmpty);
+          expect(
+            pressesOf(LogicalKeyboardKey.keyK),
+            hasLength(isDouble ? 0 : 1),
+          );
+
+          // Up and down again, it is anybody's.
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          expect(pressesOf(LogicalKeyboardKey.enter), hasLength(2));
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+          if (isDouble) {
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+          }
+        }, variant: const MacLayoutVariant());
+      }
+
       testWidgets('its header does not drag it', (tester) async {
         await openForm(tester);
         final panel = tester.getRect(card);

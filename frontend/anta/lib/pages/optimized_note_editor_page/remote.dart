@@ -136,13 +136,6 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// gone meanwhile never makes.
   ({NoteMetadata note, String content})? _keptAs;
 
-  /// Completed while the Mac's shell has the page asked whether it can go
-  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but
-  /// [_isUnsettled] then, one that is waiting in it too. What a hold protects
-  /// is another device's text, and that goes to the [LateNoteWriter] with the
-  /// page.
-  Completer<void> _askedToLeave = Completer<void>();
-
   /// The open-editor rule (record §3.9) for a change a sync pull merged
   /// into this page's note. Filtered here, off the typing path: only a
   /// remote `updated` or `deleted` of this note reaches the handlers.
@@ -712,8 +705,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     );
     // The folder may be another database's by now, and this runs once more.
     if (!mounted || departures != _departures) return;
-    // Asked again: a leave keeps the text without waiting for its turn.
+    // Asked again: a leave keeps the text without waiting for its turn, and a
+    // delete of this device's own user, heard of meanwhile, wants it gone.
     if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
+    if (_saves.isOff) return;
     final l10n = AppLocalizations.of(context)!;
     // Kept across retries: a step after the create that throws must not
     // make the retry create a second note (S4b-1 review L11).
