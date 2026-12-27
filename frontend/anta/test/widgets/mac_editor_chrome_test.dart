@@ -1,30 +1,37 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:re_editor/re_editor.dart';
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/font_constants.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/dev_options.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
+import 'package:anta/widgets/editor_chunk_overlay.dart';
 import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_editor_chrome.dart';
 import 'package:anta/widgets/note_search_bar.dart';
+import 'package:anta/widgets/scroll_progress_indicator.dart';
 import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
@@ -62,7 +69,15 @@ void main() {
 
   setUp(() async {
     zoom.value = 1;
-    await app.begin(notes: {'a': 'alpha', 'b': 'beta'});
+    await app.begin(
+      notes: {
+        'a': 'alpha',
+        'b': 'beta',
+        'empty': '',
+        'prose': _prose,
+        'long': [for (var i = 0; i < 80; i++) _paragraph(i)].join('\n'),
+      },
+    );
   });
 
   void testNote(String name, WidgetTesterCallback body) =>
@@ -1220,6 +1235,281 @@ void main() {
     });
   });
 
+  group('the text', () {
+    /// Sets the editor up as the settings page does, for one case.
+    Future<void> set(
+      WidgetTester tester,
+      Future<void> Function(SettingsService) apply,
+      Future<void> Function(SettingsService) restore,
+    ) async {
+      Future<void> write(Future<void> Function(SettingsService) change) async {
+        final settings = await SettingsService.getInstance();
+        await change(settings);
+        // The font sizes wait for a pause that a case does not make.
+        await settings.flushPendingWrites();
+      }
+
+      await tester.runAsync(() => write(apply));
+      addTearDown(() => write(restore));
+    }
+
+    Future<void> setFontSize(WidgetTester tester, double size) => set(
+      tester,
+      (settings) => settings.setEditorFontSize(size),
+      (settings) => settings.setEditorFontSize(FontConstants.defaultFontSize),
+    );
+
+    final field = find.byType(CodeEditor);
+
+    /// How far the first line stands from the column's left edge, its top and
+    /// its wrap width's right edge, as the frame draws them.
+    (double, double, double) insets(WidgetTester tester, Editor editor) {
+      final column = columnOf(editor);
+      final line = _linesDrawn(tester).first.rect;
+      return (
+        line.left - column.left,
+        line.top - tester.getRect(field).top,
+        column.right - line.right,
+      );
+    }
+
+    Matcher near(double value) => moreOrLessEquals(value, epsilon: 1);
+
+    for (final (place, surface, isAlone, isFolded, width, sides) in const [
+      ('1280 beside a list', _wide, false, false, 738.0, [49.0, 22.0, 22.0]),
+      ('1280 alone', _wide, true, false, 1039.0, [199.5, 103.5, 22.0]),
+      ('700 beside a list', _narrow, false, false, 399.0, [22.0, 22.0, 22.0]),
+      ('700 alone', _narrow, true, true, 700.0, [30.0, 22.0, 22.0]),
+    ]) {
+      testNote('is centred under its cap at $place', (tester) async {
+        final editor = await mount(
+          tester,
+          surface: surface,
+          isAlone: isAlone,
+          isFolded: isFolded,
+          id: 'prose',
+        );
+        expect(columnOf(editor).width, near(width));
+        for (final (index, scale) in const [1.0, 1.3, 2.0].indexed) {
+          zoom.value = scale;
+          await tester.pump();
+          await settle(tester);
+          final (left, top, right) = insets(tester, editor);
+          expect(left, near(sides[index]), reason: 'zoom $scale');
+          expect(right, near(sides[index]), reason: 'zoom $scale');
+          expect(top, 24, reason: 'zoom $scale');
+          expect(
+            tester.getRect(find.byType(ScrollProgressIndicator)).right,
+            columnOf(editor).right,
+          );
+        }
+        zoom.value = 0.85;
+        await tester.pump();
+        await settle(tester);
+        final (left, _, right) = insets(tester, editor);
+        expect([left, right], [near(sides[0]), near(sides[0])]);
+      });
+    }
+
+    testNote('grows its cap with the font of the settings', (tester) async {
+      await setFontSize(tester, 20);
+      final editor = await mount(tester, isAlone: true, id: 'prose');
+      final (left, _, right) = insets(tester, editor);
+      expect([left, right], [near(119.5), near(119.5)]);
+    });
+
+    testNote('ends 48 over the window\'s bottom edge', (tester) async {
+      final editor = await mount(tester, id: 'long');
+      await editor.scrollTo(tester, editor.scrollable);
+      // The lines out of sight are counted at one row until they are drawn.
+      await editor.scrollTo(tester, editor.scrollable);
+      expect(
+        columnOf(editor).bottom - _linesDrawn(tester).last.rect.bottom,
+        near(48),
+      );
+    });
+
+    testNote('stands at the left beside its line numbers', (tester) async {
+      await set(
+        tester,
+        (settings) => settings.setShowLineNumbers(true),
+        (settings) => settings.setShowLineNumbers(false),
+      );
+      for (final (isAlone, right) in const [(true, 367.0), (false, 66.0)]) {
+        final editor = await mount(tester, isAlone: isAlone, id: 'prose');
+        final column = columnOf(editor);
+        final numbers = tester.getRect(find.byType(DefaultCodeLineNumber));
+        expect(numbers.left - column.left, 16);
+        final line = _linesDrawn(tester).first.rect;
+        expect(line.left - numbers.right, 16);
+        expect(column.right - line.right, near(right));
+        await SeatedEditorHarness.unmount(tester);
+      }
+      zoom.value = 1.3;
+      final editor = await mount(tester, id: 'prose');
+      final (_, _, right) = insets(tester, editor);
+      expect(right, near(22));
+    });
+
+    testNote('has its preview at the same left edge', (tester) async {
+      await allowPreview(tester);
+      await set(
+        tester,
+        (settings) => settings.setPreviewFontSize(20),
+        (settings) =>
+            settings.setPreviewFontSize(FontConstants.defaultFontSize),
+      );
+      final editor = await mount(tester, isAlone: true, id: 'prose');
+      final (left, _, _) = insets(tester, editor);
+      editor.togglePreview();
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(editor.isTextShown, isFalse);
+      final drawn = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(MarkdownPreviewBlocView),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(drawn.left - columnOf(editor).left, near(left));
+    });
+
+    testNote('has the blocks of the developer options under it', (
+      tester,
+    ) async {
+      final options = DevOptions.instance
+        ..developerModeUnlocked = true
+        ..showChunkIndicators = true
+        ..colorMarkdownBlocks = true;
+      addTearDown(
+        () => options
+          ..colorMarkdownBlocks = false
+          ..showChunkIndicators = false
+          ..developerModeUnlocked = false,
+      );
+      final editor = await mount(tester, isAlone: true, id: 'prose');
+      final overlay = tester.widget<EditorChunkOverlay>(
+        find.byType(EditorChunkOverlay),
+      );
+      final (left, top, right) = insets(tester, editor);
+      expect(overlay.editorPadding.left, near(left));
+      expect(overlay.editorPadding.top, near(top));
+      expect(overlay.editorPadding.right, near(right));
+    });
+
+    for (final (place, isAlone, scale) in const [
+      ('a wide column', true, 1.0),
+      ('a narrow column', false, 1.0),
+      ('a narrow column, zoomed in', false, 2.0),
+    ]) {
+      testNote('breaks a paste where it breaks a line in $place', (
+        tester,
+      ) async {
+        // The reflow keeps 2 px in hand, and the letters of the test font are
+        // all as wide as the font is high: at 16 a row could fill the 640.
+        await setFontSize(tester, 15);
+        zoom.value = scale;
+        await mount(
+          tester,
+          surface: isAlone ? _wide : _narrow,
+          isAlone: isAlone,
+          id: 'prose',
+        );
+        final drawn = _linesDrawn(tester).single.rowsOf(_prose);
+        expect(drawn.length, greaterThan(2));
+        await SeatedEditorHarness.unmount(tester);
+
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? <String, Object?>{'text': _prose}
+              : null,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        final editor = await mount(
+          tester,
+          surface: isAlone ? _wide : _narrow,
+          isAlone: isAlone,
+          id: 'empty',
+        );
+        tester.widget<MarkdownBar>(find.byType(MarkdownBar)).onPaste!();
+        await settle(tester);
+        expect(editor.text.split('\n').map((line) => line.trim()), drawn);
+        for (final line in _linesDrawn(tester)) {
+          expect(line.rowCount, 1);
+        }
+      });
+    }
+
+    testNote('takes a click in either margin', (tester) async {
+      final editor = await mount(tester, isAlone: true, id: 'long');
+      final column = columnOf(editor);
+      final third = _linesDrawn(tester)[2].rect;
+
+      await tester.tapAt(
+        Offset(column.left + 60, third.top + 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(editor.caretLine, 2);
+      expect(editor.caret, 0);
+
+      await tester.tapAt(
+        Offset(column.right - 60, third.bottom - 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(editor.caretLine, 2);
+      expect(editor.caret, _paragraph(2).length);
+    });
+
+    testNote('keeps its state, its caret and the line at its top through a '
+        'resize and a fold', (tester) async {
+      final editor = await mount(tester, id: 'long');
+      final state = tester.state(field);
+      await beginTyping(tester, editor);
+      await editor.scrollTo(tester, 2000);
+      int topLine() {
+        final edge = tester.getRect(field).top;
+        return _linesDrawn(
+          tester,
+        ).firstWhere((line) => line.rect.bottom > edge).index;
+      }
+
+      final top = topLine();
+      expect(top, greaterThan(10));
+      final width = _linesDrawn(tester).first.rect.width;
+
+      Future<void> expectKept(String reason) async {
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.state(field), same(state), reason: reason);
+        expect(editor.caret, 2, reason: reason);
+        expect(editor.caretLine, 0, reason: reason);
+        expect(editor.focusNode.hasFocus, isTrue, reason: reason);
+        expect(topLine(), top, reason: reason);
+      }
+
+      app.shell.controller.isSidebarHidden.value = true;
+      await expectKept('folded');
+      tester.view.physicalSize = _narrow * tester.view.devicePixelRatio;
+      await expectKept('narrow');
+      expect(_linesDrawn(tester).first.rect.width, lessThan(width));
+      tester.view.physicalSize = _wide * tester.view.devicePixelRatio;
+      await expectKept('wide again');
+      app.shell.controller.isSidebarHidden.value = false;
+      await expectKept('unfolded');
+    });
+  });
+
   group('no overflow', () {
     for (final surface in const [_wide, _narrow]) {
       for (final (place, isAlone, isFolded) in const [
@@ -1265,6 +1555,70 @@ void main() {
 }
 
 void _nothing() {}
+
+const String _prose =
+    'Warm up on the rower first and do not skip it again, then five sets of '
+    'squats with a long rest between them, the bar no heavier than last week, '
+    'because the knee still speaks up on the way down and there is no hurry '
+    'at all. After that two easy sets on the bench, a walk home through the '
+    'park, and something warm to eat before it gets late, with the numbers '
+    'written down while they are still fresh and nothing left to remember.';
+
+String _paragraph(int index) => 'Line $index: ${_prose.substring(0, 200)}';
+
+/// A line of the note as its frame draws it: where its paragraph was laid
+/// out, whose width is the one it wraps at.
+class _DrawnLine {
+  _DrawnLine(this.index, this.paragraph, Offset at)
+    : rect = at & Size(paragraph.width, paragraph.height);
+
+  final int index;
+  final ui.Paragraph paragraph;
+  final Rect rect;
+
+  int get rowCount => paragraph.computeLineMetrics().length;
+
+  /// The rows [text], which this line holds, was wrapped into.
+  List<String> rowsOf(String text) {
+    final rows = <TextRange>{
+      for (var at = 0; at < text.length; at++)
+        paragraph.getLineBoundary(TextPosition(offset: at)),
+    };
+    return [for (final row in rows) row.textInside(text).trim()];
+  }
+}
+
+/// The lines the editor drew in this frame, read off its own painting: the
+/// render object keeps its paragraphs to itself.
+List<_DrawnLine> _linesDrawn(WidgetTester tester) {
+  final editor = tester.renderObject(find.byType(CodeEditor));
+  final shown = CodeFieldRenderForTesting.of(editor).displayedLineIndices;
+  late RenderBox field;
+  void visit(RenderObject child) {
+    if (child.runtimeType.toString() == '_CodeFieldRender') {
+      field = child as RenderBox;
+    } else {
+      child.visitChildren(visit);
+    }
+  }
+
+  editor.visitChildren(visit);
+  final canvas = TestRecordingCanvas();
+  field.paint(TestRecordingPaintingContext(canvas), Offset.zero);
+  final origin = field.localToGlobal(Offset.zero);
+  final drawn = canvas.invocations
+      .map((recorded) => recorded.invocation)
+      .where((call) => call.memberName == #drawParagraph)
+      .toList();
+  return [
+    for (final (index, call) in drawn.indexed)
+      _DrawnLine(
+        shown[index],
+        call.positionalArguments[0] as ui.Paragraph,
+        origin + (call.positionalArguments[1] as Offset),
+      ),
+  ];
+}
 
 const String _longTitle = 'Legs and back, the long version with every set';
 

@@ -952,11 +952,23 @@ class Editor {
 
   int get caret => _controller.selection.extentOffset;
 
+  int get caretLine => _controller.selection.extentIndex;
+
   bool get canUndo => _controller.canUndo;
 
+  ScrollPosition get _scroll =>
+      _editor.scrollController.verticalScroller.position;
+
   /// How far down the text is scrolled.
-  double get scrolled =>
-      _editor.scrollController.verticalScroller.position.pixels;
+  double get scrolled => _scroll.pixels;
+
+  /// How far down it can be, as far as the lines drawn so far tell.
+  double get scrollable => _scroll.maxScrollExtent;
+
+  Future<void> scrollTo(WidgetTester tester, double pixels) async {
+    _scroll.jumpTo(pixels);
+    await tester.pump();
+  }
 
   /// The lines the editor has laid out for where it is scrolled to.
   Iterable<int> get linesShown => CodeFieldRenderForTesting.of(

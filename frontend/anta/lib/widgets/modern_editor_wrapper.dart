@@ -11,6 +11,7 @@ import '../controllers/shortcut_applier.dart';
 import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/markdown_constants.dart';
+import '../constants/note_text_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/editor_input_policy.dart';
 import '../utils/line_swipe_policy.dart';
@@ -110,6 +111,12 @@ class ModernEditorWrapper extends StatefulWidget {
 
   final EdgeInsets? editorPadding;
 
+  /// Whether the text stops growing at a readable width and is centred past
+  /// it ([NoteTextMetrics]). The margins are the editor's own padding, so a
+  /// click in one still places the caret and the rail keeps the edge. The
+  /// note's editor on the Mac; every other host's box is narrow already.
+  final bool keepsReadableWidth;
+
   final double? editorLineHeight;
 
   final bool paintGround;
@@ -174,6 +181,7 @@ class ModernEditorWrapper extends StatefulWidget {
     this.showScrollIndicator = true,
     this.hideScrollIndicatorWhenNotScrollable = false,
     this.editorPadding,
+    this.keepsReadableWidth = false,
     this.editorLineHeight,
     this.paintGround = true,
     this.linesPerChunk = 10,
@@ -1018,10 +1026,39 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.keepsReadableWidth) {
+      // Account for bottom system navigation bar (gesture bar on phones)
+      final bottomSafeArea = MediaQuery.of(context).viewPadding.bottom;
+      // Add small right padding for visible scrollbar (6-12px width)
+      return _buildSurface(
+        context,
+        EdgeInsets.only(
+          left: AppSpacing.xl,
+          top: AppSpacing.lg,
+          right: AppSpacing.xl + AppConstants.editorScrollbarPadding,
+          bottom: AppSpacing.lg + bottomSafeArea,
+        ),
+      );
+    }
+    // Asked at layout: a window being resized or a sidebar folding moves the
+    // margins under the same editor, and a keystroke asks nothing.
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildSurface(
+        context,
+        NoteTextMetrics.padding(
+          columnWidth: constraints.maxWidth,
+          fontSize: _fontSize(context),
+          hasLineNumbers: widget.showLineNumbers,
+        ),
+      ),
+    );
+  }
+
+  /// The editor with what lies over it. [padding] is the text's distance
+  /// from the surface's edges where the host asks for none of its own.
+  Widget _buildSurface(BuildContext context, EdgeInsets padding) {
     final theme = Theme.of(context);
     final showDebugOverlay = widget.showChunkColors || widget.showChunkBorders;
-    // Account for bottom system navigation bar (gesture bar on phones)
-    final bottomSafeArea = MediaQuery.of(context).viewPadding.bottom;
 
     return Stack(
       children: [
@@ -1043,7 +1080,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
               // focus, which relays the lines out.
               child: ListenableBuilder(
                 listenable: widget.focusNode,
-                builder: (context, _) => _buildCodeEditor(context),
+                builder: (context, _) => _buildCodeEditor(context, padding),
               ),
             ),
           ),
@@ -1060,12 +1097,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
                 lineHeight: MarkdownConstants.lineHeight,
                 showColors: widget.showChunkColors,
                 showBorders: widget.showChunkBorders,
-                editorPadding: EdgeInsets.only(
-                  left: AppSpacing.xl,
-                  top: AppSpacing.lg,
-                  right: AppSpacing.xl + AppConstants.editorScrollbarPadding,
-                  bottom: AppSpacing.lg + bottomSafeArea,
-                ),
+                editorPadding: padding,
               ),
             ),
           ),
@@ -1089,10 +1121,8 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
     );
   }
 
-  Widget _buildCodeEditor(BuildContext context) {
+  Widget _buildCodeEditor(BuildContext context, EdgeInsets padding) {
     final theme = Theme.of(context);
-    // Account for bottom system navigation bar (gesture bar on phones)
-    final bottomSafeArea = MediaQuery.of(context).viewPadding.bottom;
 
     final isDark = theme.brightness == Brightness.dark;
 
@@ -1146,24 +1176,23 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
       // List-aware Tab / Shift-Tab: indent/outdent the whole list item
       // when the caret is on one; otherwise re_editor's default applies.
       shortcutOverrideActions: _shortcutOverrides,
-      // Add small right padding for visible scrollbar (6-12px width)
-      // Add bottom safe area to account for phone navigation bar
-      padding:
-          widget.editorPadding ??
-          EdgeInsets.only(
-            left: AppSpacing.xl,
-            top: AppSpacing.lg,
-            right: AppSpacing.xl + AppConstants.editorScrollbarPadding,
-            bottom: AppSpacing.lg + bottomSafeArea,
-          ),
+      padding: widget.editorPadding ?? padding,
       indicatorBuilder: widget.showLineNumbers
           ? (context, editingController, chunkController, notifier) {
+              final numbers = DefaultCodeLineNumber(
+                controller: editingController,
+                notifier: notifier,
+              );
               return KeyedSubtree(
                 key: widget.lineNumbersKey,
-                child: DefaultCodeLineNumber(
-                  controller: editingController,
-                  notifier: notifier,
-                ),
+                child: widget.keepsReadableWidth
+                    ? Padding(
+                        padding: const EdgeInsets.only(
+                          left: NoteTextMetrics.lineNumberInset,
+                        ),
+                        child: numbers,
+                      )
+                    : numbers,
               );
             }
           : null,

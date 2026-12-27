@@ -171,29 +171,28 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     // sync now happens once on toggle in [_togglePreviewMode] and on
     // every preview content push (see [_pushPreviewContent]).
 
-    final markdownView = MarkdownPreviewBlocView(
-      bloc: _previewBloc,
-      padding: const EdgeInsets.only(
-        left: AppSpacing.lg,
-        top: AppSpacing.lg,
-        right: AppSpacing.lg,
-        bottom: kToolbarHeight,
-      ),
-      onCheckboxToggle: _handleCheckboxToggle,
-      onTapLink: _handleLinkTap,
-      onDoubleTapLine: _handleDoubleTapLine,
-      onGhostTap: _handleGhostTap,
-      onTagTap: _handleTagTap,
-      onTapWikiLink: _handleWikiLinkTap,
-      onMoneyTap: _handleMoneyTap,
-      // Forward scroll progress to the preview controller so the
-      // interactive scrollbar (which listens on the same controller)
-      // keeps tracking position. The bloc already mirrors progress
-      // into [_previewController] via [_onScrollProgressChanged]
-      // when [_previewController] is the bloc's own scroll controller,
-      // so this callback is a defensive no-op when they match.
-      onScrollProgress: null,
-    );
+    // On the Mac the sides are the editor's, in the editor's font and not the
+    // preview's own size, so that switching does not move the left edge.
+    final markdownView = MacLayout.active
+        ? LayoutBuilder(
+            builder: (context, constraints) => _buildMarkdownView(
+              NoteTextMetrics.padding(
+                columnWidth: constraints.maxWidth,
+                fontSize: ModernEditorWrapper.scaledFontSize(
+                  context,
+                  _editorSettings.value.editorFontSize,
+                ),
+              ),
+            ),
+          )
+        : _buildMarkdownView(
+            const EdgeInsets.only(
+              left: AppSpacing.lg,
+              top: AppSpacing.lg,
+              right: AppSpacing.lg,
+              bottom: kToolbarHeight,
+            ),
+          );
 
     // If scrollbar is disabled, just return the markdown view
     if (!_editorSettings.value.showPreviewScrollbar) {
@@ -212,6 +211,27 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
           child: InteractivePreviewScrollbar(controller: _previewController),
         ),
       ],
+    );
+  }
+
+  Widget _buildMarkdownView(EdgeInsets padding) {
+    return MarkdownPreviewBlocView(
+      bloc: _previewBloc,
+      padding: padding,
+      onCheckboxToggle: _handleCheckboxToggle,
+      onTapLink: _handleLinkTap,
+      onDoubleTapLine: _handleDoubleTapLine,
+      onGhostTap: _handleGhostTap,
+      onTagTap: _handleTagTap,
+      onTapWikiLink: _handleWikiLinkTap,
+      onMoneyTap: _handleMoneyTap,
+      // Forward scroll progress to the preview controller so the
+      // interactive scrollbar (which listens on the same controller)
+      // keeps tracking position. The bloc already mirrors progress
+      // into [_previewController] via [_onScrollProgressChanged]
+      // when [_previewController] is the bloc's own scroll controller,
+      // so this callback is a defensive no-op when they match.
+      onScrollProgress: null,
     );
   }
 
@@ -275,6 +295,7 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
           onFormatShortcut: _toggleFormatShortcut,
           hint: _readOnly ? null : AppLocalizations.of(context)!.editorHint,
           followsTextScale: true,
+          keepsReadableWidth: MacLayout.active,
           colorPalette: _render.palette,
           lineNumbersKey: _lineNumbersKey,
           scrollIndicatorKey: _scrollIndicatorKey,
