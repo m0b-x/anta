@@ -505,6 +505,7 @@ class _CodeEditableState extends State<_CodeEditable>
 
 class _CodeCursorBlinkController extends ValueNotifier<bool> {
   Timer? _timer;
+  Timer? _firstShow;
 
   _CodeCursorBlinkController() : super(false);
 
@@ -515,7 +516,8 @@ class _CodeCursorBlinkController extends ValueNotifier<bool> {
     _timer = Timer.periodic(_kCursorBlinkHalfPeriod, _cursorTick);
     if (kIsAndroid || kIsIOS) {
       // Wait selection position to update
-      Future.delayed(const Duration(milliseconds: 100), () {
+      _firstShow?.cancel();
+      _firstShow = Timer(const Duration(milliseconds: 100), () {
         value = true;
       });
     } else {
@@ -529,6 +531,7 @@ class _CodeCursorBlinkController extends ValueNotifier<bool> {
     }
     _timer?.cancel();
     _timer = null;
+    _firstShow?.cancel();
     value = false;
   }
 
