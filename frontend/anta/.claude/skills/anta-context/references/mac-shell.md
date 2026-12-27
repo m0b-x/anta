@@ -76,13 +76,14 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 - The menu bar is `appMenus` (`lib/widgets/app_menu_model.dart`); its items are `AppCommandId`s (`lib/services/app_commands.dart`). An item nobody answers is disabled.
 - A page answers by wrapping itself: `AppCommandScope(commands: {AppCommandId.x: AppCommandBinding(invoke: …, isEnabled: …, isChecked: …)}, child: …)` (`lib/widgets/app_command_scope.dart`). Published from mount to dispose and asked at every read where its page stands (D34): under a popup the popup's answers, then the app's own; otherwise the shown page with the keys, the list's, the detail's, the app's own. The first that publishes the id answers, enabled or not.
 - A command that needs the keys says so in `isEnabled`, with `AppCommands.hasKeys(node)`. Edit's six go first to the text widget that has the keys (D35, D38).
+- **While the window is key Flutter has every key before the menu bar**, a repeat marked as one, and the menu bar gets what nothing took (seen on a traced build, 2026-12-27). So a page's own handler wins over the item with the same key, on or off, and both have to do the same thing; the item's binding runs when its line is chosen, or by the key while the window is closed.
 - A state a binding reads that changes without a rebuild: `AppCommands.instance.refresh()`.
 - `worksInPopups: true` for a command that holds under a popup; `AppCommandBinding.submenu(children: …)` for a submenu, with `checkedChild:` for the line that is in use, by its place. A toolbar button uses the same binding: `AppCommands.instance.bindingOf(id)`, `invoke(id)`.
 - A notes list answers by a `ListCommands` (`lib/controllers/list_commands.dart`), which holds the one rule for the rows a command means (W2's N43). The page hands it its `ListKeys`, whose `marked` is the row with its ring in view, the open note, `rowOf(id)`, `isListed(id)` and, where rows are picked, its `PickedRows`. What can be done to a row is a `ListRow`, which `NoteRow` and `FolderRow` are: its own menu, a key and the menu bar call the same method.
 
 ## The window
 
-- `MacWindow.instance` (`lib/services/mac_window.dart`): `leadingInset` (0 in full screen), `show()`, `bringBack()`, `closeWindow()`, `whileAnsweringQuit`. Closing the window hides it and the app runs on.
+- `MacWindow.instance` (`lib/services/mac_window.dart`): `leadingInset` (0 in full screen), `show()`, `bringBack()`, `closeWindow()`, `whileAnsweringQuit`. Closing the window hides it and the app runs on; `AppLifecycleState.hidden` comes a quarter of a second later, and a command chosen in the menu bar brings the window back before it runs.
 - View state that is this machine's alone — the text zoom (`TextZoom`), the sidebar's hidden state — lives in the app's preferences under a `SettingsKeys` name: never in a database, which is switched, shared whole and restored, and not in `DeviceState.keys` (D36).
 
 ## Tests and the device
