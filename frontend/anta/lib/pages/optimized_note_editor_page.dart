@@ -827,6 +827,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                         key: const ValueKey('note-body'),
                         children: [
                           if (_readOnly) _buildSharedLine(),
+                          if (MacLayout.active && !_readOnly)
+                            _buildMarkdownRow(),
                           // Search bar
                           if (_searchController.isSearching)
                             NoteSearchBar(
@@ -836,9 +838,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                               onNavigateToMatch: _navigateToSearchMatch,
                               showReplaceField: !showPreview && !_readOnly,
                               onReplace: _handleSearchReplace,
-                            )
-                          else if (MacLayout.active && !_readOnly)
-                            RepaintBoundary(child: _buildMarkdownBar()),
+                              onReplaced: _sayReplaced,
+                            ),
                           if (_editorSettings.value.showStatsBar)
                             RepaintBoundary(child: _buildNoteStats()),
                           Expanded(

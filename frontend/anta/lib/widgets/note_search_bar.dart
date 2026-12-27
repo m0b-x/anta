@@ -3,17 +3,27 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:re_editor/re_editor.dart' show CodeEditorTapRegion;
 
 import '../constants/app_icon_sizes.dart';
 import '../constants/app_spacing.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/font_constants.dart';
+import '../constants/form_metrics.dart';
 import '../constants/note_search_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/settings_service.dart';
 import '../utils/re_editor_search_controller.dart';
+import 'automation_id.dart';
+import 'focus_ring.dart';
+import 'form_menu_item.dart';
 import 'note_match_list_sheet.dart';
+
+part 'note_search_bar/mac_bar.dart';
 
 class NoteSearchBar extends StatefulWidget {
   final ReEditorSearchController searchController;
@@ -22,6 +32,10 @@ class NoteSearchBar extends StatefulWidget {
   final bool showReplaceField;
   final Function(String oldContent, String newContent)? onReplace;
 
+  /// Says how many matches a replacement changed, where the bar does not say
+  /// it itself: on the Mac its rows never grow by a line.
+  final ValueChanged<int>? onReplaced;
+
   const NoteSearchBar({
     super.key,
     required this.searchController,
@@ -29,10 +43,19 @@ class NoteSearchBar extends StatefulWidget {
     this.onNavigateToMatch,
     this.showReplaceField = false,
     this.onReplace,
+    this.onReplaced,
   });
 
   @override
   State<NoteSearchBar> createState() => NoteSearchBarState();
+}
+
+/// What a click may land on without taking the keys from the fields of the
+/// find bar, on a desktop where a press outside a field ends its focus: the
+/// bar's own rows, and what stands around the note beside them.
+class NoteFindTapRegion extends TextFieldTapRegion {
+  const NoteFindTapRegion({super.key, required super.child})
+    : super(groupId: NoteSearchBar);
 }
 
 class _CloseSearchIntent extends Intent {
@@ -45,6 +68,10 @@ class _NextMatchIntent extends Intent {
 
 class _PreviousMatchIntent extends Intent {
   const _PreviousMatchIntent();
+}
+
+class _ReplaceMatchIntent extends Intent {
+  const _ReplaceMatchIntent();
 }
 
 class NoteSearchBarState extends State<NoteSearchBar>
@@ -61,6 +88,15 @@ class NoteSearchBarState extends State<NoteSearchBar>
   bool _hapticsEnabled = true;
   bool _entered = false;
   String? _message;
+
+  /// What the last search that came back said, which the Mac's bar goes on
+  /// showing while the next is out: arrows that go off and on with every
+  /// letter would lose the keys to one of them, and the chip would change its
+  /// width twice.
+  bool _settledHasMatches = false;
+  String? _settledCount;
+
+  final OrderedTraversalPolicy _macTraversal = OrderedTraversalPolicy();
 
   ReEditorSearchController get _search => widget.searchController;
 
@@ -86,14 +122,29 @@ class NoteSearchBarState extends State<NoteSearchBar>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Entry animation honours the platform's reduce-motion setting, which is
-    // only readable once there is a MediaQuery above us.
-    if (!_entered) {
+    // only readable once there is a MediaQuery above us. On the Mac there is
+    // none: the bar takes the place of another in one frame.
+    if (!_entered && !MacLayout.active) {
       _entered = true;
       _animController.duration = MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : NoteSearchMetrics.barAnimation;
       _animController.forward();
     }
+  }
+
+  @override
+  void didUpdateWidget(NoteSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (MacLayout.active && !widget.showReplaceField && _replaceFocus.hasFocus) {
+      _takeKeysFromReplacement();
+    }
+  }
+
+  /// The replacement's row goes, under a preview or by its own menu entry, and
+  /// with it the field that has the keys.
+  void _takeKeysFromReplacement() {
+    _searchFocus.requestFocus();
   }
 
   Future<void> _loadHaptics() async {
@@ -183,8 +234,9 @@ class NoteSearchBarState extends State<NoteSearchBar>
     );
     if (!mounted) return;
     // Keep the field focused: the page's keyboard-inset math is gated on the
-    // search bar owning focus.
-    _searchFocus.requestFocus();
+    // search bar owning focus. The Mac has no such keyboard, and the panel
+    // gives the keys back to what had them.
+    if (!MacLayout.active) _searchFocus.requestFocus();
     if (index == null) return;
     _search.goToMatch(index);
     _navigateToCurrent();
@@ -201,8 +253,10 @@ class NoteSearchBarState extends State<NoteSearchBar>
   Future<void> _close() async {
     _messageTimer?.cancel();
     _navigateTimer?.cancel();
-    await _animController.reverse();
-    if (!mounted) return;
+    if (!MacLayout.active) {
+      await _animController.reverse();
+      if (!mounted) return;
+    }
     _search.closeSearch();
     widget.onClose?.call();
   }
@@ -241,12 +295,20 @@ class NoteSearchBarState extends State<NoteSearchBar>
     });
   }
 
+  void _sayReplaced(int count) {
+    if (MacLayout.active) {
+      widget.onReplaced?.call(count);
+    } else {
+      _showMessage(AppLocalizations.of(context)!.replacedCount(count));
+    }
+  }
+
   void _replaceCurrent() {
     _search.updateReplacement(_replaceController.text);
     final result = _search.replaceCurrent();
     if (result is ReplaceSuccessState) {
       widget.onReplace?.call('', result.newContent);
-      _showMessage(AppLocalizations.of(context)!.replacedCount(1));
+      _sayReplaced(1);
     }
   }
 
@@ -257,12 +319,32 @@ class NoteSearchBarState extends State<NoteSearchBar>
     final result = _search.replaceAll();
     if (result is ReplaceSuccessState) {
       widget.onReplace?.call('', result.newContent);
-      _showMessage(AppLocalizations.of(context)!.replacedCount(count));
+      _sayReplaced(count);
     }
   }
 
+  void _toggleReplaceRow() {
+    setState(() => _showReplace = !_showReplace);
+    if (MacLayout.active && !_showReplace && _replaceFocus.hasFocus) {
+      _takeKeysFromReplacement();
+    }
+  }
+
+  _SearchOptions get _options => _SearchOptions(
+    caseSensitive: _search.caseSensitive,
+    wholeWord: _search.wholeWord,
+    useRegex: _search.useRegex,
+    showReplace: _showReplace,
+    showReplaceOption: widget.showReplaceField,
+    onToggleCase: _search.toggleCaseSensitive,
+    onToggleWholeWord: _search.toggleWholeWord,
+    onToggleRegex: _search.toggleRegex,
+    onToggleReplace: _toggleReplaceRow,
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) return _buildMac();
     final colors = Theme.of(context).colorScheme;
 
     return SlideTransition(
@@ -385,20 +467,7 @@ class NoteSearchBarState extends State<NoteSearchBar>
                     onPressed: _search.hasMatches ? _next : null,
                     width: buttonWidth,
                   ),
-                  _OptionsMenu(
-                    options: _SearchOptions(
-                      caseSensitive: _search.caseSensitive,
-                      wholeWord: _search.wholeWord,
-                      useRegex: _search.useRegex,
-                      showReplace: _showReplace,
-                      showReplaceOption: widget.showReplaceField,
-                      onToggleCase: _search.toggleCaseSensitive,
-                      onToggleWholeWord: _search.toggleWholeWord,
-                      onToggleRegex: _search.toggleRegex,
-                      onToggleReplace: () =>
-                          setState(() => _showReplace = !_showReplace),
-                    ),
-                  ),
+                  _OptionsMenu(options: _options),
                   _IconBtn(
                     icon: Icons.close_rounded,
                     tooltip: hasQuery ? l10n.clearSearch : l10n.closeSearch,
@@ -420,6 +489,216 @@ class NoteSearchBarState extends State<NoteSearchBar>
             onReplaceAll: _replaceAll,
             onChanged: (_) => _clearMessage(),
             message: _message,
+          ),
+      ],
+    );
+  }
+
+  bool get _isComposing {
+    final field = _searchFocus.hasFocus
+        ? _searchController
+        : _replaceFocus.hasFocus
+        ? _replaceController
+        : null;
+    final composing = field?.value.composing;
+    return composing != null && composing.isValid && !composing.isCollapsed;
+  }
+
+  static void _selectAllOf(TextEditingController field) => field.selection =
+      TextSelection(baseOffset: 0, extentOffset: field.text.length);
+
+  void _selectRestingFields() {
+    if (!_searchFocus.hasFocus) _selectAllOf(_searchController);
+    if (!_replaceFocus.hasFocus) _selectAllOf(_replaceController);
+  }
+
+  /// The Mac's bar: rows of the markdown bar's height in that bar's place, the
+  /// close button at the far end and the replacement in a row of its own.
+  ///
+  /// It belongs to the text's tap region as well as to its own fields': a
+  /// click on one of its buttons leaves the keys where they are, in a field
+  /// or in the text.
+  Widget _buildMac() {
+    _MacKeyAction<T> key<T extends Intent>(VoidCallback onInvoke) =>
+        _MacKeyAction<T>(isComposing: () => _isComposing, onInvoke: onInvoke);
+    return NoteFindTapRegion(
+      child: CodeEditorTapRegion(
+        child: FocusTraversalGroup(
+          policy: _macTraversal,
+          child: Shortcuts(
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.escape): _CloseSearchIntent(),
+            },
+            child: Actions(
+              actions: {
+                _CloseSearchIntent: key<_CloseSearchIntent>(_close),
+                _NextMatchIntent: key<_NextMatchIntent>(() {
+                  if (_search.hasMatches) _next();
+                }),
+                _PreviousMatchIntent: key<_PreviousMatchIntent>(() {
+                  if (_search.hasMatches) _previous();
+                }),
+                _ReplaceMatchIntent: key<_ReplaceMatchIntent>(_replaceCurrent),
+                NextFocusIntent: _MacNextStopAction(_selectRestingFields),
+                PreviousFocusIntent: _MacPreviousStopAction(
+                  _selectRestingFields,
+                ),
+              },
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_searchController, _search]),
+                builder: (context, _) => _buildMacRows(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMacRows(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final hasQuery = _searchController.text.isNotEmpty;
+    if (!_search.isSearchPending) {
+      _settledHasMatches = _search.hasMatches;
+      _settledCount = hasQuery
+          ? _MatchCountChip.labelOf(
+              _search.currentMatchIndex,
+              _search.matchCount,
+            )
+          : null;
+    }
+    final canStep = _settledHasMatches && hasQuery;
+    void openMatchList() => _openMatchList(focusJumpField: true);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _MacRow(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: _MacStop.query.around(
+                      Shortcuts(
+                        shortcuts: const {
+                          SingleActivator(LogicalKeyboardKey.enter):
+                              _NextMatchIntent(),
+                          SingleActivator(LogicalKeyboardKey.numpadEnter):
+                              _NextMatchIntent(),
+                          SingleActivator(LogicalKeyboardKey.enter, shift: true):
+                              _PreviousMatchIntent(),
+                          SingleActivator(
+                            LogicalKeyboardKey.numpadEnter,
+                            shift: true,
+                          ): _PreviousMatchIntent(),
+                        },
+                        child: _MacField(
+                          controller: _searchController,
+                          focusNode: _searchFocus,
+                          glyph: Icons.search_rounded,
+                          hint: l10n.findInNote,
+                          action: TextInputAction.search,
+                          identifier: SemanticsIds.editorFindField,
+                          onChanged: _onSearch,
+                          trailing: hasQuery
+                              ? _MacStop.count.around(
+                                  AutomationId(
+                                    identifier: SemanticsIds.editorFindCount,
+                                    child: _MatchCountChip(
+                                      currentIndex: _search.currentMatchIndex,
+                                      matchCount: _search.matchCount,
+                                      isSearchPending: _search.isSearchPending,
+                                      hasMatches: _search.hasMatches,
+                                      settledLabel: _settledCount,
+                                      onTap: _search.hasMatches
+                                          ? openMatchList
+                                          : null,
+                                      onLongPress: _search.hasMatches
+                                          ? openMatchList
+                                          : null,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: NoteSearchMetrics.macFieldGap),
+                  _MacStop.previous.around(
+                    _IconBtn(
+                      icon: Icons.keyboard_arrow_up_rounded,
+                      tooltip: l10n.previous,
+                      onPressed: canStep ? _previous : null,
+                    ),
+                  ),
+                  const SizedBox(width: NoteSearchMetrics.macButtonGap),
+                  _MacStop.next.around(
+                    _IconBtn(
+                      icon: Icons.keyboard_arrow_down_rounded,
+                      tooltip: l10n.next,
+                      onPressed: canStep ? _next : null,
+                    ),
+                  ),
+                  const SizedBox(width: NoteSearchMetrics.macButtonGap),
+                  _MacStop.options.around(_OptionsMenu(options: _options)),
+                ],
+              ),
+            ),
+            const SizedBox(width: NoteSearchMetrics.macFieldGap),
+            _MacStop.close.around(
+              AutomationId(
+                identifier: SemanticsIds.editorFindClose,
+                child: _IconBtn(
+                  icon: Icons.close_rounded,
+                  tooltip: l10n.closeSearch,
+                  onPressed: _close,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_showReplace && widget.showReplaceField)
+          _MacRow(
+            children: [
+              Flexible(
+                child: _MacStop.replacement.around(
+                  Shortcuts(
+                    shortcuts: const {
+                      SingleActivator(LogicalKeyboardKey.enter):
+                          _ReplaceMatchIntent(),
+                      SingleActivator(LogicalKeyboardKey.numpadEnter):
+                          _ReplaceMatchIntent(),
+                    },
+                    child: _MacField(
+                      controller: _replaceController,
+                      focusNode: _replaceFocus,
+                      glyph: Icons.find_replace_rounded,
+                      hint: l10n.replaceWith,
+                      action: TextInputAction.done,
+                      onChanged: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: NoteSearchMetrics.macReplaceGapBefore),
+              _MacStop.replaceOne.around(
+                _MacReplaceButton(
+                  label: l10n.replaceOne,
+                  isFilled: false,
+                  onPressed: canStep ? _replaceCurrent : null,
+                ),
+              ),
+              const SizedBox(width: NoteSearchMetrics.macReplaceGapBetween),
+              _MacStop.replaceAll.around(
+                _MacReplaceButton(
+                  label: l10n.replaceAll,
+                  isFilled: true,
+                  onPressed: canStep ? _replaceAll : null,
+                ),
+              ),
+            ],
           ),
       ],
     );
@@ -471,14 +750,28 @@ class _MatchCountChip extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// What the chip said before the search that is out, whose room it keeps
+  /// meanwhile. Null lets it shrink to the spinner.
+  final String? settledLabel;
+
   const _MatchCountChip({
     required this.currentIndex,
     required this.matchCount,
     required this.isSearchPending,
     required this.hasMatches,
+    this.settledLabel,
     this.onTap,
     this.onLongPress,
   });
+
+  static String labelOf(int currentIndex, int matchCount) {
+    if (matchCount == 0) return '0';
+    final total = matchCount > NoteSearchMetrics.maxDisplayedMatches
+        ? '${NoteSearchMetrics.maxDisplayedMatches}+'
+        : '$matchCount';
+    // Padded so the chip keeps its width while stepping 9 -> 10.
+    return '${'${currentIndex + 1}'.padLeft(total.length)}/$total';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -488,7 +781,8 @@ class _MatchCountChip extends StatelessWidget {
     final Color background;
     final Color foreground;
     if (hasMatches) {
-      background = colors.rowGroup;
+      // On the Mac the chip stands in a tinted field, not on the bar.
+      background = MacLayout.active ? colors.surface : colors.rowGroup;
       foreground = colors.onSurfaceVariant;
     } else if (isSearchPending) {
       // Transparent while searching: the chip must not strobe between
@@ -533,19 +827,62 @@ class _MatchCountChip extends StatelessWidget {
             NoteSearchMetrics.counterChipRadius,
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: NoteSearchMetrics.counterPaddingH,
-                vertical: NoteSearchMetrics.counterPaddingV,
-              ),
-              child: _buildValue(foreground),
+          child: FocusRing(
+            borderRadius: BorderRadius.circular(
+              NoteSearchMetrics.counterChipRadius,
+            ),
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              overlayColor: MacLayout.active ? _macTint(foreground) : null,
+              child: MacLayout.active
+                  ? SizedBox(
+                      height: NoteSearchMetrics.macCounterHeight,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NoteSearchMetrics.counterPaddingH,
+                        ),
+                        child: Center(
+                          widthFactor: 1,
+                          child: _buildMacValue(foreground),
+                        ),
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: NoteSearchMetrics.counterPaddingH,
+                        vertical: NoteSearchMetrics.counterPaddingV,
+                      ),
+                      child: _buildValue(foreground),
+                    ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// The tints Material gives the buttons beside it.
+  static WidgetStateProperty<Color?> _macTint(Color foreground) =>
+      WidgetStateProperty<Color?>.fromMap({
+        WidgetState.pressed | WidgetState.focused: foreground.withValues(
+          alpha: 0.10,
+        ),
+        WidgetState.hovered: foreground.withValues(alpha: 0.08),
+      });
+
+  Widget _buildMacValue(Color foreground) {
+    final settled = settledLabel;
+    if (!isSearchPending || settled == null) return _buildValue(foreground);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Visibility.maintain(
+          visible: false,
+          child: _buildLabel(settled, foreground),
+        ),
+        _buildValue(foreground),
+      ],
     );
   }
 
@@ -557,18 +894,10 @@ class _MatchCountChip extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
       );
     }
+    return _buildLabel(labelOf(currentIndex, matchCount), foreground);
+  }
 
-    final String label;
-    if (hasMatches) {
-      final total = matchCount > NoteSearchMetrics.maxDisplayedMatches
-          ? '${NoteSearchMetrics.maxDisplayedMatches}+'
-          : '$matchCount';
-      // Padded so the chip keeps its width while stepping 9 -> 10.
-      label = '${'${currentIndex + 1}'.padLeft(total.length)}/$total';
-    } else {
-      label = '0';
-    }
-
+  Widget _buildLabel(String label, Color foreground) {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: NoteSearchMetrics.maxTextScaleForFixedExtent,
       child: Text(
@@ -650,7 +979,7 @@ class _ReplaceRow extends StatelessWidget {
     // these read as the primary controls of the row. The trimmed padding is
     // what keeps the field usable next to them on a small phone.
     final buttonStyle = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(
+      minimumSize: WidgetStatePropertyAll(
         Size(0, NoteSearchMetrics.touchTarget),
       ),
       padding: const WidgetStatePropertyAll(
@@ -847,7 +1176,7 @@ class _SearchField extends StatelessWidget {
                     color: colors.onSurfaceVariant,
                   ),
                 ),
-          prefixIconConstraints: const BoxConstraints(
+          prefixIconConstraints: BoxConstraints(
             minWidth: NoteSearchMetrics.touchTarget,
             minHeight: NoteSearchMetrics.fieldHeight,
           ),
@@ -856,7 +1185,7 @@ class _SearchField extends StatelessWidget {
           suffixIcon: suffix,
           // The suffix carries its own minimum width; a tight box here would
           // clip the counter as the total grows.
-          suffixIconConstraints: const BoxConstraints(
+          suffixIconConstraints: BoxConstraints(
             minWidth: 0,
             minHeight: NoteSearchMetrics.fieldHeight,
           ),
@@ -887,14 +1216,16 @@ class _IconBtn extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onPressed;
   final bool muted;
-  final double width;
+
+  /// Null for [NoteSearchMetrics.iconButtonWidth].
+  final double? width;
 
   const _IconBtn({
     required this.icon,
     required this.tooltip,
     this.onPressed,
     this.muted = false,
-    this.width = NoteSearchMetrics.iconButtonWidth,
+    this.width,
   });
 
   @override
@@ -906,10 +1237,12 @@ class _IconBtn extends StatelessWidget {
       tooltip: tooltip,
       icon: Icon(icon),
       iconSize: NoteSearchMetrics.iconSize,
-      color: muted ? colors.onSurfaceVariant : colors.primary,
+      color: muted || MacLayout.active
+          ? colors.onSurfaceVariant
+          : colors.primary,
       disabledColor: colors.onSurface.withValues(alpha: 0.38),
       constraints: BoxConstraints.tightFor(
-        width: width,
+        width: width ?? NoteSearchMetrics.iconButtonWidth,
         height: NoteSearchMetrics.touchTarget,
       ),
       padding: EdgeInsets.zero,
@@ -967,9 +1300,13 @@ class _OptionsMenu extends StatelessWidget {
           ],
         ),
         tooltip: l10n.options,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NoteSearchMetrics.sheetRadius),
-        ),
+        shape: MacLayout.active
+            ? null
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  NoteSearchMetrics.sheetRadius,
+                ),
+              ),
         position: PopupMenuPosition.under,
         onSelected: (value) {
           switch (value) {
@@ -1025,6 +1362,14 @@ class _OptionsMenu extends StatelessWidget {
     bool active,
     ColorScheme colors,
   ) {
+    if (MacLayout.active) {
+      return _MacOptionItem(
+        value: value,
+        label: label,
+        icon: icon,
+        checked: active,
+      );
+    }
     return PopupMenuItem(
       value: value,
       child: Row(

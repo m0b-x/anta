@@ -409,6 +409,11 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     _saves.markChanged();
   }
 
+  void _sayReplaced(int count) => CustomSnackbar.showSuccess(
+    _messageContext,
+    AppLocalizations.of(context)!.replacedCount(count),
+  );
+
   /// Character offset of a line's first character, for the debug
   /// overlay's cursor/selection read-out.
   int _getLineStartOffset(int lineIndex) =>

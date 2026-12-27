@@ -4,6 +4,7 @@ import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
+import 'package:anta/constants/note_search_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/core/mac_layout.dart';
@@ -380,6 +381,62 @@ final List<_Size> _sizes = [
   ('ColorSwatchDot.diameter', () => ColorSwatchDot.diameter, 44.0, 20.0),
   ('ColorSwatchDot.tapTarget', () => ColorSwatchDot.tapTarget, 48.0, 28.0),
   ('AgendaPeriodNav.slot', () => AgendaPeriodNav.slot, 48.0, 28.0),
+  // The find bar's (`docs/macos-editor-spec.md` §4).
+  (
+    'NoteSearchMetrics.barHeight',
+    () => NoteSearchMetrics.barHeight,
+    48.0,
+    36.0,
+  ),
+  (
+    'NoteSearchMetrics.fieldHeight',
+    () => NoteSearchMetrics.fieldHeight,
+    40.0,
+    28.0,
+  ),
+  (
+    'NoteSearchMetrics.fieldRadius',
+    () => NoteSearchMetrics.fieldRadius,
+    20.0,
+    14.0,
+  ),
+  (
+    'NoteSearchMetrics.fieldMaxWidth',
+    () => NoteSearchMetrics.fieldMaxWidth,
+    double.infinity,
+    320.0,
+  ),
+  (
+    'NoteSearchMetrics.queryFontSize',
+    () => NoteSearchMetrics.queryFontSize,
+    15.0,
+    13.0,
+  ),
+  (
+    'NoteSearchMetrics.counterFontSize',
+    () => NoteSearchMetrics.counterFontSize,
+    12.0,
+    11.0,
+  ),
+  ('NoteSearchMetrics.iconSize', () => NoteSearchMetrics.iconSize, 20.0, 18.0),
+  (
+    'NoteSearchMetrics.touchTarget',
+    () => NoteSearchMetrics.touchTarget,
+    44.0,
+    28.0,
+  ),
+  (
+    'NoteSearchMetrics.iconButtonWidth',
+    () => NoteSearchMetrics.iconButtonWidth,
+    40.0,
+    28.0,
+  ),
+  (
+    'NoteSearchMetrics.iconButtonWidthCompact',
+    () => NoteSearchMetrics.iconButtonWidthCompact,
+    36.0,
+    28.0,
+  ),
   // The markdown bar's (`docs/macos-editor-spec.md` §3).
   (
     'AppTheme.editorBarVerticalPadding',

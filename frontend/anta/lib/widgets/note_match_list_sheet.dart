@@ -402,7 +402,7 @@ class _JumpToMatchField extends StatelessWidget {
               onTap: onSubmitted,
               child: SizedBox(
                 width: NoteSearchMetrics.jumpGoButtonWidth,
-                height: NoteSearchMetrics.touchTarget,
+                height: NoteSearchMetrics.jumpGoButtonHeight,
                 child: Center(
                   child: Icon(
                     Icons.arrow_forward_rounded,

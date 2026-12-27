@@ -15,6 +15,7 @@ import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'focus_ring.dart';
 import 'leading_nav_pair.dart';
+import 'note_search_bar.dart' show NoteFindTapRegion;
 import 'search_field_app_bar.dart';
 import 'shell_back_button.dart';
 import 'toolbar_ends.dart';
@@ -260,8 +261,9 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
 /// no menu button, for the sidebar is the drawer, the title and what is said of
 /// the note together at the start, and one ground with the text under it.
 ///
-/// Part of the editor to its tap region: a click on the bar leaves the keys,
-/// the caret and the selection in the text.
+/// Part of the editor to its tap region, and of the note's find bar to its
+/// own: a click on the bar leaves the keys, the caret and the selection in the
+/// text, or in the field that looks for something in it.
 class _MacNoteBar extends StatelessWidget {
   const _MacNoteBar(this.bar);
 
@@ -271,33 +273,35 @@ class _MacNoteBar extends StatelessWidget {
   Widget build(BuildContext context) => CodeEditorTapRegion(
     // Rebuilt as the page beneath comes or goes, which the title's place
     // depends on.
-    child: SeatedBar(
-      builder: (context, _) {
-        final seat = ShellSeat.of(context)?.seat;
-        return UnifiedAppBar.settings(
-          pageTitle: bar.title,
-          backgroundColor: Theme.of(context).colorScheme.surface,
-          // The title is the heading itself, and not the row it stands in.
-          excludeHeaderSemantics: true,
-          // A column draws its own way back; over the window it is the arrow
-          // the settings' bars wear there, by the same id.
-          leading: seat != null
-              ? null
-              : AutomationId(
-                  identifier: SemanticsIds.navBack,
-                  child: BackButton(
-                    onPressed:
-                        bar.onBackPressed ??
-                        () => AppNavigator.maybePop(context),
+    child: NoteFindTapRegion(
+      child: SeatedBar(
+        builder: (context, _) {
+          final seat = ShellSeat.of(context)?.seat;
+          return UnifiedAppBar.settings(
+            pageTitle: bar.title,
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            // The title is the heading itself, and not the row it stands in.
+            excludeHeaderSemantics: true,
+            // A column draws its own way back; over the window it is the arrow
+            // the settings' bars wear there, by the same id.
+            leading: seat != null
+                ? null
+                : AutomationId(
+                    identifier: SemanticsIds.navBack,
+                    child: BackButton(
+                      onPressed:
+                          bar.onBackPressed ??
+                          () => AppNavigator.maybePop(context),
+                    ),
                   ),
-                ),
-          title: _MacNoteTitle(
-            bar,
-            isColumnsFirst: seat != null && seat.below == null,
-          ),
-          actions: bar.actions,
-        );
-      },
+            title: _MacNoteTitle(
+              bar,
+              isColumnsFirst: seat != null && seat.below == null,
+            ),
+            actions: bar.actions,
+          );
+        },
+      ),
     ),
   );
 }

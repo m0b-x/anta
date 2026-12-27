@@ -57,10 +57,12 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
 
   /// The overlay the Mac's messages of this note are raised in
   /// ([_messageContext]), empty but for them. A click on one is the text's
-  /// own, or the message would cost it the keys.
+  /// own and the find bar's, or the message would cost them the keys.
   Widget _buildMessageOverlay() => CodeEditorTapRegion(
     key: const ValueKey('note-messages'),
-    child: Overlay.wrap(child: SizedBox.shrink(key: _messagesKey)),
+    child: NoteFindTapRegion(
+      child: Overlay.wrap(child: SizedBox.shrink(key: _messagesKey)),
+    ),
   );
 
   /// "From {name} · Read only", pinned between the bar and the body.
@@ -104,6 +106,20 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
           ? metadata?.chunkCount ?? 1
           : null,
       isCompressed: metadata?.isCompressed ?? false,
+    );
+  }
+
+  /// The markdown bar over the Mac's text, whose row find takes while it is
+  /// open. The bar stays mounted without it, or its strips would be back at
+  /// their start after every find.
+  Widget _buildMarkdownRow() {
+    final isCovered = _searchController.isSearching;
+    return Offstage(
+      offstage: isCovered,
+      child: ExcludeFocus(
+        excluding: isCovered,
+        child: RepaintBoundary(child: _buildMarkdownBar()),
+      ),
     );
   }
 
