@@ -158,7 +158,7 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
       _titleController.text = _saves.originalTitle ?? '';
     });
     CustomSnackbar.showError(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.noteTitleAlreadyExists(title),
     );
   }
@@ -178,9 +178,9 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
   void _showLinesFormatted(int linesModified) {
     if (!mounted) return;
     CustomSnackbar.show(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.linesFormatted(linesModified),
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 

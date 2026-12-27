@@ -505,11 +505,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   void _showFilingFailed(_Filing filing) {
     final l10n = AppLocalizations.of(context)!;
     CustomSnackbar.showError(
-      context,
+      _messageContext,
       filing.keepsText
           ? l10n.syncNoteKeptAsNewFailed
           : l10n.syncNoteConflictCopyFailed,
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 
@@ -584,9 +584,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         // the page for it to have overtaken.
         if (_isShown && !_readOnly) {
           CustomSnackbar.show(
-            context,
+            _messageContext,
             AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
-            withToolbarOffset: true,
+            withToolbarOffset: _barIsDocked,
           );
         }
       }
@@ -615,9 +615,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _adoptLoadedContent(arriving, keepCaret: true, titlePending: true);
       if (_isShown) {
         CustomSnackbar.show(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
-          withToolbarOffset: true,
+          withToolbarOffset: _barIsDocked,
         );
       }
       return;
@@ -645,9 +645,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       }
       if (_isShown) {
         CustomSnackbar.show(
-          context,
+          _messageContext,
           l10n.syncNoteConflictCopyFiled,
-          withToolbarOffset: true,
+          withToolbarOffset: _barIsDocked,
         );
       }
     });
@@ -755,9 +755,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       unawaited(_loadFolderName());
       if (_isShown) {
         CustomSnackbar.show(
-          context,
+          _messageContext,
           _keptNotice(l10n, change.noteId),
-          withToolbarOffset: true,
+          withToolbarOffset: _barIsDocked,
         );
       }
     });

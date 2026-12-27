@@ -4,8 +4,9 @@
 #   those typed just before the delete go with the note, whether the auto-save,
 #   5 s after the last letter, has had them by then or not: on a slow run it
 #   has, and unsaved words are the widget suite's to prove.
-# - The row has its actions under a long press. Its name is the first match:
-#   the note's bar has the same one after it.
+# - The row has its actions under a long press. It is named by its id: the
+#   note's own name is all of its bar's title, and a label is found there alone.
+#   In Training the folder Week 1 stands before it.
 # - The picker gets a stem of the folder's name; the whole one would match the
 #   field's own text. A search result moves the note at once.
 # - The menu's first row opens that folder, a section of the sidebar, which
@@ -15,15 +16,17 @@ tap "January" --wait id:editor-body
 tap id:editor-body
 key enter
 type "QA before"
-longpress "January" --nth 0 --wait id:row-action-rename
+longpress id:browser-row-* --wait id:row-action-rename
 tap id:row-action-rename --wait id:sheet-confirm
 type "Renamed note" --replace
 tap id:sheet-confirm --wait-gone id:sheet-confirm
-wait "Renamed note" --nth 1
+wait "Renamed note"
+text id:editor-title --match "Renamed note"
+text id:browser-row-* --match "Renamed note"
 expect id:editor-body "# January"
 shot 52_renamed
 
-longpress "Renamed note" --nth 0 --wait id:row-action-move
+longpress id:browser-row-* --wait id:row-action-move
 tap id:row-action-move --wait id:folder-picker-search
 tap id:folder-picker-search
 type "Trai"
@@ -42,7 +45,7 @@ text "$= 1000 opening balance" --match "QA before"
 tap id:editor-body
 key enter
 type "QA lost with it"
-longpress "Renamed note" --nth 0 --wait id:row-action-delete
+longpress id:browser-row-* --nth 1 --wait id:row-action-delete
 tap id:row-action-delete --wait id:sheet-confirm
 tap id:sheet-confirm --wait-gone id:editor-body
 expect "Week 1" id:shell-list id:shell-detail --absent "Renamed note" --absent "# January"

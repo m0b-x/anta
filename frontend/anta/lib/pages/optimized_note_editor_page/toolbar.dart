@@ -70,9 +70,9 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
     }
     if (counterState is CounterError) {
       CustomSnackbar.showError(
-        context,
+        _messageContext,
         AppLocalizations.of(context)!.counterLoadError,
-        withToolbarOffset: true,
+        withToolbarOffset: _barIsDocked,
       );
       return;
     }
@@ -128,9 +128,9 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
 
   void _showNotCounted() {
     CustomSnackbar.showError(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.counterPickerNotCounted,
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 

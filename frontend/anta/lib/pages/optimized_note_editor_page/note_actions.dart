@@ -60,9 +60,9 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     }
     if (!mounted || _mayLeave) return true;
     CustomSnackbar.showError(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.noteKeptOpenUnsaved,
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
     return false;
   }
@@ -348,7 +348,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         : await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
     if (metadata == null && mounted) {
       CustomSnackbar.showError(
-        context,
+        _messageContext,
         AppLocalizations.of(context)!.noteNotFound,
       );
     }
@@ -462,7 +462,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     if (!mounted) return;
     if (current == null) {
       CustomSnackbar.showError(
-        context,
+        _messageContext,
         AppLocalizations.of(context)!.noteNotFound,
       );
       return;

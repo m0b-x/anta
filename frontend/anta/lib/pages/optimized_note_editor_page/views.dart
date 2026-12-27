@@ -55,6 +55,14 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     ];
   }
 
+  /// The overlay the Mac's messages of this note are raised in
+  /// ([_messageContext]), empty but for them. A click on one is the text's
+  /// own, or the message would cost it the keys.
+  Widget _buildMessageOverlay() => CodeEditorTapRegion(
+    key: const ValueKey('note-messages'),
+    child: Overlay.wrap(child: SizedBox.shrink(key: _messagesKey)),
+  );
+
   /// "From {name} · Read only", pinned between the bar and the body.
   ///
   /// The Mac's starts where the toolbar's title and the text do, which is

@@ -57,7 +57,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     final l10n = AppLocalizations.of(context)!;
     final target = uri.host.isNotEmpty ? uri.host : uri.toString();
     CustomSnackbar.showWithAction(
-      context,
+      _messageContext,
       message: l10n.linkOpenPrompt(target),
       actionLabel: l10n.linkOpenAction,
       onAction: () => _launchLink(uri),
@@ -65,7 +65,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       duration: CustomSnackbar.confirmActionDuration,
       // Above the toolbar, or the prompt sits on the bar the user's thumb
       // is already on.
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 
@@ -87,7 +87,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
         !_allowedLinkSchemes.contains(uri.scheme.toLowerCase())) {
       if (ScaffoldMessenger.maybeOf(context) != null && mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkSchemeNotAllowed,
         );
       }
@@ -101,14 +101,14 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkOpenFailed,
         );
       }
     } catch (_) {
       if (mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkOpenFailed,
         );
       }
@@ -244,7 +244,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       }
       if (note == null) {
         CustomSnackbar.show(
-          context,
+          _messageContext,
           AppLocalizations.of(
             context,
           )!.wikiLinkNoteNotFound(WikiLinkTitle.forDisplay(title)),
@@ -270,7 +270,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       debugPrint('[NoteEditor] wiki link tap failed: $e');
       if (!mounted) return;
       CustomSnackbar.showError(
-        context,
+        _messageContext,
         AppLocalizations.of(context)!.linkOpenFailed,
       );
     }

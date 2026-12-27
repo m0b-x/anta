@@ -101,9 +101,12 @@ mixin _NoteEditorSharing on _NoteEditorLoading {
     _toldReadOnly = true;
     final l10n = AppLocalizations.of(context)!;
     OverlaySnackbar.show(
-      context,
+      _messageContext,
       l10n.sharedNoteReadOnly(_partnerNameIn(l10n)),
       duration: AppConstants.snackbarDuration,
+      bottomOffset: MacLayout.active
+          ? AppSpacing.snackbarMargin().bottom
+          : OverlaySnackbar.sheetBottomOffset,
     );
   }
 

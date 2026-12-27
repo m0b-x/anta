@@ -35,6 +35,21 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// it.
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  /// Mounted by the Mac's body alone, in an overlay over the note's own
+  /// column.
+  final GlobalKey _messagesKey = GlobalKey();
+
+  /// What the page's messages are raised from. On the Mac they stand at the
+  /// foot of the note, over its text, and move with its column; the window's
+  /// overlay would centre them over the list as well. A page covered in its
+  /// column still speaks through that one, or nobody would see it.
+  BuildContext get _messageContext =>
+      (_isShown ? _messagesKey.currentContext : null) ?? context;
+
+  /// Whether a message has the markdown bar of the phone's bottom edge to
+  /// clear.
+  bool get _barIsDocked => !MacLayout.active;
+
   /// Reaches the mounted find bar so the app-bar toggle can leave through
   /// the bar's own close, rather than a second path that skips its exit
   /// animation.

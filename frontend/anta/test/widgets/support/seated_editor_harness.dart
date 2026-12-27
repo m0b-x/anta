@@ -632,6 +632,7 @@ class SeatedEditorHarness {
     Locale locale = const Locale('en'),
     TransitionBuilder? builder,
     ValueListenable<double>? leadingInset,
+    bool debugBanner = true,
   }) async {
     shell = ShellHarness();
     useMacLayout(tester, surface: surface);
@@ -650,6 +651,7 @@ class SeatedEditorHarness {
           locale: locale,
           builder: builder,
           leadingInset: leadingInset,
+          debugBanner: debugBanner,
         ),
       ),
     );

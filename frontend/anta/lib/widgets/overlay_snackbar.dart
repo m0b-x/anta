@@ -22,7 +22,8 @@ enum SnackbarArea {
   /// The pages beside the sidebar.
   content,
 
-  /// The whole window; the only one off the Mac.
+  /// The whole window, or the whole of the overlay a page has of its own; the
+  /// only one off the Mac.
   window;
 
   /// The area of what [context] is in: [content] for a seated page and for
@@ -31,9 +32,17 @@ enum SnackbarArea {
   /// A context in no page is the navigator's own, through which a page that
   /// has left speaks: its message joins the pages while they are in front, or
   /// it would stand apart from every other message of theirs.
+  ///
+  /// A page that keeps its messages in its own column brings an overlay for
+  /// them, and the whole of that one is their area.
   static SnackbarArea of(BuildContext context) {
     final shell = AppNavigator.shell;
     if (shell == null) return window;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay != null &&
+        overlay != AppNavigator.navigatorKey.currentState?.overlay) {
+      return window;
+    }
     return switch (PageSeat.of(context)) {
       ColumnSeat() => content,
       RouteSeat(:final route) when shell.isHome(route) => content,

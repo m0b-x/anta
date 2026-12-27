@@ -12,6 +12,7 @@ import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/font_constants.dart';
+import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
@@ -19,6 +20,7 @@ import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/dev_options.dart';
+import 'package:anta/models/generator_config.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/settings_service.dart';
@@ -31,6 +33,7 @@ import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_editor_chrome.dart';
 import 'package:anta/widgets/note_search_bar.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
 import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
@@ -40,6 +43,7 @@ import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/generator_sheet_robot.dart';
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
 
@@ -121,6 +125,25 @@ void main() {
     app.shell.controller.isSidebarHidden.value = isFolded;
     await tester.pump();
     return app.openNote(tester, id: id);
+  }
+
+  /// [mount] with a note that is a partner's, and so only read.
+  Future<Editor> mountPartners(WidgetTester tester) async {
+    OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+      availability: const ShareReady(
+        ShareAudience(id: 'pair', displayName: 'Maria', members: []),
+      ),
+    );
+    addTearDown(
+      () => OptimizedNoteEditorPage.shareService = ShareService.getInstance,
+    );
+    await mount(tester);
+    final note = await app.shelf.getNoteMetadata('b');
+    return app.openNote(
+      tester,
+      id: 'b',
+      row: note!.copyWith(fromPartner: true),
+    );
   }
 
   /// Where the note's column stands, whose edges the numbers count from.
@@ -1194,22 +1217,8 @@ void main() {
 
     testNote('is not there on a note that is only read, whose line starts '
         'where its title does', (tester) async {
-      OptimizedNoteEditorPage.shareService = () async => FakeShareService(
-        availability: const ShareReady(
-          ShareAudience(id: 'pair', displayName: 'Maria', members: []),
-        ),
-      );
-      addTearDown(
-        () => OptimizedNoteEditorPage.shareService = ShareService.getInstance,
-      );
       final handle = tester.ensureSemantics();
-      await mount(tester);
-      final note = await app.shelf.getNoteMetadata('b');
-      final editor = await app.openNote(
-        tester,
-        id: 'b',
-        row: note!.copyWith(fromPartner: true),
-      );
+      final editor = await mountPartners(tester);
       final column = columnOf(editor);
       final read = find.bySemanticsIdentifier(SemanticsIds.sharedNoteLine);
       expect(row, findsNothing);
@@ -1507,6 +1516,305 @@ void main() {
       await expectKept('wide again');
       app.shell.controller.isSidebarHidden.value = false;
       await expectKept('unfolded');
+    });
+  });
+
+  group('the Generator', () {
+    // A finder by id asks for the semantics, which are on in a case alone.
+    late final panel = find.bySemanticsIdentifier(SemanticsIds.panel);
+
+    /// The panel over the note [id], opened with the caret after the second
+    /// letter of its text, whose series is two lines, "set 1" and "set 2".
+    Future<(Editor, GeneratorSheetRobot)> open(
+      WidgetTester tester, {
+      Size surface = _wide,
+      GeneratorConfig config = const GeneratorConfig(
+        beforeText: 'set {n}',
+        middle: GeneratorMiddle.none,
+        count: 2,
+      ),
+    }) async {
+      await tester.runAsync(() async {
+        final settings = await SettingsService.getInstance();
+        await settings.setGeneratorConfig(config);
+      });
+      final editor = await mount(tester, surface: surface);
+      await beginTyping(tester, editor);
+      editor.openGenerator();
+      final robot = GeneratorSheetRobot(tester);
+      await SeatedEditorHarness.settleUntil(tester, () => robot.isOpen);
+      await tester.pumpAndSettle();
+      return (editor, robot);
+    }
+
+    Future<void> commandReturn(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+    }
+
+    for (final (surface, height) in const [(_wide, 720.0), (_narrow, 400.0)]) {
+      testNote('has its rows at the foot of its panel while a text is typed, '
+          'at ${surface.width.toInt()}', (tester) async {
+        final (_, robot) = await open(tester, surface: surface);
+        final card = tester.getRect(panel);
+        expect(card.size, Size(480, height));
+        expect(robot.previewPinned, isTrue);
+        expect(robot.stripShown, isFalse);
+        expect(robot.barShown, isFalse);
+
+        await robot.focus(SemanticsIds.generatorBefore);
+        expect(robot.stripShown, isTrue);
+        expect(robot.barShown, isTrue);
+        expect(tester.getRect(robot.dock).bottom, card.bottom);
+        await robot.tapShortcut('default_bold', kind: PointerDeviceKind.mouse);
+        expect(robot.hasFocus(SemanticsIds.generatorBefore), isTrue);
+        expect(robot.textIn(SemanticsIds.generatorBefore), contains('**'));
+
+        await robot.done();
+        expect(robot.stripShown, isFalse);
+        expect(robot.barShown, isFalse);
+        expect(robot.previewPinned, isTrue);
+      });
+    }
+
+    testNote('lays itself out for the room of the frame it is drawn in', (
+      tester,
+    ) async {
+      final (_, robot) = await open(tester);
+      await robot.focus(SemanticsIds.generatorBefore);
+      final preview = robot.carrier(SemanticsIds.generatorPreview);
+      final seen = <(bool, bool, bool)>{};
+      Object look() => (
+        robot.previewPinned,
+        robot.stripShown,
+        robot.barShown,
+        tester.getRect(preview),
+        tester.getRect(panel),
+      );
+
+      Future<void> expectSteady(String reason) async {
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: reason);
+        final first = look();
+        seen.add((robot.previewPinned, robot.stripShown, robot.barShown));
+        // Over the form where that keeps its least, and only there.
+        final form = tester.getRect(
+          find
+              .descendant(
+                of: robot.sheet,
+                matching: find.byType(SingleChildScrollView),
+              )
+              .first,
+        );
+        final least = FormMetrics.generatorPinnedMinBody(
+          TextScaler.linear(zoom.value),
+        );
+        final taken = tester.getSize(preview).height + 2 * FormMetrics.bodyTop;
+        expect(
+          form.height,
+          robot.previewPinned
+              ? greaterThanOrEqualTo(least)
+              : lessThan(least + taken),
+          reason: reason,
+        );
+        await tester.pump();
+        expect(look(), first, reason: reason);
+        await tester.pump();
+        expect(look(), first, reason: reason);
+      }
+
+      for (final scale in const [1.0, 1.3, 2.0, 1.0]) {
+        zoom.value = scale;
+        for (final height in const [
+          800.0,
+          620.0,
+          ShellMetrics.windowMinHeight,
+        ]) {
+          tester.view.physicalSize = Size(1280, height);
+          await expectSteady('zoom $scale, $height high');
+        }
+        expect(seen, {(true, true, true)}, reason: 'room for all of it');
+        // Lower than a window gets, where the room is what decides.
+        for (var height = 470.0; height > 320; height -= 10) {
+          tester.view.physicalSize = Size(1280, height);
+          await expectSteady('zoom $scale, $height high');
+        }
+        expect(seen, contains((false, true, true)), reason: 'zoom $scale');
+        seen.clear();
+      }
+    });
+
+    testNote('inserts by its keys, from a field of it, at the caret of the '
+        'note', (tester) async {
+      final (editor, robot) = await open(tester);
+      await robot.focus(SemanticsIds.generatorAfter);
+      await robot.type(SemanticsIds.generatorAfter, '!');
+      await commandReturn(tester);
+      await SeatedEditorHarness.settleUntil(tester, () => !robot.isOpen);
+      await settle(tester);
+
+      expect(editor.text, 'al\nset 1!\nset 2!\npha');
+      expect(editor.focusNode.hasFocus, isTrue);
+      await press(tester, 'x');
+      expect(editor.text, 'al\nset 1!\nset 2!x\npha');
+    });
+
+    for (final (place, id, text) in const [
+      ('a number', SemanticsIds.generatorCount, 'al\nset 1\npha'),
+      ('no field', null, 'al\nset 1\nset 2\npha'),
+    ]) {
+      testNote('takes its keys from $place', (tester) async {
+        final (editor, robot) = await open(tester);
+        if (id != null) await robot.type(id, '1');
+        await commandReturn(tester);
+        await SeatedEditorHarness.settleUntil(tester, () => !robot.isOpen);
+        await settle(tester);
+        expect(editor.text, text);
+      });
+    }
+
+    testNote('takes nothing by its keys while Insert is off', (tester) async {
+      final (editor, robot) = await open(
+        tester,
+        // Every seventh day from today, and only those that fall on tomorrow's
+        // weekday.
+        config: GeneratorConfig(
+          step: 7,
+          weekdays: {DateTime.now().weekday % DateTime.daysPerWeek + 1},
+        ),
+      );
+      expect(robot.canInsert, isFalse);
+      await commandReturn(tester);
+      await tester.pumpAndSettle();
+      expect(robot.isOpen, isTrue);
+      expect(editor.text, 'alpha');
+    });
+
+    for (final (name, leave) in <(String, Future<void> Function(WidgetTester))>[
+      ('Escape', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape)),
+      ('its cross', (tester) => GeneratorSheetRobot(tester).close()),
+    ]) {
+      testNote('keeps what was configured through $name, and the note the '
+          'keys', (tester) async {
+        final (editor, robot) = await open(tester);
+        await robot.type(SemanticsIds.generatorBefore, 'round {n}');
+        await robot.done();
+        await leave(tester);
+        await SeatedEditorHarness.settleUntil(tester, () => !robot.isOpen);
+        await settle(tester);
+        expect(editor.text, 'alpha');
+        expect(editor.focusNode.hasFocus, isTrue);
+        expect(editor.caret, 2);
+
+        editor.openGenerator();
+        await SeatedEditorHarness.settleUntil(tester, () => robot.isOpen);
+        await tester.pumpAndSettle();
+        expect(robot.textIn(SemanticsIds.generatorBefore), 'round {n}');
+      });
+    }
+  });
+
+  group('a message', () {
+    final message = find.byType(OverlaySnackbarBody);
+    final box = find.descendant(
+      of: message,
+      matching: find.byType(PhysicalModel),
+    );
+
+    Future<Editor> say(
+      WidgetTester tester, {
+      Size surface = _wide,
+      bool isFolded = false,
+    }) async {
+      final editor = await mount(tester, surface: surface, isFolded: isFolded);
+      await beginTyping(tester, editor);
+      editor.tapWikiLink('Nowhere');
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => message.evaluate().isNotEmpty,
+      );
+      await tester.pump();
+      return editor;
+    }
+
+    void expectAtTheFoot(WidgetTester tester, Editor editor) {
+      final column = columnOf(editor);
+      final at = tester.getRect(box);
+      expect(at.bottom, column.bottom - 16);
+      expect(at.center.dx, moreOrLessEquals(column.center.dx));
+      expect(at.left, greaterThanOrEqualTo(column.left + 16));
+      expect(at.right, lessThanOrEqualTo(column.right - 16));
+    }
+
+    testNote('is at the foot of the note, and stays there as its column '
+        'moves', (tester) async {
+      final editor = await say(tester);
+      expectAtTheFoot(tester, editor);
+      app.shell.controller.isSidebarHidden.value = true;
+      await tester.pumpAndSettle(const Duration(milliseconds: 20));
+      expectAtTheFoot(tester, editor);
+      tester.view.physicalSize = _narrow * tester.view.devicePixelRatio;
+      await tester.pump();
+      await tester.pump();
+      expectAtTheFoot(tester, editor);
+    });
+
+    testNote('leaves the keys and the caret in the text when it is closed', (
+      tester,
+    ) async {
+      final editor = await say(tester);
+      await tester.tap(
+        find.descendant(of: message, matching: find.byIcon(Icons.close)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(message, findsNothing);
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(editor.caret, 2);
+    });
+
+    testNote('of a paste that was broken stands there too, and a click '
+        'beside it is the text\'s', (tester) async {
+      final editor = await mount(tester, id: 'empty');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => call.method == 'Clipboard.getData'
+            ? <String, Object?>{'text': _prose}
+            : null,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      tester.widget<MarkdownBar>(find.byType(MarkdownBar)).onPaste!();
+      await settle(tester);
+      expect(message, findsOneWidget);
+      expectAtTheFoot(tester, editor);
+
+      final line = _linesDrawn(tester).first.rect;
+      await tester.tapAt(
+        line.topLeft + const Offset(-10, 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect((editor.caretLine, editor.caret), (0, 0));
+    });
+
+    testNote('about a note that is not mine to change is there as well', (
+      tester,
+    ) async {
+      final editor = await mountPartners(tester);
+      tester
+          .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+          .onReadOnlyTaskTap!();
+      await tester.pump();
+      await tester.pump();
+      expect(message, findsOneWidget);
+      expectAtTheFoot(tester, editor);
     });
   });
 

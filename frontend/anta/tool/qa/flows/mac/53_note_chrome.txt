@@ -1,0 +1,65 @@
+# A note's own chrome: the bar above the text, its strip under the wheel, the
+# Generator as a panel over the note, the title renamed by a click, and a
+# message that stands at the note's foot.
+# - The Generator's button is hidden until Markdown settings show it. The
+#   scroll goes on to a row two below it, as in browser/08_generator.
+# - Bold with nothing selected puts its marks around the caret: the word typed
+#   next is between them only where the button left the keys in the text.
+# - Nothing says where the strip has scrolled to: the shots show it, and the
+#   widget suite (mac_editor_chrome_test) proves it, and every measure.
+# - The words typed after the insert follow its last line: the panel took the
+#   keys, and gave them back to the text at the caret the insert left.
+# - The new name reaches the list as the note is saved, which leaving it does.
+# - The note refuses a title as it saves, seconds after the last letter.
+tap id:folder-more --wait "Settings"
+tap "Settings" --wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings --wait id:settings-bar-markdown
+scroll-to id:markdown-shortcut-row-default_color_text --in id:markdown-settings-list --max 20
+tap id:markdown-shortcut-visibility-default_generator
+key back --wait id:settings-bar-hub
+key back --wait-gone id:settings-bar-hub
+
+tap "Money" --wait "January"
+tap "January" --wait id:editor-body
+expect id:editor-title id:editor-share id:editor-more id:markdown-bar-shortcut-default_bold
+tap id:editor-body
+key enter
+type "QA plain "
+tap id:markdown-bar-shortcut-default_bold
+type "strong"
+text "$= 1000 opening balance" --match "QA plain [*][*]strong[*][*]"
+shot 53_bar
+
+wheel id:markdown-bar-shortcut-default_bold --dy 2000
+shot 53_strip_end
+type "er"
+text "$= 1000 opening balance" --match "QA plain [*][*]stronger[*][*]"
+
+expect --absent "{{day}}" --absent "{{day+6}}"
+tap id:editor-generator --wait id:generator-insert
+expect id:mac-panel id:generator-preview id:generator-count
+shot 53_generator
+window key cmd+enter --wait-gone id:generator-insert
+expect "{{day}}" "{{day+6}}" id:editor-body
+type " QA after"
+text "$= 1000 opening balance" --match "{{day+6}} QA after"
+shot 53_inserted
+
+tap id:editor-title --wait id:sheet-confirm
+type "Renamed note" --replace
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+wait "Renamed note"
+text id:editor-title --match "Renamed note"
+shot 53_renamed
+
+tap id:create-note
+expect id:editor-body --absent "# January"
+wait "Renamed note"
+tap id:editor-body
+type "squat"
+tap id:editor-title --wait id:sheet-confirm
+type "Renamed note"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+expect "A note titled \"Renamed note\" already exists here" id:editor-body --timeout 15
+shot 53_message
+errors --strict

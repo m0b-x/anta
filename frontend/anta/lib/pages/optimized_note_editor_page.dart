@@ -792,7 +792,11 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 switchOutCurve: Curves.easeOut,
                 layoutBuilder: (current, previous) => Stack(
                   fit: StackFit.expand,
-                  children: [...previous, ?current],
+                  children: [
+                    ...previous,
+                    ?current,
+                    if (MacLayout.active) _buildMessageOverlay(),
+                  ],
                 ),
                 child: _isLoading
                     ? const SizedBox.expand(key: ValueKey('note-body-loading'))
