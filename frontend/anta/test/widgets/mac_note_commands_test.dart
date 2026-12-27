@@ -534,6 +534,37 @@ void main() {
       expect(app.shelf.created, isEmpty);
       expect(app.shelf.writes, isEmpty);
     });
+
+    testNote('creates a new note that could not be created', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: null);
+      app.shelf.failsCreates = true;
+      await editor.type(tester, 'one');
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.created, isEmpty);
+
+      app.shelf.failsCreates = false;
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.createdBodies, ['one']);
+      expect(app.unsavedWork.hasUnwritten, isFalse);
+    });
+
+    testNote('writes what was typed while the note was being created', (
+      tester,
+    ) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: null);
+      final creating = app.shelf.createGate = Completer<void>();
+      await editor.type(tester, 'one');
+      await editor.type(tester, ' two');
+      await run(tester, AppCommandId.save);
+
+      app.shelf.createGate = null;
+      creating.complete();
+      await settle(tester);
+      expect(app.shelf.created, hasLength(1));
+      expect(app.shelf.writes, ['one', 'one two']);
+    });
   });
 
   group('Format', () {

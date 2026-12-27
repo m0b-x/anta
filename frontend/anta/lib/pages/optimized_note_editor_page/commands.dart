@@ -11,7 +11,7 @@ mixin _NoteEditorCommands on _NoteEditorFind {
     // Also with nothing to write: a line that is off answers its key with a
     // beep, and this one is pressed out of habit.
     AppCommandId.save: AppCommandBinding(
-      invoke: () => unawaited(_saves.forceSave()),
+      invoke: () => unawaited(_save()),
       isEnabled: () => _isWritable,
     ),
     AppCommandId.sendCopy: AppCommandBinding(
@@ -79,6 +79,16 @@ mixin _NoteEditorCommands on _NoteEditorFind {
 
   /// Whether the menu bar was last told that a new note is [_isStorable].
   bool _toldStorable = false;
+
+  /// Writes now what auto-save would write a little later. A new note that
+  /// could not be created is tried again, which else takes another letter.
+  Future<void> _save() async {
+    try {
+      await _saves.flush();
+    } catch (e) {
+      debugPrint('[NoteEditor] save on request failed: $e');
+    }
+  }
 
   /// One of Edit's six, by the intent its key has in the text and so through
   /// the same action. It wants the keys there ([AppCommands.hasKeys]).
