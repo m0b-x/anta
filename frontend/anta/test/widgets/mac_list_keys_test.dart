@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:anta/constants/semantics_ids.dart';
@@ -507,6 +508,47 @@ void main() {
       await _press(tester, LogicalKeyboardKey.home);
       expect(_ringed(tester), ['winter']);
       expect(_offset(tester), 0);
+    });
+
+    testWidgets('build the 500 notes they go past in several frames, and get '
+        'there', (tester) async {
+      final seated = await pump(tester, library: many);
+      await seated.openFolder(tester, 'week');
+      await _press(tester, LogicalKeyboardKey.end);
+      // As many pages of twenty, one a frame at best.
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
+      expect(_ringed(tester), ['d1']);
+      final list = tester.getRect(find.byType(CustomScrollView));
+
+      var built = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is NoteRow) built++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      for (final (key, last) in [
+        (LogicalKeyboardKey.home, 'x499'),
+        (LogicalKeyboardKey.end, 'd1'),
+      ]) {
+        await tester.sendKeyEvent(key);
+        var most = 0;
+        var all = 0;
+        for (var i = 0; i < 12; i++) {
+          built = 0;
+          await tester.pump(const Duration(milliseconds: 16));
+          all += built;
+          most = math.max(most, built);
+        }
+        expect(_ringed(tester), [last], reason: '$key');
+        expect(all, greaterThan(400), reason: '$key');
+        // Those of the way, and what the window shows and holds ready.
+        expect(most, lessThan(160), reason: '$key');
+        final row = tester.getRect(_row(last));
+        expect(row.top, greaterThanOrEqualTo(list.top), reason: '$key');
+        expect(row.bottom, lessThanOrEqualTo(list.bottom + 0.01));
+      }
+      debugOnRebuildDirtyWidget = null;
     });
 
     testWidgets('end what Command or Shift picked, as an arrow does', (

@@ -73,6 +73,13 @@ class ListKeys {
   /// given up: a list knows the height of what it has built alone.
   static const int _lookings = 8;
 
+  /// How many rows a jump goes past in one frame. The list builds every row it
+  /// is taken past, and rows that leave in one frame cost the square of their
+  /// number, each being looked up among the listeners of what they all follow:
+  /// from one end of 6,000 to the other in one go, the window stood still for
+  /// six seconds.
+  static const int _stride = 100;
+
   /// How much of what the list shows Page Up and Page Down go by, and in what
   /// time: `ScrollAction`'s own.
   static const double _pageShare = 0.8;
@@ -532,12 +539,15 @@ class ListKeys {
     if (at < 0 || !scroll.hasClients) return;
     final position = scroll.position;
     if (!position.hasContentDimensions) return;
-    void lookAgain() {
+    void lookAgain({bool isOnTheWay = false}) {
       if (lookings == 0) return;
       WidgetsBinding.instance
         ..addPostFrameCallback((_) {
           if (!_isDisposed && _on == id) {
-            _reveal(then: then, lookings: lookings - 1);
+            _reveal(
+              then: then,
+              lookings: isOnTheWay ? lookings : lookings - 1,
+            );
           }
         })
         ..scheduleFrame();
@@ -545,8 +555,9 @@ class ListKeys {
 
     final box = rings.boxOf(id!);
     if (box == null) {
-      _jumpTo(_placeOf(at));
-      lookAgain();
+      final (:offset, :isOnTheWay) = _placeOf(at);
+      // A way that comes no further is given up like a row that is not found.
+      lookAgain(isOnTheWay: _jumpTo(offset) && isOnTheWay);
       return;
     }
     final least = at < _rows.length - 1 || _hasMore
@@ -577,18 +588,32 @@ class ListKeys {
       ).getOffsetToReveal(box, atEnd ? 1 : 0).offset;
 
   /// Where the row at [at], which is not built, is to be looked for: as far
-  /// from the nearest one that is as the rows between them are high.
-  double _placeOf(int at) {
-    if (at == 0) return scroll.position.minScrollExtent;
+  /// from the nearest one that is as the rows between them are high. Further
+  /// than a [_stride] away it is the end of one on the way there.
+  ({double offset, bool isOnTheWay}) _placeOf(int at) {
+    final (:box, :rows) = _nearestBuilt(at);
+    final isOnTheWay = rows.abs() > _stride;
+    if (at == 0 && !isOnTheWay) {
+      return (offset: scroll.position.minScrollExtent, isOnTheWay: false);
+    }
+    if (box == null) return (offset: scroll.offset, isOnTheWay: false);
+    final by = rows.clamp(-_stride, _stride);
+    return (
+      offset: _offsetOf(box, atEnd: false) + by * box.size.height,
+      isOnTheWay: isOnTheWay,
+    );
+  }
+
+  /// The built row nearest to the one at [at], and how many rows down from it
+  /// that is, less than none for up; null while none is built.
+  ({RenderBox? box, int rows}) _nearestBuilt(int at) {
     for (var away = 1; away < _rows.length; away++) {
       for (final near in [at - away, at + away]) {
         if (near < 0) continue;
-        if (_neighbour(near) case final box?) {
-          return _offsetOf(box, atEnd: false) + (at - near) * box.size.height;
-        }
+        if (_neighbour(near) case final box?) return (box: box, rows: at - near);
       }
     }
-    return scroll.offset;
+    return (box: null, rows: 0);
   }
 
   /// Whether that was another place than it is at.
