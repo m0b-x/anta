@@ -184,6 +184,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     if (noteId == null) return null;
 
     final landings = _saves.bodyLandings;
+    final renames = _saves.renames;
     final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       noteId,
     );
@@ -196,7 +197,10 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // The title is held in a plain controller seeded from `widget.metadata`,
     // not by a bloc, so a rename made in the editor above this one would
     // otherwise leave a stale app-bar title for as long as this page lives.
-    final titleChanged = lazy.metadata.title != _titleController.text;
+    // One the page was told of during the read is newer than what was read.
+    final titleChanged =
+        renames == _saves.renames &&
+        lazy.metadata.title != _titleController.text;
     if (titleChanged) {
       setState(() => _titleController.text = lazy.metadata.title);
     }

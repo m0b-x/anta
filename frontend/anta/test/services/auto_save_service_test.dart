@@ -1395,4 +1395,58 @@ void main() {
       });
     });
   });
+
+  group('adoptTitle', () {
+    test('writes nothing, and leaves nothing of a title that was pending '
+        'alone', () {
+      fakeAsync((async) {
+        final h = _Harness()..track();
+        h.service.onContentChanged('Typed');
+        h.service.adoptTitle('Given', isStored: true);
+        expect(h.service.hasPendingChanges, isFalse);
+        expect(h.service.saveStatusNotifier.value, SaveStatus.saved);
+        expect(h.changeFlags.last, isFalse);
+        async.elapse(h.service.saveInterval * 2);
+        expect(h.saver.callCount, 0);
+        h.dispose();
+      });
+    });
+
+    test('keeps a pending body on the deadline it has, and out of its title '
+        'write', () {
+      fakeAsync((async) {
+        final h = _Harness()..track();
+        h.type('v1', title: 'Typed');
+        async.elapse(h.service.debounceDelay - const Duration(seconds: 1));
+        h.service.adoptTitle('Given', isStored: true);
+        expect(h.service.hasPendingChanges, isTrue);
+        async.elapse(const Duration(seconds: 1));
+        expect(h.saver.last.title, isNull);
+        expect(h.saver.last.content, 'v1');
+        h.dispose();
+      });
+    });
+
+    test('over a title write that is out is written behind it only where that '
+        'one lands last', () {
+      for (final isStored in [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness()..track();
+          final out = h.saver.gate = Completer<void>();
+          h.service.onContentChanged('Typed');
+          async.elapse(h.service.debounceDelay);
+          h.service.adoptTitle('Given', isStored: isStored);
+          h.saver.gate = null;
+          out.complete();
+          async.elapse(h.service.debounceDelay);
+          expect(
+            [for (final call in h.saver.calls) call.title],
+            ['Typed', if (!isStored) 'Given'],
+          );
+          expect(h.service.hasPendingChanges, isFalse);
+          h.dispose();
+        });
+      }
+    });
+  });
 }

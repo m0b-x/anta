@@ -32,6 +32,7 @@ import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/search_field_app_bar.dart';
 import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/selection_app_bar.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1125,6 +1126,75 @@ void main() {
     });
   });
 
+  group('the note that is open, by its row', () {
+    Future<void> act(WidgetTester tester, String name, String action) async {
+      await tester.longPress(find.widgetWithText(NoteRow, name));
+      await settle(tester);
+      await tester.ensureVisible(_id(action));
+      await tester.tap(_id(action));
+      await settle(tester);
+    }
+
+    inTheList('renamed there, has its new title beside it', (
+      tester,
+      seated,
+    ) async {
+      await seated.openFolder(tester, 'money');
+      await _openRow(tester, 'January');
+      await act(tester, 'January', SemanticsIds.rowActionRename);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(EditableText),
+        ),
+        'February',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+
+      expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
+      expect(
+        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).title,
+        'February',
+      );
+      expect(_stack(seated, ShellColumn.detail), ['m1']);
+    });
+
+    inTheList('deleted there, leaves nothing beside a list that has the keys', (
+      tester,
+      seated,
+    ) async {
+      final money = await seated.openFolder(tester, 'money');
+      await _openRow(tester, 'January');
+      await act(tester, 'January', SemanticsIds.rowActionDelete);
+      await tester.tap(find.text(l10n.delete).last);
+      await settle(tester);
+
+      expect(seated.library.notes, isNot(contains('m1')));
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(_stack(seated, ShellColumn.list), ['money']);
+      expect(money.mounted, isTrue);
+      expect(_hasKeys(money), isTrue);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
+    });
+
+    inTheList('deleted with a selection, closes, and one beside it stays', (
+      tester,
+      seated,
+    ) async {
+      await seated.openFolder(tester, 'training');
+      await _openRow(tester, 'Session 45');
+      seated.library.noteStorage.deleteNotes(['s44', 's43']);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), ['s45']);
+
+      seated.library.noteStorage.deleteNotes(['s42', 's45']);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(find.widgetWithText(NoteRow, 'Session 41'), findsOneWidget);
+    });
+  });
+
   group('deleting the folder that is shown', () {
     Future<void> delete(WidgetTester tester) async {
       await tester.tap(find.byType(FolderOverflowMenu));
@@ -1149,17 +1219,20 @@ void main() {
       expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
-    inTheList('today: a note of it stays open beside the list', (
+    inTheList('a note of it that is open closes with it, and the list stays', (
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'winter');
+      final winter = await seated.openFolder(tester, 'winter');
       await _openRow(tester, 'Week 1');
       await _openRow(tester, 'Deload');
       await delete(tester);
 
-      expect(_stack(seated, ShellColumn.detail), ['d1']);
-      expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(find.byType(OptimizedNoteEditorPage), findsNothing);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(winter.mounted, isTrue);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
     inTheList('a section\'s own gives way to Root, here or deleted from '

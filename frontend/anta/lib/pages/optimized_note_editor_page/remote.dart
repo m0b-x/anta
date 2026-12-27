@@ -293,6 +293,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     _isUnsettled = false;
     // Moved on meanwhile to the note that keeps its text.
     if (!_shows(noteId)) return;
+    _saves.rowMergedAs(note!.title);
     final claimed = _claim != null;
     _endClaim();
     if (isSameText(body!, _contentController.text) ||
@@ -305,7 +306,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         NoteChange(
           type: NoteChangeType.updated,
           noteId: noteId,
-          folderId: note!.folderId,
+          folderId: note.folderId,
           remote: true,
           remoteContent: body,
         ),
@@ -555,15 +556,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final change = arrival.change;
     // The page has moved on to the note that keeps its text.
     if (!_shows(change.noteId)) return;
-    final folderId = change.note?.folderId;
-    if (folderId != null && folderId != _folderId) {
-      setState(() {
-        _folderId = folderId;
-        _folderName = null;
-      });
-      unawaited(_loadFolderName());
-      unawaited(_refreshSharedSign());
-    }
+    if (change.note?.folderId case final folderId?) _takeFolder(folderId);
     // The row holds the page's own text though another was merged into it: a
     // write already under way when the merge committed landed over it before
     // the announcement, and left the page clean.

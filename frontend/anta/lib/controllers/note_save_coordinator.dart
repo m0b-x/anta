@@ -50,6 +50,7 @@ class NoteSaveCoordinator {
     AutoSaveFactory? autoSaveFactory,
   }) : _effectiveNoteId = noteId,
        _originalTitle = originalTitle,
+       _rowTitle = originalTitle,
        _title = title,
        _content = content,
        _titleExists = titleExists,
@@ -71,11 +72,24 @@ class NoteSaveCoordinator {
   final String folderId;
 
   /// The note's persisted title when the page opened (`null` for a new
-  /// note), or the one [retarget] created. A save whose title would collide
-  /// falls back to exactly this one, so a rename that cannot be applied
-  /// never rewrites what is stored.
+  /// note), the one [retarget] created, or the one [adoptRename] took over. A
+  /// save whose title would collide falls back to exactly this one, so a
+  /// rename that cannot be applied never rewrites what is stored.
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
+
+  /// The title the note's row holds, as last announced: what tells a rename by
+  /// another hand from a write that left the title alone. Not the title last
+  /// saved, for a taken one is saved in name only.
+  String? _rowTitle;
+
+  /// The title the write that is out carries, until its row is announced.
+  String? _titleOut;
+
+  /// How often [adoptRename] took a title over: whether one read or handed on
+  /// before an await is still the page's after it.
+  int get renames => _renames;
+  int _renames = 0;
 
   final String Function() _title;
   final String Function() _content;
@@ -296,6 +310,7 @@ class NoteSaveCoordinator {
     if (_savesDisabled) return;
     final baselineTitle = _createdTitle ?? '';
     final baselineContent = _createdContent ?? '';
+    _rowTitle = baselineTitle;
     _autoSave.startTracking(
       baselineTitle,
       baselineContent,
@@ -334,7 +349,7 @@ class NoteSaveCoordinator {
     required String content,
   }) {
     _effectiveNoteId = noteId;
-    _originalTitle = title;
+    _originalTitle = _rowTitle = title;
     if (_savesDisabled) return;
     _autoSave.startTracking(title, content, contentProvider: _content);
     if (_title() != title || _content() != content) {
@@ -343,6 +358,32 @@ class NoteSaveCoordinator {
       _setHasChanges(false);
     }
   }
+
+  /// The note's row was announced with [title] after a write of this device.
+  /// True where another hand renamed it, as the list beside the page does: the
+  /// title is the page's from now on, in the place of one typed before it and
+  /// not stored yet, and [originalTitle] too. The page shows it then, past its
+  /// text listener: it is stored already, and is no edit.
+  ///
+  /// A write of the page's own is announced before it is over, so one that
+  /// holds the title of the write that is out is that write.
+  bool adoptRename(String title) {
+    if (title == _titleOut) {
+      _titleOut = null;
+      _rowTitle = title;
+      return false;
+    }
+    if (title == _rowTitle) return false;
+    _rowTitle = title;
+    _originalTitle = title;
+    _renames++;
+    _autoSave.adoptTitle(title, isStored: _titleOut == null);
+    return true;
+  }
+
+  /// The row holds [title] by a merge, which the page deals with elsewhere: a
+  /// title that arrived so is no rename for [adoptRename] later.
+  void rowMergedAs(String title) => _rowTitle = title;
 
   /// Applies the Settings auto-save switch and debounce to the service; the
   /// page calls it with every editor-settings bundle it applies, so a change
@@ -628,6 +669,7 @@ class NoteSaveCoordinator {
   /// save.
   Future<void> _save(String? title, String? content) async {
     final write = ++_writes;
+    final renames = _renames;
     final leaving = _exiting || (_pauses > 0 && write >= _pauseFirstWrite);
     // Before the id is read: a write the page held while it moved the note
     // to a new id ([retarget]) has to land on that id.
@@ -641,8 +683,8 @@ class NoteSaveCoordinator {
     if (noteId == null || _savesDisabled) return;
     if (_storeLost) throw const SaveRefused('its database is not open');
 
-    var titleToSave = title;
-    final trimmed = title?.trim() ?? '';
+    var titleToSave = renames == _renames ? title : null;
+    final trimmed = titleToSave?.trim() ?? '';
     if (trimmed.isEmpty ||
         trimmed.toLowerCase() == (originalTitle?.trim().toLowerCase() ?? '')) {
       // Nothing to collide with, so this counts as a non-colliding title
@@ -651,7 +693,9 @@ class NoteSaveCoordinator {
       _warnedDuplicateTitle = false;
     } else {
       final exists = await _titleExists(title: trimmed, excludeId: noteId);
-      if (exists) {
+      if (renames != _renames) {
+        titleToSave = null;
+      } else if (exists) {
         titleToSave = _originalTitle ?? '';
         if (!_warnedDuplicateTitle && !_disposed) {
           _warnedDuplicateTitle = true;
@@ -663,6 +707,8 @@ class NoteSaveCoordinator {
         _warnedDuplicateTitle = false;
       }
     }
+    // Its title gave way to a rename while it waited, and it carried no body.
+    if (titleToSave == null && content == null) return;
 
     final completer = Completer<void>();
     // Held and not done: read as written, the text would be lost to
@@ -672,6 +718,7 @@ class NoteSaveCoordinator {
     // the page adopts is newer than the one this write carries (R1).
     _autoSave.writeIssued();
     final bodyWrite = content == null ? null : ++_bodyWrites;
+    _titleOut = titleToSave;
     _dispatch(
       UpdateOptimizedNote(
         noteId: noteId,
@@ -699,6 +746,8 @@ class NoteSaveCoordinator {
         _onLastWriteRefused?.call(noteId);
       }
       throw SaveRefused('$refused');
+    } finally {
+      _titleOut = null;
     }
   }
 

@@ -63,6 +63,9 @@ class AutoSaveService {
   /// see [writeIssued].
   int _writeBaseline = 0;
 
+  /// The same for the title, bumped by [adoptTitle].
+  int _titleGeneration = 0;
+
   String Function()? _contentProvider;
   String _latestTitle = '';
 
@@ -237,6 +240,7 @@ class AutoSaveService {
     _inFlightSave = Completer<void>();
     _updateStatus(SaveStatus.saving);
     _writeBaseline = _baselineGeneration;
+    final titleBaseline = _titleGeneration;
 
     try {
       await onSave(
@@ -250,7 +254,9 @@ class AutoSaveService {
       // Nor may a body write, when a merge adopted a body of its own during
       // the await: that body is the one the row holds now (R1).
       final adopted = _baselineGeneration != _writeBaseline;
-      if (titleChanged) _savedTitle = currentTitle;
+      if (titleChanged && titleBaseline == _titleGeneration) {
+        _savedTitle = currentTitle;
+      }
       if (contentChanged && !adopted) {
         _savedContentHash = currentContent.hashCode;
         _savedContentLength = currentContent.length;
@@ -400,6 +406,30 @@ class AutoSaveService {
     _savedContentHash = content.hashCode;
     _savedContentLength = content.length;
     _baselineGeneration++;
+  }
+
+  /// The note was given [title] by another hand than this service's: it is
+  /// the title to save from now on, and the saved one, so that nothing is
+  /// written for it. A body still pending stays so, on the deadline it has; a
+  /// title that was pending alone leaves nothing to write.
+  ///
+  /// [isStored] is false while a write that carries an older title is out and
+  /// will land over this one. That one is taken for saved as ever then, and
+  /// [title] is written once more behind it.
+  void adoptTitle(String title, {required bool isStored}) {
+    if (_disposed) return;
+    _savedTitle = title;
+    _latestTitle = title;
+    if (isStored) _titleGeneration++;
+    if (!_hasPendingChanges || _isSaving) return;
+    final content = _contentProvider?.call();
+    if (content == null || !isSavedContent(content)) return;
+    _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    _retryCount = 0;
+    _hasPendingChanges = false;
+    _updateStatus(SaveStatus.saved);
+    onChangeDetected?.call(false);
   }
 
   void _updateStatus(SaveStatus status) {

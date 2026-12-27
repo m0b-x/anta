@@ -25,6 +25,7 @@ import '../models/generator_config.dart';
 import '../models/markdown_bar_profile.dart';
 import '../models/item_label.dart';
 import '../models/nav_destination.dart';
+import '../models/folder_change.dart';
 import '../models/note_change.dart';
 import '../models/editor_settings.dart';
 import '../models/note_metadata.dart';
@@ -116,6 +117,7 @@ part 'optimized_note_editor_page/mount.dart';
 part 'optimized_note_editor_page/loading.dart';
 part 'optimized_note_editor_page/sharing.dart';
 part 'optimized_note_editor_page/remote.dart';
+part 'optimized_note_editor_page/beside.dart';
 part 'optimized_note_editor_page/note_actions.dart';
 part 'optimized_note_editor_page/taps.dart';
 part 'optimized_note_editor_page/toolbar.dart';
@@ -178,6 +180,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         _NoteEditorLoading,
         _NoteEditorSharing,
         _NoteEditorRemote,
+        _NoteEditorBeside,
         _NoteEditorNoteActions,
         _NoteEditorTaps,
         _NoteEditorToolbar,
@@ -308,8 +311,13 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _contentController.addListener(_onContentNotified);
     _searchController.addListener(_onSearchChanged);
     _storageChanges = GetIt.I<NoteStorageService>().changes.listen(
-      _onStorageChange,
+      _onNoteChange,
     );
+    if (_isSeated) {
+      _folderChanges = GetIt.I<FolderStorageService>().changes.listen(
+        _onFolderChange,
+      );
+    }
     _claimReleases = OpenNoteRegistry.released.listen(_onClaimReleased);
     _shareFactsChanges = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
       (_) => unawaited(_refreshSharedSign()),
@@ -505,6 +513,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _endClaim();
     _claimReleases.cancel();
     _storageChanges.cancel();
+    _folderChanges?.cancel();
     _shareFactsChanges.cancel();
     AppNavigator.unlisten(this);
     _leaveCounters();
@@ -601,6 +610,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
                 _adoptShareFlags(state.note.metadata);
+                _followLoadedRow(state.note.metadata);
                 unawaited(_adoptFirstLoad(state.note.content ?? ''));
               } else if (state is OptimizedNoteError &&
                   state.errorType == NoteErrorType.notFound) {

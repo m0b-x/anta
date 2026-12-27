@@ -21,6 +21,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
+import 'package:anta/models/folder_change.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
@@ -78,6 +79,9 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// Every body a write carried, in the order the writes landed.
   final List<String> writes = [];
 
+  /// Every title one carried, for a write leaves out the one it did not change.
+  final List<String> titleWrites = [];
+
   Completer<void>? createGate;
   Completer<void>? updateGate;
   Completer<void>? titleGate;
@@ -112,6 +116,8 @@ class NoteShelf extends Fake implements NoteStorageService {
   List<String> get created => [for (var i = 1; i <= _created; i++) 'new-$i'];
 
   String? bodyOf(String id) => _rows[id]?.content;
+
+  String? titleOf(String id) => _rows[id]?.title;
 
   /// The bodies of the notes a page created.
   List<String?> get createdBodies => [for (final id in created) bodyOf(id)];
@@ -162,27 +168,62 @@ class NoteShelf extends Fake implements NoteStorageService {
       type: NoteChangeType.updated,
       noteId: merged.id,
       folderId: merged.folderId,
-      note: Note(
-        id: merged.id,
-        folderId: merged.folderId,
-        title: merged.title,
-        preview: merged.preview,
-        contentLength: merged.contentLength,
-        chunkCount: merged.chunkCount,
-        isCompressed: merged.isCompressed,
-        position: 0,
-        label: 0,
-        createdAt: merged.createdAt,
-        updatedAt: merged.updatedAt,
-        hlcTimestamp: '',
-        deviceId: 'other',
-        version: 2,
-        isDeleted: false,
-      ),
+      note: _rowOf(merged, deviceId: 'other'),
       remote: true,
       remoteContent: body,
     ),
   );
+
+  static Note _rowOf(NoteMetadata note, {String deviceId = 'this'}) => Note(
+    id: note.id,
+    folderId: note.folderId,
+    title: note.title,
+    preview: note.preview,
+    contentLength: note.contentLength,
+    chunkCount: note.chunkCount,
+    isCompressed: note.isCompressed,
+    position: 0,
+    label: 0,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    hlcTimestamp: '',
+    deviceId: deviceId,
+    version: 2,
+    isDeleted: false,
+  );
+
+  /// The list beside the note renames it: past the gate that holds a page's
+  /// own write, and in none of the writes counted here.
+  void renameInList(String id, String title) =>
+      _changeInList(NoteChangeType.updated, id, title: title);
+
+  /// The list moves it to [folderId], or an Undo there brings it back.
+  void moveInList(String id, String folderId) =>
+      _changeInList(NoteChangeType.moved, id, folderId: folderId);
+
+  /// The list has it in another place of its order, or in another colour: a
+  /// change of nothing the page shows.
+  void announceUnchanged(String id, NoteChangeType type) =>
+      _changeInList(type, id);
+
+  void _changeInList(
+    NoteChangeType type,
+    String id, {
+    String? title,
+    String? folderId,
+  }) {
+    final row = _rows[id]!;
+    _announce(
+      type,
+      put(
+        id,
+        row.content!,
+        title: title ?? row.title,
+        folderId: folderId ?? row.metadata.folderId,
+      ),
+      from: row.metadata.folderId,
+    );
+  }
 
   /// A sync pull merged the delete of [id] from another device.
   void mergeDelete(String id) {
@@ -239,9 +280,14 @@ class NoteShelf extends Fake implements NoteStorageService {
     required String title,
     String? excludeId,
   }) async {
+    titlesLookedUpIn.add(folderId);
     await titleGate?.future;
-    return false;
+    return takenTitles.contains(title);
   }
+
+  /// The titles other notes have, in whichever folder is asked about.
+  final Set<String> takenTitles = {};
+  final List<String> titlesLookedUpIn = [];
 
   @override
   Future<NoteMetadata> createNote({
@@ -261,9 +307,19 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   /// Tells of a write of this device's own, in the turn that landed it.
-  NoteMetadata _announce(NoteChangeType type, NoteMetadata note) {
+  NoteMetadata _announce(
+    NoteChangeType type,
+    NoteMetadata note, {
+    String? from,
+  }) {
     _changes.add(
-      NoteChange(type: type, noteId: note.id, folderId: note.folderId),
+      NoteChange(
+        type: type,
+        noteId: note.id,
+        folderId: note.folderId,
+        sourceFolderId: type == NoteChangeType.moved ? from : null,
+        note: _rowOf(note),
+      ),
     );
     return note;
   }
@@ -284,6 +340,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     if (onlyOver != null && row.content != onlyOver) return null;
     final body = content ?? row.content!;
     writes.add(body);
+    if (title != null) titleWrites.add(title);
     return _announce(
       NoteChangeType.updated,
       put(
@@ -307,7 +364,20 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   @override
-  Future<void> deleteNote(String noteId) async => _deleted.add(noteId);
+  Future<void> deleteNote(String noteId) async {
+    buryUnannounced(noteId);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.deleted,
+        noteId: noteId,
+        folderId: _rows[noteId]?.metadata.folderId,
+      ),
+    );
+  }
+
+  /// Makes the row of [id] a tombstone nobody is told of: a page finds it by
+  /// the write it refuses.
+  void buryUnannounced(String id) => _deleted.add(id);
 
   @override
   Future<PaginatedNotes> loadNotesPaginated({
@@ -337,6 +407,40 @@ class FolderShelf extends Fake implements FolderStorageService {
   /// The folders above every one that is asked for, the top one first: none
   /// for a folder the Mac's sidebar lists.
   List<model.Folder> above = const [];
+
+  final _changes = StreamController<FolderChange>.broadcast(sync: true);
+
+  /// Has a folder's own page, which none of its services are here for, fail
+  /// as it mounts, before it has started anything.
+  bool refusesListeners = false;
+
+  @override
+  Stream<FolderChange> get changes =>
+      refusesListeners ? throw UnimplementedError('changes') : _changes.stream;
+
+  /// Gives the [known] folder another name, here or by a [remote] merge.
+  void renameKnown(String name, {bool remote = false}) {
+    final folder = known = known!.copyWith(name: name);
+    _changes.add(
+      FolderChange(
+        type: FolderChangeType.updated,
+        folderId: folder.id,
+        folder: Folder(
+          id: folder.id,
+          name: name,
+          position: 0,
+          label: 0,
+          createdAt: folder.createdAt,
+          updatedAt: folder.createdAt,
+          hlcTimestamp: '',
+          deviceId: remote ? 'other' : 'this',
+          version: 2,
+          isDeleted: false,
+        ),
+        remote: remote,
+      ),
+    );
+  }
 
   static model.Folder folder(String id) =>
       model.Folder(id: id, name: 'Name of $id', createdAt: DateTime(2026));
@@ -828,10 +932,16 @@ class Editor {
     await tester.pump();
   }
 
-  /// Gives the note [title] through the bar's rename dialog.
+  /// Gives the note [title] through the bar's rename dialog. Never by
+  /// `pumpAndSettle`: the bar's sign turns for as long as a write is out.
   Future<void> rename(WidgetTester tester, String title) async {
+    Future<void> slide() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
     tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
-    await tester.pumpAndSettle();
+    await slide();
     await tester.enterText(
       find.descendant(
         of: find.byType(Dialog),
@@ -840,7 +950,7 @@ class Editor {
       title,
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await slide();
   }
 
   /// Types [text] at the end, by the path a keystroke takes once the input

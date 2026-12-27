@@ -105,7 +105,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   Future<void>? _pressesFiled;
 
   /// The storage service's change events, for the merges a sync pull brings
-  /// into this note ([_onStorageChange]).
+  /// into this note, and in a column for what the list beside it does to it
+  /// ([_NoteEditorBeside._onNoteChange]).
   late final StreamSubscription<NoteChange> _storageChanges;
 
   /// The claims a merge ends without announcing anything ([_onClaimReleased]).
@@ -210,8 +211,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   bool _awaitingContentLoad = false;
 
   /// The folder the note lives in *now*: `widget.folderId` until the note is
-  /// moved from the page's own menu, which is why it is not read straight
-  /// off the widget.
+  /// moved, from the page's own menu or, in a column, in the list beside it,
+  /// which is why it is not read straight off the widget.
   late String _folderId = widget.folderId;
 
   /// That folder's name, for the menu's first row. Null until the read

@@ -12,6 +12,7 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_change.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -25,6 +26,8 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/widgets/generator_sheet.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
 
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
@@ -490,6 +493,7 @@ void main() {
 
         /// The menu names the folder once the page knows it ([named]).
         Future<void> openFolder(WidgetTester tester, {String? named}) async {
+          app.folders.refusesListeners = true;
           await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
           await tester.pumpAndSettle();
           await tester.tap(find.text(named ?? l10n.folders).last);
@@ -1249,7 +1253,7 @@ void main() {
             expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
             await outlastAutoSave(tester);
             expect(app.shelf.bodyOf('a'), 'alpha typed');
-            await app.shelf.deleteNote('a');
+            app.shelf.buryUnannounced('a');
             await leaveOwn(tester);
             app.shelf.loadGate = Completer<void>();
             await app.switchTo(tester, 'mine');
@@ -1372,7 +1376,7 @@ void main() {
           testInShell('closes where its note was deleted as it was left, with '
               'nothing typed', (tester) async {
             final editor = await openOwn(tester, 'a');
-            await app.shelf.deleteNote('a');
+            app.shelf.buryUnannounced('a');
             await leaveOwn(tester);
             expect(editor.isMounted, isTrue);
 
@@ -1447,7 +1451,7 @@ void main() {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          await app.shelf.deleteNote('a');
+          app.shelf.buryUnannounced('a');
           await app.openNote(tester, id: 'b');
 
           expect(editor.isMounted, isFalse);
@@ -2452,7 +2456,7 @@ void main() {
             'that keeps its text', (tester) async {
           await pump(tester);
           final editor = await claimed(tester);
-          await app.shelf.deleteNote('a');
+          app.shelf.buryUnannounced('a');
           await app.hideWindow(tester);
           app.windowComesBack(tester);
           expect(app.shelf.createdBodies, ['alpha typed']);
@@ -2655,10 +2659,11 @@ void main() {
       });
 
       group('a note deleted on this device under a seated editor', () {
+        /// The page finds the row a tombstone, and nobody told it why.
         Future<Editor> typedOverDeleted(WidgetTester tester) async {
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          await app.shelf.deleteNote('a');
+          app.shelf.buryUnannounced('a');
           return editor;
         }
 
@@ -2753,6 +2758,611 @@ void main() {
           await settle(tester);
           expect(app.shelf.createdBodies, ['alpha typed']);
           expect((await app.shelf.getNoteMetadata('new-1'))!.folderId, 'above');
+        });
+      });
+
+      group('what the list does to an open note:', () {
+        List<ColumnEntry> detail() =>
+            app.shell.controller.stackOf(ShellColumn.detail);
+        const debounce = Duration(milliseconds: 5100);
+
+        group('a rename', () {
+          testInShell('is in the bar at once and is no edit, and the text, its '
+              'caret and its undo stay', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            await tester.pump(debounce);
+            await settle(tester);
+            await editor.moveCaret(tester, 2);
+            app.shelf.writes.clear();
+
+            app.shelf.renameInList('a', 'Listed');
+            await tester.pump();
+            expect(editor.title, 'Listed');
+            expect(editor.saveStatus, SaveStatus.saved);
+            expect(editor.text, 'alpha typed');
+            expect(editor.caret, 2);
+            expect(editor.canUndo, isTrue);
+            await outlastAutoSave(tester);
+            expect(app.shelf.writes, isEmpty);
+          });
+
+          testInShell('leaves unsaved text to be stored as ever, under the new '
+              'title', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            app.shelf.renameInList('a', 'Listed');
+            await tester.pump();
+            expect(editor.saveStatus, isNot(SaveStatus.saved));
+            await editor.type(tester, ' more');
+            await tester.pump(debounce);
+            await settle(tester);
+            expect(app.shelf.writes, ['alpha typed more']);
+            expect(app.shelf.titleWrites, isEmpty);
+            expect(app.shelf.titleOf('a'), 'Listed');
+          });
+
+          testInShell('reaches a page under others, which the way back to it '
+              'names', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await app.openNote(tester, id: 'b', from: detailPage());
+            app.shelf.renameInList('a', 'Listed');
+            await settle(tester);
+            expect(detail().first.title.value, 'Listed');
+
+            unawaited(AppNavigator.goBack());
+            await settle(tester);
+            expect(PageSeat.of(editor.page)!.isShown, isTrue);
+            expect(editor.title, 'Listed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.writes, isEmpty);
+          });
+
+          testInShell('to nothing is a rename too', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            app.shelf.renameInList('a', '');
+            await tester.pump();
+            expect(editor.title, isNot('Title of a'));
+            await editor.type(tester, ' typed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleOf('a'), '');
+            expect(app.shelf.titleWrites, isEmpty);
+          });
+
+          testInShell('before the text has loaded holds, though what is read '
+              'then is older', (tester) async {
+            await pump(tester);
+            app.shelf.heldReads = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            app.shelf.renameInList('a', 'Listed');
+            await tester.pump();
+            app.shelf.heldReads!.complete();
+            await settleUntil(tester, () => editor.isReady);
+            await settle(tester);
+            expect(editor.title, 'Listed');
+            await editor.type(tester, ' typed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleOf('a'), 'Listed');
+            expect(app.shelf.titleWrites, isEmpty);
+          });
+
+          testInShell('that the row it was opened by did not show yet is taken '
+              'from what is read', (tester) async {
+            await pump(tester);
+            app.shelf.loadGate = Completer<void>();
+            final row = await app.shelf.getNoteMetadata('a');
+            app.shelf
+              ..renameInList('a', 'Listed')
+              ..moveInList('a', 'other');
+            unawaited(
+              AppNavigator.toNoteEditor(
+                tester.element(find.text('page list')),
+                folderId: editorFolder,
+                noteId: 'a',
+                metadata: row,
+              ),
+            );
+            await settle(tester);
+            app.shelf.loadGate!.complete();
+            await settle(tester);
+            expect(
+              tester.widget<NoteAppBar>(find.byType(NoteAppBar)).title,
+              'Listed',
+            );
+            expect(detail().single.destination?.folderId, 'other');
+            await outlastAutoSave(tester);
+            expect(app.shelf.writes, isEmpty);
+          });
+
+          testInShell('takes the place of a title typed before it, and a '
+              'title typed after it is written', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.rename(tester, 'Mine');
+            app.shelf.renameInList('a', 'Listed');
+            await tester.pump();
+            expect(editor.title, 'Listed');
+            expect(editor.saveStatus, SaveStatus.saved);
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleWrites, isEmpty);
+
+            await editor.rename(tester, 'Mine after all');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleWrites, ['Mine after all']);
+            expect(editor.title, 'Mine after all');
+          });
+
+          testInShell('is what a taken title falls back to', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            app.shelf.renameInList('a', 'Listed');
+            await editor.rename(tester, 'Taken');
+            app.shelf.takenTitles.add('Taken');
+            await editor.type(tester, ' typed');
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.titleOf('a'), 'Listed');
+          });
+
+          testInShell('stands over a title of the page that is being written', (
+            tester,
+          ) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            app.shelf.updateGate = Completer<void>();
+            await editor.rename(tester, 'Mine');
+            await tester.pump(debounce);
+            app.shelf.renameInList('a', 'Listed');
+            await tester.pump();
+            expect(editor.title, 'Listed');
+            app.shelf.updateGate!.complete();
+            await outlastAutoSave(tester);
+
+            expect(app.shelf.titleWrites, ['Mine', 'Listed']);
+            expect(app.shelf.titleOf('a'), 'Listed');
+            expect(editor.title, 'Listed');
+          });
+
+          testInShell('stands over one that is still being looked up', (
+            tester,
+          ) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.rename(tester, 'Mine');
+            app.shelf.titleGate = Completer<void>();
+            await editor.type(tester, ' typed');
+            await tester.pump(debounce);
+            app.shelf.renameInList('a', 'Listed');
+            app.shelf.titleGate!.complete();
+            await outlastAutoSave(tester);
+
+            expect(app.shelf.titleWrites, isEmpty);
+            expect(app.shelf.titleOf('a'), 'Listed');
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+          });
+
+          testInShell('is not what the page makes of its own title as it is '
+              'written, with a newer one typed meanwhile', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            app.shelf.updateGate = Completer<void>();
+            await editor.rename(tester, 'Mine');
+            await tester.pump(debounce);
+            await editor.rename(tester, 'Mine too');
+            app.shelf.updateGate!.complete();
+            await settle(tester);
+            expect(editor.title, 'Mine too');
+            await outlastAutoSave(tester);
+            expect(app.shelf.titleWrites, ['Mine', 'Mine too']);
+          });
+        });
+
+        group('a move', () {
+          Future<void> expectFolder(WidgetTester tester, String name) async {
+            await tester.tap(
+              find.bySemanticsIdentifier(SemanticsIds.editorMore),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text(name), findsOneWidget);
+            await tester.tapAt(Offset.zero);
+            await tester.pumpAndSettle();
+          }
+
+          testInShell('and its Undo are in the menu, in the title check and in '
+              'the place the next launch finds', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            for (final folder in ['other', editorFolder]) {
+              app.folders.known = FolderShelf.folder(folder);
+              app.shelf.moveInList('a', folder);
+              await settle(tester);
+              expect(detail().single.destination?.folderId, folder);
+              expect(
+                app.shell.history.stack.last,
+                NavDestination.note(noteId: 'a', folderId: folder),
+              );
+              await expectFolder(tester, app.folders.known!.name);
+              expect(app.shelf.writes, isEmpty);
+              expect(find.byType(OverlaySnackbarBody), findsNothing);
+
+              await editor.rename(tester, 'Mine in $folder');
+              app.shelf.titlesLookedUpIn.clear();
+              await outlastAutoSave(tester);
+              expect(app.shelf.titlesLookedUpIn, [folder]);
+              app.shelf.writes.clear();
+            }
+          });
+
+          testInShell('has the text of a page under others kept where the note '
+              'went', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await app.openNote(tester, id: 'b', from: detailPage());
+            app.shelf.moveInList('a', 'other');
+            await settle(tester);
+            expect(detail().first.destination?.folderId, 'other');
+
+            await editor.type(tester, ' typed');
+            app.shelf.buryUnannounced('a');
+            PageSeat.of(editor.page)!.leave();
+            await settle(tester);
+            expect(app.shelf.createdBodies, ['alpha typed']);
+            final kept = await app.shelf.getNoteMetadata('new-1');
+            expect(kept!.folderId, 'other');
+          });
+
+          testInShell('of its folder to another name shows in the menu, here '
+              'and by a sync', (tester) async {
+            await pump(tester);
+            app.folders.known = FolderShelf.folder(editorFolder);
+            await app.openNote(tester, id: 'a');
+            app.folders.renameKnown('Here');
+            await tester.pump();
+            await expectFolder(tester, 'Here');
+            app.folders.renameKnown('Elsewhere', remote: true);
+            await tester.pump();
+            await expectFolder(tester, 'Elsewhere');
+          });
+        });
+
+        group('a delete', () {
+          /// Nothing written, nothing kept as a new note, now or later, and
+          /// nobody told.
+          Future<void> expectSilence(WidgetTester tester) async {
+            await settle(tester);
+            expect(find.byType(OverlaySnackbarBody), findsNothing);
+            expect(find.byType(SnackBar), findsNothing);
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha');
+            expect(app.shelf.created, isEmpty);
+          }
+
+          testInShell('closes it at once and leaves the list the keys', (
+            tester,
+          ) async {
+            final list = _NoteList();
+            addTearDown(list.dispose);
+            await pump(tester, list: list);
+            final editor = await app.openNote(tester, id: 'a');
+            list.scroll.jumpTo(120);
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            expect(detail(), isEmpty);
+            expect(list.scroll.offset, 120);
+            expect(list.keys.hasPrimaryFocus, isTrue);
+            await expectSilence(tester);
+          });
+
+          testInShell('takes what was typed a moment before with it', (
+            tester,
+          ) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            await expectSilence(tester);
+          });
+
+          testInShell('takes the write that is out with it', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            app.shelf.updateGate = Completer<void>();
+            await editor.type(tester, ' typed');
+            await tester.pump(debounce);
+            await editor.type(tester, ' more');
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            app.shelf.updateGate!.complete();
+            await expectSilence(tester);
+          });
+
+          testInShell('before the text has loaded closes it', (tester) async {
+            await pump(tester);
+            app.shelf.loadGate = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            app.shelf.loadGate!.complete();
+            await expectSilence(tester);
+          });
+
+          testInShell('takes it from beneath others, which stay', (
+            tester,
+          ) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            final over = await app.openNote(
+              tester,
+              id: 'b',
+              from: detailPage(),
+            );
+            await over.type(tester, ' typed');
+            await tester.pump(debounce);
+            await settle(tester);
+            await editor.type(tester, ' more');
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            expect(over.isMounted, isTrue);
+            expect(over.text, 'beta typed');
+            expect(detail().single.destination?.noteId, 'b');
+            await outlastAutoSave(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.created, isEmpty);
+          });
+
+          testInShell('under its own panel takes it, and the panel is left to '
+              'close', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            editor.openGenerator();
+            final panel = find.byType(GeneratorSheet);
+            await settleUntil(tester, () => panel.evaluate().isNotEmpty);
+            await tester.pumpAndSettle();
+            await app.shelf.deleteNote('a');
+            await settle(tester);
+            expect(editor.isMounted, isFalse);
+            expect(panel, findsOneWidget);
+
+            await tester.tap(
+              find.bySemanticsIdentifier(SemanticsIds.generatorInsert),
+            );
+            await settleUntil(tester, () => panel.evaluate().isEmpty);
+            expect(tester.takeException(), isNull);
+            await expectSilence(tester);
+          });
+
+          testInShell('leaves another device\'s text the way the page\'s own '
+              'Delete does', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            app.shelf.failsCreates = true;
+            app.shelf.merge('a', 'theirs');
+            await settle(tester);
+            app.shelf.failsCreates = false;
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            await outlastAutoSave(tester);
+            expect(app.shelf.createdBodies, ['theirs']);
+          });
+        });
+
+        // A page that takes itself away is no pick, and calls none off (D28 of
+        // `docs/macos-seam.md`).
+        group('with a pick that waits', () {
+          /// The menu's Delete, by single frames: the bar's sign turns while
+          /// the write is out.
+          Future<void> deleteFromMenu(WidgetTester tester) async {
+            Future<void> tap(Finder button) async {
+              await settleUntil(tester, () => button.evaluate().isNotEmpty);
+              await tester.pump(const Duration(milliseconds: 500));
+              await tester.tap(button);
+              await tester.pump();
+            }
+
+            await tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
+            await tap(find.text(l10n.deleteNote));
+            await tap(find.text(l10n.delete));
+          }
+
+          final deletes = <String, Future<void> Function(WidgetTester)>{
+            "the page's own Delete": deleteFromMenu,
+            'a delete in the list': (_) => app.shelf.deleteNote('a'),
+          };
+
+          for (final MapEntry(key: name, value: delete) in deletes.entries) {
+            testInShell('for the write of the page, $name closes that, and the '
+                'pick opens its note', (tester) async {
+              await pump(tester);
+              final editor = await app.openNote(tester, id: 'a');
+              await editor.type(tester, ' typed');
+              app.shelf.updateGate = Completer<void>();
+              await app.pickNote(tester, id: 'b');
+              await settle(tester);
+              expect(detail().single.destination?.noteId, 'a');
+
+              await delete(tester);
+              await settleUntil(tester, () => !editor.isMounted);
+              await settle(tester);
+              expect(detail().single.destination?.noteId, 'b');
+              expect(find.text(l10n.noteKeptOpenUnsaved), findsNothing);
+
+              app.shelf.updateGate!.complete();
+              await outlastAutoSave(tester);
+              expect(detail().single.destination?.noteId, 'b');
+              expect(app.shelf.bodyOf('a'), 'alpha');
+              expect(app.shelf.writes, isEmpty);
+              expect(app.shelf.created, isEmpty);
+            });
+          }
+
+          testInShell('for the write of the page, a delete from another device '
+              'keeps its text and lets the pick go on', (tester) async {
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            app.shelf.updateGate = Completer<void>();
+            await app.pickNote(tester, id: 'b');
+            await settle(tester);
+            app.shelf.mergeDelete('a');
+            await settle(tester);
+            app.shelf.updateGate!.complete();
+            await settleUntil(tester, () => !editor.isMounted);
+            await settle(tester);
+
+            expect(detail().single.destination?.noteId, 'b');
+            expect(find.text(l10n.noteKeptOpenUnsaved), findsNothing);
+            await outlastAutoSave(tester);
+            expect(app.shelf.createdBodies, ['alpha typed']);
+          });
+
+          /// The note a with b over it, whose write is out, and a pick of [id]
+          /// that waits for that.
+          Future<(Editor, Editor)> pickOverTwo(
+            WidgetTester tester, {
+            required String id,
+          }) async {
+            app.shelf.put('c', 'gamma', title: 'Title of c');
+            await pump(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            final over = await app.openNote(
+              tester,
+              id: 'b',
+              from: detailPage(),
+            );
+            await over.type(tester, ' typed');
+            app.shelf.updateGate = Completer<void>();
+            await app.pickNote(tester, id: id);
+            await settle(tester);
+            expect(detail(), hasLength(2));
+            return (editor, over);
+          }
+
+          testInShell('for the page over it, a delete in the list closes it, '
+              'and the pick is that one\'s to let go or to refuse', (
+            tester,
+          ) async {
+            final (editor, over) = await pickOverTwo(tester, id: 'c');
+            app.shelf.failsUpdates = true;
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            expect(detail().single.destination?.noteId, 'b');
+            app.shelf.updateGate!.complete();
+            await untilKeptOpen(tester);
+            await settle(tester);
+            expect(detail().single.destination?.noteId, 'b');
+            expect(over.text, 'beta typed');
+
+            app.shelf.failsUpdates = false;
+            await app.pickNote(tester, id: 'c');
+            await settleUntil(tester, () => !over.isMounted);
+            expect(detail().single.destination?.noteId, 'c');
+            expect(app.shelf.writes, ['beta typed']);
+          });
+
+          testInShell('for the page over it, a delete in the list closes it, '
+              'and the note that was picked comes', (tester) async {
+            final (editor, over) = await pickOverTwo(tester, id: 'c');
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            expect(over.isMounted, isTrue);
+            app.shelf.updateGate!.complete();
+            await settleUntil(tester, () => !over.isMounted);
+            await settle(tester);
+            expect(detail().single.destination?.noteId, 'c');
+            expect(app.shelf.writes, ['beta typed']);
+            expect(find.text(l10n.noteKeptOpenUnsaved), findsNothing);
+          });
+
+          testInShell('for the page over it, the page that was picked goes, '
+              'and that one stays', (tester) async {
+            final (editor, over) = await pickOverTwo(tester, id: 'a');
+            await app.shelf.deleteNote('a');
+            await tester.pump();
+            expect(editor.isMounted, isFalse);
+            app.shelf.updateGate!.complete();
+            await outlastAutoSave(tester);
+            expect(detail().single.destination?.noteId, 'b');
+            expect(over.isMounted, isTrue);
+            expect(app.shelf.writes, ['beta typed']);
+          });
+
+          testInShell('for the page over it, a delete from another device is '
+              'said once that one has refused and gone', (tester) async {
+            final (editor, over) = await pickOverTwo(tester, id: 'c');
+            app.shelf
+              ..mergeDelete('a')
+              ..failsUpdates = true
+              ..updateGate!.complete();
+            await untilKeptOpen(tester);
+            expect(detail(), hasLength(2));
+
+            app.shelf.failsUpdates = false;
+            unawaited(AppNavigator.goBack());
+            await settleUntil(tester, () => !editor.isMounted);
+            await settle(tester);
+            expect(over.isMounted, isFalse);
+            expect(detail(), isEmpty);
+            expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
+            expect(app.shelf.bodyOf('b'), 'beta typed');
+          });
+        });
+
+        testInShell('nothing for a label, another order, another note or its '
+            'own save', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await tester.pump(debounce);
+          await settle(tester);
+          app.shelf
+            ..writes.clear()
+            ..failsReads = true;
+          app.folders.known = FolderShelf.folder(editorFolder);
+
+          for (final change in [
+            () => app.shelf.announceUnchanged('a', NoteChangeType.labelled),
+            () => app.shelf.announceUnchanged('a', NoteChangeType.updated),
+            () => app.shelf.announceUnchanged('a', NoteChangeType.created),
+            () => app.shelf.announceUnchanged('a', NoteChangeType.moved),
+            () => app.shelf.renameInList('b', 'Listed'),
+            () => app.shelf.moveInList('b', 'other'),
+          ]) {
+            change();
+            expect(editor.page.dirty, isFalse);
+          }
+          expect(editor.saveStatus, SaveStatus.saved);
+          await outlastAutoSave(tester);
+          expect(app.shelf.writes, isEmpty);
+          expect(editor.title, 'Title of a');
+        });
+
+        testInShell('nothing over the window, where a page shows the note as '
+            'it opened it', (tester) async {
+          await pump(tester, seated: false);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shelf
+            ..renameInList('a', 'Listed')
+            ..moveInList('a', 'other');
+          await settle(tester);
+          expect(editor.title, 'Title of a');
+          await app.shelf.deleteNote('a');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
         });
       });
 

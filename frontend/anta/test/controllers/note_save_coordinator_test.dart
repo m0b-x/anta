@@ -5,12 +5,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart'
-    show NoteWriteRefusedException;
+    show NoteWriteRefusedException, OptimizedNoteBloc;
 import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
 import 'package:anta/constants/app_constants.dart';
 import 'package:anta/controllers/note_save_coordinator.dart';
+import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
+import 'package:anta/repositories/note_repository.dart' show NoteRepository;
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/note_storage_service.dart';
+
+import '../database/support/db_test_support.dart';
 
 /// The editor's persistence contract, driven through a real
 /// [AutoSaveService] with the timings shortened.
@@ -1634,6 +1639,169 @@ void main() {
 
         expect(h.events, isEmpty);
       });
+    });
+  });
+
+  /// The note renamed beside the page: what is announced of its row is told
+  /// apart from the page's own writes, and what they hold is given up for it.
+  group('adoptRename', () {
+    test('is told from the page\'s own title and from a body write', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        expect(h.coordinator.adoptRename('Original'), isFalse);
+
+        h.updateGate = Completer<void>();
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, 'Mine');
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        expect(h.coordinator.renames, 0);
+
+        expect(h.coordinator.adoptRename('Listed'), isTrue);
+        expect(h.coordinator.originalTitle, 'Listed');
+        expect(h.coordinator.renames, 1);
+        h.dispose();
+      });
+    });
+
+    test('has the next body write carry no title, and one that is taken fall '
+        'back to it', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator.adoptRename(h.title = 'Listed');
+        async.elapse(_Harness.debounce);
+        expect(h.updates, isEmpty);
+
+        h.type('v1');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, isNull);
+        expect(h.updates.single.content, 'v1');
+
+        h.taken.add('taken');
+        h.rename('Taken');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.last.title, 'Listed');
+        h.dispose();
+      });
+    });
+
+    test('drops the title of a write that waits for its lookup, and the write '
+        'where that was all it held', () {
+      for (final withBody in [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          h.lookupGate = Completer<void>();
+          h.rename('Mine');
+          if (withBody) h.type('v1');
+          async.elapse(_Harness.debounce);
+          h.coordinator.adoptRename(h.title = 'Listed');
+          h.lookupGate!.complete();
+          async.elapse(_Harness.debounce);
+
+          expect(
+            [for (final write in h.updates) (write.title, write.content)],
+            [if (withBody) (null, 'v1')],
+          );
+          h.dispose();
+        });
+      }
+    });
+
+    test('is written once more behind a title that was out as it came', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        final out = h.updateGate = Completer<void>();
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.coordinator.adoptRename(h.title = 'Listed'), isTrue);
+        h.updateGate = null;
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        out.complete();
+        async.elapse(_Harness.debounce);
+        expect(h.updates.map((write) => write.title), ['Mine', 'Listed']);
+        h.dispose();
+      });
+    });
+
+    test('a title that came by a merge is no rename later', () {
+      final h = _Harness.existing();
+      h.coordinator.rowMergedAs('Merged');
+      expect(h.coordinator.adoptRename('Merged'), isFalse);
+      expect(h.coordinator.adoptRename('Listed'), isTrue);
+      h.dispose();
+    });
+
+    /// The order the above relies on is the repository's: the change of a
+    /// write is heard before the write is over, whoever else writes meanwhile.
+    test('over the real repository, whichever write lands first', () async {
+      final db = await openTestDatabase();
+      final storage = NoteStorageService(
+        repository: NoteRepository(database: db),
+      );
+      final pageBloc = OptimizedNoteBloc(storageService: storage);
+      final listBloc = OptimizedNoteBloc(storageService: storage);
+      for (final listFirst in [false, true]) {
+        // One each: a title is refused where a sibling has it.
+        final folder = await db.folderDao.createFolder(name: '$listFirst');
+        final note = await storage.createNote(
+          folderId: folder.id,
+          title: 'Original',
+          content: 'body',
+        );
+        var title = note.title;
+        final coordinator = NoteSaveCoordinator(
+          folderId: folder.id,
+          noteId: note.id,
+          originalTitle: title,
+          title: () => title,
+          content: () => 'body',
+          titleExists: ({required title, excludeId}) async => false,
+          dispatch: pageBloc.add,
+          onDuplicateTitle: (_) {},
+          autoSaveFactory: ({required onSave, required onChangeDetected}) =>
+              AutoSaveService(
+                onSave: onSave,
+                onChangeDetected: onChangeDetected,
+                debounceDelay: const Duration(milliseconds: 20),
+              ),
+        )..start();
+        final heard = <String>[];
+        final changes = storage.changes.listen((change) {
+          if (change.type != NoteChangeType.updated) return;
+          final row = change.note!.title;
+          heard.add(row);
+          if (coordinator.adoptRename(row)) title = row;
+        });
+
+        title = 'Mine alone ';
+        coordinator.onContentChanged();
+        await coordinator.forceSave();
+        expect(heard, ['Mine alone ']);
+        expect(coordinator.renames, 0);
+
+        title = 'Mine';
+        coordinator.onContentChanged();
+        final rename = UpdateOptimizedNote(noteId: note.id, title: 'Listed');
+        if (listFirst) listBloc.add(rename);
+        final own = coordinator.forceSave();
+        await pumpEventQueue(times: 1);
+        if (!listFirst) listBloc.add(rename);
+        await own;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        final row = await db.noteDao.getNoteById(note.id);
+        expect(heard, containsAll(['Mine', 'Listed']));
+        expect(row!.title, title, reason: 'heard $heard');
+        if (!listFirst) expect(title, 'Listed');
+        coordinator.dispose();
+        await changes.cancel();
+      }
+      await pageBloc.close();
+      await listBloc.close();
+      await db.close();
     });
   });
 

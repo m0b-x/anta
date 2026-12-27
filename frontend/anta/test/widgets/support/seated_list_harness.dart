@@ -15,6 +15,7 @@ import 'package:anta/bloc/optimized_folder/optimized_folder_bloc.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
+import 'package:anta/database/database.dart' as db;
 import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/models/content_item.dart';
 import 'package:anta/models/export_format.dart';
@@ -265,9 +266,26 @@ class NotesLibrary {
 
   /// Another device's new name for the folder [id].
   void renameFolder(String id, String name) {
-    folders[id] = folders[id]!.copyWith(name: name);
+    final folder = folders[id] = folders[id]!.copyWith(name: name);
     folderStorage._changes.add(
-      FolderChange(type: FolderChangeType.updated, folderId: id, remote: true),
+      FolderChange(
+        type: FolderChangeType.updated,
+        folderId: id,
+        folder: db.Folder(
+          id: id,
+          name: name,
+          parentId: folder.parentId,
+          position: 0,
+          label: 0,
+          createdAt: folder.createdAt,
+          updatedAt: folder.createdAt,
+          hlcTimestamp: '',
+          deviceId: 'other',
+          version: 2,
+          isDeleted: false,
+        ),
+        remote: true,
+      ),
     );
   }
 
@@ -312,16 +330,41 @@ class NotesLibrary {
   void removeNote(String id) =>
       _announce(NoteChangeType.deleted, notes.remove(id)!);
 
-  void _announce(NoteChangeType type, NoteMetadata note, {String? from}) =>
-      noteStorage._changes.add(
-        NoteChange(
-          type: type,
-          noteId: note.id,
-          folderId: note.folderId,
-          sourceFolderId: from,
-          remote: true,
-        ),
-      );
+  /// As the repository tells of it: with the row, which only a delete has none
+  /// of.
+  void _announce(
+    NoteChangeType type,
+    NoteMetadata note, {
+    String? from,
+    bool remote = true,
+  }) => noteStorage._changes.add(
+    NoteChange(
+      type: type,
+      noteId: note.id,
+      folderId: note.folderId,
+      sourceFolderId: from,
+      note: type == NoteChangeType.deleted
+          ? null
+          : db.Note(
+              id: note.id,
+              folderId: note.folderId,
+              title: note.title,
+              preview: note.preview,
+              contentLength: note.contentLength,
+              chunkCount: note.chunkCount,
+              isCompressed: note.isCompressed,
+              position: note.position,
+              label: 0,
+              createdAt: note.createdAt,
+              updatedAt: note.updatedAt,
+              hlcTimestamp: '',
+              deviceId: remote ? 'other' : 'this',
+              version: 2,
+              isDeleted: false,
+            ),
+      remote: remote,
+    ),
+  );
 }
 
 /// [FolderStorageService] over a [NotesLibrary]; a member the browser does not
@@ -591,14 +634,34 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     ItemLabel label = ItemLabel.none,
   }) async {
     final note = _library.addNote(title, title, folderId: folderId);
-    _changes.add(
-      NoteChange(
-        type: NoteChangeType.created,
-        noteId: note.id,
-        folderId: folderId,
-      ),
-    );
+    _library._announce(NoteChangeType.created, note, remote: false);
     return note;
+  }
+
+  @override
+  Future<NoteMetadata?> updateNote({
+    required String noteId,
+    String? title,
+    String? content,
+    NoteMetadata? current,
+    String? onlyOver,
+  }) async {
+    final note = _library.notes[noteId];
+    if (note == null) return null;
+    final updated = _library.notes[noteId] = note.copyWith(title: title);
+    _library._announce(NoteChangeType.updated, updated, remote: false);
+    return updated;
+  }
+
+  @override
+  Future<void> deleteNote(String noteId) => deleteNotes([noteId]);
+
+  @override
+  Future<void> deleteNotes(List<String> noteIds) async {
+    final gone = [for (final id in noteIds) ?_library.notes.remove(id)];
+    for (final note in gone) {
+      _library._announce(NoteChangeType.deleted, note, remote: false);
+    }
   }
 
   @override
