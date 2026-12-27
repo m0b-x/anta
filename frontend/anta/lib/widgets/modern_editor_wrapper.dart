@@ -8,6 +8,7 @@ import 'package:re_editor/re_editor.dart';
 import '../constants/app_constants.dart';
 import '../controllers/list_indent_action.dart';
 import '../controllers/shortcut_applier.dart';
+import '../core/mac_layout.dart';
 import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/markdown_constants.dart';
@@ -204,6 +205,13 @@ class ModernEditorWrapper extends StatefulWidget {
   @visibleForTesting
   static int debugZoneResolveCount = 0;
 
+  /// Number of times a line's tap zones have been enumerated for a mouse
+  /// that hovers since the counter was last reset. Only exists so tests can
+  /// pin that a mouse moving within one line runs the grammars once;
+  /// nothing in the app reads it.
+  @visibleForTesting
+  static int debugHoverResolveCount = 0;
+
   @override
   State<ModernEditorWrapper> createState() => _ModernEditorWrapperState();
 }
@@ -231,6 +239,29 @@ class _TapClaim {
   final VoidCallback action;
 }
 
+/// The tap zones of the line a mouse rests on, with everything they were
+/// enumerated from. A mouse asks with every movement, and a line's zones
+/// change only when one of these does.
+class _HoverZones {
+  const _HoverZones({
+    required this.index,
+    required this.lineText,
+    required this.revealed,
+    required this.caretOffset,
+    required this.inFence,
+    required this.enabled,
+    required this.zones,
+  });
+
+  final int index;
+  final String? lineText;
+  final bool revealed;
+  final int? caretOffset;
+  final bool inFence;
+  final EditorTapZones enabled;
+  final List<EditorTapZone> zones;
+}
+
 class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   late final SelectionToolbarController _toolbarController;
 
@@ -249,6 +280,9 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   /// The pending tap claim (see [_claimTapAction] / [_consumeTapAction]).
   _TapClaim? _tapClaim;
 
+  /// What [_wouldClaimTap] last enumerated: the one line under the mouse.
+  _HoverZones? _hoverZones;
+
   /// Claims taps on checkbox boxes and concealed links at pointer level
   /// (via the fork's [CodeEditorTapInterceptor]) so the editor never
   /// moves the caret, never requests focus (no keyboard rise on an
@@ -263,6 +297,8 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
       CodeEditorTapInterceptor(
         shouldIntercept: (position) => _claimTapAction(position) != null,
         zonesOf: _semanticsZonesOf,
+        wouldIntercept: MacLayout.active ? _wouldClaimTap : null,
+        overTextOnly: MacLayout.active,
         onTap: (position) {
           // The tap was claimed — it must not double as a ghost-arming
           // tap, or the action's own controller notification could
@@ -630,6 +666,57 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
             action: action,
           );
     return action;
+  }
+
+  /// Whether [_claimTapAction] would claim a tap at [position], asked for a
+  /// mouse that only moves over the text. It leaves the pending claim alone
+  /// and answers from [EditorInputPolicy.zonesOf], which agrees with
+  /// `resolveTap` offset by offset, so one enumeration serves the whole
+  /// line until something it was read from changes.
+  bool _wouldClaimTap(CodeLinePosition position) {
+    final lineIndex = position.index;
+    final lineText = _lineTextAt(lineIndex);
+    final selection = widget.controller.selection;
+    final revealed = MarkdownEditorSpanBuilder.revealsLine(
+      focused: widget.focusNode.hasFocus,
+      findActive: widget.revealWhenUnfocused?.value ?? false,
+      selection: selection,
+      index: lineIndex,
+    );
+    final caretOffset = revealed
+        ? MarkdownEditorSpanBuilder.caretOffsetOn(selection, lineIndex)
+        : null;
+    final inFence = widget.isFenceLine?.call(lineIndex) ?? false;
+    var hover = _hoverZones;
+    if (hover == null ||
+        hover.index != lineIndex ||
+        hover.revealed != revealed ||
+        hover.caretOffset != caretOffset ||
+        hover.inFence != inFence ||
+        !identical(hover.enabled, _enabledZones) ||
+        hover.lineText != lineText) {
+      ModernEditorWrapper.debugHoverResolveCount++;
+      hover = _HoverZones(
+        index: lineIndex,
+        lineText: lineText,
+        revealed: revealed,
+        caretOffset: caretOffset,
+        inFence: inFence,
+        enabled: _enabledZones,
+        zones: EditorInputPolicy.zonesOf(
+          lineText: lineText,
+          lineIndex: lineIndex,
+          lineRevealed: revealed,
+          inFence: inFence,
+          zones: _enabledZones,
+          caretOffset: caretOffset,
+        ),
+      );
+      _hoverZones = hover;
+    }
+    return hover.zones.any(
+      (zone) => position.offset >= zone.start && position.offset < zone.end,
+    );
   }
 
   /// The renderer's reveal gate, from the same two inputs it reads:

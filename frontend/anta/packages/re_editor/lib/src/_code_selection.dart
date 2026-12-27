@@ -128,7 +128,9 @@ class _CodeSelectionGestureDetectorState
     if (interceptor == null) {
       return false;
     }
-    final CodeLinePosition? tapped = render?.positionAt(position: position);
+    final _CodeFieldRender? render = this.render;
+    final CodeLinePosition? tapped = render?.interceptPositionAt(
+        interceptor, render.globalToLocal(position));
     if (tapped == null || !interceptor.shouldIntercept(tapped)) {
       return false;
     }
@@ -438,6 +440,7 @@ class _CodeSelectionGestureDetectorState
               return;
             }
             _tapping = render?.isValidPointer2(event.position) ?? false;
+            render?.isPressed = true;
             // A trick, delay the focus request here to avoid loss.
             Future(() {
               if (mounted) {
@@ -462,6 +465,7 @@ class _CodeSelectionGestureDetectorState
             }
             _onDesktopTapDown(downOffset);
             _tapping = true;
+            render?.isPressed = true;
             _cancelInterceptedTap();
             Future(() {
               if (mounted) {
@@ -470,6 +474,7 @@ class _CodeSelectionGestureDetectorState
             });
           },
           onPointerUp: (event) {
+            render?.isPressed = false;
             if (_interceptedTapPointer == event.pointer &&
                 _finishInterceptedTap(event.position)) {
               _suppressEnsureInputOnTapUp = true;
@@ -479,6 +484,7 @@ class _CodeSelectionGestureDetectorState
             _onDesktopTapUp(event.position);
           },
           onPointerCancel: (event) {
+            render?.isPressed = false;
             if (_interceptedTapPointer == null ||
                 _interceptedTapPointer == event.pointer) {
               _cancelInterceptedTap();

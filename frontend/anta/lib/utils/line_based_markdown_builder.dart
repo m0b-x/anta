@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/markdown_constants.dart';
+import '../core/mac_layout.dart';
 import 'ghost_text.dart';
 import 'markdown_callout_syntax.dart';
 import 'markdown_chunker.dart';
@@ -921,6 +922,27 @@ class LineBasedMarkdownBuilder {
       lineEnd,
     );
 
+    Widget box = GestureDetector(
+      onTap: checkboxRecognizer?.onTap,
+      child: Text(
+        '$checkboxChar ',
+        textScaler: _scaledByParagraph,
+        style: baseStyle.copyWith(
+          color: marked && state != '-'
+              ? style.primaryColor
+              : style.textColor.withValues(alpha: 0.7),
+        ),
+      ),
+    );
+    // A span with a recognizer shows the hand by itself; a widget does not,
+    // and a selectable text lays its own I-beam over any region around it.
+    if (MacLayout.active && checkboxRecognizer != null) {
+      box = DefaultSelectionStyle.merge(
+        mouseCursor: SystemMouseCursors.click,
+        child: box,
+      );
+    }
+
     // WidgetSpan gives a hanging indent so wrapped lines align under the
     // content; nesting is a left padding proportional to [level].
     return TextSpan(
@@ -934,18 +956,7 @@ class LineBasedMarkdownBuilder {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GestureDetector(
-                    onTap: checkboxRecognizer?.onTap,
-                    child: Text(
-                      '$checkboxChar ',
-                      textScaler: _scaledByParagraph,
-                      style: baseStyle.copyWith(
-                        color: marked && state != '-'
-                            ? style.primaryColor
-                            : style.textColor.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ),
+                  box,
                   Expanded(
                     child: Text.rich(
                       contentSpan,

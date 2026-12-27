@@ -199,15 +199,28 @@ class CodeEditorStyle {
 /// (label + tap action) under the text field, and a tap on such a node
 /// runs [shouldIntercept] followed by [onTap] — the same pair a pointer
 /// tap produces. Leave it null to contribute no child nodes at all.
+/// [wouldIntercept] is [shouldIntercept] asked by a mouse that only moves
+/// over the text: it says whether a press there would be claimed and must
+/// leave no trace, since it comes with every movement. The pointer is a
+/// hand where it answers true. Left null, the whole text shows the I-beam.
 class CodeEditorTapInterceptor {
   final bool Function(CodeLinePosition position) shouldIntercept;
   final void Function(CodeLinePosition position) onTap;
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? zonesOf;
+  final bool Function(CodeLinePosition position)? wouldIntercept;
+
+  /// Whether a press is offered for interception only where it is on drawn
+  /// text. Off, a press in a margin, above the first line or past a row's
+  /// end is offered with the nearest position, which suits a finger; a
+  /// margin a hand wide must not toggle the box beside it.
+  final bool overTextOnly;
 
   const CodeEditorTapInterceptor({
     required this.shouldIntercept,
     required this.onTap,
     this.zonesOf,
+    this.wouldIntercept,
+    this.overTextOnly = false,
   });
 }
 
@@ -707,6 +720,7 @@ class _CodeEditorState extends State<CodeEditor> {
       semanticsZonesOf:
           widget.tapInterceptor?.zonesOf == null ? null : _semanticsZonesOf,
       onSemanticsPerformZone: _handleSemanticsPerformZone,
+      tapInterceptor: widget.tapInterceptor,
     );
     final Widget detector = _CodeSelectionGestureDetector(
         controller: _editingController,

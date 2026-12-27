@@ -56,6 +56,20 @@ class CodeFieldRenderForTesting {
   List<int> get displayedLineIndices => _render._displayParagraphs
       .map((CodeLineRenderParagraph p) => p.index)
       .toList(growable: false);
+
+  /// Where the characters from [start] to [end] of line [index] are drawn,
+  /// in global coordinates, one rect per run; empty for a line that is not
+  /// laid out.
+  List<Rect> rectsOf(int index, int start, int end) {
+    final Offset origin = _render.localToGlobal(-_render.paintOffset);
+    return [
+      for (final CodeLineRenderParagraph p in _render._displayParagraphs)
+        if (p.index == index)
+          for (final Rect rect
+              in p.getRangeRects(TextRange(start: start, end: end)))
+            rect.shift(p.offset + origin),
+    ];
+  }
 }
 
 /// Replaces the monotonic clock the controller's typing undo grouping

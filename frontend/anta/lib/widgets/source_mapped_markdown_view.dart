@@ -5,6 +5,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../constants/app_spacing.dart';
 import '../constants/markdown_constants.dart';
+import '../core/mac_layout.dart';
 import '../models/dev_options.dart';
 import '../models/checkbox_toggle_info.dart';
 import '../services/markdown_render_service.dart';
@@ -476,7 +477,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     final debugEnabled = showColors || showBorders;
 
     // SelectionArea enables text selection across all chunks
-    return SelectionArea(
+    final Widget view = SelectionArea(
       child: ScrollablePositionedList.builder(
         itemScrollController: _itemScrollController,
         itemPositionsListener: _itemPositionsListener,
@@ -569,6 +570,10 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         },
       ),
     );
+    if (!MacLayout.active) return view;
+    // The margins and the space under the text are the text's own, as they
+    // are in the editor; a paragraph's cursor covers its glyphs alone.
+    return MouseRegion(cursor: SystemMouseCursors.text, child: view);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

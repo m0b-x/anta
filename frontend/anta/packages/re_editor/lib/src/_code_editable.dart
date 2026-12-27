@@ -52,6 +52,7 @@ class _CodeEditable extends StatefulWidget {
   final ValueChanged<CodeLineSelection> onSemanticsSetSelection;
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? semanticsZonesOf;
   final ValueChanged<CodeLinePosition> onSemanticsPerformZone;
+  final CodeEditorTapInterceptor? tapInterceptor;
 
   const _CodeEditable({
     required this.editorKey,
@@ -99,6 +100,7 @@ class _CodeEditable extends StatefulWidget {
     required this.onSemanticsSetSelection,
     required this.semanticsZonesOf,
     required this.onSemanticsPerformZone,
+    required this.tapInterceptor,
   });
 
   @override
@@ -348,6 +350,7 @@ class _CodeEditableState extends State<_CodeEditable>
       onSemanticsSetSelection: widget.onSemanticsSetSelection,
       semanticsZonesOf: widget.semanticsZonesOf,
       onSemanticsPerformZone: widget.onSemanticsPerformZone,
+      tapInterceptor: widget.tapInterceptor,
     );
   }
 

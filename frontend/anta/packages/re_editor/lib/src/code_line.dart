@@ -1308,6 +1308,9 @@ class CodeLineRenderParagraph {
 
   Offset? getOffset(TextPosition position) => paragraph.getOffset(position);
 
+  TextRange getLineBoundary(TextPosition position) =>
+      paragraph.getLineBoundary(position);
+
   List<Rect> getRangeRects(TextRange range) => paragraph.getRangeRects(range);
 
   void draw(Canvas canvas, Offset offset) {

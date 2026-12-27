@@ -35,6 +35,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
   final ValueChanged<CodeLineSelection> onSemanticsSetSelection;
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? semanticsZonesOf;
   final ValueChanged<CodeLinePosition> onSemanticsPerformZone;
+  final CodeEditorTapInterceptor? tapInterceptor;
 
   _CodeField({
     super.key,
@@ -72,6 +73,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
     required this.onSemanticsSetSelection,
     required this.semanticsZonesOf,
     required this.onSemanticsPerformZone,
+    required this.tapInterceptor,
   })  : assert(codes.isNotEmpty),
         floatingCursorColor = floatingCursorColor ?? cursorColor,
         floatingCursorWidth = floatingCursorWidth ?? cursorWidth;
@@ -113,7 +115,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
         onSemanticsSetSelection: onSemanticsSetSelection,
         semanticsZonesOf: semanticsZonesOf,
         onSemanticsPerformZone: onSemanticsPerformZone,
-      );
+      )..tapInterceptor = tapInterceptor;
 
   @override
   void updateRenderObject(
@@ -153,7 +155,8 @@ class _CodeField extends SingleChildRenderObjectWidget {
           onSemanticsDidGainAccessibilityFocus
       ..onSemanticsSetSelection = onSemanticsSetSelection
       ..semanticsZonesOf = semanticsZonesOf
-      ..onSemanticsPerformZone = onSemanticsPerformZone;
+      ..onSemanticsPerformZone = onSemanticsPerformZone
+      ..tapInterceptor = tapInterceptor;
   }
 }
 
@@ -183,6 +186,14 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   List<CodeEditorSemanticsZone> Function(int lineIndex)? _semanticsZonesOf;
   ValueChanged<CodeLinePosition> _onSemanticsPerformZone;
 
+  /// Read when a press or a mouse asks, and by no layout or paint, so
+  /// setting it schedules nothing.
+  CodeEditorTapInterceptor? tapInterceptor;
+
+  /// Whether a press that was not claimed is down: until it is up it drags a
+  /// selection, and the pointer says so over a link too.
+  bool isPressed = false;
+
   /// The zone child nodes built by the last [assembleSemanticsNode] pass,
   /// keyed by line and range so an unchanged zone keeps its node — and
   /// therefore its id — across frames instead of stealing the screen
@@ -195,6 +206,10 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   double? _horizontalViewportSize;
   double? _verticalViewportSize;
   MouseCursor _cursor;
+
+  /// Where the last hit test landed when nothing drawn there has a cursor of
+  /// its own, viewport-local; null when [_cursor] is the answer.
+  Offset? _cursorPosition;
 
   final Paint _paint;
   final List<CodeLineRenderParagraph> _displayParagraphs;
@@ -973,6 +988,38 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     return calculateTextPosition(localPosition);
   }
 
+  /// The position [interceptor] is asked about for a pointer at
+  /// [localPosition], or null where it is not asked. The press and the
+  /// mouse's shape both go through here, so the two cannot disagree.
+  CodeLinePosition? interceptPositionAt(
+      CodeEditorTapInterceptor interceptor, Offset localPosition) {
+    if (!isValidPointer(localPosition) ||
+        (interceptor.overTextOnly && !_isOverText(localPosition))) {
+      return null;
+    }
+    return calculateTextPosition(localPosition);
+  }
+
+  /// Whether [localPosition] lies on the drawn part of a row: not in the
+  /// padding, not past the row's end, not above or below the text.
+  bool _isOverText(Offset localPosition) {
+    final Offset offset = localPosition + paintOffset;
+    final CodeLineRenderParagraph? paragraph =
+        _findDisplayRenderParagraph(offset);
+    if (paragraph == null) {
+      return false;
+    }
+    final Offset inParagraph = offset - paragraph.offset;
+    // The margins are most of what lies beside the text, and need no row.
+    if (inParagraph.dx < 0 || inParagraph.dx > paragraph.width) {
+      return false;
+    }
+    final List<Rect> row = paragraph.getRangeRects(
+        paragraph.getLineBoundary(paragraph.getPosition(inParagraph)));
+    return row.any((rect) => inParagraph.dx >= rect.left) &&
+        row.any((rect) => inParagraph.dx <= rect.right);
+  }
+
   CodeLineSelection? setPositionAt({
     required Offset position,
   }) {
@@ -1386,8 +1433,28 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         position: downParagraph.getPosition(Offset(offset.dx, 0)));
   }
 
+  /// The mouse tracker reads this right after its hit test, for a mouse
+  /// alone. What a press would do is asked here rather than in [hitTest],
+  /// which runs for every touch as well.
   @override
-  MouseCursor get cursor => _cursor;
+  MouseCursor get cursor => _wouldInterceptAtCursor
+      ? SystemMouseCursors.click
+      : _cursor;
+
+  bool get _wouldInterceptAtCursor {
+    final CodeEditorTapInterceptor? interceptor = tapInterceptor;
+    final Offset? position = _cursorPosition;
+    // A press with Shift extends the selection and is never claimed.
+    if (interceptor?.wouldIntercept == null ||
+        position == null ||
+        isPressed ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return false;
+    }
+    final CodeLinePosition? target =
+        interceptPositionAt(interceptor!, position);
+    return target != null && interceptor.wouldIntercept!(target);
+  }
 
   @override
   PointerEnterEventListener? get onEnter => null;
@@ -1423,6 +1490,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       } else if (span is HitTestTarget) {
         result.add(HitTestEntry(span as HitTestTarget));
       }
+      _cursorPosition = null;
       if (_chunkIndicators
           .where((chunk) => chunk.canExpand && chunk.region.contains(position))
           .isNotEmpty) {
@@ -1431,6 +1499,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         _cursor = span.mouseCursor;
       } else {
         _cursor = SystemMouseCursors.text;
+        _cursorPosition = position;
       }
       hitTarget = true;
     }
