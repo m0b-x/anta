@@ -63,6 +63,7 @@ void main() {
         'rows': 'row 3x10\nrow 4x8',
         'long': _long,
         'near': _near,
+        'tall': _tall,
         'many': List.filled(1001, 'x').join(' '),
         'forms': _forms,
       },
@@ -1447,9 +1448,48 @@ void main() {
       }
       await run(tester, AppCommandId.findNext);
       expect(inBar(find.text('4/4')), findsOne);
-      final around = drawn(tester, 'line 160');
-      expect(around.top, greaterThanOrEqualTo(seen.top));
-      expect(around.bottom, lessThanOrEqualTo(seen.bottom));
+      expect(
+        drawn(tester, 'line 160').center.dy,
+        moreOrLessEquals(seen.center.dy, epsilon: 1),
+      );
+    });
+
+    testNote('has the row in its middle that is nearest to a match it does not '
+        'draw, screens away in the same few lines', (tester) async {
+      await mountPreview(tester, id: 'tall');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      final seen = tester.getRect(view);
+      expect(drawn(tester, 'squat first').top, greaterThanOrEqualTo(seen.top));
+      final row = drawn(tester, 'line 1').top - drawn(tester, 'line 0').top;
+      expect(
+        drawn(tester, 'behind the comment').top - drawn(tester, 'one').top,
+        greaterThan(4 * seen.height),
+      );
+
+      Future<void> goes(
+        AppCommandId id,
+        String count,
+        String words, {
+        double by = 0,
+        double within = 1,
+      }) async {
+        await run(tester, id);
+        expect(inBar(find.text(count)), findsOne);
+        expect(
+          drawn(tester, words).center.dy,
+          moreOrLessEquals(seen.center.dy + by, epsilon: within),
+          reason: words,
+        );
+      }
+
+      const next = AppCommandId.findNext;
+      await goes(next, '2/4', 'the link');
+      // The share of the line's words before it says which row, not the font.
+      await goes(next, '3/4', 'far side', within: 2 * row);
+      // The comment is an empty row above.
+      await goes(next, '4/4', 'behind the comment', by: row);
+      await goes(AppCommandId.findPrevious, '3/4', 'far side', within: 2 * row);
     });
 
     testNote('goes to the match picked in the list once a search that is out '
@@ -2214,6 +2254,19 @@ const String _forms =
 
 final String _long = [
   for (var i = 0; i < 200; i++) i % 50 == 40 ? 'line $i squat' : 'line $i',
+].join('\n');
+
+/// A match in view, then three the preview does not draw, each a view and more
+/// from the one before and all in its first few lines: an address behind long
+/// paragraphs, one in the middle of a line longer than the view, a comment.
+final String _tall = [
+  'squat first',
+  for (final name in const ['one', 'two', 'three']) '$name ${'word ' * 300}',
+  '[the link](https://squat.org)',
+  '${'word ' * 600}[far side](https://squat.org)${' word' * 600}',
+  '%% squat %%',
+  'behind the comment',
+  for (var i = 0; i < 40; i++) 'line $i',
 ].join('\n');
 
 /// Two matches one view apart from the note's ends and close to each other,

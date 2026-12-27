@@ -322,43 +322,39 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
   }
 
   void _showMatchAt(int sourceOffset) {
-    if (!mounted || _showCurrentMatch()) return;
+    if (!mounted || _bringIntoView(sourceOffset)) return;
     final chunk = _builder?.getChunkIndexForOffset(sourceOffset) ?? -1;
-    if (chunk < 0 || chunk >= chunkCount || _isInView(chunk)) return;
+    if (chunk < 0 || chunk >= chunkCount) return;
     _itemScrollController.jumpTo(index: chunk, alignment: 0.0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_showCurrentMatch(always: true)) _scrollWithin();
+      if (mounted) _bringIntoView(sourceOffset, always: true);
     });
   }
 
-  /// Where a match stands in what the preview does not draw, a link's address
-  /// say, its chunk is all there is to show.
-  bool _isInView(int chunk) => _itemPositionsListener.itemPositions.value.any(
-    (position) => position.index == chunk,
-  );
-
-  /// Brings the current match to the middle of the view where it is out of
-  /// it, or [always]. False where it is not laid out.
-  bool _showCurrentMatch({bool always = false}) {
+  /// Brings the current match, which stands at [sourceOffset], to the middle of
+  /// the view where it is out of it, or [always]. False where its chunk is not
+  /// laid out.
+  ///
+  /// One that is not drawn, in a link's address say, is shown by its line.
+  bool _bringIntoView(int sourceOffset, {bool always = false}) {
     final view = context.findRenderObject();
-    final style = _builder?.style.currentMatchStyle;
-    if (view is! RenderBox || style == null) return false;
-    final match = _firstRunOf(style, view);
-    if (match == null) return false;
+    final place = _placeOfCurrentMatch() ?? _placeInLine(sourceOffset);
+    if (view is! RenderBox || place == null) return false;
     final height = view.size.height;
-    if (always || match.top < 0 || match.bottom > height) {
-      _scrollWithin(by: match.center.dy - height / 2);
+    if (always || place.top < 0 || place.bottom > height) {
+      _scrollWithin(by: place.center.dy - height / 2);
     }
     return true;
   }
 
-  /// Where the first run of [style] at or below [object] is drawn in this
-  /// view, by its first line.
-  Rect? _firstRunOf(TextStyle style, RenderObject object) {
-    if (object is RenderParagraph) {
+  /// Where the current match is drawn, by its first row.
+  Rect? _placeOfCurrentMatch() {
+    final style = _builder?.style.currentMatchStyle;
+    if (style == null) return null;
+    return _firstPlace((paragraph) {
       var offset = 0;
       TextSelection? run;
-      object.text.visitChildren((span) {
+      paragraph.text.visitChildren((span) {
         final length = span is TextSpan ? span.text!.length : 1;
         if (span.style == style) {
           run = TextSelection(
@@ -369,18 +365,77 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         offset += length;
         return run == null;
       });
-      if (run case final run?) {
-        final boxes = object.getBoxesForSelection(run);
-        if (boxes.isNotEmpty) {
-          return MatrixUtils.transformRect(
-            object.getTransformTo(context.findRenderObject()),
-            boxes.first.toRect(),
-          );
+      final match = run;
+      if (match == null) return null;
+      return paragraph.getBoxesForSelection(match).firstOrNull?.toRect();
+    });
+  }
+
+  /// The row of its line that stands nearest to [sourceOffset], by the share of
+  /// the line's source before it.
+  Rect? _placeInLine(int sourceOffset) {
+    final builder = _builder;
+    if (builder == null || builder.chunkCount == 0) return null;
+    final line = builder.getLineIndexForOffset(sourceOffset);
+    final chunk = builder.chunkIndexForLine(line);
+    final spans = builder.buildChunk(chunk);
+    // A line break stands between the spans of two lines.
+    final own = (line - builder.chunkStartLine(chunk)) * 2;
+    final start = _lengthOf(spans.take(own));
+    final drawn = TextSelection(
+      baseOffset: start,
+      extentOffset: start + _lengthOf([spans[own]]),
+    );
+    return _firstPlace((paragraph) {
+      if (!identical(_spansOf(paragraph), spans)) return null;
+      final boxes = paragraph.getBoxesForSelection(drawn);
+      if (boxes.isEmpty) {
+        // A comment's line is there, and nothing in it.
+        return paragraph.getOffsetForCaret(drawn.base, Rect.zero) &
+            Size(0, _rowHeight);
+      }
+      final all = boxes
+          .map((box) => box.toRect())
+          .reduce((all, box) => all.expandToInclude(box));
+      final [first, end] = builder.getLineOffsetRange(line);
+      final row = min(all.height, _rowHeight);
+      final above = (sourceOffset - first) / max(1, end - first);
+      return Offset(all.left, all.top + (all.height - row) * above) &
+          Size(all.width, row);
+    });
+  }
+
+  /// The chunk's spans that [paragraph] draws, null for one inside a line.
+  static List<InlineSpan>? _spansOf(RenderParagraph paragraph) =>
+      switch (paragraph.text) {
+        TextSpan(children: [TextSpan(:final children)]) => children,
+        _ => null,
+      };
+
+  static int _lengthOf(Iterable<InlineSpan> spans) => spans.fold(
+    0,
+    (length, span) =>
+        length + span.toPlainText(includeSemanticsLabels: false).length,
+  );
+
+  /// What [placeOf] says of the first paragraph of this view that it has an
+  /// answer to, in the view's own measure.
+  Rect? _firstPlace(Rect? Function(RenderParagraph paragraph) placeOf) {
+    final view = context.findRenderObject();
+    Rect? found;
+    void visit(RenderObject object) {
+      if (found != null) return;
+      if (object is RenderParagraph) {
+        final place = placeOf(object);
+        if (place != null) {
+          found = MatrixUtils.transformRect(object.getTransformTo(view), place);
+          return;
         }
       }
+      object.visitChildren(visit);
     }
-    Rect? found;
-    object.visitChildren((child) => found ??= _firstRunOf(style, child));
+
+    view?.visitChildren(visit);
     return found;
   }
 
@@ -466,13 +521,13 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
   }) {
     final position = _scrollPosition;
     if (position == null || !position.hasContentDimensions) return;
-    final by = step(
-      position.viewportDimension,
-      MediaQuery.textScalerOf(context).scale(widget.fontSize) *
-          MarkdownConstants.lineHeight,
-    );
+    final by = step(position.viewportDimension, _rowHeight);
     _scrollWithin(by: forward ? by : -by);
   }
+
+  double get _rowHeight =>
+      MediaQuery.textScalerOf(context).scale(widget.fontSize) *
+      MarkdownConstants.lineHeight;
 
   /// Scrolls by [by], to the note's ends and no further.
   void _scrollWithin({double by = 0}) {
