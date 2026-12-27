@@ -4,8 +4,8 @@
 #   button there tells a selection from none.
 # - Every folder's name is in the sidebar first, so a second match is a row of
 #   the list.
-# - `key` starts inside Flutter; ⌘A goes through AppKit, where the menu bar
-#   takes it before Flutter does.
+# - `key` starts inside Flutter; ⌘A goes through AppKit, as the keyboard's does,
+#   for the menu bar has a line with that key.
 tap id:sidebar-root --wait id:create-folder
 click "Inbox" --nth 1 --mod cmd --wait id:selection-cancel
 click "Money" --nth 1 --mod cmd
@@ -55,7 +55,7 @@ tap "Undo"
 wait "Money" --nth 1
 wait "Inbox" --nth 1
 
-# Select All is the menu bar's while the list has the keys.
+# Select All is the list's while that has the keys.
 key down
 window key cmd+a
 wait "3 selected" --nth 1

@@ -183,6 +183,15 @@ void main() {
       );
     });
 
+    test('window key --hold says how long the key is down', () async {
+      final mac = _Mac();
+      const press = ['window', 'key', 'cmd+backspace'];
+      expect(await mac.run(press), 0);
+      expect(mac.sent.last, isNot(contains(AgentKeys.holdMs)));
+      expect(await mac.run([...press, '--hold', '1000']), 0);
+      expect(mac.sent.last, containsPair(AgentKeys.holdMs, 1000));
+    });
+
     test(
       'window close and show fail when the window stays as it was',
       () async {
@@ -259,6 +268,8 @@ void main() {
           ['window', 'key', 'f5'],
           ['window', 'show', '--quits'],
           ['window', 'key', 'cmd+q', '--quits', '--expect', 'hidden'],
+          ['window', 'show', '--hold', '500'],
+          ['window', 'key', 'a', '--hold', 'long'],
           ['window', 'reopen', 'now'],
           ['window', '--inset', 'wide'],
           ['window', 'click'],

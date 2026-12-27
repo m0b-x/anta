@@ -4,8 +4,8 @@
 #   A submenu that nothing answers has no items to read.
 # - A row counts once its ring is seen, which is after a key: `key down` is what
 #   turns the menu round, not the click that opened the folder.
-# - `window key` goes through AppKit, where the menu bar takes ⌘⌫ while Delete is
-#   on and lets it through to the note while it is off.
+# - `window key` goes through AppKit, as the keyboard's does. ⌘⌫ is of what has
+#   the keys, the list or the note, and Delete is on where it is the list's.
 tap id:sidebar-root --wait id:create-folder
 menu File --has "New Note ⌘N" --has "*New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "*Import…" --has "Send a Copy…"
 menu Edit --has "Delete ⌘⌫" --has "*Select All ⌘A"

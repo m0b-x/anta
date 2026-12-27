@@ -108,6 +108,67 @@ void main() {
       expect(_onOf(ofRows), ofRows);
     });
 
+    testWidgets('is nothing while the window is too low to show the ring, and '
+        'that row again once it is not', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      for (var i = 0; i < 9; i++) {
+        await _press(tester, down);
+      }
+      final list = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
+      expect(list.controller!.offset, 0);
+      expect(_onOf(ofRows), ofRows);
+      tester.view.physicalSize = const Size(1280, 480);
+      await settle(tester);
+      expect(list.controller!.offset, 0);
+      expect(_onOf(ofRows), isEmpty);
+      tester.view.physicalSize = const Size(1280, 800);
+      await settle(tester);
+      expect(_onOf(ofRows), ofRows);
+    });
+
+    testWidgets('is nothing while there are no rows, by a sort that is read or '
+        'could not be, and that row again once they are back', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      await _press(tester, down);
+      await _press(tester, down);
+      expect(_ringed(tester), ['w1']);
+      final marked = _onOf([...ofRows, 'selectAll']);
+      expect(marked, [...ofRows, 'selectAll']);
+
+      final reads = seated.library.notesGate = Completer<void>();
+      await _runLine(
+        tester,
+        AppCommandId.sortNotes,
+        '${l10n.sortByTitle} (A-Z)',
+      );
+      expect(find.byType(ContentRowShell), findsNothing);
+      expect(_onOf(marked), isEmpty);
+      seated.library.notesGate = null;
+      reads.complete();
+      await settle(tester);
+      expect(_ringed(tester), ['w1']);
+      expect(_onOf(marked), marked);
+
+      final fails = seated.library.subfoldersGate = Completer<void>();
+      await _runLine(
+        tester,
+        AppCommandId.sortFolders,
+        '${l10n.sortByName} (Z-A)',
+      );
+      seated.library.subfoldersGate = null;
+      fails.completeError(StateError('not read'));
+      await settle(tester);
+      expect(find.textContaining('not read'), findsOneWidget);
+      expect(_onOf(marked), isEmpty);
+      await _run(tester, AppCommandId.refreshList);
+      expect(_ringed(tester), ['w1']);
+      expect(_onOf(marked), marked);
+    });
+
     testWidgets('is the open note while the keys are in it, and nothing in a '
         'list that has it not', (tester) async {
       final seated = await pump(tester);
@@ -298,6 +359,23 @@ void main() {
       expect(_check(AppCommandId.setLabel), ItemLabel.blue.displayName(l10n));
     });
 
+    testWidgets('Label, with the check of a whole folder that is not all '
+        'listed yet', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _run(tester, AppCommandId.selectAll);
+      expect(_row('s1'), findsNothing);
+      expect(_check(AppCommandId.setLabel), l10n.labelNone);
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(SeatedListHarness.pickedCount(tester), isNull);
+
+      seated.library.notes['s1'] = seated.library.notes['s1']!.copyWith(
+        label: ItemLabel.red,
+      );
+      await _run(tester, AppCommandId.selectAll);
+      expect(_check(AppCommandId.setLabel), isNull);
+    });
+
     testWidgets('Send a Copy', (tester) async {
       final seated = await pickTwo(tester);
       await _run(tester, AppCommandId.sendCopy);
@@ -363,69 +441,87 @@ void main() {
       expect(_onOf(ofRows), ['moveToFolder', 'setLabel', 'sendCopy']);
     });
 
-    testWidgets('deletes once by a press that the menu bar takes, asked '
-        'nothing where the setting says so', (tester) async {
-      final seated = await pump(tester);
-      seated.settings[SettingsKeys.confirmDelete] = 'false';
-      await seated.openFolder(tester, 'training');
-      await _press(tester, down);
-      await _press(tester, down);
-      expect(await _pressDelete(tester), isTrue);
-      expect(seated.library.acts, ['delete s45']);
-      expect(_ringed(tester), ['s44']);
-      expect(await _pressDelete(tester), isTrue);
-      expect(seated.library.acts, ['delete s45', 'delete s44']);
-      await _click(tester, 's43');
-      expect(_ringed(tester), isEmpty);
-      expect(await _pressDelete(tester), isTrue);
-      expect(seated.library.acts.last, 'delete s43');
-    });
+    Future<void> choose(WidgetTester tester) =>
+        _run(tester, AppCommandId.delete);
+    for (final (way, delete) in [
+      ('its key', _pressDelete),
+      ('the menu', choose),
+    ]) {
+      testWidgets('by $way takes the row that is marked, by its ring or as the '
+          'open note, asked nothing where the setting says so', (tester) async {
+        final seated = await pump(tester);
+        seated.settings[SettingsKeys.confirmDelete] = 'false';
+        await seated.openFolder(tester, 'training');
+        await _press(tester, down);
+        await _press(tester, down);
+        await delete(tester);
+        expect(seated.library.acts, ['delete s45']);
+        expect(_ringed(tester), ['s44']);
+        await delete(tester);
+        expect(seated.library.acts, ['delete s45', 'delete s44']);
+        await _click(tester, 's43');
+        expect(_ringed(tester), isEmpty);
+        await delete(tester);
+        expect(seated.library.acts.last, 'delete s43');
+      });
 
-    testWidgets('only shows a row that nothing marked, and deletes it by the '
-        'next press, whoever takes the first', (tester) async {
+      testWidgets('by $way only shows a row out of view, the open note marked '
+          'or not, and takes it the next time', (tester) async {
+        final seated = await pump(tester);
+        seated.settings[SettingsKeys.confirmDelete] = 'false';
+        await seated.openFolder(tester, 'training');
+        await _click(tester, 's45');
+        await _press(tester, down);
+        for (var i = 0; i < 4; i++) {
+          await _wheel(tester, 500);
+        }
+        await delete(tester);
+        expect(seated.library.acts, isEmpty);
+        expect(_ringed(tester), ['s44']);
+        await delete(tester);
+        expect(seated.library.acts, ['delete s44']);
+      });
+    }
+
+    testWidgets('is off while nothing is marked, where its key shows the row '
+        'and the next press takes it, each of them once however long it is '
+        'held', (tester) async {
       final seated = await pump(tester);
       seated.settings[SettingsKeys.confirmDelete] = 'false';
-      // Nothing is marked at all, and the list's own handler has the key.
       await seated.openFolder(tester, 'winter');
       await _click(tester, 'week');
       await AppNavigator.goBack();
       await settle(tester);
-      expect(await _pressDelete(tester), isFalse);
+      expect(_onOf(ofRows), isEmpty);
+      await _pressDelete(tester, repeats: 12);
       expect(seated.library.acts, isEmpty);
       expect(_ringed(tester), ['week']);
-      expect(await _pressDelete(tester), isTrue);
+      expect(_onOf(ofRows), ofRows);
+      await _pressDelete(tester, repeats: 12);
       expect(seated.library.acts, ['delete week']);
-
-      // The open note is marked, and the keys are on another row, out of view.
-      seated.library.acts.clear();
-      await seated.openFolder(tester, 'training');
-      await _click(tester, 's45');
-      await _press(tester, down);
-      for (var i = 0; i < 4; i++) {
-        await _wheel(tester, 500);
-      }
-      expect(await _pressDelete(tester), isTrue);
-      expect(seated.library.acts, isEmpty);
-      expect(_ringed(tester), ['s44']);
-      expect(await _pressDelete(tester), isTrue);
-      expect(seated.library.acts, ['delete s44']);
+      expect(_ringed(tester), hasLength(1));
     });
 
-    testWidgets('deletes one row while the key is held down', (tester) async {
+    testWidgets('chosen while the window is closed takes nothing before that '
+        'can be seen', (tester) async {
       final seated = await pump(tester);
       seated.settings[SettingsKeys.confirmDelete] = 'false';
       await seated.openFolder(tester, 'training');
       await _press(tester, down);
       await _press(tester, down);
-      for (var i = 0; i < 12; i++) {
-        AppCommands.instance.invoke(AppCommandId.delete);
-        await tester.pump(const Duration(milliseconds: 90));
-      }
-      expect(seated.library.acts, ['delete s45']);
-      await settle(tester);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      expect(_onOf(ofRows), ofRows);
       AppCommands.instance.invoke(AppCommandId.delete);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await settle(tester);
-      expect(seated.library.acts, ['delete s45', 'delete s44']);
+      expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), ['s45']);
+      await choose(tester);
+      expect(seated.library.acts, ['delete s45']);
     });
   });
 
@@ -597,7 +693,7 @@ void main() {
       await _label(tester, ItemLabel.red);
       expect(seated.library.acts, ['label $hit red']);
       expect(_check(AppCommandId.setLabel), ItemLabel.red.displayName(l10n));
-      expect(await _pressDelete(tester), isTrue);
+      await _pressDelete(tester);
       await _choose(tester, SemanticsIds.sheetConfirm);
       expect(seated.library.acts.last, 'delete $hit');
     });
@@ -775,23 +871,19 @@ Future<void> _label(WidgetTester tester, ItemLabel label) => _runLine(
   label.displayName(AppLocalizationsEn()),
 );
 
-/// Presses ⌘⌫ as it comes on the Mac: the menu bar takes the key while its
-/// item is on, and Flutter never sees it. Answers whether it did.
-Future<bool> _pressDelete(WidgetTester tester) async {
-  final isTaken =
-      AppCommands.instance.bindingOf(AppCommandId.delete)?.read().isEnabled ??
-      false;
-  if (isTaken) {
-    AppCommands.instance.invoke(AppCommandId.delete);
-    await SeatedListHarness.settle(tester);
-  } else {
-    await _press(
-      tester,
-      LogicalKeyboardKey.backspace,
-      held: LogicalKeyboardKey.metaLeft,
-    );
+/// Presses ⌘⌫, and holds it down for as many [repeats]. On the Mac it comes to
+/// Flutter before the menu bar has it, its item on or off.
+Future<void> _pressDelete(WidgetTester tester, {int repeats = 0}) async {
+  const backspace = LogicalKeyboardKey.backspace;
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+  await tester.sendKeyDownEvent(backspace);
+  for (var i = 0; i < repeats; i++) {
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.sendKeyRepeatEvent(backspace);
   }
-  return isTaken;
+  await tester.sendKeyUpEvent(backspace);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+  await SeatedListHarness.settle(tester);
 }
 
 List<String> _picked(WidgetTester tester) => [

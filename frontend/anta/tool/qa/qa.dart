@@ -3424,6 +3424,12 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
     addHeldKeysOption(argParser);
     argParser
       ..addOption(
+        'hold',
+        help:
+            'With `key`: milliseconds it is held down, repeating after the '
+            'first 400.',
+      )
+      ..addOption(
         'expect',
         allowed: _states,
         help:
@@ -3472,8 +3478,11 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
     final rest = argResults!.rest;
     final action = rest.firstOrNull;
     final quits = readQuits();
-    if (quits && action != AgentWindowActions.key) {
-      throw UsageFailure('--quits goes with `window key <chord>`');
+    final hold = intOption('hold');
+    if (action != AgentWindowActions.key && (quits || hold != null)) {
+      throw UsageFailure(
+        '--${quits ? 'quits' : 'hold'} goes with `window key <chord>`',
+      );
     }
     final expected = argResults!['expect'] as String?;
     final inset = intOption('inset');
@@ -3520,7 +3529,7 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
     final agent = await macAgent();
     if (quits) {
       return endApp(
-        () => agent.window(action, _keyArguments(chord!)),
+        () => agent.window(action, _keyArguments(chord!, hold)),
         did: 'sent ${rest.last}',
       );
     }
@@ -3538,7 +3547,7 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
         AgentKeys.width: size.$1,
         AgentKeys.height: size.$2,
       },
-      if (chord != null) ..._keyArguments(chord),
+      if (chord != null) ..._keyArguments(chord, hold),
     });
     final asked = expected ?? (action == _reopen ? _visible : null);
     List<String> misses() => [
@@ -3597,7 +3606,12 @@ class WindowCommand extends TargetCommand with PostActions, MacVerb, EndsApp {
 
   static Map<String, Object?> _keyArguments(
     ({List<String> modifiers, String key}) chord,
-  ) => {AgentKeys.name: chord.key, AgentKeys.modifiers: chord.modifiers};
+    int? hold,
+  ) => {
+    AgentKeys.name: chord.key,
+    AgentKeys.modifiers: chord.modifiers,
+    AgentKeys.holdMs: ?hold,
+  };
 }
 
 /// The Mac's menu bar as AppKit has it: printed, or compared.

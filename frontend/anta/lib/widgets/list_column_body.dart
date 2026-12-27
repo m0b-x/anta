@@ -4,6 +4,7 @@ import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
+import '../controllers/list_keys.dart';
 import '../l10n/app_localizations.dart';
 import 'focus_ring.dart';
 
@@ -13,13 +14,14 @@ import 'focus_ring.dart';
 class ListColumnBody extends StatelessWidget {
   const ListColumnBody({
     super.key,
-    required this.controller,
+    required this.keys,
     this.pinned = const [],
     required this.child,
   });
 
-  /// The one [child] scrolls by.
-  final ScrollController controller;
+  /// What the list in [child] does by its keys; it scrolls by their
+  /// [ListKeys.scroll].
+  final ListKeys keys;
 
   final List<Widget> pinned;
 
@@ -37,7 +39,16 @@ class ListColumnBody extends StatelessWidget {
         children: pinned,
       ),
       Expanded(
-        child: _ScrollEdge(controller: controller, child: child),
+        child: _ScrollEdge(
+          controller: keys.scroll,
+          onLaidOut: keys.laidOut,
+          child: Focus.withExternalFocusNode(
+            focusNode: keys.node,
+            autofocus: true,
+            includeSemantics: false,
+            child: child,
+          ),
+        ),
       ),
     ],
   );
@@ -46,9 +57,16 @@ class ListColumnBody extends StatelessWidget {
 /// The line over [child] while it is scrolled, taking no room of it, so that
 /// nothing moves as it comes and goes.
 class _ScrollEdge extends StatefulWidget {
-  const _ScrollEdge({required this.controller, required this.child});
+  const _ScrollEdge({
+    required this.controller,
+    required this.onLaidOut,
+    required this.child,
+  });
 
   final ScrollController controller;
+
+  /// What [child] shows of its rows may be another part of them now.
+  final VoidCallback onLaidOut;
   final Widget child;
 
   @override
@@ -91,6 +109,7 @@ class _ScrollEdgeState extends State<_ScrollEdge> {
   /// goes back to its top without its [ScrollController] telling anyone.
   bool _onMetrics(ScrollMetricsNotification notification) {
     _look();
+    widget.onLaidOut();
     return false;
   }
 

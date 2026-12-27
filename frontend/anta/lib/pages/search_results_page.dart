@@ -264,7 +264,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
         includeSemantics: false,
         onKeyEvent: _onKey,
         child: ListColumnBody(
-          controller: _scroll,
+          keys: _keys,
           pinned: [
             if (SearchScopeStrip.shows(
               folder: _search.folder,
@@ -272,14 +272,9 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
             ))
               _buildStrip(),
           ],
-          child: Focus.withExternalFocusNode(
-            focusNode: _keys.node,
-            autofocus: true,
-            includeSemantics: false,
-            child: CustomScrollView(
-              controller: _scroll,
-              slivers: _buildSlivers(l10n),
-            ),
+          child: CustomScrollView(
+            controller: _scroll,
+            slivers: _buildSlivers(l10n),
           ),
         ),
       ),

@@ -40,3 +40,5 @@ Undo
 # 44_search: a second note, and the tag in January as the open note says it.
 Session 2
 Search tag: #food
+# 46_delete_held_and_unseen: what no note but Session 2 says.
+Deadlift

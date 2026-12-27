@@ -325,9 +325,11 @@ class NotesLibrary {
   Completer<void>? nextPageGate;
   bool failsNextPages = false;
 
-  /// Holds back every read of notes that is asked for while it is set, until
-  /// it is completed.
+  /// Hold back every read of notes, and of what folders lie in one, that is
+  /// asked for while they are set, until completed; with an error the read
+  /// fails.
   Completer<void>? notesGate;
+  Completer<void>? subfoldersGate;
 
   /// The folders whose notes were read whole, and what holds that read back:
   /// with an error it fails.
@@ -662,6 +664,7 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
   }) async {
     _library.folderReads.add(parentId);
     _library.folderSorts.add(sortOrder);
+    if (_library.subfoldersGate case final gate?) await gate.future;
     final all = [
       for (final folder in _library.folders.values)
         if (folder.parentId == parentId)

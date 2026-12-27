@@ -550,17 +550,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       drawer: _searching || isSeated ? null : const AppDrawer(),
       drawerEnableOpenDragGesture: !_searching && _swipeEnabled,
       appBar: isSeated ? _buildListToolbar(context, title) : null,
-      body: isSeated
-          ? ListColumnBody(
-              controller: _scrollController,
-              child: Focus.withExternalFocusNode(
-                focusNode: _keys!.node,
-                autofocus: true,
-                includeSemantics: false,
-                child: list,
-              ),
-            )
-          : list,
+      body: isSeated ? ListColumnBody(keys: _keys!, child: list) : list,
     );
 
     // On the phone the root browser beneath answers, and the way back reads

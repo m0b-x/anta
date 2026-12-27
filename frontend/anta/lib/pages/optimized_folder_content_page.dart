@@ -511,6 +511,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _pickedLabel = null;
   }
 
+  /// [sliver], which stands where the rows do while there are none to draw. In
+  /// the Mac's list no key and no command is about one that nobody sees; the
+  /// keys are on their row again as the rows are back.
+  Widget _inPlaceOfRows(Widget sliver) {
+    if (_isSeated) {
+      _setEntries(const []);
+      AppCommands.instance.refresh();
+    }
+    return sliver;
+  }
+
   /// Sync the local list from the bloc list, preserving local order if it
   /// contains exactly the same set of ids (covers the case where we just
   /// reordered locally and the bloc refresh confirms with the same items).
@@ -1498,6 +1509,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   bool _isListed(String id) =>
       !(_picks?.hasLeft(id) ?? false) && _places.containsKey(id);
 
+  /// The labels of the folder's notes as Select All read them, for those it
+  /// picked that no page of the list has brought.
+  Map<String, ItemLabel> _labelsOfAll = const {};
+
   /// Every row of the folder that can be picked, with the notes that no page of
   /// the list has brought yet.
   Future<List<MovableItemRef>> _readPickable() async {
@@ -1508,6 +1523,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             folderId,
           );
     if (!mounted) return const [];
+    _labelsOfAll = {for (final note in notes) note.id: note.label};
     return [
       for (final folder in _visibleFolders)
         if (!folder.fromPartner) _refForFolder(folder),
@@ -1696,6 +1712,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// uniformly red does not open on "no label".
   ItemLabel? _commonLabelOf(Iterable<MovableItemRef> items) {
     final labels = {
+      ..._labelsOfAll,
       for (final folder in _visibleFolders) folder.id: folder.label,
       for (final note in _visibleNotes) note.id: note.label,
     };
@@ -2126,18 +2143,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               excludeFromSemantics: true,
               onTap: _onGroundClick,
               child: ListColumnBody(
-                controller: _scrollController,
+                keys: _keys!,
                 pinned: [
                   if (_pathAbove case final path?)
                     FolderPathLine(names: path, onTap: _showAncestorMenu),
                   if (_readOnly && !holding) _buildPartnerLine(context),
                 ],
-                child: Focus.withExternalFocusNode(
-                  focusNode: _keys!.node,
-                  autofocus: true,
-                  includeSemantics: false,
-                  child: list,
-                ),
+                child: list,
               ),
             )
           : list,
@@ -3205,14 +3217,18 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             // wipe the screen which is worse UX than just keeping the stale
             // list visible.
             if (folderState is OptimizedFolderError && _localMixed == null) {
-              return SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: Text(
-                      AppLocalizations.of(context)!.error(folderState.message),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+              return _inPlaceOfRows(
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: Text(
+                        AppLocalizations.of(
+                          context,
+                        )!.error(folderState.message),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ),
                   ),
@@ -3254,10 +3270,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                   isLoadingMore: false,
                 );
               }
-              return const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Center(child: CircularProgressIndicator()),
+              return _inPlaceOfRows(
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
                 ),
               );
             }
