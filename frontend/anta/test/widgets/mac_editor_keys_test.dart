@@ -183,6 +183,13 @@ void main() {
       });
       expect(isInPage, isTrue, reason: '$selector went to $focused');
       expect(isInBar, isTrue, reason: '$selector went to $focused');
+      final column = tester.getRect(find.byWidget(page.widget));
+      expect(focused.rect.left, greaterThanOrEqualTo(column.left));
+      expect(
+        focused.rect.right,
+        lessThanOrEqualTo(column.right),
+        reason: 'the button is in sight',
+      );
 
       editor.focusNode.requestFocus();
       await tester.pump();
@@ -201,7 +208,15 @@ void main() {
 
     await select(tester, 'deleteToEndOfParagraph:');
     expect(editor.text, '- one two- three');
-    await select(tester, 'yank:');
+    await tester.sendKeyDownEvent(
+      LogicalKeyboardKey.controlLeft,
+      platform: 'macos',
+    );
+    await press(tester, LogicalKeyboardKey.keyY);
+    await tester.sendKeyUpEvent(
+      LogicalKeyboardKey.controlLeft,
+      platform: 'macos',
+    );
 
     expect(editor.text, '- one two\n- three');
   });

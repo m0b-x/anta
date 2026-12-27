@@ -59,9 +59,13 @@ const List<Intent> _kMacIntents = [
   _MacLeaveTextIntent(true),
 ];
 
-/// The keys that never get as far as a selector: the app's own shortcuts
-/// take the page keys for the nearest scrollable, and the Mac's table the
-/// rest.
+/// The keys that never get as far as a selector, or must not. The app's own
+/// shortcuts take the page keys for the nearest scrollable, and the Mac's
+/// table the arrows; ⌃⇥ does come, and is here for its two directions to be
+/// told apart by the key and not by the character a layout gives it. For the
+/// last four the system's own text view would write as well, before it names
+/// the command: ⌃Y the piece it cut itself, the two Returns a break, ⌃↩ one
+/// that is no line's end in a note.
 const Map<ShortcutActivator, Intent> _kMacTextActivators = {
   SingleActivator(LogicalKeyboardKey.pageUp): _MacScrollPageIntent(false),
   SingleActivator(LogicalKeyboardKey.pageDown): _MacScrollPageIntent(true),
@@ -83,6 +87,16 @@ const Map<ShortcutActivator, Intent> _kMacTextActivators = {
       _MacRowEdgeIntent(true, extend: true),
   SingleActivator(LogicalKeyboardKey.backspace, meta: true):
       _MacDeleteToRowStartIntent(),
+  SingleActivator(LogicalKeyboardKey.tab, control: true):
+      _MacLeaveTextIntent(true),
+  SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true):
+      _MacLeaveTextIntent(false),
+  SingleActivator(LogicalKeyboardKey.keyK, control: true): _MacKillIntent(),
+  SingleActivator(LogicalKeyboardKey.keyY, control: true): _MacYankIntent(),
+  SingleActivator(LogicalKeyboardKey.enter, alt: true):
+      CodeShortcutNewLineIntent(),
+  SingleActivator(LogicalKeyboardKey.enter, control: true):
+      CodeShortcutNewLineIntent(),
 };
 
 /// What the system's key bindings send as selectors, for a read-only text:
@@ -116,16 +130,15 @@ const Map<ShortcutActivator, Intent> _kMacReadOnlyActivators = {
       CodeShortcutSelectionExtendIntent(AxisDirection.down),
   SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true):
       _MacExtendPageIntent(true),
-  SingleActivator(LogicalKeyboardKey.tab, control: true):
-      _MacLeaveTextIntent(true),
-  SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true):
-      _MacLeaveTextIntent(false),
 };
 
 /// The system's names for what a key does to a text, by the person's own key
 /// bindings, and the intent of the same meaning. "Line" in a name is the
 /// drawn row, "paragraph" the line. Extending by a word goes crosswise, as
 /// in the shortcut table: those two intents have each other's direction.
+/// Missing on purpose is whatever inserts text (`yank:`,
+/// `insertNewlineIgnoringFieldEditor:`, `insertLineBreak:`): that text has
+/// come as typing by the time the name does.
 const Map<String, Intent> _kMacSelectorIntents = {
   'moveLeft:': CodeShortcutCursorMoveIntent(AxisDirection.left),
   'moveRight:': CodeShortcutCursorMoveIntent(AxisDirection.right),
@@ -197,10 +210,7 @@ const Map<String, Intent> _kMacSelectorIntents = {
   'deleteToBeginningOfLine:': _MacDeleteToRowStartIntent(),
   'deleteToBeginningOfParagraph:': ShortcutLineDeleteDirectionIntent(false),
   'deleteToEndOfParagraph:': _MacKillIntent(),
-  'yank:': _MacYankIntent(),
   'transpose:': CodeShortcutTransposeCharactersIntent(),
-  'insertNewlineIgnoringFieldEditor:': CodeShortcutNewLineIntent(),
-  'insertLineBreak:': CodeShortcutNewLineIntent(),
   'selectNextKeyView:': _MacLeaveTextIntent(true),
   'selectPreviousKeyView:': _MacLeaveTextIntent(false),
 };
@@ -359,6 +369,22 @@ class _CodeMacKeys {
     } else {
       text == first ? last.requestFocus() : text.previousFocus();
     }
+    // The way back scrolls towards the start alone, and the last button of a
+    // row that is wider than its place lies past the end.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? context =
+          FocusManager.instance.primaryFocus?.context;
+      if (context == null || !context.mounted || text.hasPrimaryFocus) {
+        return;
+      }
+      for (final ScrollPositionAlignmentPolicy policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(context, alignmentPolicy: policy);
+      }
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   static void _extendTo(

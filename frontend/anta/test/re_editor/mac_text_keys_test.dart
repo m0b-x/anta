@@ -137,8 +137,9 @@ void main() {
       'deleteToBeginningOfLine:': 'five six',
       'deleteToBeginningOfParagraph:': 'five six',
       'deleteToEndOfParagraph:': 'four ',
-      'insertNewlineIgnoringFieldEditor:': 'four \nfive six',
-      'insertLineBreak:': 'four \nfive six',
+      // What inserts has come as typing by the time its name does.
+      'insertNewlineIgnoringFieldEditor:': 'four five six',
+      'insertLineBreak:': 'four five six',
       'transpose:': 'fourf ive six',
       'yank:': 'four five six',
       'noSuchThing:': 'four five six',
@@ -160,6 +161,27 @@ void main() {
         await settle(tester);
       });
     }
+
+    testWidgets('but a Return with Option or Control is one line break', (
+      tester,
+    ) async {
+      for (final (alt, control) in const [(true, false), (false, true)]) {
+        final editor = await pumpMacEditor(tester, text: text);
+        putCaret(editor, 1, 5);
+
+        await press(
+          tester,
+          LogicalKeyboardKey.enter,
+          alt: alt,
+          control: control,
+        );
+
+        expect(
+          editor.controller.text,
+          'one two three\nfour \nfive six\nseven eight nine',
+        );
+      }
+    });
 
     testWidgets('and a paragraph at its edge goes on with the next one', (
       tester,
@@ -376,8 +398,9 @@ void main() {
 
   group('⌃K and ⌃Y', () {
     Future<void> kill(WidgetTester tester) =>
-        select(tester, 'deleteToEndOfParagraph:');
-    Future<void> yank(WidgetTester tester) => select(tester, 'yank:');
+        press(tester, LogicalKeyboardKey.keyK, control: true);
+    Future<void> yank(WidgetTester tester) =>
+        press(tester, LogicalKeyboardKey.keyY, control: true);
 
     testWidgets('take the rest, then the break, and put it back as one', (
       tester,
@@ -611,7 +634,7 @@ void main() {
       putCaret(editor, 0, 5);
       await select(tester, 'deleteToEndOfParagraph:');
       expect(editor.controller.text, 'שלום ');
-      await select(tester, 'yank:');
+      await press(tester, LogicalKeyboardKey.keyY, control: true);
       expect(editor.controller.text, hebrew);
     });
   });
