@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/page_seat.dart';
@@ -28,6 +29,7 @@ typedef Mix = Map<String, int>;
 
 const Mix everyday = {
   'type': 24,
+  'save': 3,
   'empty': 1,
   'replace': 1,
   'rename': 1,
@@ -85,6 +87,7 @@ const Mix everyday = {
 const Mix conflicts = {
   'conflict': 14,
   'type': 26,
+  'save': 4,
   'wait 6': 14,
   'wait 1': 4,
   'begin': 10,
@@ -490,6 +493,14 @@ class Walk {
     return true;
   }
 
+  /// The menu bar's Save, which the phone does without.
+  bool _save() {
+    final save = AppCommands.instance.bindingOf(AppCommandId.save);
+    if (shown == null || !(save?.read().isEnabled ?? false)) return false;
+    AppCommands.instance.invoke(AppCommandId.save);
+    return true;
+  }
+
   Future<bool> _replace(String Function(String? note) text) async {
     final editor = shown;
     if (editor == null || editor.text.isEmpty) return false;
@@ -516,12 +527,7 @@ class Walk {
   bool _openNote(String? id) {
     final asking = _asking;
     if (asking == null || shelf.isClosed) return false;
-    if (id != null &&
-        (isPhone || !_isHomeInFront) &&
-        OpenNoteRegistry.isOpen(id) &&
-        !_mayOpenTwice) {
-      return false;
-    }
+    if (id != null && _wouldHideText(id)) return false;
     unawaited(
       AppNavigator.toNoteEditor(
         asking,
@@ -537,17 +543,22 @@ class Walk {
     final editor = shown;
     final ids = _liveIds;
     if (editor == null || ids.isEmpty) return false;
-    final id = ids[pick % ids.length];
-    final title = shelf.titleOf(id) ?? '';
+    final title = shelf.titleOf(ids[pick % ids.length]) ?? '';
     if (_isAway || title.isEmpty) return false;
-    if (isPhone && OpenNoteRegistry.isOpen(id) && !_mayOpenTwice) return false;
+    // A link goes by the title, which two copies of one note may share.
+    bool isMeant(String id) => shelf.titleOf(id) == title;
+    if (ids.where(isMeant).any(_wouldHideText)) return false;
     editor.tapWikiLink(title);
     return true;
   }
 
-  /// A second editor of a note, over the first, shows what is stored: that it
-  /// knows nothing of what the first has yet to write is a known limit.
-  bool get _mayOpenTwice => _isWell && !app.unsavedWork.hasUnwritten;
+  /// Whether [id] would be opened over an editor of it that may have more to
+  /// write. The second shows what is stored: that it knows nothing of what the
+  /// first has yet to write is a known limit.
+  bool _wouldHideText(String id) =>
+      (isPhone || !_isHomeInFront) &&
+      OpenNoteRegistry.isOpen(id) &&
+      (!_isWell || app.unsavedWork.hasUnwritten);
 
   /// Whether the page under [editor] may show the same note. It reads that again
   /// on the way back alone, and none is taken away from over it.
@@ -761,6 +772,8 @@ class Walk {
         await _wait(6100);
         await _type();
         return _begin(pick | 1);
+      case 'save':
+        return _save();
       case 'empty':
         return _replace((_) => '');
       case 'replace':
@@ -799,7 +812,9 @@ class Walk {
           (id) => shelf.moveInList(id, pick.isEven ? 'folder-2' : editorFolder),
         );
       case 'push':
-        if (_transaction != null || _isAway || shelf.isClosed) return false;
+        // It comes in the run that merges, once what was merged is announced.
+        if (_transaction != null || _announcing != null) return false;
+        if (_isAway || shelf.isClosed) return false;
         synced
           ..removeWhere((id, _) => shelf.isDeleted(id))
           ..addAll(shelf.live);
