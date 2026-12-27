@@ -105,6 +105,7 @@ mixin _CalendarResolvers on _CalendarViewBase {
     _tintOutputCache.clear();
     _railOutputCache.clear();
     _titlesOutputCache.clear();
+    _titleCells.clear();
   }
 
   void _evictColdResolverOutputs(DateTime focusedDay) {
@@ -115,5 +116,6 @@ mixin _CalendarResolvers on _CalendarViewBase {
     _tintOutputCache.removeWhere(cold);
     _railOutputCache.removeWhere(cold);
     _titlesOutputCache.removeWhere(cold);
+    _titleCells.removeWhere((at, _) => cold(at.day, null));
   }
 }

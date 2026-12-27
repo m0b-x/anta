@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -71,7 +72,10 @@ CalendarTitleFit fitCalendarTitles({
 
 /// What the cells of a page draw alike, resolved once per build of the grid:
 /// a page has up to 42 of them.
-class CalendarTitleLook {
+///
+/// Equal to the next build's where nothing of it changed, for the grid keeps a
+/// cell by it: a field that [props] forgets leaves the cells in the old look.
+class CalendarTitleLook extends Equatable {
   const CalendarTitleLook._({
     required this.line,
     required this.cap,
@@ -203,6 +207,32 @@ class CalendarTitleLook {
 
   /// The digits of the longest count the cells have room for in words.
   final int moreDigits;
+
+  @override
+  List<Object?> get props => [
+    line,
+    cap,
+    insetStart,
+    railStyle,
+    railBasePosition,
+    maxRailMarks,
+    todayStyle,
+    cellStyle,
+    surface,
+    onSurface,
+    hairline,
+    accent,
+    focusLine,
+    weekendNumber,
+    number,
+    numberScaler,
+    title,
+    missedTitle,
+    holiday,
+    more,
+    moreWords,
+    moreDigits,
+  ];
 
   /// "+N more", or "+N" where the words would be cut.
   String moreLabel(int count) =>

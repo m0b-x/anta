@@ -1336,4 +1336,55 @@ void main() {
       expect(pressed, ['more', 'E1']);
     });
   });
+
+  testWidgets('a look is the next one\'s equal until something of it changes, '
+      'for a cell is kept by it', (tester) async {
+    Future<CalendarTitleLook> lookOf(Future<void> pumped) async {
+      await pumped;
+      // The theme fades from one to the other.
+      await tester.pumpAndSettle();
+      return tester.widget<CalendarTitleCell>(cell).look;
+    }
+
+    Future<CalendarTitleLook> plain() => lookOf(pump(tester, DayTitles.empty));
+
+    final look = await plain();
+    final again = await plain();
+    expect(again, isNot(same(look)));
+    expect(again, look);
+
+    const appearance = CalendarAppearance();
+    for (final (name, change) in <(String, Future<void> Function())>[
+      ('dark', () => pump(tester, DayTitles.empty, isDark: true)),
+      ('zoom', () => pump(tester, DayTitles.empty, zoom: 1.2)),
+      (
+        'language',
+        () => pump(tester, DayTitles.empty, locale: const Locale('de')),
+      ),
+      ('cap', () => pump(tester, DayTitles.empty, cap: null)),
+      ('width', () => pump(tester, DayTitles.empty, size: const Size(60, 136))),
+      ('accent', () => pump(tester, DayTitles.empty, accent: Colors.red)),
+      (
+        'weekend',
+        () => pump(tester, DayTitles.empty, weekendNumber: Colors.red),
+      ),
+      (
+        'cell style',
+        () => pump(tester, DayTitles.empty, cellStyle: CalendarCellStyle.fade),
+      ),
+      for (final (name, changed) in [
+        ('today', appearance.copyWith(todayStyle: CalendarTodayStyle.filled)),
+        ('rail', appearance.copyWith(dayRailStyle: DayRailStyle.dot)),
+        (
+          'rail base',
+          appearance.copyWith(dayRailBasePosition: DayRailBasePosition.top),
+        ),
+        ('rail marks', appearance.copyWith(maxDayRailMarks: 1)),
+      ])
+        (name, () => pump(tester, DayTitles.empty, appearance: changed)),
+    ]) {
+      final before = await plain();
+      expect(await lookOf(change()), isNot(before), reason: name);
+    }
+  });
 }

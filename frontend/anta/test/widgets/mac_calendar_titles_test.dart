@@ -561,6 +561,59 @@ void main() {
       expect(after, isNot(same(before)));
       expect(after.titles, hasLength(3));
     });
+
+    /// The days whose cells [act] has built, one for every time.
+    Future<List<DateTime>> builtBy(
+      WidgetTester tester,
+      Future<void> Function() act,
+    ) async {
+      final built = <DateTime>[];
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget case CalendarTitleCell(:final day)) built.add(day);
+      };
+      try {
+        await act();
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      return built;
+    }
+
+    testWidgets('the cells of the month that comes are built, once each, and '
+        'none of the one that goes, but for the days of the keys', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      final built = await builtBy(tester, () async {
+        await tester.tap(calendar.next);
+        await calendar.settle(tester);
+      });
+      expect(calendar.state.focusedDay.month, 7);
+      // The day that had them and the one that gets them are told as the turn
+      // starts and ends, for the line they may show.
+      final ofKeys = [SeatedCalendar.june, DateTime.utc(2025, 7)];
+      // July's five weeks, from Monday the 30th of June.
+      expect(built.where((day) => !ofKeys.contains(day)), [
+        for (var i = 0; i < 35; i++)
+          if (i != 1) DateTime.utc(2025, 6, 30 + i),
+      ]);
+      expect(built.toSet(), containsAll(ofKeys));
+    });
+
+    testWidgets('a step of the arrow keys builds the day it leaves and the '
+        'one it comes to', (tester) async {
+      DateTime june(int day) => DateTime.utc(2025, 6, day);
+      await calendar.pump(tester);
+      await calendar.clickAt(tester, calendar.beside(tester, june(11)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await calendar.settle(tester);
+      final built = await builtBy(tester, () async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await calendar.settle(tester);
+      });
+      expect(calendar.selected, june(13));
+      expect(built, [june(12), june(13)]);
+    });
   });
 
   group('a click', () {

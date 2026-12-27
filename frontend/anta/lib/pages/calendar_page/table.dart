@@ -12,6 +12,26 @@ typedef _RowFit = ({
   double railHeight,
 });
 
+/// What a cell with titles is drawn from beside what its day holds, which the
+/// memos of the resolvers' output answer for. The cell is built from this and
+/// kept by it, so nothing it draws can change unseen.
+typedef _TitleCellInputs = ({
+  CalendarTitleLook look,
+  double rowHeight,
+  bool isToday,
+  bool isSelected,
+  bool isLineDay,
+  bool isFirstColumn,
+});
+
+/// The cells with titles that were built last. A day at a month's end lies on
+/// two pages, on one of them outside.
+typedef _TitleCells =
+    Map<
+      ({DateTime day, bool isOutside}),
+      ({_TitleCellInputs from, Widget cell})
+    >;
+
 class _CalendarTable extends StatelessWidget {
   /// Range the grid and the header's date picker both span, so jumping to a
   /// date can never land on a page the calendar refuses to show. Shared with
@@ -66,6 +86,9 @@ class _CalendarTable extends StatelessWidget {
   final Map<DateTime, DayCellTint> tintOutputCache;
   final Map<DateTime, List<DayRailMark>> railOutputCache;
   final Map<DateTime, DayTitles> titlesOutputCache;
+
+  /// Dropped with the memos above, for a cell says what they do.
+  final _TitleCells titleCells;
 
   /// An event named in a cell, with the context of its name, and the count of
   /// those that are not.
@@ -127,6 +150,7 @@ class _CalendarTable extends StatelessWidget {
     required this.tintOutputCache,
     required this.railOutputCache,
     required this.titlesOutputCache,
+    required this.titleCells,
     required this.onTitlePressed,
     required this.onMorePressed,
     this.onDayClicked,
@@ -465,31 +489,74 @@ class _CalendarTable extends StatelessWidget {
     ],
   );
 
-  /// Builds the whole cell of [day] where the cells have titles, in a row of
-  /// [rowHeight].
-  Widget _buildTitleCell(
+  /// The whole cell of [day] where the cells have titles, in a row of
+  /// [rowHeight], with its menu and the line of the keys: the one of the last
+  /// build, where it would come out the same.
+  Widget _titleCell(
     DateTime day,
     List<CalendarEvent> events, {
-    required bool showsLine,
     required CalendarTitleLook look,
     required double rowHeight,
     required bool isOutside,
     required DateTime now,
   }) {
-    final key = DateTime.utc(day.year, day.month, day.day);
-    // Fills the memos of the tint and the marks, which are read below.
-    final railLabel = _railLabelOf(key, events, look.railHeight(rowHeight));
-    return CalendarTitleCell(
-      day: key,
+    final at = (
+      day: DateTime.utc(day.year, day.month, day.day),
+      isOutside: isOutside,
+    );
+    final from = (
       look: look,
-      content: titlesOutputCache[key] ??= titlesResolver.resolve(key, events),
       rowHeight: rowHeight,
       isToday: isSameDay(day, now),
       isSelected: isSameDay(day, state.selectedDay),
+      isLineDay: isSameDay(day, lineDay),
+      isFirstColumn: weekdayColumnOf(day, appearance.weekStart) == 0,
+    );
+    if (titleCells[at] case final kept? when kept.from == from) {
+      return kept.cell;
+    }
+    final cell = _withMenu(
+      day,
+      _withKeys(
+        day,
+        isOutside: isOutside,
+        builder: (_, showsLine) => _buildTitleCell(
+          at.day,
+          events,
+          from: from,
+          isOutside: isOutside,
+          showsLine: showsLine,
+        ),
+      ),
+    );
+    titleCells[at] = (from: from, cell: cell);
+    return cell;
+  }
+
+  Widget _buildTitleCell(
+    DateTime key,
+    List<CalendarEvent> events, {
+    required _TitleCellInputs from,
+    required bool isOutside,
+    required bool showsLine,
+  }) {
+    // Fills the memos of the tint and the marks, which are read below.
+    final railLabel = _railLabelOf(
+      key,
+      events,
+      from.look.railHeight(from.rowHeight),
+    );
+    return CalendarTitleCell(
+      day: key,
+      look: from.look,
+      content: titlesOutputCache[key] ??= titlesResolver.resolve(key, events),
+      rowHeight: from.rowHeight,
+      isToday: from.isToday,
+      isSelected: from.isSelected,
       hasLine: showsLine,
       isOutside: isOutside,
-      isWeekend: CalendarWeekend.isWeekend(day),
-      isFirstColumn: weekdayColumnOf(day, appearance.weekStart) == 0,
+      isWeekend: CalendarWeekend.isWeekend(key),
+      isFirstColumn: from.isFirstColumn,
       tint: tintOutputCache[key] ??= tintResolver.resolve(key, events),
       fastingNumberColor: _fastingNumberOn(key),
       railMarks: railOutputCache[key] ?? const [],
@@ -905,21 +972,13 @@ class _CalendarTable extends StatelessWidget {
               fadesOutside &&
               (day.month != month.month || day.year != month.year);
           if (titleLook != null) {
-            return _withMenu(
+            return _titleCell(
               day,
-              _withKeys(
-                day,
-                isOutside: isOutside,
-                builder: (_, showsLine) => _buildTitleCell(
-                  day,
-                  events,
-                  showsLine: showsLine,
-                  look: titleLook,
-                  rowHeight: rowsHeight! / _weekRowsAround(month),
-                  isOutside: isOutside,
-                  now: now,
-                ),
-              ),
+              events,
+              look: titleLook,
+              rowHeight: rowsHeight! / _weekRowsAround(month),
+              isOutside: isOutside,
+              now: now,
             );
           }
           final fit = fitAround(month);

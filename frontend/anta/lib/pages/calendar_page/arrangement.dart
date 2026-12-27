@@ -133,8 +133,10 @@ mixin _CalendarArrangement on _CalendarKeys {
         tintOutputCache: _tintOutputCache,
         railOutputCache: _railOutputCache,
         titlesOutputCache: _titlesOutputCache,
+        titleCells: _titleCells,
+        // The page's own context: a kept cell can outlive this builder's.
         onTitlePressed: (event, day, anchor) =>
-            _openTitle(context, event, day, anchor),
+            _openTitle(this.context, event, day, anchor),
         onMorePressed: _showDay,
         onDayClicked: fillsHeight ? _clickDay : null,
         onDayMenu: fillsHeight ? _openDayMenu : null,

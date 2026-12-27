@@ -198,7 +198,12 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// as the bars' is only while they have bars.
   final Map<DateTime, DayTitles> _titlesOutputCache = {};
 
-  /// Generation the four output caches above were last built against, or
+  /// The cells themselves, where they have titles. The grid is built again in
+  /// the middle of every turn, for the month in focus, with the cells of both
+  /// pages in it; the framework passes over one that is the very same widget.
+  final _TitleCells _titleCells = {};
+
+  /// Generation the five caches above were last built against, or
   /// `null` before the first grid build.
   ///
   /// One int folding every input a cell's bars/tint can depend on —
