@@ -51,16 +51,8 @@ import 'shell_harness.dart';
 /// what it reads past the storage services waits for a documents directory
 /// that never answers.
 class SeatedListHarness {
-  /// The lists have the app's own places. With [seatsNotes] a note opens in
-  /// the detail column, as the port is to have it; without, it has the app's
-  /// own place too, a route over the window.
-  SeatedListHarness({bool seatsNotes = true})
-    : shell = ShellHarness(
-        root: rootPage,
-        places: {
-          if (seatsNotes) NavDestinationKind.note: (_) => PagePlace.detail,
-        },
-      ) {
+  /// Everything has the app's own place.
+  SeatedListHarness() : shell = ShellHarness(root: rootPage) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),

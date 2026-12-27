@@ -17,6 +17,10 @@ _VocabularySettings _vocabularySettingsOf(EditorSettings settings) => (
   whileTyping: settings.vocabularySuggestWhileTyping,
 );
 
+/// The page whose note the counters were told of last, on the Mac; null once
+/// that one is covered or gone ([_NoteEditorState._nameNoteToCounters]).
+_NoteEditorState? _countersFollow;
+
 /// What the editor page holds between builds, and the small things read
 /// straight off it. The page's State is this class with the mixins of the
 /// sibling files applied in the order [_OptimizedNoteEditorPageState] lists
@@ -324,11 +328,59 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// before it is said in the share's words when the share ended under it.
   late bool _ownerKnown = _readOnly || widget.noteId == null;
 
-  /// Whether nothing has been pushed over this page yet. Both tap handlers
-  /// take it after their awaits, because the tap interceptor fires on every
-  /// re-tap by design: without it two quick taps on one `[[wiki link]]` (or
-  /// one `#tag`) each finish their round trip and push their own page (B2).
-  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? false;
+  /// Whether nothing at all is over this page: for what opens something, writes
+  /// late or closes the page, and for what can wait until the page is alone
+  /// again. Both tap handlers take it after their awaits, because the tap
+  /// interceptor fires on every re-tap by design: without it two quick taps on
+  /// one `[[wiki link]]` (or one `#tag`) each finish their round trip and push
+  /// their own page (B2).
+  ///
+  /// Asked of the seat in a column, whose pages all lie on the home route: its
+  /// answer is true for a page under another one.
+  bool get _isFrontmost => _isSeated
+      ? PageSeat.of(context)?.isFrontmost ?? false
+      : ModalRoute.of(context)?.isCurrent ?? false;
+
+  /// Whether the page may say what is said once or never. In a column that is
+  /// while no page is over it, for a sheet or a dialog there hides neither the
+  /// note nor the message; a route stays silent under those too.
+  bool get _isShown => _isSeated
+      ? PageSeat.of(context)?.isShown ?? false
+      : ModalRoute.of(context)?.isCurrent ?? false;
+
+  /// Points the app's one counter bloc at this page's note, which is what the
+  /// per-note counters of the bar count on.
+  ///
+  /// On the Mac a note takes another's place in one frame, the new page built
+  /// before the old one is disposed, and one covered in its column stays
+  /// mounted: there only the page shown names its note, and it is remembered
+  /// which one did ([_leaveCounters]).
+  void _nameNoteToCounters() {
+    if (MacLayout.active) {
+      if (!(PageSeat.of(context)?.isShown ?? true)) return;
+      _countersFollow = this;
+    }
+    final noteId = _saves.effectiveNoteId ?? widget.noteId;
+    _counterBloc.add(SetNoteContext(noteId: noteId));
+    ShortcutHandlerFactory.counterHandler.setActiveNoteId(noteId);
+  }
+
+  /// Leaves the counters with no note, unless another page has named its own
+  /// since.
+  void _leaveCounters() {
+    if (MacLayout.active && !identical(_countersFollow, this)) return;
+    _countersFollow = null;
+    _counterBloc.add(const SetNoteContext());
+    ShortcutHandlerFactory.counterHandler.setActiveNoteId(null);
+  }
+
+  /// The page shows the note [noteId] from now on, which it did not open with:
+  /// a column finds it under that one again, a relaunch too.
+  void _showInSeat(String noteId, {required String folderId}) {
+    if (PageSeat.of(context) case final ColumnSeat seat) {
+      seat.nowShows(NavDestination.note(noteId: noteId, folderId: folderId));
+    }
+  }
 
   // What a first load has to make good, which the remote-change mixin defines
   // further down.

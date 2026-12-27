@@ -51,6 +51,13 @@ PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
 PagePlace _folder(ShellColumn? from) =>
     from == null ? PagePlace.sectionList : PagePlace.deeper;
 
+/// A note takes the place of what the detail shows, and lies one level deeper
+/// over the page of the detail that asked: another note, or a page that has no
+/// list beside it (E1 of `docs/macos-editor.md`). By no column it is asked for
+/// as by the list, so the launch replay finds it beside its list again.
+PagePlace _note(ShellColumn? from) =>
+    from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail;
+
 /// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
 /// An absent one is a route over the window, as on the phone, so a surface
 /// moves into the columns with one entry here and no change to its `toX`.
@@ -64,14 +71,17 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.allNotes: _sectionList,
   NavDestinationKind.recentNotes: _sectionList,
   NavDestinationKind.folder: _folder,
+  NavDestinationKind.note: _note,
   NavDestinationKind.counterManagement: _section,
   NavDestinationKind.charts: _section,
+  UnstampedPage.newNote: _note,
   UnstampedPage.reportDetail: _deeper,
 };
 
 /// One page in a column.
 class ColumnEntry {
-  ColumnEntry(this.page, {this.destination, this.openedFrom});
+  ColumnEntry(this.page, {NavDestination? destination, this.openedFrom})
+    : _destination = destination;
 
   final Widget page;
 
@@ -80,8 +90,10 @@ class ColumnEntry {
   final ShellColumn? openedFrom;
 
   /// What can rebuild [page] at the next launch; null for the root browser
-  /// and for a page nothing can rebuild.
-  final NavDestination? destination;
+  /// and for a page nothing can rebuild. A new note's page has one from its
+  /// create on ([ColumnSeat.nowShows]).
+  NavDestination? get destination => _destination;
+  NavDestination? _destination;
 
   /// What the page's bar calls it, for the way back of a page over it. Null
   /// until the bar has said, and for a bar whose title is no text. Set after
@@ -470,8 +482,9 @@ class ShellController extends ChangeNotifier {
   /// was asked a newer pick overtook this one or something was opened over
   /// the shell. A second click on a row does not stack its page twice: where
   /// the page is on top already nothing changes, the selected section's own
-  /// page is brought back ([showSection]), and the future is completed. The
-  /// page is known by [NavDestination.isSamePlaceAs].
+  /// page is brought back ([showSection]), as is one that lies under others in
+  /// the column, so that a note has one editor there and never two, and the
+  /// future is completed. The page is known by [NavDestination.isSamePlaceAs].
   ///
   /// The column that asks is the one [from] is in, or [fromColumn] for a
   /// caller without a context.
@@ -519,6 +532,14 @@ class ShellController extends ChangeNotifier {
         _listAskedAgain.send();
       }
       return Future<T?>.value();
+    }
+    if (to != null &&
+        (place == PagePlace.detail || place == PagePlace.deeper)) {
+      for (final covered in _stack(column)) {
+        if (!to.isSamePlaceAs(covered.destination)) continue;
+        _uncover(covered, column, asking);
+        return Future<T?>.value();
+      }
     }
     final entry = ColumnEntry(page, destination: to, openedFrom: asking);
     switch (place) {
@@ -608,6 +629,36 @@ class ShellController extends ChangeNotifier {
       ),
     );
   }
+
+  void _stamp(ColumnEntry page, NavDestination destination) {
+    page._destination = destination;
+    // No page moves, but the history records where this one can be found.
+    if (_pages.contains(page)) notifyListeners();
+  }
+
+  /// Brings [page] back from under what lies over it in [column], as it was
+  /// left, asked for as a pick is. The keys go as they would to a page opened
+  /// in its place: to the list where that asked.
+  void _uncover(ColumnEntry page, ShellColumn column, ShellColumn? asking) =>
+      _move(
+        _Move(
+          LeaveReason.back,
+          going: () {
+            final pages = _stack(column);
+            final at = pages.indexOf(page);
+            return at < 0 ? null : pages.sublist(at + 1);
+          },
+          carryOut: () {
+            _landed = column;
+            final pages = _stack(column);
+            _showIn(column, pages.sublist(0, pages.indexOf(page) + 1));
+            if (column == ShellColumn.detail && asking == ShellColumn.list) {
+              _listAskedAgain.send();
+            }
+          },
+          drop: () {},
+        ),
+      );
 
   /// Whether [backSeat] names a page.
   bool get canGoBack => backSeat != null;
@@ -1003,6 +1054,12 @@ class ColumnSeat implements PageSeat {
   ///
   /// Apart from [leave], which a way back ends in: that must not reach Root.
   void leaveSection() => _controller._leaveSection(this);
+
+  /// The page shows [destination] from now on: a new note that has been
+  /// created, a text kept as another note. The row of that note then finds the
+  /// page open instead of putting a second one in its place.
+  void nowShows(NavDestination destination) =>
+      _controller._stamp(entry, destination);
 
   @override
   VoidCallback guard({

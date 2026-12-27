@@ -1157,15 +1157,14 @@ void main() {
     testWidgets('a section is recorded beneath the routes over it', (
       tester,
     ) async {
-      final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
       await shell.pump(tester);
       expect(shell.history.stack, isEmpty);
 
       unawaited(shell.open(allNotesPlace));
       expect(shell.history.stack, [allNotesPlace]);
 
-      unawaited(shell.open(note));
-      expect(shell.history.stack, [allNotesPlace, note]);
+      unawaited(shell.open(settingsPlace));
+      expect(shell.history.stack, [allNotesPlace, settingsPlace]);
       await tester.pumpAndSettle();
 
       shell.navigator.pop();

@@ -185,7 +185,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   Future<void> _handleTagTap(String tag) async {
     await _saveCurrentPosition();
     if (!mounted) return;
-    if (!_isCurrentRoute) return;
+    if (!_isFrontmost) return;
     AppNavigator.toSearch(context, query: tag);
   }
 
@@ -202,7 +202,8 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   /// writing the same row, which is the shape the Session 6 review's B3
   /// guards exist for. That check only covers *this* page's note, though —
   /// a link back to a note open further down the stack still pushes, which
-  /// is what [_awaitingContentLoad] and [_reloadContentIfChanged] handle.
+  /// is what [_awaitingContentLoad] and [_reloadContentIfChanged] handle; in
+  /// a column of the Mac's shell it goes back to that note's page instead.
   ///
   /// The whole body is guarded: the wrapper calls this detached, so an
   /// exception from the lookup or the position write would otherwise land
@@ -235,7 +236,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       );
       final heading = byNote ? target.wholeHeading : null;
       if (!mounted) return;
-      if (!_isCurrentRoute) return;
+      if (!_isFrontmost) return;
       if (note == null && target.hasSuffix && target.note.isEmpty) {
         _centreHeading(target.wholeHeading);
         return;
@@ -256,7 +257,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
 
       await _saveCurrentPosition();
       if (!mounted) return;
-      if (!_isCurrentRoute) return;
+      if (!_isFrontmost) return;
       AppNavigator.toNoteEditor(
         context,
         folderId: note.folderId,

@@ -513,12 +513,17 @@ void main() {
       for (final route in shell.routes.pushed) route.settings.arguments,
     ];
 
-    List<NavDestination?> listOf(ShellHarness shell) => [
-      for (final entry in shell.controller.stackOf(ShellColumn.list))
-        entry.destination,
+    List<NavDestination?> columnOf(ShellHarness shell, ShellColumn column) => [
+      for (final entry in shell.controller.stackOf(column)) entry.destination,
     ];
 
-    testWidgets('a section survives a relaunch, with the note over it', (
+    List<NavDestination?> listOf(ShellHarness shell) =>
+        columnOf(shell, ShellColumn.list);
+
+    List<NavDestination?> detailOf(ShellHarness shell) =>
+        columnOf(shell, ShellColumn.detail);
+
+    testWidgets('a section survives a relaunch, with the note beside it', (
       tester,
     ) async {
       final training = await folders.createFolder(name: 'Training');
@@ -552,14 +557,15 @@ void main() {
       expect(after.controller.section, recentPlace);
       final page = after.controller.stackOf(ShellColumn.list).single.page;
       expect((page as AllNotesPage).mode, AllNotesMode.recent);
-      expect(pushedOver(after), [notePlace]);
+      expect(detailOf(after), [notePlace]);
+      expect(pushedOver(after), isEmpty);
       expect(history.stack, [recentPlace, notePlace]);
 
       await teardownApp(tester);
     });
 
     testWidgets("a phone's folder and note replay as its section, with the "
-        'note over the window', (tester) async {
+        'note beside it, and a deleted note does not', (tester) async {
       final training = await folders.createFolder(name: 'Training');
       final note = await notes.createNote(
         folderId: training.id,
@@ -577,8 +583,17 @@ void main() {
 
       expect(shell.controller.section, stack.first);
       expect(listOf(shell), [stack.first]);
-      expect(pushedOver(shell), [stack.last]);
+      expect(detailOf(shell), [stack.last]);
+      expect(pushedOver(shell), isEmpty);
       expect(history.stack, stack);
+      await teardownApp(tester);
+
+      await notes.deleteNote(note.id);
+      final after = await launch(tester);
+      await restore(tester);
+      expect(listOf(after), [stack.first]);
+      expect(detailOf(after), isEmpty);
+      expect(pushedOver(after), isEmpty);
 
       await teardownApp(tester);
     });

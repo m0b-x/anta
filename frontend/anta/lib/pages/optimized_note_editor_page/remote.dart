@@ -494,7 +494,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   void _raiseFilingFailure(_Filing filing) {
     if (filing.failed) return;
     filing.failed = true;
-    if (mounted && _isCurrentRoute) {
+    if (mounted && _isFrontmost) {
       _showFilingFailed(filing);
     } else {
       filing.noticeOwed = true;
@@ -517,7 +517,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// of the two — and only while it is still unfiled.
   void _showFilingNoticeOwed() {
     final owed = _unfiled.where((f) => f.noticeOwed).toList();
-    if (owed.isEmpty || !_isCurrentRoute) return;
+    if (owed.isEmpty || !_isFrontmost) return;
     for (final filing in owed) {
       filing.noticeOwed = false;
     }
@@ -589,7 +589,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
           (_adoptions != adoptions || _conflictCopyOf(change) == null)) {
         // The partner's change simply shows: there is no edit of mine on
         // the page for it to have overtaken.
-        if (_isCurrentRoute && !_readOnly) {
+        if (_isShown && !_readOnly) {
           CustomSnackbar.show(
             context,
             AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
@@ -620,7 +620,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final arriving = copy.content;
     if (hasTitleAlone()) {
       _adoptLoadedContent(arriving, keepCaret: true, titlePending: true);
-      if (_isCurrentRoute) {
+      if (_isShown) {
         CustomSnackbar.show(
           context,
           AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
@@ -650,7 +650,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
           !_saves.hasWrittenBodySince(arrival.writes)) {
         _saves.adoptStoredContent(arriving);
       }
-      if (_isCurrentRoute) {
+      if (_isShown) {
         CustomSnackbar.show(
           context,
           l10n.syncNoteConflictCopyFiled,
@@ -753,14 +753,14 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _endClaim();
       _arriving.removeWhere((a) => a.change.type == NoteChangeType.deleted);
       _position.noteId = kept.id;
-      _counterBloc.add(SetNoteContext(noteId: kept.id));
-      ShortcutHandlerFactory.counterHandler.setActiveNoteId(kept.id);
+      _nameNoteToCounters();
+      _showInSeat(kept.id, folderId: kept.folderId);
       setState(() {
         _folderId = kept.folderId;
         _folderName = null;
       });
       unawaited(_loadFolderName());
-      if (_isCurrentRoute) {
+      if (_isShown) {
         CustomSnackbar.show(
           context,
           _keptNotice(l10n, change.noteId),
@@ -801,13 +801,15 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// top of its navigator. Every pop here takes whatever route is on top —
   /// `AppNavigator.pop` is `Navigator.pop`, so the call used changes nothing
   /// — and under a dialog or another page that would close *that* one and
-  /// strand this page with its saves off (H2). The [_isCurrentRoute] guard is
+  /// strand this page with its saves off (H2). The [_isFrontmost] guard is
   /// the whole fix: the delete waits until the page is current again
   /// ([didChangeDependencies], [didPopNext]), and nothing is switched off
-  /// before the pop really targets this page.
+  /// before the pop really targets this page. A seated page goes alone and
+  /// could go from under another; it waits all the same, or the message
+  /// would be said over a page it says nothing of.
   void _leaveRemotelyDeleted(NoteChange change) {
     if (!mounted || _isExiting) return;
-    if (!_isCurrentRoute) {
+    if (!_isFrontmost) {
       _deletedWhileCovered = change;
       return;
     }
@@ -874,7 +876,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// rename dialog — and closing would lose that edit; its text is kept as
   /// a new note instead (S4b-1 review M5).
   void _leaveIfDeletedWhileCovered() {
-    if (_deletedWhileCovered == null || !_isCurrentRoute) return;
+    if (_deletedWhileCovered == null || !_isFrontmost) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final change = _deletedWhileCovered;
       if (!mounted || change == null) return;

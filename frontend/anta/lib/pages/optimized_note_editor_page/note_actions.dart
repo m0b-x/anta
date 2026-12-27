@@ -401,7 +401,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         fromPartner: folderId == _folderId && _readOnly ? true : null,
       );
     }
-    if (mounted && _isCurrentRoute) {
+    if (mounted && _isFrontmost) {
       _isExiting = false;
       _saves.exitAborted();
     }

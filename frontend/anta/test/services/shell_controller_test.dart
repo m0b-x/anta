@@ -44,10 +44,13 @@ void main() {
   ].single.page;
 
   test('the ten places of the sidebar are sections, the notes with a list of '
-      'their own, a folder is one or goes deeper, a report detail lies over '
-      'what opened it, and nothing else is placed yet', () {
+      'their own, a folder is one or goes deeper, a note takes the detail or '
+      'goes deeper there, a report detail lies over what opened it, and '
+      'nothing else is placed yet', () {
     expect(shellPlaces.keys, {
       UnstampedPage.reportDetail,
+      UnstampedPage.newNote,
+      NavDestinationKind.note,
       NavDestinationKind.folder,
       NavDestinationKind.calendar,
       NavDestinationKind.calendarOverview,
@@ -64,6 +67,8 @@ void main() {
       for (final from in [null, ...ShellColumn.values]) {
         expect(rule(from), switch (page) {
           UnstampedPage.reportDetail => PagePlace.deeper,
+          UnstampedPage.newNote || NavDestinationKind.note =>
+            from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail,
           NavDestinationKind.allNotes ||
           NavDestinationKind.recentNotes => PagePlace.sectionList,
           NavDestinationKind.folder =>

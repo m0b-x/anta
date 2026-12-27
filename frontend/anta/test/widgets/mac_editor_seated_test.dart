@@ -6,10 +6,13 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/pages/settings_hub_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/folder_name_index.dart';
@@ -19,7 +22,6 @@ import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
-import 'package:anta/widgets/app_drawer.dart';
 
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
@@ -28,9 +30,8 @@ import 'support/shell_harness.dart';
 /// there, and above all what reaches storage when it goes straight after
 /// typing, which is everything on every way out.
 ///
-/// A case whose name says "today" pins what is still to change, so that the
-/// change has to turn the case round; `docs/macos-seam.md` has the seat's
-/// contract the page is held to.
+/// `docs/macos-seam.md` has the seat's contract the page is held to, and
+/// `docs/macos-editor.md` where a note lands.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -78,6 +79,17 @@ void main() {
   );
 
   Finder detailPage() => find.byType(OptimizedNoteEditorPage).first;
+
+  /// A dialog over the window, which is nobody's page.
+  Future<void> openDialog(WidgetTester tester) async {
+    unawaited(
+      showDialog<void>(
+        context: app.shell.navigator.context,
+        builder: (_) => const AlertDialog(content: Text('dialog')),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 
   for (final surface in const [
     Size(1280, 800),
@@ -144,6 +156,239 @@ void main() {
           expect(app.shelf.createdBodies, ['one']);
           await tester.pump(const Duration(milliseconds: 5100));
           expect(app.shelf.createdBodies, ['one two']);
+        });
+      });
+
+      group('a note lands', () {
+        List<ColumnEntry> detail() =>
+            app.shell.controller.stackOf(ShellColumn.detail);
+
+        Future<void> back(WidgetTester tester) async {
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+        }
+
+        testInShell('beside the list its row is in, which keeps its scroll and '
+            'the keys', (tester) async {
+          final list = _NoteList();
+          addTearDown(list.dispose);
+          await pump(tester, list: list);
+          list.scroll.jumpTo(120);
+          await tester.pump();
+          await tester.tap(find.text('row a'));
+          await settleUntil(tester, () => detail().isNotEmpty);
+          await settle(tester);
+
+          expect(detail().single.destination?.noteId, 'a');
+          expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+          expect(app.shell.controller.section, allNotesPlace);
+          expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(1));
+          expect(list.scroll.offset, 120);
+          expect(list.keys.hasPrimaryFocus, isTrue);
+          expect(AppNavigator.routeObserver.pageRoutes, hasLength(1));
+
+          await tester.tap(find.text('row b'));
+          await settle(tester);
+          expect(detail().single.destination?.noteId, 'b');
+          expect(list.scroll.offset, 120);
+          expect(list.keys.hasPrimaryFocus, isTrue);
+        });
+
+        testInShell('nowhere new where it is open already: the click leaves '
+            'the page, its caret, its undo and its unsaved text', (
+          tester,
+        ) async {
+          final list = _NoteList();
+          addTearDown(list.dispose);
+          await pump(tester, list: list);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 2);
+          list.scroll.jumpTo(120);
+          await tester.pump();
+          await tester.tap(find.text('row a'));
+          await settle(tester);
+
+          expect(editor.isMounted, isTrue);
+          expect(detail(), hasLength(1));
+          expect(editor.text, 'alpha typed');
+          expect(editor.caret, 2);
+          expect(editor.canUndo, isTrue);
+          expect(app.shelf.writes, isEmpty);
+          expect(list.keys.hasPrimaryFocus, isTrue);
+        });
+
+        testInShell('back at its page where that lies under others, as it was '
+            'left', (tester) async {
+          final list = _NoteList();
+          addTearDown(list.dispose);
+          await pump(tester, list: list);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 2);
+          final over = await app.openNote(tester, id: 'b', from: detailPage());
+          await over.type(tester, ' typed');
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          expect(detail(), hasLength(3));
+
+          app.shelf.failsUpdates = true;
+          await over.type(tester, ' more');
+          await app.pickNote(tester, id: 'a');
+          await untilKeptOpen(tester);
+          expect(detail(), hasLength(3), reason: 'b could not be written');
+
+          app.shelf.failsUpdates = false;
+          await app.pickNote(tester, id: 'a');
+          await settleUntil(tester, () => !over.isMounted);
+          expect(detail(), hasLength(1));
+          expect(editor.isMounted, isTrue);
+          expect(PageSeat.of(editor.page)!.isShown, isTrue);
+          expect(editor.text, 'alpha typed');
+          expect(editor.caret, 2);
+          expect(editor.canUndo, isTrue);
+          expect(app.shelf.bodyOf('b'), 'beta typed more');
+          expect(list.keys.hasPrimaryFocus, isTrue);
+        });
+
+        testInShell('over the note that links to it, and back is that one '
+            'with its text and caret', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 2);
+          editor.tapWikiLink('Title of b');
+          await settle(tester);
+          expect([for (final page in detail()) page.destination?.noteId], [
+            'a',
+            'b',
+          ]);
+          expect(PageSeat.of(editor.page)!.isShown, isFalse);
+
+          await back(tester);
+          expect(detail(), hasLength(1));
+          expect(PageSeat.of(editor.page)!.isShown, isTrue);
+          expect(editor.text, 'alpha typed');
+          expect(editor.caret, 2);
+        });
+
+        testInShell('in no second editor: a link to it from itself stays, one '
+            'from a note over it goes back', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          editor.tapWikiLink('Title of a');
+          await settle(tester);
+          expect(detail(), hasLength(1));
+
+          final over = await app.openNote(tester, id: 'b', from: detailPage());
+          await over.type(tester, ' typed');
+          over.tapWikiLink('Title of a');
+          await settleUntil(tester, () => !over.isMounted);
+          expect(detail(), hasLength(1));
+          expect(editor.isMounted, isTrue);
+          expect(app.shelf.bodyOf('b'), 'beta typed');
+        });
+
+        testInShell('once for two taps on a link, and not at all from a page '
+            'covered meanwhile', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          editor
+            ..tapWikiLink('Title of b')
+            ..tapWikiLink('Title of b');
+          await settle(tester);
+          expect(detail(), hasLength(2));
+          await back(tester);
+
+          editor.tapWikiLink('Title of b');
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          expect(detail().map((page) => page.destination?.noteId), ['a', null]);
+        });
+
+        testInShell('new beside the list, and a second one asked for at once '
+            'in its place, both whole', (tester) async {
+          await pump(tester);
+          final first = await app.openNote(tester, id: null);
+          await first.type(tester, 'one');
+          await first.type(tester, ' two');
+          await app.pickNote(tester, id: null);
+          await settleUntil(tester, () => !first.isMounted);
+          await settle(tester);
+
+          expect(detail(), hasLength(1));
+          expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+          expect(app.shelf.createdBodies, ['one two']);
+        });
+
+        testInShell('new, and from its create on is the page its own row and '
+            'the next launch find', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: null);
+          expect(app.shell.history.stack, [allNotesPlace]);
+          await editor.type(tester, 'one');
+          await settle(tester);
+          await editor.type(tester, ' two');
+          await app.pickNote(tester, id: 'new-1');
+          await settle(tester);
+
+          expect(editor.isMounted, isTrue);
+          expect(editor.text, 'one two');
+          expect(app.shell.history.stack.last.noteId, 'new-1');
+        });
+
+        testInShell('kept as a new one where it is deleted elsewhere, and its '
+            'page is that one\'s from then on', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          await app.pickNote(tester, id: 'new-1');
+          await settle(tester);
+
+          expect(editor.isMounted, isTrue);
+          expect(detail().single.destination?.noteId, 'new-1');
+        });
+
+        testInShell('and what was typed in the one it leaves is announced '
+            'before the detail shows what follows', (tester) async {
+          await pump(tester);
+          for (final (way, leave) in <(String, Future<void> Function())>[
+            (
+              'a section',
+              () async => unawaited(app.shell.open(calendarPlace)),
+            ),
+            ('the way back', () async => unawaited(AppNavigator.goBack())),
+            ('a pick', () => app.pickNote(tester, id: 'b')),
+          ]) {
+            unawaited(
+              app.shell.open(allNotesPlace, page: const StubPage('list')),
+            );
+            await settle(tester);
+            final below = way == 'the way back';
+            if (below) await app.openNote(tester, id: 'b');
+            final editor = await app.openNote(
+              tester,
+              id: 'a',
+              from: below ? detailPage() : null,
+            );
+            await editor.type(tester, ' $way');
+            final heard = <(String, String?)>[];
+            final changes = app.shelf.changes.listen(
+              (change) => heard.add((
+                change.noteId,
+                detail().lastOrNull?.destination?.noteId,
+              )),
+            );
+            await leave();
+            await settleUntil(tester, () => !editor.isMounted);
+            expect(heard, [('a', 'a')], reason: way);
+            await outlastAutoSave(tester);
+            expect(heard, hasLength(1), reason: way);
+            unawaited(changes.cancel());
+          }
         });
       });
 
@@ -305,6 +550,31 @@ void main() {
             app.shell.controller.stackOf(ShellColumn.detail),
             hasLength(1),
           );
+        });
+
+        testInShell('stays as it is beside its folder where that is the '
+            'section already, the pages over which go', (tester) async {
+          app.folders.known = FolderShelf.folder(editorFolder);
+          await pump(tester);
+          final section = NavDestination.folder(
+            folderId: editorFolder,
+            title: app.folders.known!.name,
+          );
+          unawaited(app.shell.open(section, page: const StubPage('list')));
+          await settle(tester);
+          final editor = await typed(tester);
+          app.shell.cover(const StubPage('over'), from: ShellColumn.list);
+          await settle(tester);
+          expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(2));
+          await openFolder(tester, named: app.folders.known!.name);
+          await settle(tester);
+
+          expect(app.shell.controller.section, section);
+          expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(1));
+          expect(find.text('page list'), findsOneWidget);
+          expect(editor.isMounted, isTrue);
+          expect(editor.text, 'alpha typed');
+          expect(app.shelf.writes, isEmpty);
         });
 
         testInShell('whose own section is picked again stays, unwritten', (
@@ -1358,7 +1628,8 @@ void main() {
         });
       });
 
-      group('over the whole window, as on the build today, an editor', () {
+      // A note asked for while a page lies over the window is a route there.
+      group('over a page over the window, an editor', () {
         Future<Editor> typed(WidgetTester tester) async {
           final editor = await app.openNote(tester, id: 'a');
           expect(PageSeat.of(editor.page), isA<RouteSeat>());
@@ -1376,7 +1647,7 @@ void main() {
 
           expect(app.shelf.writes, ['alpha typed']);
           expect(editor.isMounted, isFalse);
-          expect(find.text('page list'), findsOneWidget);
+          expect(find.text('page over it all'), findsOneWidget);
         });
 
         testInShell('is written by the Back command, and goes', (tester) async {
@@ -1606,15 +1877,24 @@ void main() {
           expect(find.text(l10n.syncNoteUpdatedElsewhere), findsOneWidget);
         });
 
-        testInShell('a seated editor covered in its column, which reads as '
-            'the current route — today: it speaks over the page that covers '
-            'it', (tester) async {
+        testInShell('a seated editor covered in its column: it takes the text '
+            'over in silence', (tester) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
           await settle(tester);
-          expect(PageSeat.of(editor.page)!.isShown, isFalse);
-          expect(editor.readsAsCurrentRoute, isTrue);
+
+          app.shelf.merge('a', 'from the other device');
+          await settle(tester);
+          expect(editor.text, 'from the other device');
+          expect(find.text(l10n.syncNoteUpdatedElsewhere), findsNothing);
+        });
+
+        testInShell('a seated editor under a dialog, which hides no page: the '
+            'text is taken over, with a message', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await openDialog(tester);
 
           app.shelf.merge('a', 'from the other device');
           await settle(tester);
@@ -1622,12 +1902,11 @@ void main() {
           expect(find.text(l10n.syncNoteUpdatedElsewhere), findsOneWidget);
         });
 
-        testInShell('an editor covered on a route, which does not: it takes '
-            'the text over in silence', (tester) async {
+        testInShell('an editor covered on a route: it takes the text over in '
+            'silence', (tester) async {
           await pump(tester, seated: false);
           final editor = await app.openNote(tester, id: 'a');
           await app.openNote(tester, id: 'b', from: detailPage());
-          expect(editor.readsAsCurrentRoute, isFalse);
 
           app.shelf.merge('a', 'from the other device');
           await settle(tester);
@@ -2472,23 +2751,62 @@ void main() {
           expect(app.shelf.created, isEmpty);
         });
 
-        testInShell('on a seated editor covered in its column — today: it '
-            'does not wait to be shown, and goes from under the page that '
-            'covers it', (tester) async {
+        testInShell('on a seated editor covered in its column waits until that '
+            'is shown again: it says so then, and goes', (tester) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
           await settle(tester);
           app.shelf.mergeDelete('a');
           await settle(tester);
+          expect(find.text(l10n.syncNoteDeletedElsewhere), findsNothing);
+          expect(editor.isMounted, isTrue);
 
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
           expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
           expect(editor.isMounted, isFalse);
-          expect(find.text('page over'), findsOneWidget);
-          expect(
-            app.shell.controller.stackOf(ShellColumn.detail),
-            hasLength(1),
-          );
+          expect(app.shell.controller.stackOf(ShellColumn.detail), isEmpty);
+          expect(app.shelf.created, isEmpty);
+        });
+
+        testInShell('on a seated editor under a dialog waits until that is '
+            'closed', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await openDialog(tester);
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+
+          app.shell.navigator.pop();
+          await tester.pumpAndSettle();
+          await settle(tester);
+          expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
+          expect(editor.isMounted, isFalse);
+        });
+
+        testInShell('whose text cannot be kept under a page of the column is '
+            'told of once the editor is shown again', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shelf.failsCreates = true;
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          final failed = find.text(l10n.syncNoteKeptAsNewFailed);
+          expect(failed, findsNothing);
+
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(failed, findsOneWidget);
+          expect(editor.text, 'alpha typed');
+
+          app.shelf.failsCreates = false;
+          await outlastAutoSave(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
         });
 
         testInShell('on a seated editor one level deeper: it goes, and the '
@@ -2639,29 +2957,94 @@ void main() {
           expect(app.shelf.createdBodies, ['second', 'first more']);
         });
 
-        testInShell('replacing one by the other — today: the page that goes '
-            'takes the note away from the counters after the new one has '
-            'named its own', (tester) async {
+        String? contextNote() =>
+            (app.counters.state as CounterLoaded).loadedNoteId;
+
+        testInShell('the counters follow the one that is shown, and none once '
+            'none is', (tester) async {
           await pump(tester);
           // Has b's values in memory: they are named at once then, ahead of
           // the page that goes.
           await app.openNote(tester, id: 'b');
           await app.openNote(tester, id: 'a');
-          String? contextNote() =>
-              (app.counters.state as CounterLoaded).loadedNoteId;
           expect(contextNote(), 'a');
-
           await app.openNote(tester, id: 'b');
+          expect(contextNote(), 'b', reason: 'a went after b had come');
+
+          final over = await app.openNote(tester, id: 'a', from: detailPage());
+          expect(contextNote(), 'a');
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(over.isMounted, isFalse);
+          expect(contextNote(), 'b');
+
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
           expect(contextNote(), isNull);
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(contextNote(), 'b');
+
+          unawaited(app.shell.open(calendarPlace));
+          await settle(tester);
+          expect(contextNote(), isNull);
+        });
+
+        testInShell('the counters are not told of a note created under the one '
+            'that is shown', (tester) async {
+          await pump(tester);
+          final gate = app.shelf.createGate = Completer<void>();
+          final first = await app.openNote(tester, id: null);
+          await first.type(tester, 'first');
+          await app.openNote(tester, id: 'b', from: detailPage());
+          gate.complete();
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['first']);
+          expect(contextNote(), 'b');
+
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(contextNote(), 'new-1');
+        });
+
+        testInShell('the markdown bar is the shown one\'s', (tester) async {
+          await pump(tester);
+          MarkdownBarLoaded bar() => app.bars.state as MarkdownBarLoaded;
+          String shown() => bar().activeProfileId;
+          Future<void> ask(MarkdownBarEvent event) async {
+            app.bars.add(event);
+            await settle(tester);
+          }
+
+          await ask(const LoadMarkdownBar());
+          await ask(const AddBarProfile(name: 'For b'));
+          final barOfB = bar().profiles.last.id;
+          await ask(SetNoteBarAssignment(noteId: 'b', profileId: barOfB));
+
+          await app.openNote(tester, id: 'a');
+          final barOfA = shown();
+          expect(barOfA, isNot(barOfB));
+          await app.openNote(tester, id: 'b');
+          expect(shown(), barOfB, reason: 'a went after b had come');
+
+          await app.openNote(tester, id: 'a', from: detailPage());
+          expect(shown(), barOfA);
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(shown(), barOfB);
+
+          await ask(const SetNoteBarAssignment(noteId: 'b', profileId: null));
+          await ask(DeleteBarProfile(profileId: barOfB));
         });
       });
 
       group('what a seated editor brings along:', () {
-        testInShell("the phone's drawer, which the menu's Settings opens "
-            'inside the column', (tester) async {
+        testInShell("no drawer: the menu's Settings opens the settings", (
+          tester,
+        ) async {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
-          expect(editor.scaffold.hasDrawer, isTrue);
+          expect(editor.scaffold.hasDrawer, isFalse);
           expect(find.byIcon(Icons.menu_rounded), findsNothing);
 
           await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
@@ -2669,9 +3052,9 @@ void main() {
           await tester.tap(find.text(l10n.settings).last);
           await settle(tester);
           await tester.pump(const Duration(milliseconds: 500));
-          expect(editor.scaffold.isDrawerOpen, isTrue);
-          expect(find.byType(AppDrawer), findsOneWidget);
-          expect(app.shell.controller.hasLocalHistory, isTrue);
+          expect(find.byType(SettingsHubPage), findsOneWidget);
+          expect(editor.isMounted, isTrue);
+          expect(app.shell.controller.hasLocalHistory, isFalse);
         });
 
         testInShell('its reading position, kept when it is replaced and by the '
@@ -2754,6 +3137,48 @@ void main() {
       });
     });
   }
+}
+
+/// A list of notes, long enough to scroll, with the keys as one that has just
+/// been clicked in. Its rows open the notes 'a' and 'b' by the call a note's
+/// row makes.
+class _NoteList extends StatelessWidget {
+  _NoteList();
+
+  final FocusNode keys = FocusNode(debugLabel: 'list');
+  final ScrollController scroll = ScrollController();
+
+  void dispose() {
+    keys.dispose();
+    scroll.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: keys,
+    autofocus: true,
+    child: Scaffold(
+      body: ListView(
+        controller: scroll,
+        children: [
+          const SizedBox(height: 80, child: Text('page list')),
+          const SizedBox(height: 80),
+          for (final id in ['a', 'b'])
+            GestureDetector(
+              onTap: () => unawaited(
+                AppNavigator.toNoteEditorInstant(
+                  context,
+                  folderId: editorFolder,
+                  noteId: id,
+                ),
+              ),
+              child: SizedBox(height: 40, child: Text('row $id')),
+            ),
+          const SizedBox(height: 1000),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The folder picker's search, which no case here uses.

@@ -332,7 +332,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
 
   /// Whether a late write may still land here: the page is on top and not on
   /// its way out. Asked only of a mounted page.
-  bool get _takesLateWrite => _isCurrentRoute && !_isExiting;
+  bool get _takesLateWrite => _isFrontmost && !_isExiting;
 
   Future<void> _runGenerator() async {
     var config = GeneratorConfig.fresh;
@@ -349,7 +349,7 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       debugPrint('[NoteEditor] Generator settings read error: $e');
     }
     // A link tapped during the reads has its own page in front by now.
-    if (!mounted || !_isCurrentRoute) return;
+    if (!mounted || !_isFrontmost) return;
 
     final counterState = context.read<CounterBloc>().state;
     final dateFormat = _barDateFormat;

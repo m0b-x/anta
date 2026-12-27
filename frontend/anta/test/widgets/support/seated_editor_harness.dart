@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
@@ -21,7 +22,6 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/item_label.dart';
-import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
@@ -39,7 +39,6 @@ import 'package:anta/services/note_position_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
-import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
@@ -222,6 +221,18 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   @override
+  Future<NoteMetadata?> resolveNoteByTitle(
+    String title, {
+    String? preferFolderId,
+    bool fromPartner = false,
+  }) async {
+    for (final row in _rows.values) {
+      if (row.title == title) return getNoteMetadata(row.id);
+    }
+    return null;
+  }
+
+  @override
   Future<bool> noteTitleExistsInFolder({
     required String folderId,
     required String title,
@@ -242,7 +253,18 @@ class NoteShelf extends Fake implements NoteStorageService {
     _ensureOpen();
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
-    return put('new-${++_created}', content, title: title, folderId: folderId);
+    return _announce(
+      NoteChangeType.created,
+      put('new-${++_created}', content, title: title, folderId: folderId),
+    );
+  }
+
+  /// Tells of a write of this device's own, in the turn that landed it.
+  NoteMetadata _announce(NoteChangeType type, NoteMetadata note) {
+    _changes.add(
+      NoteChange(type: type, noteId: note.id, folderId: note.folderId),
+    );
+    return note;
   }
 
   @override
@@ -261,11 +283,14 @@ class NoteShelf extends Fake implements NoteStorageService {
     if (onlyOver != null && row.content != onlyOver) return null;
     final body = content ?? row.content!;
     writes.add(body);
-    return put(
-      noteId,
-      body,
-      title: title ?? row.title,
-      folderId: row.metadata.folderId,
+    return _announce(
+      NoteChangeType.updated,
+      put(
+        noteId,
+        body,
+        title: title ?? row.title,
+        folderId: row.metadata.folderId,
+      ),
     );
   }
 
@@ -349,14 +374,13 @@ class FolderShelf extends Fake implements FolderStorageService {
 /// with no seam for a fake, so it is opened once in [open], outside the fake
 /// clock, and answers only while [settle] lends the test real time.
 ///
-/// Where a note lands is this harness's to say, for `shellPlaces` has no rule
-/// for one yet: beside the list from the list, one level deeper from the
-/// detail. Built with `seated: false` the app's own rules stand, and a note
-/// is a route over the window, as on the build.
+/// A note lands where the app's own rules put it. Built with `seated: false`
+/// the window has a page over it, from which a note is a route over that.
 class SeatedEditorHarness {
   SeatedEditorHarness._(this._bars, this.counters);
 
   MarkdownBarBloc _bars;
+  MarkdownBarBloc get bars => _bars;
   CounterBloc counters;
 
   late NoteShelf shelf;
@@ -472,22 +496,19 @@ class SeatedEditorHarness {
       );
   }
 
-  /// Mounts the shell with [list] in the list column and nothing beside it.
+  /// The page the notes are asked for from: the list's, or the one over the
+  /// window.
+  String _asking = 'page list';
+
+  /// Mounts the shell with [list] in the list column and nothing beside it;
+  /// where a note is not to be [seated], under a page over the window.
   Future<void> pump(
     WidgetTester tester, {
     required Size surface,
     bool seated = true,
     Widget list = const StubPage('list'),
   }) async {
-    PagePlace noteRule(ShellColumn? from) =>
-        from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail;
-    shell = ShellHarness(
-      places: {
-        NavDestinationKind.allNotes: (_) => PagePlace.sectionList,
-        if (seated) NavDestinationKind.note: noteRule,
-        if (seated) UnstampedPage.newNote: noteRule,
-      },
-    );
+    shell = ShellHarness();
     useMacLayout(tester, surface: surface);
     final appWide = OptimizedNoteBloc(storageService: shelf);
     addTearDown(() => unawaited(appWide.close()));
@@ -497,16 +518,23 @@ class SeatedEditorHarness {
           BlocProvider<OptimizedNoteBloc>.value(value: appWide),
           BlocProvider<MarkdownBarBloc>.value(value: _bars),
           BlocProvider<CounterBloc>.value(value: counters),
+          BlocProvider(create: (_) => AppSettingsBloc()),
         ],
         child: shell.app(),
       ),
     );
     unawaited(shell.open(allNotesPlace, page: list));
     await tester.pump();
+    _asking = 'page list';
+    if (seated) return;
+    unawaited(shell.open(settingsPlace, page: const StubPage('over it all')));
+    await tester.pumpAndSettle();
+    _asking = 'page over it all';
   }
 
   /// Mounts the phone's app instead, a page under a page, on a list.
   Future<void> pumpPhone(WidgetTester tester) async {
+    _asking = 'page list';
     final appWide = OptimizedNoteBloc(storageService: shelf);
     addTearDown(() => unawaited(appWide.close()));
     await tester.pumpWidget(
@@ -542,7 +570,7 @@ class SeatedEditorHarness {
   }) async {
     unawaited(
       AppNavigator.toNoteEditor(
-        tester.element((from ?? find.text('page list')).first),
+        tester.element((from ?? find.text(_asking)).first),
         folderId: editorFolder,
         noteId: id,
         metadata: id == null ? null : await shelf.getNoteMetadata(id),
@@ -780,9 +808,12 @@ class Editor {
       (_in(Scaffold).evaluate().first as StatefulElement).state
           as ScaffoldState;
 
-  /// What the page's `_isCurrentRoute` answers: the same read, from the same
-  /// context.
-  bool get readsAsCurrentRoute => ModalRoute.of(page)?.isCurrent ?? false;
+  int get caret => _controller.selection.extentOffset;
+
+  bool get canUndo => _controller.canUndo;
+
+  /// Taps the link to [title] by the call the text's own tap makes.
+  void tapWikiLink(String title) => _editor.onOpenWikiLink!(title);
 
   Future<void> moveCaret(WidgetTester tester, int offset) async {
     _controller.selection = CodeLineSelection.collapsed(

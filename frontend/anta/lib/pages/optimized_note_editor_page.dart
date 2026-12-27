@@ -24,6 +24,7 @@ import '../models/dev_options.dart';
 import '../models/generator_config.dart';
 import '../models/markdown_bar_profile.dart';
 import '../models/item_label.dart';
+import '../models/nav_destination.dart';
 import '../models/note_change.dart';
 import '../models/editor_settings.dart';
 import '../models/note_metadata.dart';
@@ -104,6 +105,7 @@ import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../database/database_lifecycle.dart';
 
 part 'optimized_note_editor_page/state.dart';
@@ -322,9 +324,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     }
 
     context.read<MarkdownBarBloc>().add(LoadMarkdownBar(noteId: widget.noteId));
-    ShortcutHandlerFactory.counterHandler.setActiveNoteId(widget.noteId);
     _counterBloc = context.read<CounterBloc>();
-    _counterBloc.add(SetNoteContext(noteId: widget.noteId));
+    _nameNoteToCounters();
     ShareLeaveVoice.open(this, _leavesWithThisRun);
     _unregisterUnsavedWork = GetIt.I<UnsavedWorkRegistry>().registerHolder(
       _flushAndFile,
@@ -450,8 +451,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   ///
   /// `RouteObserver<PageRoute>` only fires between page routes, so the
   /// toolbar, colour and money sheets do not reach here.
+  ///
+  /// The Mac's counters are named their note again as the bar is; on the phone
+  /// they stay without one, as they always have.
   @override
   void didPopNext() {
+    if (MacLayout.active) _nameNoteToCounters();
     unawaited(_reloadSettings());
     context.read<MarkdownBarBloc>().add(
       ResolveBarForNote(noteId: _saves.effectiveNoteId ?? widget.noteId),
@@ -469,6 +474,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   /// debounce never fires, so the flush has to happen on the way out.
   @override
   void didPushNext() {
+    if (MacLayout.active) _leaveCounters();
     unawaited(_saves.forceSave());
   }
 
@@ -501,8 +507,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _storageChanges.cancel();
     _shareFactsChanges.cancel();
     AppNavigator.unlisten(this);
-    _counterBloc.add(const SetNoteContext());
-    ShortcutHandlerFactory.counterHandler.setActiveNoteId(null);
+    _leaveCounters();
     WidgetsBinding.instance.removeObserver(this);
     OpenNoteRegistry.unregister(
       claimsConflictFiling: _claimsConflictFiling,
@@ -572,8 +577,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 // From here on the note has an id, so its reading
                 // position can start being persisted.
                 _position.noteId = id;
-                _counterBloc.add(SetNoteContext(noteId: id));
-                ShortcutHandlerFactory.counterHandler.setActiveNoteId(id);
+                _nameNoteToCounters();
+                _showInSeat(id, folderId: state.metadata.folderId);
                 // The app bar reads the id to decide whether it can offer a
                 // Label row; nothing else here rebuilds, so without this the
                 // row would stay missing until some unrelated setState.
@@ -622,9 +627,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                   _bar = state;
                   _barSettled = true;
                 });
-                ShortcutHandlerFactory.counterHandler.setActiveNoteId(
-                  _saves.effectiveNoteId ?? widget.noteId,
-                );
+                // Every mounted editor hears it, those under this one too.
+                if (!MacLayout.active || identical(_countersFollow, this)) {
+                  ShortcutHandlerFactory.counterHandler.setActiveNoteId(
+                    _saves.effectiveNoteId ?? widget.noteId,
+                  );
+                }
                 _markEditorReady();
               } else if (state is MarkdownBarError) {
                 // A bar that failed to load is still an answer: the editor
@@ -675,7 +683,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
           child: Scaffold(
             key: _scaffoldKey,
             resizeToAvoidBottomInset: false,
-            drawer: const AppDrawer(),
+            // None in a column of the Mac's shell, whose bar draws no menu
+            // button either: the sidebar is the drawer.
+            drawer: _isSeated ? null : const AppDrawer(),
             drawerEnableOpenDragGesture: _editorSettings.value.noteSwipeEnabled,
             appBar: ValueListenableAppBar<bool>(
               valueListenable: _saves.hasChanges,
@@ -733,7 +743,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                     onShare: _showExportFormatDialog,
                     onChart: _openChart,
                     onDelete: _deleteNote,
-                    onSettings: () => _scaffoldKey.currentState?.openDrawer(),
+                    // With no drawer to list the settings they open.
+                    onSettings: _isSeated
+                        ? () => unawaited(AppNavigator.toSettingsHub(context))
+                        : () => _scaffoldKey.currentState?.openDrawer(),
                     fromPartner: _readOnly,
                     onCopyToMine: _readOnly ? _copyToMine : null,
                   ),
