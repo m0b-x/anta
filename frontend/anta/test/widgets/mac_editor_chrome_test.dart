@@ -6,19 +6,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/utils/vocabulary_matcher.dart';
+import 'package:anta/widgets/markdown_bar.dart';
+import 'package:anta/widgets/markdown_preview_bloc_view.dart';
+import 'package:anta/widgets/modern_editor_wrapper.dart';
+import 'package:anta/widgets/note_editor_chrome.dart';
+import 'package:anta/widgets/note_search_bar.dart';
 import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
+import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/fake_share_service.dart';
 import '../support/mac_layout_variant.dart';
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
@@ -121,7 +134,12 @@ void main() {
     final paragraph = tester.renderObject<RenderParagraph>(
       find.descendant(of: text, matching: find.byType(RichText)),
     );
-    return paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
+    final first = paragraph.text.getSpanForPosition(
+      const TextPosition(offset: 0),
+    );
+    return paragraph.textScaler.scale(
+      first?.style?.fontSize ?? paragraph.text.style!.fontSize!,
+    );
   }
 
   /// Turns the preview on in the settings, where it is off by default.
@@ -627,6 +645,578 @@ void main() {
       await click(tester, on);
       await press(tester, 'x');
       expect(editor.text, 'alxpha');
+    });
+  });
+
+  final row = find.byType(MarkdownBar);
+  final text = find.byType(ModernEditorWrapper);
+  final strips = find.descendant(
+    of: row,
+    matching: find.byType(MarkdownBarEdgeFade),
+  );
+  MarkdownBarEdgeFadeState stripAt(WidgetTester tester, int index) =>
+      tester.state(strips.at(index));
+  ScrollPosition positionOf(WidgetTester tester, Finder within) => tester
+      .state<ScrollableState>(
+        find.descendant(of: within, matching: find.byType(Scrollable)).first,
+      )
+      .position;
+  Finder rowButtons({int? strip}) => find.descendant(
+    of: strip == null ? row : strips.at(strip),
+    matching: find.byType(IconButton),
+  );
+
+  /// Turns a wheel by [delta] with the pointer over the middle of [target].
+  Future<void> wheel(WidgetTester tester, Finder target, Offset delta) async {
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(tester.getCenter(target)));
+    await tester.sendEventToBinding(mouse.scroll(delta));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  VocabularyCandidate candidate(String term, String list) =>
+      VocabularyCandidate.of(
+        term: term,
+        vocabularyId: list,
+        vocabularyName: list,
+        vocabularySortOrder: 0,
+        itemSortOrder: 0,
+      );
+
+  /// Opens a session of two lists' terms in the note's row.
+  Future<void> suggest(WidgetTester tester) async {
+    final suggestions = tester.widget<MarkdownBar>(row).suggestions!;
+    suggestions.value = VocabularySuggestionSession(
+      lineIndex: 0,
+      start: 0,
+      end: 2,
+      suggestions: [
+        candidate('Bench press', 'Exercises'),
+        for (var i = 0; i < 8; i++) candidate('Bent-over row $i', 'Back day'),
+      ],
+      scopeNames: const ['Exercises', 'Back day'],
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  /// The settings of the bar the user left, back to their defaults after.
+  Future<void> setBar(
+    WidgetTester tester, {
+    double ratio = SettingsKeys.defaultToolbarShortcutRatio,
+    bool isSplit = SettingsKeys.defaultToolbarSplitEnabled,
+    bool showsStats = false,
+  }) async {
+    Future<void> store(double ratio, bool isSplit, bool showsStats) async {
+      final settings = await SettingsService.getInstance();
+      await settings.setToolbarShortcutRatio(ratio);
+      await settings.setToolbarSplitEnabled(isSplit);
+      await settings.setShowStatsBar(showsStats);
+    }
+
+    await tester.runAsync(() => store(ratio, isSplit, showsStats));
+    addTearDown(
+      () => store(
+        SettingsKeys.defaultToolbarShortcutRatio,
+        SettingsKeys.defaultToolbarSplitEnabled,
+        false,
+      ),
+    );
+  }
+
+  group('the markdown bar', () {
+    testNote('stands over the text, with the numbers of the spec', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      final column = columnOf(editor);
+      final colors = AppTheme.light().colorScheme;
+      expect(
+        tester.getRect(row),
+        Rect.fromLTWH(column.left, column.top + 52, column.width, 37),
+      );
+      expect(tester.getRect(text).top, column.top + 89);
+      expect(tester.getRect(text).bottom, column.bottom);
+      expect(find.bySemanticsIdentifier(SemanticsIds.editorToolbar), findsOne);
+
+      final ground =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(of: row, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(ground.color, colors.surface);
+      expect(
+        ground.border,
+        Border(bottom: BorderSide(color: colors.rowDivider)),
+      );
+
+      var left = column.left + 16;
+      for (final button in rowButtons(strip: 0).evaluate()) {
+        final rect = tester.getRect(find.byWidget(button.widget));
+        expect(rect.size, const Size.square(28));
+        expect(rect.left, left);
+        expect(rect.top, column.top + 56);
+        left = rect.right + 2;
+      }
+      expect(rowButtons(strip: 0).evaluate().length, greaterThan(10));
+      final glyphs = find.descendant(
+        of: strips.at(0),
+        matching: find.byType(Icon),
+      );
+      expect(tester.getSize(glyphs.first), const Size.square(18));
+      expect(tester.widget<Icon>(glyphs.first).color, colors.onSurfaceVariant);
+      for (final letter in const ['B', 'I', 'H']) {
+        final drawn = find.descendant(of: row, matching: find.text(letter));
+        expect(scaledSizeOf(tester, drawn), 15);
+        expect(
+          tester.widget<Text>(drawn).style!.color,
+          colors.onSurfaceVariant,
+        );
+      }
+
+      final divider = tester.getRect(find.byType(MarkdownBarDivider));
+      expect(divider.size, const Size(1, 16));
+      expect(divider.left, tester.getRect(strips.at(0)).right + 6);
+      expect(
+        tester.getRect(rowButtons(strip: 1).first).left,
+        divider.right + 6,
+      );
+      final undo = tester.widget<Icon>(
+        find.descendant(of: strips.at(1), matching: find.byType(Icon)).first,
+      );
+      expect(undo.color, colors.onSurface.withValues(alpha: 0.38));
+    });
+
+    test('keeps its line over a bar that is docked under its text', () {
+      final colors = AppTheme.light().colorScheme;
+      expect(
+        AppTheme.editorBarDecoration(colors).border,
+        Border(top: BorderSide(color: colors.outlineVariant)),
+      );
+    });
+
+    testWidgets('keeps that line on the Mac too, in the colour of the '
+        'columns\'', (tester) async {
+      final colors = AppTheme.light().colorScheme;
+      expect(
+        AppTheme.editorBarDecoration(colors).border,
+        Border(top: BorderSide(color: colors.rowDivider)),
+      );
+    }, variant: const MacLayoutVariant());
+
+    testNote('is a row of 36 and a line at every zoom, whatever stands in '
+        'it', (tester) async {
+      await allowPreview(tester);
+      final editor = await mount(tester);
+      final top = columnOf(editor).top + 89;
+      for (final scale in const [0.85, 1.0, 1.3, 2.0]) {
+        zoom.value = scale;
+        await tester.pump();
+        expect(tester.getSize(row).height, 37);
+        expect(tester.getRect(text).top, top);
+
+        await suggest(tester);
+        expect(find.text('Bench press'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(row).height, 37);
+        expect(tester.getRect(text).top, top);
+        tester.widget<MarkdownBar>(row).suggestions!.dismiss();
+        await tester.pump();
+
+        await click(tester, barButton(Icons.visibility_outlined));
+        expect(tester.getSize(row).height, 37);
+        expect(tester.getRect(find.byType(MarkdownPreviewBlocView)).top, top);
+        expect(
+          find.descendant(of: row, matching: find.text('B')),
+          findsNothing,
+        );
+        expect(strips, findsOneWidget);
+        await click(tester, barButton(Icons.visibility));
+      }
+    });
+
+    testNote('leaves its row to find, and the stats their place under it', (
+      tester,
+    ) async {
+      await setBar(tester, showsStats: true);
+      final editor = await mount(tester);
+      final stats = tester.getRect(find.byType(NoteEditorStatsBar));
+      expect(stats.top, columnOf(editor).top + 89);
+      expect(tester.getRect(text).top, stats.bottom);
+
+      await editor.openFind(tester);
+      expect(row, findsNothing);
+      expect(
+        tester.getRect(find.byType(NoteSearchBar)).top,
+        columnOf(editor).top + 52,
+      );
+    });
+
+    testNote('gives each part the width it needs, or shares what there is', (
+      tester,
+    ) async {
+      // Buttons of 28, 2 between them, and 16 at the row's edge.
+      double needOf(int strip) =>
+          rowButtons(strip: strip).evaluate().length * 30 - 2 + 16;
+      Future<({double shortcuts, double tools, double needs, double column})>
+      measure({
+        Size surface = _wide,
+        bool isAlone = false,
+        double ratio = SettingsKeys.defaultToolbarShortcutRatio,
+      }) async {
+        await setBar(tester, ratio: ratio);
+        final editor = await mount(
+          tester,
+          surface: surface,
+          isAlone: isAlone,
+          isFolded: isAlone,
+        );
+        expect(tester.takeException(), isNull);
+        final sizes = (
+          shortcuts: tester.getSize(strips.at(0)).width,
+          tools: tester.getSize(strips.at(1)).width,
+          needs: needOf(0),
+          column: columnOf(editor).width,
+        );
+        expect(sizes.tools, lessThanOrEqualTo(needOf(1)));
+        expect(sizes.shortcuts, lessThanOrEqualTo(sizes.needs));
+        await SeatedEditorHarness.unmount(tester);
+        return sizes;
+      }
+
+      final alone = await measure(isAlone: true);
+      expect(alone.shortcuts, alone.needs);
+      expect(alone.shortcuts + alone.tools + 13, lessThan(alone.column));
+
+      final beside = await measure(surface: _narrow, ratio: 0.7);
+      expect(beside.shortcuts, moreOrLessEquals((beside.column - 13) * 0.7));
+      expect(
+        beside.shortcuts + beside.tools + 13,
+        moreOrLessEquals(beside.column),
+      );
+
+      // Less by the ratio than the tools leave free.
+      final leftover = await measure(ratio: 0.3);
+      expect(leftover.shortcuts, greaterThan((leftover.column - 13) * 0.3));
+      expect(
+        leftover.shortcuts + leftover.tools + 13,
+        moreOrLessEquals(leftover.column),
+      );
+    });
+
+    testNote('stands in one row as the user set it', (tester) async {
+      await setBar(tester, isSplit: false);
+      await mount(tester);
+      expect(strips, findsOneWidget);
+      final divider = tester.getRect(find.byType(MarkdownBarDivider));
+      final before = tester.getRect(
+        find.byWidget(
+          rowButtons()
+              .evaluate()
+              .lastWhere(
+                (button) =>
+                    tester.getRect(find.byWidget(button.widget)).right <
+                    divider.left,
+              )
+              .widget,
+        ),
+      );
+      expect(divider.left - before.right, 6);
+    });
+
+    testNote('scrolls under a wheel, the part under the pointer alone', (
+      tester,
+    ) async {
+      app.shelf.put('long', List.filled(80, 'line').join('\n'));
+      final editor = await mount(tester, surface: _narrow, id: 'long');
+      final shortcuts = positionOf(tester, strips.at(0));
+      final tools = positionOf(tester, strips.at(1));
+      expect(stripAt(tester, 0).fadesStart, isFalse);
+      expect(stripAt(tester, 0).fadesEnd, isTrue);
+
+      await wheel(tester, strips.at(0), const Offset(0, 40));
+      expect(shortcuts.pixels, 40);
+      expect(tools.pixels, 0);
+      expect(stripAt(tester, 0).fadesStart, isTrue);
+      final fade = tester.getSize(
+        find
+            .descendant(
+              of: strips.at(0),
+              matching: find.byWidgetPredicate(
+                (box) =>
+                    box is DecoratedBox &&
+                    box.decoration is BoxDecoration &&
+                    (box.decoration as BoxDecoration).gradient != null,
+              ),
+            )
+            .first,
+      );
+      expect(fade.width, 16);
+
+      await wheel(tester, strips.at(0), const Offset(25, 0));
+      expect(shortcuts.pixels, 65);
+      await wheel(tester, strips.at(1), const Offset(0, 30));
+      expect(tools.pixels, 30);
+      expect(shortcuts.pixels, 65);
+
+      // At its end it still has the wheel, and the text none of it.
+      await wheel(tester, strips.at(0), const Offset(0, 5000));
+      expect(shortcuts.pixels, shortcuts.maxScrollExtent);
+      expect(stripAt(tester, 0).fadesEnd, isFalse);
+      await wheel(tester, strips.at(0), const Offset(0, 500));
+      expect(shortcuts.pixels, shortcuts.maxScrollExtent);
+      expect(editor.scrolled, 0);
+    });
+
+    testNote('keeps a wheel from what it lies on, at its end too', (
+      tester,
+    ) async {
+      useMacLayout(tester, surface: const Size(400, 400));
+      final under = ScrollController();
+      addTearDown(under.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListView(
+            controller: under,
+            children: [
+              const MarkdownBarEdgeFade(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 500, height: 28),
+                ),
+              ),
+              for (var i = 0; i < 40; i++) const SizedBox(height: 50),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      final strip = find.byType(MarkdownBarEdgeFade);
+      for (final delta in const [
+        Offset(0, 300),
+        Offset(0, 300),
+        Offset(9, 0),
+      ]) {
+        await wheel(tester, strip, delta);
+        expect(under.offset, 0);
+      }
+      expect(positionOf(tester, strip).pixels, 100);
+    });
+
+    testNote('scrolls under two fingers on a trackpad', (tester) async {
+      await mount(tester, surface: _narrow);
+      final fingers = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      final at = tester.getCenter(strips.at(0));
+      await fingers.panZoomStart(at);
+      for (var x = -20.0; x >= -100; x -= 20) {
+        await fingers.panZoomUpdate(at, pan: Offset(x, 0));
+        await tester.pump();
+      }
+      await fingers.panZoomEnd();
+      await tester.pumpAndSettle();
+      expect(positionOf(tester, strips.at(0)).pixels, greaterThan(50));
+      expect(positionOf(tester, strips.at(1)).pixels, 0);
+    });
+
+    testNote('leaves the caret and the keys in the text, its menu too', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      final heading = find.ancestor(
+        of: find.descendant(of: row, matching: find.text('H')),
+        matching: find.byType(IconButton),
+      );
+      Future<void> pressed(String expected) async {
+        expect(editor.focusNode.hasFocus, isTrue);
+        await press(tester, 'x');
+        expect(editor.text, expected);
+      }
+
+      await click(tester, heading);
+      final first = find.text(l10n.header1);
+      expect(
+        tester.getRect(find.text(l10n.headingBodyText)).top,
+        greaterThan(tester.getRect(heading).bottom),
+      );
+      // Beside the menu.
+      await tester.tapAt(const Offset(640, 700), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(first, findsNothing);
+      await pressed('alxpha');
+
+      await click(tester, heading);
+      await click(tester, first);
+      await tester.pumpAndSettle();
+      await pressed('# alxxpha');
+
+      await click(tester, barButton(Icons.more_vert));
+      await tester.tapAt(const Offset(640, 700), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await pressed('# alxxxpha');
+    });
+
+    testNote('opens its heading menu under the button at every size', (
+      tester,
+    ) async {
+      await mount(tester, surface: _narrow);
+      for (final scale in const [1.0, 2.0]) {
+        zoom.value = scale;
+        await tester.pump();
+        final heading = find.ancestor(
+          of: find.descendant(of: row, matching: find.text('H')),
+          matching: find.byType(IconButton),
+        );
+        await click(tester, heading);
+        final surface = tester.getRect(
+          find
+              .ancestor(
+                of: find.text(l10n.headingBodyText),
+                matching: find.byType(Material),
+              )
+              .last,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          surface.top,
+          greaterThanOrEqualTo(tester.getRect(heading).bottom),
+        );
+        expect(surface.bottom, lessThanOrEqualTo(_narrow.height));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testNote('opens the reordering in its row, growing down, and gives the '
+        'keys back after', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      final column = columnOf(editor);
+      tester
+          .widget<IconButton>(
+            find.descendant(
+              of: row,
+              matching: find.widgetWithIcon(IconButton, Icons.swap_horiz),
+            ),
+          )
+          .onPressed!();
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(row);
+      expect(panel.top, column.top + 52);
+      expect(panel.height, greaterThan(37));
+      expect(tester.getRect(text).top, panel.bottom);
+      final ground =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(of: row, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect((ground.border! as Border).bottom.width, 1);
+      expect((ground.border! as Border).top, BorderSide.none);
+      await press(tester, 'x');
+      expect(editor.text, 'alpha');
+
+      await click(tester, find.text(l10n.doneReordering));
+      expect(tester.getSize(row).height, 37);
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(editor.caret, 2);
+    });
+
+    testNote('shows suggestions on one line each, in the same row', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      final column = columnOf(editor);
+      for (final (zoomed, scale) in const [(1.0, 1.0), (2.0, 1.5)]) {
+        zoom.value = zoomed;
+        await suggest(tester);
+        final pills = find.descendant(
+          of: find.byType(VocabularySuggestionBar),
+          matching: find.byWidgetPredicate(
+            (pill) => pill is Material && pill.shape is StadiumBorder,
+          ),
+        );
+        final first = tester.getRect(pills.first);
+        expect(first.height, 28);
+        expect(first.left, column.left + 16);
+        expect(first.top, column.top + 56);
+        expect(tester.getRect(pills.at(1)).left, first.right + 8);
+
+        final term = find.text('Bench press');
+        final name = find.text('Exercises');
+        expect(tester.getRect(term).left, first.left + 12);
+        expect(tester.getRect(name).right, first.right - 12);
+        expect(tester.getRect(name).left, tester.getRect(term).right + 6);
+        expect(scaledSizeOf(tester, term), 13 * scale);
+        expect(scaledSizeOf(tester, name), 11 * scale);
+
+        final dismiss = tester.getRect(
+          find.descendant(
+            of: find.byType(VocabularySuggestionBar),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(dismiss.size, const Size.square(28));
+        expect(dismiss.right, column.right - 6);
+      }
+      final strip = find.descendant(
+        of: find.byType(VocabularySuggestionBar),
+        matching: find.byType(MarkdownBarEdgeFade),
+      );
+      await wheel(tester, strip, const Offset(0, 40));
+      expect(positionOf(tester, strip).pixels, 40);
+    });
+
+    testNote('is not there on a note that is only read, whose line starts '
+        'where its title does', (tester) async {
+      OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+        availability: const ShareReady(
+          ShareAudience(id: 'pair', displayName: 'Maria', members: []),
+        ),
+      );
+      addTearDown(
+        () => OptimizedNoteEditorPage.shareService = ShareService.getInstance,
+      );
+      final handle = tester.ensureSemantics();
+      await mount(tester);
+      final note = await app.shelf.getNoteMetadata('b');
+      final editor = await app.openNote(
+        tester,
+        id: 'b',
+        row: note!.copyWith(fromPartner: true),
+      );
+      final column = columnOf(editor);
+      final read = find.bySemanticsIdentifier(SemanticsIds.sharedNoteLine);
+      expect(row, findsNothing);
+      expect(titleTarget, findsNothing);
+      expect(statusSlot, findsNothing);
+      expect(
+        tester.widget<IconButton>(barButton(Icons.share_outlined)).onPressed,
+        isNull,
+      );
+      expect(tester.getRect(text).top, column.top + 80);
+      expect(
+        tester
+            .getRect(
+              find.descendant(of: read, matching: find.byType(Row)).first,
+            )
+            .left,
+        column.left + 22,
+      );
+      zoom.value = 2;
+      await tester.pump();
+      expect(tester.getRect(text).top, moreOrLessEquals(column.top + 97));
+      handle.dispose();
     });
   });
 

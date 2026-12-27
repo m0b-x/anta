@@ -730,7 +730,7 @@ void main() {
       final robot = AutocompleteSettingsRobot(tester);
       await createList(tester, 'Exercises');
       await pumpPage(tester, surface: const Size(360, 780));
-      const slot =
+      final slot =
           MarkdownBar.rowHeight + 2 * MarkdownBarMetrics.verticalPadding;
 
       final idle = tester.getRect(robot.dock);

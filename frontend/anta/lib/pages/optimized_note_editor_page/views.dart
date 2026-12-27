@@ -115,6 +115,7 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
         isPreviewMode: showPreview,
         canUndo: history.canUndo,
         canRedo: history.canRedo,
+        standsOverText: MacLayout.active,
         previewFontSize: showPreview
             ? _previewFontSize
             : settings.editorFontSize,

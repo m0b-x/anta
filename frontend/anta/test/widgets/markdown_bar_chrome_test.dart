@@ -631,7 +631,7 @@ void main() {
     const topLimit = 24.0 + 8.0;
     // The menu stands on the bar's top edge, its hairline, not on the
     // button inside the bar's chrome.
-    const barTopEdge =
+    final barTopEdge =
         MarkdownBarMetrics.verticalPadding + MarkdownBarMetrics.hairline;
 
     Future<AppLocalizations> open(
@@ -866,7 +866,7 @@ void main() {
           of: glyph,
           matching: find.byType(InkResponse),
         );
-        expect(tester.getSize(ink), const Size.square(MarkdownBar.rowHeight));
+        expect(tester.getSize(ink), Size.square(MarkdownBar.rowHeight));
       }
       // The ink paints on a transparent material inside the bar's
       // decorated surface, or the surface would hide it.

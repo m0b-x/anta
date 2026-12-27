@@ -808,7 +808,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                               onNavigateToMatch: _navigateToSearchMatch,
                               showReplaceField: !showPreview && !_readOnly,
                               onReplace: _handleSearchReplace,
-                            ),
+                            )
+                          else if (MacLayout.active && !_readOnly)
+                            RepaintBoundary(child: _buildMarkdownBar()),
                           if (_editorSettings.value.showStatsBar)
                             RepaintBoundary(child: _buildNoteStats()),
                           Expanded(
@@ -900,8 +902,11 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                           // Always show toolbar — in preview mode it provides
                           // utility actions; in edit mode it appears with keyboard.
                           // A read-only note has nothing for it to do, and
-                          // its body takes the room.
-                          if (_readOnly)
+                          // its body takes the room. The Mac's is above the
+                          // text, which goes to the window's edge.
+                          if (MacLayout.active)
+                            const SizedBox.shrink()
+                          else if (_readOnly)
                             SizedBox(height: bottomSpacing)
                           else
                             RepaintBoundary(

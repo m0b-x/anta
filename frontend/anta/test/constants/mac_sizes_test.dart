@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/guide_metrics.dart';
+import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/core/mac_layout.dart';
@@ -13,6 +14,7 @@ import 'package:anta/widgets/color_swatch_picker.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/settings_section_list.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -373,6 +375,116 @@ final List<_Size> _sizes = [
   ('ColorSwatchDot.diameter', () => ColorSwatchDot.diameter, 44.0, 20.0),
   ('ColorSwatchDot.tapTarget', () => ColorSwatchDot.tapTarget, 48.0, 28.0),
   ('AgendaPeriodNav.slot', () => AgendaPeriodNav.slot, 48.0, 28.0),
+  // The markdown bar's (`docs/macos-editor-spec.md` §3).
+  (
+    'AppTheme.editorBarVerticalPadding',
+    () => AppTheme.editorBarVerticalPadding,
+    3.0,
+    4.0,
+  ),
+  (
+    'MarkdownBarMetrics.buttonSize',
+    () => MarkdownBarMetrics.buttonSize,
+    48.0,
+    28.0,
+  ),
+  ('MarkdownBar.rowHeight', () => MarkdownBar.rowHeight, 48.0, 28.0),
+  (
+    'MarkdownBarMetrics.buttonGap',
+    () => MarkdownBarMetrics.buttonGap,
+    0.0,
+    2.0,
+  ),
+  (
+    'MarkdownBarMetrics.glyphSize',
+    () => MarkdownBarMetrics.glyphSize,
+    24.0,
+    18.0,
+  ),
+  (
+    'MarkdownBarMetrics.letterGlyphSize',
+    () => MarkdownBarMetrics.letterGlyphSize,
+    20.0,
+    15.0,
+  ),
+  (
+    'MarkdownBarMetrics.sidePadding',
+    () => MarkdownBarMetrics.sidePadding,
+    12.0,
+    16.0,
+  ),
+  (
+    'MarkdownBarMetrics.verticalPadding',
+    () => MarkdownBarMetrics.verticalPadding,
+    3.0,
+    4.0,
+  ),
+  (
+    'MarkdownBarMetrics.dividerHeight',
+    () => MarkdownBarMetrics.dividerHeight,
+    24.0,
+    16.0,
+  ),
+  (
+    'MarkdownBarMetrics.dividerGap',
+    () => MarkdownBarMetrics.dividerGap,
+    4.0,
+    6.0,
+  ),
+  (
+    'MarkdownBarMetrics.singleRowDividerGap',
+    () => MarkdownBarMetrics.singleRowDividerGap,
+    8.0,
+    6.0,
+  ),
+  (
+    'MarkdownBarMetrics.edgeFadeExtent',
+    () => MarkdownBarMetrics.edgeFadeExtent,
+    24.0,
+    16.0,
+  ),
+  (
+    'MarkdownBarMetrics.reorderChipMinHeight',
+    () => MarkdownBarMetrics.reorderChipMinHeight,
+    48.0,
+    28.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionPillMinHeight',
+    () => MarkdownBarMetrics.suggestionPillMinHeight,
+    40.0,
+    28.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionPillPadding',
+    () => MarkdownBarMetrics.suggestionPillPadding,
+    16.0,
+    12.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionPillVerticalPadding',
+    () => MarkdownBarMetrics.suggestionPillVerticalPadding,
+    4.0,
+    2.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionFontSize',
+    () => MarkdownBarMetrics.suggestionFontSize,
+    14.0,
+    13.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionScopeGlyphSize',
+    () => MarkdownBarMetrics.suggestionScopeGlyphSize,
+    20.0,
+    16.0,
+  ),
+  (
+    'MarkdownBarMetrics.suggestionMaxTextScale',
+    () => MarkdownBarMetrics.suggestionMaxTextScale,
+    1.4,
+    1.5,
+  ),
 ];
 
 /// The shell's own numbers (§3), which no layout but the Mac's reads.

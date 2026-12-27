@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_theme.dart';
 import '../constants/markdown_bar_metrics.dart';
 import '../controllers/vocabulary_suggestion_controller.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/markdown_chip_span.dart';
 import '../utils/markdown_color_syntax.dart';
@@ -30,6 +31,9 @@ class VocabularySuggestionBar extends StatelessWidget {
   /// own strips: the theme's surface when null.
   final Color? fadeGround;
 
+  /// As [MarkdownBar.standsOverText], for the row it stands in.
+  final bool standsOverText;
+
   /// The colour palette a pill renders its term's markdown with, as the
   /// live editor will once the term is accepted. Null leaves the pills raw:
   /// the editor is showing raw markdown, and a pill should read like the
@@ -43,6 +47,7 @@ class VocabularySuggestionBar extends StatelessWidget {
     required this.onDismiss,
     this.showBackground = true,
     this.fadeGround,
+    this.standsOverText = false,
     this.palette,
   });
 
@@ -63,9 +68,12 @@ class VocabularySuggestionBar extends StatelessWidget {
 
     return Container(
       decoration: showBackground
-          ? AppTheme.editorBarDecoration(theme.colorScheme)
+          ? AppTheme.editorBarDecoration(
+              theme.colorScheme,
+              standsOverText: standsOverText,
+            )
           : null,
-      padding: const EdgeInsets.symmetric(
+      padding: EdgeInsets.symmetric(
         vertical: MarkdownBarMetrics.verticalPadding,
       ),
       child: MediaQuery.withClampedTextScaling(
@@ -84,7 +92,7 @@ class VocabularySuggestionBar extends StatelessWidget {
                       // starts over whenever the pills change, and only then.
                       key: ValueKey(_Pills(session.suggestions)),
                       scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
+                      padding: EdgeInsets.symmetric(
                         horizontal: MarkdownBarMetrics.sidePadding,
                       ),
                       child: Row(
@@ -128,7 +136,7 @@ class VocabularySuggestionBar extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: MarkdownBarMetrics.dividerGap,
                 ),
                 child: const MarkdownBarDivider(),
@@ -138,6 +146,9 @@ class VocabularySuggestionBar extends StatelessWidget {
                 tooltip: l10n.vocabularySuggestionsDismiss,
                 onPressed: onDismiss,
               ),
+              // The phone's button is its own margin at the screen's edge.
+              if (MacLayout.active)
+                SizedBox(width: MarkdownBarMetrics.dividerGap),
             ],
           ),
         ),
@@ -203,6 +214,7 @@ class _ScopeLabel extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: color,
+              fontSize: MarkdownBarMetrics.suggestionFontSize,
               height: MarkdownBarMetrics.suggestionLineHeight,
             ),
           ),
@@ -236,9 +248,35 @@ class _SuggestionPill extends StatelessWidget {
     final termStyle = (theme.textTheme.bodyMedium ?? const TextStyle())
         .copyWith(
           color: colorScheme.onSurface,
+          fontSize: MarkdownBarMetrics.suggestionFontSize,
           height: MarkdownBarMetrics.suggestionLineHeight,
         );
     final palette = this.palette;
+    final term = palette == null
+        ? Text(
+            candidate.term,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: termStyle,
+          )
+        : _RenderedTerm(
+            chip: MarkdownChipSpan.build(
+              term: candidate.term,
+              style: termStyle,
+              theme: theme,
+              palette: palette,
+              headings: headings,
+            ),
+          );
+    final source = Text(
+      candidate.vocabularyName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: colorScheme.onSurfaceVariant,
+        height: MarkdownBarMetrics.suggestionLineHeight,
+      ),
+    );
 
     return Semantics(
       container: true,
@@ -255,50 +293,31 @@ class _SuggestionPill extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
+              constraints: BoxConstraints(
                 minHeight: MarkdownBarMetrics.suggestionPillMinHeight,
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: MarkdownBarMetrics.suggestionPillPadding,
                   vertical: MarkdownBarMetrics.suggestionPillVerticalPadding,
                 ),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (palette == null)
-                        Text(
-                          candidate.term,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: termStyle,
+                  // The Mac's row is one line high.
+                  child: MacLayout.active
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          spacing: MarkdownBarMetrics.suggestionSourceGap,
+                          children: [term, if (showSource) source],
                         )
-                      else
-                        _RenderedTerm(
-                          chip: MarkdownChipSpan.build(
-                            term: candidate.term,
-                            style: termStyle,
-                            theme: theme,
-                            palette: palette,
-                            headings: headings,
-                          ),
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [term, if (showSource) source],
                         ),
-                      if (showSource)
-                        Text(
-                          candidate.vocabularyName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            height: MarkdownBarMetrics.suggestionLineHeight,
-                          ),
-                        ),
-                    ],
-                  ),
                 ),
               ),
             ),

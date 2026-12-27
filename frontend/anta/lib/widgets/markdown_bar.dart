@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:re_editor/re_editor.dart';
@@ -12,6 +13,7 @@ import '../constants/form_metrics.dart';
 import '../constants/markdown_bar_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/vocabulary_suggestion_controller.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/utility_button_config.dart';
@@ -72,6 +74,10 @@ class MarkdownBar extends StatefulWidget {
   /// What a bar drawn without its own background stands on, so its edge
   /// fades blend into that ground; `surface` when null.
   final Color? fadeGround;
+
+  /// Whether the bar is over its text rather than docked under it, as the
+  /// Mac's note has it: its line is then at its bottom.
+  final bool standsOverText;
   final bool showReorder;
 
   /// Ratio of toolbar width allocated to the shortcuts section (0.0–1.0).
@@ -134,6 +140,7 @@ class MarkdownBar extends StatefulWidget {
     this.showSettings = true,
     this.showBackground = true,
     this.fadeGround,
+    this.standsOverText = false,
     this.showReorder = true,
     this.shortcutRatio = 0.7,
     this.splitEnabled = true,
@@ -147,7 +154,7 @@ class MarkdownBar extends StatefulWidget {
   /// pills' tap target matches it (their body is
   /// `MarkdownBarMetrics.suggestionPillMinHeight`), and the pressed ink is a
   /// circle this wide.
-  static const double rowHeight = MarkdownBarMetrics.buttonSize;
+  static double get rowHeight => MarkdownBarMetrics.buttonSize;
 
   /// Times the normal bar's button rows were built. Debug builds only.
   /// Exists so a test can pin that a vocabulary session's keystrokes
@@ -219,8 +226,13 @@ class _MarkdownBarState extends State<MarkdownBar> {
     super.dispose();
   }
 
+  /// What had the keys as the reorder panel took them, for the Mac to give
+  /// them back: on the phone that would bring up the keyboard unasked.
+  FocusNode? _keysBefore;
+
   void _enterReorderMode() {
     if (widget.hapticsEnabled) HapticFeedback.mediumImpact();
+    if (MacLayout.active) _keysBefore = FocusManager.instance.primaryFocus;
     // The panel needs the height the keyboard holds, and a chip dragged
     // past the caret must not type into the note.
     FocusManager.instance.primaryFocus?.unfocus();
@@ -240,6 +252,8 @@ class _MarkdownBarState extends State<MarkdownBar> {
     setState(() {
       _isReorderMode = false;
     });
+    _keysBefore?.requestFocus();
+    _keysBefore = null;
   }
 
   void _onReorder(int oldIndex, int newIndex) {
@@ -271,11 +285,23 @@ class _MarkdownBarState extends State<MarkdownBar> {
       child: SingleChildScrollView(
         controller: _utilityScroll,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.only(right: MarkdownBarMetrics.sidePadding),
-        child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
+        padding: EdgeInsets.only(right: MarkdownBarMetrics.sidePadding),
+        child: _buttonRow(buttons),
       ),
     );
   }
+
+  static Widget _buttonRow(List<Widget> buttons) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: MarkdownBarMetrics.buttonGap,
+    children: buttons,
+  );
+
+  /// How wide [count] buttons stand side by side.
+  static double _widthOf(int count) => count == 0
+      ? 0
+      : count * MarkdownBarMetrics.buttonSize +
+            (count - 1) * MarkdownBarMetrics.buttonGap;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +341,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
                     onAccept: suggestions.accept,
                     onDismiss: suggestions.dismiss,
                     showBackground: widget.showBackground,
+                    standsOverText: widget.standsOverText,
                     fadeGround: _fadeGround,
                     palette: widget.suggestionPalette,
                   ),
@@ -358,19 +385,23 @@ class _MarkdownBarState extends State<MarkdownBar> {
     }
 
     final decoration = widget.showBackground
-        ? AppTheme.editorBarDecoration(Theme.of(context).colorScheme)
+        ? AppTheme.editorBarDecoration(
+            Theme.of(context).colorScheme,
+            standsOverText: widget.standsOverText,
+          )
         : null;
 
     // In preview mode, no shortcut buttons — utility section expands to full width
     if (widget.isPreviewMode) {
       return Container(
         decoration: decoration,
-        padding: const EdgeInsets.only(
+        padding: EdgeInsets.only(
           left: MarkdownBarMetrics.sidePadding,
           top: MarkdownBarMetrics.verticalPadding,
           bottom: MarkdownBarMetrics.verticalPadding,
         ),
         child: Row(
+          spacing: MarkdownBarMetrics.buttonGap,
           children: [
             ...pinnedButtons,
             Expanded(child: _buildUtilityScroller(utilityButtons)),
@@ -412,12 +443,17 @@ class _MarkdownBarState extends State<MarkdownBar> {
       );
     }).toList();
 
+    final divider = Padding(
+      padding: EdgeInsets.symmetric(horizontal: MarkdownBarMetrics.dividerGap),
+      child: const MarkdownBarDivider(),
+    );
+
     // Classic mode: one horizontally scrollable row with every button but
     // pinned undo and redo, which hold the trailing edge past a divider.
     if (!widget.splitEnabled) {
       return Container(
         decoration: decoration,
-        padding: const EdgeInsets.symmetric(
+        padding: EdgeInsets.symmetric(
           vertical: MarkdownBarMetrics.verticalPadding,
         ),
         child: Row(
@@ -427,22 +463,18 @@ class _MarkdownBarState extends State<MarkdownBar> {
                 ground: _fadeGround,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                     horizontal: MarkdownBarMetrics.sidePadding,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ...shortcutButtons,
+                      _buttonRow(shortcutButtons),
                       if (utilityButtons.isNotEmpty) ...[
-                        const SizedBox(
-                          width: MarkdownBarMetrics.singleRowDividerGap,
-                        ),
+                        SizedBox(width: MarkdownBarMetrics.singleRowDividerGap),
                         const MarkdownBarDivider(),
-                        const SizedBox(
-                          width: MarkdownBarMetrics.singleRowDividerGap,
-                        ),
-                        ...utilityButtons,
+                        SizedBox(width: MarkdownBarMetrics.singleRowDividerGap),
+                        _buttonRow(utilityButtons),
                       ],
                     ],
                   ),
@@ -450,14 +482,9 @@ class _MarkdownBarState extends State<MarkdownBar> {
               ),
             ),
             if (pinnedButtons.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: MarkdownBarMetrics.dividerGap,
-                ),
-                child: const MarkdownBarDivider(),
-              ),
-              ...pinnedButtons,
-              const SizedBox(width: MarkdownBarMetrics.dividerGap),
+              divider,
+              _buttonRow(pinnedButtons),
+              SizedBox(width: MarkdownBarMetrics.dividerGap),
             ],
           ],
         ),
@@ -471,47 +498,88 @@ class _MarkdownBarState extends State<MarkdownBar> {
       AppConstants.maxToolbarRatio,
     );
 
-    return Container(
-      decoration: decoration,
-      padding: const EdgeInsets.symmetric(
-        vertical: MarkdownBarMetrics.verticalPadding,
-      ),
-      child: Row(
-        children: [
-          // Left section: markdown shortcuts (scrolls independently)
-          Expanded(
-            flex: (ratio * 100).round(),
-            child: MarkdownBarEdgeFade(
-              ground: _fadeGround,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(
-                  left: MarkdownBarMetrics.sidePadding,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: shortcutButtons,
-                ),
-              ),
-            ),
-          ),
-          // Divider between sections
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: MarkdownBarMetrics.dividerGap,
-            ),
-            child: const MarkdownBarDivider(),
-          ),
-          // Pinned undo and redo, then the rest of the utility buttons; the
-          // ratio shares out what the pinned pair leaves.
-          ...pinnedButtons,
-          Expanded(
-            flex: ((1.0 - ratio) * 100).round(),
-            child: _buildUtilityScroller(utilityButtons),
-          ),
-        ],
+    final shortcutScroller = MarkdownBarEdgeFade(
+      ground: _fadeGround,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.only(left: MarkdownBarMetrics.sidePadding),
+        child: _buttonRow(shortcutButtons),
       ),
     );
+    final utilityScroller = _buildUtilityScroller(utilityButtons);
+
+    return Container(
+      decoration: decoration,
+      padding: EdgeInsets.symmetric(
+        vertical: MarkdownBarMetrics.verticalPadding,
+      ),
+      child: MacLayout.active
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final pinned =
+                    _widthOf(pinnedButtons.length) +
+                    (pinnedButtons.isEmpty ? 0 : MarkdownBarMetrics.buttonGap);
+                final widths = _splitWidths(
+                  room:
+                      constraints.maxWidth -
+                      MarkdownBarDivider.width -
+                      2 * MarkdownBarMetrics.dividerGap -
+                      pinned,
+                  ratio: ratio,
+                  shortcuts:
+                      MarkdownBarMetrics.sidePadding +
+                      _widthOf(shortcutButtons.length),
+                  tools:
+                      _widthOf(utilityButtons.length) +
+                      MarkdownBarMetrics.sidePadding,
+                );
+                return Row(
+                  children: [
+                    SizedBox(width: widths.shortcuts, child: shortcutScroller),
+                    divider,
+                    if (pinnedButtons.isNotEmpty) ...[
+                      _buttonRow(pinnedButtons),
+                      SizedBox(width: MarkdownBarMetrics.buttonGap),
+                    ],
+                    SizedBox(width: widths.tools, child: utilityScroller),
+                  ],
+                );
+              },
+            )
+          : Row(
+              children: [
+                // Left section: markdown shortcuts (scrolls independently)
+                Expanded(
+                  flex: (ratio * 100).round(),
+                  child: shortcutScroller,
+                ),
+                // Divider between sections
+                divider,
+                // Pinned undo and redo, then the rest of the utility buttons;
+                // the ratio shares out what the pinned pair leaves.
+                ...pinnedButtons,
+                Expanded(
+                  flex: ((1.0 - ratio) * 100).round(),
+                  child: utilityScroller,
+                ),
+              ],
+            ),
+    );
+  }
+
+  /// What each part of the Mac's split bar gets of [room], given what each
+  /// would take: all of that where both fit, so that they stand together at
+  /// the start of a wide column. Otherwise the shortcuts have the user's
+  /// [ratio], or what the tools leave free where that is more.
+  static ({double shortcuts, double tools}) _splitWidths({
+    required double room,
+    required double ratio,
+    required double shortcuts,
+    required double tools,
+  }) {
+    final left = math.max(0.0, room);
+    final first = math.min(shortcuts, math.max(left * ratio, left - tools));
+    return (shortcuts: first, tools: math.min(tools, left - first));
   }
 
   /// Builds a single utility button widget for the given [id],
@@ -635,7 +703,8 @@ class _MarkdownBarState extends State<MarkdownBar> {
     final readsLevel = widget.currentHeadingLevel != null;
     final current = widget.currentHeadingLevel?.call();
     // The keyboard stays up under this menu, so it opens above the bar,
-    // capped to the room there; its rows scroll past that.
+    // capped to the room there; its rows scroll past that. Over a bar at the
+    // top of the Mac's window there is none, and it opens under the bar.
     final selected = await showFormMenuAbove<int>(
       anchor,
       requestFocus: _headingMenuTakesFocus,
@@ -734,7 +803,10 @@ class _MarkdownBarState extends State<MarkdownBar> {
         MarkdownBarMetrics.reorderPanelMaxShare;
 
     return Container(
-      decoration: AppTheme.editorBarDecoration(theme.colorScheme),
+      decoration: AppTheme.editorBarDecoration(
+        theme.colorScheme,
+        standsOverText: widget.standsOverText,
+      ),
       constraints: BoxConstraints(maxHeight: maxHeight),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1100,7 +1172,7 @@ class _ReorderableShortcutItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: MarkdownBarMetrics.reorderChipMinHeight,
       ),
       padding: MarkdownBarMetrics.reorderChipPadding,
@@ -1191,7 +1263,7 @@ class _ReorderableUtilityItem extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Container(
-      constraints: const BoxConstraints(
+      constraints: BoxConstraints(
         minHeight: MarkdownBarMetrics.reorderChipMinHeight,
       ),
       padding: MarkdownBarMetrics.reorderChipPadding,
@@ -1253,13 +1325,17 @@ class _ShortcutButton extends StatelessWidget {
   }
 
   Widget _buildButtonContent(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = MacLayout.active
+        ? theme.colorScheme.onSurfaceVariant
+        : theme.iconTheme.color;
     if (shortcut.id == 'default_bold') {
       return Text(
         'B',
         style: TextStyle(
           fontSize: MarkdownBarMetrics.letterGlyphSize,
           fontWeight: FontWeight.bold,
-          color: Theme.of(context).iconTheme.color,
+          color: ink,
         ),
       );
     }
@@ -1269,7 +1345,7 @@ class _ShortcutButton extends StatelessWidget {
         style: TextStyle(
           fontSize: MarkdownBarMetrics.letterGlyphSize,
           fontStyle: FontStyle.italic,
-          color: Theme.of(context).iconTheme.color,
+          color: ink,
         ),
       );
     }
@@ -1279,7 +1355,7 @@ class _ShortcutButton extends StatelessWidget {
         style: TextStyle(
           fontSize: MarkdownBarMetrics.letterGlyphSize,
           fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.onSurface,
+          color: MacLayout.active ? ink : theme.colorScheme.onSurface,
         ),
       );
     }
@@ -1289,7 +1365,7 @@ class _ShortcutButton extends StatelessWidget {
         shortcut.iconFontFamily,
       ),
       size: MarkdownBarMetrics.glyphSize,
-      color: Theme.of(context).iconTheme.color,
+      color: ink,
     );
   }
 }
@@ -1299,10 +1375,12 @@ class _ShortcutButton extends StatelessWidget {
 class MarkdownBarDivider extends StatelessWidget {
   const MarkdownBarDivider({super.key});
 
+  static const double width = 1;
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 1,
+      width: width,
       height: MarkdownBarMetrics.dividerHeight,
       color: Theme.of(context).colorScheme.outlineVariant,
     );
@@ -1326,7 +1404,8 @@ class MarkdownBarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final colorScheme = Theme.of(context).colorScheme;
+    final onSurface = colorScheme.onSurface;
     return _BarButton(
       tooltip: tooltip,
       onTap: onPressed,
@@ -1335,6 +1414,8 @@ class MarkdownBarIconButton extends StatelessWidget {
         size: MarkdownBarMetrics.glyphSize,
         color: onPressed == null
             ? onSurface.withValues(alpha: FormMetrics.disabledOpacity)
+            : MacLayout.active
+            ? colorScheme.onSurfaceVariant
             : onSurface,
       ),
     );
@@ -1350,6 +1431,9 @@ class MarkdownBarIconButton extends StatelessWidget {
 /// A screen reader hears one node per button — the tooltip, the button
 /// role and whether it is enabled — and never the glyph, which for B, I
 /// and H is a bare letter that names nothing.
+///
+/// On the Mac it is a toolbar's button, whose size, shapes under a pointer
+/// and focus line the theme gives every one of them.
 class _BarButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onTap;
@@ -1363,6 +1447,14 @@ class _BarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) {
+      return IconButton(
+        icon: ExcludeSemantics(child: glyph),
+        iconSize: MarkdownBarMetrics.glyphSize,
+        tooltip: tooltip,
+        onPressed: onTap,
+      );
+    }
     return Semantics(
       container: true,
       button: true,
@@ -1486,8 +1578,26 @@ class MarkdownBarEdgeFadeState extends State<MarkdownBarEdgeFade> {
   @visibleForTesting
   bool get fadesEnd => _fadesEnd;
 
-  bool _onMetrics(ScrollMetrics metrics, int depth) {
+  /// The strip's own scroller, as it last told of its extent.
+  ScrollableState? _strip;
+
+  /// Turns the strip by a wheel, whichever way that turns, while the pointer
+  /// is over it: a mouse can neither drag it nor, without Shift, scroll it
+  /// sideways. The strip's own way comes first where it takes the event; at
+  /// its end it does not, and what is under the bar has none of it either.
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      final strip = _strip;
+      if (strip == null || !strip.mounted) return;
+      final Offset(:dx, :dy) = event.scrollDelta;
+      strip.position.pointerScroll(dx.abs() > dy.abs() ? dx : dy);
+    });
+  }
+
+  bool _onMetrics(ScrollMetrics metrics, int depth, BuildContext? strip) {
     if (depth != 0) return false;
+    if (strip != null) _strip = Scrollable.maybeOf(strip);
     final start = metrics.extentBefore > 0;
     final end = metrics.extentAfter > 0;
     if (start != _fadesStart || end != _fadesEnd) {
@@ -1506,10 +1616,10 @@ class MarkdownBarEdgeFadeState extends State<MarkdownBarEdgeFade> {
     // is a saveLayer per strip on every frame the bar composites, even with
     // nothing to fade. The strip stays the Stack's first child, so an edge
     // coming and going never rebuilds the scroll view or loses its offset.
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (n) => _onMetrics(n.metrics, n.depth),
+    final strip = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _onMetrics(n.metrics, n.depth, n.context),
       child: NotificationListener<ScrollNotification>(
-        onNotification: (n) => _onMetrics(n.metrics, n.depth),
+        onNotification: (n) => _onMetrics(n.metrics, n.depth, n.context),
         // A narrow split strip fading at both ends keeps its middle clear:
         // neither fade reaches past half the strip.
         child: LayoutBuilder(
@@ -1532,6 +1642,8 @@ class MarkdownBarEdgeFadeState extends State<MarkdownBarEdgeFade> {
         ),
       ),
     );
+    if (!MacLayout.active) return strip;
+    return Listener(onPointerSignal: _onPointerSignal, child: strip);
   }
 
   Widget _edge({

@@ -546,7 +546,7 @@ class _TryItDock extends StatelessWidget {
 
   /// The bar's own height, reserved whether or not a session is open, so
   /// the field never moves when the pills come and go.
-  static const double _barSlotHeight =
+  static double get _barSlotHeight =>
       MarkdownBar.rowHeight + 2 * MarkdownBarMetrics.verticalPadding;
 
   @override

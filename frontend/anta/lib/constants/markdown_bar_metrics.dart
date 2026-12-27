@@ -1,60 +1,75 @@
 import 'package:flutter/painting.dart';
 
+import '../core/mac_layout.dart';
 import 'app_theme.dart';
 import 'form_metrics.dart';
 
 /// The markdown bar's numbers — the editor's most tapped surface, so they
 /// live in one place rather than as literals spread over its buttons, its
 /// suggestion row and its reorder panel.
+///
+/// The numbers in the comments are the phone's; the Mac's answer beside them
+/// (`AppBarMetrics` says how), and `docs/macos-editor-spec.md` §3 has its set.
 abstract final class MarkdownBarMetrics {
   /// Every bar button's hit area, laid edge to edge: the 48 dp target with
   /// no dead band between two buttons. The row grew from 40 to this once
   /// (the review's D1); the suggestion row shares the height.
-  static const double buttonSize = 48;
+  static double get buttonSize => MacLayout.active ? 28 : 48;
+
+  /// Between two buttons, each of which has a highlight of its own shape
+  /// under the Mac's pointer.
+  static double get buttonGap => MacLayout.active ? 2 : 0;
 
   /// An icon button's glyph: Material's 24 dp inside the 48 dp target
   /// (2026-10-30; it was 20, which left a checkbox with 15 dp of ink and the
   /// bar reading small). It does not follow the system text size, by
   /// design: a scaled glyph would outgrow the row the suggestion bar shares.
-  static const double glyphSize = 24;
+  static double get glyphSize => MacLayout.active ? 18 : 24;
 
   /// B, I and H, the shortcuts drawn as letters. 20 so a bold B's 14 dp cap
   /// matches the ink of `format_bold` at [glyphSize]; at 18 the letters read
   /// smaller than the icons beside them.
-  static const double letterGlyphSize = 20;
+  static double get letterGlyphSize => MacLayout.active ? 15 : 20;
 
   /// The space between the bar's scrolled content and the screen's edges.
-  static const double sidePadding = 12;
+  static double get sidePadding => MacLayout.active ? 16 : 12;
 
   /// The band above and below the button row, inside the bar's surface,
   /// which the suggestion row keeps too.
-  static const double verticalPadding = AppTheme.editorBarVerticalPadding;
+  static double get verticalPadding => AppTheme.editorBarVerticalPadding;
 
-  /// The bar decoration's top border, so a menu opened from a bar button
+  /// The bar decoration's border, so a menu opened from a bar button
   /// stands on the bar's top edge rather than 4 dp into its chrome. Keep it
   /// equal to `AppTheme.editorBarDecoration`'s border width.
   static const double hairline = 1;
 
   /// The hairline between the shortcut and the utility sections.
-  static const double dividerHeight = 24;
+  static double get dividerHeight => MacLayout.active ? 16 : 24;
 
   /// The space on either side of that hairline in the split bar.
-  static const double dividerGap = 4;
+  static double get dividerGap => MacLayout.active ? 6 : 4;
 
   /// The same space in the single-row bar, which separates two kinds of
   /// button inside one scroll view rather than two sections.
-  static const double singleRowDividerGap = 8;
+  static double get singleRowDividerGap => MacLayout.active ? 6 : 8;
 
   /// How far an edge fade reaches into a scroller that has more content
   /// beyond that edge — the strip's only cue that it scrolls.
-  static const double edgeFadeExtent = 24;
+  static double get edgeFadeExtent => MacLayout.active ? 16 : 24;
 
   /// The suggestion row: the gap after a scoped session's label, the gap
   /// between two pills (a form chip's, since the pills are outlined chips)
   /// and a pill's side padding.
   static const double suggestionScopeGap = 12;
   static const double suggestionPillGap = FormMetrics.chipSpacing;
-  static const double suggestionPillPadding = 16;
+  static double get suggestionPillPadding => MacLayout.active ? 12 : 16;
+
+  /// A pill's term, and the name of a scope before the pills.
+  static double get suggestionFontSize => MacLayout.active ? 13 : 14;
+
+  /// Between a term and its list's name after it, on the Mac alone: the
+  /// phone's stands under the term.
+  static const double suggestionSourceGap = 6;
 
   /// The gap between a scoped session's Lists glyph and its list names.
   static const double suggestionScopeGlyphGap = 6;
@@ -62,7 +77,7 @@ abstract final class MarkdownBarMetrics {
   /// The scope label's Lists glyph. A prefix to 14 sp text, not a button, so
   /// it stays at 20 when [glyphSize] grew to 24 — at 24 it looms over the
   /// names it introduces.
-  static const double suggestionScopeGlyphSize = 20;
+  static double get suggestionScopeGlyphSize => MacLayout.active ? 16 : 20;
 
   /// The most of the strip the list names take before they ellipsize, so a
   /// long scope never pushes every pill out of sight.
@@ -70,13 +85,13 @@ abstract final class MarkdownBarMetrics {
 
   /// A pill's body: shorter than the row so the outline reads as a chip,
   /// grown by its text past that inside the [buttonSize] tap target.
-  static const double suggestionPillMinHeight = 40;
+  static double get suggestionPillMinHeight => MacLayout.active ? 28 : 40;
 
   /// The band above and below a pill's text. Two lines get the row's 48
   /// less twice this — 40 px of text, which holds a term and its list's
   /// name up to [suggestionMaxTextScale]; more padding would lower that
   /// clamp, less would let the text touch the outline.
-  static const double suggestionPillVerticalPadding = 4;
+  static double get suggestionPillVerticalPadding => MacLayout.active ? 2 : 4;
 
   /// The line height of every text in the suggestion row; tight, so a
   /// term and its list's name fit one pill.
@@ -85,8 +100,9 @@ abstract final class MarkdownBarMetrics {
   /// The largest text scale the suggestion row follows. Coupled with
   /// [suggestionPillVerticalPadding]: a two-line pill at this clamp is 47
   /// of the row's 48 px, and a clamp past about 1.45 would overflow it or,
-  /// unpinned, grow the row the markdown bar shares.
-  static const double suggestionMaxTextScale = 1.4;
+  /// unpinned, grow the row the markdown bar shares. The Mac's one line
+  /// leaves room for a little more.
+  static double get suggestionMaxTextScale => MacLayout.active ? 1.5 : 1.4;
 
   /// The gap after the `H1`…`H6` label that leads a heading term: the
   /// smallest that keeps it from reading as part of the word.
@@ -132,7 +148,7 @@ abstract final class MarkdownBarMetrics {
 
   /// A reorder chip is a long-press target, so it is never shorter than a
   /// bar button.
-  static const double reorderChipMinHeight = buttonSize;
+  static double get reorderChipMinHeight => buttonSize;
 
   /// A reorder chip's padding, corner, glyphs, label and the gaps between
   /// its drag handle, its glyph and its label.

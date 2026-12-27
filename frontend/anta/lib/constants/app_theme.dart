@@ -145,15 +145,26 @@ abstract final class AppTheme {
   /// which with the top hairline puts the bar at 55 dp. Read by the markdown
   /// bar and by the vocabulary bar that swaps in for it — the two must stay
   /// the same height or the swap shifts the editor mid-word.
-  static const double editorBarVerticalPadding = 3.0;
+  static double get editorBarVerticalPadding => MacLayout.active ? 4.0 : 3.0;
 
   /// The editor toolbar's ground: `surface` under a hairline, never a
   /// shadow. A 10 % black drop shadow is invisible on a dark ground, which
   /// is what left the toolbar unseparated from the body in dark mode.
-  static BoxDecoration editorBarDecoration(ColorScheme scheme) {
+  ///
+  /// The hairline is always between the bar and its text: at the top of one
+  /// docked under it, at the bottom of one that [standsOverText], as the
+  /// Mac's note has it. On the Mac it is the line between the columns.
+  static BoxDecoration editorBarDecoration(
+    ColorScheme scheme, {
+    bool standsOverText = false,
+  }) {
+    final line = BorderSide(
+      color: MacLayout.active ? scheme.rowDivider : scheme.outlineVariant,
+      width: 1,
+    );
     return BoxDecoration(
       color: scheme.surface,
-      border: Border(top: BorderSide(color: scheme.outlineVariant, width: 1)),
+      border: standsOverText ? Border(bottom: line) : Border(top: line),
     );
   }
 
