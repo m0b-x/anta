@@ -678,6 +678,48 @@ void main() {
       expectColumns([null], []);
     });
 
+    testWidgets('what is picked is of the list that is shown, each has its '
+        'own, and it goes with its page', (tester) async {
+      await mount(tester);
+      final ended = <String>[];
+      ColumnSeat seat() => ColumnSeat(shell, list, shell.stackOf(list).last);
+      void pick(ColumnSeat seat, int? count, String name) =>
+          seat.showPicked(count, onCancel: () => ended.add(name));
+
+      open(allNotes);
+      final below = seat();
+      pick(below, 2, 'below');
+      var heard = 0;
+      shell.addListener(() => heard++);
+      expect(shell.picked?.count, 2);
+      open(folder, from: list);
+      expect(shell.picked, isNull);
+      final above = seat();
+      pick(above, null, 'above');
+      expect(heard, 1, reason: 'the page alone: nothing was picked in it');
+      pick(above, 1, 'above');
+      expect(shell.picked?.count, 1);
+      pick(below, 3, 'below');
+      expect(shell.picked?.count, 1, reason: 'said under the one shown');
+
+      await shell.leaveTop(list);
+      expect(shell.picked?.count, 3);
+      pick(above, 4, 'above');
+      expect(shell.picked?.count, 3, reason: 'said by a page that is gone');
+      expect(ended, isEmpty);
+
+      // A page beside the list is opened to be seen.
+      open(note);
+      expect(ended, ['below']);
+      expect(shell.picked, isNull);
+
+      pick(below, 1, 'below');
+      open(calendar);
+      expect(ended, ['below'], reason: 'its page is gone, and hears nothing');
+      open(allNotes);
+      expect(shell.picked, isNull);
+    });
+
     testWidgets("the path is the list's pages and then the detail's, without "
         'the root browser', (tester) async {
       await mount(tester);

@@ -73,7 +73,7 @@ class MoveCoordinator {
   }) {
     return moveItems(
       context,
-      isThere: isThere,
+      isThere: isThere == null ? null : (_) => isThere(),
       items: [
         MovableItemRef(
           kind: MovableItemKind.folder,
@@ -95,7 +95,7 @@ class MoveCoordinator {
     final name = metadata.title.isEmpty ? l10n.untitledNote : metadata.title;
     return moveItems(
       context,
-      isThere: isThere,
+      isThere: isThere == null ? null : (_) => isThere(),
       items: [
         MovableItemRef(
           kind: MovableItemKind.note,
@@ -114,14 +114,14 @@ class MoveCoordinator {
   /// Open the folder picker, then move every [items] entry to the chosen
   /// destination. If [items] is empty, no-op.
   ///
-  /// Where [context] outlives the row that asked, [isThere] says whether what
-  /// it stands for is still in its list once the folder is picked: a note that
-  /// a sync took out of it meanwhile is left where it is. All notes keeps one
+  /// Where [context] outlives the rows that asked, [isThere] says of an entry
+  /// whether it is still in its list once the folder is picked: a note that a
+  /// sync took out of it meanwhile is left where it is. All notes keeps one
   /// that was only moved, and the pick then moves it on.
   static Future<void> moveItems(
     BuildContext context, {
     required List<MovableItemRef> items,
-    ValueGetter<bool>? isThere,
+    bool Function(MovableItemRef item)? isThere,
   }) async {
     if (items.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
@@ -131,11 +131,9 @@ class MoveCoordinator {
     //  - every descendant of every selected folder (no cycles)
     //  - notes don't constrain anything beyond themselves
     final excludeIds = <String>{};
-    bool anyFolder = false;
     bool anyNote = false;
     for (final ref in items) {
       if (ref.kind == MovableItemKind.folder) {
-        anyFolder = true;
         excludeIds.add(ref.id);
         excludeIds.addAll(await _folderService.getDescendantIds(ref.id));
       } else {
@@ -157,24 +155,25 @@ class MoveCoordinator {
       allowRoot: allowRoot,
     );
     if (picked == null || !context.mounted) return;
-    if (!(isThere?.call() ?? true)) return;
+    final moving = isThere == null ? items : items.where(isThere).toList();
+    if (moving.isEmpty) return;
 
     final targetParentId = picked.isEmpty ? null : picked;
     if (!allowRoot && targetParentId == null) return; // safety net
 
     // Discard an explicit pick of a folder that's the same as the only item's
     // current parent — nothing to do.
-    if (items.every((i) => (i.currentParentId ?? '') == picked)) {
+    if (moving.every((i) => (i.currentParentId ?? '') == picked)) {
       CustomSnackbar.show(context, l10n.alreadyInThisFolder);
       return;
     }
 
     await moveItemsTo(
       context,
-      items: items,
+      items: moving,
       targetParentId: targetParentId,
       // Hint for snackbar wording.
-      isFolderTypeHint: anyFolder && !anyNote,
+      isFolderTypeHint: moving.every((i) => i.kind == MovableItemKind.folder),
     );
   }
 

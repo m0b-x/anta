@@ -2970,6 +2970,14 @@
       "count": { "type": "int" }
     }
   },
+  "clickRowsToSelect": "Click rows to select them",
+  "@clickRowsToSelect": {
+    "description": "Mac layout: in the note's place beside the list after Select in the More menu, while no row is picked yet; the count takes its place with the first one"
+  },
+  "clearSelection": "Clear selection",
+  "@clearSelection": {
+    "description": "Mac layout: the button under the count of picked folders and notes that lets go of all of them; nothing is deleted"
+  },
   "folderAndNoteCount": "{folders}, {notes}",
   "@folderAndNoteCount": {
     "description": "Joins an already-pluralised folder count and note count, e.g. \"3 folders, 5 notes\"",
@@ -5214,7 +5222,7 @@
   },
   "chartReadFailed": "Couldn't read the notes",
   "@chartReadFailed": {
-    "description": "Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it"
+    "description": "Reading the notes failed outright. Chart page: the plot's message, with a Retry button under it. Mac layout: the message when Select All could not read the whole list"
   },
   "chartNotAvailableYet": "Not available yet",
   "@chartNotAvailableYet": {

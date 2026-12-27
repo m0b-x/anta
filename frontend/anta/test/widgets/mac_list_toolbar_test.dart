@@ -24,6 +24,7 @@ import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1118,8 +1119,164 @@ void main() {
     });
   });
 
+  group('with rows picked', () {
+    Finder inDetail(Finder of) =>
+        find.descendant(of: _id(SemanticsIds.shellDetail), matching: of);
+
+    /// Picks the first [count] notes of the folder that is shown.
+    Future<void> pick(WidgetTester tester, int count) async {
+      final notes = find.byType(NoteRow);
+      await SeatedListHarness.clickWith(
+        tester,
+        LogicalKeyboardKey.metaLeft,
+        notes.first,
+      );
+      if (count == 1) return;
+      await SeatedListHarness.clickWith(
+        tester,
+        LogicalKeyboardKey.shiftLeft,
+        notes.at(count - 1),
+      );
+    }
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final words = lookupAppLocalizations(locale);
+
+      testWidgets('the name and the number are whole beside a way back in the '
+          'smallest window, in $locale', (tester) async {
+        final seated = await pump(
+          tester,
+          surface: small,
+          locale: locale,
+          library: (library) {
+            for (var i = 2; i < 5; i++) {
+              library.addNote('d$i', 'Day $i', folderId: 'week');
+            }
+          },
+        );
+        await seated.openFolder(tester, 'winter');
+        await tester.tap(find.widgetWithText(FolderRow, 'Week 1'));
+        await settle(tester);
+        await pick(tester, 3);
+        final title = tester.widget<ToolbarTitle>(_title);
+        expect(
+          (title.title, title.subtitle),
+          ('Week 1', words.selectedCount(3)),
+        );
+        expect(textCuts(tester, _title), isEmpty);
+      });
+
+      for (final surface in [wide, small]) {
+        for (final scale in [1.0, 1.3, 2.0]) {
+          testWidgets('the detail says the number whole, its glyph and words '
+              'where those of an empty one are, at a zoom of $scale, '
+              '${surface.width.toInt()} wide, in $locale', (tester) async {
+            final seated = await pump(
+              tester,
+              surface: surface,
+              locale: locale,
+              textScale: scale,
+            );
+            await seated.openFolder(tester, 'training');
+            final emptyGlyph = tester.getRect(
+              inDetail(find.byIcon(Icons.description_outlined)),
+            );
+            final emptyWords = tester.getRect(
+              inDetail(find.text(words.noNoteOpen)),
+            );
+            void expectWhole(String said, String button) {
+              expect(textCuts(tester, _id(SemanticsIds.shellDetail)), isEmpty);
+              expect(inDetail(find.text(button)), findsOneWidget);
+              final saidAt = tester.getRect(inDetail(find.text(said)));
+              final glyph = tester.getRect(
+                inDetail(find.byIcon(Icons.library_books_outlined)),
+              );
+              // Words of two lines have both stand half a line higher.
+              final rise = (saidAt.height - emptyWords.height) / 2;
+              if (scale < 2 || surface == wide) expect(rise, 0);
+              expect(glyph.top, closeTo(emptyGlyph.top - rise, 0.5));
+              expect(saidAt.top, closeTo(emptyWords.top - rise, 0.5));
+            }
+
+            await tester.tap(find.byType(FolderOverflowMenu));
+            await settle(tester);
+            await tester.tap(find.text(words.select).last);
+            await settle(tester);
+            expectWhole(words.clickRowsToSelect, words.cancel);
+            await tester.tap(
+              find.byType(NoteRow).first,
+              kind: PointerDeviceKind.mouse,
+            );
+            await settle(tester);
+            expectWhole(words.selectedCount(1), words.clearSelection);
+
+            // What the toolbar has no room for is said by its tooltip too.
+            final tooltip = find.descendant(
+              of: _title,
+              matching: find.byType(Tooltip),
+            );
+            expect(
+              tester.widget<Tooltip>(tooltip).message,
+              'Training\n${words.selectedCount(1)}',
+            );
+          });
+        }
+      }
+    }
+  });
+
   group('for everyone', () {
     for (final brightness in Brightness.values) {
+      for (final surface in [wide, small]) {
+        final width = surface.width.toInt();
+        testWidgets('every control is named, every text stands out and each '
+            'button is 28 square while rows are picked, $width wide, in '
+            '${brightness.name}', (tester) async {
+          final semantics = tester.ensureSemantics();
+          final seated = await pump(
+            tester,
+            surface: surface,
+            brightness: brightness,
+            library: (library) => library
+              ..addFolder('hers', 'Hers', parentId: 'winter', fromPartner: true)
+              ..sortByHand('winter'),
+          );
+          Future<void> expectClear(String state) async {
+            for (final guideline in [
+              labeledTapTargetGuideline,
+              textContrastGuideline,
+              const MinimumTapTargetGuideline(
+                size: Size(28, 28),
+                link: 'docs/macos-notes-spec.md',
+              ),
+            ]) {
+              await expectLater(
+                tester,
+                meetsGuideline(guideline),
+                reason: '$state, $width wide, ${brightness.name}',
+              );
+            }
+          }
+
+          await seated.openFolder(tester, 'winter');
+          await SeatedListHarness.clickWith(
+            tester,
+            LogicalKeyboardKey.metaLeft,
+            find.widgetWithText(FolderRow, 'Week 1'),
+          );
+          expect(SeatedListHarness.pickedCount(tester), 1);
+          await expectClear('picked');
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await settle(tester);
+          await tester.tap(find.byType(FolderOverflowMenu));
+          await settle(tester);
+          await tester.tap(find.text(l10n.select));
+          await settle(tester);
+          expect(SeatedListHarness.pickedCount(tester), 0);
+          await expectClear('in the mode of More');
+          semantics.dispose();
+        });
+      }
       for (final (holds, clears) in [('notes', false), ('nothing', true)]) {
         testWidgets('every control is named and every text stands out from its '
             'ground, in lists of $holds, in ${brightness.name}', (

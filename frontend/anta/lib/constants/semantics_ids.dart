@@ -107,6 +107,7 @@ abstract final class SemanticsIds {
   static const String browserSortFolderCreatedAsc =
       'browser-sort-folder-created-asc';
   static const String browserSortFolderLabel = 'browser-sort-folder-label';
+  static const String browserSortFolderCustom = 'browser-sort-folder-custom';
   static const String browserSortNoteTitleAsc = 'browser-sort-note-title-asc';
   static const String browserSortNoteTitleDesc = 'browser-sort-note-title-desc';
   static const String browserSortNoteUpdatedDesc =
@@ -118,6 +119,7 @@ abstract final class SemanticsIds {
   static const String browserSortNoteCreatedAsc =
       'browser-sort-note-created-asc';
   static const String browserSortNoteLabel = 'browser-sort-note-label';
+  static const String browserSortNoteCustom = 'browser-sort-note-custom';
 
   /// The move history sheet, its Clear, and each entry's undo keyed by the
   /// entry's place in the list, newest first: a moved item's id is minted

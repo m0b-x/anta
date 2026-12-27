@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -172,7 +173,11 @@ class ContentRowShell extends StatelessWidget {
               place.rings.contains(place.id) ||
               place.rings.contains(place.nextId),
         ),
-        child: striped,
+        // Always there as well: a row keeps its state as a selection begins.
+        child: Opacity(
+          opacity: place.isOff ? FormMetrics.disabledOpacity : 1,
+          child: striped,
+        ),
       );
     }
 
@@ -379,8 +384,8 @@ class ContentSectionHeader extends StatelessWidget {
 class RowCountChevron extends StatelessWidget {
   final int? count;
 
-  /// What a selected flat row has in the chevron's place, as wide as that and
-  /// the air around it: the count does not move.
+  /// What a flat row that can be put in another place has in the chevron's, as
+  /// wide as that and the air around it: the count does not move.
   final FlatRowHandle? handle;
 
   const RowCountChevron({super.key, this.count, this.handle});
@@ -420,8 +425,8 @@ class RowCountChevron extends StatelessWidget {
   }
 }
 
-/// The drag handle of a selected flat row, with the air on its near side; the
-/// row's own padding is the air on the other.
+/// The drag handle of a flat row, with the air on its near side; the row's own
+/// padding is the air on the other.
 class FlatRowHandle extends StatelessWidget {
   /// The row's place in the reorderable list.
   final int index;
@@ -860,13 +865,75 @@ class SharedReadOnlyLine extends StatelessWidget {
   }
 }
 
+/// A row that is lifted by its handle, with the [count] of those that go with
+/// it, itself among them. Alone it is [child] as it is.
+///
+/// On the Mac the number is at the row's start: at its end is the handle that
+/// is held.
+class DraggedCountBadge extends StatelessWidget {
+  final int count;
+  final Widget child;
+
+  const DraggedCountBadge({
+    super.key,
+    required this.count,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 1) return child;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isMac = MacLayout.active;
+    return Material(
+      color: Colors.transparent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          Positioned(
+            top: isMac ? ShellMetrics.dragBadgeOffset.dy : 0,
+            left: isMac ? ShellMetrics.dragBadgeOffset.dx : null,
+            right: isMac ? null : 12,
+            child: Container(
+              padding: isMac
+                  ? ShellMetrics.dragBadgePadding
+                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colorScheme.primary,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  color: colorScheme.onPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: isMac ? ShellMetrics.dragBadgeTextSize : 12,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A row of the Mac's list, by which all that is picked, [items], is dragged
-/// onto a folder: as soon as the pointer moves with the button down.
+/// onto a folder: as soon as the pointer moves with the button down. Escape
+/// gives the drag up, with what is picked as it was.
 ///
 /// Around every row, picked or not, and in one shape through a drag: a row
 /// that is built anew as it is picked loses its hover and the keys. [items]
 /// is null on one that is not picked, which nothing lifts.
-class PickedRowDrag extends StatelessWidget {
+class PickedRowDrag extends StatefulWidget {
   final Set<MovableItemRef>? items;
 
   /// Whether what is picked is under way, by this row or by another.
@@ -888,6 +955,14 @@ class PickedRowDrag extends StatelessWidget {
     required this.child,
   });
 
+  @override
+  State<PickedRowDrag> createState() => _PickedRowDragState();
+}
+
+class _PickedRowDragState extends State<PickedRowDrag> {
+  /// The press on the row that a drag begins with.
+  int? _pointer;
+
   /// A mouse has the whole row to take it by, and the chip would start a
   /// column's width away from it at the row's corner.
   static Offset _besidePointer(
@@ -896,28 +971,51 @@ class PickedRowDrag extends StatelessWidget {
     Offset position,
   ) => -ShellMetrics.dragChipOffset;
 
+  void _began() {
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    widget.onDrag?.call(true);
+  }
+
+  /// Told too when the row was scrolled away under its drag, which goes on
+  /// without it.
   void _ended() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     // A folder that left under the drag heard of no leaving, and would have
     // the lines beside it hidden when it comes back.
-    flat.rings.dropTarget = null;
-    onDrag?.call(false);
+    widget.flat.rings.dropTarget = null;
+    widget.onDrag?.call(false);
+  }
+
+  /// Before whoever has the keys: the Escape that gives the drag up is not to
+  /// end the selection too.
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (_pointer case final pointer?) {
+      GestureBinding.instance.cancelPointer(pointer);
+    }
+    return KeyEventResult.handled;
   }
 
   @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: isDragged ? ShellMetrics.draggedOpacity : 1,
-    child: _PointerDraggable(
-      data: items,
-      maxSimultaneousDrags: items == null ? 0 : 1,
-      dragAnchorStrategy: _besidePointer,
-      onDragStarted: () => onDrag?.call(true),
-      onDragCompleted: _ended,
-      onDraggableCanceled: (_, _) => _ended(),
-      feedback: Material(
-        color: Colors.transparent,
-        child: DragFeedbackChip(count: items?.length ?? 0),
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => _pointer = event.pointer,
+    child: Opacity(
+      opacity: widget.isDragged ? ShellMetrics.draggedOpacity : 1,
+      child: _PointerDraggable(
+        data: widget.items,
+        maxSimultaneousDrags: widget.items == null ? 0 : 1,
+        dragAnchorStrategy: _besidePointer,
+        onDragStarted: _began,
+        onDragCompleted: _ended,
+        onDraggableCanceled: (_, _) => _ended(),
+        feedback: Material(
+          color: Colors.transparent,
+          child: DragFeedbackChip(count: widget.items?.length ?? 0),
+        ),
+        child: widget.child,
       ),
-      child: child,
     ),
   );
 }
@@ -995,7 +1093,8 @@ class SelectionDraggable extends StatelessWidget {
 }
 
 /// Floating chip displayed under the user's finger while a selection batch
-/// is being dragged onto a target folder.
+/// is being dragged onto a target folder. Beside the Mac's pointer it is
+/// smaller, for the name of the folder under it to be read.
 class DragFeedbackChip extends StatelessWidget {
   final int count;
 
@@ -1004,11 +1103,15 @@ class DragFeedbackChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isMac = MacLayout.active;
     return Card(
       elevation: 8,
+      margin: isMac ? EdgeInsets.zero : null,
       color: colorScheme.primary,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: isMac
+            ? ShellMetrics.dragChipPadding
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

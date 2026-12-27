@@ -2426,6 +2426,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get clickRowsToSelect => 'Click rows to select them';
+
+  @override
+  String get clearSelection => 'Clear selection';
+
+  @override
   String folderAndNoteCount(String folders, String notes) {
     return '$folders, $notes';
   }

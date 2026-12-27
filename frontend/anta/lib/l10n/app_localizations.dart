@@ -4129,6 +4129,18 @@ abstract class AppLocalizations {
   /// **'{count, plural, other{{count} selected}}'**
   String selectedCount(int count);
 
+  /// Mac layout: in the note's place beside the list after Select in the More menu, while no row is picked yet; the count takes its place with the first one
+  ///
+  /// In en, this message translates to:
+  /// **'Click rows to select them'**
+  String get clickRowsToSelect;
+
+  /// Mac layout: the button under the count of picked folders and notes that lets go of all of them; nothing is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get clearSelection;
+
   /// Joins an already-pluralised folder count and note count, e.g. "3 folders, 5 notes"
   ///
   /// In en, this message translates to:
@@ -7147,7 +7159,7 @@ abstract class AppLocalizations {
   /// **'Note not found'**
   String get chartNoteNotFound;
 
-  /// Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it
+  /// Reading the notes failed outright. Chart page: the plot's message, with a Retry button under it. Mac layout: the message when Select All could not read the whole list
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t read the notes'**

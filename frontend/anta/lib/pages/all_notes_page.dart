@@ -763,10 +763,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       partnerLook: _partnerLook.value,
       flat: _flatRow(notes, index),
       onMenu: _menuOf(metadata.id),
-      onClick: (open) {
-        _keys?.cameTo(metadata.id);
-        open();
-      },
+      onClick: (open) => _keys?.click(metadata.id, open),
     );
   }
 

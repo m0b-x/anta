@@ -152,8 +152,6 @@ class FolderRow extends StatelessWidget {
     Widget labelled(Widget content) => mark?.labelled(content) ?? content;
     final flat = this.flat;
     final isFlat = flat != null;
-    // The Mac's list has the handle on the rows that are picked alone.
-    final hasHandle = isReorderMode && (!isFlat || isSelected);
     Widget inFull(Text text) => isFlat ? CutTextTooltip(child: text) : text;
 
     Widget buildRow({bool isDropTarget = false}) => ContentRowShell(
@@ -196,7 +194,7 @@ class FolderRow extends StatelessWidget {
             child: Padding(
               padding: !isFlat
                   ? RowMetrics.singleLinePadding
-                  : hasHandle
+                  : isReorderMode
                   ? ShellMetrics.listSingleLinePadding.copyWith(
                       right: ShellMetrics.listHandleGap,
                     )
@@ -232,12 +230,7 @@ class FolderRow extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: RowMetrics.gap),
-                  _buildTrailing(
-                    context,
-                    decoration,
-                    mark,
-                    hasHandle: hasHandle,
-                  ),
+                  _buildTrailing(context, decoration, mark),
                 ],
               ),
             ),
@@ -317,13 +310,12 @@ class FolderRow extends StatelessWidget {
   Widget _buildTrailing(
     BuildContext context,
     LabelRowDecoration decoration,
-    RowShareMark? mark, {
-    required bool hasHandle,
-  }) {
+    RowShareMark? mark,
+  ) {
     final count = flat != null
         ? RowCountChevron(
             count: noteCount,
-            handle: hasHandle ? FlatRowHandle(index: index ?? 0) : null,
+            handle: isReorderMode ? FlatRowHandle(index: index ?? 0) : null,
           )
         : isReorderMode
         ? Semantics(

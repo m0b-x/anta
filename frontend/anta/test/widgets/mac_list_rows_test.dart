@@ -12,6 +12,8 @@ import 'package:anta/models/item_label.dart';
 import 'package:anta/models/label_style.dart';
 import 'package:anta/models/partner_look.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/flat_row.dart';
@@ -323,6 +325,22 @@ void main() {
       });
     }
 
+    testWidgets('leaves the scrollbar the column\'s edge, and its ring the '
+        'line beside it', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final list = find.byType(CustomScrollView);
+      final thumb = tester
+          .widgetList<CustomPaint>(
+            find.descendant(of: list, matching: find.byType(CustomPaint)),
+          )
+          .map((paint) => paint.foregroundPainter)
+          .whereType<ScrollbarPainter>()
+          .single;
+      expect((thumb.crossAxisMargin, thumb.thickness), (0, 7));
+      expect(tester.getRect(list).right - _fillRect(tester, 's45').right, 8);
+    });
+
     testWidgets('starts where the partner\'s line over it does', (
       tester,
     ) async {
@@ -453,8 +471,8 @@ void main() {
         semantics.dispose();
       });
 
-      testWidgets('selected has the fill to itself, no glyph of its own and '
-          'the handle, in ${brightness.name}', (tester) async {
+      testWidgets('selected has the fill to itself and no glyph of its own, '
+          'and nothing in it moves, in ${brightness.name}', (tester) async {
         final seated = await pump(
           tester,
           brightness: brightness,
@@ -468,8 +486,13 @@ void main() {
         final page = await seated.openFolder(tester, 'training');
         final colors = Theme.of(page).colorScheme;
         await _click(tester, 's45');
-        final count = tester.getRect(_inRow('winter', find.text('2')));
-        final dot = tester.getRect(_inRow('s44', find.byType(LabelDot)));
+        List<Rect> places() => [
+          tester.getRect(_inRow('winter', find.text('2'))),
+          tester.getRect(_inRow('s44', find.byType(LabelDot))),
+          for (final id in ['winter', 's45', 's44'])
+            tester.getRect(_inRow(id, find.byIcon(Icons.drag_handle))),
+        ];
+        final before = places();
         await _select(tester, 's44');
         await _click(tester, 'winter');
 
@@ -495,18 +518,13 @@ void main() {
               .color,
           colors.primary,
         );
-        expect(tester.getRect(_inRow('winter', find.text('2'))), count);
+        expect(places(), before);
         expect(
           _inRow('winter', find.byIcon(Icons.chevron_right)),
           findsNothing,
         );
-        expect(
-          tester.getRect(_inRow('s44', find.byType(LabelDot))),
-          dot.translate(-22, 0),
-        );
 
-        expect(find.byIcon(Icons.drag_handle), findsNWidgets(2));
-        for (final id in ['winter', 's44']) {
+        for (final id in ['winter', 's45', 's44']) {
           final glyph = _inRow(id, find.byIcon(Icons.drag_handle));
           final icon = tester.widget<Icon>(glyph);
           expect((icon.size, icon.color), (18.0, colors.onSurfaceVariant));
@@ -1048,6 +1066,103 @@ void main() {
     });
   });
 
+  group('the order made by hand', () {
+    testWidgets('is a choice of both sort sheets, which shows the one that is '
+        'stored, writes no position and gives its rows the handle', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('autumn', 'Autumn', parentId: 'training')
+          // Made earlier and left since, for the orders both begin with.
+          ..sortByHand(
+            'training',
+            step: -1024,
+            foldersToo: false,
+            notesToo: false,
+          ),
+      );
+      await seated.openFolder(tester, 'training');
+      expect(_folders(tester), ['autumn', 'winter']);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+
+      await _sortNotes(tester, SemanticsIds.browserSortNoteCustom);
+      expect(_notes(tester).take(3), ['s1', 's2', 's3']);
+      expect(_folders(tester), ['autumn', 'winter']);
+      await _sortFolders(tester, SemanticsIds.browserSortFolderCustom);
+      expect(_folders(tester), ['winter', 'autumn']);
+      expect(seated.library.reorders.written, isEmpty);
+      final folder = seated.library.folders['training']!;
+      expect(folder.noteSortOrder, NotesSortOrder.positionAsc.name);
+      expect(folder.subfolderSortOrder, FoldersSortOrder.positionAsc.name);
+
+      await _select(tester, 's1');
+      await _dragHandleOf(tester, 's1');
+      expect(_notes(tester).take(4), ['s2', 's3', 's1', 's4']);
+      expect(seated.library.reorders.moved, [
+        {'s1'},
+      ]);
+    });
+
+    testWidgets('is the checked choice while it is in use, and chosen again it '
+        'keeps the way it counts', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('autumn', 'Autumn', parentId: 'training')
+          ..sortByHand('training', step: -1024),
+      );
+      await seated.openFolder(tester, 'training');
+      for (final (sort, choice, other) in [
+        (
+          _sortNotes,
+          SemanticsIds.browserSortNoteCustom,
+          SemanticsIds.browserSortNoteLabel,
+        ),
+        (
+          _sortFolders,
+          SemanticsIds.browserSortFolderCustom,
+          SemanticsIds.browserSortFolderLabel,
+        ),
+      ]) {
+        await sort(tester, null);
+        Finder check(String id) =>
+            find.descendant(of: _id(id), matching: find.byIcon(Icons.check));
+        expect(check(choice), findsOneWidget);
+        expect(check(other), findsNothing);
+        await tester.tap(_id(choice));
+        await settle(tester);
+        expect(_id(choice), findsNothing);
+      }
+      expect(_folders(tester), ['autumn', 'winter']);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+      final folder = seated.library.folders['training']!;
+      expect(folder.noteSortOrder, NotesSortOrder.positionDesc.name);
+      expect(folder.subfolderSortOrder, FoldersSortOrder.positionDesc.name);
+    });
+
+    testWidgets('is reached in the smallest window at 2.0, in German', (
+      tester,
+    ) async {
+      final errors = await layoutErrorsDuring(() async {
+        final seated = await pump(
+          tester,
+          surface: const Size(700, 480),
+          locale: const Locale('de'),
+          textScale: 2,
+        );
+        await seated.openFolder(tester, 'training');
+        await _sortNotes(tester, null);
+        final choice = _id(SemanticsIds.browserSortNoteCustom);
+        await tester.ensureVisible(choice);
+        await settle(tester);
+        expect(choice.hitTestable(), findsOneWidget);
+      });
+      expect(errors, isEmpty);
+    });
+  });
+
   for (final locale in ['en', 'de', 'ro']) {
     testWidgets('no row breaks its line at 2.0, in $locale', (tester) async {
       final errors = await layoutErrorsDuring(() async {
@@ -1257,14 +1372,18 @@ Future<void> _refresh(WidgetTester tester) async {
   await SeatedListHarness.settle(tester);
 }
 
-Future<void> _sortNotes(WidgetTester tester, String order) async {
+Future<void> _sortNotes(WidgetTester tester, String? order) =>
+    _sort(tester, SemanticsIds.browserSortOpenNotes, order);
+
+Future<void> _sortFolders(WidgetTester tester, String? order) =>
+    _sort(tester, SemanticsIds.browserSortOpenFolders, order);
+
+/// Opens the sort sheet behind [sheet] by the list's More, and picks [order]
+/// there; null leaves the sheet open.
+Future<void> _sort(WidgetTester tester, String sheet, String? order) async {
   await tester.tap(find.byType(FolderOverflowMenu));
   await SeatedListHarness.settle(tester);
-  for (final id in [
-    SemanticsIds.folderMenuSort,
-    SemanticsIds.browserSortOpenNotes,
-    order,
-  ]) {
+  for (final id in [SemanticsIds.folderMenuSort, sheet, ?order]) {
     await tester.tap(_id(id));
     await SeatedListHarness.settle(tester);
   }

@@ -219,6 +219,7 @@ class AppSidebar extends StatelessWidget {
         (top == null ? 0 : ShellMetrics.sidebarIndent),
     selected: selected,
     place: (top?.id, folder.name),
+    isAskedFor: !rows.isUnfoldedByHand(top?.id),
     fold: fold,
     focusNode: rows.focusOf(folder.id),
     onOut: top == null ? null : () => rows.giveKeysTo(top.id),
@@ -268,6 +269,10 @@ class _WithFoldersState extends State<_WithFolders> {
   /// What the rows show, until the next answer has said what they show then.
   SidebarFoldersLoaded? _shown;
 
+  /// The folder that was unfolded by hand last, until something else is
+  /// selected.
+  String? _unfoldedByHand;
+
   @override
   void initState() {
     super.initState();
@@ -280,6 +285,7 @@ class _WithFoldersState extends State<_WithFolders> {
   void didUpdateWidget(_WithFolders oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selected != oldWidget.selected) {
+      _unfoldedByHand = null;
       _bloc?.add(SelectSidebarFolder(widget.selected));
     }
   }
@@ -293,8 +299,14 @@ class _WithFoldersState extends State<_WithFolders> {
     super.dispose();
   }
 
-  void fold(String id, {required bool isUnfolded}) =>
-      _bloc?.add(FoldSidebarFolder(id, isUnfolded: isUnfolded));
+  void fold(String id, {required bool isUnfolded}) {
+    _unfoldedByHand = isUnfolded ? id : null;
+    _bloc?.add(FoldSidebarFolder(id, isUnfolded: isUnfolded));
+  }
+
+  /// Whether the rows under the folder of [id] are there because the person
+  /// unfolded it, and not because one of them was selected.
+  bool isUnfoldedByHand(String? id) => id != null && id == _unfoldedByHand;
 
   /// The node of the folder's row, or of Root's for null.
   FocusNode focusOf(String? folderId) =>
@@ -328,8 +340,8 @@ class _WithFoldersState extends State<_WithFolders> {
   }
 
   /// The first of what a folder unfolds can lie below the list's edge, and
-  /// then nothing seems to come of it. The selected one has the last word, for
-  /// its own row asks as it is built.
+  /// then nothing seems to come of it. Where the selection had it unfolded,
+  /// the selected row has the last word, for it asks as it is built.
   void _showUnfolded(String folderId) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -450,13 +462,16 @@ class _EdgedListState extends State<_EdgedList> {
         onNotification: (notification) => _report(notification.metrics),
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) => _report(notification.metrics),
-          child: SingleChildScrollView(
-            padding: widget.sides.copyWith(
-              bottom: ShellMetrics.sidebarListClearance,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: widget.children,
+          child: ScrollbarTheme(
+            data: ShellMetrics.rowsScrollbar,
+            child: SingleChildScrollView(
+              padding: widget.sides.copyWith(
+                bottom: ShellMetrics.sidebarListClearance,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.children,
+              ),
             ),
           ),
         ),
@@ -504,6 +519,7 @@ class _SelectedInView extends StatefulWidget {
   const _SelectedInView({
     required this.selected,
     required this.place,
+    required this.isAskedFor,
     required this.child,
   });
 
@@ -511,6 +527,11 @@ class _SelectedInView extends StatefulWidget {
 
   /// What the row's place in the list hangs on, null for one that never moves.
   final Object? place;
+
+  /// False where a new row is there for the folder around it, which was
+  /// unfolded by hand: the selected one among many would take the chevron from
+  /// under the pointer.
+  final bool isAskedFor;
 
   final Widget child;
 
@@ -520,15 +541,16 @@ class _SelectedInView extends StatefulWidget {
 
 class _SelectedInViewState extends State<_SelectedInView> {
   /// The shell stops the sidebar's tickers while it is away, which is the one
-  /// word of it that reaches here.
-  bool _isSidebarShown = false;
+  /// word of it that reaches here. Null until the row is built.
+  bool? _isSidebarShown;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final isShown = TickerMode.valuesOf(context).enabled;
-    if (isShown && !_isSidebarShown) _reveal();
+    final hasCome = isShown && !(_isSidebarShown ?? !widget.isAskedFor);
     _isSidebarShown = isShown;
+    if (hasCome) _reveal();
   }
 
   @override
@@ -667,6 +689,7 @@ class _SidebarRow extends StatelessWidget {
     this.indent = 0,
     this.selected = false,
     this.place,
+    this.isAskedFor = true,
     this.fold,
     this.focusNode,
     this.onOut,
@@ -689,8 +712,9 @@ class _SidebarRow extends StatelessWidget {
   final double indent;
   final bool selected;
 
-  /// As [_SelectedInView.place].
+  /// As in [_SelectedInView], both.
   final Object? place;
+  final bool isAskedFor;
 
   /// The chevron in the first of [indent]; null leaves its place empty.
   final _Fold? fold;
@@ -850,6 +874,7 @@ class _SidebarRow extends StatelessWidget {
     return _SelectedInView(
       selected: selected,
       place: place,
+      isAskedFor: isAskedFor,
       child: Stack(
         fit: StackFit.passthrough,
         children: [

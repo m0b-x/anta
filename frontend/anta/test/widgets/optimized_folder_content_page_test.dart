@@ -781,6 +781,30 @@ void main() {
       await teardownPage(tester);
     });
 
+    /// The Mac's sheets do: its rows have a handle in that order alone, while
+    /// a drag here turns to it from any.
+    testWidgets('neither sort sheet offers the custom order', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpPage(tester, folderId: folder.id);
+      for (final sheet in [l10n.sortNotes, l10n.sortFolders]) {
+        await openMenu(tester);
+        await tester.tap(find.text(l10n.sortBy));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(sheet));
+        await tester.pumpAndSettle();
+
+        expect(find.text(l10n.sortByLabel), findsOneWidget);
+        expect(find.text(l10n.sortByCustom), findsNothing);
+
+        await tester.tapAt(const Offset(400, 8));
+        await tester.pumpAndSettle();
+      }
+      await teardownPage(tester);
+    });
+
     testWidgets('Select enters selection mode', (tester) async {
       await pumpPage(tester, folderId: folder.id);
       await openMenu(tester);

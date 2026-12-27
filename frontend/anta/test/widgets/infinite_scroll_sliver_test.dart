@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -310,5 +312,162 @@ void main() {
           'a rebuilt page hands over a new controller; the sliver has to '
           'rebind rather than keep listening to the old one',
     );
+  });
+
+  group('a drag by a row\'s handle', () {
+    const lifted = ValueKey('lifted');
+    const pointer = 7;
+    late ScrollController controller;
+    late List<String> told;
+
+    setUp(() {
+      controller = ScrollController();
+      told = [];
+    });
+    tearDown(() => controller.dispose());
+
+    /// Twenty rows, a little more than the screen holds, so that any scroll is
+    /// near enough to the end to ask for more.
+    Widget list({
+      int first = 0,
+      int count = 20,
+      bool isByHand = true,
+      bool hasMore = true,
+    }) {
+      final rows = [for (var i = 0; i < count; i++) first + i];
+      return MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            controller: controller,
+            slivers: [
+              InfiniteScrollSliver<int>(
+                items: rows,
+                hasMore: hasMore,
+                isLoadingMore: false,
+                controller: controller,
+                onLoadMore: () => told.add('read'),
+                reorder: isByHand
+                    ? RowReorder(
+                        idAt: (index) => rows.elementAtOrNull(index),
+                        onStart: (index) => told.add('lifted $index'),
+                        onEnd: () => told.add('over'),
+                        onReorder: (from, to) => told.add('$from to $to'),
+                        proxyDecorator: (child, _, _) =>
+                            KeyedSubtree(key: lifted, child: child),
+                      )
+                    : null,
+                itemBuilder: (context, item, index) =>
+                    ReorderableDragStartListener(
+                      key: ValueKey(item),
+                      index: index,
+                      child: SizedBox(height: 40, child: Text('row $item')),
+                    ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    /// Lifts the second row and takes it down past three others.
+    Future<TestGesture> lift(WidgetTester tester) async {
+      await tester.pumpWidget(list());
+      final drag = await tester.startGesture(
+        tester.getCenter(find.text('row 1')),
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 4));
+      await tester.pump();
+      await drag.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(lifted), findsOneWidget);
+      expect(told, ['lifted 1']);
+      return drag;
+    }
+
+    testWidgets('is told of as it begins and once as the row is let go', (
+      tester,
+    ) async {
+      final drag = await lift(tester);
+      await drag.up();
+      expect(told, ['lifted 1', 'over']);
+      await tester.pumpAndSettle();
+      expect(told, ['lifted 1', 'over', '1 to 4']);
+      expect(find.byKey(lifted), findsNothing);
+    });
+
+    final ends = <String, Future<void> Function(WidgetTester tester)>{
+      'given up with Escape': (tester) =>
+          tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      'as a page opens, which takes the pointer away': (_) async =>
+          GestureBinding.instance.cancelPointer(pointer),
+      'as a row leaves': (tester) => tester.pumpWidget(list(count: 19)),
+      'as another row takes the place of the lifted one': (tester) =>
+          tester.pumpWidget(list(first: 1)),
+      'as the order is another': (tester) =>
+          tester.pumpWidget(list(isByHand: false)),
+    };
+    for (final MapEntry(key: name, value: end) in ends.entries) {
+      testWidgets('ends $name: told of once, nothing moved, and the list reads '
+          'on, as it did not meanwhile', (tester) async {
+        final drag = await lift(tester);
+        controller.jumpTo(10);
+        expect(told, ['lifted 1']);
+
+        await end(tester);
+        await tester.pumpAndSettle();
+        expect(told, ['lifted 1', 'over']);
+        expect(find.byKey(lifted), findsNothing);
+        await drag.moveBy(const Offset(0, 40));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(told, ['lifted 1', 'over']);
+
+        controller.jumpTo(20);
+        expect(told, ['lifted 1', 'over', 'read']);
+        expect(
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape),
+          isFalse,
+          reason: 'Escape is another\'s again',
+        );
+      });
+    }
+
+    testWidgets('ends as well where the last row is told to be the last', (
+      tester,
+    ) async {
+      final drag = await lift(tester);
+      await tester.pumpWidget(list(hasMore: false));
+      await tester.pumpAndSettle();
+      expect(told, ['lifted 1', 'over']);
+      expect(find.byKey(lifted), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(told, ['lifted 1', 'over']);
+    });
+
+    testWidgets('moves nothing where another row takes the place of the one '
+        'let go before that has come to rest', (tester) async {
+      final drag = await lift(tester);
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpWidget(list(first: 1));
+      await tester.pumpAndSettle();
+      expect(told, ['lifted 1', 'over']);
+      expect(find.byKey(lifted), findsNothing);
+      expect(find.text('row 1'), findsOneWidget);
+    });
+
+    testWidgets('ends with the list, and leaves Escape to others', (
+      tester,
+    ) async {
+      final drag = await lift(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(told, ['lifted 1', 'over']);
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      await drag.up();
+    });
   });
 }

@@ -2661,14 +2661,60 @@ void main() {
       expect(shown(tester), ['Money', 'Training']);
     });
 
-    inTheList('is never the person\'s own, and its rows have no handle', (
+    /// The order Root's next page opens in.
+    Future<FoldersSortOrder> kept(
+      WidgetTester tester,
+      SeatedListHarness seated,
+    ) async {
+      await seated.openAllNotes(tester);
+      seated.library.folderSorts.clear();
+      await seated.openRoot(tester);
+      return seated.library.folderSorts.first;
+    }
+
+    inTheList('is the person\'s own once they ask for it, when its rows have a '
+        'handle, and stays that through a drag that was not written', (
       tester,
       seated,
     ) async {
+      seated.library
+        ..placeFolder('training', 100)
+        ..placeFolder('money', 200);
+      final handles = find.byIcon(Icons.drag_handle);
       await seated.openRoot(tester);
-      await SeatedListHarness.selectRow(tester, find.byType(FolderRow).first);
-      expect(_selected(tester), 1);
-      expect(find.byIcon(Icons.drag_handle), findsNothing);
+      expect(shown(tester), ['Money', 'Training']);
+      expect(handles, findsNothing);
+      await _sortFolders(tester, SemanticsIds.browserSortFolderCustom);
+      expect(shown(tester), ['Training', 'Money']);
+      expect(handles, findsNWidgets(2));
+      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
+      expect(shown(tester), ['Training', 'Money']);
+
+      final reorders = seated.library.reorders;
+      await _dragByHandle(tester, row: FolderRow);
+      expect(reorders.written, hasLength(1));
+      expect(shown(tester), ['Money', 'Training']);
+      final gate = reorders.gate = Completer<void>();
+      await _dragByHandle(tester, row: FolderRow);
+      expect(shown(tester), ['Training', 'Money']);
+      gate.completeError(StateError('not written'));
+      await settle(tester);
+      expect(shown(tester), ['Money', 'Training']);
+      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
+    });
+
+    inTheList('is not put back by a page of Root that is gone, over the one '
+        'given since', (tester, seated) async {
+      await seated.openRoot(tester);
+      await _sortFolders(tester, SemanticsIds.browserSortFolderCustom);
+      final gate = seated.library.reorders.gate = Completer<void>();
+      await _dragByHandle(tester, row: FolderRow);
+      expect(await kept(tester, seated), FoldersSortOrder.positionAsc);
+      await _sortFromZ(tester);
+
+      gate.completeError(StateError('not written'));
+      await settle(tester);
+      expect(await kept(tester, seated), FoldersSortOrder.nameDesc);
     });
   });
 }
@@ -2752,13 +2798,16 @@ Future<void> _toFolder(
 }
 
 /// Orders the shown page's folders from Z to A by its More.
-Future<void> _sortFromZ(WidgetTester tester) async {
+Future<void> _sortFromZ(WidgetTester tester) =>
+    _sortFolders(tester, SemanticsIds.browserSortFolderNameDesc);
+
+Future<void> _sortFolders(WidgetTester tester, String order) async {
   await tester.tap(find.byType(FolderOverflowMenu));
   await SeatedListHarness.settle(tester);
   for (final id in [
     SemanticsIds.folderMenuSort,
     SemanticsIds.browserSortOpenFolders,
-    SemanticsIds.browserSortFolderNameDesc,
+    order,
   ]) {
     await tester.tap(_id(id));
     await SeatedListHarness.settle(tester);
@@ -2776,11 +2825,15 @@ Future<void> _jump(WidgetTester tester, {required String to}) async {
 Future<void> _selectFirstNote(WidgetTester tester) =>
     SeatedListHarness.selectRow(tester, find.byType(NoteRow).first);
 
-/// Drags the one selected note down past two others by its handle, with a
-/// mouse.
-Future<void> _dragByHandle(WidgetTester tester) async {
+/// Drags the first [row] down past others by its handle, with a mouse.
+Future<void> _dragByHandle(WidgetTester tester, {Type row = NoteRow}) async {
   final drag = await tester.startGesture(
-    tester.getCenter(find.byIcon(Icons.drag_handle)),
+    tester.getCenter(
+      find.descendant(
+        of: find.byType(row).first,
+        matching: find.byIcon(Icons.drag_handle),
+      ),
+    ),
     kind: PointerDeviceKind.mouse,
   );
   await tester.pump(const Duration(milliseconds: 50));

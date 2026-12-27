@@ -2467,6 +2467,12 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get clickRowsToSelect => 'Fă clic pe rânduri pentru a le selecta';
+
+  @override
+  String get clearSelection => 'Anulează selecția';
+
+  @override
   String folderAndNoteCount(String folders, String notes) {
     return '$folders, $notes';
   }

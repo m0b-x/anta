@@ -395,6 +395,14 @@ void main() {
           ('f$i', tester.getRect(_id(_folder('f$i')))),
       ].firstWhere((folder) => folder.$2.contains(bar.center));
       expect(bar.right - row.right, 8);
+      final thumb = tester
+          .widgetList<CustomPaint>(
+            find.descendant(of: _sidebar, matching: find.byType(CustomPaint)),
+          )
+          .map((paint) => paint.foregroundPainter)
+          .whereType<ScrollbarPainter>()
+          .single;
+      expect(thumb.crossAxisMargin + thumb.thickness, 7);
       // The thumb is at this height, for the list is scrolled halfway.
       final count = tester.getRect(_in(_folder(id), find.text('0')));
       await tester.tapAt(
@@ -796,6 +804,56 @@ void main() {
       await settle(tester);
       expect(seated.controller.section?.folderId, 'training');
       expect(_selected(tester), ['Training']);
+    });
+
+    testWidgets('stays out of sight as its parent is unfolded by hand, whose '
+        'chevron stays under the pointer, and comes into sight by any other '
+        'way', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (var i = 10; i < 50; i++) {
+            library.addFolder('t$i', 'Block $i', parentId: 'training');
+          }
+        },
+      );
+      final list = tester.getRect(_id(SemanticsIds.sidebarList));
+      final scroll = tester.state<ScrollableState>(_scrollable).position;
+      bool isWhole(String id) {
+        final row = tester.getRect(_id(_folder(id)));
+        return row.top >= list.top && row.bottom <= list.bottom;
+      }
+
+      Future<void> foldAndUnfold() async {
+        scroll.jumpTo(0);
+        await settle(tester);
+        await _clickChevron(tester, 'training');
+        expect(_selected(tester), ['Training']);
+        final chevron = tester.getRect(_id(_fold('training')));
+        await _clickChevron(tester, 'training');
+        expect(tester.getRect(_id(_fold('training'))), chevron);
+      }
+
+      await seated.openFolder(tester, 't49');
+      expect(isWhole('t49'), isTrue);
+      await foldAndUnfold();
+      expect(isWhole('t49'), isFalse);
+
+      // The sidebar that comes back.
+      seated.controller.isSidebarHidden.value = true;
+      await settle(tester);
+      seated.controller.isSidebarHidden.value = false;
+      await settle(tester);
+      expect(isWhole('t49'), isTrue);
+
+      // Another folder in it, there already and then folded away.
+      await foldAndUnfold();
+      await seated.openFolder(tester, 't48');
+      expect(isWhole('t48'), isTrue);
+      await foldAndUnfold();
+      await _clickChevron(tester, 'training');
+      await seated.openFolder(tester, 't47');
+      expect(isWhole('t47'), isTrue);
     });
 
     testWidgets('has its parent unfolded where it was there before the '

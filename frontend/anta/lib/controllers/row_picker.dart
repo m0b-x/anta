@@ -17,8 +17,9 @@ class RowPicker {
   final SelectionController _selection;
 
   /// Where a stretch begins: the row that was clicked last, or that the keys
-  /// went to.
-  String? _from;
+  /// went to. After it are the other rows of the stretch that is there, to its
+  /// end: as one leaves the list, the next is the beginning.
+  List<String> _from = const [];
 
   /// What was picked beside the stretch, while there is one.
   Set<MovableItemRef> _beside = const {};
@@ -26,8 +27,15 @@ class RowPicker {
 
   /// The row [id] was clicked with no key held, or has the keys now.
   void cameTo(String id) {
-    _from = id;
+    _from = [id];
     _isStretching = false;
+  }
+
+  /// The keys went to [id] of [rows] because the row they were on is gone. A
+  /// stretch begins where it did while any row of it is there.
+  void follow(String id, {required List<PickableRow> rows}) {
+    final there = {for (final row in rows) row.id};
+    if (!_from.any(there.contains)) _from = [id];
   }
 
   /// Picks [row], or lets it go.
@@ -55,22 +63,21 @@ class RowPicker {
     required List<PickableRow> rows,
     MovableItemRef? open,
   }) {
-    int placeOf(String? id) => rows.indexWhere((row) => row.id == id);
-    final to = placeOf(id);
-    if (to < 0) return;
-    var from = placeOf(_from);
-    if (from < 0) from = placeOf(open?.id);
-    if (from < 0) from = to;
+    final places = {for (final (place, row) in rows.indexed) row.id: place};
+    final to = places[id];
+    if (to == null) return;
+    final from =
+        _from.map((id) => places[id]).nonNulls.firstOrNull ??
+        places[open?.id] ??
+        to;
     if (!_isStretching) {
       _beside = _selection.isActive ? _selection.items : {?open};
     }
-    _from = rows[from].id;
     _isStretching = true;
     final (first, last) = from < to ? (from, to) : (to, from);
-    _selection.replaceAll({
-      ..._beside,
-      for (final row in rows.getRange(first, last + 1)) ?row.ref,
-    });
+    final stretch = rows.sublist(first, last + 1);
+    _from = [for (final row in from < to ? stretch : stretch.reversed) row.id];
+    _selection.replaceAll({..._beside, for (final row in stretch) ?row.ref});
   }
 
   /// Picks all of [refs].
@@ -79,18 +86,23 @@ class RowPicker {
     _selection.replaceAll(refs);
   }
 
-  /// The row [id] is no longer in the list.
-  void left(String id) {
-    if (_from == id) _from = null;
+  /// The rows [ids] are no longer in the list.
+  void left(Set<String> ids) {
+    _from = [
+      for (final id in _from)
+        if (!ids.contains(id)) id,
+    ];
     _beside = {
       for (final ref in _beside)
-        if (ref.id != id) ref,
+        if (!ids.contains(ref.id)) ref,
     };
-    _selection.letGoOf((ref) => ref.id == id);
+    _selection.letGoOf((ref) => ids.contains(ref.id));
   }
 
-  /// The selection is over; where the next stretch begins stays.
+  /// The selection is over. The next stretch begins where this one went last,
+  /// which is the row that has the keys.
   void ended() {
+    if (_isStretching && _from.isNotEmpty) _from = [_from.last];
     _beside = const {};
     _isStretching = false;
   }

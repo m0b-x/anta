@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
@@ -156,14 +158,51 @@ void main() {
       await stretch(tester, 'hers');
       expect(_picked(tester), ['money']);
       expect(find.byType(SnackBar), findsNothing);
-      expect(
-        tester
-            .widgetList<Opacity>(
-              find.ancestor(of: _row('hers'), matching: find.byType(Opacity)),
-            )
-            .every((over) => over.opacity == 1),
-        isTrue,
+    });
+
+    testWidgets('that begins a selection has a partner\'s folder look off, but '
+        'for its ring, and builds no row of theirs anew', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..holdsShared = true
+          ..addFolder('hers', 'Hers', fromPartner: true),
       );
+      await seated.openRoot(tester);
+      double drawn(Finder of) => tester
+          .widgetList<Opacity>(
+            find.ancestor(of: of, matching: find.byType(Opacity)),
+          )
+          .fold(1, (all, over) => all * over.opacity);
+      final name = find.text('Hers').first;
+      final before = _elements(tester);
+      expect(drawn(name), 1);
+
+      await pick(tester, 'money');
+      expect(drawn(name), FormMetrics.disabledOpacity);
+      expect(drawn(find.text('Money').first), 1);
+      expect(_elements(tester), before);
+      await tester.sendKeyDownEvent(shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(shift);
+      await settle(tester);
+      final ring = _inRow(
+        'hers',
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.position == DecorationPosition.foreground &&
+              (widget.decoration as BoxDecoration).border?.top.width ==
+                  ShellMetrics.focusRingWidth,
+        ),
+      );
+      expect(drawn(ring), 1);
+      expect(drawn(name), FormMetrics.disabledOpacity);
+
+      await _escape(tester);
+      expect(drawn(name), 1);
+      expect(_elements(tester), before);
     });
 
     testWidgets('with a key is a plain one in All notes and in Recent', (
@@ -210,6 +249,40 @@ void main() {
       expect(_picked(tester), ['s44', 's42']);
       await _click(tester, 's43');
       expect(_stack(seated, ShellColumn.detail), ['s43']);
+    });
+
+    testWidgets('with Shift goes on from the row clicked last, though a way '
+        'back beside the list led to another note since', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's38');
+      unawaited(
+        AppNavigator.rootPush<void>(
+          const SizedBox(),
+          destination: SeatedListHarness.notePlace('s37', folderId: 'training'),
+          from: ShellColumn.detail,
+        ),
+      );
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), ['s38', 's37']);
+      await pick(tester, 's45');
+      expect(_picked(tester), ['s45', 's37']);
+      await seated.controller.leaveTop(ShellColumn.detail);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), ['s38']);
+      await stretch(tester, 's43');
+      expect(_picked(tester), ['s45', 's44', 's43', 's37']);
+    });
+
+    testWidgets('with Shift keeps what Select in a row\'s menu added, and goes '
+        'on from there', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await pick(tester, 's45');
+      await stretch(tester, 's43');
+      await SeatedListHarness.selectRow(tester, _row('s40'));
+      await stretch(tester, 's38');
+      expect(_picked(tester), ['s45', 's44', 's43', 's40', 's39', 's38']);
     });
   });
 
@@ -264,12 +337,30 @@ void main() {
         await settle(tester);
         expect(buttons(tester), [
           '(${l10n.moveSelected})',
-          '(${l10n.deleteSelected})',
           '(${l10n.options})',
         ]);
         expect(back.evaluate().length, backs);
       },
     );
+
+    testWidgets('folds the delete too beside a way back, which asks from there '
+        'as from the bar', (tester) async {
+      final seated = await pump(tester, surface: small);
+      await seated.openFolder(tester, 'winter');
+      await _click(tester, 'week');
+      await pick(tester, 'd1');
+      expect(buttons(tester), [l10n.moveSelected, l10n.options]);
+      await tester.tap(_id(SemanticsIds.folderMore));
+      await settle(tester);
+      expect(_id(SemanticsIds.selectionLabel), findsOneWidget);
+      expect(_id(SemanticsIds.selectionSendCopy), findsOneWidget);
+      await tester.tap(_id(SemanticsIds.selectionDelete));
+      await settle(tester);
+      expect(find.text(l10n.deleteSelectedConfirm(1)), findsOneWidget);
+      await tester.tap(_id(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      expect(seated.library.acts, ['delete d1']);
+    });
 
     testWidgets('folds Label and Send a copy into More while the sidebar is '
         'away', (tester) async {
@@ -336,9 +427,13 @@ void main() {
       expect(_count(tester), 3);
       expect(seated.library.acts, isEmpty);
 
+      final gate = seated.library.deleteGate = Completer<void>();
       await tester.tap(_id(SemanticsIds.selectionDelete));
       await settle(tester);
       await tester.tap(_id(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      expect(_count(tester), 3, reason: 'each is let go of as it leaves');
+      gate.complete();
       await settle(tester);
       expect(seated.library.acts, ['delete s45', 'delete s44', 'delete s43']);
       expect(_count(tester), isNull);
@@ -356,6 +451,62 @@ void main() {
       expect(seated.library.acts, ['send winter+s45 text']);
       expect(_count(tester), isNull);
     });
+
+    testWidgets('does each of the four to what is still picked once it was '
+        'answered, and to nothing once none of it is', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final library = seated.library;
+      Future<void> tap(String id) async {
+        await tester.tap(_id(id));
+        await settle(tester);
+      }
+
+      Future<void> move() async {
+        while (_id(SemanticsIds.folderPickerRow('money')).evaluate().isEmpty) {
+          await tap(SemanticsIds.folderPickerUp);
+        }
+        await tap(SemanticsIds.folderPickerRow('money'));
+        await tap(SemanticsIds.folderPickerConfirm);
+      }
+
+      Future<void> send() async {
+        await tester.tap(find.text(l10n.exportAsText));
+        await settle(tester);
+      }
+
+      // Each has the two newest that are left, and the newest goes.
+      var next = 45;
+      for (final (action, answer, done) in [
+        (
+          SemanticsIds.selectionLabel,
+          () => tap(SemanticsIds.labelSwatch('blue')),
+          (String id) => 'label $id blue',
+        ),
+        (SemanticsIds.selectionSendCopy, send, (String id) => 'send $id text'),
+        (SemanticsIds.selectionMove, move, (String id) => 'move $id money'),
+        (
+          SemanticsIds.selectionDelete,
+          () => tap(SemanticsIds.sheetConfirm),
+          (String id) => 'delete $id',
+        ),
+      ]) {
+        for (final isAnyLeft in [true, false]) {
+          final gone = 's${next--}';
+          final other = 's${next--}';
+          await pick(tester, gone);
+          await pick(tester, other);
+          library.acts.clear();
+          await tap(action);
+          library.moveNote(gone, to: 'week');
+          if (!isAnyLeft) library.moveNote(other, to: 'week');
+          await settle(tester);
+          await answer();
+          expect(library.acts, [if (isAnyLeft) done(other)], reason: action);
+          if (_count(tester) != null) await _escape(tester);
+        }
+      }
+    });
   });
 
   group('the column beside the list', () {
@@ -365,19 +516,20 @@ void main() {
       final seated = await pump(tester);
       final page = await seated.openFolder(tester, 'training');
       expect(find.text(l10n.noNoteOpen), findsOneWidget);
+      final emptyGlyph = tester.getRect(
+        find.byIcon(Icons.description_outlined),
+      );
+      final emptyWords = tester.getRect(find.text(l10n.noNoteOpen));
       await pick(tester, 's45');
       await stretch(tester, 's43');
       expect(find.text(l10n.noNoteOpen), findsNothing);
 
       final colors = Theme.of(page).colorScheme;
-      final said = find.descendant(
-        of: _id(SemanticsIds.shellDetail),
-        matching: find.text('3 selected'),
-      );
+      final said = _inDetail(find.text('3 selected'));
       final style = tester.widget<Text>(said).style!;
       expect(
-        (style.fontSize, style.fontWeight, style.color),
-        (RowMetrics.titleFontSize, FontWeight.w600, colors.onSurface),
+        (style.fontSize, style.fontWeight, style.color, style.letterSpacing),
+        (AppBarMetrics.titleFontSize, FontWeight.w600, colors.onSurface, 0),
       );
       final glyph = find.byIcon(Icons.library_books_outlined);
       final icon = tester.widget<Icon>(glyph);
@@ -385,14 +537,74 @@ void main() {
         (icon.size, icon.color),
         (ShellMetrics.emptyGlyphSize, colors.outline),
       );
-      expect(tester.getRect(said).top - tester.getRect(glyph).bottom, 12);
-      final detail = tester.getRect(_id(SemanticsIds.shellDetail));
-      expect(tester.getCenter(said).dx, closeTo(detail.center.dx, 0.5));
+      // Where those of the empty column were, the button under them.
+      expect(tester.getRect(glyph), emptyGlyph);
+      final words = tester.getRect(said);
+      expect((words.top, words.bottom), (emptyWords.top, emptyWords.bottom));
+      expect(words.center.dx, closeTo(emptyWords.center.dx, 0.5));
+      final button = _id(SemanticsIds.selectionCancel);
+      expect(
+        find.descendant(of: button, matching: find.text(l10n.clearSelection)),
+        findsOneWidget,
+      );
+      expect(tester.getRect(button).top - words.bottom, greaterThan(0));
 
-      await tester.tap(_id(SemanticsIds.selectionCancel));
+      await tester.tap(button);
       await settle(tester);
       expect(_count(tester), isNull);
       expect(find.text(l10n.noNoteOpen), findsOneWidget);
+    });
+
+    testWidgets('in the mode of More says how to pick a row until one is, and '
+        'has a way out', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final empty = tester.getRect(find.byIcon(Icons.description_outlined));
+      await tester.tap(find.byType(FolderOverflowMenu));
+      await settle(tester);
+      await tester.tap(find.text(l10n.select));
+      await settle(tester);
+      final glyph = find.byIcon(Icons.library_books_outlined);
+      expect(_inDetail(find.text(l10n.clickRowsToSelect)), findsOneWidget);
+      expect(_inDetail(find.text(l10n.selectedCount(0))), findsNothing);
+      expect(tester.getRect(glyph), empty);
+      expect(_count(tester), 0, reason: 'the bar says it as before');
+      final button = _id(SemanticsIds.selectionCancel);
+      Finder word(String word) =>
+          find.descendant(of: button, matching: find.text(word));
+      expect(word(l10n.cancel), findsOneWidget);
+
+      await _click(tester, 's44');
+      expect(_inDetail(find.text(l10n.clickRowsToSelect)), findsNothing);
+      expect(_inDetail(find.text('1 selected')), findsOneWidget);
+      expect(word(l10n.clearSelection), findsOneWidget);
+      expect(tester.getRect(glyph), empty);
+      await _click(tester, 's44');
+      await tester.tap(button);
+      await settle(tester);
+      expect(_count(tester), isNull);
+    });
+
+    testWidgets('has a screen reader say the count as it changes, which the '
+        'bar does not say a second time', (tester) async {
+      final handle = tester.ensureSemantics();
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await pick(tester, 's45');
+      await stretch(tester, 's44');
+      List<String> live() => [
+        for (final node
+            in find.semantics
+                .byPredicate(
+                  (node) =>
+                      node.getSemanticsData().flagsCollection.isLiveRegion,
+                )
+                .evaluate())
+          node.label,
+      ];
+      expect(live(), ['2 selected']);
+      expect(find.text('2 selected'), findsNWidgets(2));
+      handle.dispose();
     });
 
     testWidgets('keeps the open note beneath as it was: covered and not left, '
@@ -477,6 +689,33 @@ void main() {
       expect(_count(tester), isNull);
       expect(_filled(tester), ['w1']);
     });
+
+    testWidgets('says of each list its own, and the way back ends one after '
+        'the other', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      await pick(tester, 'week');
+      await pick(tester, 'w1');
+      final row = find.byType(FolderRow);
+      tester.widget<FolderRow>(row).open(tester.element(row));
+      await settle(tester);
+      await pick(tester, 'd1');
+      expect(_inDetail(find.text('1 selected')), findsOneWidget);
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
+      expect(seated.controller.picked, isNull);
+
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(_inDetail(find.text('2 selected')), findsOneWidget);
+      expect(_picked(tester), ['week', 'w1']);
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(_count(tester), isNull);
+      expect(seated.controller.canGoBack, isFalse);
+    });
   });
 
   group('the list', () {
@@ -539,19 +778,43 @@ void main() {
       expect(_elements(tester).length, built);
     });
 
-    testWidgets('has the handle in a group of the person\'s own order alone', (
-      tester,
-    ) async {
+    testWidgets('has the handle on every row of a group in the person\'s own '
+        'order, picked or not, and in no other', (tester) async {
       final seated = await pump(
         tester,
         library: (library) => library.sortByHand('training', foldersToo: false),
       );
       await seated.openFolder(tester, 'training');
+      Finder handleOf(String id) => _inRow(id, find.byIcon(Icons.drag_handle));
+      final rects = _notes(tester).map((id) => tester.getRect(_row(id)));
+      final before = rects.toList();
+      for (final picks in [false, true]) {
+        if (picks) {
+          await pick(tester, 'winter');
+          await pick(tester, 's45');
+        }
+        expect(handleOf('winter'), findsNothing);
+        for (final id in _notes(tester)) {
+          expect(handleOf(id), findsOneWidget, reason: '$id, $picks');
+        }
+        expect(rects.toList(), before);
+      }
+    });
+
+    testWidgets('has no handle on a row of the partner\'s, in that order too', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('hers', 'Hers', fromPartner: true)
+          ..addFolder('plan', 'Plan', parentId: 'hers', fromPartner: true)
+          ..addNote('h1', 'Hers', folderId: 'hers', fromPartner: true)
+          ..sortByHand('hers'),
+      );
+      await seated.openFolder(tester, 'hers');
+      expect([..._folders(tester), ..._notes(tester)], ['plan', 'h1']);
       expect(find.byIcon(Icons.drag_handle), findsNothing);
-      await pick(tester, 'winter');
-      await pick(tester, 's45');
-      expect(find.byIcon(Icons.drag_handle), findsOneWidget);
-      expect(_inRow('s45', find.byIcon(Icons.drag_handle)), findsOneWidget);
     });
 
     testWidgets('a drag by the handle leaves the other group\'s picks as they '
@@ -578,6 +841,120 @@ void main() {
       expect(_folders(tester), ['autumn', 'winter', 'zone']);
       expect(_picked(tester), ['autumn', 'zone', 's45']);
     });
+
+    /// Training by hand, with a folder and two notes of it picked.
+    Future<SeatedListHarness> pickThree(WidgetTester tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('autumn', 'Autumn', parentId: 'training')
+          ..sortByHand('training'),
+      );
+      await seated.openFolder(tester, 'training');
+      await pick(tester, 'autumn');
+      await pick(tester, 's45');
+      await pick(tester, 's43');
+      return seated;
+    }
+
+    List<double> dimmed(WidgetTester tester) => [
+      for (final id in ['autumn', 'winter', 's45', 's44', 's43'])
+        _opacity(tester, id),
+    ];
+
+    testWidgets('a drag by the handle takes the picked rows of its group: it '
+        'says how many at the lifted one\'s start, and dims the others', (
+      tester,
+    ) async {
+      final seated = await pickThree(tester);
+      final drag = await _liftHandle(tester, 's45');
+      expect(dimmed(tester), [1, 1, 1, 1, 0.4]);
+      final lifted = find.byType(DraggedCountBadge);
+      final badge = find.ancestor(
+        of: find.descendant(of: lifted, matching: find.text('2')),
+        matching: find.byType(Container),
+      );
+      expect(
+        tester.getTopLeft(badge.first) - tester.getTopLeft(lifted),
+        ShellMetrics.dragBadgeOffset,
+      );
+      await drag.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 50));
+      await drag.up();
+      await settle(tester);
+      expect(dimmed(tester), everyElement(1));
+      expect(_notes(tester).take(4), ['s44', 's45', 's43', 's42']);
+      expect(seated.library.reorders.written, hasLength(1));
+      expect(_picked(tester), ['autumn', 's45', 's43']);
+    });
+
+    testWidgets('a drag by the handle of a row that is not picked takes it '
+        'alone, and leaves what is picked', (tester) async {
+      final seated = await pickThree(tester);
+      final drag = await _liftHandle(tester, 's44');
+      expect(dimmed(tester), everyElement(1));
+      final lifted = find.byType(DraggedCountBadge);
+      expect(tester.widget<DraggedCountBadge>(lifted).count, 1);
+      expect(
+        find.descendant(of: lifted, matching: find.byType(Positioned)),
+        findsNothing,
+      );
+      await drag.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 50));
+      await drag.up();
+      await settle(tester);
+      expect(_notes(tester).take(4), ['s45', 's43', 's44', 's42']);
+      expect(seated.library.reorders.written, hasLength(1));
+      expect(_picked(tester), ['autumn', 's45', 's43']);
+    });
+
+    testWidgets('a drag by the handle is given up with Escape, and the next '
+        'one ends the selection', (tester) async {
+      final seated = await pickThree(tester);
+      final drag = await _liftHandle(tester, 's45');
+      await drag.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 50));
+      await _escape(tester);
+      expect(find.byType(DraggedCountBadge), findsNothing);
+      expect(dimmed(tester), everyElement(1));
+      await drag.moveBy(const Offset(0, 40));
+      await drag.up();
+      await settle(tester);
+      expect(seated.library.reorders.written, isEmpty);
+      expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+      expect(_picked(tester), ['autumn', 's45', 's43']);
+      await _escape(tester);
+      expect(_count(tester), isNull);
+    });
+
+    testWidgets(
+      'a drag by the handle goes on as a row under it leaves, and is '
+      'called off as one above it does: the list is as it was, and reads on',
+      (tester) async {
+        final seated = await pickThree(tester);
+        final drag = await _liftHandle(tester, 's43');
+        // Another of the notes yet to be read comes in for each that leaves.
+        final rows = _notes(tester).length;
+        seated.library.removeNote('s41');
+        await settle(tester);
+        expect(_opacity(tester, 's45'), 0.4);
+        seated.library.removeNote('s44');
+        await settle(tester);
+        expect(_notes(tester), hasLength(rows));
+        expect(find.byType(DraggedCountBadge), findsNothing);
+        for (final id in ['autumn', 'winter', 's45', 's43']) {
+          expect(_opacity(tester, id), 1, reason: id);
+        }
+        await drag.up();
+        await settle(tester);
+        expect(seated.library.reorders.written, isEmpty);
+        expect(_picked(tester), ['autumn', 's45', 's43']);
+        for (var i = 0; i < 8; i++) {
+          await _wheel(tester, 400);
+        }
+        expect(_row('s1'), findsOneWidget);
+      },
+    );
   });
 
   group('a selection ends', () {
@@ -594,6 +971,34 @@ void main() {
       await open(tester);
       await _escape(tester);
       expect(_count(tester), isNull);
+    });
+
+    testWidgets('by Escape from the button beside the list and from the '
+        'sidebar, and by Return on that button, which gives the list the keys '
+        'again', (tester) async {
+      final seated = await open(tester);
+      for (final (id, key) in [
+        (SemanticsIds.sidebarRoot, LogicalKeyboardKey.escape),
+        (SemanticsIds.selectionCancel, LogicalKeyboardKey.escape),
+        (SemanticsIds.selectionCancel, LogicalKeyboardKey.enter),
+      ]) {
+        if (_count(tester) == null) await pick(tester, 'w1');
+        final keys = Focus.of(
+          tester.element(
+            find.descendant(of: _id(id), matching: find.byType(Text)).first,
+          ),
+        )..requestFocus();
+        await settle(tester);
+        expect(keys.hasPrimaryFocus, isTrue, reason: id);
+        await tester.sendKeyEvent(key);
+        await settle(tester);
+        expect(_count(tester), isNull, reason: '$id, ${key.keyLabel}');
+        expect(_stack(seated, ShellColumn.list), ['winter']);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
     });
 
     testWidgets('by the first Escape under a tooltip of the picked row', (
@@ -640,7 +1045,7 @@ void main() {
       expect(_count(tester), isNull);
     });
 
-    testWidgets('with another section, and with the search', (tester) async {
+    testWidgets('with another section', (tester) async {
       final seated = await open(tester);
       await seated.openAllNotes(tester);
       expect(seated.controller.picked, isNull);
@@ -686,6 +1091,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       expect(chip(), findsOneWidget);
       await tester.pump();
+      final pointer = tester
+          .getCenter(find.text('Session 45'))
+          .translate(0, -6);
+      final painted = tester.getRect(
+        find.descendant(of: chip(), matching: find.byType(Material)).first,
+      );
+      expect(painted.topLeft - pointer, ShellMetrics.dragChipOffset);
+      expect(painted.height, lessThan(RowMetrics.singleLineMinHeight));
       expect(
         [
           for (final id in ['s45', 's44', 's43']) _opacity(tester, id),
@@ -701,6 +1114,57 @@ void main() {
       expect(seated.library.acts, ['move s45 winter', 'move s43 winter']);
       expect(_count(tester), isNull);
       expect(find.text(l10n.undo), findsOneWidget);
+    });
+
+    testWidgets('leaves picked what the folder did not take, and moves nothing '
+        'that left the list meanwhile', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      for (final id in ['s45', 's44', 's43']) {
+        await pick(tester, id);
+      }
+      seated.library.nameTaken.add('s44');
+      final drag = await tester.startGesture(
+        tester.getCenter(find.text('Session 45')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, -6));
+      await settle(tester);
+      seated.library.moveNote('s43', to: 'money');
+      await settle(tester);
+      await drag.moveTo(tester.getCenter(_row('winter')));
+      await settle(tester);
+      await drag.up();
+      await settle(tester);
+      expect(seated.library.acts, ['move s45 winter']);
+      expect(_picked(tester), ['s44']);
+    });
+
+    testWidgets('is given up with Escape: nothing is moved, nothing is dimmed, '
+        'and the next one ends the selection', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await pick(tester, 's45');
+      await pick(tester, 's43');
+      final drag = await tester.startGesture(
+        tester.getCenter(find.text('Session 45')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, -6));
+      await drag.moveTo(tester.getCenter(_row('winter')));
+      await settle(tester);
+      expect(chip(), findsOneWidget);
+      expect(_opacity(tester, 's43'), 0.4);
+      await _escape(tester);
+      expect(chip(), findsNothing);
+      expect(_opacity(tester, 's43'), 1);
+      expect(_picked(tester), ['s45', 's43']);
+      await drag.up();
+      await settle(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_picked(tester), ['s45', 's43']);
+      await _escape(tester);
+      expect(_count(tester), isNull);
     });
 
     testWidgets('let go beside a folder leaves it picked and undimmed', (
@@ -789,6 +1253,20 @@ void main() {
       seated.library.placeNote('s45', -5000);
       await settle(tester);
       expect(_notes(tester).take(3), ['s45', 's44', 's43']);
+    });
+
+    testWidgets('gives way to the order of another device that is read in '
+        'place of its own', (tester) async {
+      final (seated, gate) = await dragged(tester);
+      final read = seated.library.notesGate = Completer<void>();
+      gate.complete();
+      await settle(tester);
+      seated.library.placeNote('s43', -5000);
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s44', 's43', 's45']);
+      read.complete();
+      await settle(tester);
+      expect(_notes(tester).take(3), ['s43', 's44', 's45']);
     });
 
     testWidgets('takes further rows at its end', (tester) async {
@@ -916,6 +1394,9 @@ Finder _row(String id) => _id(SemanticsIds.browserRow(id));
 Finder _inRow(String id, Finder of) =>
     find.descendant(of: _row(id), matching: of);
 
+Finder _inDetail(Finder of) =>
+    find.descendant(of: _id(SemanticsIds.shellDetail), matching: of);
+
 /// The list's, the first of the two bars there can be.
 final Finder _bar = find.byType(AppBar).first;
 
@@ -1006,6 +1487,18 @@ Future<void> _wheel(WidgetTester tester, double by) async {
     ),
   );
   await SeatedListHarness.settle(tester);
+}
+
+/// Lifts the row [id] by its handle.
+Future<TestGesture> _liftHandle(WidgetTester tester, String id) async {
+  final drag = await tester.startGesture(
+    tester.getCenter(_inRow(id, find.byIcon(Icons.drag_handle))),
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pump(const Duration(milliseconds: 50));
+  await drag.moveBy(const Offset(0, 6));
+  await tester.pump(const Duration(milliseconds: 50));
+  return drag;
 }
 
 /// Drags the picked row [id] down past two others.

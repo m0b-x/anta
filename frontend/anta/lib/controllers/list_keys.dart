@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../constants/shell_metrics.dart';
 import '../widgets/flat_row.dart';
+import 'list_picks.dart';
 
 /// The keys of a notes list in the Mac's list column: the row they are on, and
 /// what each of them does there.
@@ -26,13 +28,11 @@ class ListKeys {
     required this.onOpen,
     required this.onMenu,
     required this.onDelete,
-    this.onCame,
-    this.onStretch,
-    this.onPickAll,
+    this.picks,
   }) {
     rings.onFocusAsked = (id) {
       cameTo(id);
-      onCame?.call(id);
+      picks?.cameTo(id);
     };
     node.addListener(_onFocus);
     HardwareKeyboard.instance.addHandler(_onAnyKey);
@@ -50,16 +50,11 @@ class ListKeys {
   /// Opens the menu of a row at a global position.
   final void Function(String id, Offset at) onMenu;
 
-  /// Deletes what is picked, else the row; null for one that is gone.
+  /// Deletes the row, or all that is picked where it is handed none.
   final ValueChanged<String?> onDelete;
 
-  /// The keys went to a row and pick nothing.
-  final ValueChanged<String>? onCame;
-
-  /// The keys went to a row with Shift held; null for a list whose rows are
-  /// not picked.
-  final ValueChanged<String>? onStretch;
-  final VoidCallback? onPickAll;
+  /// What the keys pick; null for a list whose rows are not picked.
+  final ListPicks? picks;
 
   /// Goes around the list.
   late final FocusNode node = FocusNode(
@@ -70,6 +65,11 @@ class ListKeys {
   /// How often a row that is not built is looked for further down before it is
   /// given up: a list knows the height of what it has built alone.
   static const int _lookings = 8;
+
+  /// How much of what the list shows Page Up and Page Down go by, and in what
+  /// time: `ScrollAction`'s own.
+  static const double _pageShare = 0.8;
+  static const Duration _pageTurn = Duration(milliseconds: 100);
 
   List<String> _rows = const [];
   bool _hasMore = false;
@@ -83,6 +83,13 @@ class ListKeys {
   bool _isKeyed = HardwareKeyboard.instance.logicalKeysPressed.any(
     (key) => !_isModifier(key),
   );
+
+  /// Whether the ring was there before the key that is pressed now, which may
+  /// be the one that shows it.
+  bool _wasRinged = false;
+
+  /// Whether that key is the one that goes from control to control.
+  bool _isTabbed = false;
 
   /// What a key asked for past the last row that is read: to go on by one, or
   /// to the very last.
@@ -119,7 +126,7 @@ class ListKeys {
       } else if (begins) {
         _begin();
       } else if (_on case final heir?) {
-        onCame?.call(heir);
+        picks?.follow(heir);
         if (_isRinged) _reveal();
       }
       _show();
@@ -140,8 +147,7 @@ class ListKeys {
     return _rows.firstOrNull;
   }
 
-  /// The row [id] was clicked, and has the keys now. What the click means
-  /// beside that is its page's to know.
+  /// The row [id] has the keys now, by something that was done to it.
   void cameTo(String id) {
     _goal = null;
     _on = id;
@@ -149,12 +155,40 @@ class ListKeys {
     _show();
   }
 
-  /// Another note is open beside the list. Where no ring says otherwise the
-  /// keys are on its row: a delete would else take one that nothing marks.
+  /// The row [id] was clicked, which has it [open] unless the click picks.
+  void click(String id, VoidCallback open) {
+    final keyboard = HardwareKeyboard.instance;
+    _press(
+      id,
+      open,
+      hasCommand: keyboard.isMetaPressed,
+      hasShift: keyboard.isShiftPressed,
+    );
+  }
+
+  void _press(
+    String id,
+    VoidCallback open, {
+    bool hasCommand = false,
+    bool hasShift = false,
+  }) {
+    final meaning =
+        picks?.press(id, hasCommand: hasCommand, hasShift: hasShift) ??
+        RowPress.opens;
+    if (meaning == RowPress.nothing) return;
+    cameTo(id);
+    if (meaning == RowPress.opens) open();
+  }
+
+  /// Another note is open beside the list. The keys are on its row then, for
+  /// the arrows to go on from what the person looks at, unless a ring or a
+  /// selection says that they are elsewhere.
   void followOpen() {
     final open = openId();
-    if (_isRinged || open == null || !_rows.contains(open)) return;
+    if (open == null || !_rows.contains(open)) return;
+    if (_isRinged || (picks?.isActive ?? false)) return;
     _on = open;
+    picks?.cameTo(open);
     _show();
   }
 
@@ -174,14 +208,19 @@ class ListKeys {
 
   /// Puts the keys on a row as they come to the list by a key; else the next
   /// one pressed does.
+  ///
+  /// The row is brought into view as it is chosen, and for a Tab. They come
+  /// back in other ways too, as a dialog closes or the app is in front again,
+  /// and the list stays then where it was scrolled to.
   void _begin() {
     if (!node.hasPrimaryFocus || !_isKeyed) return;
-    if (_on == null) {
+    final isChosen = _on == null;
+    if (isChosen) {
       final open = openId();
       _on = _rows.contains(open) ? open : _rows.firstOrNull;
-      if (_on case final on?) onCame?.call(on);
+      if (_on case final on?) picks?.cameTo(on);
     }
-    _reveal();
+    if (isChosen || _isTabbed) _reveal();
   }
 
   static final Set<LogicalKeyboardKey> _modifiers = {
@@ -204,7 +243,9 @@ class ListKeys {
   /// a menu of it, or what is written in the note.
   bool _onAnyKey(KeyEvent event) {
     if (event is! KeyDownEvent || _isModifier(event.logicalKey)) return false;
-    if (node.hasPrimaryFocus || event.logicalKey == LogicalKeyboardKey.tab) {
+    _wasRinged = _isRinged;
+    _isTabbed = event.logicalKey == LogicalKeyboardKey.tab;
+    if (node.hasPrimaryFocus || _isTabbed) {
       _isKeyed = true;
       _show();
     }
@@ -213,7 +254,7 @@ class ListKeys {
 
   void _onAnyPointer(PointerEvent event) {
     if (event is! PointerDownEvent) return;
-    _isKeyed = false;
+    _isKeyed = _isTabbed = false;
     _goal = null;
     _show();
   }
@@ -247,7 +288,7 @@ class ListKeys {
     );
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.arrowDown
-          when held == none || (held == shift && onStretch != null):
+          when held == none || (held == shift && picks != null):
         _step(
           event.logicalKey == LogicalKeyboardKey.arrowUp ? -1 : 1,
           picks: held.shift,
@@ -261,6 +302,10 @@ class ListKeys {
           _goTo(last);
           if (_hasMore) _askForMore(toLast: true);
         }
+      case LogicalKeyboardKey.pageUp || LogicalKeyboardKey.pageDown
+          when held == none:
+        _goal = null;
+        _turnPage(event.logicalKey == LogicalKeyboardKey.pageUp ? -1 : 1);
       // The framework would take the keys to another column.
       case LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight
           when held == none:
@@ -270,18 +315,67 @@ class ListKeys {
         final on = _on;
         if (isRepeat || on == null) break;
         _goal = null;
-        held.control ? _openMenu(on) : onOpen(on);
+        held.control ? _openMenu(on) : _press(on, () => onOpen(on));
+      // Picks alone: outside the mode it is nobody's.
+      case LogicalKeyboardKey.space
+          when held == none && (picks?.isMode ?? false):
+        final on = _on;
+        if (isRepeat || on == null) break;
+        _press(on, () => onOpen(on));
       case LogicalKeyboardKey.backspace when held == command:
         if (isRepeat) break;
         _goal = null;
-        onDelete(_on);
-      case LogicalKeyboardKey.keyA when held == command && onPickAll != null:
+        _delete();
+      case LogicalKeyboardKey.keyA when held == command && picks != null:
+        if (isRepeat) break;
         _goal = null;
-        onPickAll!();
+        unawaited(picks!.pickAll());
       default:
         return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
+  }
+
+  /// What is picked goes, or nothing while the mode has nothing picked. Else
+  /// the row with the keys does, once it can be seen that they are on it: by
+  /// the ring, as it was before this very key, or by the fill of the open note.
+  /// A row that nothing marked is only shown, and the next press deletes it.
+  void _delete() {
+    if (picks case final picks? when picks.isActive) {
+      if (picks.count > 0) onDelete(null);
+      return;
+    }
+    final on = _on;
+    if (on == null) return;
+    if (on == openId() || (_wasRinged && _isInView(on))) {
+      onDelete(on);
+    } else {
+      _reveal();
+    }
+  }
+
+  /// Whether the middle of the row [id] is in what the list shows.
+  bool _isInView(String id) {
+    final box = rings.boxOf(id);
+    if (box == null || !scroll.hasClients) return false;
+    final position = scroll.position;
+    final middle = _offsetOf(box, atEnd: false) + box.size.height / 2;
+    return middle >= position.pixels &&
+        middle <= position.pixels + position.viewportDimension;
+  }
+
+  /// As the framework scrolls a list that has the keys within it, where this
+  /// one has them around it. The ring stays on its row.
+  void _turnPage(int by) {
+    if (!scroll.hasClients) return;
+    final position = scroll.position;
+    unawaited(
+      position.moveTo(
+        position.pixels + by * _pageShare * position.viewportDimension,
+        duration: _pageTurn,
+        curve: Curves.easeInOut,
+      ),
+    );
   }
 
   void _step(int by, {required bool picks, required bool isRepeat}) {
@@ -321,7 +415,7 @@ class ListKeys {
 
   void _goTo(String id, {bool picks = false}) {
     _on = id;
-    (picks ? onStretch : onCame)?.call(id);
+    picks ? this.picks?.stretchTo(id) : this.picks?.stepTo(id);
     _show();
     _reveal();
   }

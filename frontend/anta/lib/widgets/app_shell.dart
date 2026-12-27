@@ -222,6 +222,20 @@ class _AppShellState extends State<AppShell>
     FocusManager.instance.removeLateKeyEventHandler(_onKeyNobodyTook);
   }
 
+  /// Ends what is picked in the list from wherever the keys are in the shell:
+  /// the list's page answers this Escape itself, and the sidebar and the
+  /// button in the detail are not in it.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final picked = widget.controller.picked;
+    if (picked == null ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    picked.onCancel();
+    return KeyEventResult.handled;
+  }
+
   /// Esc, after the page that has the keys has declined it: its search or its
   /// selection ends first. A dialog's Esc is the dialog's, and one pressed
   /// while an input method composes is the input method's, which only hears of
@@ -325,7 +339,7 @@ class _AppShellState extends State<AppShell>
                 final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
                 // A traversal group each, or Tab would go from side to side
                 // wherever two controls stand on one line.
-                return Stack(
+                final columns = Stack(
                   fit: StackFit.expand,
                   children: [
                     Row(
@@ -379,6 +393,13 @@ class _AppShellState extends State<AppShell>
                     if (!_isInline) ...[_showButton(context), _barrier()],
                     _sidebar(context),
                   ],
+                );
+                return Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  includeSemantics: false,
+                  onKeyEvent: _onKey,
+                  child: columns,
                 );
               },
             ),
@@ -683,7 +704,13 @@ class _Column extends StatelessWidget {
 }
 
 /// How many rows of the list are picked, in place of the page beside it, which
-/// is none of them; and the one way out of the selection that can be seen.
+/// is none of them, or while there are none how to pick one; and the one way
+/// out of the selection that can be seen.
+///
+/// The glyph and the words stand where those of an empty column do
+/// ([ColumnEmptyState]), for the one to turn into the other as a row is picked
+/// with no note open. So the button hangs under them and is not centred with
+/// them, and the words, which are larger, have a line of the other's height.
 class _PickedRows extends StatelessWidget {
   const _PickedRows({required this.count, required this.onCancel});
 
@@ -694,34 +721,51 @@ class _PickedRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(ShellMetrics.emptyPadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.library_books_outlined,
-              size: ShellMetrics.emptyGlyphSize,
-              color: colors.outline,
-            ),
-            const SizedBox(height: ShellMetrics.emptyGap),
-            Text(
-              l10n.selectedCount(count),
+    return Padding(
+      padding: const EdgeInsets.all(ShellMetrics.emptyPadding),
+      child: Column(
+        children: [
+          const Spacer(),
+          Icon(
+            Icons.library_books_outlined,
+            size: ShellMetrics.emptyGlyphSize,
+            color: colors.outline,
+          ),
+          const SizedBox(height: ShellMetrics.emptyGap),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              count == 0 ? l10n.clickRowsToSelect : l10n.selectedCount(count),
               textAlign: TextAlign.center,
-              style: TextStyle(
+              strutStyle: StrutStyle.fromTextStyle(
+                DefaultTextStyle.of(context).style,
                 fontSize: RowMetrics.titleFontSize,
+                forceStrutHeight: true,
+              ),
+              style: TextStyle(
+                fontSize: AppBarMetrics.titleFontSize,
                 fontWeight: FontWeight.w600,
+                letterSpacing: 0,
                 color: colors.onSurface,
               ),
             ),
-            const SizedBox(height: ShellMetrics.emptyGap),
-            AutomationId(
-              identifier: SemanticsIds.selectionCancel,
-              child: TextButton(onPressed: onCancel, child: Text(l10n.cancel)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: ShellMetrics.emptyGap),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: AutomationId(
+                  identifier: SemanticsIds.selectionCancel,
+                  child: TextButton(
+                    onPressed: onCancel,
+                    child: Text(count == 0 ? l10n.cancel : l10n.clearSelection),
+                  ),
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -113,7 +113,10 @@ class _ScrollEdgeState extends State<_ScrollEdge> {
     children: [
       NotificationListener<ScrollMetricsNotification>(
         onNotification: _onMetrics,
-        child: widget.child,
+        child: ScrollbarTheme(
+          data: ShellMetrics.rowsScrollbar,
+          child: widget.child,
+        ),
       ),
       if (widget.isDrawn && _isScrolled)
         Align(

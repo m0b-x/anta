@@ -67,7 +67,10 @@ class SeatedListHarness {
     : shell = ShellHarness(
         root: rootPage,
         places: {
-          if (seatsNotes) NavDestinationKind.note: (_) => PagePlace.detail,
+          if (seatsNotes)
+            NavDestinationKind.note: (from) => from == ShellColumn.detail
+                ? PagePlace.deeper
+                : PagePlace.detail,
         },
       ) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -330,9 +333,17 @@ class NotesLibrary {
   /// it is completed.
   Completer<void>? notesGate;
 
-  /// The folders whose notes were read whole, and what holds that read back.
+  /// The folders whose notes were read whole, and what holds that read back:
+  /// with an error it fails.
   final List<String> wholeReads = [];
   Completer<void>? wholeReadGate;
+
+  /// Holds back the deletion of several notes until it is completed.
+  Completer<void>? deleteGate;
+
+  /// The rows that a move of several leaves where they are, for the folder
+  /// they are moved to has one of the name.
+  final Set<String> nameTaken = {};
 
   /// The reads of all folders, which are the sidebar's, and what holds one
   /// back that is asked for while it is set, until it is completed: with an
@@ -804,15 +815,17 @@ class FakeFolderStorage extends Fake implements FolderStorageService {
     required List<String> folderIds,
     required String? targetParentId,
   }) async {
+    final taken = folderIds.where(_library.nameTaken.contains).toSet();
     final moved = {
-      for (final id in folderIds) id: _library.folders[id]!.parentId,
+      for (final id in folderIds)
+        if (!taken.contains(id)) id: _library.folders[id]!.parentId,
     };
-    for (final id in folderIds) {
+    for (final id in moved.keys) {
       _library
         ..acts.add('move $id $targetParentId')
         ..moveFolder(id, to: targetParentId, remote: false);
     }
-    return BulkMoveResult(moved: moved);
+    return BulkMoveResult(moved: moved, duplicates: taken);
   }
 
   @override
@@ -1020,13 +1033,17 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     required List<String> noteIds,
     required String targetFolderId,
   }) async {
-    final moved = {for (final id in noteIds) id: _library.notes[id]!.folderId};
-    for (final id in noteIds) {
+    final taken = noteIds.where(_library.nameTaken.contains).toSet();
+    final moved = {
+      for (final id in noteIds)
+        if (!taken.contains(id)) id: _library.notes[id]!.folderId,
+    };
+    for (final id in moved.keys) {
       _library
         ..acts.add('move $id $targetFolderId')
         ..moveNote(id, to: targetFolderId);
     }
-    return BulkMoveResult(moved: moved);
+    return BulkMoveResult(moved: moved, duplicates: taken);
   }
 
   /// Answers as for a note that was taken back, so that no editor opens.
@@ -1038,6 +1055,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
 
   @override
   Future<void> deleteNotes(List<String> noteIds) async {
+    if (_library.deleteGate case final gate?) await gate.future;
     for (final id in noteIds) {
       await deleteNote(id);
     }

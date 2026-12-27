@@ -93,6 +93,7 @@ class FlatRow {
     this.nextId,
     this.isNextFilled = false,
     this.isCurrent = false,
+    this.isOff = false,
   });
 
   final String id;
@@ -107,6 +108,10 @@ class FlatRow {
   /// Whether the note this row stands for is the one open beside the list,
   /// and no selection has the fill instead.
   final bool isCurrent;
+
+  /// Whether rows are picked and this is one that nothing picks, the partner's:
+  /// what is in it is drawn as off, and its ring as any other.
+  final bool isOff;
 }
 
 /// The hover of a flat row that is filled, which shows none: the fill's own

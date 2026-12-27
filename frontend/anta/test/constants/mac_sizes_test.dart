@@ -423,6 +423,21 @@ const Map<String, (Object, Object)> _shell = {
   'listInset': (ShellMetrics.listInset, 8.0),
   'listRowInset': (ShellMetrics.listRowInset, 10.0),
   'listRowRadius': (ShellMetrics.listRowRadius, 8.0),
+  'listHandleGap': (ShellMetrics.listHandleGap, 2.0),
+  'rowsScrollbarWidth': (ShellMetrics.rowsScrollbarWidth, 7.0),
+  'dragSlop': (ShellMetrics.dragSlop, 4.0),
+  'draggedOpacity': (ShellMetrics.draggedOpacity, 0.4),
+  'dragChipOffset': (ShellMetrics.dragChipOffset, Offset(12, 8)),
+  'dragChipPadding': (
+    ShellMetrics.dragChipPadding,
+    EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+  ),
+  'dragBadgeOffset': (ShellMetrics.dragBadgeOffset, Offset(2, -6)),
+  'dragBadgePadding': (
+    ShellMetrics.dragBadgePadding,
+    EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+  ),
+  'dragBadgeTextSize': (ShellMetrics.dragBadgeTextSize, 11.0),
   'toolbarButtonSize': (ShellMetrics.toolbarButtonSize, 28.0),
   'toolbarButtonRadius': (ShellMetrics.toolbarButtonRadius, 6.0),
   'toolbarListPadding': (

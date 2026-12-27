@@ -1,7 +1,7 @@
 # Rows are picked with Command and Shift, moved from the list's own toolbar and
 # brought back, and the list answers the keys.
 # - The count stands twice, in the list's toolbar and beside the list, and the
-#   Cancel button there tells a selection from none.
+#   button there tells a selection from none.
 # - Every folder's name is in the sidebar first, so a second match is a row of
 #   the list.
 # - `key` starts inside Flutter; ⌘A goes through AppKit, where the menu bar
@@ -23,6 +23,25 @@ click "Training" --nth 1 --mod shift
 wait "3 selected" --nth 1
 window key escape --wait-gone id:selection-cancel
 
+# In the order made by hand every folder has its handle, and one dragged by it
+# stays where it is let go. The seed's is Training, Money, Inbox, and a handle's
+# number counts the heading above them: Money goes to the top.
+tap id:folder-more --wait id:folder-menu-sort
+tap id:folder-menu-sort --wait id:browser-sort-open-folders
+tap id:browser-sort-open-folders --wait id:browser-sort-folder-custom
+tap id:browser-sort-folder-custom --wait id:browser-drag-handle-3
+drag id:browser-drag-handle-2 id:browser-drag-handle-1 --hold 0
+shot 43_by_hand
+click "Inbox" --nth 1 --mod cmd --wait id:selection-cancel
+key up --wait-gone id:selection-cancel
+key up
+key enter --wait "January"
+tap id:sidebar-root --wait id:browser-drag-handle-1
+tap id:folder-more --wait id:folder-menu-sort
+tap id:folder-menu-sort --wait id:browser-sort-open-folders
+tap id:browser-sort-open-folders --wait id:browser-sort-folder-name-asc
+tap id:browser-sort-folder-name-asc --wait-gone id:browser-drag-handle-1
+
 # Two folders into Training, and back.
 click "Inbox" --nth 1 --mod cmd --wait id:selection-cancel
 click "Money" --nth 1 --mod shift
@@ -42,15 +61,14 @@ window key cmd+a
 wait "3 selected" --nth 1
 key escape --wait-gone id:selection-cancel
 
-# From the last row up to Money, into it and to its note.
+# From the last row up to Money, into it and to its note. An arrow alone ends
+# the selection and goes on.
 click "Training" --nth 1 --mod cmd --wait id:selection-cancel
-key escape --wait-gone id:selection-cancel
-key up
+key up --wait-gone id:selection-cancel
 shot 43_ring
 key shift+up
 wait "2 selected" --nth 1
-key escape --wait-gone id:selection-cancel
-key down
+key down --wait-gone id:selection-cancel
 key enter --wait "January"
 key down
 key enter --wait id:editor-body

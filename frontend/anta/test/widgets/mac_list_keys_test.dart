@@ -9,6 +9,7 @@ import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/content_rows.dart';
+import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/note_row.dart';
 import 'package:flutter/gestures.dart';
@@ -96,6 +97,33 @@ void main() {
       expect(beside.hasFocus, isTrue);
       await _tabInto(tester);
       expect(_ringed(tester), ['s42']);
+    });
+
+    testWidgets('brings the row with the keys into view, which stays where it '
+        'was scrolled to as they come back in any other way', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      final beside = await _openField(tester, seated, 's45');
+      _listNode(tester).requestFocus();
+      await settle(tester);
+      await _press(tester, down);
+      expect(_ringed(tester), ['s44']);
+      for (var i = 0; i < 4; i++) {
+        await _wheel(tester, 500);
+      }
+      final offset = _offset(tester);
+      beside.requestFocus();
+      await settle(tester);
+      _listNode(tester).requestFocus();
+      await settle(tester);
+      expect(_listNode(tester).hasPrimaryFocus, isTrue);
+      expect(_offset(tester), offset);
+
+      beside.requestFocus();
+      await settle(tester);
+      await _tabInto(tester);
+      expect(_ringed(tester), ['s44']);
+      expect(_offset(tester), lessThan(offset));
     });
 
     testWidgets('does not stop at a list with no rows', (tester) async {
@@ -322,13 +350,66 @@ void main() {
       await _press(tester, up, held: shift);
       expect(_picked(tester), ['winter', 's45']);
 
+      // One without it is a plain click on the next row, which picks nothing
+      // and ends what is picked.
       await _press(tester, down);
-      expect(_picked(tester), ['winter', 's45']);
+      expect(_count(tester), isNull);
       expect(_ringed(tester), ['s45']);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
       await _press(tester, down);
       await _press(tester, down);
       await _press(tester, down, held: shift);
-      expect(_picked(tester), ['winter', 's45', 's43', 's42']);
+      expect(_picked(tester), ['s43', 's42']);
+    });
+
+    testWidgets('with Shift pick from the note that was opened since, and from '
+        'the row next to one that left', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      await _openField(tester, seated, 's42');
+      await _press(tester, down, held: shift);
+      expect(_picked(tester), ['s42', 's41']);
+      await _press(tester, down, held: shift);
+      seated.library.moveNote('s42', to: 'money');
+      await settle(tester);
+      expect(_picked(tester), ['s41', 's40']);
+      await _press(tester, down, held: shift);
+      expect(_picked(tester), ['s41', 's40', 's39']);
+      await _press(tester, up, held: shift);
+      await _press(tester, up, held: shift);
+      expect(_picked(tester), ['s41']);
+    });
+
+    testWidgets('in the mode of a menu\'s Select go over the rows, and Return '
+        'and the space bar pick them and let them go', (tester) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'training');
+      await SeatedListHarness.selectRow(tester, _row('s45'));
+      await _press(tester, down);
+      expect(_ringed(tester), ['s44']);
+      expect(_picked(tester), ['s45']);
+      await _press(tester, enter);
+      expect(_picked(tester), ['s45', 's44']);
+      await _press(tester, LogicalKeyboardKey.space);
+      expect(_picked(tester), ['s45']);
+      await _press(tester, up);
+      await _press(tester, LogicalKeyboardKey.space);
+      expect(_count(tester), 0, reason: 'the mode goes on with none picked');
+      await _press(tester, LogicalKeyboardKey.backspace, held: command);
+      expect(seated.library.acts, isEmpty, reason: 'none is picked');
+      expect(_ringed(tester), ['s45']);
+      await _press(tester, LogicalKeyboardKey.end);
+      expect(_ringed(tester), ['s1']);
+      expect(_count(tester), 0);
+      await _press(tester, up, held: shift);
+      expect(_count(tester), 2);
+      await _press(tester, LogicalKeyboardKey.home);
+      expect(_count(tester), 2);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      await _press(tester, LogicalKeyboardKey.backspace, held: command);
+      expect(seated.library.acts, unorderedEquals(['delete s1', 'delete s2']));
     });
 
     testWidgets('with Shift go on from a clicked row, the open one, over a '
@@ -384,6 +465,50 @@ void main() {
       await _press(tester, LogicalKeyboardKey.home);
       expect(_ringed(tester), ['winter']);
       expect(_offset(tester), 0);
+    });
+
+    testWidgets('end what Command or Shift picked, as an arrow does', (
+      tester,
+    ) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      for (final (key, ringed) in [
+        (LogicalKeyboardKey.end, 's1'),
+        (LogicalKeyboardKey.home, 'winter'),
+      ]) {
+        await _press(tester, down);
+        await _press(tester, up, held: shift);
+        expect(_count(tester), greaterThan(0));
+        await _press(tester, key);
+        await settle(tester);
+        expect(_count(tester), isNull);
+        expect(_ringed(tester), [ringed]);
+      }
+    });
+  });
+
+  group('Page Up and Page Down', () {
+    testWidgets('scroll by most of what is shown, and leave the ring and what '
+        'is picked', (tester) async {
+      final seated = await pump(tester, surface: small);
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await _press(tester, down);
+      await _press(tester, down, held: shift);
+      final page = 0.8 * tester.getSize(find.byType(CustomScrollView)).height;
+      await _press(tester, LogicalKeyboardKey.pageDown);
+      expect(_offset(tester), closeTo(page, 0.5));
+      await _press(tester, LogicalKeyboardKey.pageDown);
+      expect(_offset(tester), closeTo(2 * page, 0.5));
+      await _press(tester, LogicalKeyboardKey.pageUp);
+      expect(_offset(tester), closeTo(page, 0.5));
+      expect(_count(tester), 2);
+      for (var i = 0; i < 3; i++) {
+        await _press(tester, LogicalKeyboardKey.pageUp);
+      }
+      expect(_offset(tester), 0);
+      expect(_ringed(tester), ['s44']);
+      expect(_picked(tester), ['s45', 's44']);
     });
   });
 
@@ -500,7 +625,11 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, l10n.cancel).last);
       await settle(tester);
       expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), isEmpty, reason: 'the pointer was the last');
 
+      await delete(tester);
+      expect(find.text(l10n.deleteNote), findsNothing);
+      expect(_ringed(tester), ['s44']);
       await delete(tester);
       await tester.tap(_id(SemanticsIds.sheetConfirm));
       await settle(tester);
@@ -518,8 +647,7 @@ void main() {
       await _press(tester, down);
       await _press(tester, down);
       await _press(tester, down, held: shift);
-      await _press(tester, down);
-      expect(_ringed(tester), ['s43']);
+      expect(_ringed(tester), ['s44']);
       await delete(tester);
       expect(seated.library.acts, ['delete s45', 'delete s44']);
       expect(_count(tester), isNull);
@@ -550,6 +678,51 @@ void main() {
       await delete(tester);
       expect(_ringed(tester), ['hers']);
       expect(seated.library.acts, isEmpty);
+    });
+
+    testWidgets('only shows the row that nothing on screen says has the keys, '
+        'and deletes it by the next press', (tester) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      // By a click that led away from the list, and back to it.
+      await seated.openFolder(tester, 'winter');
+      await _click(tester, 'week');
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(_ringed(tester), isEmpty);
+      expect(_listNode(tester).hasPrimaryFocus, isTrue);
+      await delete(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), ['week']);
+      await delete(tester);
+      expect(seated.library.acts, ['delete week']);
+
+      // By the wheel, which takes the ringed row out of sight.
+      seated.library.acts.clear();
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await _press(tester, down);
+      expect(_ringed(tester), ['s45']);
+      for (var i = 0; i < 4; i++) {
+        await _wheel(tester, 500);
+      }
+      expect(_ringed(tester), isEmpty);
+      await delete(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), ['s45']);
+      await delete(tester);
+      expect(seated.library.acts, ['delete s45']);
+    });
+
+    testWidgets('deletes the open note after a mere click, for its row has the '
+        'fill', (tester) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's44');
+      expect(_ringed(tester), isEmpty);
+      await delete(tester);
+      expect(seated.library.acts, ['delete s44']);
     });
   });
 
@@ -585,6 +758,76 @@ void main() {
       await settle(tester);
       expect(_count(tester), isNull);
       expect(_stack(seated, ShellColumn.detail), ['s44']);
+    });
+
+    final ends =
+        <String, Future<void> Function(WidgetTester, SeatedListHarness)>{
+          'Escape': (tester, _) => _press(tester, LogicalKeyboardKey.escape),
+          'an arrow': (tester, _) => _press(tester, down),
+          'Return': (tester, _) => _press(tester, enter),
+          'a page over the list': (_, seated) async => seated.shell.cover(
+            const StubPage('over'),
+            from: ShellColumn.list,
+          ),
+          'the search': (tester, _) => SeatedListHarness.openSearch(tester),
+        };
+    for (final MapEntry(key: name, value: end) in ends.entries) {
+      testWidgets('is called off by $name before the rows are read', (
+        tester,
+      ) async {
+        final seated = await pump(tester);
+        await seated.openFolder(tester, 'training');
+        await _press(tester, down);
+        await _press(tester, down);
+        final gate = seated.library.wholeReadGate = Completer<void>();
+        await _press(tester, LogicalKeyboardKey.keyA, held: command);
+        expect(seated.library.wholeReads, ['training']);
+        await end(tester, seated);
+        await settle(tester);
+        gate.complete();
+        await settle(tester);
+        // From the page over the list; a section's only page is not left.
+        await seated.controller.leaveTop(ShellColumn.list);
+        await settle(tester);
+        expect(seated.controller.picked, isNull);
+        expect(_count(tester), isNull);
+      });
+    }
+
+    testWidgets('that cannot be read says so, and leaves what was picked', (
+      tester,
+    ) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await _press(tester, down);
+      await _press(tester, down, held: shift);
+      final gate = seated.library.wholeReadGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      gate.completeError(StateError('no such table'));
+      await settle(tester);
+      expect(find.text(l10n.chartReadFailed), findsOneWidget);
+      expect(_picked(tester), ['s45', 's44']);
+      seated.library.wholeReadGate = null;
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      expect(_count(tester), 46);
+    });
+
+    testWidgets('held down reads the folder once', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _press(tester, down);
+      await tester.sendKeyDownEvent(command);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyA);
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(command);
+      await settle(tester);
+      expect(seated.library.wholeReads, ['training']);
+      expect(_count(tester), 46);
     });
 
     testWidgets('is the menu bar\'s while the list has the keys, and only '
@@ -762,6 +1005,23 @@ void main() {
       expect(_offset(tester), offset);
       expect(_listNode(tester).hasPrimaryFocus, isTrue);
       await _press(tester, up);
+      expect(_ringed(tester), ['s44']);
+
+      expect(_rows(tester).indexOf('s44'), 1);
+      await tester.tap(find.byType(FolderOverflowMenu));
+      await settle(tester);
+      for (final id in [
+        SemanticsIds.folderMenuSort,
+        SemanticsIds.browserSortOpenNotes,
+        SemanticsIds.browserSortNoteTitleDesc,
+      ]) {
+        await tester.tap(_id(id));
+        await settle(tester);
+      }
+      expect(_rows(tester).indexOf('s44'), greaterThan(1));
+      // The pointer took the ring away, and a key shows it again.
+      _listNode(tester).requestFocus();
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
       expect(_ringed(tester), ['s44']);
     });
 

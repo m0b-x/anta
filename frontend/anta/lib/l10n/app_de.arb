@@ -1243,6 +1243,8 @@
       "count": { "type": "int" }
     }
   },
+  "clickRowsToSelect": "Zum Auswählen auf Zeilen klicken",
+  "clearSelection": "Auswahl aufheben",
   "folderAndNoteCount": "{folders}, {notes}",
   "@folderAndNoteCount": {
     "description": "Joins an already-pluralised folder count and note count",

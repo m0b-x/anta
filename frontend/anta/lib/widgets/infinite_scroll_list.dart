@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/note_metadata.dart';
@@ -6,16 +8,26 @@ import '../models/note_metadata.dart';
 /// of which has a key then.
 class RowReorder {
   const RowReorder({
+    required this.idAt,
     required this.onReorder,
     required this.proxyDecorator,
     this.onStart,
     this.onEnd,
   });
 
+  /// What tells the row at an index from every other. The framework follows a
+  /// lifted row by its index alone, and rows come and go under a drag.
+  final Object? Function(int index) idAt;
+
   /// The row [oldIndex] goes to [newIndex] of the list without it.
   final ReorderCallback onReorder;
   final ReorderItemProxyDecorator proxyDecorator;
-  final VoidCallback? onStart;
+
+  /// Told which row is lifted, before [proxyDecorator] is asked for it.
+  final ValueChanged<int>? onStart;
+
+  /// Told once a drag that began is over, however it ended: the row let go, or
+  /// the drag given up with Escape or called off as the list changed under it.
   final VoidCallback? onEnd;
 }
 
@@ -70,9 +82,16 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
 
   bool _isMeasuring = false;
 
-  /// While a row is dragged by its handle nothing more is read: another number
-  /// of rows calls the drag off.
-  bool _isReordering = false;
+  final GlobalKey<SliverReorderableListState> _reorderable = GlobalKey();
+
+  /// Whom to tell of the end of the drag that is under way, by a row's handle;
+  /// null while there is none. During one nothing more is read, for another
+  /// number of rows calls it off.
+  RowReorder? _reordering;
+
+  /// The row that was lifted last. Kept past [_reordering], for one that was
+  /// let go is still a moment on its way to its place.
+  ({int index, Object? id})? _lifted;
 
   /// Whether the list is on screen: one under another page is laid out still,
   /// and would read what nobody sees.
@@ -117,14 +136,66 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
       _followRoom();
     }
     if (oldWidget.refreshes != widget.refreshes) _askedAfter = null;
-    if (_isReordering && oldWidget.items.length != widget.items.length) {
+    final reorder = widget.reorder;
+    if (reorder == null || _countOf(oldWidget) != _countOf(widget)) {
       // Called off by the framework, which tells nobody.
-      _isReordering = false;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => oldWidget.reorder?.onEnd?.call(),
-      );
+      _endReorder(isBuilding: true);
+    } else if (_lifted case final lifted?
+        when reorder.idAt(lifted.index) != lifted.id) {
+      // Not called off by it, which would now drop the row that came there.
+      _callOffReorder(isBuilding: true);
     }
     _fillViewport();
+  }
+
+  /// How many children the list has for [widget]: its rows, and what stands
+  /// under them while there is more to read.
+  int _countOf(InfiniteScrollSliver<T> widget) =>
+      widget.items.length + (widget.hasMore ? 1 : 0);
+
+  void _startReorder(int index) {
+    _reordering = widget.reorder;
+    _lifted = (index: index, id: widget.reorder?.idAt(index));
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    _reordering?.onStart?.call(index);
+  }
+
+  void _endReorder({bool isBuilding = false}) {
+    final reordering = _reordering;
+    if (reordering == null) return;
+    _reordering = null;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    if (isBuilding) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => reordering.onEnd?.call(),
+      );
+    } else {
+      reordering.onEnd?.call();
+    }
+  }
+
+  void _callOffReorder({bool isBuilding = false}) {
+    _lifted = null;
+    _reorderable.currentState?.cancelReorder();
+    _endReorder(isBuilding: isBuilding);
+  }
+
+  /// A page or a dialog that opens over the list takes the pointer away, and
+  /// the framework tells nobody that the drag ended with it.
+  void _onPointer(PointerEvent event) {
+    if (event is PointerCancelEvent) _callOffReorder();
+  }
+
+  /// Before whoever has the keys: the Escape that gives the drag up is not to
+  /// end the selection too.
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    _callOffReorder();
+    return KeyEventResult.handled;
   }
 
   /// Once the rows are laid out, for only then is it known how far they reach.
@@ -165,11 +236,12 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
   @override
   void dispose() {
     widget.controller.removeListener(_onScroll);
+    _endReorder(isBuilding: true);
     super.dispose();
   }
 
   void _onScroll() {
-    if (!mounted || !_isShown || _isReordering) return;
+    if (!mounted || !_isShown || _reordering != null) return;
     if (!widget.controller.hasClients) return;
 
     final maxScroll = widget.controller.position.maxScrollExtent;
@@ -184,19 +256,14 @@ class _InfiniteScrollSliverState<T> extends State<InfiniteScrollSliver<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.items.length + (widget.hasMore ? 1 : 0);
+    final count = _countOf(widget);
     if (widget.reorder case final reorder?) {
       return SliverReorderableList(
+        key: _reorderable,
         itemCount: count,
         proxyDecorator: reorder.proxyDecorator,
-        onReorderStart: (_) {
-          _isReordering = true;
-          reorder.onStart?.call();
-        },
-        onReorderEnd: (_) {
-          _isReordering = false;
-          reorder.onEnd?.call();
-        },
+        onReorderStart: _startReorder,
+        onReorderEnd: (_) => _endReorder(),
         onReorderItem: reorder.onReorder,
         itemBuilder: _buildItem,
       );

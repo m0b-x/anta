@@ -723,6 +723,8 @@
   "folderCountLabel": "{count, plural, =0{Niciun folder} =1{1 folder} few{{count} foldere} other{{count} de foldere}}",
   "noteCountLabel": "{count, plural, =0{Nicio notiță} =1{1 notiță} few{{count} notițe} other{{count} de notițe}}",
   "selectedCount": "{count, plural, =1{1 selectat} few{{count} selectate} other{{count} selectate}}",
+  "clickRowsToSelect": "Fă clic pe rânduri pentru a le selecta",
+  "clearSelection": "Anulează selecția",
   "folderAndNoteCount": "{folders}, {notes}",
   "charactersCount": "{current}/{max} caractere",
   "databaseSettings": "Bază de Date",

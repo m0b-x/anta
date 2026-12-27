@@ -188,8 +188,6 @@ class NoteRow extends StatelessWidget {
     final flat = this.flat;
     final isFlat = flat != null;
     final isFilled = isSelected || (flat?.isCurrent ?? false);
-    // The Mac's list has the handle on the rows that are picked alone.
-    final hasHandle = isReorderMode && (!isFlat || isSelected);
     final onRow = isFlat && isFilled
         ? colorScheme.onSecondaryContainer
         : colorScheme.onSurface;
@@ -232,7 +230,7 @@ class NoteRow extends StatelessWidget {
             child: Padding(
               padding: !isFlat
                   ? RowMetrics.twoLinePadding
-                  : hasHandle
+                  : isReorderMode
                   ? ShellMetrics.listTwoLinePadding.copyWith(
                       right: ShellMetrics.listHandleGap,
                     )
@@ -298,9 +296,9 @@ class NoteRow extends StatelessWidget {
                     SizedBox(width: RowMetrics.gap),
                     LabelDot(label: metadata.label),
                   ],
-                  if (hasHandle && isFlat)
+                  if (isReorderMode && isFlat)
                     FlatRowHandle(index: index ?? 0)
-                  else if (hasHandle) ...[
+                  else if (isReorderMode) ...[
                     SizedBox(width: RowMetrics.gap),
                     Semantics(
                       container: true,

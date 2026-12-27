@@ -89,9 +89,32 @@ abstract final class ShellMetrics {
   /// Where what stands over the rows starts, to be in line with their text.
   static const double listTextInset = listInset + listRowInset;
 
+  /// The scrollbar of rows that stand [listInset] or [sidebarInset] from their
+  /// column's edge: at that edge, and narrow enough to leave the line around a
+  /// row alone, which Material's own lies over.
+  static const double rowsScrollbarWidth = 7;
+  static const ScrollbarThemeData rowsScrollbar = ScrollbarThemeData(
+    thickness: WidgetStatePropertyAll(rowsScrollbarWidth),
+    crossAxisMargin: 0,
+  );
+
   /// From the pointer to what a selection is dragged by: clear of the arrow,
-  /// and of the name of the folder it points at.
+  /// and of the name of the folder it points at. With this air around what is
+  /// in it, it is lower than a row.
   static const Offset dragChipOffset = Offset(12, 8);
+  static const EdgeInsets dragChipPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 5,
+  );
+
+  /// How many rows a drag by a handle takes, over the corner of the lifted
+  /// one's fill.
+  static const Offset dragBadgeOffset = Offset(2, -6);
+  static const EdgeInsets dragBadgePadding = EdgeInsets.symmetric(
+    horizontal: 6,
+    vertical: 2,
+  );
+  static const double dragBadgeTextSize = 11;
 
   /// How far the pointer goes with the button down before what is picked is
   /// lifted. The framework's own for a mouse is a single point, and a click
@@ -101,8 +124,8 @@ abstract final class ShellMetrics {
   /// What is picked while it is dragged.
   static const double draggedOpacity = 0.4;
 
-  /// On either side of a selected row's drag handle: the slot ends this far
-  /// inside the fill, in place of [listRowInset].
+  /// On either side of a row's drag handle: the slot ends this far inside the
+  /// fill, in place of [listRowInset].
   static const double listHandleGap = 2;
 
   /// Also what `AppTheme` holds every icon button of the Mac to.

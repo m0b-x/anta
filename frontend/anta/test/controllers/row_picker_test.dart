@@ -102,10 +102,47 @@ void main() {
     picker.toggle(row('a'));
     picker.toggle(row('c'));
     stretch('d');
-    picker.left('a');
+    picker.left({'a'});
     expect(picked(), 'cd');
     stretch('e', among: 'bcdef');
     expect(picked(), 'cde');
+  });
+
+  test('a stretch begins at its next row as its first one leaves, and where '
+      'the keys went once all of it has', () {
+    picker.cameTo('b');
+    stretch('d');
+    picker
+      ..left({'b'})
+      ..follow('c', rows: rows('acdef'));
+    stretch('e', among: 'acdef');
+    expect(picked(), 'cde');
+    picker
+      ..left({'c', 'd', 'e'})
+      ..follow('f', rows: rows('af'));
+    expect(picked(), '');
+    stretch('a', among: 'af');
+    expect(picked(), 'af');
+  });
+
+  test('a stretch upwards begins at its next row as well', () {
+    picker.cameTo('e');
+    stretch('c');
+    picker
+      ..left({'e'})
+      ..follow('f', rows: rows('abcdf'));
+    stretch('b', among: 'abcdf');
+    expect(picked(), 'bcd');
+  });
+
+  test('once the selection is over, the next stretch begins where the last '
+      'one went', () {
+    picker.cameTo('b');
+    stretch('d');
+    selection.clear();
+    picker.ended();
+    stretch('e');
+    expect(picked(), 'de');
   });
 
   test('the mode ends with the last row that leaves, and not with the last '
@@ -115,7 +152,7 @@ void main() {
     picker.toggle(row('a'));
     expect(selection.isActive, isTrue);
     picker.toggle(row('a'));
-    picker.left('a');
+    picker.left({'a'});
     expect(selection.isActive, isFalse);
   });
 
