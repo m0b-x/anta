@@ -13,9 +13,9 @@ import 'shell_back_button.dart';
 /// the toolbar line, in logical pixels along the text's direction.
 ///
 /// The shell gives each column its own: the leading one has the window's three
-/// buttons and Show Sidebar over it while the sidebar is away. Nothing is
-/// reserved at a [trailing] end yet, and a bar reads both all the same, so
-/// that what comes to stand there moves no bar's code.
+/// buttons and Show Sidebar over it while the sidebar is away, and the detail
+/// the window's search field at its [trailing] end while a notes list is
+/// beside it.
 ///
 /// A page over the whole window is in no column and has the three buttons over
 /// it too. Its route says so ([of]) rather than one of these around the

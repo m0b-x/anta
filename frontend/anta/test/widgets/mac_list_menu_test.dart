@@ -778,7 +778,13 @@ Future<void> _escape(WidgetTester tester) async {
 
 /// Answers a dialog that asks for a name.
 Future<void> _type(WidgetTester tester, String name) async {
-  await tester.enterText(find.byType(TextField), name);
+  await tester.enterText(
+    find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    ),
+    name,
+  );
   await tester.pump();
   await _choose(tester, SemanticsIds.sheetConfirm);
 }

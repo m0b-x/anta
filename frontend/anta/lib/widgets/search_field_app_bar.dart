@@ -7,14 +7,14 @@ import '../controllers/in_place_search_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/item_label.dart';
 import '../models/search_scope.dart';
-import '../services/shell_controller.dart';
 import 'app_bar_heading.dart';
 import 'search_surface.dart';
 import 'toolbar_ends.dart';
 
 /// The bar a page wears while it is searching in place: a field where its
 /// title was, the scope chips under it, and a back arrow that leaves search
-/// rather than the page.
+/// rather than the page. Not for a list in a column of the Mac's shell, which
+/// is searched from the window's own field.
 ///
 /// It replaces the host's whole first sliver instead of dressing up a large
 /// title bar: `SliverAppBar.large` builds its `title` twice, so a [TextField]
@@ -62,24 +62,18 @@ class SearchFieldAppBar extends StatelessWidget {
       labelsInUse: labelsInUse,
       selectedLabels: selectedLabels,
     );
-    final isSeated = ShellSeat.of(context) != null;
-    // The chips' own in a column of the Mac's shell, where the toolbar's text
-    // stops growing with the zoom before theirs does.
-    final textScaler = isSeated ? MediaQuery.textScalerOf(context) : null;
     final showsChips = SearchScopeChips.shows(
       folderScope: folderScope,
       labelsInUse: labelsInUse,
     );
 
+    // Over the Mac's whole window a page searches by this bar too.
     return ToolbarEndsInset(
       child: SliverAppBar(
         pinned: true,
         automaticallyImplyLeading: false,
         toolbarHeight: AppBarMetrics.toolbarHeight,
-        // The ground of the page it is on.
-        backgroundColor: isSeated
-            ? colorScheme.rowGroup
-            : colorScheme.pageGround,
+        backgroundColor: colorScheme.pageGround,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         leading: IconButton(
@@ -108,16 +102,7 @@ class SearchFieldAppBar extends StatelessWidget {
                 preferredSize: const Size.fromHeight(
                   SearchScopeChips.preferredHeight,
                 ),
-                child: textScaler == null
-                    ? chips
-                    : Builder(
-                        builder: (context) => MediaQuery(
-                          data: MediaQuery.of(
-                            context,
-                          ).copyWith(textScaler: textScaler),
-                          child: chips,
-                        ),
-                      ),
+                child: chips,
               ),
       ),
     );

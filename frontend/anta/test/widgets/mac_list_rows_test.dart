@@ -1188,7 +1188,14 @@ void main() {
         await seated.openRecent(tester);
         await seated.openFolder(tester, 'training');
         await _select(tester, 'long');
-        await tester.scrollUntilVisible(_row('s45'), 60);
+        await tester.scrollUntilVisible(
+          _row('s45'),
+          60,
+          scrollable: find.descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          ),
+        );
         await _click(tester, 's45');
         expect(_filled(tester), contains('s45'));
       });

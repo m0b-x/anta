@@ -44,7 +44,6 @@ import '../widgets/list_column_body.dart';
 import '../widgets/note_row.dart';
 import '../widgets/search_field_app_bar.dart';
 import '../widgets/search_surface.dart';
-import '../widgets/toolbar_ends.dart';
 import '../widgets/toolbar_title.dart';
 import '../widgets/unified_app_bars.dart';
 
@@ -92,6 +91,8 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _scrollController = ScrollController();
 
+  /// Never made in a column of the Mac's shell, whose window has one search
+  /// field for all its lists.
   late final InPlaceSearchController _search = InPlaceSearchController(
     bloc: SearchBloc(
       searchService: GetIt.I<FolderSearchService>(),
@@ -100,7 +101,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     ),
   );
 
-  bool get _searching => _search.isSearching;
+  bool get _searching => !_isSeated && _search.isSearching;
 
   bool _swipeEnabled = true;
   bool _showNotePreview = SettingsKeys.defaultShowNotePreview;
@@ -251,10 +252,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     _shareFactsSub?.cancel();
     _reloadDebounce?.cancel();
     _openNote?.dispose();
+    if (_keys == null) _search.dispose();
     _keys?.dispose();
     _rings?.dispose();
     _partnerLook.dispose();
-    _search.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -344,7 +345,6 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   void _openSearch() {
     if (!_search.open(const SearchScope.everywhere())) return;
-    _keys?.isOn = false;
     _compensateBarSwap(searching: true);
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -354,7 +354,6 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   void _exitSearch() {
     if (!_search.leave()) return;
-    _keys?.isOn = true;
     _compensateBarSwap(searching: false);
     setState(() {});
   }
@@ -456,6 +455,12 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     final isSeated = _isSeated;
     final colorScheme = Theme.of(context).colorScheme;
 
+    Widget scrolling(List<Widget> slivers) => CustomScrollView(
+      controller: _scrollController,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+      slivers: slivers,
+    );
+
     final list = RefreshIndicator(
       edgeOffset: _searching || isSeated
           ? 0
@@ -469,46 +474,45 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       onRefresh: () async {
         _refreshByHand();
       },
-      child: BlocBuilder<SearchBloc, SearchState>(
-        bloc: _search.bloc,
-        buildWhen: (previous, current) => _searching,
-        builder: (context, searchState) => CustomScrollView(
-          controller: _scrollController,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-          slivers: _searching
-              ? [
-                  SearchFieldAppBar(
-                    search: _search,
-                    hintText: l10n.searchAll,
-                    selectedScope: searchState.scope,
-                    labelsInUse: searchState.labelsInUse,
-                    selectedLabels: searchState.labels,
-                    onLeave: _exitSearch,
-                  ),
-                  ...SearchSurface.resultSlivers(
-                    context,
-                    searchState,
-                    partnerLook: _partnerLook.value,
-                  ),
-                ]
-              : [
-                  if (!isSeated)
-                    FolderSliverAppBar(
-                      title: title,
-                      isRootPage: false,
-                      actions: [
-                        IconButton(
-                          icon: const Icon(Icons.search),
-                          tooltip: l10n.searchAll,
-                          onPressed: _openSearch,
+      child: isSeated
+          ? scrolling([_buildNotesSliver()])
+          : BlocBuilder<SearchBloc, SearchState>(
+              bloc: _search.bloc,
+              buildWhen: (previous, current) => _searching,
+              builder: (context, searchState) => scrolling(
+                _searching
+                    ? [
+                        SearchFieldAppBar(
+                          search: _search,
+                          hintText: l10n.searchAll,
+                          selectedScope: searchState.scope,
+                          labelsInUse: searchState.labelsInUse,
+                          selectedLabels: searchState.labels,
+                          onLeave: _exitSearch,
                         ),
-                        _buildOverflowMenu(context),
+                        ...SearchSurface.resultSlivers(
+                          context,
+                          searchState,
+                          partnerLook: _partnerLook.value,
+                        ),
+                      ]
+                    : [
+                        FolderSliverAppBar(
+                          title: title,
+                          isRootPage: false,
+                          actions: [
+                            IconButton(
+                              icon: const Icon(Icons.search),
+                              tooltip: l10n.searchAll,
+                              onPressed: _openSearch,
+                            ),
+                            _buildOverflowMenu(context),
+                          ],
+                        ),
+                        _buildNotesSliver(),
                       ],
-                    ),
-                  _buildNotesSliver(),
-                ],
-        ),
-      ),
+              ),
+            ),
     );
 
     final scaffold = Scaffold(
@@ -517,13 +521,10 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       // None in a column of the Mac's shell, where the sidebar is the drawer.
       drawer: _searching || isSeated ? null : const AppDrawer(),
       drawerEnableOpenDragGesture: !_searching && _swipeEnabled,
-      appBar: isSeated && !_searching
-          ? _buildListToolbar(context, title)
-          : null,
+      appBar: isSeated ? _buildListToolbar(context, title) : null,
       body: isSeated
           ? ListColumnBody(
               controller: _scrollController,
-              hasEdge: !_searching,
               child: Focus.withExternalFocusNode(
                 focusNode: _keys!.node,
                 autofocus: true,
@@ -534,32 +535,31 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           : list,
     );
 
-    final page = PopScope(
-      canPop: !_searching,
-      onPopInvokedWithResult: (didPop, result) {
-        // Every scope of the Mac's columns is told of one back, which is the
-        // shown page's.
-        if (!didPop && !_isCovered) _exitSearch();
-      },
-      child: scaffold,
-    );
+    // On the phone the root browser beneath answers, and the way back reads
+    // what came in.
+    if (isSeated) {
+      return ImportExportFeedback(
+        onImported: _scheduleReload,
+        child: scaffold,
+      );
+    }
     return BlocProvider<SearchBloc>.value(
       value: _search.bloc,
-      // On the phone the root browser beneath answers, and the way back reads
-      // what came in.
-      child: ShellSeat.of(context) == null
-          ? page
-          : ImportExportFeedback(onImported: _scheduleReload, child: page),
+      child: PopScope(
+        canPop: !_searching,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) _exitSearch();
+        },
+        child: scaffold,
+      ),
     );
   }
 
   /// The Mac's one bar for the list, as the folder browser has it: the title,
   /// with the number of notes the phone's page does not show, and no button to
-  /// make anything, for nothing here says where it would go. While the sidebar
-  /// is away Search is in More, as it is there (N19 of `docs/macos-notes.md`).
+  /// make anything, for nothing here says where it would go.
   PreferredSizeWidget _buildListToolbar(BuildContext context, String title) {
     final l10n = AppLocalizations.of(context)!;
-    final isSidebarAway = ToolbarEnds.of(context).leading > 0;
     return UnifiedAppBar.main(
       backgroundColor: Theme.of(context).colorScheme.rowGroup,
       excludeHeaderSemantics: true,
@@ -575,15 +575,6 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         },
       ),
       actions: [
-        if (!isSidebarAway)
-          AutomationId(
-            identifier: SemanticsIds.allNotesSearch,
-            child: IconButton(
-              icon: const Icon(Icons.search),
-              tooltip: l10n.searchAll,
-              onPressed: _openSearch,
-            ),
-          ),
         AutomationId(
           identifier: SemanticsIds.allNotesMore,
           child: PopupMenuButton<void>(
@@ -594,18 +585,6 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
             itemBuilder: (_) => [
-              if (isSidebarAway) ...[
-                PopupMenuItem<void>(
-                  height: AppTheme.menuItemHeight,
-                  onTap: _openSearch,
-                  child: FormMenuItemRow(
-                    identifier: SemanticsIds.listMenuSearch,
-                    icon: Icons.search,
-                    label: l10n.searchAll,
-                  ),
-                ),
-                PopupMenuDivider(height: AppTheme.menuDividerHeight),
-              ],
               PopupMenuItem<void>(
                 height: AppTheme.menuItemHeight,
                 onTap: _refreshByHand,

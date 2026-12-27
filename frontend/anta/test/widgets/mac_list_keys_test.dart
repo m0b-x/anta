@@ -848,7 +848,7 @@ void main() {
             const StubPage('over'),
             from: ShellColumn.list,
           ),
-          'the search': (tester, _) => SeatedListHarness.openSearch(tester),
+          'a search': (tester, _) => SeatedListHarness.search(tester, 'warm'),
         };
     for (final MapEntry(key: name, value: end) in ends.entries) {
       testWidgets('is called off by $name before the rows are read', (
@@ -1006,10 +1006,10 @@ void main() {
       final seated = await pump(tester);
       await seated.openFolder(tester, 'training');
       await _press(tester, down);
-      await SeatedListHarness.openSearch(tester);
+      await tester.tap(SeatedListHarness.searchField);
       await settle(tester);
-      expect(_listNode(tester).hasPrimaryFocus, isFalse);
-      expect(_listNode(tester).hasFocus, isTrue);
+      expect(SeatedListHarness.searchHasKeys(tester), isTrue);
+      expect(_listNode(tester).hasFocus, isFalse);
       await _press(tester, down);
       await _press(tester, enter);
       await _press(tester, LogicalKeyboardKey.backspace, held: command);

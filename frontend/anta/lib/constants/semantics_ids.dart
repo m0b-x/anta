@@ -154,6 +154,11 @@ abstract final class SemanticsIds {
   static const String searchOpen = 'search-open';
   static const String searchField = 'search-field';
 
+  /// The Mac's search: the button in the window's field that empties it, and
+  /// the chip over what was found that keeps to the folder it began in.
+  static const String searchClear = 'search-clear';
+  static const String searchScopeFolder = 'search-scope-folder';
+
   /// The note editor: the editing surface itself, the markdown toolbar under
   /// it, and the overflow menu that holds move/label/share/delete.
   static const String editorBody = 'editor-body';

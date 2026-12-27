@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -48,6 +49,7 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/utils/position_plan.dart';
+import 'package:anta/widgets/shell_search_field.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 
 import 'shell_harness.dart';
@@ -182,27 +184,22 @@ class SeatedListHarness {
     }
   }
 
-  /// Starts the search of the list that is shown: from the bar's button, or
-  /// from More, which has it while the sidebar is away.
-  static Future<void> openSearch(WidgetTester tester) async {
-    final button = find.descendant(
-      of: find.byType(AppBar),
-      matching: find.widgetWithIcon(IconButton, Icons.search),
-    );
-    if (button.evaluate().isEmpty) {
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byIcon(Icons.more_vert),
-        ),
-      );
-      await settle(tester);
-      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.listMenuSearch));
-    } else {
-      await tester.tap(button);
-    }
+  /// The window's search field, which is there while a notes list is.
+  static final Finder searchField = find.descendant(
+    of: find.byType(ShellSearchField),
+    matching: find.byType(EditableText),
+  );
+
+  /// Clicks the window's search field and types [query] into it in place of
+  /// what is there.
+  static Future<void> search(WidgetTester tester, String query) async {
+    await tester.tap(searchField, kind: PointerDeviceKind.mouse);
+    await tester.enterText(searchField, query);
     await settle(tester);
   }
+
+  static bool searchHasKeys(WidgetTester tester) =>
+      tester.widget<EditableText>(searchField).focusNode.hasPrimaryFocus;
 
   /// Opens the menu of [row] at its centre, by the mouse's second button.
   static Future<void> openRowMenu(WidgetTester tester, Finder row) async {
@@ -359,6 +356,21 @@ class NotesLibrary {
   /// Whether that is held in memory: a write lets it go until the next load,
   /// and nothing seems shared meanwhile.
   bool censusKnown = true;
+
+  /// The whole text of a note, by its id, where it is not its preview: what a
+  /// search in full reads, and a quick one does not.
+  final Map<String, String> texts = {};
+
+  /// What was searched for, each as its pass and the query.
+  final List<String> searches = [];
+
+  /// Holds back every search that is asked for while it is set, until it is
+  /// completed; the answer is of when it was asked for.
+  Completer<void>? searchGate;
+
+  /// While it is set the index of the texts is behind, and it is there once
+  /// this is completed.
+  Completer<void>? indexGate;
 
   /// The folders whose own row cannot be read.
   final Set<String> unreadable = {};
@@ -902,7 +914,11 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
 
   @override
   Future<List<ItemLabel>> labelsInUse({Set<String>? folderIds}) async =>
-      const [];
+      ItemLabel.inPaletteOrder({
+        for (final note in _library.notes.values)
+          if (note.label != ItemLabel.none)
+            if (folderIds?.contains(note.folderId) ?? true) note.label,
+      });
 
   @override
   Future<PaginatedNotes> loadNotesPaginated({
@@ -1167,7 +1183,8 @@ class RecordingReorders extends Fake implements MixedReorderService {
   }
 }
 
-/// Finds the notes whose title holds the query.
+/// Finds the notes that hold the query in their title, their preview or, in
+/// full, their text.
 class _Search extends Fake implements FolderSearchService {
   _Search(this._library);
 
@@ -1177,6 +1194,9 @@ class _Search extends Fake implements FolderSearchService {
   Future<void> catchUpIndex() async {}
 
   @override
+  Future<void> whenIndexed() async => _library.indexGate?.future;
+
+  @override
   Future<({List<SearchResult> results, bool incomplete})>
   quickSearchWithCoverage(
     String query, {
@@ -1184,15 +1204,66 @@ class _Search extends Fake implements FolderSearchService {
     Set<ItemLabel> labels = const {},
     int limit = FolderSearchService.quickHitLimit,
     bool caseSensitive = false,
-  }) async => (
-    results: [
+  }) => _find('quick', query, folderIds, labels, (note) => note.preview);
+
+  @override
+  Future<({List<SearchResult> results, bool incomplete})> searchWithCoverage(
+    String query, {
+    SearchFilter? filter,
+    int limit = 50,
+    bool caseSensitive = false,
+  }) => _find(
+    'full',
+    query,
+    filter?.folderIds,
+    filter?.labels ?? const {},
+    (note) => _library.texts[note.id] ?? note.preview,
+  );
+
+  Future<({List<SearchResult> results, bool incomplete})> _find(
+    String pass,
+    String query,
+    Set<String>? folderIds,
+    Set<ItemLabel> labels,
+    String Function(NoteMetadata note) textOf,
+  ) async {
+    _library.searches.add('$pass $query');
+    final results = [
       for (final note in _library.notes.values)
         if (folderIds?.contains(note.folderId) ?? true)
-          if (note.title.toLowerCase().contains(query.toLowerCase()))
-            SearchResult(metadata: note, matches: const [], relevanceScore: 1),
-    ],
-    incomplete: false,
-  );
+          if (labels.isEmpty || labels.contains(note.label))
+            if (_matches(query, note, textOf(note)) case final matches
+                when matches.isNotEmpty)
+              SearchResult(metadata: note, matches: matches, relevanceScore: 1),
+    ];
+    if (_library.searchGate case final gate?) await gate.future;
+    return (results: results, incomplete: _library.indexGate != null);
+  }
+
+  /// Where [query] is, each match with as much of the text around it as the
+  /// real ones have.
+  static List<SearchMatch> _matches(
+    String query,
+    NoteMetadata note,
+    String text,
+  ) => [
+    for (final (type, text) in [
+      (SearchMatchType.title, note.title),
+      (SearchMatchType.content, text),
+    ])
+      if (text.toLowerCase().indexOf(query.toLowerCase()) case final at
+          when at >= 0)
+        if (math.max(0, at - 30) case final from)
+          SearchMatch(
+            text: text.substring(
+              from,
+              math.min(text.length, at + query.length + 30),
+            ),
+            startIndex: at - from,
+            endIndex: at - from + query.length,
+            type: type,
+          ),
+  ];
 }
 
 /// The folder picker's index, which nobody searches here.

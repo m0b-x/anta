@@ -240,5 +240,9 @@ class SearchConstants {
   static const double quickBodyWeight = 1.0;
   static const double quickTagWeight = 0.0;
 
+  /// The most characters a result's one line of text has before the hit on the
+  /// Mac: its column is narrow, and more would push the hit out of it.
+  static const int searchHitLead = 12;
+
   SearchConstants._();
 }

@@ -36,11 +36,16 @@ class _CutTextTooltipState extends State<CutTextTooltip> {
     if (isCut != _isCut) setState(() => _isCut = isCut);
   }
 
+  /// Without what is drawn in the text and is no letter, a face before it.
+  String get _whole =>
+      widget.child.data ??
+      widget.child.textSpan!.toPlainText(includePlaceholders: false);
+
   @override
   Widget build(BuildContext context) => MouseRegion(
     onEnter: _look,
     child: Tooltip(
-      message: _isCut ? widget.child.data! : '',
+      message: _isCut ? _whole : '',
       excludeFromSemantics: true,
       child: widget.child,
     ),

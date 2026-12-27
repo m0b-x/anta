@@ -71,9 +71,19 @@ const Map<Enum, PlaceRule> shellPlaces = {
 
 /// One page in a column.
 class ColumnEntry {
-  ColumnEntry(this.page, {this.destination, this.openedFrom});
+  ColumnEntry(
+    this.page, {
+    this.destination,
+    this.openedFrom,
+    this.isSearch = false,
+  });
 
   final Widget page;
+
+  /// Whether [page] is what the window's search found, over the list it began
+  /// in: no place of its own, and gone with whatever is picked for the column
+  /// ([ShellController.showFound]).
+  final bool isSearch;
 
   /// The column that asked for the page, null when none did: a page the list
   /// opened beside itself takes no keys, and one the detail opened does.
@@ -245,9 +255,11 @@ class ShellController extends ChangeNotifier {
   /// What the navigation history records beneath the root's routes: the list
   /// column's pages, then the detail's. A null is a page that cannot be
   /// rebuilt, where recording stops. The root browser is left out, as the
-  /// phone's home is: every launch starts there.
+  /// phone's home is: every launch starts there. So is a search, which the
+  /// phone does not record either: a note opened from it is.
   List<NavDestination?> get path => [
-    for (final entry in _pages.skip(section == null ? 1 : 0)) entry.destination,
+    for (final entry in _pages.skip(section == null ? 1 : 0))
+      if (!entry.isSearch) entry.destination,
   ];
 
   /// Moves on every pick, placement and way back, one that changes nothing or
@@ -279,6 +291,18 @@ class ShellController extends ChangeNotifier {
   /// moves by it, so this notifier is silent, but the keys do: they go to the
   /// list as when its row opens another page (D40 of `docs/macos-seam.md`).
   Listenable get listAskedAgain => _listAskedAgain;
+
+  final _Signal _listPicked = _Signal();
+
+  /// Tells that a page is picked for the list column, before it is there and
+  /// where it was there already, of which this notifier says nothing: a
+  /// section, or a folder over the list. What a search has over the list goes
+  /// with it, and what one is still to find is not wanted any more.
+  Listenable get listPicked => _listPicked;
+
+  /// Puts a query into the window's search field and answers it in full.
+  /// The shell's to set, which draws the field; null while none is mounted.
+  ValueChanged<String>? onSearchAsked;
 
   ShellColumn? _landed;
 
@@ -335,6 +359,7 @@ class ShellController extends ChangeNotifier {
     if (_ownsSidebarHidden) isSidebarHidden.dispose();
     _contentStart.dispose();
     _listAskedAgain.dispose();
+    _listPicked.dispose();
     super.dispose();
   }
 
@@ -585,6 +610,23 @@ class ShellController extends ChangeNotifier {
     return entries.last.left;
   }
 
+  /// Lays [page], what the window's search found, over the list that is shown,
+  /// and answers its entry; null where there is no list. The list beneath is
+  /// covered like one under a folder, and is as it was once the entry leaves.
+  ///
+  /// No pick, as [_leave] is none: it comes when the search has its answer,
+  /// which may be under a dialog, and while a pick waits for a guard.
+  ColumnEntry? showFound(Widget page) {
+    if (_list.isEmpty) return null;
+    final entry = ColumnEntry(
+      page,
+      openedFrom: ShellColumn.list,
+      isSearch: true,
+    );
+    _showIn(ShellColumn.list, [..._list, entry]);
+    return entry;
+  }
+
   /// Brings the selected section's own page back from under what lies over it
   /// in its column; the other column keeps what it shows.
   void showSection() => _toFirst(
@@ -608,6 +650,7 @@ class ShellController extends ChangeNotifier {
         going: () => _stack(column).skip(1).toList(),
         carryOut: () {
           _landed = column;
+          if (column == ShellColumn.list) _listPicked.send();
           final pages = _stack(column);
           if (pages.length < 2) return;
           _showIn(column, [pages.first]);
@@ -840,6 +883,7 @@ class ShellController extends ChangeNotifier {
       carryOut: () {
         _landed = column;
         final hasList = column == ShellColumn.list;
+        _listPicked.send();
         _show(
           list: hasList ? entries : const [],
           detail: hasList ? const [] : entries,
@@ -870,15 +914,21 @@ class ShellController extends ChangeNotifier {
     );
   }
 
-  /// Seats [entry] over the top page of [column]. Nothing goes, so it waits
-  /// for nobody, and only calls off what is pending.
+  /// Seats [entry] over the top page of [column]. Nothing goes but a search,
+  /// which keeps nothing, so it waits for nobody, and only calls off what is
+  /// pending.
   void _cover(ColumnEntry entry, ShellColumn column) => _move(
     _Move(
       LeaveReason.replaced,
       going: () => const [],
       carryOut: () {
         _landed = column;
-        _showIn(column, [..._stack(column), entry]);
+        if (column == ShellColumn.list) _listPicked.send();
+        _showIn(column, [
+          for (final page in _stack(column))
+            if (!page.isSearch) page,
+          entry,
+        ]);
       },
       drop: () => entry._left.complete(),
     ),

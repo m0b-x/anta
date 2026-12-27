@@ -18,6 +18,7 @@ import 'package:anta/models/export_format.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/pages/search_results_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/note_storage_service.dart';
@@ -31,12 +32,9 @@ import 'package:anta/widgets/folder_sliver_app_bar.dart';
 import 'package:anta/widgets/list_column_body.dart';
 import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
-import 'package:anta/widgets/search_field_app_bar.dart';
-import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -1562,7 +1560,10 @@ void main() {
         ),
       );
       await settle(tester);
-      final field = find.byType(EditableText);
+      final field = find.descendant(
+        of: find.bySemanticsIdentifier(SemanticsIds.shellDetail),
+        matching: find.byType(EditableText),
+      );
       await tester.tap(field);
       await tester.enterText(field, 'squat, bench');
       final typed = tester.state<EditableTextState>(field);
@@ -1997,10 +1998,10 @@ void main() {
       seated,
     ) async {
       await seated.openFolder(tester, 'training');
-      await SeatedListHarness.openSearch(tester);
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
+      await SeatedListHarness.search(tester, 'warm');
+      expect(find.byType(SearchResultsPage), findsOneWidget);
       await _systemBack(tester);
-      expect(find.byType(SearchFieldAppBar), findsNothing);
+      expect(find.byType(SearchResultsPage), findsNothing);
       expect(_bar(tester).title, 'Training');
 
       await _selectFirstNote(tester);
@@ -2012,11 +2013,11 @@ void main() {
 
     inTheList('ends a search in All notes', (tester, seated) async {
       await seated.openAllNotes(tester);
-      await SeatedListHarness.openSearch(tester);
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
+      await SeatedListHarness.search(tester, 'warm');
+      expect(find.byType(SearchResultsPage), findsOneWidget);
       await _systemBack(tester);
 
-      expect(find.byType(SearchFieldAppBar), findsNothing);
+      expect(find.byType(SearchResultsPage), findsNothing);
       expect(_stack(seated, ShellColumn.list), ['allNotes']);
     });
 
@@ -2046,17 +2047,9 @@ void main() {
       }
     });
 
-    inTheList('leaves the folder on top, and the one beneath keeps its search '
-        'and its selection', (tester, seated) async {
+    inTheList('leaves the folder on top, and the one beneath keeps its '
+        'selection', (tester, seated) async {
       final winter = await seated.openFolder(tester, 'winter');
-      await SeatedListHarness.openSearch(tester);
-      await _toFolder(tester, winter, 'week', 'Week 1');
-      expect(find.byType(SearchFieldAppBar), findsNothing);
-      await _systemBack(tester);
-      expect(_stack(seated, ShellColumn.list), ['winter']);
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
-      await _systemBack(tester);
-
       await _selectFirstNote(tester);
       await _toFolder(tester, winter, 'week', 'Week 1');
       await _systemBack(tester);
@@ -2064,39 +2057,28 @@ void main() {
       expect(_selected(tester), 1);
     });
 
-    inTheList('leaves the search of All notes alone under a folder', (
-      tester,
-      seated,
-    ) async {
-      final all = await seated.openAllNotes(tester);
-      await SeatedListHarness.openSearch(tester);
-      await _toFolder(tester, all, 'week', 'Week 1');
-      await _systemBack(tester);
-      expect(_stack(seated, ShellColumn.list), ['allNotes']);
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
-    });
-
-    inTheList('the shell\'s own back asks the page on top alone: its search '
-        'first, then the page', (tester, seated) async {
+    inTheList('the shell\'s own back ends the search first, then leaves the '
+        'page', (tester, seated) async {
       await seated.openFolder(tester, 'winter');
       await _openRow(tester, 'Week 1');
-      await SeatedListHarness.openSearch(tester);
+      await SeatedListHarness.search(tester, 'warm');
 
       await _goBack(tester);
-      expect(find.byType(SearchFieldAppBar), findsNothing);
+      expect(find.byType(SearchResultsPage), findsNothing);
       expect(_stack(seated, ShellColumn.list), ['winter', 'week']);
       await _goBack(tester);
       expect(_stack(seated, ShellColumn.list), ['winter']);
     });
 
-    inTheList('today: the shell\'s own back does not end the search of a '
-        'section\'s own page', (tester, seated) async {
+    inTheList('the shell\'s own back ends the search over a section\'s own '
+        'page', (tester, seated) async {
       await seated.openFolder(tester, 'training');
-      await SeatedListHarness.openSearch(tester);
+      await SeatedListHarness.search(tester, 'warm');
 
-      expect(await AppNavigator.goBack(), isFalse);
+      expect(await AppNavigator.goBack(), isTrue);
       await settle(tester);
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
+      expect(find.byType(SearchResultsPage), findsNothing);
+      expect(await AppNavigator.goBack(), isFalse);
     });
   });
 
@@ -2197,79 +2179,6 @@ void main() {
       await settle(tester);
 
       expect(_notesRead(seated).toSet(), {'money 1×20'});
-    });
-  });
-
-  group('search', () {
-    Future<void> search(WidgetTester tester, String query) async {
-      await SeatedListHarness.openSearch(tester);
-      await tester.enterText(_searchField, query);
-      await settle(tester);
-    }
-
-    inTheList('finds a note in the folder and below it, with the keys in its '
-        'field', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await SeatedListHarness.openSearch(tester);
-      expect(_searchHasKeys(tester), isTrue);
-
-      await tester.enterText(_searchField, 'warm');
-      await settle(tester);
-      expect(find.widgetWithText(SearchResultRow, 'Warm-up'), findsOneWidget);
-      expect(find.byType(SearchResultRow), findsOneWidget);
-    });
-
-    inTheList('finds a note in All notes', (tester, seated) async {
-      await seated.openAllNotes(tester);
-      await SeatedListHarness.openSearch(tester);
-      await tester.enterText(_searchField, 'january');
-      await settle(tester);
-
-      expect(find.widgetWithText(SearchResultRow, 'January'), findsOneWidget);
-    });
-
-    inTheList('today: Escape does nothing to it', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await search(tester, 'warm');
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await settle(tester);
-
-      expect(find.byType(SearchFieldAppBar), findsOneWidget);
-      expect(find.byType(SearchResultRow), findsOneWidget);
-      expect(_searchHasKeys(tester), isTrue);
-    });
-
-    inTheList('today: it stays open behind the hit it opened, which keeps its '
-        'old title when the note gets another', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await search(tester, 'warm');
-      seated.library.forgetReads();
-      await tester.tap(find.byType(SearchResultRow));
-      await settle(tester);
-
-      expect(_stack(seated, ShellColumn.detail), ['w1']);
-      expect(find.byType(SearchResultRow), findsOneWidget);
-      expect(_searchHasKeys(tester), isFalse);
-
-      seated.library.retitle('w1', 'Warm-up, longer');
-      await settle(tester);
-      expect(find.widgetWithText(SearchResultRow, 'Warm-up'), findsOneWidget);
-    });
-
-    inTheList('lets the keys go under a page over it, and is run again when '
-        'that leaves', (tester, seated) async {
-      await seated.openFolder(tester, 'training');
-      await search(tester, 'warm');
-
-      seated.shell.cover(const StubPage('over'), from: ShellColumn.list);
-      await settle(tester);
-      seated.library.retitle('w1', 'Warm-up, longer');
-      await _goBack(tester);
-      expect(_searchHasKeys(tester), isFalse);
-      expect(
-        find.widgetWithText(SearchResultRow, 'Warm-up, longer'),
-        findsOneWidget,
-      );
     });
   });
 
@@ -2757,19 +2666,6 @@ double _offset(WidgetTester tester) => tester
     .widget<CustomScrollView>(find.byType(CustomScrollView))
     .controller!
     .offset;
-
-final Finder _searchField = find.descendant(
-  of: find.byType(SearchFieldAppBar),
-  matching: find.byType(TextField),
-);
-
-bool _searchHasKeys(WidgetTester tester) => tester
-    .state<EditableTextState>(
-      find.descendant(of: _searchField, matching: find.byType(EditableText)),
-    )
-    .widget
-    .focusNode
-    .hasFocus;
 
 /// Whether [page], or anything on it, has the keys.
 bool _hasKeys(Element page) => FocusScope.of(page).hasFocus;

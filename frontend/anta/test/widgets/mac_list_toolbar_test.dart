@@ -9,6 +9,7 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/pages/search_results_page.dart';
 import 'package:anta/services/move_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_sidebar.dart';
@@ -18,8 +19,6 @@ import 'package:anta/widgets/folder_overflow_menu.dart';
 import 'package:anta/widgets/folder_row.dart';
 import 'package:anta/widgets/list_column_body.dart';
 import 'package:anta/widgets/note_row.dart';
-import 'package:anta/widgets/search_field_app_bar.dart';
-import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
@@ -91,23 +90,12 @@ void main() {
           ..addNote('h1', 'Her note', folderId: 'hers'),
       );
       await seated.openRoot(tester);
-      expect(buttons(tester), [
-        l10n.newFolder,
-        '(${l10n.newNote})',
-        l10n.searchAll,
-        more,
-      ]);
+      expect(buttons(tester), [l10n.newFolder, '(${l10n.newNote})', more]);
       await seated.openFolder(tester, 'training');
-      expect(buttons(tester), [
-        l10n.newFolder,
-        l10n.newNote,
-        l10n.searchInFolder,
-        more,
-      ]);
+      expect(buttons(tester), [l10n.newFolder, l10n.newNote, more]);
       for (final open in [seated.openAllNotes, seated.openRecent]) {
         await open(tester);
-        expect(buttons(tester), [l10n.searchAll, more]);
-        expect(_id(SemanticsIds.allNotesSearch), findsOneWidget);
+        expect(buttons(tester), [more]);
         expect(_id(SemanticsIds.allNotesMore), findsOneWidget);
       }
 
@@ -116,7 +104,6 @@ void main() {
       expect(buttons(tester), [
         '(${l10n.newFolder})',
         '(${l10n.newNote})',
-        l10n.searchInFolder,
         more,
       ]);
       final line = tester.getRect(_id(SemanticsIds.browserPartnerLine));
@@ -138,7 +125,7 @@ void main() {
         of: _bar,
         matching: find.byType(IconButton),
       );
-      final rects = [for (var i = 0; i < 4; i++) tester.getRect(found.at(i))];
+      final rects = [for (var i = 0; i < 3; i++) tester.getRect(found.at(i))];
       for (final (i, rect) in rects.indexed) {
         expect(rect.size, const Size.square(28), reason: 'button $i');
         expect(rect.center.dy, AppBarMetrics.toolbarHeight / 2);
@@ -148,7 +135,6 @@ void main() {
       for (final icon in [
         Icons.create_new_folder_outlined,
         Icons.note_add_outlined,
-        Icons.search,
         Icons.more_vert,
       ]) {
         expect(_glyph(tester, icon), colors.onSurfaceVariant, reason: '$icon');
@@ -166,7 +152,7 @@ void main() {
       await seated.openFolder(tester, 'training');
       await tester.tap(_id(SemanticsIds.createFolder));
       await settle(tester);
-      await tester.enterText(find.byType(TextField), 'Autumn');
+      await tester.enterText(_dialogField, 'Autumn');
       await settle(tester);
       await tester.tap(find.text(l10n.create));
       await settle(tester);
@@ -294,12 +280,13 @@ void main() {
       expect(buttons(tester), [l10n.newFolder, more]);
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
-      expect(firstEntries(tester), [l10n.searchAll]);
+      expect(_id(SemanticsIds.listMenuNewFolder), findsNothing);
+      expect(_id(SemanticsIds.listMenuSearch), findsNothing);
       await tester.tapAt(const Offset(600, 400));
       await settle(tester);
       await tester.tap(_id(SemanticsIds.createFolder));
       await settle(tester);
-      expect(find.byType(TextField), findsOneWidget);
+      expect(_dialogField, findsOneWidget);
       await tester.tap(find.text(l10n.cancel));
       await settle(tester);
 
@@ -308,10 +295,10 @@ void main() {
       expect(tester.getRect(_title).left, 79 + ShellMetrics.sidebarShowExtent);
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
-      expect(firstEntries(tester), [l10n.newFolder, l10n.searchInFolder]);
+      expect(firstEntries(tester), [l10n.newFolder]);
       await tester.tap(_id(SemanticsIds.listMenuNewFolder));
       await settle(tester);
-      expect(find.byType(TextField), findsOneWidget);
+      expect(_dialogField, findsOneWidget);
       await tester.tap(find.text(l10n.cancel));
       await settle(tester);
 
@@ -320,7 +307,8 @@ void main() {
         expect(buttons(tester), [more]);
         await tester.tap(_id(SemanticsIds.allNotesMore));
         await settle(tester);
-        expect(firstEntries(tester), [l10n.searchAll]);
+        expect(find.byType(PopupMenuItem<void>), findsOneWidget);
+        expect(_id(SemanticsIds.listMenuRefresh), findsOneWidget);
         await tester.tapAt(const Offset(600, 400));
         await settle(tester);
       }
@@ -329,33 +317,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
-      expect(firstEntries(tester), ['(disabled)', l10n.searchInFolder]);
-    });
-
-    testWidgets('with the sidebar away start a search from More, with the keys '
-        'in its field', (tester) async {
-      final seated = await pump(tester, surface: small);
-      for (final (open, more, query, found) in [
-        (seated.openRoot, SemanticsIds.folderMore, 'jan', 'January'),
-        (
-          (WidgetTester tester) => seated.openFolder(tester, 'training'),
-          SemanticsIds.folderMore,
-          'warm',
-          'Warm-up',
-        ),
-        (seated.openAllNotes, SemanticsIds.allNotesMore, 'jan', 'January'),
-      ]) {
-        await open(tester);
-        await tester.tap(_id(more));
-        await settle(tester);
-        await tester.tap(_id(SemanticsIds.listMenuSearch));
-        await settle(tester);
-        final field = tester.widget<EditableText>(find.byType(EditableText));
-        expect(field.focusNode.hasPrimaryFocus, isTrue, reason: found);
-        await tester.enterText(find.byType(EditableText), query);
-        await settle(tester);
-        expect(find.widgetWithText(SearchResultRow, found), findsOneWidget);
-      }
+      expect(firstEntries(tester), ['(disabled)']);
     });
 
     testWidgets('with the sidebar there have none in More', (tester) async {
@@ -465,8 +427,8 @@ void main() {
 
         await seated.openFolder(tester, 'training');
         expect(ground(), colors.rowGroup);
-        await SeatedListHarness.openSearch(tester);
-        expect(find.byType(SearchFieldAppBar), findsOneWidget);
+        await SeatedListHarness.search(tester, 'warm');
+        expect(find.byType(SearchResultsPage), findsOneWidget);
         expect(ground(), colors.rowGroup);
         await seated.openFolder(tester, 'money');
         await SeatedListHarness.selectRow(
@@ -976,8 +938,7 @@ void main() {
       tester,
     ) async {
       await openDeep(tester);
-      await tester.tap(_id(SemanticsIds.searchOpen));
-      await settle(tester);
+      await SeatedListHarness.search(tester, 'warm');
       expect(find.byType(FolderPathLine), findsNothing);
     });
 
@@ -1363,6 +1324,11 @@ const _long = 'Preparation for the spring half marathon and what comes after';
 
 Finder _id(String identifier) => find.bySemanticsIdentifier(identifier);
 
+/// The field of the dialog that is up; the window has one of its own.
+final Finder _dialogField = find.descendant(
+  of: find.byType(AlertDialog),
+  matching: find.byType(TextField),
+);
 final Finder _bar = find.byType(UnifiedAppBar);
 final Finder _title = find.byType(ToolbarTitle);
 

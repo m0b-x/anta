@@ -15,7 +15,6 @@ class ListColumnBody extends StatelessWidget {
     super.key,
     required this.controller,
     this.pinned = const [],
-    this.hasEdge = true,
     required this.child,
   });
 
@@ -23,9 +22,6 @@ class ListColumnBody extends StatelessWidget {
   final ScrollController controller;
 
   final List<Widget> pinned;
-
-  /// False for a list that begins with a bar of its own.
-  final bool hasEdge;
 
   final Widget child;
 
@@ -41,11 +37,7 @@ class ListColumnBody extends StatelessWidget {
         children: pinned,
       ),
       Expanded(
-        child: _ScrollEdge(
-          controller: controller,
-          isDrawn: hasEdge,
-          child: child,
-        ),
+        child: _ScrollEdge(controller: controller, child: child),
       ),
     ],
   );
@@ -54,14 +46,9 @@ class ListColumnBody extends StatelessWidget {
 /// The line over [child] while it is scrolled, taking no room of it, so that
 /// nothing moves as it comes and goes.
 class _ScrollEdge extends StatefulWidget {
-  const _ScrollEdge({
-    required this.controller,
-    required this.isDrawn,
-    required this.child,
-  });
+  const _ScrollEdge({required this.controller, required this.child});
 
   final ScrollController controller;
-  final bool isDrawn;
   final Widget child;
 
   @override
@@ -118,7 +105,7 @@ class _ScrollEdgeState extends State<_ScrollEdge> {
           child: widget.child,
         ),
       ),
-      if (widget.isDrawn && _isScrolled)
+      if (_isScrolled)
         Align(
           alignment: Alignment.topCenter,
           child: IgnorePointer(

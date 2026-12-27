@@ -97,9 +97,6 @@ class ListKeys {
   ({bool toLast, bool picks})? _goal;
   bool _isDisposed = false;
 
-  /// Off while a search has its results where the rows were.
-  set isOn(bool isOn) => node.canRequestFocus = isOn;
-
   /// Has the list take the keys, for the next one to be meant for it: a click
   /// leaves them where they were.
   void take() => node.requestFocus();

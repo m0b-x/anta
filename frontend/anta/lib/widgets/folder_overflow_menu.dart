@@ -15,7 +15,6 @@ import 'form_menu_item.dart';
 
 enum _FolderMenuAction {
   newFolder,
-  search,
   sort,
   select,
   moveHistory,
@@ -102,7 +101,6 @@ class FolderOverflowMenu extends StatelessWidget {
     required this.onImport,
     this.onSettings,
     this.onNewFolder,
-    this.onSearch,
     this.onRefresh,
     this.onRenameFolder,
     this.onMoveFolder,
@@ -139,12 +137,11 @@ class FolderOverflowMenu extends StatelessWidget {
   final VoidCallback onMoveHistory;
   final VoidCallback onImport;
 
-  /// Null leaves the entry out, as it does for the three after it: where there
-  /// is no drawer to open, where the bar has the button for a new folder or
-  /// for the search itself, and where a pull reads the list again.
+  /// Null leaves the entry out, as it does for the two after it: where there
+  /// is no drawer to open, where the bar has the button for a new folder
+  /// itself, and where a pull reads the list again.
   final VoidCallback? onSettings;
   final VoidCallback? onNewFolder;
-  final VoidCallback? onSearch;
   final VoidCallback? onRefresh;
   final VoidCallback? onRenameFolder;
   final VoidCallback? onMoveFolder;
@@ -189,8 +186,6 @@ class FolderOverflowMenu extends StatelessWidget {
         switch (action) {
           case _FolderMenuAction.newFolder:
             onNewFolder?.call();
-          case _FolderMenuAction.search:
-            onSearch?.call();
           case _FolderMenuAction.refresh:
             onRefresh?.call();
           case _FolderMenuAction.sort:
@@ -225,15 +220,7 @@ class FolderOverflowMenu extends StatelessWidget {
             enabled: !readOnly,
             identifier: SemanticsIds.listMenuNewFolder,
           ),
-        if (onSearch != null)
-          _row(
-            colorScheme,
-            value: _FolderMenuAction.search,
-            icon: Icons.search,
-            label: isRootPage ? l10n.searchAll : l10n.searchInFolder,
-            identifier: SemanticsIds.listMenuSearch,
-          ),
-        if (onNewFolder != null || onSearch != null)
+        if (onNewFolder != null)
           PopupMenuDivider(height: AppTheme.menuDividerHeight),
         _row(
           colorScheme,

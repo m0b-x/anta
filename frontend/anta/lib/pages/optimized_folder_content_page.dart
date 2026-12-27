@@ -353,7 +353,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// Search runs on a bloc of this page's own, so results never touch the
   /// folder list underneath and query, scope and scroll all survive pushing
-  /// a note and coming back — the page stays mounted below it.
+  /// a note and coming back — the page stays mounted below it. Never made in
+  /// a column of the Mac's shell, whose window has one search field for all
+  /// its lists.
   late final InPlaceSearchController _search = InPlaceSearchController(
     bloc: SearchBloc(
       searchService: GetIt.I<FolderSearchService>(),
@@ -362,7 +364,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     ),
   );
 
-  bool get _searching => _search.isSearching;
+  bool get _searching => !_isSeated && _search.isSearching;
 
   // Latest visible items, kept up to date by [_buildFoldersSection] and
   // [_buildNotesSection] so SelectAll can act on them without re-querying.
@@ -1041,13 +1043,11 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   }
 
   void _openSearch() {
-    _picks?.callOff();
     if (_selection.isActive) {
       _selection.clear();
       _compensateBarSwap(_BarMode.normal);
     }
     if (!_search.open(_folderScope ?? const SearchScope.everywhere())) return;
-    _keys?.isOn = false;
     _compensateBarSwap();
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1062,8 +1062,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// skip giving the folder list its offset back before the selection swap
   /// measures from it. Selection and search are mutually exclusive.
   void _leaveSearch() {
-    if (!_search.leave()) return;
-    _keys?.isOn = true;
+    if (!_searching) return;
+    _search.leave();
     _compensateBarSwap(_BarMode.normal);
   }
 
@@ -1332,12 +1332,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     _draggedFolders.drop();
     _draggedNotes.drop();
     _openNote?.dispose();
+    if (_keys == null) _search.dispose();
     _keys?.dispose();
     _picks?.dispose();
     _rings?.dispose();
     _partnerLook.dispose();
     _selection.dispose();
-    _search.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -1454,7 +1454,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// Whether Select All is the list's to answer, which the menu bar asks: with
   /// the keys in it, and something there that can be picked.
   bool _mayPickAll() =>
-      !_searching &&
       AppCommands.hasKeys(_keys!.node) &&
       _pickable.any((row) => row.ref != null);
 
@@ -1971,6 +1970,18 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     // is one list and says in its toolbar what is picked.
     final isSelecting = _selection.isActive && !isSeated;
 
+    Widget scrolling(List<Widget> slivers) => CustomScrollView(
+      controller: _scrollController,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+      slivers: slivers,
+    );
+    List<Widget> rows() => holding
+        ? const []
+        : [
+            ..._buildContentSlivers(isSelecting: isSelecting),
+            _buildEmptyStateSection(),
+          ];
+
     final list = RefreshIndicator(
       // Without this the spinner would drop from the very top of the body,
       // which the expanded bar covers.
@@ -1986,55 +1997,57 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       onRefresh: () async {
         _refreshByHand();
       },
-      child: BlocBuilder<SearchBloc, SearchState>(
-        bloc: _search.bloc,
-        buildWhen: (previous, current) => _searching,
-        builder: (context, searchState) => CustomScrollView(
-          controller: _scrollController,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-          slivers: _searching
-              ? [
-                  SearchFieldAppBar(
-                    search: _search,
-                    hintText: isRootPage
-                        ? AppLocalizations.of(context)!.searchAll
-                        : AppLocalizations.of(context)!.searchInFolder,
-                    selectedScope: searchState.scope,
-                    folderScope: _folderScope,
-                    labelsInUse: searchState.labelsInUse,
-                    selectedLabels: searchState.labels,
-                    onLeave: _exitSearch,
-                  ),
-                  ...SearchSurface.resultSlivers(
-                    context,
-                    searchState,
-                    partnerLook: _partnerLook.value,
-                  ),
-                ]
-              : [
-                  if (!isSelecting && !isSeated)
-                    FolderSliverAppBar(
-                      title: _title(context),
-                      isRootPage: isRootPage,
-                      eyebrow: isRootPage ? null : _eyebrowLabel(context),
-                      onShowAncestors: isRootPage ? null : _showAncestorMenu,
-                      actions: [_buildSearchButton(), _buildOverflowMenu()],
-                    ),
-                  if (_readOnly && !isSelecting && !holding && !isSeated) ...[
-                    PinnedHeaderSliver(child: _buildPartnerLine(context)),
-                    // The air one group leaves the next, so the band does
-                    // not sit tight on the first section's label.
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: RowMetrics.groupGap),
-                    ),
-                  ],
-                  if (!holding) ...[
-                    ..._buildContentSlivers(isSelecting: isSelecting),
-                    _buildEmptyStateSection(),
-                  ],
-                ],
-        ),
-      ),
+      child: isSeated
+          ? scrolling(rows())
+          : BlocBuilder<SearchBloc, SearchState>(
+              bloc: _search.bloc,
+              buildWhen: (previous, current) => _searching,
+              builder: (context, searchState) => scrolling(
+                _searching
+                    ? [
+                        SearchFieldAppBar(
+                          search: _search,
+                          hintText: isRootPage
+                              ? AppLocalizations.of(context)!.searchAll
+                              : AppLocalizations.of(context)!.searchInFolder,
+                          selectedScope: searchState.scope,
+                          folderScope: _folderScope,
+                          labelsInUse: searchState.labelsInUse,
+                          selectedLabels: searchState.labels,
+                          onLeave: _exitSearch,
+                        ),
+                        ...SearchSurface.resultSlivers(
+                          context,
+                          searchState,
+                          partnerLook: _partnerLook.value,
+                        ),
+                      ]
+                    : [
+                        if (!isSelecting)
+                          FolderSliverAppBar(
+                            title: _title(context),
+                            isRootPage: isRootPage,
+                            eyebrow: isRootPage ? null : _eyebrowLabel(context),
+                            onShowAncestors: isRootPage
+                                ? null
+                                : _showAncestorMenu,
+                            actions: [
+                              _buildSearchButton(),
+                              _buildOverflowMenu(),
+                            ],
+                          ),
+                        if (_readOnly && !isSelecting && !holding) ...[
+                          PinnedHeaderSliver(child: _buildPartnerLine(context)),
+                          // The air one group leaves the next, so the band does
+                          // not sit tight on the first section's label.
+                          SliverToBoxAdapter(
+                            child: SizedBox(height: RowMetrics.groupGap),
+                          ),
+                        ],
+                        ...rows(),
+                      ],
+              ),
+            ),
     );
 
     final scaffold = Scaffold(
@@ -2055,7 +2068,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onSelectAll: _selectAll,
               onDeselectAll: _selection.deselectAll,
             )
-          : isSeated && !_searching
+          : isSeated
           ? _selection.isActive
                 ? SelectionToolbar(
                     title: _title(context),
@@ -2075,13 +2088,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onTap: _onGroundClick,
               child: ListColumnBody(
                 controller: _scrollController,
-                hasEdge: !_searching,
                 pinned: [
-                  if (!_searching)
-                    if (_pathAbove case final path?)
-                      FolderPathLine(names: path, onTap: _showAncestorMenu),
-                  if (_readOnly && !_searching && !holding)
-                    _buildPartnerLine(context),
+                  if (_pathAbove case final path?)
+                    FolderPathLine(names: path, onTap: _showAncestorMenu),
+                  if (_readOnly && !holding) _buildPartnerLine(context),
                 ],
                 child: Focus.withExternalFocusNode(
                   focusNode: _keys!.node,
@@ -2105,34 +2115,34 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           : _buildBottomBar(context, isRootPage: isRootPage),
     );
 
-    return BlocProvider<SearchBloc>.value(
-      value: _search.bloc,
-      child: ImportExportFeedback(
-        onImported: _refreshData,
-        child: PopScope(
-          canPop: !_backIsHandled(isRootPage: isRootPage),
-          onPopInvokedWithResult: (didPop, result) {
-            if (!didPop) _onBackIntercepted();
-          },
-          child: isSeated
-              ? AppCommandScope(
-                  commands: {
-                    AppCommandId.selectAll: AppCommandBinding(
-                      invoke: () => unawaited(_picks?.pickAll()),
-                      isEnabled: _mayPickAll,
-                    ),
-                  },
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: _onPageKey,
-                    child: scaffold,
+    final page = ImportExportFeedback(
+      onImported: _refreshData,
+      child: PopScope(
+        canPop: !_backIsHandled(isRootPage: isRootPage),
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) _onBackIntercepted();
+        },
+        child: isSeated
+            ? AppCommandScope(
+                commands: {
+                  AppCommandId.selectAll: AppCommandBinding(
+                    invoke: () => unawaited(_picks?.pickAll()),
+                    isEnabled: _mayPickAll,
                   ),
-                )
-              : scaffold,
-        ),
+                },
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: _onPageKey,
+                  child: scaffold,
+                ),
+              )
+            : scaffold,
       ),
     );
+    return isSeated
+        ? page
+        : BlocProvider<SearchBloc>.value(value: _search.bloc, child: page);
   }
 
   String _title(BuildContext context) => widget.folderId == null
@@ -2145,8 +2155,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   ///
   /// While the sidebar is away the bar begins after the window's own buttons,
   /// and keeps the one button that makes something beside More, so that the
-  /// title has some room (N14, N18 and N19 of `docs/macos-notes.md`): New note
-  /// in a folder, New folder at the root, which holds no notes.
+  /// title has some room (N14 and N18 of `docs/macos-notes.md`): New note in a
+  /// folder, New folder at the root, which holds no notes. Search is the
+  /// window's, at the other end of the line.
   PreferredSizeWidget _buildListToolbar(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final title = _title(context);
@@ -2181,11 +2192,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               onPressed: isRoot || _readOnly ? null : _createNewNote,
             ),
           ),
-        if (!isSidebarAway) _buildSearchButton(),
-        _buildOverflowMenu(
-          hasNewFolder: isSidebarAway && !isRoot,
-          hasSearch: isSidebarAway,
-        ),
+        _buildOverflowMenu(hasNewFolder: isSidebarAway && !isRoot),
       ],
     );
   }
@@ -2220,10 +2227,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
-  Widget _buildOverflowMenu({
-    bool hasNewFolder = false,
-    bool hasSearch = false,
-  }) {
+  Widget _buildOverflowMenu({bool hasNewFolder = false}) {
     final isRootPage = widget.folderId == null;
     final isSeated = _isSeated;
     return StreamBuilder<int>(
@@ -2246,7 +2250,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             ? null
             : () => _scaffoldKey.currentState?.openDrawer(),
         onNewFolder: hasNewFolder ? _showCreateFolderDialog : null,
-        onSearch: hasSearch ? _openSearch : null,
         onRefresh: isSeated ? _refreshByHand : null,
         onRenameFolder: isRootPage ? null : _renameCurrentFolder,
         onMoveFolder: isRootPage ? null : _moveCurrentFolder,
@@ -2289,7 +2292,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   ///
   /// In the Mac's shell every page of the columns has its scope on the one
   /// home route, which tells them all: the back is the shown page's, and one
-  /// covered keeps its search and its selection. They are told oldest first,
+  /// covered keeps its selection. They are told oldest first,
   /// so a page this very back uncovers has been told already.
   void _onBackIntercepted() {
     if (_column case final seat? when !seat.isShown) return;

@@ -234,14 +234,14 @@ void main() {
     });
 
     testWidgets('in a column of the shell it hosts no drawer and offers no '
-        'way to one', (tester) async {
+        'way to one, and leaves the search to the window', (tester) async {
       await pumpPage(tester, seated: true);
 
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(scaffold.drawer, isNull);
       expect(find.byType(LeadingNavPair), findsNothing);
       expect(find.byIcon(Icons.menu_rounded), findsNothing);
-      expect(find.byIcon(Icons.search), findsOneWidget);
+      expect(find.byIcon(Icons.search), findsNothing);
 
       await teardownPage(tester);
     });

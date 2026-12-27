@@ -832,12 +832,25 @@ abstract final class AppNavigator {
   /// Deliberately unstamped: search is a query surface, not a place, so
   /// launch restore never puts the user back into someone else's half-typed
   /// search.
+  ///
+  /// On the Mac the window has one search field and no page for it: [query]
+  /// goes there, and searches all notes ([ShellController.onSearchAsked]). A
+  /// page over the window goes first, for what is found is beneath it.
   static Future<void> toSearch(
     BuildContext context, {
     String? folderId,
     String? folderName,
     String? query,
   }) {
+    final shell = AppNavigator.shell;
+    if (shell?.onSearchAsked case final ask?) {
+      final navigator = Navigator.of(context);
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell!.isHome);
+      if (home >= 0) _collapseOnto(navigator, routes, home);
+      ask(query ?? '');
+      return Future<void>.value();
+    }
     return push(
       context,
       SearchPage(

@@ -207,9 +207,50 @@ abstract final class ShellMetrics {
   /// back; with less, the chevron stands alone.
   static const double backTitleMinWidth = 96;
 
+  /// The search field at the end of the detail's toolbar: narrower while the
+  /// sidebar is away, whose window is mostly a small one, with
+  /// [searchFieldEnd] to the window's edge and [searchFieldGap] to the bar.
   static const double searchFieldWidth = 200;
+  static const double searchFieldNarrowWidth = 140;
   static const double searchFieldHeight = 28;
+  static const double searchFieldRadius = searchFieldHeight / 2;
+  static const double searchFieldEnd = 12;
+  static const double searchFieldGap = 8;
+
+  /// In it: the glyph of the search and of the clear button, which is a square
+  /// of the field's height; the glyph's room before it and after it; the text.
   static const double searchFieldGlyph = 14;
+  static const double searchFieldInset = 10;
+  static const double searchFieldGlyphGap = 6;
+  static const double searchFieldTextSize = 13;
+
+  /// The strip under the toolbar of what a search found: its chip, a colour's
+  /// target and the line between the two with the air on either side of it.
+  static const EdgeInsets searchStripPadding = EdgeInsets.symmetric(
+    horizontal: listTextInset,
+    vertical: 4,
+  );
+  static const EdgeInsets searchChipPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 2,
+  );
+  static const double searchChipGlyphGap = 6;
+
+  /// The most of the strip that the folder's name takes from the colours.
+  static const double searchChipShare = 2 / 3;
+  static const double searchLabelTarget = 28;
+  static const double searchSeparatorHeight = 18;
+  static const double searchSeparatorGap = 10;
+
+  /// The most of a result's second line that the folder's name takes from the
+  /// text that was found, and the zoom from which the two stand on lines of
+  /// their own: the hit is cut off beside a name at larger text.
+  static const double searchFolderShare = 1 / 2;
+  static const double searchThreeLinesFrom = 1.5;
+
+  /// How strong `primary` is behind a hit. The phone's `primaryContainer` is
+  /// the fill of the open note's row.
+  static const double searchHitTint = 0.20;
 
   /// A panel is at most the window's height less [panelWindowMargin].
   static const double panelWidth = 480;
