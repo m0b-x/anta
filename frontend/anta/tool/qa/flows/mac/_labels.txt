@@ -8,6 +8,10 @@ Renamed note
 # That note's own text, by a line of it: `editor-body` is the node around it
 # and has no text itself, and its row shows the line without the mark.
 $= 1000 opening balance
+# The first and the last line 54_note_pointer_and_keys types into it: the node
+# has the lines in view alone, so either says what the text has scrolled to.
+QA first line
+QA last line
 # Its folder with a folder in it, that folder and a note there, and the folders
 # 08_back and 14_message make.
 Training
