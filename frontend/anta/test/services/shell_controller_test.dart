@@ -38,13 +38,17 @@ void main() {
     return tester.state<NavigatorState>(find.byType(Navigator));
   }
 
-  Widget shown() => shell.stackOf(ShellColumn.detail).single.page;
+  /// The page of the only column that has one.
+  Widget shown() => [
+    for (final column in ShellColumn.values) ...shell.stackOf(column),
+  ].single.page;
 
-  test('the ten places of the sidebar are sections, a report detail lies over '
+  test('the ten places of the sidebar are sections, the notes with a list of '
+      'their own, a folder is one or goes deeper, a report detail lies over '
       'what opened it, and nothing else is placed yet', () {
-    const deeper = {UnstampedPage.reportDetail};
     expect(shellPlaces.keys, {
-      ...deeper,
+      UnstampedPage.reportDetail,
+      NavDestinationKind.folder,
       NavDestinationKind.calendar,
       NavDestinationKind.calendarOverview,
       NavDestinationKind.calendarReport,
@@ -58,10 +62,14 @@ void main() {
     });
     for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
       for (final from in [null, ...ShellColumn.values]) {
-        expect(
-          rule(from),
-          deeper.contains(page) ? PagePlace.deeper : PagePlace.section,
-        );
+        expect(rule(from), switch (page) {
+          UnstampedPage.reportDetail => PagePlace.deeper,
+          NavDestinationKind.allNotes ||
+          NavDestinationKind.recentNotes => PagePlace.sectionList,
+          NavDestinationKind.folder =>
+            from == null ? PagePlace.sectionList : PagePlace.deeper,
+          _ => PagePlace.section,
+        }, reason: '$page from $from');
       }
     }
   });
@@ -73,7 +81,7 @@ void main() {
     expect(shell.path, isEmpty);
     expect(shell.revision, 0);
     expect(shown(), same(root));
-    expect(shell.stackOf(ShellColumn.list), isEmpty);
+    expect(shell.stackOf(ShellColumn.detail), isEmpty);
   });
 
   testWidgets('a section replaces what the content shows and is the path', (
@@ -179,6 +187,28 @@ void main() {
     shell.detach('remounted');
     expect(shell.isAttached, isFalse);
     expect(shell.isHome(home), isFalse);
+  });
+
+  testWidgets('what a search found goes with the shell that had the search', (
+    tester,
+  ) async {
+    await mount(tester);
+    final home = ModalRoute.of(tester.element(find.byType(SizedBox)))!;
+    const notes = NavDestination(NavDestinationKind.allNotes);
+    shell.place<void>(null, page, notes, null);
+    final found = shell.showFound(const SizedBox(key: ValueKey('found')))!;
+    var isGone = false;
+    found.left.whenComplete(() => isGone = true);
+
+    shell.attach(mounted, home);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.list), contains(found));
+    expect(isGone, isFalse);
+
+    shell.attach('remounted', home);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.list).single.page, same(page));
+    expect(isGone, isTrue);
   });
 
   testWidgets('a listener may place while it is told of a place', (
@@ -311,7 +341,9 @@ void main() {
       for (final before in [calendar, null]) {
         before == null ? shell.showRoot() : open(before);
         open(note);
-        expectColumns([], [before, note]);
+        before == null
+            ? expectColumns([null], [note])
+            : expectColumns([], [before, note]);
 
         open(allNotes);
         expect(shell.section, allNotes);
@@ -336,8 +368,9 @@ void main() {
       open(calendar);
       expectColumns([], [calendar]);
       open(allNotes);
+      open(note);
       shell.showRoot();
-      expectColumns([], [null]);
+      expectColumns([null], []);
     });
 
     for (final from in [null, ...ShellColumn.values]) {
@@ -391,6 +424,125 @@ void main() {
         expect(shell.landed, detail);
       }
       expectColumns([], [calendar, null, null, null]);
+    });
+
+    testWidgets('a section comes with the pages over it in one move, and in '
+        'none while something is over the shell', (tester) async {
+      await mount(tester);
+      final road = [
+        for (final destination in [allNotes, folder, inner])
+          (page: page as Widget, destination: destination),
+      ];
+      open(calendar);
+      open(note);
+      final revision = shell.revision;
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      expect(shell.placeRoad(road), isNotNull);
+      expectColumns([allNotes, folder, inner], []);
+      expect(shell.section, allNotes);
+      expect(shell.landed, list);
+      expect((shell.revision, heard), (revision + 1, 1));
+      expect(
+        [for (final entry in shell.stackOf(list)) entry.openedFrom],
+        [null, list, list],
+      );
+
+      await shell.leaveTop(list);
+      expectColumns([allNotes, folder], []);
+
+      shell.detach('mounted');
+      expect(shell.placeRoad(road), isNull);
+      expect(shell.landed, isNull);
+      expectColumns([allNotes, folder], []);
+    });
+
+    final [a, b, c, d] = [
+      for (final id in ['a', 'b', 'c', 'd'])
+        NavDestination.folder(folderId: id, title: id),
+    ];
+    List<({Widget page, NavDestination destination})> road(
+      List<NavDestination> places,
+    ) => [for (final place in places) (page: page, destination: place)];
+    ColumnSeat top() => ColumnSeat(shell, list, shell.stackOf(list).last);
+
+    testWidgets('a folder that was moved gets its new road: the pages on it '
+        'stay, the others go, a missing one comes between, and nobody went '
+        'anywhere', (tester) async {
+      await mount(tester);
+      final left = <Object?>[];
+      shell.placeRoad(road([a, b, c]))!.then(left.add);
+      open(note);
+      final [first, second, third] = shell.stackOf(list);
+      first.left.then(left.add);
+      final seat = top();
+      final revision = shell.revision;
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      shell.takeRoad(seat, road([a, b]));
+      expect(heard, 0, reason: 'it has that road');
+
+      shell.takeRoad(seat, road([d, b]));
+      expectColumns([d, b, c], [note]);
+      expect(shell.section, d);
+      expect(shell.stackOf(list).skip(1), [same(second), same(third)]);
+      expect(shell.stackOf(list).first.openedFrom, isNull);
+      expect((shell.revision, heard), (revision, 1));
+      await tester.pump();
+      expect(left, [null]);
+
+      shell.takeRoad(seat, []);
+      expectColumns([c], [note]);
+      expect(shell.section, c);
+      shell.takeRoad(ColumnSeat(shell, list, second), road([a]));
+      expectColumns([c], [note]);
+
+      open(allNotes);
+      open(folder);
+      shell.takeRoad(top(), road([a]));
+      expectColumns([allNotes, folder], []);
+      shell.showRoot();
+      open(folder);
+      shell.takeRoad(top(), road([a]));
+      expectColumns([null, folder], []);
+    });
+
+    testWidgets('a folder with another over it that was moved gets its road '
+        'under that one, and none that one is on', (tester) async {
+      await mount(tester);
+      shell.placeRoad(road([a, b]));
+      open(note);
+      final [first, second] = shell.stackOf(list);
+      shell.takeRoad(ColumnSeat(shell, list, first), road([d]));
+      expectColumns([d, a, b], [note]);
+      expect(shell.stackOf(list).skip(1), [same(first), same(second)]);
+      expect(shell.section, d);
+
+      shell.takeRoad(ColumnSeat(shell, list, first), road([c, b]));
+      expectColumns([d, a, b], [note]);
+      shell.takeRoad(ColumnSeat(shell, list, first), []);
+      expectColumns([a, b], [note]);
+    });
+
+    testWidgets('a folder whose section was deleted from under it has a road '
+        'over the Root that stands in for that one, and one opened there has '
+        'none', (tester) async {
+      await mount(tester);
+      shell.placeRoad(road([a, b]));
+      ColumnSeat(shell, list, shell.stackOf(list).first).leaveSection();
+      expectColumns([null, b], []);
+      open(c, from: list);
+      shell.takeRoad(top(), road([d]));
+      expectColumns([null, b, c], []);
+
+      final [_, orphan, _] = shell.stackOf(list);
+      shell.takeRoad(ColumnSeat(shell, list, orphan), road([d]));
+      expectColumns([d, b, c], []);
+      expect(shell.section, d);
+      shell.takeRoad(top(), []);
+      expectColumns([c], []);
     });
 
     testWidgets('a second click on a row does not stack or replace its page, '
@@ -544,8 +696,50 @@ void main() {
       top(detail).leave();
       expectColumns([], [calendar]);
       shell.showRoot();
-      top(detail).leave();
-      expectColumns([], [null]);
+      top(list).leave();
+      expectColumns([null], []);
+    });
+
+    testWidgets('what is picked is of the list that is shown, each has its '
+        'own, and it goes with its page', (tester) async {
+      await mount(tester);
+      final ended = <String>[];
+      ColumnSeat seat() => ColumnSeat(shell, list, shell.stackOf(list).last);
+      void pick(ColumnSeat seat, int? count, String name) =>
+          seat.showPicked(count, onCancel: () => ended.add(name));
+
+      open(allNotes);
+      final below = seat();
+      pick(below, 2, 'below');
+      var heard = 0;
+      shell.addListener(() => heard++);
+      expect(shell.picked?.count, 2);
+      open(folder, from: list);
+      expect(shell.picked, isNull);
+      final above = seat();
+      pick(above, null, 'above');
+      expect(heard, 1, reason: 'the page alone: nothing was picked in it');
+      pick(above, 1, 'above');
+      expect(shell.picked?.count, 1);
+      pick(below, 3, 'below');
+      expect(shell.picked?.count, 1, reason: 'said under the one shown');
+
+      await shell.leaveTop(list);
+      expect(shell.picked?.count, 3);
+      pick(above, 4, 'above');
+      expect(shell.picked?.count, 3, reason: 'said by a page that is gone');
+      expect(ended, isEmpty);
+
+      // A page beside the list is opened to be seen.
+      open(note);
+      expect(ended, ['below']);
+      expect(shell.picked, isNull);
+
+      pick(below, 1, 'below');
+      open(calendar);
+      expect(ended, ['below'], reason: 'its page is gone, and hears nothing');
+      open(allNotes);
+      expect(shell.picked, isNull);
     });
 
     testWidgets("the path is the list's pages and then the detail's, without "

@@ -10,17 +10,24 @@ import '../bloc/optimized_folder/optimized_folder_bloc.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
+import '../controllers/shell_search.dart';
 import '../l10n/app_localizations.dart';
+import '../pages/search_results_page.dart';
 import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
 import '../utils/second_click.dart';
 import 'app_sidebar.dart';
+import 'automation_id.dart';
+import 'column_empty_state.dart';
+import 'import_export_feedback.dart';
 import 'put_away.dart';
 import 'route_subscription.dart';
+import 'shell_search_field.dart';
 import 'toolbar_ends.dart';
 
 /// The route the Mac's shell is mounted in, which refuses to be popped while
@@ -87,14 +94,19 @@ class _AppShellState extends State<AppShell>
     with RouteAware, SingleTickerProviderStateMixin {
   static const ValueKey<String> _contentKey = ValueKey('content');
   static const ValueKey<String> _sidebarKey = ValueKey('sidebar');
+  static const ValueKey<String> _fieldKey = ValueKey('search');
 
   final _PageFocus _focus = _PageFocus();
   ModalRoute<dynamic>? _home;
 
-  /// Around the sidebar, and around Show Sidebar: whether the keys are in one
-  /// that is about to go. They take none themselves.
+  /// Around the sidebar, around Show Sidebar and around the search field:
+  /// whether the keys are in one that is about to go. They take none
+  /// themselves.
   final FocusNode _sidebarKeys = FocusNode(debugLabel: 'Sidebar');
   final FocusNode _showKeys = FocusNode(debugLabel: 'Show Sidebar');
+  final FocusNode _searchKeys = FocusNode(debugLabel: 'Search field');
+
+  late ShellSearch _search;
 
   /// The sidebar, from away (0) to in place (1). It slides over the content
   /// alone; beside it, it is there or not at once.
@@ -131,6 +143,10 @@ class _AppShellState extends State<AppShell>
         isEnabled: () => widget.controller.isInFront,
         // The menu's item then reads Show Sidebar.
         isChecked: () => !_isInline && !_isOver,
+      ),
+      AppCommandId.searchAllNotes: AppCommandBinding(
+        invoke: _searchAllNotes,
+        isEnabled: () => widget.controller.isInFront,
       ),
     });
   }
@@ -174,6 +190,7 @@ class _AppShellState extends State<AppShell>
     _slide.dispose();
     _sidebarKeys.dispose();
     _showKeys.dispose();
+    _searchKeys.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -204,6 +221,12 @@ class _AppShellState extends State<AppShell>
   void _toggleSidebar() =>
       _isInline || _isOver ? _hideSidebar() : _showSidebar();
 
+  /// What lies over the field goes first, or its Escape would be the first.
+  void _searchAllNotes() {
+    _closeSidebar();
+    _search.open();
+  }
+
   /// Slides the sidebar out from over the content; the user's own choice is
   /// for a window with room and stays as it is.
   void _closeSidebar() {
@@ -218,6 +241,22 @@ class _AppShellState extends State<AppShell>
   void _shut() {
     _isOver = false;
     FocusManager.instance.removeLateKeyEventHandler(_onKeyNobodyTook);
+  }
+
+  /// Ends what is picked in the list from wherever the keys are in the shell:
+  /// the list's page answers this Escape itself, and the sidebar and the
+  /// button in the detail are not in it. One from a sidebar over the content
+  /// is the sidebar's, under which the list lies ([_onKeyNobodyTook]).
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final picked = widget.controller.picked;
+    if (picked == null ||
+        _isOver && _sidebarKeys.hasFocus ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    picked.onCancel();
+    return KeyEventResult.handled;
   }
 
   /// Esc, after the page that has the keys has declined it: its search or its
@@ -277,6 +316,17 @@ class _AppShellState extends State<AppShell>
     AppNavigator.shell = controller;
     controller.isSidebarHidden.addListener(_onChoice);
     controller.listAskedAgain.addListener(_onListAskedAgain);
+    _search = ShellSearch(
+      controller,
+      resultsPage: (search) => SearchResultsPage(search: search),
+      openAllNotes: () => AppNavigator.toAllNotes(context),
+      keysToList: _keysToList,
+    );
+  }
+
+  /// With the next frame, which may be the one that uncovers the list.
+  void _keysToList() {
+    if (mounted) setState(() => _focus.isListOwed = true);
   }
 
   /// Lets go of [controller], and of its place on [AppNavigator] unless a
@@ -284,6 +334,7 @@ class _AppShellState extends State<AppShell>
   void _leave(ShellController controller) {
     controller.isSidebarHidden.removeListener(_onChoice);
     controller.listAskedAgain.removeListener(_onListAskedAgain);
+    _search.dispose();
     controller.detach(this);
     if (!controller.isAttached && identical(AppNavigator.shell, controller)) {
       AppNavigator.shell = null;
@@ -301,7 +352,7 @@ class _AppShellState extends State<AppShell>
     // Held whatever a page below calls: the home is the navigator's only
     // route, and a back that bubbles past it ends the app
     // (`SystemNavigator.pop` is `terminate:` on macOS).
-    return PopScope(
+    final page = PopScope(
       canPop: false,
       child: RouteSubscription(
         observer: this,
@@ -314,16 +365,17 @@ class _AppShellState extends State<AppShell>
               listenable: controller,
               builder: (context, _) {
                 final home = FocusScope.of(context, createDependency: false);
-                _focus.follow(controller, home);
+                _focus.follow(controller, home, _searchKeys);
                 if (!_isInline && !_isOver) {
                   _focus.takeFrom(_sidebarKeys, controller, home);
                 } else if (_isInline) {
                   _focus.takeFrom(_showKeys, controller, home);
                 }
                 final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
+                if (!hasList) _focus.takeFrom(_searchKeys, controller, home);
                 // A traversal group each, or Tab would go from side to side
                 // wherever two controls stand on one line.
-                return Stack(
+                final columns = Stack(
                   fit: StackFit.expand,
                   children: [
                     Row(
@@ -365,6 +417,11 @@ class _AppShellState extends State<AppShell>
                                           ? SemanticsIds.shellDetail
                                           : SemanticsIds.shellContent,
                                       hasList ? others : leading,
+                                      trailing: hasList
+                                          ? ShellMetrics.searchFieldGap +
+                                                _searchWidth +
+                                                ShellMetrics.searchFieldEnd
+                                          : 0,
                                     ),
                                   ),
                                 ],
@@ -374,9 +431,17 @@ class _AppShellState extends State<AppShell>
                         ),
                       ],
                     ),
+                    if (hasList) _searchField(),
                     if (!_isInline) ...[_showButton(context), _barrier()],
                     _sidebar(context),
                   ],
+                );
+                return Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  includeSemantics: false,
+                  onKeyEvent: _onKey,
+                  child: columns,
                 );
               },
             ),
@@ -384,20 +449,58 @@ class _AppShellState extends State<AppShell>
         ),
       ),
     );
+    return ImportExportFeedback.ofShell(child: page);
   }
 
-  Widget _column(ShellColumn column, String identifier, double leading) =>
-      FocusTraversalGroup(
-        child: ToolbarEnds(
-          leading: leading,
-          child: _Column(
-            controller: widget.controller,
-            focus: _focus,
-            column: column,
-            identifier: identifier,
-          ),
+  Widget _column(
+    ShellColumn column,
+    String identifier,
+    double leading, {
+    double trailing = 0,
+  }) => FocusTraversalGroup(
+    child: ToolbarEnds(
+      leading: leading,
+      trailing: trailing,
+      child: _Column(
+        controller: widget.controller,
+        focus: _focus,
+        column: column,
+        identifier: identifier,
+      ),
+    ),
+  );
+
+  double get _searchWidth => _isInline
+      ? ShellMetrics.searchFieldWidth
+      : ShellMetrics.searchFieldNarrowWidth;
+
+  /// Of the window and of no page, wherever there is a notes list: it stays
+  /// where it is, with the keys and what is written in it, whatever page comes
+  /// beneath it. What the bar there keeps for it is the detail's
+  /// [ToolbarEnds.trailing].
+  Widget _searchField() => PositionedDirectional(
+    key: _fieldKey,
+    end: ShellMetrics.searchFieldEnd,
+    top: (AppBarMetrics.toolbarHeight - ShellMetrics.searchFieldHeight) / 2,
+    width: _searchWidth,
+    height: ShellMetrics.searchFieldHeight,
+    child: Focus(
+      focusNode: _searchKeys,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: FocusTraversalGroup(
+        child: ShellSearchField(
+          key: ObjectKey(_search),
+          search: _search,
+          // Of the sidebar over the content, under which the field lies.
+          leavesEscape: () => _isOver,
+          // To what it found. With no search on it is the window's last stop,
+          // after which comes the sidebar.
+          onTab: () => _search.isOn && _focus.toFirstStop(widget.controller),
         ),
-      );
+      ),
+    ),
+  );
 
   /// Hands [builder] what the leading column's bar keeps clear of, and what
   /// the others' do.
@@ -537,7 +640,8 @@ class _FrontWatchState extends State<_FrontWatch> {
 }
 
 /// One column showing the top page of [column], the others alive beneath it;
-/// with none, the shell's own ground.
+/// with none, which only the detail beside a list can be, that no note is
+/// open, on the shell's own ground.
 class _Column extends StatelessWidget {
   const _Column({
     required this.controller,
@@ -554,6 +658,7 @@ class _Column extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = controller.stackOf(column);
+    final picked = column == ShellColumn.detail ? controller.picked : null;
     return Semantics(
       identifier: identifier,
       container: true,
@@ -569,19 +674,105 @@ class _Column extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
+                // Under the toolbar's line, as an empty list beside it is
+                // under its toolbar.
+                if (picked != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
+                    child: _PickedRows(
+                      count: picked.count,
+                      onCancel: picked.onCancel,
+                    ),
+                  )
+                else if (entries.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
+                    child: ColumnEmptyState(
+                      icon: Icons.description_outlined,
+                      text: AppLocalizations.of(context)!.noNoteOpen,
+                    ),
+                  ),
                 for (final entry in entries)
                   _Seated(
                     // By entry: All notes and Recent are one widget, and a row
                     // must not hand its page's state to the next.
                     key: ObjectKey(entry),
                     seat: ColumnSeat(controller, column, entry),
-                    isTop: identical(entry, entries.last),
+                    isTop: picked == null && identical(entry, entries.last),
                     focus: focus.of(entry),
                   ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// How many rows of the list are picked, in place of the page beside it, which
+/// is none of them, or while there are none how to pick one; and the one way
+/// out of the selection that can be seen.
+///
+/// The glyph and the words stand where those of an empty column do
+/// ([ColumnEmptyState]), for the one to turn into the other as a row is picked
+/// with no note open. So the button hangs under them and is not centred with
+/// them, and the words, which are larger, have a line of the other's height.
+class _PickedRows extends StatelessWidget {
+  const _PickedRows({required this.count, required this.onCancel});
+
+  final int count;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(ShellMetrics.emptyPadding),
+      child: Column(
+        children: [
+          const Spacer(),
+          Icon(
+            Icons.library_books_outlined,
+            size: ShellMetrics.emptyGlyphSize,
+            color: colors.outline,
+          ),
+          const SizedBox(height: ShellMetrics.emptyGap),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              count == 0 ? l10n.clickRowsToSelect : l10n.selectedCount(count),
+              textAlign: TextAlign.center,
+              strutStyle: StrutStyle.fromTextStyle(
+                DefaultTextStyle.of(context).style,
+                fontSize: RowMetrics.titleFontSize,
+                forceStrutHeight: true,
+              ),
+              style: TextStyle(
+                fontSize: AppBarMetrics.titleFontSize,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: ShellMetrics.emptyGap),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: AutomationId(
+                  identifier: SemanticsIds.selectionCancel,
+                  child: TextButton(
+                    onPressed: onCancel,
+                    child: Text(count == 0 ? l10n.cancel : l10n.clearSelection),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -619,12 +810,13 @@ class _SeatedState extends State<_Seated> {
   ///
   /// Not so in the other column, where what was clicked is still there; nor
   /// for a page that goes, whose way back leaves the pointer on that of the
-  /// page beneath: two quick clicks there are two steps.
+  /// page beneath: two quick clicks there are two steps; nor for one laid
+  /// beneath another, the new road of a folder that was moved.
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !widget.isTop) return;
       final page = context.findRenderObject()! as RenderBox;
       SecondClick.instance.spendIn(page.localToGlobal(Offset.zero) & page.size);
     });
@@ -668,6 +860,10 @@ class _PageFocus {
 
   FocusScopeNode of(ColumnEntry entry) => _scopes[entry]!;
 
+  /// Whether the list's top page is to have the keys once it is known which
+  /// one that is: a page still covered cannot take them.
+  bool isListOwed = false;
+
   /// Asked of the manager: a scope hears that the keys came to its page or
   /// left it, and not that they went from one field there to the next.
   void _onKeysMoved() {
@@ -683,11 +879,19 @@ class _PageFocus {
   /// while it is its column's top one; else the page now on top there takes
   /// them, or the list's where the column is empty or that page was opened
   /// beside the list by no column. One opened there by the list gives them to
-  /// the list whoever had them (D40).
-  void follow(ShellController controller, FocusScopeNode home) {
+  /// the list whoever had them (D40), unless [search] has: who types there
+  /// goes on typing, whatever comes.
+  void follow(
+    ShellController controller,
+    FocusScopeNode home,
+    FocusNode search,
+  ) {
     final list = controller.stackOf(ShellColumn.list);
     final detail = controller.stackOf(ShellColumn.detail);
-    final tops = {?list.lastOrNull, ?detail.lastOrNull};
+    // Under the count of what is picked the detail's page has them as little
+    // as one under another page.
+    final isDetailShown = controller.picked == null;
+    final tops = {?list.lastOrNull, if (isDetailShown) ?detail.lastOrNull};
     final placed = <_PageScope>[];
     for (final (column, entries) in [
       (ShellColumn.list, list),
@@ -723,16 +927,23 @@ class _PageFocus {
     }
     final holder = home.focusedChild;
     if (placed.contains(_scopes[detail.lastOrNull]) &&
-        detail.last.openedFrom == ShellColumn.list) {
+        detail.last.openedFrom == ShellColumn.list &&
+        !search.hasFocus) {
       toList(controller, home);
     } else if (holder is _PageScope &&
         !tops.any((top) => identical(_scopes[top], holder))) {
-      final next = _scopes[controller.stackOf(holder.column).lastOrNull];
+      final next = holder.column == ShellColumn.detail && !isDetailShown
+          ? null
+          : _scopes[controller.stackOf(holder.column).lastOrNull];
       // One a way back uncovers has been there before, and does take them.
       final heir = next == null || (next.isBesideList && next.isBeingPlaced)
           ? _scopes[list.lastOrNull ?? detail.last]!
           : next;
       home.setFirstFocus(heir);
+    }
+    if (isListOwed) {
+      isListOwed = false;
+      toList(controller, home);
     }
     // After the heir has them, or they would go to what was focused before.
     for (final MapEntry(key: entry, value: scope) in _scopes.entries) {
@@ -757,6 +968,20 @@ class _PageFocus {
   void toList(ShellController controller, FocusScopeNode home) {
     final list = controller.stackOf(ShellColumn.list).lastOrNull;
     if (_scopes[list] case final scope?) home.setFirstFocus(scope);
+  }
+
+  /// Gives the keys to the first stop of Tab in the list's top page; false
+  /// where it has none.
+  bool toFirstStop(ShellController controller) {
+    final scope = _scopes[controller.stackOf(ShellColumn.list).lastOrNull];
+    if (scope == null) return false;
+    final first = ReadingOrderTraversalPolicy().findFirstFocus(
+      scope,
+      ignoreCurrentFocus: true,
+    );
+    if (first == null || identical(first, scope)) return false;
+    first.requestFocus();
+    return true;
   }
 
   /// Hands what has the keys under [going], which this frame takes away, to

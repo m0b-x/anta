@@ -106,6 +106,7 @@ Contents: 1. Constants that differ · 2. The sums · 3. New constants · 4. Floo
 | menuRowHeight | 44 | 28 | §5.3 |
 | menuIconSize | 20 | 16 | mock `.mi` |
 | menuRowGap | 12 | 10 | mock `.mi` |
+| menuRowPadding, above and below | 0 | 4 | `macos-notes-spec.md` §8 |
 | menuCaptionRowVerticalPadding | 10 | 6 | (H) |
 | menuCaptionRowHeight | 66 | 50 | (H), ~ |
 

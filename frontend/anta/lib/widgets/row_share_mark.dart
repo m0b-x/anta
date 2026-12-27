@@ -85,7 +85,10 @@ final class RowShareMark {
   /// The face at the start of a two-line row's second line, or null. Inline
   /// rather than at the row's end, which would cost the title its width at
   /// every scale; the preview after it is what gives way.
-  InlineSpan? inlineFace() {
+  ///
+  /// [ground] is the disc behind a face without a photo, for a row whose fill
+  /// is the disc's own tone; null keeps the avatar's.
+  InlineSpan? inlineFace({Color? ground}) {
     final face = this.face;
     if (face == null) return null;
     return WidgetSpan(
@@ -98,6 +101,7 @@ final class RowShareMark {
           child: UserAvatar(
             user: face,
             radius: RowMetrics.partnerFaceInlineRadius,
+            backgroundColor: ground,
           ),
         ),
       ),

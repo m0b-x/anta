@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_bar_metrics.dart';
+
 /// Geometry of the Mac's shell: the sidebar, the columns beside it, the
 /// toolbars over them and the panels that stand in for sheets.
 ///
@@ -19,12 +21,27 @@ abstract final class ShellMetrics {
   static const double sidebarRowRadius = 6;
   static const double sidebarRowGap = 8;
   static const double sidebarGlyphSize = 16;
-  static const double sidebarChevronSize = 12;
 
-  /// Added per level of the folder tree.
+  /// A folder's chevron: the width it takes in the row, the glyph drawn over
+  /// the middle of that, and what of the row's start folds and unfolds.
+  static const double sidebarChevronSize = 12;
+  static const double sidebarChevronGlyph = 16;
+  static const double sidebarChevronTarget =
+      sidebarRowPadding + sidebarChevronSize + sidebarRowGap;
+
+  /// From a top folder to one in it.
   static const double sidebarIndent = 20;
+
+  /// How deep the sidebar lists folders: a top one, and one directly in it.
+  /// Those are sections; one below them lies over the list that opened it (N1
+  /// of `docs/macos-notes.md`).
+  static const int sidebarFolderLevels = 2;
   static const double sidebarLabelSize = 13;
   static const double sidebarCountSize = 11;
+
+  /// The text zoom from which a count is spoken and no longer drawn: the name
+  /// needs its room.
+  static const double sidebarCountHiddenFrom = 1.3;
 
   /// The sidebar over the content, in a window too narrow for it: how long it
   /// slides, each way, and the shadow that tells it from the page beneath.
@@ -78,10 +95,6 @@ abstract final class ShellMetrics {
   /// [BorderSide.strokeAlign].
   static const double toolbarFilledFocusAlign = 3;
 
-  /// Where a count rides a toolbar's glyph, so that the glyph stays readable.
-  /// The notes' toolbar defines the same one: a merge keeps one.
-  static const Offset toolbarBadgeOffset = Offset(8, -7);
-
   /// A segmented switch as high as a toolbar's button. By its density, 28 of
   /// the stock 40: the widget ignores a minimum size.
   static const VisualDensity toolbarSwitchDensity = VisualDensity(vertical: -3);
@@ -114,6 +127,58 @@ abstract final class ShellMetrics {
   static const double listRowInset = 10;
   static const double listRowRadius = 8;
 
+  /// The air above and below shows once larger text has the row grow.
+  static const EdgeInsets listSingleLinePadding = EdgeInsets.symmetric(
+    horizontal: listRowInset,
+    vertical: 4,
+  );
+  static const EdgeInsets listTwoLinePadding = EdgeInsets.symmetric(
+    horizontal: listRowInset,
+    vertical: 6,
+  );
+
+  /// Where what stands over the rows starts, to be in line with their text.
+  static const double listTextInset = listInset + listRowInset;
+
+  /// The scrollbar of rows that stand [listInset] or [sidebarInset] from their
+  /// column's edge: at that edge, and narrow enough to leave the line around a
+  /// row alone, which Material's own lies over.
+  static const double rowsScrollbarWidth = 7;
+  static const ScrollbarThemeData rowsScrollbar = ScrollbarThemeData(
+    thickness: WidgetStatePropertyAll(rowsScrollbarWidth),
+    crossAxisMargin: 0,
+  );
+
+  /// From the pointer to what a selection is dragged by: clear of the arrow,
+  /// and of the name of the folder it points at. With this air around what is
+  /// in it, it is lower than a row.
+  static const Offset dragChipOffset = Offset(12, 8);
+  static const EdgeInsets dragChipPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 5,
+  );
+
+  /// How many rows a drag by a handle takes, over the corner of the lifted
+  /// one's fill.
+  static const Offset dragBadgeOffset = Offset(2, -6);
+  static const EdgeInsets dragBadgePadding = EdgeInsets.symmetric(
+    horizontal: 6,
+    vertical: 2,
+  );
+  static const double dragBadgeTextSize = 11;
+
+  /// How far the pointer goes with the button down before what is picked is
+  /// lifted. The framework's own for a mouse is a single point, and a click
+  /// that slips by one would drop the selection where it stands.
+  static const double dragSlop = 4;
+
+  /// What is picked while it is dragged.
+  static const double draggedOpacity = 0.4;
+
+  /// On either side of a row's drag handle: the slot ends this far inside the
+  /// fill, in place of [listRowInset].
+  static const double listHandleGap = 2;
+
   /// Also what `AppTheme` holds every icon button of the Mac to.
   static const double toolbarButtonSize = 28;
   static const double toolbarButtonRadius = 6;
@@ -124,6 +189,31 @@ abstract final class ShellMetrics {
   static const double toolbarListGap = 2;
   static const double toolbarDetailGap = 4;
   static const double toolbarSubtitleSize = 11;
+
+  /// How high the lines of a title and of the subtitle under it are.
+  static const double toolbarTitleLine = 18;
+  static const double toolbarSubtitleLine = 14;
+
+  /// How far a toolbar's text follows the text zoom: where Material stops a
+  /// bar's title. A title over a subtitle is 43 high there, in a bar of 52.
+  static const double toolbarMaxTextScale = AppBarMetrics.titleMaxTextScale;
+
+  /// Where a count on a toolbar's button stands: clear of the glyph, which
+  /// Material's own place for it covers at this size.
+  static const Offset toolbarBadgeOffset = Offset(8, -7);
+
+  /// The path of a folder below the sidebar's levels, a line of its own under
+  /// the list's toolbar; the least, for it grows with the text.
+  static const double pathLineHeight = 28;
+
+  /// Above a list's first row and below its last.
+  static const double listTopPadding = 6;
+  static const double listBottomPadding = 8;
+
+  /// What a column says that has nothing to show: a glyph over a line of text.
+  static const double emptyGlyphSize = 40;
+  static const double emptyGap = 12;
+  static const double emptyPadding = 32;
 
   /// Between the window's own three buttons and the bar of a page over the
   /// whole window.
@@ -168,9 +258,55 @@ abstract final class ShellMetrics {
   /// back; with less, the chevron stands alone.
   static const double backTitleMinWidth = 96;
 
+  /// The search field at the end of the detail's toolbar: narrower while the
+  /// sidebar is away, whose window is mostly a small one, with
+  /// [searchFieldEnd] to the window's edge and [searchFieldGap] to the bar.
   static const double searchFieldWidth = 200;
+  static const double searchFieldNarrowWidth = 140;
   static const double searchFieldHeight = 28;
+  static const double searchFieldRadius = searchFieldHeight / 2;
+  static const double searchFieldEnd = 12;
+  static const double searchFieldGap = 8;
+
+  /// In it: the glyph of the search and of the clear button, which is a square
+  /// of the field's height; the glyph's room before it and after it; the text.
   static const double searchFieldGlyph = 14;
+  static const double searchFieldInset = 10;
+  static const double searchFieldGlyphGap = 6;
+  static const double searchFieldTextSize = 13;
+
+  /// The strip under the toolbar of what a search found: its chip, a colour's
+  /// target and the line between the two with the air on either side of it.
+  static const EdgeInsets searchStripPadding = EdgeInsets.symmetric(
+    horizontal: listTextInset,
+    vertical: 4,
+  );
+
+  /// Where the strip starts without a chip: a colour has air round it in its
+  /// target, and is to stand under the text of the bar all the same.
+  static const double searchDotsStart = 10;
+  static const EdgeInsets searchChipPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 2,
+  );
+  static const double searchChipGlyphGap = 6;
+
+  /// The most of the strip that the folder's name takes from the colours: with
+  /// more of them than fit, one is cut by the column's edge and says so.
+  static const double searchChipShare = 1 / 2;
+  static const double searchLabelTarget = 28;
+  static const double searchSeparatorHeight = 18;
+  static const double searchSeparatorGap = 10;
+
+  /// The most of a result's second line that the folder's name takes from the
+  /// text that was found, and the zoom from which the two stand on lines of
+  /// their own: the hit is cut off beside a name at larger text.
+  static const double searchFolderShare = 1 / 3;
+  static const double searchThreeLinesFrom = 1.5;
+
+  /// How strong `primary` is behind a hit. The phone's `primaryContainer` is
+  /// the fill of the open note's row.
+  static const double searchHitTint = 0.20;
 
   /// A panel is at most the window's height less [panelWindowMargin].
   static const double panelWidth = 480;
@@ -252,4 +388,9 @@ abstract final class ShellMetrics {
 
   /// The line over the pinned sync row while rows of the list lie under it.
   static const double sidebarListEdge = 1;
+
+  /// What the last row of the list keeps from the sync row, or that one reads
+  /// as one row more; and what a row that is brought into view keeps from the
+  /// list's edges.
+  static const double sidebarListClearance = 8;
 }

@@ -364,16 +364,14 @@ void main() {
     const end = Offset(900, 300);
 
     /// Shows a page with a button at each of [at], which open a popover of
-    /// [height], at the text [zoom] of the View menu.
+    /// [height], at the text [zoom] of the View menu. It is the Calendar's, for
+    /// Root's stands in a column of its own beside an empty one.
     Future<void> pump(
       WidgetTester tester,
       List<Offset> at, {
       double height = 600,
       double zoom = 1,
     }) async {
-      shell = ShellHarness(
-        root: _AnchorPage(at: at, height: height),
-      );
       await shell.pump(
         tester,
         surface: wide,
@@ -383,6 +381,10 @@ void main() {
           child: child!,
         ),
       );
+      unawaited(
+        shell.open(calendarPlace, page: _AnchorPage(at: at, height: height)),
+      );
+      await tester.pumpAndSettle();
     }
 
     Future<Rect> open(WidgetTester tester, [int which = 0]) async {
@@ -569,8 +571,8 @@ void main() {
   }
 }
 
-/// The root page with a small button at each of [at] that opens a popover of
-/// [height] beside itself.
+/// A page with a small button at each of [at] that opens a popover of [height]
+/// beside itself.
 class _AnchorPage extends StatelessWidget {
   const _AnchorPage({required this.at, required this.height});
 

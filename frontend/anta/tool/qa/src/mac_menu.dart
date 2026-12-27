@@ -39,9 +39,14 @@ class MacMenu {
 String describeMenuItem(Map<String, dynamic> item) => [
   '${item['enabled'] == true ? '*' : ''}'
       '${item['checked'] == true ? '✓' : ''}${item['title']}',
-  if (item['keys'] case final String keys when keys.isNotEmpty) keys,
+  if (item['keys'] case final String keys when keys.isNotEmpty)
+    keys.replaceAll(_backspace, '⌫'),
   if (item['items'] != null) '▸ (${MacMenu.of(item)})',
 ].join(' ');
+
+/// What AppKit has for ⌫, which its menus draw as the sign and a flow could
+/// neither show nor type.
+const _backspace = '\b';
 
 Iterable<Map<String, dynamic>> _linesOf(Map<String, dynamic> menu) =>
     (menu['items'] as List? ?? const []).cast<Map<String, dynamic>>();

@@ -505,6 +505,13 @@ abstract final class FormMetrics {
   /// keeps.
   static double get menuRowGap => MacLayout.active ? 10 : 12;
 
+  /// Above and below what a one-line menu row draws. On the Mac the row is no
+  /// higher than its label from a text zoom of 1.9 on, or once the label takes
+  /// two lines, and one entry could not be told from the next; the phone's has
+  /// that air by its height.
+  static EdgeInsets get menuRowPadding =>
+      EdgeInsets.symmetric(vertical: MacLayout.active ? 4 : 0);
+
   /// The lines a label or a trailing value of the ⋮ menus' own rows wraps to
   /// before it is cut: at German 2.0 one line kept only the first word or
   /// two ("In meine N…"), and "In meine Notizen kopieren" needs three in the

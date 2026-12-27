@@ -2390,6 +2390,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get createFromBarBelow => 'Nutze die Leiste unten zum Anlegen';
 
   @override
+  String get noNoteOpen => 'Keine Notiz geöffnet';
+
+  @override
+  String get refreshList => 'Aktualisieren';
+
+  @override
+  String get showSubfolders => 'Unterordner einblenden';
+
+  @override
+  String get hideSubfolders => 'Unterordner ausblenden';
+
+  @override
   String get newFolder => 'Neuer Ordner';
 
   @override
@@ -2415,6 +2427,32 @@ class AppLocalizationsDe extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String noteCountOrMore(int count) {
+    return '$count+ Notizen';
+  }
+
+  @override
+  String notesInAllFolders(String notes) {
+    return '$notes in allen Ordnern';
+  }
+
+  @override
+  String selectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ausgewählt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clickRowsToSelect => 'Zum Auswählen auf Zeilen klicken';
+
+  @override
+  String get clearSelection => 'Auswahl aufheben';
 
   @override
   String folderAndNoteCount(String folders, String notes) {
@@ -15128,6 +15166,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuSave => 'Sichern';
 
   @override
+  String get menuRename => 'Umbenennen …';
+
+  @override
+  String get menuMoveToFolder => 'In Ordner verschieben …';
+
+  @override
+  String get menuLabel => 'Etikett';
+
+  @override
   String get menuImport => 'Importieren …';
 
   @override
@@ -15150,6 +15197,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuPaste => 'Einsetzen';
+
+  @override
+  String get menuDelete => 'Löschen';
 
   @override
   String get menuSelectAll => 'Alles auswählen';
@@ -15206,6 +15256,15 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuTwoWeeks => '2 Wochen';
+
+  @override
+  String get menuSortNotesBy => 'Notizen sortieren nach';
+
+  @override
+  String get menuSortFoldersBy => 'Ordner sortieren nach';
+
+  @override
+  String get menuRefresh => 'Aktualisieren';
 
   @override
   String get menuPreviewNote => 'Notizvorschau';

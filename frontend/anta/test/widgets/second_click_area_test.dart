@@ -448,6 +448,36 @@ void main() {
       expect(pressed.last, 'over');
     });
 
+    testWidgets('beneath the one that was clicked, on the new road of a folder '
+        'that was moved: that one is pressed again', (tester) async {
+      final [parent, folder] = [
+        for (final id in ['parent', 'folder'])
+          NavDestination.folder(folderId: id, title: id),
+      ];
+      await shell.pump(tester);
+      late final ColumnSeat seat;
+      unawaited(
+        shell.open(
+          folder,
+          page: page(
+            'folder',
+            () => shell.controller.takeRoad(seat, [
+              (page: page('parent'), destination: parent),
+            ]),
+          ),
+        ),
+      );
+      await tester.pump();
+      seat = ColumnSeat(
+        shell.controller,
+        ShellColumn.list,
+        shell.controller.stackOf(ShellColumn.list).single,
+      );
+      await clicks(tester, inList);
+      expect(shell.controller.stackOf(ShellColumn.list), hasLength(2));
+      expect(pressed, ['folder', 'folder']);
+    });
+
     testWidgets('and one that goes does not count: two quick clicks on the '
         'way back are two steps', (tester) async {
       Widget over(String name) => page(

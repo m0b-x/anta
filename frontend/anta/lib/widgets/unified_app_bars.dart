@@ -34,10 +34,13 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// wants.
   final Color? backgroundColor;
 
-  /// Set by a settings bar whose [title] carries its own heading semantics:
-  /// `AppBar`'s wrapper would otherwise stay behind as a second, unlabelled
-  /// heading.
+  /// Set by a bar whose [title] carries its own heading semantics: `AppBar`'s
+  /// wrapper would otherwise stay behind as a second, unlabelled heading.
   final bool excludeHeaderSemantics;
+
+  /// False on a page of the Mac's list column that has its path under the bar:
+  /// the way back is then its chevron alone, and [title] has the label's room.
+  final bool labelsBack;
 
   /// The page's name as text, for the way back of a page stacked over it in a
   /// column of the Mac's shell: [title] is a widget and cannot say it. Null
@@ -56,7 +59,8 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.backgroundColor,
     this.style = AppBarStyle.main,
     this.pageTitle,
-  }) : excludeHeaderSemantics = false;
+  }) : excludeHeaderSemantics = false,
+       labelsBack = true;
 
   const UnifiedAppBar.main({
     super.key,
@@ -68,9 +72,10 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.toolbarHeight,
     this.leadingWidth,
     this.backgroundColor,
+    this.excludeHeaderSemantics = false,
     this.pageTitle,
-  }) : style = AppBarStyle.main,
-       excludeHeaderSemantics = false;
+    this.labelsBack = true,
+  }) : style = AppBarStyle.main;
 
   /// The settings family's bar: flat on [backgroundColor], or on
   /// `pageGround` — the ground the settings kit's list paints — when none is
@@ -87,7 +92,8 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.backgroundColor,
     this.excludeHeaderSemantics = false,
     this.pageTitle,
-  }) : style = AppBarStyle.settings;
+  }) : style = AppBarStyle.settings,
+       labelsBack = true;
 
   @override
   Size get preferredSize =>
@@ -131,6 +137,7 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
                         : Semantics(header: true, child: title),
                     actions: actions,
                     impliesBack: automaticallyImplyLeading,
+                    labelsBack: labelsBack,
                     hasOwnLeading: leading != null,
                   ),
             titleSpacing: seated == null ? null : 0,

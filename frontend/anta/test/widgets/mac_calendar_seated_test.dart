@@ -1239,8 +1239,9 @@ void main() {
   });
 
   group('the keys', () {
-    testWidgets('the arrow keys of a page just opened move the focus from the '
-        'shell, not the selected day', (tester) async {
+    // Not on to the grid: → never takes the keys out of the sidebar.
+    testWidgets('the arrow keys of a page just opened move the focus in the '
+        'sidebar, not the selected day', (tester) async {
       await calendar.pump(tester);
       final stops = <String>[];
       for (final key in [
@@ -1257,7 +1258,7 @@ void main() {
       expect(stops, [
         SemanticsIds.sidebarCalendar,
         SemanticsIds.sidebarCalendarOverview,
-        'the grid',
+        SemanticsIds.sidebarCalendarOverview,
       ]);
     });
 

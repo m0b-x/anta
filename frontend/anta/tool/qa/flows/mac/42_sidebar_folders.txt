@@ -1,0 +1,51 @@
+# The sidebar's folders follow what is done to them: a folder renamed in the
+# list has its new name there, and one moved while it is open has its new place
+# at once and stays open.
+# - A sidebar folder's node says its name and its count, and comes before the
+#   list's row of that name. Its id holds the folder's own, which an import
+#   makes anew, so a folder is told by its name and only the chevron by its id:
+#   Training is the one folder with a folder in it.
+# - Day 1 is made in Week 1, below the sidebar's two levels, so it lies over
+#   Week 1's list. At the top it is a section: the sidebar has a row for it, and
+#   the way back and the path are gone. Undo puts it over Week 1's list again.
+# - No verb reads that a row is selected: the shots show it, and the widget
+#   suite (mac_list_seated_test) proves it.
+tap id:sidebar-root --wait id:create-folder
+click "Inbox" --nth 1 --secondary --wait id:row-action-rename
+tap id:row-action-rename --wait id:sheet-confirm
+clear
+type "Errands"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+wait "Errands" --nth 1
+text "Errands" --nth 0 --match "^Errands, No notes$"
+expect id:create-folder --absent "Inbox"
+
+expect "Training" --absent "Week 1"
+tap id:sidebar-folder-fold-* --wait "Week 1"
+wait "Training" --nth 1
+tap "Week 1"
+wait "Session 1" --nth 0
+expect id:sidebar-list id:sidebar-folder-fold-* id:create-note --absent id:shell-list-back
+shot 42_unfolded
+
+tap id:create-folder --wait id:sheet-confirm
+type "Day 1"
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+tap "Day 1" --wait id:shell-list-back
+wait id:shell-list-path
+expect id:sidebar-list --absent "Day 1, No notes"
+tap id:folder-more --wait "Move to folder"
+tap "Move to folder" --wait id:folder-picker-up --settle 400
+tap id:folder-picker-up --settle 400
+tap id:folder-picker-up --settle 400
+tap id:folder-picker-confirm --wait-gone id:folder-picker-confirm
+wait id:shell-list-back --gone
+wait "Day 1, No notes"
+expect id:sidebar-list id:create-note --absent id:shell-list-path --absent "Session 1"
+shot 42_moved
+tap "Undo" --wait id:shell-list-back
+wait id:shell-list-path
+wait "Day 1, No notes" --gone
+tap id:shell-list-back --wait-gone id:shell-list-back
+wait "Session 1" --nth 0
+errors --strict

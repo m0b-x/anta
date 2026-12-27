@@ -66,6 +66,14 @@ abstract final class SemanticsIds {
   static const String rowActionSendCopy = 'row-action-send-copy';
   static const String rowActionDelete = 'row-action-delete';
 
+  /// Label in the Mac's menu of a row, in the place of the sheet's colour
+  /// strip; it opens a menu of the colours, whose ids are [labelSwatch]'s.
+  static const String rowActionLabel = 'row-action-label';
+
+  /// The one line of that menu on a partner's folder, which has no action: it
+  /// says why, as the sheet does over its own.
+  static const String rowActionReason = 'row-action-reason';
+
   /// The band under a row sheet's title that holds the colour strip, in the
   /// browser's row sheets and in the sync guide's demo sheet. On a
   /// partner's row the band holds the read-only line and no strip, so the id
@@ -74,6 +82,15 @@ abstract final class SemanticsIds {
 
   /// The folder page's ⋮ button — the browser's twin of [editorMore].
   static const String folderMore = 'folder-more';
+
+  /// The Mac's list column: its path line, the entries More has there alone,
+  /// and the two buttons of All notes and Recent.
+  static const String shellListPath = 'shell-list-path';
+  static const String listMenuNewFolder = 'list-menu-new-folder';
+  static const String listMenuSearch = 'list-menu-search';
+  static const String listMenuRefresh = 'list-menu-refresh';
+  static const String allNotesSearch = 'all-notes-search';
+  static const String allNotesMore = 'all-notes-more';
 
   /// The ⋮ menu's Sort by and Move history entries.
   static const String folderMenuSort = 'folder-menu-sort';
@@ -95,6 +112,7 @@ abstract final class SemanticsIds {
   static const String browserSortFolderCreatedAsc =
       'browser-sort-folder-created-asc';
   static const String browserSortFolderLabel = 'browser-sort-folder-label';
+  static const String browserSortFolderCustom = 'browser-sort-folder-custom';
   static const String browserSortNoteTitleAsc = 'browser-sort-note-title-asc';
   static const String browserSortNoteTitleDesc = 'browser-sort-note-title-desc';
   static const String browserSortNoteUpdatedDesc =
@@ -106,6 +124,7 @@ abstract final class SemanticsIds {
   static const String browserSortNoteCreatedAsc =
       'browser-sort-note-created-asc';
   static const String browserSortNoteLabel = 'browser-sort-note-label';
+  static const String browserSortNoteCustom = 'browser-sort-note-custom';
 
   /// The move history sheet, its Clear, and each entry's undo keyed by the
   /// entry's place in the list, newest first: a moved item's id is minted
@@ -117,6 +136,13 @@ abstract final class SemanticsIds {
   /// The selection bar's Label, the way into the label picker for a
   /// selection.
   static const String selectionLabel = 'selection-label';
+
+  /// The other three of the selection's buttons in the toolbar of the Mac's
+  /// list, and the way out of the selection in the column beside it.
+  static const String selectionMove = 'selection-move';
+  static const String selectionSendCopy = 'selection-send-copy';
+  static const String selectionDelete = 'selection-delete';
+  static const String selectionCancel = 'selection-cancel';
 
   /// The folder picker of a move, a copy or a share: its search field, its
   /// one confirm button whatever the pick is for, its Cancel, the address
@@ -132,6 +158,11 @@ abstract final class SemanticsIds {
   /// field on the browser, the note lists and the search page.
   static const String searchOpen = 'search-open';
   static const String searchField = 'search-field';
+
+  /// The Mac's search: the button in the window's field that empties it, and
+  /// the chip over what was found that keeps to the folder it began in.
+  static const String searchClear = 'search-clear';
+  static const String searchScopeFolder = 'search-scope-folder';
 
   /// The note editor: the editing surface itself, the markdown toolbar under
   /// it, and the overflow menu that holds move/label/share/delete.
@@ -216,6 +247,11 @@ abstract final class SemanticsIds {
   static const String sidebarCounters = 'sidebar-counters';
   static const String sidebarCharts = 'sidebar-charts';
   static const String sidebarRoot = 'sidebar-root';
+
+  /// A folder of the sidebar, and the chevron at its start that shows and
+  /// hides the folders in it: only on one that has some.
+  static String sidebarFolder(String id) => 'sidebar-folder-$id';
+  static String sidebarFolderFold(String id) => 'sidebar-folder-fold-$id';
   static const String sidebarSync = 'sidebar-sync';
 
   /// The button that hides the sidebar, in its top strip. The one that brings

@@ -37,6 +37,13 @@ class FormMenuItem<T> {
   /// (a check's Repeats: the four units, then Custom… and Doesn't repeat).
   final bool dividerBefore;
 
+  /// Drawn in the place of [icon] in colours of its own, where the choice is
+  /// a colour.
+  final Widget? mark;
+
+  /// Whether it is words and no choice ([FormMenuItem.reason]).
+  final bool isReason;
+
   const FormMenuItem({
     required this.value,
     required this.label,
@@ -46,7 +53,23 @@ class FormMenuItem<T> {
     this.color,
     this.caption,
     this.dividerBefore = false,
-  });
+    this.mark,
+  }) : isReason = false;
+
+  /// [label] in the place of the choices, saying why the menu has none: inert
+  /// as an item that is off, and in [color] rather than dimmed, for it is there
+  /// to be read.
+  const FormMenuItem.reason({
+    required this.value,
+    required this.label,
+    required Color this.color,
+    this.identifier,
+  }) : icon = null,
+       enabled = false,
+       caption = null,
+       dividerBefore = false,
+       mark = null,
+       isReason = true;
 }
 
 /// One choice of a group only one of which is on — a page, a grid format, a
@@ -95,6 +118,36 @@ class _FormMenuChoiceItemState<T>
 /// screen, so the estimate never lets it spill.
 double formMenuHeight(int itemCount) =>
     itemCount * FormMetrics.menuRowHeight + FormMetrics.menuPadding.vertical;
+
+/// What a menu's row is taken to be high at [textScaler], its label on one line
+/// and its caption, if it has one, on another.
+///
+/// The phone's as at text scale 1: its one-line row holds a label of twice the
+/// size. The Mac's is as high as its words and the air around them once the
+/// text is zoomed ([FormMetrics.menuRowPadding]), and a menu that opens above
+/// its anchor would lie over it by all that it was taken for too low, with an
+/// entry under the pointer.
+double _rowHeightAt(TextScaler textScaler, {bool hasCaption = false}) {
+  final floor = hasCaption
+      ? FormMetrics.menuCaptionRowHeight
+      : FormMetrics.menuRowHeight;
+  if (!MacLayout.active) return floor;
+  final label = TextPainter(
+    text: TextSpan(style: TextStyle(fontSize: AppTheme.menuLabelSize)),
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+  );
+  final words = label.preferredLineHeight;
+  label.dispose();
+  return math.max(
+    floor,
+    hasCaption
+        ? words +
+              textScaler.scale(FormMetrics.captionLineHeight) +
+              2 * FormMetrics.menuCaptionRowVerticalPadding
+        : words + FormMetrics.menuRowPadding.vertical,
+  );
+}
 
 /// The tallest a menu opened from [anchor] may be and still clear the status
 /// bar and the bottom inset (the keyboard or the system bar, whichever is
@@ -151,9 +204,10 @@ class FormMenuSide {
 enum FormMenuAlignment { end, center }
 
 /// Where a menu opened from [anchor] goes, for `showMenu`'s `positionBuilder`:
-/// under the anchor while [menuHeight] fits above the screen's bottom inset
-/// (the keyboard or the system bar, whichever is taller), else above it —
-/// what `MenuAnchor`'s `bottomEnd` did.
+/// under the anchor while [menuHeight], that of its one-line rows at text scale
+/// 1 ([formMenuHeight]), fits above the screen's bottom inset (the keyboard or
+/// the system bar, whichever is taller), else above it — what `MenuAnchor`'s
+/// `bottomEnd` did.
 ///
 /// With [FormMenuAlignment.end] the menu's right edge is on the anchor's: the
 /// anchor rect is zero-width at the anchor's right edge, which is the
@@ -177,6 +231,29 @@ RelativeRect formMenuPosition(
   FormMenuAlignment alignment = FormMenuAlignment.end,
   double menuWidth = FormMetrics.menuWidth,
   FormMenuSide? side,
+}) => _formMenuPosition(
+  anchor,
+  overlay,
+  heightAt: (textScaler) {
+    if (!MacLayout.active) return menuHeight;
+    final padding = FormMetrics.menuPadding.vertical;
+    final rows = (menuHeight - padding) / FormMetrics.menuRowHeight;
+    return padding + rows * _rowHeightAt(textScaler);
+  },
+  alignment: alignment,
+  menuWidth: menuWidth,
+  side: side,
+);
+
+/// [formMenuPosition] of a menu that is [heightAt] the text scale of the screen
+/// it is laid out in.
+RelativeRect _formMenuPosition(
+  BuildContext anchor,
+  BoxConstraints overlay, {
+  required double Function(TextScaler textScaler) heightAt,
+  required FormMenuAlignment alignment,
+  required double menuWidth,
+  required FormMenuSide? side,
 }) {
   final overlaySize = overlay.biggest;
   final fallback = RelativeRect.fromSize(Rect.zero, overlaySize);
@@ -205,9 +282,10 @@ RelativeRect formMenuPosition(
   final bottomInset = media == null
       ? 0.0
       : math.max(media.viewInsets.bottom, media.viewPadding.bottom);
-  final fitsNow = rect.bottom + menuHeight <= overlaySize.height - bottomInset;
+  final height = heightAt(media?.textScaler ?? TextScaler.noScaling);
+  final fitsNow = rect.bottom + height <= overlaySize.height - bottomInset;
   final fitsBelow = side == null ? fitsNow : (side._below ??= fitsNow);
-  final top = fitsBelow ? rect.bottom : rect.top - menuHeight;
+  final top = fitsBelow ? rect.bottom : rect.top - height;
   final Rect menuRect;
   switch (alignment) {
     case FormMenuAlignment.end:
@@ -274,10 +352,10 @@ Future<T?> showFormMenu<T>(
   final side = FormMenuSide();
   return showMenu<T>(
     context: anchor,
-    positionBuilder: (_, constraints) => formMenuPosition(
+    positionBuilder: (_, constraints) => _formMenuPosition(
       anchor,
       constraints,
-      menuHeight: _formMenuHeightOf(items),
+      heightAt: (textScaler) => _formMenuHeightOf(items, textScaler),
       alignment: alignment,
       menuWidth: menuWidth,
       side: side,
@@ -302,8 +380,9 @@ FormMenuItemRow _rowOf<T>(FormMenuItem<T> item, {required bool checked}) =>
       label: item.label,
       caption: item.caption,
       checked: checked,
-      enabled: item.enabled,
-      color: item.enabled ? item.color : null,
+      enabled: item.enabled || item.isReason,
+      color: item.enabled || item.isReason ? item.color : null,
+      mark: item.mark,
     );
 
 Future<T?> _showFormMenuAt<T>(
@@ -351,18 +430,19 @@ double _itemFloorOf<T>(FormMenuItem<T> item) =>
     ? FormMetrics.menuCaptionRowHeight
     : FormMetrics.menuRowHeight;
 
-/// [formMenuHeight] counting a captioned item at its two-line estimate and
-/// each divider before an item, so a menu flips above its anchor when it
-/// would not fit below; the same number as [formMenuHeight] when no item
-/// has either.
-double _formMenuHeightOf<T>(List<FormMenuItem<T>> items) => items.fold<double>(
+/// [formMenuHeight] at [textScaler], counting a captioned item at its two-line
+/// estimate and each divider before an item, so a menu flips above its anchor
+/// when it would not fit below; the same number as [formMenuHeight] at text
+/// scale 1 when no item has either.
+double _formMenuHeightOf<T>(
+  List<FormMenuItem<T>> items,
+  TextScaler textScaler,
+) => items.fold<double>(
   FormMetrics.menuPadding.vertical,
   (height, item) =>
       height +
       (item.dividerBefore ? AppTheme.menuDividerHeight : 0) +
-      (item.caption == null
-          ? FormMetrics.menuRowHeight
-          : FormMetrics.menuCaptionRowHeight),
+      _rowHeightAt(textScaler, hasCaption: item.caption != null),
 );
 
 /// Opens the language's menu of [items] standing on [anchor] — its bottom
@@ -893,6 +973,7 @@ class FormMenuItemRow extends StatelessWidget {
     this.checked = false,
     this.enabled = true,
     this.color,
+    this.mark,
   });
 
   final String? identifier;
@@ -914,6 +995,9 @@ class FormMenuItemRow extends StatelessWidget {
   /// Glyph and label together — `error` on a destructive item (a preset's
   /// Delete). Null keeps the anatomy's own colours.
   final Color? color;
+
+  /// [FormMenuItem.mark].
+  final Widget? mark;
 
   @override
   Widget build(BuildContext context) {
@@ -948,11 +1032,17 @@ class FormMenuItemRow extends StatelessWidget {
         ),
       );
     } else {
-      text = labelText;
+      text = Padding(padding: FormMetrics.menuRowPadding, child: labelText);
     }
     final row = Row(
       children: [
-        if (icon case final glyph?) ...[
+        if (mark case final mark?) ...[
+          SizedBox.square(
+            dimension: FormMetrics.menuIconSize,
+            child: Center(child: mark),
+          ),
+          SizedBox(width: FormMetrics.menuRowGap),
+        ] else if (icon case final glyph?) ...[
           Icon(
             glyph,
             size: FormMetrics.menuIconSize,

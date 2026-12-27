@@ -20,6 +20,11 @@ enum AppCommandId {
   newEventFromTemplate,
   closeWindow,
   save,
+  rename,
+  moveToFolder,
+
+  /// A submenu: its binding lists the labels.
+  setLabel,
   importFile,
   sendCopy,
   exportEvents,
@@ -28,6 +33,7 @@ enum AppCommandId {
   cut,
   copy,
   paste,
+  delete,
   selectAll,
   searchAllNotes,
   findInNote,
@@ -47,6 +53,11 @@ enum AppCommandId {
   showMonth,
   showTwoWeeks,
   showWeek,
+
+  /// Two submenus: their bindings list the orders.
+  sortNotes,
+  sortFolders,
+  refreshList,
   previewNote,
   zoomIn,
   zoomOut,
@@ -72,7 +83,7 @@ enum AppCommandId {
 }
 
 /// One line of a submenu that a page fills. The label is the user's own text,
-/// a template's name or a shortcut's.
+/// a template's name or a shortcut's, or the name of an order or a colour.
 typedef AppCommandChild = ({String label, VoidCallback invoke});
 
 /// What a surface shows for a command at the moment it is drawn.
@@ -80,6 +91,7 @@ typedef AppCommandState = ({
   bool isEnabled,
   bool isChecked,
   List<AppCommandChild> children,
+  int? checkedChild,
 });
 
 /// What a page answers a command with: the same for a menu, a toolbar button
@@ -91,12 +103,14 @@ class AppCommandBinding {
     this.isEnabled = _always,
     this.isChecked = _never,
     this.worksInPopups = false,
-  }) : children = null;
+  }) : children = null,
+       checkedChild = null;
 
   /// The binding of a submenu. It is not invoked itself, its [children] are,
   /// and with none it shows disabled.
   const AppCommandBinding.submenu({
     required ValueGetter<List<AppCommandChild>> this.children,
+    this.checkedChild,
     this.isEnabled = _always,
   }) : invoke = _nothing,
        isChecked = _never,
@@ -109,7 +123,8 @@ class AppCommandBinding {
       isEnabled = _never,
       isChecked = binding.isChecked,
       worksInPopups = false,
-      children = null;
+      children = null,
+      checkedChild = null;
 
   final VoidCallback invoke;
 
@@ -128,6 +143,10 @@ class AppCommandBinding {
 
   final ValueGetter<List<AppCommandChild>>? children;
 
+  /// Which of [children] is the one in use, by its place among them; null, or
+  /// answering null, where none is.
+  final ValueGetter<int?>? checkedChild;
+
   /// Everything above, asked once. A getter that throws is reported and costs
   /// this command alone, which shows disabled: the menu bar reads every page's
   /// in one build.
@@ -139,10 +158,16 @@ class AppCommandBinding {
         isEnabled: enabled && (children == null || lines!.isNotEmpty),
         isChecked: isChecked(),
         children: lines ?? const [],
+        checkedChild: enabled ? checkedChild?.call() : null,
       );
     } catch (e, st) {
       _report(e, st, 'while asking a command for its state');
-      return (isEnabled: false, isChecked: false, children: const []);
+      return (
+        isEnabled: false,
+        isChecked: false,
+        children: const [],
+        checkedChild: null,
+      );
     }
   }
 
