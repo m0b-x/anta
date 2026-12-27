@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/folder.dart';
@@ -39,23 +40,26 @@ Future<void> showFolderAncestorMenu(
         PopupMenuItem<int>(
           value: i,
           height: AppTheme.menuItemHeight,
-          child: Row(
-            children: [
-              Icon(
-                targets[i] == null
-                    ? Icons.home_outlined
-                    : Icons.folder_outlined,
-                size: AppTheme.menuIconSize,
-                color: glyphColor,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  targets[i]?.name ?? rootLabel,
-                  overflow: TextOverflow.ellipsis,
+          child: Padding(
+            padding: FormMetrics.menuRowPadding,
+            child: Row(
+              children: [
+                Icon(
+                  targets[i] == null
+                      ? Icons.home_outlined
+                      : Icons.folder_outlined,
+                  size: AppTheme.menuIconSize,
+                  color: glyphColor,
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    targets[i]?.name ?? rootLabel,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
     ],

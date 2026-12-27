@@ -4,15 +4,20 @@
 # - The note is beside that list, in the detail column, which is empty before
 #   it. It has no way back either, and a back asked of it leaves it alone; the
 #   section picked next takes it along.
+# - The sidebar has every folder's name first, so a second match is a row of
+#   the list: Root's has one for Training, Money's has none.
 tap id:sidebar-root --wait id:create-folder
-tap "Money" --wait "January"
-expect id:sidebar-list id:shell-list id:shell-detail id:create-note --absent "Training" --absent id:nav-back --absent id:shell-list-back --absent id:editor-body
+tap "Money" --nth 1 --wait "January"
+expect id:sidebar-list id:shell-list id:shell-detail id:create-note "Training" --absent id:nav-back --absent id:shell-list-back --absent id:editor-body
+wait "Training" --nth 1 --gone
 shot 40_folder
 tap "January" --wait id:editor-body
 expect "# January" id:sidebar-list id:shell-list id:create-note --absent id:nav-back --absent id:shell-detail-back
 shot 40_note
 key back
 expect "# January" id:editor-body id:sidebar-list id:create-note
-tap id:sidebar-root --wait "Training"
-expect "Money" id:create-folder id:shell-detail --absent "January" --absent id:create-note --absent id:editor-body
+tap id:sidebar-root
+wait "Training" --nth 1
+wait "Money" --nth 1
+expect id:create-folder id:shell-detail --absent "January" --absent id:create-note --absent id:editor-body
 errors --strict

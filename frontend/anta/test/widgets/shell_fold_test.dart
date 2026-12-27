@@ -375,7 +375,10 @@ void main() {
 
     await pump(tester, wideLow);
     final element = tester.element(kept);
-    const offset = 20.0;
+    // The list's foot, where the selected row stands: a sidebar that comes back
+    // has nothing to bring into sight.
+    final offset = scroll().maxScrollExtent;
+    expect(offset, greaterThan(0));
     scroll().jumpTo(offset);
     await tester.pump();
     void expectKept(String when) {

@@ -240,5 +240,23 @@ class SearchConstants {
   static const double quickBodyWeight = 1.0;
   static const double quickTagWeight = 0.0;
 
+  /// The most characters a result's one line of text has before the hit on the
+  /// Mac: its column is narrow, and more would push the hit out of it.
+  static const int searchHitLead = 12;
+
+  /// How many characters after its first word another word of the query may
+  /// begin and still be shown in the same line of text as that one.
+  static const int searchHitReach = 40;
+
+  /// The most results the search of the Mac's window lists, as one types and
+  /// after a Return alike: its list scrolls, and the toolbar says how long it
+  /// is. The phone's two numbers are `FolderSearchService`'s.
+  static const int windowHitLimit = 100;
+
+  /// How many of them have their notes' texts read before their rows are drawn
+  /// again: the ones in view show where they were found while the last are
+  /// still read.
+  static const int windowTextsAtOnce = 10;
+
   SearchConstants._();
 }

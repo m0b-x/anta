@@ -9,8 +9,9 @@
 # - The next launch lands in the note it left, beside its folder's list, and
 #   reads it from the database. The words are looked for in the note's own
 #   text, which alone has the marks its lines begin with: its row shows them
-#   too.
-tap "Money" --wait "January"
+#   too. That the list is the folder's and not Root's is told by Training,
+#   which only the sidebar has then: Root's row of it would be a second match.
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 tap id:editor-body
 type "QA quit words"
@@ -20,6 +21,7 @@ launch
 window show
 window size 1280x800
 wait id:editor-body
-expect id:sidebar-list id:shell-list id:create-note "# January" --absent "Training" --absent id:nav-back
+expect id:sidebar-list id:shell-list id:create-note "# January" --absent id:nav-back
+wait "Training" --nth 1 --gone
 text "$= 1000 opening balance" --match "QA quit words"
 errors --strict

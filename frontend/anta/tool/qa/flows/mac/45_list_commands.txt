@@ -1,0 +1,100 @@
+# The menu bar has what the list's toolbar and the rows' menus have, on or off
+# by what is picked and by where the keys are, and does the same.
+# - A line of a menu is on where a `*` is before it, and in use where a `✓` is.
+#   A submenu that nothing answers has no items to read.
+# - A row counts once its ring is seen, which is after a key: `key down` is what
+#   turns the menu round, not the click that opened the folder.
+# - `window key` goes through AppKit, as the keyboard's does. ⌘⌫ is of what has
+#   the keys, the list or the note, and Delete is on where it is the list's.
+tap id:sidebar-root --wait id:create-folder
+menu File --has "New Note ⌘N" --has "*New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "*Import…" --has "Send a Copy…"
+menu Edit --has "Delete ⌘⌫" --has "*Select All ⌘A"
+
+# In a folder, with nothing picked and then with the ring on its one note.
+tap "Money" --nth 1 --wait "January"
+menu File --has "*New Note ⌘N" --has "*New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "*Import…" --has "Send a Copy…"
+menu Edit --has "Delete ⌘⌫"
+menu View --has "*Sort Notes By ▸ (*Title (A-Z) · *Title (Z-A) · *✓Last updated (Descending) · *Last updated (Ascending) · *Date created (Descending) · *Date created (Ascending) · *Label · *Custom Order)" --has "*Refresh ⌘R"
+key down
+menu File --has "*Rename…" --has "*Move to Folder…" --has "*Label ▸ (*✓No label · *Red · *Orange · *Yellow · *Green · *Teal · *Blue · *Pink)" --has "*Send a Copy…"
+menu Edit --has "*Delete ⌘⌫"
+menu File --choose "Label ▸ Red"
+wait "Red label"
+menu File --has "*Label ▸ (*No label · *✓Red · *Orange · *Yellow · *Green · *Teal · *Blue · *Pink)"
+shot 45_label
+
+# Under a panel nothing of the list's is left.
+menu File --choose "Rename…"
+wait id:sheet-confirm
+menu File --has "New Note ⌘N" --has "New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "Import…" --has "Send a Copy…"
+menu Edit --has "Delete ⌘⌫"
+menu View --has "Sort Notes By" --has "Sort Folders By" --has "Refresh ⌘R"
+window key escape --wait-gone id:sheet-confirm
+
+# With the note open beside its list and the keys in it, the open note is what is
+# picked, for every line but Delete: ⌘⌫ is the text's then, takes the line up to
+# the caret and asks nothing.
+key down
+key enter --wait id:editor-body
+tap id:editor-body --settle 500
+menu File --has "*New Note ⌘N" --has "*New Folder ⇧⌘N" --has "*Rename…" --has "*Move to Folder…" --has "*Label ▸ (*No label · *✓Red" --has "*Import…" --has "*Send a Copy…"
+menu View --has "*Sort Notes By" --has "*Refresh ⌘R"
+menu Edit --has "Delete ⌘⌫"
+type "zebra"
+expect "zebra"
+window key cmd+backspace
+expect "eating out" id:editor-body --absent "zebra" --absent id:sheet-confirm
+
+# In the list it asks for the row, and is off while it asks. A click on the row of
+# the open note gives the list the keys.
+# - Its name is the first match: the note's bar has the same one after it.
+tap "January" --nth 0
+key down
+window key cmd+backspace --wait id:sheet-confirm
+menu Edit --has "Delete ⌘⌫"
+shot 45_delete
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+wait "January" --gone
+wait id:editor-body --gone
+expect --absent id:sheet-confirm
+
+# Three rows have no name to give and all the rest.
+tap id:sidebar-root --wait id:create-folder
+click "Inbox" --nth 1 --mod cmd --wait id:selection-cancel
+click "Training" --nth 1 --mod shift
+wait "3 selected" --nth 1
+menu File --has "Rename…" --has "*Move to Folder…" --has "*Label ▸ (*No label · *Red · *Orange · *Yellow · *Green · *Teal · *Blue · *Pink)" --has "*Send a Copy…"
+menu Edit --has "*Delete ⌘⌫" --has "*Select All ⌘A"
+menu View --has "Sort Notes By"
+window key escape --wait-gone id:selection-cancel
+
+# Two folders into Training, by the menu bar, and back.
+click "Inbox" --nth 1 --mod cmd --wait id:selection-cancel
+click "Money" --nth 1 --mod shift
+wait "2 selected" --nth 1
+menu File --choose "Move to Folder…"
+wait id:folder-picker-confirm
+tap "Training" --settle 400
+tap id:folder-picker-confirm --wait-gone id:folder-picker-confirm
+wait "Money" --nth 1 --gone
+tap "Undo"
+wait "Money" --nth 1
+wait "Inbox" --nth 1
+
+menu View --choose "Sort Folders By ▸ Custom Order"
+wait id:browser-drag-handle-1
+menu View --has "*Sort Folders By ▸ (*By Name (A-Z) · *By Name (Z-A) · *Date created (Descending) · *Date created (Ascending) · *Label · *✓Custom Order)"
+menu View --choose "Sort Folders By ▸ By Name (A-Z)"
+wait id:browser-drag-handle-1 --gone
+
+# All notes acts on its rows alone, and the calendar on none.
+tap id:sidebar-all-notes --wait id:all-notes-more
+key down
+menu File --has "New Note ⌘N" --has "New Folder ⇧⌘N" --has "*Rename…" --has "*Move to Folder…" --has "Import…" --has "*Send a Copy…"
+menu Edit --has "*Delete ⌘⌫" --has "Select All ⌘A"
+menu View --has "Sort Notes By" --has "Sort Folders By" --has "*Refresh ⌘R"
+tap id:sidebar-calendar --wait id:calendar-month-title
+menu File --has "New Note ⌘N" --has "New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "Import…" --has "Send a Copy…"
+menu Edit --has "Delete ⌘⌫"
+menu View --has "Sort Notes By" --has "Sort Folders By" --has "Refresh ⌘R"
+errors --strict

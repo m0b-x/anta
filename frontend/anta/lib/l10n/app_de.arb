@@ -1216,6 +1216,8 @@
   },
   "noNoteOpen": "Keine Notiz geöffnet",
   "refreshList": "Aktualisieren",
+  "showSubfolders": "Unterordner einblenden",
+  "hideSubfolders": "Unterordner ausblenden",
   "newFolder": "Neuer Ordner",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"
@@ -1234,6 +1236,29 @@
       "count": { "type": "int" }
     }
   },
+  "noteCountOrMore": "{count}+ Notizen",
+  "@noteCountOrMore": {
+    "description": "In place of noteCountLabel where only so many are listed and there may be more: what a search found, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "notesInAllFolders": "{notes} in allen Ordnern",
+  "@notesInAllFolders": {
+    "description": "Under the title of what a search found, on the Mac, while the folder it can be narrowed to is off. {notes} is noteCountLabel or noteCountOrMore",
+    "placeholders": {
+      "notes": { "type": "String" }
+    }
+  },
+  "selectedCount": "{count, plural, other{{count} ausgewählt}}",
+  "@selectedCount": {
+    "description": "How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "clickRowsToSelect": "Zum Auswählen auf Zeilen klicken",
+  "clearSelection": "Auswahl aufheben",
   "folderAndNoteCount": "{folders}, {notes}",
   "@folderAndNoteCount": {
     "description": "Joins an already-pluralised folder count and note count",
@@ -1845,7 +1870,7 @@
   },
   "options": "Optionen",
   "@options": {
-    "description": "Search options button tooltip"
+    "description": "Tooltip of a button that opens options: those of the search in a note, those of All notes, and More in the toolbar of a list on the Mac"
   },
   "previous": "Zurück",
   "@previous": {
@@ -5091,6 +5116,9 @@
   "menuNewEventFromTemplate": "Neues Ereignis aus Vorlage",
   "menuCloseWindow": "Fenster schließen",
   "menuSave": "Sichern",
+  "menuRename": "Umbenennen …",
+  "menuMoveToFolder": "In Ordner verschieben …",
+  "menuLabel": "Etikett",
   "menuImport": "Importieren …",
   "menuSendCopy": "Kopie senden …",
   "menuExportEvents": "Ereignisse exportieren (.ics) …",
@@ -5099,6 +5127,7 @@
   "menuCut": "Ausschneiden",
   "menuCopy": "Kopieren",
   "menuPaste": "Einsetzen",
+  "menuDelete": "Löschen",
   "menuSelectAll": "Alles auswählen",
   "menuSearchAllNotes": "Alle Notizen durchsuchen …",
   "menuFindInNote": "In Notiz suchen …",
@@ -5116,6 +5145,9 @@
   "menuHideDayColumn": "Tagesspalte ausblenden",
   "menuShowDayColumn": "Tagesspalte einblenden",
   "menuTwoWeeks": "2 Wochen",
+  "menuSortNotesBy": "Notizen sortieren nach",
+  "menuSortFoldersBy": "Ordner sortieren nach",
+  "menuRefresh": "Aktualisieren",
   "menuPreviewNote": "Notizvorschau",
   "menuZoomIn": "Vergrößern",
   "menuZoomOut": "Verkleinern",

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -257,6 +258,11 @@ void main() {
     expect(editor.focusNode.hasFocus, isTrue);
   }
 
+  /// What the note's bar keeps free at its end: the window's search field's
+  /// place beside a notes list, its own room elsewhere.
+  double actionsEnd(WidgetTester tester) =>
+      math.max(12, ToolbarEnds.of(tester.element(bar)).trailing);
+
   group('the toolbar', () {
     testNote('has the numbers of the spec', (tester) async {
       await allowPreview(tester);
@@ -295,7 +301,7 @@ void main() {
         Icons.share_outlined,
         Icons.more_vert,
       ].map(barButton).toList();
-      var end = column.right - 12;
+      var end = column.right - actionsEnd(tester);
       for (final button in buttons.reversed) {
         final rect = tester.getRect(button);
         expect(rect.size, const Size.square(28));
@@ -1850,7 +1856,7 @@ void main() {
                 expect(tester.getSize(bar), Size(column.width, 52));
                 expect(
                   tester.getRect(barButton(Icons.more_vert)).right,
-                  column.right - 12,
+                  column.right - actionsEnd(tester),
                 );
               }
               await SeatedEditorHarness.unmount(tester);

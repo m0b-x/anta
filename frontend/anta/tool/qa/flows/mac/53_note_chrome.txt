@@ -11,15 +11,14 @@
 #   keys, and gave them back to the text at the caret the insert left.
 # - The new name reaches the list as the note is saved, which leaving it does.
 # - The note refuses a title as it saves, seconds after the last letter.
-tap id:folder-more --wait "Settings"
-tap "Settings" --wait id:settings-bar-hub
+window key cmd+, --wait id:settings-bar-hub
 tap id:settings-hub-row-markdownSettings --wait id:settings-bar-markdown
 scroll-to id:markdown-shortcut-row-default_color_text --in id:markdown-settings-list --max 20
 tap id:markdown-shortcut-visibility-default_generator
 key back --wait id:settings-bar-hub
 key back --wait-gone id:settings-bar-hub
 
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 expect id:editor-title id:editor-share id:editor-more id:markdown-bar-shortcut-default_bold
 tap id:editor-body

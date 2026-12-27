@@ -2,28 +2,34 @@
 # can be chosen (`*`), its keys.
 # - Edit is read item by item and not whole: AppKit adds lines of its own to
 #   it, and which ones is the system's version's to say.
-# - Nothing is checked: no page publishes a checked command yet.
+# - The one check is the order the folders are in: Root has no notes to sort,
+#   and nothing is picked that a name, a folder, a label or Delete is for.
+# - Select All is the list's, which has the keys from the launch on.
 # - The first press of a disabled item's shortcut has no field to go to, the
 #   second has: neither may do anything or reach the text. A row is selected
-#   for the first, since whatever left the page would end the selection.
+#   for the first, since whatever left the page would end the selection. It is
+#   the list's row, the second match of its name after the sidebar's.
+# - Back is disabled at Root, but for a selection, which it ends.
 menu ANTA --is "*About ANTA | *Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others ⌥⌘H | *Quit ANTA ⌘Q"
-menu File --is "New Note ⌘N · New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template | *Close Window ⌘W · Save ⌘S | Import… · Send a Copy… · Export Events (.ics)…"
-menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
-menu Edit --has "Search All Notes… ⌥⌘F" --has "Find in Note… ⌘F" --has "Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
+menu File --is "New Note ⌘N · *New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template | *Close Window ⌘W · Save ⌘S | Rename… · Move to Folder… · Label | *Import… · Send a Copy… · Export Events (.ics)…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Delete ⌘⌫" --has "*Select All ⌘A"
+menu Edit --has "*Search All Notes… ⌥⌘F" --has "Find in Note… ⌘F" --has "Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
 menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
-menu View --is "*Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘P | *Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | *Enter Full Screen fn F"
+menu View --is "*Hide Sidebar ⌃⌘S · Hide Day Column ⌥⌘I | Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Sort Notes By · *Sort Folders By ▸ (*✓By Name (A-Z) · *By Name (Z-A) · *Date created (Descending) · *Date created (Ascending) · *Label · *Custom Order) · *Refresh ⌘R | Preview Note ⇧⌘P | *Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | *Enter Full Screen fn F"
 menu Go --is "Back ⌘[ · Forward ⌘] | Today ⌘T · Previous ⌘← · Next ⌘→ · Go to Date… ⇧⌘T | *Calendar · *Overview · *Report · *Checks · *Categories · *Alerts | *All Notes · *Recent · *Counters · *Charts"
 menu Window --is "*Minimize ⌘M · *Zoom | *ANTA | *Bring All to Front"
 menu Help --is "*How to use ANTA"
-longpress "Money" --wait id:row-action-select
+click "Money" --nth 1 --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 window key cmd+b
-window key cmd+[
 expect id:selection-label id:sidebar-list
-key back --wait-gone id:selection-label
-expect id:create-folder --absent id:create-note
+menu Go --has "*Back ⌘["
+window key cmd+[ --wait-gone id:selection-label
+menu Go --has "Back ⌘["
+wait "Money" --nth 1
+wait "Training" --nth 1
+expect id:create-folder
 
-tap id:search-open --wait id:search-field
 tap id:search-field
 type "squat"
 window key cmd+b

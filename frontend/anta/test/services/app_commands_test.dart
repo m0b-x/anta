@@ -197,6 +197,27 @@ void main() {
       expect(binding.read().children, children);
     });
 
+    test('of a submenu says which line is in use, and none while it is off or '
+        'was not told', () {
+      var isEnabled = true;
+      List<AppCommandChild> children() => [
+        (label: 'Name', invoke: () {}),
+        (label: 'Created', invoke: () {}),
+      ];
+      final binding = AppCommandBinding.submenu(
+        children: children,
+        checkedChild: () => 1,
+        isEnabled: () => isEnabled,
+      );
+      expect(binding.read().checkedChild, 1);
+      isEnabled = false;
+      expect(binding.read().checkedChild, isNull);
+      expect(
+        AppCommandBinding.submenu(children: children).read().checkedChild,
+        isNull,
+      );
+    });
+
     test('is checked whether or not it is enabled', () {
       final state = AppCommandBinding(
         invoke: () {},

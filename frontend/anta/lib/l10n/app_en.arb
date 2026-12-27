@@ -2937,6 +2937,14 @@
   "@refreshList": {
     "description": "Mac layout: entry of the notes list's More menu that reads the list again; the phone pulls the list down instead"
   },
+  "showSubfolders": "Show subfolders",
+  "@showSubfolders": {
+    "description": "Mac layout: what a screen reader says of the chevron beside a folder in the sidebar while the folders in it are not listed; the folder's name follows"
+  },
+  "hideSubfolders": "Hide subfolders",
+  "@hideSubfolders": {
+    "description": "Mac layout: the same chevron while the folders in it are listed"
+  },
   "newFolder": "New folder",
   "@newFolder": {
     "description": "Tooltip on the bottom bar's create-folder button"
@@ -2954,6 +2962,35 @@
     "placeholders": {
       "count": { "type": "int" }
     }
+  },
+  "noteCountOrMore": "{count}+ notes",
+  "@noteCountOrMore": {
+    "description": "In place of noteCountLabel where only so many are listed and there may be more: what a search found, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "notesInAllFolders": "{notes} in all folders",
+  "@notesInAllFolders": {
+    "description": "Under the title of what a search found, on the Mac, while the folder it can be narrowed to is off. {notes} is noteCountLabel or noteCountOrMore",
+    "placeholders": {
+      "notes": { "type": "String" }
+    }
+  },
+  "selectedCount": "{count, plural, other{{count} selected}}",
+  "@selectedCount": {
+    "description": "How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "clickRowsToSelect": "Click rows to select them",
+  "@clickRowsToSelect": {
+    "description": "Mac layout: in the note's place beside the list after Select in the More menu, while no row is picked yet; the count takes its place with the first one"
+  },
+  "clearSelection": "Clear selection",
+  "@clearSelection": {
+    "description": "Mac layout: the button under the count of picked folders and notes that lets go of all of them; nothing is deleted"
   },
   "folderAndNoteCount": "{folders}, {notes}",
   "@folderAndNoteCount": {
@@ -3769,7 +3806,7 @@
   },
   "options": "Options",
   "@options": {
-    "description": "Search options button tooltip"
+    "description": "Tooltip of a button that opens options: those of the search in a note, those of All notes, and More in the toolbar of a list on the Mac"
   },
   "previous": "Previous",
   "@previous": {
@@ -5219,7 +5256,7 @@
   },
   "chartReadFailed": "Couldn't read the notes",
   "@chartReadFailed": {
-    "description": "Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it"
+    "description": "Reading the notes failed outright. Chart page: the plot's message, with a Retry button under it. Mac layout: the message when Select All could not read the whole list"
   },
   "chartNotAvailableYet": "Not available yet",
   "@chartNotAvailableYet": {
@@ -18527,6 +18564,18 @@
   "@menuSave": {
     "description": "Mac menu bar, File menu: writes the note at once"
   },
+  "menuRename": "Rename…",
+  "@menuRename": {
+    "description": "Mac menu bar, File menu: asks for a new name for the note or folder that is picked in the list"
+  },
+  "menuMoveToFolder": "Move to Folder…",
+  "@menuMoveToFolder": {
+    "description": "Mac menu bar, File menu: asks for the folder that what is picked in the list goes to"
+  },
+  "menuLabel": "Label",
+  "@menuLabel": {
+    "description": "Mac menu bar, File menu: the submenu of colour labels for what is picked in the list"
+  },
   "menuImport": "Import…",
   "@menuImport": {
     "description": "Mac menu bar, File menu: opens the import"
@@ -18558,6 +18607,10 @@
   "menuPaste": "Paste",
   "@menuPaste": {
     "description": "Mac menu bar, Edit menu"
+  },
+  "menuDelete": "Delete",
+  "@menuDelete": {
+    "description": "Mac menu bar, Edit menu: deletes what is picked in the list, notes and folders"
   },
   "menuSelectAll": "Select All",
   "@menuSelectAll": {
@@ -18626,6 +18679,18 @@
   "menuTwoWeeks": "2 Weeks",
   "@menuTwoWeeks": {
     "description": "Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week"
+  },
+  "menuSortNotesBy": "Sort Notes By",
+  "@menuSortNotesBy": {
+    "description": "Mac menu bar, View menu: the submenu of orders for the notes of the list"
+  },
+  "menuSortFoldersBy": "Sort Folders By",
+  "@menuSortFoldersBy": {
+    "description": "Mac menu bar, View menu: the submenu of orders for the folders of the list"
+  },
+  "menuRefresh": "Refresh",
+  "@menuRefresh": {
+    "description": "Mac menu bar, View menu: reads the list again"
   },
   "menuPreviewNote": "Preview Note",
   "@menuPreviewNote": {

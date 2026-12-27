@@ -27,7 +27,10 @@ enum NotesSortOrder {
 
   /// Labelled notes first in palette order, unlabelled last. There is no
   /// descending twin — reversing a palette answers no question.
-  labelAsc,
+  labelAsc;
+
+  /// Whether it is the one the person made, by a drag.
+  bool get isCustom => this == positionAsc || this == positionDesc;
 }
 
 /// A note was to be filed into a folder that is missing or deleted

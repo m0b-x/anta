@@ -70,6 +70,7 @@ import '../../bloc/calendar/calendar_bloc.dart';
 import '../../bloc/pairing/pairing_bloc.dart';
 import '../../bloc/permissions/permissions_bloc.dart';
 import '../../bloc/share/share_bloc.dart';
+import '../../bloc/sidebar_folders/sidebar_folders_bloc.dart';
 import '../../bloc/sync/sync_bloc.dart';
 
 final getIt = GetIt.instance;
@@ -478,6 +479,13 @@ void _registerBlocs() {
   );
 
   getIt.registerFactory<ShareBloc>(ShareBloc.new);
+
+  getIt.registerFactory<SidebarFoldersBloc>(
+    () => SidebarFoldersBloc(
+      folders: getIt<FolderStorageService>(),
+      notes: getIt<NoteStorageService>(),
+    ),
+  );
 
   getIt.registerFactory<PermissionsBloc>(
     () => PermissionsBloc(service: getIt<PermissionService>()),

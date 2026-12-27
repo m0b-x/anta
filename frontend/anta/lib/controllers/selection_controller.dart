@@ -73,6 +73,35 @@ class SelectionController {
     _emit();
   }
 
+  /// Whether the mode is on by itself: a plain click picks, and an empty
+  /// selection goes on. Off while the Mac's modifier keys alone have picked
+  /// ([replaceAll]).
+  bool get isMode => _modeActive;
+
+  /// Picks [refs] and nothing else, leaving the mode as it is: without it a
+  /// selection that loses its last row is over.
+  void replaceAll(Iterable<MovableItemRef> refs) {
+    final picked = {for (final ref in refs) ref: ref};
+    if (picked.length == _selected.length &&
+        picked.keys.every(_selected.containsKey)) {
+      return;
+    }
+    _selected
+      ..clear()
+      ..addAll(picked);
+    _emit();
+  }
+
+  /// Lets go of what [isGone] says has left the list. The selection ends with
+  /// its last row, the mode too.
+  void letGoOf(bool Function(MovableItemRef ref) isGone) {
+    final before = _selected.length;
+    _selected.removeWhere((ref, _) => isGone(ref));
+    if (_selected.length == before) return;
+    if (_selected.isEmpty) _modeActive = false;
+    _emit();
+  }
+
   /// Exit selection mode entirely. Use this for the app-bar cancel/back
   /// actions.
   void clear() {

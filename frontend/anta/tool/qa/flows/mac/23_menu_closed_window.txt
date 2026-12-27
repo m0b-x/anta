@@ -2,6 +2,8 @@
 # one back and then does what it says, whether chosen or pressed.
 # - Each way out is asked to have hidden the window: a command that finds it
 #   still there proves nothing.
+# - A folder's row in the list is the second match of its name, after the
+#   sidebar's.
 # - `window click` refuses a hidden window and goes where a real click goes.
 tap id:sidebar-counters --wait id:settings-bar-counters
 window key cmd+w --expect hidden
@@ -13,7 +15,8 @@ window close
 menu Go --choose "Calendar"
 wait id:calendar-month-title
 window click id:sidebar-root --expect visible --wait id:create-folder
-expect id:create-folder --absent id:create-note
+wait "Money" --nth 1
+wait "Training" --nth 1
 window close
 menu ANTA --choose "About ANTA"
 wait id:about-dialog
@@ -24,5 +27,6 @@ window key cmd+m --expect hidden
 menu Go --choose "Counters"
 wait id:settings-bar-counters
 window click id:sidebar-root --expect visible --wait id:create-folder
-expect id:create-folder --absent id:create-note
+wait "Money" --nth 1
+wait "Training" --nth 1
 errors --strict

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../services/shell_controller.dart';
 import 'unified_app_bars.dart';
 
 /// App bar shown while the folder content page is in selection mode.
@@ -9,8 +10,9 @@ import 'unified_app_bars.dart';
 /// It is a box app bar, not a sliver: selection mode drops
 /// `FolderSliverAppBar` entirely, because a large title that scrolls away
 /// would take the selection count with it. It hands [UnifiedAppBar.main] the
-/// page's own ground, which is what the collapsed browser bar sits on too, so
-/// the swap is visually seamless.
+/// page's own ground, which is what the collapsed browser bar sits on too — and
+/// the list's toolbar in a column of the Mac's shell — so the swap is visually
+/// seamless.
 class SelectionAppBar extends StatelessWidget implements PreferredSizeWidget {
   final int count;
   final bool allSelected;
@@ -35,10 +37,13 @@ class SelectionAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return UnifiedAppBar.main(
       automaticallyImplyLeading: false,
       toolbarHeight: height,
-      backgroundColor: Theme.of(context).colorScheme.pageGround,
+      backgroundColor: ShellSeat.of(context) == null
+          ? colorScheme.pageGround
+          : colorScheme.rowGroup,
       leading: IconButton(
         icon: const Icon(Icons.close_rounded),
         iconSize: AppBarMetrics.glyphSize,

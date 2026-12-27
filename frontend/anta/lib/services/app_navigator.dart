@@ -33,6 +33,7 @@ import '../services/page_seat.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
+import '../services/unsaved_work_registry.dart';
 import '../pages/settings_hub_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
@@ -500,21 +501,34 @@ abstract final class AppNavigator {
       return null;
     }
     return shell.placeRoad([
-      for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
-        (
-          page: OptimizedFolderContentPage(
-            folderId: folder.id,
-            title: folder.name,
-            fromPartner: folder.fromPartner,
-          ),
-          destination: NavDestination.folder(
-            folderId: folder.id,
-            title: folder.name,
-          ),
-        ),
+      ..._roadIn(above),
       (page: page, destination: place),
     ]);
   }
+
+  /// The pages a folder that lies in [above] stands on in the list column, the
+  /// section it is in first; none for one the sidebar lists.
+  static List<({Widget page, NavDestination destination})> _roadIn(
+    List<Folder> above,
+  ) => [
+    for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
+      (
+        page: OptimizedFolderContentPage(
+          folderId: folder.id,
+          title: folder.name,
+          fromPartner: folder.fromPartner,
+        ),
+        destination: NavDestination.folder(
+          folderId: folder.id,
+          title: folder.name,
+        ),
+      ),
+  ];
+
+  /// Has the list column take the road to the folder in [seat], which was
+  /// moved and lies in [above] now ([ShellController.takeRoad]).
+  static void takeMovedRoad(ColumnSeat seat, {required List<Folder> above}) =>
+      shell?.takeRoad(seat, _roadIn(above));
 
   /// Returns to the page showing [folderId], playing exactly one transition.
   ///
@@ -819,12 +833,19 @@ abstract final class AppNavigator {
   /// Deliberately unstamped: search is a query surface, not a place, so
   /// launch restore never puts the user back into someone else's half-typed
   /// search.
+  ///
+  /// On the Mac the window has one search field and no page for it: [query]
+  /// goes there, and searches all notes ([_searchInWindow]).
   static Future<void> toSearch(
     BuildContext context, {
     String? folderId,
     String? folderName,
     String? query,
   }) {
+    final shell = AppNavigator.shell;
+    if (shell?.onSearchAsked != null) {
+      return _searchInWindow(context, shell!, query ?? '');
+    }
     return push(
       context,
       SearchPage(
@@ -834,6 +855,32 @@ abstract final class AppNavigator {
       ),
       kind: UnstampedPage.search,
     );
+  }
+
+  /// Asks the window's field for [query] ([ShellController.onSearchAsked]),
+  /// which takes the keys where the page that had them goes.
+  ///
+  /// The pages over the window do, for what is found is beneath them, and by
+  /// no way back of their own: a note among them would not write what was
+  /// typed last. So that is written first, and nothing goes should another
+  /// page or a dialog have come over the one that asked meanwhile.
+  static Future<void> _searchInWindow(
+    BuildContext context,
+    ShellController shell,
+    String query,
+  ) async {
+    final navigator = Navigator.of(context);
+    final asking = _livePageRoutes(navigator).lastOrNull;
+    final leavesPages = asking != null && !shell.isHome(asking);
+    if (leavesPages) {
+      await GetIt.I<UnsavedWorkRegistry>().flushAll();
+      if (!navigator.mounted || !asking.isCurrent) return;
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell.isHome);
+      if (home < 0) return;
+      _collapseOnto(navigator, routes, home);
+    }
+    shell.onSearchAsked?.call(query, takesKeys: leavesPages);
   }
 
   /// Whether the top live page route on [context]'s navigator is the [kind]
