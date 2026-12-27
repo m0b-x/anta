@@ -891,6 +891,25 @@ void main() {
       expect(field(tester, 0).controller!.text, r's.uat');
     });
 
+    testNote('comes back with whole words where those were looked for', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await editor.openFind(tester);
+      await look(tester, 'squa');
+      expect(inBar(find.text('1/3')), findsOne);
+      await choose(tester, l10n.wholeWord);
+      expect(inBar(find.text('0')), findsOne);
+      expect(field(tester, 0).controller!.text, 'squa');
+      await look(tester, 'squat');
+      expect(inBar(find.text('1/3')), findsOne);
+      await press(tester, LogicalKeyboardKey.escape);
+      await run(tester, AppCommandId.findNext);
+      expect(inBar(find.text('2/3')), findsOne);
+      expect(searchOf(tester).wholeWord, isTrue);
+      expect(searchOf(tester).findController!.value!.option.wholeWord, isTrue);
+    });
+
     testNote('shows the replacement as well where that is asked for', (
       tester,
     ) async {

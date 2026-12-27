@@ -66,33 +66,51 @@ class CodeFindOption {
   final bool caseSensitive;
   final bool regex;
 
+  /// Whether what is found has to begin and end where a word does, the whole
+  /// of what a [regex] matched too. A word is a run of [_kWordUnits].
+  final bool wholeWord;
+
   const CodeFindOption({
     required this.pattern,
     required this.caseSensitive,
     required this.regex,
+    this.wholeWord = false,
   });
+
+  /// The Latin letters with every accent they are written with, the marks that
+  /// follow a letter where one is written apart, the digits and the
+  /// underscore. `\b` knows the letters of ASCII alone, and `\p{L}` would read
+  /// the user's own pattern in the Unicode mode, which refuses more of them.
+  static const String _kWordUnits = r'0-9A-Za-z_\u00AA\u00B5\u00BA'
+      r'\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02AF\u0300-\u036F\u1E00-\u1EFF';
 
   CodeFindOption copyWith({
     String? pattern,
     bool? caseSensitive,
     bool? regex,
+    bool? wholeWord,
   }) {
     return CodeFindOption(
       pattern: pattern ?? this.pattern,
       caseSensitive: caseSensitive ?? this.caseSensitive,
       regex: regex ?? this.regex,
+      wholeWord: wholeWord ?? this.wholeWord,
     );
   }
 
   RegExp? get regExp {
-    if (regex) {
-      try {
-        return RegExp(pattern, caseSensitive: caseSensitive);
-      } on FormatException {
-        return null;
+    final String source = regex ? pattern : RegExp.escape(pattern);
+    try {
+      final RegExp alone = RegExp(source, caseSensitive: caseSensitive);
+      if (!wholeWord) {
+        return alone;
       }
-    } else {
-      return RegExp(RegExp.escape(pattern), caseSensitive: caseSensitive);
+      // Built after the pattern alone, for one with a bracket too many could
+      // close the group around it and be taken for a valid one.
+      return RegExp('(?<![$_kWordUnits])(?:$source)(?![$_kWordUnits])',
+          caseSensitive: caseSensitive);
+    } on FormatException {
+      return null;
     }
   }
 
@@ -104,15 +122,17 @@ class CodeFindOption {
     return other is CodeFindOption &&
         other.pattern == pattern &&
         other.caseSensitive == caseSensitive &&
-        other.regex == regex;
+        other.regex == regex &&
+        other.wholeWord == wholeWord;
   }
 
   @override
-  int get hashCode => Object.hash(pattern, caseSensitive, regex);
+  int get hashCode => Object.hash(pattern, caseSensitive, regex, wholeWord);
 
   @override
   String toString() {
-    return '{pattern: $pattern caseSensitive: $caseSensitive regex: $regex}';
+    return '{pattern: $pattern caseSensitive: $caseSensitive regex: $regex '
+        'wholeWord: $wholeWord}';
   }
 }
 
@@ -233,6 +253,8 @@ abstract class CodeFindController extends ValueNotifier<CodeFindValue?> {
   void toggleRegex();
 
   void toggleCaseSensitive();
+
+  void toggleWholeWord();
 
   void previousMatch();
 

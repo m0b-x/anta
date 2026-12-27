@@ -316,6 +316,22 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   }
 
   @override
+  void toggleWholeWord() {
+    final CodeFindOption? option = value?.option;
+    if (option == null) {
+      return;
+    }
+    _waitingStep = null;
+    value = value?.copyWith(
+        option: option.copyWith(
+          wholeWord: !option.wholeWord,
+        ),
+        result: null,
+        searching: true);
+    _updateResult();
+  }
+
+  @override
   void previousMatch() {
     final CodeFindResult? result = value?.result;
     if (result == null || result.dirty) {

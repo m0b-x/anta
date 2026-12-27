@@ -121,7 +121,6 @@ class ReEditorSearchController extends ChangeNotifier {
   bool _caseSensitive = false;
   int _lastReplacementCount = 0;
 
-  // Track options locally since CodeFindController doesn't expose wholeWord
   String _currentQuery = '';
   String _replacement = '';
 
@@ -168,9 +167,8 @@ class ReEditorSearchController extends ChangeNotifier {
         SchedulerBinding.instance.addPostFrameCallback((_) {
           if (_findController != null && !_findControllerDisposed) {
             _findController!.findMode();
-            _findController!.findInputController.text = _applyWholeWord(
-              _currentQuery,
-            );
+            _findController!.findInputController.text = _currentQuery;
+            _handOverWholeWord();
             // Also restore case sensitivity if it was set
             if (_caseSensitive) {
               final value = _findController!.value;
@@ -336,7 +334,8 @@ class ReEditorSearchController extends ChangeNotifier {
     return value?.option.regex ?? false;
   }
 
-  /// Whole word search option (handled locally)
+  /// Whole word search option, on until it is switched off again: a session
+  /// that ends leaves it where it is.
   bool get wholeWord => _wholeWord;
 
   /// Whether search is currently active
@@ -451,7 +450,7 @@ class ReEditorSearchController extends ChangeNotifier {
     _currentQuery = query;
     if (_hasFindController) {
       // Editor mode - use CodeFindController directly (already handles its own updates)
-      _findController?.findInputController.text = _applyWholeWord(query);
+      _findController?.findInputController.text = query;
     } else {
       // Preview mode - debounce to avoid searching on every keystroke
       _searchDebounceTimer?.cancel();
@@ -470,19 +469,20 @@ class ReEditorSearchController extends ChangeNotifier {
     _currentQuery = query;
     _searchDebounceTimer?.cancel();
     if (_hasFindController) {
-      _findController?.findInputController.text = _applyWholeWord(query);
+      _findController?.findInputController.text = query;
     } else {
       _performPreviewSearch();
       notifyListeners();
     }
   }
 
-  String _applyWholeWord(String query) {
-    if (_wholeWord && query.isNotEmpty && !useRegex) {
-      // Wrap with word boundaries for whole word matching
-      return '\\b${RegExp.escape(query)}\\b';
+  /// Tells the fork's session of the whole-word switch, which outlives it:
+  /// each new one starts with it off.
+  void _handOverWholeWord() {
+    final option = _findController?.value?.option;
+    if (option != null && option.wholeWord != _wholeWord) {
+      _findController!.toggleWholeWord();
     }
-    return query;
   }
 
   /// Update replacement text
@@ -509,22 +509,13 @@ class ReEditorSearchController extends ChangeNotifier {
     if (_hasFindController) {
       _findController?.toggleRegex();
     }
-    // Re-apply whole word if needed after regex toggle
-    if (_currentQuery.isNotEmpty) {
-      search(_currentQuery);
-    }
     notifyListeners();
   }
 
   /// Toggle whole word matching
   void toggleWholeWord() {
     _wholeWord = !_wholeWord;
-    // Re-apply search with whole word
-    if (_currentQuery.isNotEmpty && _hasFindController) {
-      _findController?.findInputController.text = _applyWholeWord(
-        _currentQuery,
-      );
-    }
+    if (_hasFindController) _handOverWholeWord();
     notifyListeners();
   }
 
@@ -547,6 +538,7 @@ class ReEditorSearchController extends ChangeNotifier {
     _lastReplacementCount = 0;
     if (_hasFindController) {
       _findController?.findMode();
+      _handOverWholeWord();
     }
     notifyListeners();
   }
@@ -590,9 +582,10 @@ class ReEditorSearchController extends ChangeNotifier {
     _currentQuery = query.query;
     _wholeWord = query.wholeWord;
     final option = CodeFindOption(
-      pattern: _applyWholeWord(query.query),
+      pattern: query.query,
       caseSensitive: query.caseSensitive,
       regex: query.regex,
+      wholeWord: query.wholeWord,
     );
     _standingOption = option;
     if (_hasFindController) {
