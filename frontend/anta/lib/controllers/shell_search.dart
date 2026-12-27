@@ -5,29 +5,36 @@ import 'package:flutter/widgets.dart';
 import 'package:get_it/get_it.dart';
 
 import '../bloc/search/search_bloc.dart';
+import '../constants/search_constants.dart';
 import '../models/folder_change.dart';
 import '../models/item_label.dart';
 import '../models/nav_destination.dart';
 import '../models/note_change.dart';
+import '../models/note_metadata.dart';
 import '../models/search_scope.dart';
 import '../services/folder_search_service.dart';
 import '../services/folder_storage_service.dart';
 import '../services/note_storage_service.dart';
 import '../services/shell_controller.dart';
+import '../utils/search_marks.dart';
 import 'open_note.dart';
 
 /// The search of the Mac's window: the field at the end of its toolbar, and
 /// what it found, which takes the place of the notes list it began in (N7 of
 /// `docs/macos-notes.md`).
 ///
-/// A search is on from the first letter in the field until the field is empty
-/// again. It covers the list only once it has an answer, so that the list goes
-/// and what was found comes in one frame, and it keeps an answer until the
-/// next is there. The list beneath stays as it was the whole time.
+/// A search is on from the first thing in the field that can be looked for,
+/// two letters of a word or a tag, until the field is empty again. It covers
+/// the list only once it has an answer, so that the list goes and what was
+/// found comes in one frame, and it keeps an answer until the next is there: a
+/// search that failed has none, and neither has a single letter as it is
+/// typed. The list beneath stays as it was the whole time.
 ///
 /// Which notes were found, and in what order, is said by an answer alone. What
 /// each has to show is the note's own: a hit follows its note as it is written
-/// here or on another device, and goes when the note does.
+/// here or on another device, and goes when the note does. Where an answer
+/// does not have the words that a note was found by, its text is read for
+/// them.
 ///
 /// Each search has a [SearchBloc] of its own, which goes with it: nothing that
 /// is answered later finds its way into the next one.
@@ -68,25 +75,37 @@ class ShellSearch extends ChangeNotifier {
   SearchBloc? _bloc;
   List<StreamSubscription<Object>> _heard = const [];
   FolderScope? _folder;
-  SearchState? _found;
 
-  /// Whether the full search was asked last, and not what follows the typing.
-  bool _isInFull = false;
+  /// What was asked last. The bloc may still wait for more to be typed.
+  String _query = '';
+
+  SearchState? _found;
+  bool _isCut = false;
+
+  /// The rows of the last answer as the bloc has them, which tell a new one
+  /// from the same with something else about it.
+  List<SearchResult>? _answered;
 
   /// The notes that went since the search began, which an answer that is on its
   /// way may still have among its own.
   final Set<String> _gone = {};
 
-  /// The notes written since what is shown of them was read, and whether the
-  /// folders were.
+  /// What is still to be read for what is shown: the notes written since they
+  /// were read, the folders' names if one was, and the notes whose answer does
+  /// not have what they were found by, in the order of their rows.
   final Set<String> _written = {};
   bool _areFoldersWritten = false;
-
-  /// Those of them that an answer on its way may have read before: they are
-  /// read again once it is there.
-  final Set<String> _writtenMeanwhile = {};
-  bool _areFoldersWrittenMeanwhile = false;
+  List<String> _untold = const [];
   bool _isReading = false;
+
+  /// What was written since the last answer. The next one may have read it
+  /// before that, so it is read again once that is there.
+  final Set<String> _writtenSince = {};
+  bool _areFoldersWrittenSince = false;
+
+  /// The notes that could not be read. They are tried again with the next that
+  /// are read, and not at once, for one may fail every time.
+  final Set<String> _unread = {};
 
   /// The page over the list, and the list it covers or is to cover.
   ColumnEntry? _entry;
@@ -108,17 +127,25 @@ class ShellSearch extends ChangeNotifier {
   /// The last answer; null before the first.
   SearchState? get found => _found;
 
+  /// Whether there may be more of [found] than are listed.
+  bool get isCut => _isCut;
+
   /// The folder the search began in, which it can be narrowed to; null where
   /// it began in no folder.
   FolderScope? get folder => _folder;
+
+  /// Where what [found] is the answer to stands in a text of its notes.
+  static SearchMarks marksOf(SearchState found) =>
+      SearchMarks(found.query, isFull: found.phase == SearchPhase.full);
 
   bool get _hasList => _shell.stackOf(ShellColumn.list).isNotEmpty;
 
   /// The person changed what is in the field.
   void onChanged(String query) {
-    if (query.trim().isEmpty) {
-      // Spaces alone stay in the field: they may be how a query begins.
-      _end(empties: false);
+    if (QuickQuery.parse(query).isEmpty) {
+      // It stays in the field, for it may be how a query begins, and the last
+      // answer stays until the field is empty.
+      if (_found == null || query.trim().isEmpty) _end(empties: false);
       return;
     }
     if (!isOn) _begin();
@@ -132,15 +159,20 @@ class ShellSearch extends ChangeNotifier {
   }
 
   void _ask(String query, {required bool inFull}) {
-    _isInFull = inFull;
+    _query = query;
     _bloc?.add(inFull ? SearchSubmitted(query) : SearchQueryChanged(query));
   }
 
-  /// Asks for what is in the field once more, for the notes written since the
-  /// last answer to be found by what is in them now, and to stand where that
-  /// puts them.
+  /// Asks what was asked last once more, for the notes written since the last
+  /// answer to be found by what is in them now, and to stand where that puts
+  /// them.
   void refresh() {
-    if (_found != null) _ask(text.text, inFull: _isInFull);
+    final asked = this.asked;
+    if (_found == null || asked == null) return;
+    _ask(
+      _query,
+      inFull: asked.phase == SearchPhase.full && asked.query == _query,
+    );
   }
 
   /// Has the field take the keys with all that is written in it selected, for
@@ -156,19 +188,27 @@ class ShellSearch extends ChangeNotifier {
 
   /// Searches all notes for [query] in full and at once, as a tag that is
   /// tapped asks for it, with All notes as the section where there is no list.
-  /// In place of the search that is on, if one is. With nothing to look for
-  /// the field has the keys and no more.
-  void find(String query) => _whereAListIs(() {
-    if (query.trim().isNotEmpty) {
-      text.value = TextEditingValue(
-        text: query,
-        selection: TextSelection.collapsed(offset: query.length),
-      );
-      _begin();
-      _ask(query, inFull: true);
-    }
-    _takeKeys();
-  });
+  /// In place of the search that is on, if one is.
+  ///
+  /// The field has the keys then with [takesKeys], and where All notes took
+  /// the place of what had them. Else they stay where they are: in the note
+  /// that was read, beside what is found. With nothing to look for the field
+  /// has the keys and no more.
+  void find(String query, {required bool takesKeys}) {
+    final hadList = _hasList;
+    _whereAListIs(() {
+      final isAsked = query.trim().isNotEmpty;
+      if (isAsked) {
+        text.value = TextEditingValue(
+          text: query,
+          selection: TextSelection.collapsed(offset: query.length),
+        );
+        _begin();
+        _ask(query, inFull: true);
+      }
+      if (takesKeys || !hadList || !isAsked) _takeKeys();
+    });
+  }
 
   /// After the frame, for the field may only come with it, and behind what a
   /// page that comes with it asks for: a list its keys, a route that goes its
@@ -218,9 +258,12 @@ class ShellSearch extends ChangeNotifier {
   }
 
   void _begin() {
-    final list = _entry == null
-        ? _shell.stackOf(ShellColumn.list).lastOrNull
-        : _list;
+    // What an earlier search found lies over its list, which may be another
+    // than that one began in: a folder can go from under it.
+    final list = _shell
+        .stackOf(ShellColumn.list)
+        .where((page) => !page.isSearch)
+        .lastOrNull;
     if (list == null) return;
     _list = list;
     _shell.picked?.onCancel();
@@ -232,6 +275,7 @@ class ShellSearch extends ChangeNotifier {
       searchService: GetIt.I<FolderSearchService>(),
       noteService: notes,
       folderService: folders,
+      hitLimit: SearchConstants.windowHitLimit,
     );
     _heard = [
       bloc.stream.listen(_onState),
@@ -257,21 +301,38 @@ class ShellSearch extends ChangeNotifier {
 
   void _onState(SearchState state) {
     if (!state.isSearching &&
+        !state.hasFailed &&
         state.phase != SearchPhase.idle &&
         state.query.trim().isNotEmpty) {
-      _found = _withoutGone(state);
-      if (_entry == null) {
-        // One that began while the answer was on its way: a read for all rows.
-        _shell.picked?.onCancel();
-        _entry = _shell.showFound(resultsPage(this));
+      if (identical(state.titleHits, _answered)) {
+        // The colours there are to pick, which are read beside it.
+        _found = _found?.copyWith(labelsInUse: state.labelsInUse);
+      } else {
+        _onAnswer(state);
       }
-      _written.addAll(_writtenMeanwhile);
-      _writtenMeanwhile.clear();
-      _areFoldersWritten |= _areFoldersWrittenMeanwhile;
-      _areFoldersWrittenMeanwhile = false;
-      unawaited(_readWritten());
     }
     notifyListeners();
+  }
+
+  void _onAnswer(SearchState answer) {
+    _answered = answer.titleHits;
+    _isCut = _hitsOf(answer).length >= SearchConstants.windowHitLimit;
+    final found = _found = _withoutGone(_withTexts(answer));
+    final marks = marksOf(found);
+    _untold = [
+      for (final hit in _hitsOf(found))
+        if (!marks.isTold(hit)) hit.metadata.id,
+    ];
+    if (_entry == null) {
+      // One that began while the answer was on its way: a read for all rows.
+      _shell.picked?.onCancel();
+      _entry = _shell.showFound(resultsPage(this));
+    }
+    _written.addAll(_writtenSince);
+    _writtenSince.clear();
+    _areFoldersWritten |= _areFoldersWrittenSince;
+    _areFoldersWrittenSince = false;
+    unawaited(_readOn());
   }
 
   void _onNote(NoteChange change) {
@@ -283,15 +344,14 @@ class ShellSearch extends ChangeNotifier {
     }
     _gone.remove(id);
     _written.add(id);
-    if (asked?.isSearching ?? false) _writtenMeanwhile.add(id);
-    unawaited(_readWritten());
+    _writtenSince.add(id);
+    unawaited(_readOn());
   }
 
   void _onFolder(FolderChange change) {
     if (change.type == FolderChangeType.labelled) return;
-    _areFoldersWritten = true;
-    if (asked?.isSearching ?? false) _areFoldersWrittenMeanwhile = true;
-    unawaited(_readWritten());
+    _areFoldersWritten = _areFoldersWrittenSince = true;
+    unawaited(_readOn());
   }
 
   /// Shows [found] in the place of the last answer, which it is but for what
@@ -304,89 +364,143 @@ class ShellSearch extends ChangeNotifier {
     notifyListeners();
   }
 
+  static Iterable<SearchResult> _hitsOf(SearchState found) =>
+      found.titleHits.followedBy(found.contentHits);
+
+  static SearchState _withHits(
+    SearchState found,
+    SearchResult Function(SearchResult hit) shown,
+  ) => found.copyWith(
+    titleHits: found.titleHits.map(shown).toList(),
+    contentHits: found.contentHits.map(shown).toList(),
+  );
+
   SearchState _withoutGone(SearchState found) {
     bool isThere(SearchResult hit) => !_gone.contains(hit.metadata.id);
-    if (found.titleHits.followedBy(found.contentHits).every(isThere)) {
-      return found;
-    }
+    if (_hitsOf(found).every(isThere)) return found;
     return found.copyWith(
       titleHits: found.titleHits.where(isThere).toList(),
       contentHits: found.contentHits.where(isThere).toList(),
     );
   }
 
-  /// Reads what was written of what is shown, and all that is written while it
-  /// does. A save is what is heard of, and no keystroke before it.
-  Future<void> _readWritten() async {
+  /// [answer] with the texts that were read for the last one, where it is of
+  /// the same query and the notes are as they were: their rows would go
+  /// without until they are read again.
+  SearchState _withTexts(SearchState answer) {
+    final last = _found;
+    if (last == null ||
+        last.query != answer.query ||
+        last.phase != answer.phase) {
+      return answer;
+    }
+    final shown = {for (final hit in _hitsOf(last)) hit.metadata: hit};
+    return _withHits(answer, (hit) => shown[hit.metadata] ?? hit);
+  }
+
+  /// Reads what is still to be read for what is shown, and all that comes to
+  /// it meanwhile. A save is what is heard of, and no keystroke before it.
+  Future<void> _readOn() async {
     if (_isReading) return;
     _isReading = true;
+    _written.addAll(_unread);
+    _unread.clear();
     try {
-      while (_written.isNotEmpty || _areFoldersWritten) {
+      while (_written.isNotEmpty || _areFoldersWritten || _untold.isNotEmpty) {
+        final bloc = _bloc;
+        if (bloc == null) break;
         final areFoldersWritten = _areFoldersWritten;
-        final notes = {..._written};
+        final written = {..._written};
+        final untold = _untold.take(SearchConstants.windowTextsAtOnce).toSet();
         _areFoldersWritten = false;
         _written.clear();
-        final bloc = _bloc;
-        if (bloc == null) continue;
+        _untold = _untold.skip(SearchConstants.windowTextsAtOnce).toList();
         if (areFoldersWritten) await _readFolder(bloc);
-        await _readHits(bloc, notes, withAllPaths: areFoldersWritten);
+        await _readHits(
+          bloc,
+          written: written,
+          untold: untold,
+          withAllPaths: areFoldersWritten,
+        );
       }
-    } catch (e, st) {
-      debugPrint('[ShellSearch] what was found is not read again: $e\n$st');
     } finally {
       _isReading = false;
     }
   }
 
   Future<void> _readHits(
-    SearchBloc bloc,
-    Set<String> written, {
+    SearchBloc bloc, {
+    required Set<String> written,
+    required Set<String> untold,
     required bool withAllPaths,
   }) async {
     final found = _found;
     if (found == null || !identical(bloc, _bloc)) return;
     final notes = GetIt.I<NoteStorageService>();
-    final hits = found.titleHits.followedBy(found.contentHits).toList();
+    final hits = _hitsOf(found).toList();
     final fresh = <String, SearchResult>{};
     for (final hit in hits) {
       final id = hit.metadata.id;
-      if (!written.contains(id)) continue;
-      final note = await notes.getNoteMetadata(id);
-      if (note == null) {
-        _gone.add(id);
-        continue;
+      final isWritten = written.contains(id);
+      if (!isWritten && !untold.contains(id)) continue;
+      try {
+        final note = isWritten ? await notes.getNoteMetadata(id) : hit.metadata;
+        if (note == null) {
+          _gone.add(id);
+        } else {
+          fresh[id] = await _readHit(note, hit, found);
+        }
+      } catch (e, st) {
+        debugPrint('[ShellSearch] a note is not read again: $e\n$st');
+        _unread.add(id);
       }
-      fresh[id] = SearchResult(
-        metadata: note,
-        matches: FolderSearchService.matchesIn(
-          found.query,
-          title: note.title,
-          text: found.phase == SearchPhase.full
-              ? await notes.loadNoteContent(id)
-              : note.preview,
-        ),
-        relevanceScore: hit.relevanceScore,
-      );
     }
     SearchResult freshest(SearchResult hit) => fresh[hit.metadata.id] ?? hit;
-    final folderIds = {
+    final paths = await _pathsOf({
       for (final hit in withAllPaths ? hits.map(freshest) : fresh.values)
         hit.metadata.folderId,
-    };
-    final paths = folderIds.isEmpty
-        ? const <String, List<String>>{}
-        : await GetIt.I<FolderStorageService>().folderPathSegments(folderIds);
+    });
     final now = _found;
     if (now == null || !identical(bloc, _bloc)) return;
     // The answer to another query came meanwhile, and was read after this.
     if (now.query != found.query || now.phase != found.phase) return;
     _show(
-      now.copyWith(
-        titleHits: now.titleHits.map(freshest).toList(),
-        contentHits: now.contentHits.map(freshest).toList(),
-        folderPaths: {...now.folderPaths, ...paths},
-      ),
+      _withHits(
+        now,
+        freshest,
+      ).copyWith(folderPaths: {...now.folderPaths, ...paths}),
     );
+  }
+
+  /// [hit] as [note] is now, with where it was [found] in its text unless its
+  /// title and its preview say all of it.
+  Future<SearchResult> _readHit(
+    NoteMetadata note,
+    SearchResult hit,
+    SearchState found,
+  ) async {
+    SearchResult withPlace(SearchMatch? place) => SearchResult(
+      metadata: note,
+      matches: [?place],
+      relevanceScore: hit.relevanceScore,
+    );
+    final marks = marksOf(found);
+    final bare = withPlace(null);
+    if (found.phase != SearchPhase.full && marks.isTold(bare)) return bare;
+    final text = await GetIt.I<NoteStorageService>().loadNoteContent(note.id);
+    return withPlace(marks.placeIn(text, title: note.title));
+  }
+
+  Future<Map<String, List<String>>> _pathsOf(Set<String> folderIds) async {
+    if (folderIds.isEmpty) return const {};
+    try {
+      return await GetIt.I<FolderStorageService>().folderPathSegments(
+        folderIds,
+      );
+    } catch (e, st) {
+      debugPrint('[ShellSearch] the folders are not read again: $e\n$st');
+      return const {};
+    }
   }
 
   /// The folder the search can be narrowed to by the name it has now; let go
@@ -394,16 +508,23 @@ class ShellSearch extends ChangeNotifier {
   Future<void> _readFolder(SearchBloc bloc) async {
     final folder = _folder;
     if (folder == null) return;
-    final now = await GetIt.I<FolderStorageService>().getFolderById(
-      folder.folderId,
-      includeDeleted: false,
-    );
+    final String? name;
+    try {
+      final now = await GetIt.I<FolderStorageService>().getFolderById(
+        folder.folderId,
+        includeDeleted: false,
+      );
+      name = now?.name;
+    } catch (e, st) {
+      debugPrint('[ShellSearch] the folder is not read again: $e\n$st');
+      return;
+    }
     if (!identical(bloc, _bloc) || !identical(folder, _folder)) return;
-    if (now?.name == folder.name) return;
-    _folder = now == null
+    if (name == folder.name) return;
+    _folder = name == null
         ? null
-        : FolderScope(folderId: folder.folderId, name: now.name);
-    if (now == null) narrowTo(const SearchScope.everywhere());
+        : FolderScope(folderId: folder.folderId, name: name);
+    if (name == null) narrowTo(const SearchScope.everywhere());
     notifyListeners();
   }
 
@@ -444,6 +565,7 @@ class ShellSearch extends ChangeNotifier {
     _entry = _list = null;
     _folder = null;
     _found = null;
+    _isCut = false;
     _isPicked = false;
     _closeBloc();
     if (entry != null) {
@@ -460,10 +582,13 @@ class ShellSearch extends ChangeNotifier {
     unawaited(_bloc?.close());
     _heard = const [];
     _bloc = null;
+    _answered = null;
     _gone.clear();
     _written.clear();
-    _writtenMeanwhile.clear();
-    _areFoldersWritten = _areFoldersWrittenMeanwhile = false;
+    _writtenSince.clear();
+    _unread.clear();
+    _untold = const [];
+    _areFoldersWritten = _areFoldersWrittenSince = false;
   }
 
   @override

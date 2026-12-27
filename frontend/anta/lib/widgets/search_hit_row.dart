@@ -11,87 +11,21 @@ import '../models/label_style.dart';
 import '../models/note_metadata.dart';
 import '../models/partner_look.dart';
 import '../services/folder_search_service.dart';
+import '../utils/search_marks.dart';
 import 'content_rows.dart';
 import 'cut_text_tooltip.dart';
 import 'flat_row.dart';
 import 'label_dot.dart';
 import 'row_share_mark.dart';
 
-/// A text with the place in it that a query was found at.
-@immutable
-class MarkedText {
-  const MarkedText(this.text, {this.start = 0, this.end = 0});
-
-  /// What a row has room for of the text around [match]: it begins at most
-  /// [SearchConstants.searchHitLead] characters before the hit, or the hit
-  /// would be past the end of the one line it is shown on.
-  factory MarkedText.excerpt(SearchMatch match) {
-    // One for one, for the offsets to stay true.
-    final text = match.text.replaceAll(_lineBreak, ' ');
-    var from = match.startIndex - SearchConstants.searchHitLead;
-    if (from <= 0) {
-      return MarkedText(text, start: match.startIndex, end: match.endIndex);
-    }
-    // Not in the middle of a character of two code units.
-    if ((text.codeUnitAt(from) & 0xFC00) == 0xDC00) from++;
-    while (from < match.startIndex && text[from] == ' ') {
-      from++;
-    }
-    final moved = _cut.length - from;
-    return MarkedText(
-      '$_cut${text.substring(from)}',
-      start: match.startIndex + moved,
-      end: match.endIndex + moved,
-    );
-  }
-
-  /// [title] whole. The match of a long one is given within the piece of it
-  /// around the hit.
-  factory MarkedText.title(String title, SearchMatch? match) {
-    final at = match == null ? -1 : title.indexOf(match.text);
-    if (at < 0) return MarkedText(title);
-    return MarkedText(
-      title,
-      start: at + match!.startIndex,
-      end: at + match.endIndex,
-    );
-  }
-
-  static const String _cut = '…';
-  static final RegExp _lineBreak = RegExp(r'[\r\n\t]');
-
-  final String text;
-  final int start;
-  final int end;
-
-  /// With the mark behind the hit, whose letters are [ink].
-  List<InlineSpan> spans(ColorScheme colors, Color ink) {
-    if (start < 0 || start >= end || end > text.length) {
-      return [TextSpan(text: text)];
-    }
-    return [
-      TextSpan(text: text.substring(0, start)),
-      TextSpan(
-        text: text.substring(start, end),
-        style: TextStyle(
-          backgroundColor: colors.primary.withValues(
-            alpha: ShellMetrics.searchHitTint,
-          ),
-          color: ink,
-        ),
-      ),
-      TextSpan(text: text.substring(end)),
-    ];
-  }
-}
-
 /// A note that the search of the Mac's window found, drawn as the flat row of
 /// a note is ([ContentRowShell.isFlat]): its title, then where it lives and
-/// what was found in it.
+/// what was found in it, with what was looked for marked in both.
 class SearchHitRow extends StatelessWidget {
   const SearchHitRow({
     super.key,
     required this.hit,
+    required this.marks,
     required this.folderName,
     required this.flat,
     required this.position,
@@ -101,6 +35,9 @@ class SearchHitRow extends StatelessWidget {
   });
 
   final SearchResult hit;
+
+  /// Of the query that found it.
+  final SearchMarks marks;
 
   /// Null where it is not known.
   final String? folderName;
@@ -116,20 +53,110 @@ class SearchHitRow extends StatelessWidget {
 
   NoteMetadata get _note => hit.metadata;
 
-  SearchMatch? _match(SearchMatchType type) =>
-      hit.matches.where((match) => match.type == type).firstOrNull;
-
-  /// What was found in the text, or how it begins where the query is in the
-  /// title alone.
-  MarkedText get _snippet {
-    if (_match(SearchMatchType.content) case final match?) {
-      return MarkedText.excerpt(match);
+  static List<InlineSpan> _spansOf(
+    MarkedText marked,
+    ColorScheme colors,
+    Color ink,
+  ) {
+    final style = TextStyle(
+      backgroundColor: colors.primary.withValues(
+        alpha: ShellMetrics.searchHitTint,
+      ),
+      color: ink,
+    );
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final mark in marked.marks) {
+      spans
+        ..add(TextSpan(text: marked.text.substring(at, mark.start)))
+        ..add(TextSpan(text: mark.textInside(marked.text), style: style));
+      at = mark.end;
     }
-    return MarkedText(
-      _note.preview
-          .split('\n')
-          .map((line) => line.trim())
-          .firstWhere((line) => line.isNotEmpty, orElse: () => ''),
+    return spans..add(TextSpan(text: marked.text.substring(at)));
+  }
+
+  /// [title], or what of it leaves its first mark in view on a line of [width]
+  /// in [style]: a long one is cut at its start then, as the text below is.
+  static MarkedText _withMarkInView(
+    BuildContext context,
+    MarkedText title,
+    TextStyle style,
+    double width,
+  ) {
+    final hit = title.marks.firstOrNull;
+    final scaler = MediaQuery.textScalerOf(context);
+    // No letter is wider than its size, which is enough to know of most.
+    if (hit == null || hit.end * scaler.scale(style.fontSize!) <= width) {
+      return title;
+    }
+    final painter = TextPainter(
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      locale: Localizations.maybeLocaleOf(context),
+    );
+    final drawn = DefaultTextStyle.of(context).style
+        .merge(style)
+        .merge(
+          MediaQuery.boldTextOf(context)
+              ? const TextStyle(fontWeight: FontWeight.bold)
+              : null,
+        );
+    var shown = title;
+    // With less before it at large text, where the whole lead fills the line.
+    for (var lead = SearchConstants.searchHitLead; ; lead ~/= 2) {
+      final upToHit = shown.text.substring(0, shown.marks.first.end);
+      painter
+        ..text = TextSpan(text: '$upToHit…', style: drawn)
+        ..layout();
+      if (painter.width <= width) break;
+      shown = title.cutBefore(hit.start, lead: lead);
+      if (lead == 0) break;
+    }
+    painter.dispose();
+    return shown;
+  }
+
+  Widget _title(
+    BuildContext context,
+    AppLocalizations l10n,
+    ColorScheme colors,
+    Color ink,
+  ) {
+    final style = TextStyle(
+      fontSize: RowMetrics.titleFontSize,
+      fontWeight: FontWeight.w500,
+      color: ink,
+    );
+    if (_note.title.isEmpty) {
+      return Text(
+        l10n.untitledNote,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    final title = marks.mark(_note.title);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final shown = _withMarkInView(
+          context,
+          title,
+          style,
+          constraints.maxWidth,
+        );
+        final whole = identical(shown, title) ? null : _note.title;
+        return CutTextTooltip(
+          whole: whole,
+          child: Text.rich(
+            TextSpan(children: _spansOf(shown, colors, ink)),
+            semanticsLabel: whole,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        );
+      },
     );
   }
 
@@ -148,9 +175,6 @@ class SearchHitRow extends StatelessWidget {
     final isFilled = flat.isCurrent;
     final ink = isFilled ? colors.onSecondaryContainer : colors.onSurface;
     final mark = RowShareMark.forNote(_note, partnerLook, l10n);
-    final title = _note.title.isEmpty
-        ? MarkedText(l10n.untitledNote)
-        : MarkedText.title(_note.title, _match(SearchMatchType.title));
     final isThreeLines =
         MediaQuery.textScalerOf(context).scale(1) >=
         ShellMetrics.searchThreeLinesFrom;
@@ -183,18 +207,7 @@ class SearchHitRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        CutTextTooltip(
-                          child: Text.rich(
-                            TextSpan(children: title.spans(colors, ink)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: RowMetrics.titleFontSize,
-                              fontWeight: FontWeight.w500,
-                              color: ink,
-                            ),
-                          ),
-                        ),
+                        _title(context, l10n, colors, ink),
                         ..._facts(
                           colors,
                           ink,
@@ -236,7 +249,7 @@ class SearchHitRow extends StatelessWidget {
     InlineSpan? face, {
     required bool isThreeLines,
   }) {
-    final snippet = _snippet;
+    final excerpt = marks.excerptOf(hit);
     final name = folderName;
     final style = TextStyle(
       fontSize: RowMetrics.secondLineFontSize,
@@ -265,7 +278,7 @@ class SearchHitRow extends StatelessWidget {
         children: [
           if (folder == null) ?face,
           if (isJoined) const TextSpan(text: _factSeparator),
-          ...snippet.spans(colors, ink),
+          ..._spansOf(excerpt, colors, ink),
         ],
       ),
       maxLines: 1,
@@ -273,7 +286,7 @@ class SearchHitRow extends StatelessWidget {
       style: style,
     );
     const gap = SizedBox(height: RowMetrics.lineGap);
-    final hasFound = snippet.text.isNotEmpty;
+    final hasFound = excerpt.text.isNotEmpty;
     if (folder == null) {
       return [
         if (hasFound || face != null) ...[gap, found(isJoined: false)],

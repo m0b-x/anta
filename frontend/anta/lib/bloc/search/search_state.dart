@@ -68,6 +68,10 @@ final class SearchState extends Equatable {
   /// by the pass the bloc re-runs once the index has caught up.
   final bool stillIndexing;
 
+  /// The pass that ran last came to nothing, so what is listed is still the
+  /// answer to the one before it. Holds until one is answered.
+  final bool hasFailed;
+
   const SearchState({
     this.scope = const SearchScope.everywhere(),
     this.query = '',
@@ -81,6 +85,7 @@ final class SearchState extends Equatable {
     this.labelledTotal = 0,
     this.isSearching = false,
     this.stillIndexing = false,
+    this.hasFailed = false,
   });
 
   bool get hasResults => titleHits.isNotEmpty || contentHits.isNotEmpty;
@@ -103,6 +108,7 @@ final class SearchState extends Equatable {
     int? labelledTotal,
     bool? isSearching,
     bool? stillIndexing,
+    bool? hasFailed,
   }) {
     return SearchState(
       scope: scope ?? this.scope,
@@ -117,6 +123,7 @@ final class SearchState extends Equatable {
       labelledTotal: labelledTotal ?? this.labelledTotal,
       isSearching: isSearching ?? this.isSearching,
       stillIndexing: stillIndexing ?? this.stillIndexing,
+      hasFailed: hasFailed ?? this.hasFailed,
     );
   }
 
@@ -134,5 +141,6 @@ final class SearchState extends Equatable {
     labelledTotal,
     isSearching,
     stillIndexing,
+    hasFailed,
   ];
 }

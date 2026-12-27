@@ -912,6 +912,12 @@ class DraggedCountBadge extends StatelessWidget {
               ),
               child: Text(
                 '$count',
+                // Larger it would lie on the first letter of the title.
+                textScaler: isMac
+                    ? MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: ShellMetrics.toolbarMaxTextScale)
+                    : null,
                 style: TextStyle(
                   color: colorScheme.onPrimary,
                   fontWeight: FontWeight.bold,

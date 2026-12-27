@@ -19,6 +19,7 @@ import '../models/search_scope.dart';
 import '../services/app_navigator.dart';
 import '../services/folder_search_service.dart';
 import '../services/folder_storage_service.dart';
+import '../utils/search_marks.dart';
 import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/flat_row.dart';
@@ -64,9 +65,12 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
   late final PartnerLookReader _partnerLook = PartnerLookReader()
     ..addListener(_onChanged);
 
-  /// The answer that is drawn. The search may have let go of its own in the
-  /// frame that takes the page away.
+  /// The answer that is drawn, whether there may be more, and where what it
+  /// was asked for stands in its notes. The search may have let go of its own
+  /// in the frame that takes the page away.
   late SearchState _found = widget.search.found!;
+  late bool _isCut = widget.search.isCut;
+  late SearchMarks _marks = ShellSearch.marksOf(_found);
 
   ShellSearch get _search => widget.search;
 
@@ -97,8 +101,24 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     if (found == null) return;
     final isOfAnother = _isOfAnother(found);
     if (isOfAnother && _scroll.hasClients) _scroll.jumpTo(0);
-    setState(() => _found = found);
+    setState(() {
+      _found = found;
+      _isCut = _search.isCut;
+      _marks = ShellSearch.marksOf(found);
+    });
     if (isOfAnother) _sayCount();
+  }
+
+  /// How many there are. Beside a folder that the search is not narrowed to
+  /// with where they are from, for the chip would be taken for that.
+  String _countLabel(AppLocalizations l10n) {
+    final count = _hits.length;
+    final notes = _isCut
+        ? l10n.noteCountOrMore(count)
+        : l10n.noteCountLabel(count);
+    return count > 0 && _search.folder != null && _found.scope is! FolderScope
+        ? l10n.notesInAllFolders(notes)
+        : notes;
   }
 
   /// Says how many there are, for whoever types and does not see it: nothing
@@ -110,9 +130,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
-        _found.hasResults
-            ? l10n.noteCountLabel(_hits.length)
-            : l10n.noSearchResults,
+        _found.hasResults ? _countLabel(l10n) : l10n.noSearchResults,
         Directionality.of(context),
       ),
     );
@@ -209,10 +227,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
         excludeHeaderSemantics: true,
         labelsBack: false,
         pageTitle: l10n.search,
-        title: ToolbarTitle(
-          title: l10n.search,
-          subtitle: l10n.noteCountLabel(_hits.length),
-        ),
+        title: ToolbarTitle(title: l10n.search, subtitle: _countLabel(l10n)),
       ),
       body: Focus(
         canRequestFocus: false,
@@ -264,20 +279,25 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     // As on the phone: a full search answered before the index of the texts
     // caught up says so, and is run again once it has.
     final notice = _found.phase == SearchPhase.full && _found.stillIndexing
-        ? const SliverToBoxAdapter(
+        ? SliverToBoxAdapter(
             child: SearchIndexingNotice(
+              // With the air of a section round it, or it is read as a line of
+              // the label beneath it.
               padding: EdgeInsets.fromLTRB(
                 ShellMetrics.listTextInset,
                 0,
                 ShellMetrics.listTextInset,
-                RowMetrics.sectionLabelBottomPadding,
+                RowMetrics.groupGap,
               ),
             ),
           )
         : null;
+    const above = SliverToBoxAdapter(
+      child: SizedBox(height: ShellMetrics.listTopPadding),
+    );
     if (!_found.hasResults) {
       return [
-        ?notice,
+        if (notice != null) ...[above, notice],
         SliverFillRemaining(
           hasScrollBody: false,
           child: ColumnEmptyState(
@@ -289,9 +309,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     }
     final hasBoth = titleHits.isNotEmpty && contentHits.isNotEmpty;
     return [
-      const SliverToBoxAdapter(
-        child: SizedBox(height: ShellMetrics.listTopPadding),
-      ),
+      above,
       ?notice,
       for (final (label, hits) in [
         (l10n.titlesSection, titleHits),
@@ -321,6 +339,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     return SearchHitRow(
       key: ValueKey('hit:$id'),
       hit: hit,
+      marks: _marks,
       folderName: _found.folderPaths[hit.metadata.folderId]?.lastOrNull,
       flat: FlatRow(
         id: id,

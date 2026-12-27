@@ -230,14 +230,19 @@ abstract final class ShellMetrics {
     horizontal: listTextInset,
     vertical: 4,
   );
+
+  /// Where the strip starts without a chip: a colour has air round it in its
+  /// target, and is to stand under the text of the bar all the same.
+  static const double searchDotsStart = 10;
   static const EdgeInsets searchChipPadding = EdgeInsets.symmetric(
     horizontal: 10,
     vertical: 2,
   );
   static const double searchChipGlyphGap = 6;
 
-  /// The most of the strip that the folder's name takes from the colours.
-  static const double searchChipShare = 2 / 3;
+  /// The most of the strip that the folder's name takes from the colours: with
+  /// more of them than fit, one is cut by the column's edge and says so.
+  static const double searchChipShare = 1 / 2;
   static const double searchLabelTarget = 28;
   static const double searchSeparatorHeight = 18;
   static const double searchSeparatorGap = 10;
@@ -245,7 +250,7 @@ abstract final class ShellMetrics {
   /// The most of a result's second line that the folder's name takes from the
   /// text that was found, and the zoom from which the two stand on lines of
   /// their own: the hit is cut off beside a name at larger text.
-  static const double searchFolderShare = 1 / 2;
+  static const double searchFolderShare = 1 / 3;
   static const double searchThreeLinesFrom = 1.5;
 
   /// How strong `primary` is behind a hit. The phone's `primaryContainer` is

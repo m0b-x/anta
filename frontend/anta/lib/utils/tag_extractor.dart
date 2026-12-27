@@ -10,21 +10,37 @@ final LruCache<String, List<String>> _cache = LruCache(
 /// The `#tags` of [text] as typed, without `#`, in order of first
 /// appearance; a tag typed twice in one text is listed once.
 ///
-/// The editor's and the preview's own grammar ([MarkdownTagSyntax]), so the
-/// report finds exactly the tags the owner sees highlighted — and, as the
-/// inline grammar places them, never one inside a code span (`` `#a` ``)
-/// or a bare URL (`https://a.b/#frag`), which bind before a tag does.
-/// Cached by the text, `countTasks`'s shape: a shared description is
-/// tokenised once however many days show it; a text with no `#` never
-/// reaches the cache. [cache] false for a caller that reads each text once
-/// — the search index's pages, the quick search's newest-notes scan — whose
-/// hundreds of texts would flush the entries the report reuses.
+/// By the grammar of [visitTags], and cached by the text, `countTasks`'s
+/// shape: a shared description is tokenised once however many days show it;
+/// a text with no `#` never reaches the cache. [cache] false for a caller
+/// that reads each text once — the search index's pages, the quick search's
+/// newest-notes scan — whose hundreds of texts would flush the entries the
+/// report reuses.
 List<String> extractTags(String? text, {bool cache = true}) {
   if (text == null || !text.contains('#')) return const [];
   final cached = cache ? _cache.get(text) : null;
   if (cached != null) return cached;
   final tags = <String>[];
   final seen = <String>{};
+  visitTags(text, (start, end) {
+    final tag = text.substring(start + 1, end);
+    if (seen.add(tag)) tags.add(tag);
+  });
+  final result = tags.isEmpty
+      ? const <String>[]
+      : List<String>.unmodifiable(tags);
+  if (cache) _cache.put(text, result);
+  return result;
+}
+
+/// Hands [onTag] where each `#tag` of [text] begins, at its `#`, and where it
+/// ends, first to last.
+///
+/// The editor's and the preview's own grammar ([MarkdownTagSyntax]), so the
+/// report finds exactly the tags the owner sees highlighted — and, as the
+/// inline grammar places them, never one inside a code span (`` `#a` ``)
+/// or a bare URL (`https://a.b/#frag`), which bind before a tag does.
+void visitTags(String text, void Function(int start, int end) onTag) {
   final n = text.length;
   var i = 0;
   while (i < n) {
@@ -44,19 +60,13 @@ List<String> extractTags(String? text, {bool cache = true}) {
     if (c == _hash && MarkdownTagSyntax.isWordBoundaryBefore(text, i)) {
       final end = MarkdownTagSyntax.tryParseTagAt(text, i);
       if (end != null) {
-        final tag = text.substring(i + 1, end);
-        if (seen.add(tag)) tags.add(tag);
+        onTag(i, end);
         i = end;
         continue;
       }
     }
     i++;
   }
-  final result = tags.isEmpty
-      ? const <String>[]
-      : List<String>.unmodifiable(tags);
-  if (cache) _cache.put(text, result);
-  return result;
 }
 
 const int _backtick = 0x60;

@@ -300,9 +300,11 @@ class ShellController extends ChangeNotifier {
   /// with it, and what one is still to find is not wanted any more.
   Listenable get listPicked => _listPicked;
 
-  /// Puts a query into the window's search field and answers it in full.
-  /// The shell's to set, which draws the field; null while none is mounted.
-  ValueChanged<String>? onSearchAsked;
+  /// Puts a query into the window's search field and answers it in full. The
+  /// keys go to the field with `takesKeys`, and else stay where they are: in
+  /// the note whose tag was tapped, which stays beside what is found. The
+  /// shell's to set, which draws the field; null while none is mounted.
+  void Function(String query, {required bool takesKeys})? onSearchAsked;
 
   ShellColumn? _landed;
 
@@ -334,8 +336,22 @@ class ShellController extends ChangeNotifier {
     // Pages that were over it before it could hear of them. In the same route
     // it goes on hearing.
     if (!identical(home, _home)) _covered = !RouteSeat(home).isShown;
+    if (!identical(shell, _shell)) _dropFound();
     _shell = shell;
     _home = home;
+  }
+
+  /// Takes what a search found from over the list: it is of the shell before
+  /// this one, which had the search. Nobody is told, for the one that attaches
+  /// has yet to draw the columns.
+  void _dropFound() {
+    final found = _list.where((page) => page.isSearch).toList();
+    if (found.isEmpty) return;
+    _list = _list.where((page) => !page.isSearch).toList();
+    for (final page in found) {
+      _picked.remove(page);
+      page._left.complete();
+    }
   }
 
   /// [shell] is gone; until the next [attach] nothing is placed.
@@ -551,6 +567,7 @@ class ShellController extends ChangeNotifier {
       if (place == PagePlace.detail && asking == ShellColumn.list) {
         _listAskedAgain.send();
       }
+      if (column == ShellColumn.list) _listPicked.send();
       return Future<T?>.value();
     }
     final entry = ColumnEntry(page, destination: to, openedFrom: asking);

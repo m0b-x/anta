@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:anta/constants/search_constants.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import '../database/database.dart';
 import '../models/item_label.dart';
 import '../models/note_change.dart';
@@ -123,6 +123,9 @@ class NormalizedText {
 /// `\w`, so Cyrillic, Greek and CJK words are words too (D6 Q4); maximal
 /// runs need no `\b`, which stays ASCII-only even in Unicode mode.
 final RegExp _searchTokenRegex = RegExp(r'[\p{L}\p{N}_]{2,}', unicode: true);
+
+/// One character of a [_searchTokenRegex] run.
+final RegExp _searchTokenCharacter = RegExp(r'[\p{L}\p{N}_]', unicode: true);
 
 /// Every word occurrence of [text] as the body index stores and looks words
 /// up: folded through [normalizeForSearch], split into runs of letters and
@@ -291,7 +294,63 @@ class QuickQuery {
       (token) => inside ? token.contains(word) : token.startsWith(word),
     );
   }
+
+  /// Where [words] and [tags] stand in [text], by its own offsets, first to
+  /// last: a two-character word at a token's start, a longer one wherever it
+  /// is, and a tag by prefix, or whole for what the full search found
+  /// ([wholeTags]). For a surface that shows why a note is a hit.
+  List<QueryPlace> placesIn(String text, {bool wholeTags = false}) {
+    final places = <QueryPlace>[];
+    if (words.isNotEmpty) {
+      final folded = NormalizedText.of(text);
+      for (final word in words) {
+        final inside = _matchesInsideWords(word);
+        var at = folded.value.indexOf(word);
+        while (at >= 0) {
+          final end = at + word.length;
+          if (inside || !_isInsideToken(folded.value, at)) {
+            places.add((
+              term: word,
+              start: folded.rawIndexOf(at),
+              end: folded.rawIndexOf(end),
+            ));
+          }
+          at = folded.value.indexOf(word, end);
+        }
+      }
+    }
+    if (tags.isNotEmpty) {
+      visitTags(text, (start, end) {
+        final tag = NormalizedText.of(text.substring(start + 1, end));
+        for (final wanted in tags) {
+          if (wholeTags ? tag.value != wanted : !tag.value.startsWith(wanted)) {
+            continue;
+          }
+          places.add((
+            term: '#$wanted',
+            start: start,
+            end: start + 1 + tag.rawIndexOf(wanted.length),
+          ));
+        }
+      });
+    }
+    return places..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  /// Whether the character before [at] in the folded [text] is one of a
+  /// token, so that none starts there.
+  static bool _isInsideToken(String text, int at) {
+    if (at == 0) return false;
+    final isPair = at > 1 && (text.codeUnitAt(at - 1) & 0xFC00) == 0xDC00;
+    return _searchTokenCharacter.hasMatch(
+      text.substring(at - (isPair ? 2 : 1), at),
+    );
+  }
 }
+
+/// A place in a text where a [term] of a [QuickQuery] stands: a word of it, or
+/// a tag with its `#`.
+typedef QueryPlace = ({String term, int start, int end});
 
 /// [query] cut into the `#tags` it names — folded, without `#` — and the
 /// text around them, read with the editor's tag grammar so a query tag is
@@ -450,6 +509,9 @@ class FolderSearchService {
   /// same number instead of keeping a copy that could drift from it.
   static const int quickHitLimit = 10;
 
+  /// How many hits a full search shows, named for the same reason.
+  static const int fullHitLimit = 50;
+
   final NoteStorageService _storageService;
   final Future<BodySearchIndexer> Function() _indexerForActiveDatabase;
   final Duration _indexBudget;
@@ -509,7 +571,7 @@ class FolderSearchService {
   Future<List<SearchResult>> search(
     String query, {
     SearchFilter? filter,
-    int limit = 50,
+    int limit = fullHitLimit,
     bool caseSensitive = false,
   }) async => (await searchWithCoverage(
     query,
@@ -537,7 +599,7 @@ class FolderSearchService {
   Future<({List<SearchResult> results, bool incomplete})> searchWithCoverage(
     String query, {
     SearchFilter? filter,
-    int limit = 50,
+    int limit = fullHitLimit,
     bool caseSensitive = false,
   }) async {
     await initialize();
@@ -811,9 +873,9 @@ class FolderSearchService {
     ),
   ];
 
-  /// Where [query] is in the [title] and in the [text] of a note, as the hits of
-  /// both passes have it: for a surface that keeps its hits while their notes
-  /// are written. Whether the query would still find the note is not said.
+  /// Where [query] is in the [title] and in the [text] of a note, as the hits
+  /// of both passes have it: for a stand-in whose hits are to be like these.
+  @visibleForTesting
   static List<SearchMatch> matchesIn(
     String query, {
     required String title,

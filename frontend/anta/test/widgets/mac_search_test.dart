@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -10,9 +11,10 @@ import 'package:anta/models/item_label.dart';
 import 'package:anta/pages/search_results_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
-import 'package:anta/services/folder_search_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
+import 'package:anta/widgets/app_sidebar.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/label_dot.dart';
@@ -24,8 +26,10 @@ import 'package:anta/widgets/shell_search_field.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -72,6 +76,19 @@ void main() {
       brightness: brightness,
     );
     return seated;
+  }
+
+  /// A word that three notes have, each in another folder, and no other has.
+  void planned(NotesLibrary library) {
+    for (final id in ['d1', 'm1', 'w1']) {
+      library.saveNote(id, preview: 'planned');
+    }
+  }
+
+  /// A Return in the search field.
+  Future<void> searchInFull(WidgetTester tester) async {
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
   }
 
   /// Every note's place in the list, and the row that has the keys.
@@ -259,9 +276,68 @@ void main() {
       await SeatedListHarness.selectRow(tester, _row('s45'));
       expect(SeatedListHarness.pickedCount(tester), 1);
       await search(tester, 'w');
+      expect(SeatedListHarness.pickedCount(tester), 1);
+      await search(tester, 'wa');
       expect(seated.controller.picked, isNull);
       await _press(tester, escape);
       expect(SeatedListHarness.pickedCount(tester), isNull);
+    });
+
+    testWidgets('looks for nothing by a single letter, which leaves what is '
+        'there; a Return does', (tester) async {
+      final seated = await pump(tester, library: planned);
+      await seated.openFolder(tester, 'training');
+      await search(tester, 'p');
+      expect(_results, findsNothing);
+      expect(_title(tester), 'Training');
+
+      await search(tester, 'planned');
+      final hits = _hits(tester);
+      expect(hits, hasLength(3));
+      await search(tester, 'p');
+      expect(_hits(tester), hits);
+      expect(_text(tester), 'p');
+      expect(seated.library.searches, ['quick planned']);
+
+      await searchInFull(tester);
+      expect(seated.library.searches.last, 'full p');
+      expect(find.text(l10n.noSearchResults), findsOneWidget);
+
+      await search(tester, '');
+      expect(_results, findsNothing);
+      await search(tester, 'p');
+      await searchInFull(tester);
+      expect(find.text(l10n.noSearchResults), findsOneWidget);
+    });
+
+    testWidgets('leaves what was there where the search comes to nothing', (
+      tester,
+    ) async {
+      final seated = await pump(tester, library: planned);
+      await seated.openFolder(tester, 'training');
+      seated.library.failsSearches = true;
+      await search(tester, 'planned');
+      expect(_results, findsNothing);
+      expect(_title(tester), 'Training');
+
+      seated.library.failsSearches = false;
+      await searchInFull(tester);
+      final hits = _hits(tester);
+      expect(hits, hasLength(3));
+
+      seated.library.failsSearches = true;
+      for (final ask in [
+        () => search(tester, 'january'),
+        () => searchInFull(tester),
+      ]) {
+        await ask();
+        expect(_hits(tester), hits);
+        expect(_marked(tester, hits.first), ['planned']);
+      }
+
+      seated.library.failsSearches = false;
+      await search(tester, 'januar');
+      expect(_hits(tester), ['m1']);
     });
 
     testWidgets('is answered by nothing once it was emptied again', (
@@ -280,12 +356,11 @@ void main() {
   group('what was found', () {
     testWidgets('has a bar with the number of it, and no button, way back or '
         'path', (tester) async {
-      final seated = await pump(tester);
+      final seated = await pump(tester, library: planned);
       await seated.openFolder(tester, 'week');
-      await search(tester, 'session 4');
-      final title = tester.widget<ToolbarTitle>(find.byType(ToolbarTitle));
-      expect(title.title, l10n.search);
-      expect(title.subtitle, l10n.noteCountLabel(7));
+      await search(tester, 'planned');
+      expect(_title(tester), l10n.search);
+      expect(_count(tester), '3 notes in all folders');
       final bar = find.descendant(of: _results, matching: find.byType(AppBar));
       expect(
         find.descendant(of: bar, matching: find.byType(IconButton)),
@@ -300,6 +375,54 @@ void main() {
       );
     });
 
+    testWidgets('is said to be of all folders beside the one it is not '
+        'narrowed to', (tester) async {
+      final seated = await pump(tester, library: planned);
+      await seated.openAllNotes(tester);
+      await search(tester, 'planned');
+      expect(_count(tester), '3 notes');
+
+      await seated.openFolder(tester, 'winter');
+      await search(tester, 'planned');
+      expect(_count(tester), '3 notes in all folders');
+      await tester.tap(_id(SemanticsIds.searchScopeFolder));
+      await settle(tester);
+      expect(_count(tester), '2 notes');
+      await tester.tap(_id(SemanticsIds.searchScopeFolder));
+      await settle(tester);
+      expect(_count(tester), '3 notes in all folders');
+      await search(tester, 'nothing of the kind');
+      expect(_count(tester), l10n.noteCountLabel(0));
+    });
+
+    testWidgets('is a hundred notes at the most, and then said to be more', (
+      tester,
+    ) async {
+      void add(NotesLibrary library, int i) => library
+        ..addNote('n$i', 'Note $i', folderId: 'money')
+        ..saveNote('n$i', preview: 'planned');
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (var i = 1; i < 100; i++) {
+            add(library, i);
+          }
+        },
+      );
+      await search(tester, 'planned');
+      expect(_count(tester), '99 notes');
+      for (final last in [100, 101]) {
+        add(seated.library, last);
+        await searchInFull(tester);
+        expect(_count(tester), '100+ notes');
+      }
+      await search(tester, 'planne');
+      expect(_count(tester), '100+ notes');
+      await _press(tester, down);
+      await _press(tester, LogicalKeyboardKey.end);
+      expect(_ringed(tester), ['n100']);
+    });
+
     testWidgets('is a row of two lines a note, by where it was found', (
       tester,
     ) async {
@@ -310,7 +433,7 @@ void main() {
           ..saveNote('t1', preview: 'heavy singles')
           ..saveNote('m1', preview: 'A new place for the plate by the door'),
       );
-      await search(tester, 'plate d');
+      await search(tester, 'plate day');
       expect(_hits(tester), ['t1']);
       expect(find.byType(ContentSectionHeader), findsNothing);
       expect(_lines(tester, 't1'), [
@@ -334,10 +457,146 @@ void main() {
       final lines = _lines(tester, 'm1');
       expect(lines, ['January', 'Money', ' · …ace for the plate by the door']);
       expect(_height(tester, 'm1'), 50);
-      expect(seated.library.searches, ['quick plate d', 'quick plate']);
+      expect(seated.library.searches, ['quick plate day', 'quick plate']);
     });
 
-    testWidgets('has the folder\'s name on half the line at the most', (
+    testWidgets('has each word marked wherever it is, and where that is past '
+        'what a list has of a note its text is read for it', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..saveNote('w1', title: 'Sunday run', preview: 'With a meal, meals')
+          ..saveNote('d1', preview: 'A meal on the first Sunday')
+          ..saveNote('m1', preview: 'Milk and eggs')
+          ..texts['m1'] =
+              '${'Milk and eggs. ' * 20}Now for the meal of Sunday evening',
+      );
+      for (final ask in [
+        () => search(tester, 'sunday meal'),
+        () => searchInFull(tester),
+      ]) {
+        seated.library.textReads.clear();
+        await ask();
+        expect(_hits(tester), ['d1', 'w1', 'm1']);
+        expect(_marked(tester, 'd1'), ['meal', 'Sunday']);
+        expect(_marked(tester, 'w1'), ['Sunday', 'meal', 'meal']);
+        expect(_marked(tester, 'm1'), ['meal', 'Sunday']);
+        expect(
+          _lines(tester, 'm1').last,
+          startsWith(' · …Now for the meal of Sunday'),
+        );
+      }
+    });
+
+    testWidgets('says why the first were found while the texts of the last are '
+        'still read', (tester) async {
+      final gate = Completer<void>();
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (var i = 10; i < 30; i++) {
+            library
+              ..addNote('n$i', 'Note $i', folderId: 'money')
+              ..texts['n$i'] = '${'row, ' * 50}then the plumber';
+          }
+          library.textGates['n20'] = gate;
+        },
+      );
+      await search(tester, 'plumber');
+      expect(seated.library.textReads, [for (var i = 10; i <= 20; i++) 'n$i']);
+      expect(_marked(tester, 'n10'), ['plumber']);
+      expect(_marked(tester, 'n19'), ['plumber']);
+      expect(_marked(tester, 'n20'), isEmpty);
+      gate.complete();
+      await settle(tester);
+      expect(_marked(tester, 'n20'), ['plumber']);
+      expect(seated.library.textReads, hasLength(20));
+    });
+
+    testWidgets('has all but what cannot be read of a note, which is tried '
+        'again with the next that is', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (final id in ['d1', 'm1', 'w1']) {
+            library.texts[id] = '${'row, ' * 50}then the plumber';
+          }
+          library.unreadableNotes.add('d1');
+        },
+      );
+      await search(tester, 'plumber');
+      expect(_hits(tester), ['d1', 'w1', 'm1']);
+      expect(_marked(tester, 'd1'), isEmpty);
+      expect(_lines(tester, 'd1').last, ' · squat, bench, row');
+      expect(_marked(tester, 'w1'), ['plumber']);
+      expect(_marked(tester, 'm1'), ['plumber']);
+
+      seated.library.saveNote('d1', title: 'Rest');
+      await settle(tester);
+      expect(_lines(tester, 'd1').first, 'Deload');
+      seated.library.unreadableNotes.clear();
+      seated.library.retitle('m1', 'February');
+      await settle(tester);
+      expect(_lines(tester, 'm1').first, 'February');
+      expect(_lines(tester, 'd1').first, 'Rest');
+      expect(_marked(tester, 'd1'), ['plumber']);
+    });
+
+    testWidgets(
+      'has a long title cut at its start where the word would be past '
+      'its end',
+      (tester) async {
+        const long = 'A title that goes on for quite a while before its word';
+        const short =
+            'A word, and what else a title of some length may say of it';
+        final semantics = tester.ensureSemantics();
+        await pump(
+          tester,
+          library: (library) => library
+            ..retitle('w1', long)
+            ..retitle('m1', short),
+        );
+        await search(tester, 'word');
+        expect(_lines(tester, 'w1').first, '…before its word');
+        expect(_marked(tester, 'w1'), ['word']);
+        expect(_drawn(tester, 'w1', 'word').didExceedMaxLines, isFalse);
+        expect(_lines(tester, 'm1').first, short);
+        expect(_marked(tester, 'm1'), ['word']);
+
+        // The whole of it for a pointer and for a screen reader.
+        expect(_tooltip(long), findsOneWidget);
+        expect(_tooltip(short), findsNothing);
+        expect(
+          tester.getSemantics(_row('w1')).getSemanticsData().label,
+          contains(long),
+        );
+        semantics.dispose();
+      },
+    );
+
+    testWidgets('has the word of a long title in view at any zoom', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        textScale: 2,
+        library: (library) => library.retitle(
+          'w1',
+          'A title that goes on for quite a while, it is extraordinarily long',
+        ),
+      );
+      await search(tester, 'extraordinarily');
+      final title = _drawn(tester, 'w1', 'extraordinarily');
+      final shown = title.text.toPlainText();
+      expect(shown, startsWith('…'));
+      final end = shown.indexOf('extraordinarily') + 'extraordinarily'.length;
+      final last = title.getBoxesForSelection(
+        TextSelection(baseOffset: end - 1, extentOffset: end),
+      );
+      expect(last.single.right, lessThanOrEqualTo(title.size.width));
+    });
+
+    testWidgets('has the folder\'s name on a third of the line at the most', (
       tester,
     ) async {
       await pump(
@@ -360,7 +619,7 @@ void main() {
       expect(text.left, folder.right);
       expect(
         folder.width,
-        closeTo((tester.getSize(_row('m1')).width - 2 * 18) / 2, 1),
+        closeTo((tester.getSize(_row('m1')).width - 2 * 18) / 3, 1),
       );
     });
 
@@ -382,7 +641,7 @@ void main() {
           expect(text.top, greaterThanOrEqualTo(folder.bottom));
           expect(text.left, folder.left);
         }
-        if (scale == 2) expect(_height(tester, 'm1'), closeTo(117, 2));
+        if (scale == 2) expect(_height(tester, 'm1'), closeTo(119, 1));
       });
     }
 
@@ -423,19 +682,19 @@ void main() {
     testWidgets('stays as a note of it opens beside it, whose row is marked', (
       tester,
     ) async {
-      final seated = await pump(tester);
-      await search(tester, 'session 4');
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
       final hits = _hits(tester);
-      await _click(tester, 's44');
-      expect(_shown(seated, ShellColumn.detail), ['s44']);
+      await _click(tester, 'm1');
+      expect(_shown(seated, ShellColumn.detail), ['m1']);
       expect(_hits(tester), hits);
-      expect(_filled(tester), ['s44']);
+      expect(_filled(tester), ['m1']);
       expect(hasKeys(tester), isFalse);
 
       // The one after it, over the first.
-      await _click(tester, 's41');
-      expect(_shown(seated, ShellColumn.detail), ['s41']);
-      expect(_filled(tester), ['s41']);
+      await _click(tester, 'w1');
+      expect(_shown(seated, ShellColumn.detail), ['w1']);
+      expect(_filled(tester), ['w1']);
     });
 
     testWidgets('has the menu of a note\'s row, but nothing that picks', (
@@ -473,13 +732,25 @@ void main() {
       final gate = seated.library.indexGate = Completer<void>();
       await search(tester, 'warm');
       expect(find.byType(SearchIndexingNotice), findsNothing);
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
+      await searchInFull(tester);
+      final list = tester.getRect(find.byType(CustomScrollView));
+      final notice = tester.getRect(find.text(l10n.searchStillIndexing));
+      expect(notice.left - list.left, 18);
+      // As far from the bar as a first row would be, and a group's room from
+      // the row that is.
+      expect(notice.top - list.top, ShellMetrics.listTopPadding);
       expect(
-        tester.getRect(find.text(l10n.searchStillIndexing)).left -
-            tester.getRect(_id(SemanticsIds.shellList)).left,
-        18,
+        tester.getRect(_row('w1')).top - notice.bottom,
+        RowMetrics.groupGap,
       );
+      await search(tester, 'nothing of the kind');
+      await searchInFull(tester);
+      expect(
+        tester.getRect(find.text(l10n.searchStillIndexing)).top,
+        notice.top,
+      );
+      await search(tester, 'warm');
+      await searchInFull(tester);
       seated.library.indexGate = null;
       gate.complete();
       await settle(tester);
@@ -492,8 +763,7 @@ void main() {
       final seated = await pump(tester);
       final gate = seated.library.indexGate = Completer<void>();
       await search(tester, 'session');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
+      await searchInFull(tester);
       await _wheel(tester, 200);
       expect(_offset(tester), 200);
       seated.library.indexGate = null;
@@ -507,65 +777,10 @@ void main() {
     });
   });
 
-  group('the excerpt', () {
-    MarkedText of(String text, String hit) {
-      final at = text.indexOf(hit);
-      return MarkedText.excerpt(
-        SearchMatch(
-          text: text,
-          startIndex: at,
-          endIndex: at + hit.length,
-          type: SearchMatchType.content,
-        ),
-      );
-    }
-
-    test('starts at most twelve characters before the hit, and says that it '
-        'was cut', () {
-      for (final (text, shown) in [
-        ('hit first', 'hit first'),
-        ('123456789 1 hit', '123456789 1 hit'),
-        ('123456789 12 hit', '…23456789 12 hit'),
-        ('a word 123456789 1 hit', '…123456789 1 hit'),
-        ('a\nline and\r\n\tone hit', '…e and   one hit'),
-        // A character of two code units is whole or not there.
-        ('ab\u{1F3CB}123456789 1hit', '…123456789 1hit'),
-      ]) {
-        final marked = of(text, 'hit');
-        expect(marked.text, shown);
-        expect(marked.text.substring(marked.start, marked.end), 'hit');
-      }
-    });
-
-    test('of a title is the whole of it, wherever the hit is', () {
-      const title = 'A title that goes on for quite a while before its hit';
-      final at = title.indexOf('hit');
-      final marked = MarkedText.title(
-        title,
-        SearchMatch(
-          text: title.substring(at - 30),
-          startIndex: 30,
-          endIndex: 33,
-          type: SearchMatchType.title,
-        ),
-      );
-      expect(marked.text, title);
-      expect(marked.start, at);
-      expect(marked.end, title.length);
-    });
-  });
-
   group('the scope', () {
     testWidgets('is all notes, narrowed to the folder the search began in and '
         'let go again', (tester) async {
-      final seated = await pump(
-        tester,
-        library: (library) {
-          for (final id in ['d1', 'm1', 'w1']) {
-            library.saveNote(id, preview: 'planned');
-          }
-        },
-      );
+      final seated = await pump(tester, library: planned);
       await seated.openFolder(tester, 'training');
       await search(tester, 'planned');
       expect(_hits(tester).toSet(), {'d1', 'm1', 'w1'});
@@ -632,6 +847,11 @@ void main() {
       expect(dots, findsNWidgets(2));
       Finder dot(ItemLabel label) => _tooltip(label.displayName(l10n));
       expect(tester.getSize(dot(ItemLabel.red)), const Size.square(28));
+      // Under the text of the bar, by the air that its target has round it.
+      expect(
+        tester.getRect(_dot(ItemLabel.red)).left,
+        tester.getRect(find.byType(ToolbarTitle)).left,
+      );
       await tester.tap(dot(ItemLabel.red));
       await settle(tester);
       expect(_hits(tester), ['m1']);
@@ -643,8 +863,8 @@ void main() {
       expect(_hits(tester), ['w1']);
     });
 
-    testWidgets('has a chip of two thirds of the strip at the most, and dots '
-        'that are scrolled to', (tester) async {
+    testWidgets('has a chip of half the strip at the most, and dots that a '
+        'wheel scrolls to', (tester) async {
       final seated = await pump(
         tester,
         surface: small,
@@ -663,8 +883,24 @@ void main() {
       final strip = tester.getRect(find.byType(SearchScopeStrip));
       final chip = tester.getRect(_id(SemanticsIds.searchScopeFolder));
       expect(chip.left - strip.left, 18);
-      expect(chip.width, closeTo((strip.width - 36) * 2 / 3, 1));
+      expect(chip.width, closeTo((strip.width - 36) / 2, 1));
       expect(strip.height, greaterThanOrEqualTo(36));
+
+      // It turns up and down, and has no other way to them.
+      final last = _dot(ItemLabel.assignable.last);
+      expect(tester.getRect(last).left, greaterThan(strip.right));
+      for (final (by, isAtEnd) in [(400.0, true), (-400.0, false)]) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: strip.center,
+            scrollDelta: Offset(0, by),
+          ),
+        );
+        await settle(tester);
+        expect(tester.getRect(last).right < strip.right, isAtEnd);
+        expect(_offset(tester), 0);
+      }
+      expect(tester.getRect(_id(SemanticsIds.searchScopeFolder)), chip);
     });
   });
 
@@ -764,6 +1000,61 @@ void main() {
       expect(_title(tester), 'Money');
     });
 
+    testWidgets('by the folder that is there already asked for once more '
+        'before the first answer is one too', (tester) async {
+      final seated = await pump(tester);
+      final page = await seated.openFolder(tester, 'training');
+      Future<void> openWeek(Element from) async {
+        unawaited(
+          AppNavigator.toFolder(from, folderId: 'week', title: 'Week 1'),
+        );
+        await settle(tester);
+      }
+
+      await openWeek(page);
+      expect(_title(tester), 'Week 1');
+      final gate = seated.library.searchGate = Completer<void>();
+      await search(tester, 'warm');
+      await openWeek(tester.element(find.text('Deload')));
+      gate.complete();
+      await settle(tester);
+      expect(_results, findsNothing);
+      expect(_text(tester), isEmpty);
+      expect(_title(tester), 'Week 1');
+    });
+
+    testWidgets('by the folder it began in going leaves what was found, and '
+        'the next search begins in the one beneath', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library
+          ..addFolder('hers', 'Hers', parentId: 'winter', fromPartner: true)
+          ..addNote('h1', 'Her note', folderId: 'hers', fromPartner: true)
+          ..texts['m1'] = 'Paid. #rent for the month',
+      );
+      final page = await seated.openFolder(tester, 'winter');
+      unawaited(AppNavigator.toFolder(page, folderId: 'hers', title: 'Hers'));
+      await settle(tester);
+      await search(tester, 'warm');
+      seated.library.partnerTakesBack('hers');
+      await settle(tester);
+      expect(_hits(tester), ['w1']);
+      expect(find.byType(SearchScopeStrip), findsNothing);
+
+      unawaited(
+        AppNavigator.toSearch(tester.element(_results), query: '#rent'),
+      );
+      await settle(tester);
+      expect(_hits(tester), ['m1']);
+      final chip = _id(SemanticsIds.searchScopeFolder);
+      expect(
+        find.descendant(of: chip, matching: find.text('Winter block')),
+        findsOneWidget,
+      );
+      await _press(tester, escape);
+      expect(_title(tester), 'Winter block');
+    });
+
     testWidgets('was there already for an Escape in an empty field, which '
         'gives the keys to the list', (tester) async {
       final seated = await pump(tester);
@@ -834,23 +1125,115 @@ void main() {
       expect(_pagesOverWindow(), 0);
     });
 
-    testWidgets('leaves no page over the window', (tester) async {
-      final seated = await pump(tester, library: tagged, seatsNotes: false);
+    testWidgets('leaves the keys in the note, which stays beside what is '
+        'found', (tester) async {
+      final seated = await pump(tester, library: tagged);
       await seated.openFolder(tester, 'training');
-      await _click(tester, 's45');
-      expect(_pagesOverWindow(), 1);
-      await tap(tester, tester.element(find.byType(Scaffold).last), '#legs');
-      await tester.pump(const Duration(seconds: 1));
-      expect(_pagesOverWindow(), 0);
-      expect(_hits(tester), ['d1']);
+      unawaited(
+        seated.shell.open(
+          SeatedListHarness.notePlace('s1', folderId: 'training'),
+          page: const _Barred('A note'),
+        ),
+      );
+      await settle(tester);
+      final star = tester.element(find.byIcon(Icons.star));
+      final keys = Focus.of(star)..requestFocus();
+      for (final (tag, hit) in [('#rent', 'm1'), ('#legs', 'd1')]) {
+        await tap(tester, star, tag);
+        expect(_hits(tester), [hit]);
+        expect(keys.hasPrimaryFocus, isTrue);
+      }
+    });
+
+    group('in one that lies over the window', () {
+      /// Opens a note there, from the training folder or from a section that
+      /// has no list, and answers a place in it.
+      Future<Element> openOver(
+        WidgetTester tester,
+        SeatedListHarness seated, {
+        bool hasList = true,
+      }) async {
+        final Element from;
+        if (hasList) {
+          from = await seated.openFolder(tester, 'training');
+        } else {
+          unawaited(
+            seated.shell.open(calendarPlace, page: const StubPage('calendar')),
+          );
+          await settle(tester);
+          from = tester.element(find.text('page calendar'));
+        }
+        unawaited(
+          AppNavigator.toNoteEditor(from, folderId: 'training', noteId: 's45'),
+        );
+        await settle(tester);
+        expect(_pagesOverWindow(), 1);
+        return tester.element(find.byType(Scaffold).last);
+      }
+
+      for (final hasList in [true, false]) {
+        testWidgets('has that go, and the keys in the field, over a section '
+            '${hasList ? 'with a list' : 'without one'}', (tester) async {
+          final seated = await pump(tester, library: tagged, seatsNotes: false);
+          final note = await openOver(tester, seated, hasList: hasList);
+          await tap(tester, note, '#legs');
+          await settle(tester);
+          expect(_pagesOverWindow(), 0);
+          expect(
+            seated.controller.section,
+            hasList ? SeatedListHarness.folderPlace('training') : allNotesPlace,
+          );
+          expect(_hits(tester), ['d1']);
+          expect(hasKeys(tester), isTrue);
+        });
+      }
+
+      testWidgets('has what was typed there last written before it goes', (
+        tester,
+      ) async {
+        final seated = await pump(tester, library: tagged, seatsNotes: false);
+        final note = await openOver(tester, seated);
+        final written = Completer<void>();
+        GetIt.I<UnsavedWorkRegistry>().register(() => written.future);
+        await tap(tester, note, '#legs');
+        expect(_pagesOverWindow(), 1);
+        expect(seated.library.searches, isEmpty);
+        written.complete();
+        await settle(tester);
+        await settle(tester);
+        expect(_pagesOverWindow(), 0);
+        expect(_hits(tester), ['d1']);
+      });
+
+      testWidgets('is searched for no more once something lies over the note', (
+        tester,
+      ) async {
+        final seated = await pump(tester, library: tagged, seatsNotes: false);
+        final note = await openOver(tester, seated);
+        final written = Completer<void>();
+        GetIt.I<UnsavedWorkRegistry>().register(() => written.future);
+        await tap(tester, note, '#legs');
+        unawaited(
+          showDialog<void>(
+            context: note,
+            builder: (_) => const Dialog(child: Text('a question')),
+          ),
+        );
+        await settle(tester);
+        written.complete();
+        await settle(tester);
+        expect(find.text('a question'), findsOneWidget);
+        expect(_pagesOverWindow(), 1);
+        expect(seated.library.searches, isEmpty);
+      });
     });
   });
 
   group('the keys', () {
     testWidgets('go from the field to the first of what was found, and over it '
         'back to the field', (tester) async {
-      final seated = await pump(tester);
-      await search(tester, 'session 4');
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
       final hits = _hits(tester);
       await _press(tester, down);
       expect(hasKeys(tester), isFalse);
@@ -885,8 +1268,8 @@ void main() {
     testWidgets('are the list\'s in what was found, but for those that pick', (
       tester,
     ) async {
-      final seated = await pump(tester);
-      await search(tester, 'session 4');
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
       final hits = _hits(tester);
       await _press(tester, down);
       await _press(tester, LogicalKeyboardKey.end);
@@ -930,13 +1313,13 @@ void main() {
     ) async {
       final seated = await pump(
         tester,
-        library: (library) => library.texts['m1'] = 'Paid the plumber',
+        library: (library) => library.texts['m1'] = 'Lifted 90 kg',
       );
-      await search(tester, 'plumber');
+      // Two letters find a word of a title alone until then.
+      await search(tester, 'kg');
       expect(_hits(tester), isEmpty);
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
-      expect(seated.library.searches, ['quick plumber', 'full plumber']);
+      await searchInFull(tester);
+      expect(seated.library.searches, ['quick kg', 'full kg']);
       expect(_hits(tester), ['m1']);
       expect(hasKeys(tester), isTrue);
     });
@@ -961,18 +1344,28 @@ void main() {
 
       await seated.openFolder(tester, 'training');
       await search(tester, 'warm');
-      await _press(tester, LogicalKeyboardKey.tab);
-      expect(isIn(_id(SemanticsIds.searchScopeFolder)), isTrue);
-      await _press(tester, LogicalKeyboardKey.tab);
-      expect(isIn(_tooltip(l10n.labelRed)), isTrue);
+      for (final control in [
+        _id(SemanticsIds.searchScopeFolder),
+        _tooltip(l10n.labelRed),
+      ]) {
+        await _press(tester, LogicalKeyboardKey.tab);
+        expect(isIn(control), isTrue);
+        // Said by the ring alone, for a fill says that it is on.
+        final ink = find.descendant(
+          of: control,
+          matching: find.byType(InkWell),
+        );
+        expect(tester.widget<InkWell>(ink).focusColor, Colors.transparent);
+      }
       await _press(tester, LogicalKeyboardKey.tab);
       expect(_ringed(tester), ['w1']);
 
+      // With no search on it is the last stop of the window.
       await seated.openFolder(tester, 'money');
       await tester.tap(SeatedListHarness.searchField);
       await settle(tester);
       await _press(tester, LogicalKeyboardKey.tab);
-      expect(hasKeys(tester), isFalse);
+      expect(isIn(find.byType(AppSidebar)), isTrue);
     });
   });
 
@@ -1072,12 +1465,6 @@ void main() {
   });
 
   group('a hit', () {
-    void planned(NotesLibrary library) {
-      for (final id in ['d1', 'm1', 'w1']) {
-        library.saveNote(id, preview: 'planned');
-      }
-    }
-
     testWidgets('follows its note, and no other row moves', (tester) async {
       final seated = await pump(tester, library: planned);
       final library = seated.library;
@@ -1126,8 +1513,7 @@ void main() {
         library: (library) => library.texts['m1'] = 'Paid the plumber',
       );
       await search(tester, 'plumber');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
+      await searchInFull(tester);
       expect(_lines(tester, 'm1').last, ' · Paid the plumber');
       seated.library
         ..texts['m1'] = 'Paid nobody. The plumber is late'
@@ -1187,6 +1573,30 @@ void main() {
       expect(_lines(tester, 'm1').first, 'February');
     });
 
+    testWidgets('is as its note is now where that was written while the search '
+        'ran again by itself, the index being there', (tester) async {
+      final seated = await pump(tester, library: planned);
+      final library = seated.library;
+      final index = library.indexGate = Completer<void>();
+      await search(tester, 'planned');
+      await searchInFull(tester);
+      expect(find.byType(SearchIndexingNotice), findsOneWidget);
+
+      final gate = library.searchGate = Completer<void>();
+      library.indexGate = null;
+      index.complete();
+      await settle(tester);
+      expect(library.searches.skip(2), everyElement('full planned'));
+      expect(library.searches.length, greaterThan(2));
+      library.retitle('m1', 'February');
+      await settle(tester);
+      expect(_lines(tester, 'm1').first, 'February');
+      gate.complete();
+      await settle(tester);
+      expect(find.byType(SearchIndexingNotice), findsNothing);
+      expect(_lines(tester, 'm1').first, 'February');
+    });
+
     testWidgets('has its folder by the name that one has now, and so has the '
         'chip', (tester) async {
       final seated = await pump(tester, library: planned);
@@ -1218,6 +1628,62 @@ void main() {
       expect(seated.library.searches, ['quick planned', 'quick planned']);
       expect(_hits(tester).toSet(), {hits[1], hits[2], 's1'});
       expect(_filled(tester), [hits[1]]);
+    });
+
+    testWidgets('is found anew by what was asked last, and as that was asked', (
+      tester,
+    ) async {
+      final seated = await pump(tester, library: planned);
+      final library = seated.library;
+      await search(tester, 'planned');
+      final gate = library.searchGate = Completer<void>();
+      await searchInFull(tester);
+      await _click(tester, 'm1');
+      gate.complete();
+      library.searchGate = null;
+      await settle(tester);
+      expect(library.searches, [
+        'quick planned',
+        'full planned',
+        'full planned',
+      ]);
+
+      // What is typed is asked for once nothing more is, for a moment.
+      await tester.enterText(SeatedListHarness.searchField, 'january');
+      await tester.pump(const Duration(milliseconds: 50));
+      await _click(tester, 'w1');
+      expect(library.searches.last, 'quick january');
+      expect(_hits(tester), ['m1']);
+    });
+
+    testWidgets('keeps what was read of its text as it is found anew', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (final id in ['d1', 'm1', 'w1']) {
+            library.texts[id] = '${'row, ' * 50}then the plumber';
+          }
+        },
+      );
+      final library = seated.library;
+      await search(tester, 'plumber');
+      expect(library.textReads, ['d1', 'w1', 'm1']);
+
+      library.textReads.clear();
+      library.texts['m1'] = '${'row, ' * 50}now the plumber';
+      library.saveNote('m1');
+      await tester.tap(_row('w1'), kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        for (final id in ['d1', 'm1', 'w1']) {
+          expect(_marked(tester, id), ['plumber']);
+        }
+      }
+      expect(library.searches, ['quick plumber', 'quick plumber']);
+      expect(_lines(tester, 'm1').last, contains('now the plumber'));
+      expect(library.textReads.toSet(), {'m1'});
     });
   });
 
@@ -1285,7 +1751,56 @@ void main() {
       await search(tester, 'nothing of the kind');
       expect(said.last, l10n.noSearchResults);
       expect(said, hasLength(2));
+
+      await seated.openFolder(tester, 'money');
+      await search(tester, 'warm');
+      expect(said.last, '1 note in all folders');
+      await tester.tap(_id(SemanticsIds.searchScopeFolder));
+      await settle(tester);
+      expect(said.last, l10n.noSearchResults);
+      expect(said, hasLength(4));
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('and to the eye all of it is named and can be read, '
+          '${brightness.name}', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final seated = await pump(
+          tester,
+          brightness: brightness,
+          library: (library) {
+            planned(library);
+            library
+              ..saveNote('d1', label: ItemLabel.red)
+              ..saveNote('w1', title: 'A planned warm-up');
+          },
+        );
+        await seated.openFolder(tester, 'winter');
+        Future<void> expectClear(String state) async {
+          for (final guideline in [
+            labeledTapTargetGuideline,
+            textContrastGuideline,
+          ]) {
+            await expectLater(tester, meetsGuideline(guideline), reason: state);
+          }
+        }
+
+        await search(tester, 'planned');
+        await expectClear('found');
+        await _click(tester, 'w1');
+        await expectClear('one of it open');
+        await tester.tap(_id(SemanticsIds.searchScopeFolder));
+        await settle(tester);
+        await tester.tap(_tooltip(l10n.labelRed));
+        await settle(tester);
+        expect(_hits(tester), ['d1']);
+        await expectClear('narrowed');
+        await search(tester, 'nothing of the kind');
+        expect(find.text(l10n.noSearchResults), findsOneWidget);
+        await expectClear('nothing found');
+        semantics.dispose();
+      });
+    }
   });
 
   for (final surface in [wide, small]) {
@@ -1307,7 +1822,7 @@ void main() {
                   ..renameFolder('winter', 'A winter block with a long name'),
               );
               await seated.openFolder(tester, 'winter');
-              await search(tester, 'a');
+              await search(tester, 'bench');
               void look() {
                 expect(_hits(tester), isNotEmpty);
                 final field = tester.getRect(_field);
@@ -1373,6 +1888,16 @@ String _text(WidgetTester tester) =>
 String _title(WidgetTester tester) =>
     tester.widget<ToolbarTitle>(find.byType(ToolbarTitle)).title;
 
+/// What the bar says of how many there are.
+String? _count(WidgetTester tester) =>
+    tester.widget<ToolbarTitle>(find.byType(ToolbarTitle)).subtitle;
+
+/// The dot of a colour as it is drawn in the strip.
+Finder _dot(ItemLabel label) => find.descendant(
+  of: find.byType(SearchScopeStrip),
+  matching: find.byWidgetPredicate((w) => w is LabelDot && w.label == label),
+);
+
 /// The notes that were found and are built, in their order.
 List<String> _hits(WidgetTester tester) => [
   for (final row in tester.widgetList<SearchHitRow>(find.byType(SearchHitRow)))
@@ -1391,6 +1916,35 @@ List<String> _lines(WidgetTester tester, String id) => [
   ))
     text.data ?? text.textSpan!.toPlainText(),
 ];
+
+/// The first text with [word] in the row [id], as it is laid out.
+RenderParagraph _drawn(WidgetTester tester, String id, String word) =>
+    tester.renderObject(
+      find
+          .descendant(
+            of: _row(id),
+            matching: find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().contains(word),
+            ),
+          )
+          .first,
+    );
+
+/// Each piece that is marked in the row [id], in the order of its texts.
+List<String> _marked(WidgetTester tester, String id) {
+  final marked = <String>[];
+  for (final text in tester.widgetList<Text>(
+    find.descendant(of: _row(id), matching: find.byType(Text)),
+  )) {
+    text.textSpan?.visitChildren((span) {
+      if (span is TextSpan && span.style?.backgroundColor != null) {
+        marked.add(span.text!);
+      }
+      return true;
+    });
+  }
+  return marked;
+}
 
 List<String> _filled(WidgetTester tester) => [
   for (final shell in tester.widgetList<ContentRowShell>(

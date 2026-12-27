@@ -189,6 +189,28 @@ void main() {
     expect(shell.isHome(home), isFalse);
   });
 
+  testWidgets('what a search found goes with the shell that had the search', (
+    tester,
+  ) async {
+    await mount(tester);
+    final home = ModalRoute.of(tester.element(find.byType(SizedBox)))!;
+    const notes = NavDestination(NavDestinationKind.allNotes);
+    shell.place<void>(null, page, notes, null);
+    final found = shell.showFound(const SizedBox(key: ValueKey('found')))!;
+    var isGone = false;
+    found.left.whenComplete(() => isGone = true);
+
+    shell.attach(mounted, home);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.list), contains(found));
+    expect(isGone, isFalse);
+
+    shell.attach('remounted', home);
+    await tester.pump();
+    expect(shell.stackOf(ShellColumn.list).single.page, same(page));
+    expect(isGone, isTrue);
+  });
+
   testWidgets('a listener may place while it is told of a place', (
     tester,
   ) async {

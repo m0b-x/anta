@@ -13,7 +13,11 @@ import 'package:material_ui/material_ui.dart';
 class CutTextTooltip extends StatefulWidget {
   final Text child;
 
-  const CutTextTooltip({super.key, required this.child});
+  /// The text that [child] is only a part of, where whoever draws it has cut
+  /// it at its start.
+  final String? whole;
+
+  const CutTextTooltip({super.key, this.whole, required this.child});
 
   @override
   State<CutTextTooltip> createState() => _CutTextTooltipState();
@@ -38,6 +42,7 @@ class _CutTextTooltipState extends State<CutTextTooltip> {
 
   /// Without what is drawn in the text and is no letter, a face before it.
   String get _whole =>
+      widget.whole ??
       widget.child.data ??
       widget.child.textSpan!.toPlainText(includePlaceholders: false);
 
@@ -45,7 +50,7 @@ class _CutTextTooltipState extends State<CutTextTooltip> {
   Widget build(BuildContext context) => MouseRegion(
     onEnter: _look,
     child: Tooltip(
-      message: _isCut ? _whole : '',
+      message: _isCut || widget.whole != null ? _whole : '',
       excludeFromSemantics: true,
       child: widget.child,
     ),

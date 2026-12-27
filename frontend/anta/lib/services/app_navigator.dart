@@ -33,6 +33,7 @@ import '../services/page_seat.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
+import '../services/unsaved_work_registry.dart';
 import '../pages/settings_hub_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
@@ -834,8 +835,7 @@ abstract final class AppNavigator {
   /// search.
   ///
   /// On the Mac the window has one search field and no page for it: [query]
-  /// goes there, and searches all notes ([ShellController.onSearchAsked]). A
-  /// page over the window goes first, for what is found is beneath it.
+  /// goes there, and searches all notes ([_searchInWindow]).
   static Future<void> toSearch(
     BuildContext context, {
     String? folderId,
@@ -843,13 +843,8 @@ abstract final class AppNavigator {
     String? query,
   }) {
     final shell = AppNavigator.shell;
-    if (shell?.onSearchAsked case final ask?) {
-      final navigator = Navigator.of(context);
-      final routes = _livePageRoutes(navigator);
-      final home = routes.indexWhere(shell!.isHome);
-      if (home >= 0) _collapseOnto(navigator, routes, home);
-      ask(query ?? '');
-      return Future<void>.value();
+    if (shell?.onSearchAsked != null) {
+      return _searchInWindow(context, shell!, query ?? '');
     }
     return push(
       context,
@@ -860,6 +855,32 @@ abstract final class AppNavigator {
       ),
       kind: UnstampedPage.search,
     );
+  }
+
+  /// Asks the window's field for [query] ([ShellController.onSearchAsked]),
+  /// which takes the keys where the page that had them goes.
+  ///
+  /// The pages over the window do, for what is found is beneath them, and by
+  /// no way back of their own: a note among them would not write what was
+  /// typed last. So that is written first, and nothing goes should another
+  /// page or a dialog have come over the one that asked meanwhile.
+  static Future<void> _searchInWindow(
+    BuildContext context,
+    ShellController shell,
+    String query,
+  ) async {
+    final navigator = Navigator.of(context);
+    final asking = _livePageRoutes(navigator).lastOrNull;
+    final leavesPages = asking != null && !shell.isHome(asking);
+    if (leavesPages) {
+      await GetIt.I<UnsavedWorkRegistry>().flushAll();
+      if (!navigator.mounted || !asking.isCurrent) return;
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell.isHome);
+      if (home < 0) return;
+      _collapseOnto(navigator, routes, home);
+    }
+    shell.onSearchAsked?.call(query, takesKeys: leavesPages);
   }
 
   /// Whether the top live page route on [context]'s navigator is the [kind]

@@ -492,7 +492,9 @@ class _AppShellState extends State<AppShell>
           search: _search,
           // Of the sidebar over the content, under which the field lies.
           leavesEscape: () => _isOver,
-          onTab: () => _focus.toFirstStop(widget.controller),
+          // To what it found. With no search on it is the window's last stop,
+          // after which comes the sidebar.
+          onTab: () => _search.isOn && _focus.toFirstStop(widget.controller),
         ),
       ),
     ),

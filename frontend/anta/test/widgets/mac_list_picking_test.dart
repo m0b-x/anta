@@ -846,9 +846,13 @@ void main() {
     });
 
     /// Training by hand, with a folder and two notes of it picked.
-    Future<SeatedListHarness> pickThree(WidgetTester tester) async {
+    Future<SeatedListHarness> pickThree(
+      WidgetTester tester, {
+      double textScale = 1,
+    }) async {
       final seated = await pump(
         tester,
+        textScale: textScale,
         library: (library) => library
           ..addFolder('autumn', 'Autumn', parentId: 'training')
           ..sortByHand('training'),
@@ -897,6 +901,23 @@ void main() {
       expect(_notes(tester).take(4), ['s44', 's45', 's43', 's42']);
       expect(seated.library.reorders.written, hasLength(1));
       expect(_picked(tester), ['autumn', 's45', 's43']);
+    });
+
+    testWidgets('a drag by the handle has a number that grows with the zoom '
+        'only as the toolbar\'s text does, or it would lie on the title', (
+      tester,
+    ) async {
+      await pickThree(tester, textScale: 2);
+      final drag = await _liftHandle(tester, 's45');
+      final number = tester.widget<Text>(
+        find.descendant(
+          of: find.byType(DraggedCountBadge),
+          matching: find.text('2'),
+        ),
+      );
+      expect(number.textScaler!.scale(1), ShellMetrics.toolbarMaxTextScale);
+      await drag.up();
+      await settle(tester);
     });
 
     testWidgets('a drag by the handle of a row that is not picked takes it '

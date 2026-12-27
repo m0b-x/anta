@@ -284,7 +284,7 @@ class ListKeys {
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    // A field in the list, the search's, has its own use for them.
+    // What has the keys in the list itself has its own use for them.
     if (!node.hasPrimaryFocus || event is KeyUpEvent) {
       return KeyEventResult.ignored;
     }

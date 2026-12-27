@@ -356,19 +356,29 @@ class NotesLibrary {
   /// and nothing seems shared meanwhile.
   bool censusKnown = true;
 
-  /// The whole text of a note, by its id, where it is not its preview: what a
-  /// search in full reads, and a quick one does not.
+  /// The whole text of a note, by its id, where it is not its preview: a
+  /// search finds it by that, and a quick one does not hand it over.
   final Map<String, String> texts = {};
 
   /// What was searched for, each as its pass and the query.
   final List<String> searches = [];
 
-  /// The notes that were read by themselves, as a hit is for what it shows.
+  /// The notes that were read by themselves, as a hit is for what it shows,
+  /// and those whose text was.
   final List<String> singleReads = [];
+  final List<String> textReads = [];
+
+  /// The notes that neither of these can read, and what holds back the text of
+  /// one, by its id, until it is completed.
+  final Set<String> unreadableNotes = {};
+  final Map<String, Completer<void>> textGates = {};
 
   /// Holds back every search that is asked for while it is set, until it is
   /// completed; the answer is of when it was asked for.
   Completer<void>? searchGate;
+
+  /// Whether a search that is asked for now comes to nothing.
+  bool failsSearches = false;
 
   /// While it is set the index of the texts is behind, and it is there once
   /// this is completed.
@@ -984,12 +994,17 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
     _library.singleReads.add(noteId);
+    if (_library.unreadableNotes.contains(noteId)) throw StateError(noteId);
     return _library.notes[noteId];
   }
 
   @override
-  Future<String> loadNoteContent(String noteId) async =>
-      _library.texts[noteId] ?? _library.notes[noteId]!.preview;
+  Future<String> loadNoteContent(String noteId) async {
+    _library.textReads.add(noteId);
+    if (_library.textGates[noteId] case final gate?) await gate.future;
+    if (_library.unreadableNotes.contains(noteId)) throw StateError(noteId);
+    return _library.texts[noteId] ?? _library.notes[noteId]!.preview;
+  }
 
   @override
   Future<LazyNote?> loadNoteWithContent(String noteId) async => LazyNote(
@@ -1191,8 +1206,10 @@ class RecordingReorders extends Fake implements MixedReorderService {
   }
 }
 
-/// Finds the notes that hold the query in their title, their preview or, in
-/// full, their text.
+/// Finds notes by the service's own rules for a word and for a tag, those with
+/// it in their title first and no more than it is asked for. As there, a quick
+/// hit has only its title and its preview to show where, though it was found
+/// in its whole text unless the index is behind.
 class _Search extends Fake implements FolderSearchService {
   _Search(this._library);
 
@@ -1212,44 +1229,86 @@ class _Search extends Fake implements FolderSearchService {
     Set<ItemLabel> labels = const {},
     int limit = FolderSearchService.quickHitLimit,
     bool caseSensitive = false,
-  }) => _find('quick', query, folderIds, labels, (note) => note.preview);
+  }) {
+    final quick = QuickQuery.parse(query);
+    final isBehind = _library.indexGate != null;
+    return _find(
+      'quick',
+      query,
+      folderIds,
+      labels,
+      limit,
+      isHit: (note) =>
+          quick.holds(note.title, isBehind ? note.preview : _textOf(note)),
+      shown: (note) => note.preview,
+    );
+  }
 
   @override
   Future<({List<SearchResult> results, bool incomplete})> searchWithCoverage(
     String query, {
     SearchFilter? filter,
-    int limit = 50,
+    int limit = FolderSearchService.fullHitLimit,
     bool caseSensitive = false,
-  }) => _find(
-    'full',
-    query,
-    filter?.folderIds,
-    filter?.labels ?? const {},
-    (note) => _library.texts[note.id] ?? note.preview,
-  );
+  }) {
+    // The name of a tag is a word of the query as well.
+    final words = tokenizeForSearch(query);
+    final tags = splitQueryTags(query).tags;
+    return _find(
+      'full',
+      query,
+      filter?.folderIds,
+      filter?.labels ?? const {},
+      limit,
+      isHit: (note) {
+        final text = _textOf(note);
+        final carried = tagProjection(text);
+        return tags.every((tag) => carried.contains(' #$tag ')) &&
+            searchScore(note.title, text, words) != null;
+      },
+      shown: _textOf,
+    );
+  }
+
+  String _textOf(NoteMetadata note) => _library.texts[note.id] ?? note.preview;
 
   Future<({List<SearchResult> results, bool incomplete})> _find(
     String pass,
     String query,
     Set<String>? folderIds,
     Set<ItemLabel> labels,
-    String Function(NoteMetadata note) textOf,
-  ) async {
+    int limit, {
+    required bool Function(NoteMetadata note) isHit,
+    required String Function(NoteMetadata note) shown,
+  }) async {
     _library.searches.add('$pass $query');
-    final results = [
+    final fails = _library.failsSearches;
+    final inTitle = QuickQuery.parse(query).titleHolds;
+    final hits = [
       for (final note in _library.notes.values)
         if (folderIds?.contains(note.folderId) ?? true)
           if (labels.isEmpty || labels.contains(note.label))
-            if (FolderSearchService.matchesIn(
-                  query,
-                  title: note.title,
-                  text: textOf(note),
-                )
-                case final matches when matches.isNotEmpty)
-              SearchResult(metadata: note, matches: matches, relevanceScore: 1),
+            if (isHit(note)) note,
     ];
+    final results = [
+      for (final note in [
+        ...hits.where((note) => inTitle(note.title)),
+        ...hits.where((note) => !inTitle(note.title)),
+      ].take(limit))
+        SearchResult(
+          metadata: note,
+          matches: FolderSearchService.matchesIn(
+            query,
+            title: note.title,
+            text: shown(note),
+          ),
+          relevanceScore: 1,
+        ),
+    ];
+    final isBehind = _library.indexGate != null;
     if (_library.searchGate case final gate?) await gate.future;
-    return (results: results, incomplete: _library.indexGate != null);
+    if (fails) throw StateError('no search');
+    return (results: results, incomplete: isBehind);
   }
 }
 

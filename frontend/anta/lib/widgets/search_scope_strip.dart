@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -50,8 +51,12 @@ class SearchScopeStrip extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: ShellMetrics.searchStripPadding,
-          child: Row(
+          child: _WheelAcross(
+            padding: folder == null
+                ? ShellMetrics.searchStripPadding.copyWith(
+                    left: ShellMetrics.searchDotsStart,
+                  )
+                : ShellMetrics.searchStripPadding,
             children: [
               if (folder != null)
                 ConstrainedBox(
@@ -87,6 +92,37 @@ class SearchScopeStrip extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// [children] in a line that is scrolled across, by a wheel that turns up and
+/// down as well: a mouse has no other, and would not reach what is past the
+/// end.
+class _WheelAcross extends StatelessWidget {
+  const _WheelAcross({required this.padding, required this.children});
+
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  static void _onSignal(PointerSignalEvent event, ScrollPosition position) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dx != 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => position.pointerScroll(event.scrollDelta.dy),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final position = Scrollable.of(context).position;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerSignal: (event) => _onSignal(event, position),
+      child: Padding(
+        padding: padding,
+        child: Row(children: children),
       ),
     );
   }
@@ -129,6 +165,8 @@ class _FolderChip extends StatelessWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
+                // The ring says where the keys are; a fill says that it is on.
+                focusColor: Colors.transparent,
                 onTap: onTap,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -201,6 +239,7 @@ class _LabelButton extends StatelessWidget {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
+                focusColor: Colors.transparent,
                 customBorder: const CircleBorder(),
                 onTap: onTap,
                 child: SizedBox.square(
