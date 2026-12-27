@@ -70,6 +70,9 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
+    final textScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: ShellMetrics.toolbarMaxTextScale);
     const corners = BorderRadius.all(
       Radius.circular(ShellMetrics.searchFieldRadius),
     );
@@ -87,6 +90,7 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
         focusNode: _search.focus,
         textInputAction: TextInputAction.search,
         style: textStyle.copyWith(color: colors.onSurface),
+        cursorHeight: textScaler.scale(ShellMetrics.searchFieldCaretHeight),
         decoration: InputDecoration.collapsed(
           hintText: l10n.search,
           hintStyle: textStyle.copyWith(color: colors.onSurfaceVariant),

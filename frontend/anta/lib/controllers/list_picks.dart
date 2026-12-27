@@ -142,8 +142,10 @@ class ListPicks {
   /// Picks every row. Those that are not read yet are read for it, once it was
   /// asked for: what the person picks or ends by then stands, and so does what
   /// was picked before where the read fails. A row that leaves meanwhile is
-  /// neither, and is not in what is picked.
+  /// neither, and is not in what is picked. A list that shows none to pick, as
+  /// one that could not be read, picks none that nobody has seen.
   Future<void> pickAll() async {
+    if (!_rowsThere.any((row) => row.ref != null)) return;
     final generation = ++_generation;
     _isReading = true;
     List<MovableItemRef>? all;

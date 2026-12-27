@@ -177,6 +177,27 @@ void main() {
       expect(isRinged(), isTrue);
     });
 
+    testWidgets('has a caret that keeps clear of that ring at any zoom', (
+      tester,
+    ) async {
+      await pump(tester, textScale: 2);
+      await tester.tap(SeatedListHarness.searchField);
+      await settle(tester);
+      final text = tester
+          .state<EditableTextState>(SeatedListHarness.searchField)
+          .renderEditable;
+      final caret = MatrixUtils.transformRect(
+        text.getTransformTo(null),
+        text.getLocalRectForCaret(const TextPosition(offset: 0)),
+      );
+      final inside = tester
+          .getRect(_field)
+          .deflate(ShellMetrics.focusRingWidth + 1);
+      expect(caret.top, greaterThan(inside.top));
+      expect(caret.bottom, lessThan(inside.bottom));
+      expect(caret.height, greaterThan(20), reason: 'it grows with the text');
+    });
+
     for (final surface in [wide, small]) {
       testWidgets('is kept clear of by the bar of whatever page is beneath it, '
           '${surface.width.toInt()} wide', (tester) async {

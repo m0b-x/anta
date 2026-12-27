@@ -108,6 +108,56 @@ void main() {
       expect(_onOf(ofRows), ofRows);
     });
 
+    testWidgets('is nothing while the list goes to a row or reads on to its '
+        'last, whatever is open, and the row it came to once it is there', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) {
+          for (var i = 0; i < 500; i++) {
+            library.addNote('x$i', 'Extra $i', folderId: 'week');
+          }
+        },
+      );
+      await seated.openFolder(tester, 'week');
+      await _click(tester, 'x499');
+      expect(_onOf(ofRows), ofRows);
+
+      // Its rows are read a page at a time.
+      final page = seated.library.notesGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.end);
+      expect(_onOf(ofRows), isEmpty);
+      final heard = <List<String>>[];
+      void hear() => heard.add(_onOf(ofRows));
+      AppCommands.instance.addListener(hear);
+      seated.library.notesGate = null;
+      page.complete();
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
+      AppCommands.instance.removeListener(hear);
+      expect(_ringed(tester), ['d1']);
+      expect(_onOf(ofRows), ofRows);
+      final there = heard.indexWhere((on) => on.isNotEmpty);
+      expect(there, greaterThan(10));
+      expect(heard.skip(there), everyElement(ofRows), reason: 'on just once');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_onOf(ofRows), isEmpty);
+      await settle(tester);
+      expect(_ringed(tester), ['x499']);
+      expect(_onOf(ofRows), ofRows);
+
+      await seated.openAllNotes(tester);
+      await _press(tester, down);
+      expect(_onOf(ofRows), ofRows);
+      seated.library.notesGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.end);
+      expect(_onOf(ofRows), isEmpty);
+    });
+
     testWidgets('is nothing while the window is too low to show the ring, and '
         'that row again once it is not', (tester) async {
       final seated = await pump(tester);
@@ -164,6 +214,9 @@ void main() {
       await settle(tester);
       expect(find.textContaining('not read'), findsOneWidget);
       expect(_onOf(marked), isEmpty);
+      // Its key is the list's own, its line off or not.
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      expect(SeatedListHarness.pickedCount(tester), isNull);
       await _run(tester, AppCommandId.refreshList);
       expect(_ringed(tester), ['w1']);
       expect(_onOf(marked), marked);
@@ -502,8 +555,8 @@ void main() {
       expect(_ringed(tester), hasLength(1));
     });
 
-    testWidgets('chosen while the window is closed takes nothing before that '
-        'can be seen', (tester) async {
+    testWidgets('and Label, chosen while the window is closed, do nothing '
+        'before that can be seen, to what is picked either', (tester) async {
       final seated = await pump(tester);
       seated.settings[SettingsKeys.confirmDelete] = 'false';
       await seated.openFolder(tester, 'training');
@@ -514,6 +567,7 @@ void main() {
         ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       expect(_onOf(ofRows), ofRows);
       AppCommands.instance.invoke(AppCommandId.delete);
+      await _label(tester, ItemLabel.red);
       tester.binding
         ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
         ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -522,6 +576,21 @@ void main() {
       expect(_ringed(tester), ['s45']);
       await choose(tester);
       expect(seated.library.acts, ['delete s45']);
+
+      await pick(tester, 's44');
+      await pick(tester, 's43');
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await _label(tester, ItemLabel.red);
+      AppCommands.instance.invoke(AppCommandId.delete);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(seated.library.acts, ['delete s45']);
+      await _label(tester, ItemLabel.red);
+      expect(seated.library.acts, hasLength(greaterThan(1)));
     });
   });
 

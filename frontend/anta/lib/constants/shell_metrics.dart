@@ -159,8 +159,8 @@ abstract final class ShellMetrics {
   );
 
   /// How many rows a drag by a handle takes, over the corner of the lifted
-  /// one's fill.
-  static const Offset dragBadgeOffset = Offset(2, -6);
+  /// one's fill, and clear of the first letter of its title.
+  static const Offset dragBadgeOffset = Offset(2, -12);
   static const EdgeInsets dragBadgePadding = EdgeInsets.symmetric(
     horizontal: 6,
     vertical: 2,
@@ -274,6 +274,10 @@ abstract final class ShellMetrics {
   static const double searchFieldInset = 10;
   static const double searchFieldGlyphGap = 6;
   static const double searchFieldTextSize = 13;
+
+  /// Grows with the text, and the Mac draws 2 more. A caret as high as the
+  /// text's line meets the line around a field that has the keys.
+  static const double searchFieldCaretHeight = 14;
 
   /// The strip under the toolbar of what a search found: its chip, a colour's
   /// target and the line between the two with the air on either side of it.

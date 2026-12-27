@@ -434,8 +434,8 @@ void main() {
       });
     });
 
-    test('--settle pauses after what --wait polled for, and not after a wait '
-        'that failed', () async {
+    test('--settle pauses after what a wait polled for, and not after one that '
+        'failed', () async {
       Future<(int?, int)> hover(List<String> then) async {
         final since = Stopwatch()..start();
         final code = await _Mac().run(['hover', 'id:near-row', ...then]);
@@ -443,12 +443,17 @@ void main() {
       }
 
       const settle = ['--settle', '1500', '--wait-timeout', '0'];
-      final (done, whole) = await hover(['--wait', 'id:near-row', ...settle]);
-      expect(done, 0);
-      expect(whole, greaterThanOrEqualTo(1500));
-      final (missed, short) = await hover(['--wait', 'id:nowhere', ...settle]);
-      expect(missed, exitTarget);
-      expect(short, lessThan(1500));
+      for (final (wait, there, not) in [
+        ('--wait', 'id:near-row', 'id:nowhere'),
+        ('--wait-gone', 'id:nowhere', 'id:near-row'),
+      ]) {
+        final (done, whole) = await hover([wait, there, ...settle]);
+        expect(done, 0, reason: wait);
+        expect(whole, greaterThanOrEqualTo(1500), reason: wait);
+        final (missed, short) = await hover([wait, not, ...settle]);
+        expect(missed, exitTarget, reason: wait);
+        expect(short, lessThan(1500), reason: wait);
+      }
     });
 
     test('an agent that predates an op is named as the reason', () async {

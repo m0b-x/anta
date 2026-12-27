@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:anta/constants/semantics_ids.dart';
@@ -60,8 +61,8 @@ void main() {
     ..holdsShared = true
     ..addFolder('hers', 'Hers', fromPartner: true);
 
-  void many(NotesLibrary library) {
-    for (var i = 0; i < 500; i++) {
+  void many(NotesLibrary library, {int count = 500}) {
+    for (var i = 0; i < count; i++) {
       library.addNote('x$i', 'Extra $i', folderId: 'week');
     }
   }
@@ -509,6 +510,158 @@ void main() {
       expect(_offset(tester), 0);
     });
 
+    /// The folder with [count] more notes, read to its end by the key.
+    Future<SeatedListHarness> atTheEnd(WidgetTester tester, int count) async {
+      final seated = await pump(
+        tester,
+        library: (library) => many(library, count: count),
+      );
+      await seated.openFolder(tester, 'week');
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      // As many pages of twenty, one a frame at best.
+      for (var i = 0; i < count ~/ 100; i++) {
+        await settle(tester);
+      }
+      expect(_ringed(tester), ['d1']);
+      return seated;
+    }
+
+    testWidgets('build the 1,200 notes they go past in several frames, and get '
+        'there', (tester) async {
+      await atTheEnd(tester, 1200);
+      final list = tester.getRect(find.byType(CustomScrollView));
+
+      var built = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is NoteRow) built++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      for (final (key, last) in [
+        (LogicalKeyboardKey.home, 'x1199'),
+        (LogicalKeyboardKey.end, 'd1'),
+      ]) {
+        await tester.sendKeyEvent(key);
+        var most = 0;
+        var all = 0;
+        for (var i = 0; i < 16; i++) {
+          built = 0;
+          await tester.pump(const Duration(milliseconds: 16));
+          all += built;
+          most = math.max(most, built);
+        }
+        expect(_ringed(tester), [last], reason: '$key');
+        expect(all, greaterThan(1100), reason: '$key');
+        // Those of the way, and what the window shows and holds ready.
+        expect(most, lessThan(160), reason: '$key');
+        final row = tester.getRect(_row(last));
+        expect(row.top, greaterThanOrEqualTo(list.top), reason: '$key');
+        expect(row.bottom, lessThanOrEqualTo(list.bottom + 0.01));
+      }
+      debugOnRebuildDirtyWidget = null;
+    });
+
+    /// The frames of a way of 500 notes, and some more.
+    Future<void> goOn(WidgetTester tester, {int frames = 12}) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    testWidgets('stop where the list is scrolled, turned or clicked, and go on '
+        'where that is done to something else', (tester) async {
+      await atTheEnd(tester, 500);
+      final list = tester.getRect(find.byType(CustomScrollView));
+      final beside = Offset(list.right + 300, list.center.dy);
+      void wheel(Offset at) => tester.binding.handlePointerEvent(
+        PointerScrollEvent(position: at, scrollDelta: const Offset(0, 40)),
+      );
+      final fingers = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+
+      for (final (name, act, stops) in [
+        ('the wheel', () async => wheel(list.center), true),
+        ('two fingers', () => fingers.panZoomStart(list.center), true),
+        (
+          'Page Down',
+          () => tester.sendKeyEvent(LogicalKeyboardKey.pageDown),
+          true,
+        ),
+        (
+          'a click beside it',
+          () => tester.tapAt(beside, kind: PointerDeviceKind.mouse),
+          true,
+        ),
+        ('the wheel beside it', () async => wheel(beside), false),
+        ('an arrow', () => tester.sendKeyEvent(down), true),
+      ]) {
+        final bottom = _offset(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await goOn(tester, frames: 2);
+        final left = _offset(tester);
+        expect(left, inExclusiveRange(0, bottom), reason: name);
+        await act();
+        await goOn(tester);
+        expect(_offset(tester) > 0, stops, reason: name);
+        if (name == 'two fingers') await fingers.panZoomEnd();
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await goOn(tester, frames: 24);
+        expect(_offset(tester), bottom, reason: name);
+      }
+    });
+
+    testWidgets('read no further once the list is scrolled', (tester) async {
+      final seated = await pump(tester, library: many);
+      await seated.openFolder(tester, 'week');
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await goOn(tester, frames: 6);
+      await _wheel(tester, -400);
+      final offset = _offset(tester);
+      final built = _rows(tester);
+      await settle(tester);
+      await settle(tester);
+      expect(_offset(tester), offset);
+      expect(_rows(tester), built);
+      expect(built, isNot(contains('d1')));
+    });
+
+    testWidgets('give way to Control and Return, which open the menu of the '
+        'row they went to, once', (tester) async {
+      await atTheEnd(tester, 1200);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await goOn(tester, frames: 1);
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyDownEvent(control);
+        await tester.sendKeyEvent(enter);
+        await tester.sendKeyUpEvent(control);
+        await goOn(tester, frames: 1);
+      }
+      await goOn(tester, frames: 16);
+      await settle(tester);
+      expect(_ringed(tester), ['x1199']);
+      expect(_offset(tester), 0);
+      final entry = _id(SemanticsIds.rowActionRename);
+      expect(entry, findsOneWidget);
+      expect(
+        tester.getRect(entry).top,
+        greaterThanOrEqualTo(tester.getRect(_row('x1199')).top),
+      );
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(entry, findsNothing);
+
+      // Nor any menu for keys that have gone elsewhere.
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await goOn(tester, frames: 1);
+      await tester.sendKeyDownEvent(control);
+      await tester.sendKeyEvent(enter);
+      await tester.sendKeyUpEvent(control);
+      _listNode(tester).unfocus();
+      await goOn(tester, frames: 16);
+      await settle(tester);
+      expect(_rows(tester), contains('d1'));
+      expect(entry, findsNothing);
+    });
+
     testWidgets('end what Command or Shift picked, as an arrow does', (
       tester,
     ) async {
@@ -720,6 +873,25 @@ void main() {
       await delete(tester);
       expect(_ringed(tester), ['hers']);
       expect(seated.library.acts, isEmpty);
+    });
+
+    testWidgets('only shows the row that the list was passing on its way to '
+        'the last, and goes no further', (tester) async {
+      final seated = await pump(tester);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'training');
+      final page = seated.library.notesGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.end);
+      final [passed] = _ringed(tester);
+      expect(passed, isNot('s1'));
+      await delete(tester);
+      seated.library.notesGate = null;
+      page.complete();
+      await settle(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), [passed]);
+      await delete(tester);
+      expect(seated.library.acts, ['delete $passed']);
     });
 
     testWidgets('only shows the row that nothing on screen says has the keys, '
