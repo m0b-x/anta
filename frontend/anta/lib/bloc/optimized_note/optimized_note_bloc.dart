@@ -87,6 +87,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
     ReturnToNotes event,
     Emitter<OptimizedNoteState> emit,
   ) async {
+    final overtakesLoad = _isReordered(event.folderId, event.sortOrder);
     _currentFolderId = event.folderId;
     _currentSortOrder = event.sortOrder;
     _currentPageSize = event.pageSize;
@@ -111,10 +112,14 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
     } catch (e, stackTrace) {
       _logError('Failed to read notes on return', e, stackTrace);
       // The page keeps the rows it has; its next change or pull reads again.
-      // It has none where it came back over a load in another order, whose
-      // answer is none any more ([_isReordered]): the failure is the answer.
-      if (state is OptimizedNoteLoading &&
-          isAimedAt(event.folderId, event.sortOrder)) {
+      // It has none where it came back over its own load in another order,
+      // whose answer is none any more ([_isReordered]): the failure is the
+      // answer. One in this order is still to answer, and another folder's,
+      // where one bloc serves every page, took nothing from the page.
+      if (state case OptimizedNoteLoading(:final folderId)
+          when overtakesLoad &&
+              folderId == event.folderId &&
+              isAimedAt(event.folderId, event.sortOrder)) {
         emit(
           OptimizedNoteError(
             'Failed to load notes: $e',

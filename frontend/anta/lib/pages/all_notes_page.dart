@@ -237,8 +237,9 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
 
   /// Whether the page wears the Mac's chrome: one toolbar over the list, and
-  /// nothing of the phone's.
-  bool get _isSeated => ShellSeat.of(context) != null;
+  /// nothing of the phone's. Looked for once, in initState: a page keeps its
+  /// place for as long as it lives, and every scroll asks.
+  late final bool _isSeated = ShellSeat.of(context) != null;
 
   /// Whether another page hides this one in the Mac's shell, where the list
   /// is then left as it is until it is shown again. On a route the page reads

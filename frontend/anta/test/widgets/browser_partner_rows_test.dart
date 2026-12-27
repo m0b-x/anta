@@ -23,6 +23,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/app_user.dart';
+import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/share_overview.dart';
 import 'package:anta/models/share_settings.dart';
 import 'package:anta/pages/all_notes_page.dart';
@@ -75,7 +76,7 @@ void main() {
   late Directory tempDir;
   late AppDatabase db;
   late FolderRepository folderRepository;
-  late FolderStorageService folderService;
+  late _HeldFolders folderService;
   late NoteStorageService noteService;
   late OptimizedFolderBloc folderBloc;
   late OptimizedNoteBloc noteBloc;
@@ -103,7 +104,7 @@ void main() {
     await settings.setShowNotePreview(true);
 
     folderRepository = FolderRepository(database: db);
-    folderService = FolderStorageService(repository: folderRepository);
+    folderService = _HeldFolders(repository: folderRepository);
     await folderService.initialize();
     noteService = NoteStorageService(repository: NoteRepository(database: db));
     await noteService.initialize();
@@ -1485,6 +1486,52 @@ void main() {
     await teardownPage(tester);
   });
 
+  // Two things the Mac's column does otherwise: it waits for the last path it
+  // asked for, which moves its page, and an empty root there says so.
+  testWidgets('the path above a title is there with its first answer, though '
+      'it is being read again', (tester) async {
+    await pumpRoot(tester);
+    final first = Completer<void>();
+    final again = Completer<void>();
+    folderService.pathGates.addAll([first, again]);
+    addTearDown(folderService.pathGates.clear);
+    await openFolder(tester, pantry);
+    folderRepository.shareCensus.forget();
+    await transition(tester);
+    expect(folderService.pathGates, isEmpty, reason: 'read again by now');
+    final path = find.descendant(
+      of: find.byType(FolderSliverAppBar),
+      matching: find.text('Kitchen'),
+    );
+    expect(path, findsNothing);
+
+    first.complete();
+    await settle(tester);
+    expect(path, findsWidgets);
+
+    again.complete();
+    await settle(tester);
+    expect(path, findsWidgets);
+    await teardownPage(tester);
+  });
+
+  testWidgets('a partner with no folder at the top costs the root no second '
+      'build', (tester) async {
+    final read = Completer<List<model.Folder>>();
+    folderService.partnerRead = read;
+    addTearDown(() => folderService.partnerRead = null);
+    await pumpRoot(tester);
+    await settle(tester);
+    expect(folderService.partnerReads, 1);
+    final list = tester.widget(find.byType(CustomScrollView));
+
+    read.complete(const []);
+    await settle(tester);
+
+    expect(tester.widget(find.byType(CustomScrollView)), same(list));
+    await teardownPage(tester);
+  });
+
   group('All notes', () {
     testWidgets('marks the partner\'s note; Recent never lists it', (
       tester,
@@ -1514,6 +1561,40 @@ void main() {
       await teardownPage(tester);
     });
   });
+}
+
+/// The folder service, with two of its reads held where a case asks for it.
+class _HeldFolders extends FolderStorageService {
+  _HeldFolders({required super.repository});
+
+  /// What the next reads of a folder's path wait for, one each.
+  final List<Completer<void>> pathGates = [];
+
+  /// Answers for the partner's folders at the root, where one is set.
+  Completer<List<model.Folder>>? partnerRead;
+  int partnerReads = 0;
+
+  @override
+  Future<List<model.Folder>> getAncestors(
+    String folderId, {
+    bool stopAtDeleted = false,
+  }) async {
+    final gate = pathGates.isEmpty ? null : pathGates.removeAt(0);
+    final path = await super.getAncestors(
+      folderId,
+      stopAtDeleted: stopAtDeleted,
+    );
+    if (gate != null) await gate.future;
+    return path;
+  }
+
+  @override
+  Future<List<model.Folder>> loadPartnerTopFolders() {
+    final held = partnerRead;
+    if (held == null) return super.loadPartnerTopFolders();
+    partnerReads++;
+    return held.future;
+  }
 }
 
 /// A share service whose folder act always fails with [error].

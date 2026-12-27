@@ -785,6 +785,42 @@ void main() {
       },
     );
 
+    // On a phone one bloc serves every page. A subfolder's was left while its
+    // notes were still being read, and the page beneath has its rows; or
+    // another page lay over this one during its own first load, whose answer
+    // is still to come.
+    for (final (whose, loading) in [('another list\'s', 'f2'), ('its', 'f1')]) {
+      test('a return that fails over $whose load says nothing', () async {
+        final bloc = await openedOnPageOne();
+        final gate = Completer<void>();
+        storage.loadGate = gate;
+        bloc.add(LoadNotesPaginated(folderId: loading, pageSize: 20));
+        await pumpEventQueue();
+        expect(bloc.state, OptimizedNoteLoading(folderId: loading));
+        final seen = <OptimizedNoteState>[];
+        final sub = bloc.stream.listen(seen.add);
+
+        storage.failNextLoads = 1;
+        bloc.add(
+          const ReturnToNotes(
+            folderId: 'f1',
+            sortOrder: NotesSortOrder.updatedDesc,
+            pages: 1,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(storage.failNextLoads, 0, reason: 'the return read, and failed');
+        expect(seen, isEmpty);
+
+        gate.complete();
+        await pumpEventQueue();
+        expect(bloc.state, isA<OptimizedNoteLoaded>());
+        await sub.cancel();
+        await bloc.close();
+      });
+    }
+
     test(
       'a peek answers the notes and neither emits nor moves the aim',
       () async {

@@ -692,18 +692,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     try {
       final folders = await _folderStorageService.loadPartnerTopFolders();
       if (!mounted || generation != _partnerFoldersGeneration) return;
-      if (_partnerFoldersAreKnown && listEquals(folders, _partnerFolders)) {
+      if (listEquals(folders, _partnerFolders)) {
+        _knowPartnerFolders();
         return;
       }
-      setState(() {
-        _partnerFolders = folders;
-        _partnerFoldersAreKnown = true;
-      });
+      _partnerFoldersAreKnown = true;
+      setState(() => _partnerFolders = folders);
     } catch (e, stackTrace) {
       debugPrint('[FolderPage] partner folders not read: $e\n$stackTrace');
-      if (!mounted || _partnerFoldersAreKnown) return;
-      setState(() => _partnerFoldersAreKnown = true);
+      if (mounted) _knowPartnerFolders();
     }
+  }
+
+  /// That they are known is on screen in the Mac's column alone, as what an
+  /// empty root says of itself.
+  void _knowPartnerFolders() {
+    if (_partnerFoldersAreKnown) return;
+    _partnerFoldersAreKnown = true;
+    if (_isSeated) setState(() {});
   }
 
   /// Whether the root, where none of the person's own folders is, can say it
@@ -723,8 +729,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       AppNavigator.shell == null ? null : ShellSeat.of(context)?.seat;
 
   /// Whether the page wears the Mac's chrome: one toolbar over the list, and
-  /// nothing of the phone's.
-  bool get _isSeated => ShellSeat.of(context) != null;
+  /// nothing of the phone's. Looked for once, in initState: a page keeps its
+  /// place for as long as it lives, and every row and scroll asks.
+  late final bool _isSeated = ShellSeat.of(context) != null;
 
   /// The shell whose Root this page is, null for any other page. Looked for
   /// once, in initState: a drag's write can fail after the page is gone.
@@ -1234,6 +1241,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// sits under a deleted one (opened before the pull, or rebuilt by launch
   /// restore while the sync folder repair waits), and the eyebrow and the
   /// ancestor menu must neither name the tombstone nor open it.
+  ///
+  /// A route shows each answer as it lands. In a column the path also moves the
+  /// page ([_takeMovedRoad]), and there one that was asked for again is none.
   Future<void> _loadAncestors() async {
     final folderId = widget.folderId;
     if (folderId == null) return;
@@ -1243,7 +1253,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       folderId,
       stopAtDeleted: true,
     );
-    if (!mounted || generation != _ancestorsGeneration) return;
+    if (!mounted || (_isSeated && generation != _ancestorsGeneration)) return;
     setState(() => _ancestors = ancestors);
     final top = ancestors.firstOrNull ?? _folder;
     _ancestorsAreWhole = top != null && top.parentId == null;
@@ -3100,8 +3110,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// Not beside the Mac's sidebar, which has both rows (N2 of
   /// `docs/macos-notes.md`).
-  bool get _hasSmartRows =>
-      widget.folderId == null && ShellSeat.of(context) == null;
+  bool get _hasSmartRows => widget.folderId == null && !_isSeated;
 
   /// The root's two ways into the notes underneath its folders: every note
   /// there is, and the handful touched most recently.
