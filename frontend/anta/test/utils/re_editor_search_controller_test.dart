@@ -251,6 +251,36 @@ void main() {
     expect(controller.caseSensitive, isTrue);
   });
 
+  test('the last hundred replacements are taken back, and no more', () async {
+    final edit = CodeLineEditingController.fromText('squat');
+    final find = CodeFindController(edit);
+    final controller = ReEditorSearchController(onSessionEnded: () {})
+      ..initialize(edit)
+      ..setFindController(find)
+      ..open(readsSelection: false)
+      ..search('squat')
+      ..updateReplacement('squat.');
+    addTearDown(() {
+      controller.dispose();
+      find.dispose();
+      edit.dispose();
+    });
+    for (var i = 0; i < 101; i++) {
+      while (!find.isUpToDate) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(controller.replaceAll(), isA<ReplaceSuccessState>());
+    }
+    expect(edit.text, 'squat${'.' * 101}');
+    var taken = 0;
+    while (controller.canUndoReplacement) {
+      controller.undoReplacement();
+      taken++;
+    }
+    expect(taken, 100);
+    expect(edit.text, 'squat.');
+  });
+
   test('matches are converted once per find result', () {
     final text = List.generate(200, (i) => 'row $i squat').join('\n');
     final editor = _editorWith(text, 'squat');

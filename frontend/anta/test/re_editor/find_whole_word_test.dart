@@ -54,7 +54,21 @@ void main() {
             'back squats back squat',
             ['12:back squat'],
           ),
-          ('may end in a sign', '3x5.', '3x5.a 13x5. 3x5.', ['12:3x5.']),
+          (
+            'may end in a sign',
+            '3x5.',
+            '3x5.a 13x5. 3x5.',
+            ['0:3x5.', '12:3x5.'],
+          ),
+          ('may end in a space', 'back ', 'back squat aback ', ['0:back ']),
+          ('may begin with a space', ' squat', ' squats a squat', ['9: squat']),
+          (
+            'may begin with a sign',
+            '#gym',
+            '#gym a#gym #gyms',
+            ['0:#gym', '6:#gym'],
+          ),
+          ('may be a sign alone', '#', 'a#b #', ['1:#', '4:#']),
         ]) {
       test(what, () => expect(found(pattern, text), hits));
     }

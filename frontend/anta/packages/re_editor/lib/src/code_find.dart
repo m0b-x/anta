@@ -66,8 +66,9 @@ class CodeFindOption {
   final bool caseSensitive;
   final bool regex;
 
-  /// Whether what is found has to begin and end where a word does, the whole
-  /// of what a [regex] matched too. A word is a run of [_kWordUnits].
+  /// Whether what is found may neither begin nor end inside a word, what a
+  /// [regex] matched too. A word is a run of [_kWordUnits], so a match that
+  /// ends in a space or a sign ends no word there.
   final bool wholeWord;
 
   const CodeFindOption({
@@ -83,6 +84,9 @@ class CodeFindOption {
   /// the user's own pattern in the Unicode mode, which refuses more of them.
   static const String _kWordUnits = r'0-9A-Za-z_\u00AA\u00B5\u00BA'
       r'\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02AF\u0300-\u036F\u1E00-\u1EFF';
+
+  /// A place with a unit of a word on both sides.
+  static const String _kInsideWord = '(?<=[$_kWordUnits])[$_kWordUnits]';
 
   CodeFindOption copyWith({
     String? pattern,
@@ -107,7 +111,7 @@ class CodeFindOption {
       }
       // Built after the pattern alone, for one with a bracket too many could
       // close the group around it and be taken for a valid one.
-      return RegExp('(?<![$_kWordUnits])(?:$source)(?![$_kWordUnits])',
+      return RegExp('(?!$_kInsideWord)(?:$source)(?!$_kInsideWord)',
           caseSensitive: caseSensitive);
     } on FormatException {
       return null;
@@ -207,6 +211,10 @@ abstract class CodeFindController extends ValueNotifier<CodeFindValue?> {
 
   List<CodeLineSelection>? get allMatchSelections;
 
+  /// Whether what was found is what the text holds now. It is not while the
+  /// search after a change is out, and nothing is replaced then.
+  bool get isUpToDate;
+
   CodeLineSelection? get currentMatchSelection;
 
   /// The selection find has put into the text to show a match, null once it
@@ -227,8 +235,9 @@ abstract class CodeFindController extends ValueNotifier<CodeFindValue?> {
   ///
   /// It counts from the match find stands at or, with [fromSelection], from
   /// the caret or the selection of the text. While a search is out the step
-  /// waits for what it finds, and one that asks for something else drops it.
-  /// [onShown] says whether it went round the end.
+  /// waits for what it finds. One that asks for something else drops it, and so
+  /// does another change of the text. [onShown] says whether it went round the
+  /// end.
   void step({
     required bool forward,
     bool fromSelection = false,

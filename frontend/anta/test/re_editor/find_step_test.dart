@@ -21,6 +21,9 @@ CodeLineSelection _match(int line, int start) => CodeLineSelection(
 
 final _matches = [_match(0, 2), _match(2, 0), _match(2, 10)];
 
+/// `find` is the session's own in the cases.
+final _editor = find.byType(CodeEditor);
+
 /// Going to a match and showing it in the text ([CodeFindController.step],
 /// [CodeFindController.showMatch]), whoever has the keys, and the selection a
 /// session leaves behind ([CodeEditor.keepsFindSelection]).
@@ -39,7 +42,11 @@ void main() {
     keys = FocusNode();
   });
 
-  Future<void> pump(WidgetTester tester, {bool keepsSelection = false}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    bool keepsSelection = false,
+    CodeEditorStyle style = const CodeEditorStyle(fontSize: kTestFontSize),
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -52,7 +59,7 @@ void main() {
               focusNode: keys,
               autofocus: false,
               padding: EdgeInsets.zero,
-              style: const CodeEditorStyle(fontSize: kTestFontSize),
+              style: style,
               keepsFindSelection: keepsSelection,
             ),
           ),
@@ -186,6 +193,148 @@ void main() {
     await answered(tester);
     expect(find.value!.result!.matches, hasLength(4));
     expect(edit.selection, _match(1, 0));
+    await end(tester);
+  });
+
+  testWidgets('a step that waits is dropped by another change of the text, '
+      'typed or taken back', (tester) async {
+    await pump(tester);
+    await takeKeys(tester);
+    find.find(_option);
+    edit.selection = const CodeLineSelection.collapsed(index: 1, offset: 0);
+    find.step(forward: true, fromSelection: true);
+    edit.replaceSelection('x');
+    await answered(tester);
+    expect(find.value!.result!.matches, hasLength(3));
+    expect(
+      edit.selection,
+      const CodeLineSelection.collapsed(index: 1, offset: 1),
+    );
+
+    edit.replaceSelection('y');
+    find.step(forward: true, fromSelection: true);
+    expect(find.isUpToDate, isFalse);
+    edit.undo();
+    await answered(tester);
+    expect(find.isUpToDate, isTrue);
+    expect(_matches, isNot(contains(edit.selection)));
+    edit.replaceSelection('y');
+    await answered(tester);
+    expect(_matches, isNot(contains(edit.selection)));
+    await end(tester);
+  });
+
+  testWidgets('a step lets go of what is being composed', (tester) async {
+    await pump(tester);
+    await takeKeys(tester);
+    seed();
+    edit.value = edit.value.copyWith(
+      selection: const CodeLineSelection.collapsed(index: 1, offset: 3),
+      composing: const TextRange(start: 0, end: 3),
+    );
+    find.step(forward: true, fromSelection: true);
+    expect(edit.selection, _matches[1]);
+    expect(edit.value.composing, TextRange.empty);
+    await end(tester);
+  });
+
+  testWidgets('a replacement that holds the pattern itself is not the next '
+      'match', (tester) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    for (final replaced in const [
+      ['a front squat one', 'nothing', 'squat and squat', 'last'],
+      ['a front squat one', 'nothing', 'front squat and squat', 'last'],
+      ['a front squat one', 'nothing', 'front squat and front squat', 'last'],
+    ]) {
+      find.replaceMatch();
+      await answered(tester);
+      expect(edit.text, replaced.join('\n'));
+    }
+    await end(tester);
+  });
+
+  testWidgets('nothing is replaced while the search after a change is out', (
+    tester,
+  ) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    expect(find.isUpToDate, isTrue);
+    find.replaceInputController.text = 'row';
+    edit.selection = const CodeLineSelection.collapsed(index: 0, offset: 0);
+    edit.replaceSelection('now ');
+    final text = edit.text;
+    expect(find.isUpToDate, isFalse);
+    find.replaceMatch();
+    expect(edit.text, text);
+    find.replaceAllMatches();
+    expect(edit.text, text);
+
+    await answered(tester);
+    find.replaceAllMatches();
+    expect(edit.text, text.replaceAll('squat', 'row'));
+    await end(tester);
+  });
+
+  testWidgets('a replacement taken back before the search over it is back '
+      'leaves matches to go on with', (tester) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'row';
+    find.replaceMatch();
+    expect(find.isUpToDate, isFalse);
+    edit.undo();
+    await answered(tester);
+    expect(edit.text, _lines.join('\n'));
+    expect(find.isUpToDate, isTrue);
+    expect(find.allMatchSelections, _matches);
+    expect(find.currentMatchSelection, _matches[0]);
+    find.replaceMatch();
+    expect(edit.text, _lines.join('\n').replaceFirst('squat', 'row'));
+    await end(tester);
+  });
+
+  testWidgets('the match find stands at has a line around it where the style '
+      'names one', (tester) async {
+    const ground = Color(0xFF112233);
+    const line = Color(0xFF445566);
+    Future<void> show(BorderSide? border) async {
+      await pump(
+        tester,
+        style: CodeEditorStyle(
+          fontSize: kTestFontSize,
+          highlightColor: const Color(0xFF778899),
+          currentHighlightColor: ground,
+          currentHighlightBorder: border,
+        ),
+      );
+      seed(index: 1);
+      await settle(tester);
+    }
+
+    // The boxes of all three come first.
+    final outlined = paints
+      ..rrect()
+      ..rrect()
+      ..rrect()
+      ..rrect(color: ground, style: PaintingStyle.fill)
+      ..rrect(color: line, style: PaintingStyle.stroke, strokeWidth: 2);
+    await show(null);
+    expect(_editor, isNot(outlined));
+    await show(
+      const BorderSide(
+        color: line,
+        width: 2,
+        strokeAlign: BorderSide.strokeAlignCenter,
+      ),
+    );
+    expect(_editor, outlined);
+    await show(null);
+    expect(_editor, isNot(outlined));
     await end(tester);
   });
 

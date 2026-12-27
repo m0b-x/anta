@@ -19,6 +19,7 @@ class _CodeEditable extends StatefulWidget {
   final Color selectionColor;
   final Color highlightColor;
   final Color? currentHighlightColor;
+  final BorderSide? currentHighlightBorder;
   final Color cursorColor;
   final Color? cursorLineColor;
   final Color? chunkIndicatorColor;
@@ -69,6 +70,7 @@ class _CodeEditable extends StatefulWidget {
     required this.selectionColor,
     required this.highlightColor,
     this.currentHighlightColor,
+    this.currentHighlightBorder,
     required this.cursorColor,
     this.cursorLineColor,
     this.chunkIndicatorColor,
@@ -327,6 +329,7 @@ class _CodeEditableState extends State<_CodeEditable>
       highlightColor: widget.highlightColor,
       currentHighlightColor:
           widget.currentHighlightColor ?? widget.highlightColor,
+      currentHighlightBorder: widget.currentHighlightBorder,
       cursorColor: widget.cursorColor,
       cursorLineColor: widget.cursorLineColor,
       chunkIndicatorColor: widget.chunkIndicatorColor,
@@ -392,6 +395,13 @@ class _CodeEditableState extends State<_CodeEditable>
     });
   }
 
+  /// Whether the keys come back to the text once another window, a panel or a
+  /// menu is done with them. The next letter goes where its caret was then, on
+  /// a host that leaves the selection to the user as a session ends.
+  bool get _isLentTheKeys =>
+      widget.keepsFindSelection &&
+      widget.focusNode.enclosingScope?.focusedChild == widget.focusNode;
+
   void _onCodeFindChanged() {
     if (!mounted) {
       return;
@@ -404,7 +414,7 @@ class _CodeEditableState extends State<_CodeEditable>
       widget.focusNode.requestFocus();
       return;
     }
-    if (widget.focusNode.hasFocus) {
+    if (widget.focusNode.hasFocus || _isLentTheKeys) {
       return;
     }
     final CodeLineSelection? currentMatch =

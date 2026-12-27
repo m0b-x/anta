@@ -105,11 +105,15 @@ class ReEditorSearchController extends ChangeNotifier {
   CodeFindOption? _standingOption;
 
   /// The text on both sides of each replacement that ⌘Z in the bar can take
-  /// back, and of each it took back. They are compared with the text as it
-  /// stands: once anything else changed it, its history has another step on
-  /// top.
+  /// back, and of each it took back. It is that very text or not: once
+  /// anything else changed it, its history has another step on top, be the
+  /// words the same again.
   final List<_Replacement> _replacements = [];
   final List<_Replacement> _undoneReplacements = [];
+
+  /// More than anybody takes back one by one, and fewer than the text itself
+  /// remembers.
+  static const int _maxReplacements = 100;
 
   CodeFindController? _findController;
   CodeLineEditingController? _editingController;
@@ -603,23 +607,42 @@ class ReEditorSearchController extends ChangeNotifier {
     wholeWord: _wholeWord,
   );
 
-  /// The words selected on one line of the note, unless find itself has
-  /// selected them: those are what the query found, not what it looks for.
+  /// The words selected on one line of the note, or a paragraph that three
+  /// clicks took with its line break, unless find itself has selected them:
+  /// those are what the query found, not what it looks for.
   _FindQuery? _selectedQuery(_FindQuery? options) {
     final editing = _editingController;
     if (editing == null) return null;
-    final selection = editing.selection;
-    if (selection.isCollapsed ||
-        !selection.isSameLine ||
-        selection == _findController?.shownMatch) {
+    final selection = editing.selection.withoutNextLine(editing.codeLines);
+    if (selection.isCollapsed || !selection.isSameLine || _isFound(editing)) {
       return null;
     }
     return (
-      query: editing.selectedText,
+      query: editing.codeLines[selection.startIndex].text.substring(
+        selection.startOffset,
+        selection.endOffset,
+      ),
       caseSensitive: options?.caseSensitive ?? false,
       regex: false,
       wholeWord: options?.wholeWord ?? false,
     );
+  }
+
+  /// Whether what is selected is a match of what was looked for last, where
+  /// find has shown it. Other words can stand in that place by now.
+  bool _isFound(CodeLineEditingController editing) {
+    final selection = editing.selection;
+    if (selection != _findController?.shownMatch) return false;
+    final lines = [
+      for (var i = selection.startIndex; i <= selection.endIndex; i++)
+        editing.codeLines[i].text,
+    ].join('\n');
+    final match = _standingOption?.regExp?.matchAsPrefix(
+      lines,
+      selection.startOffset,
+    );
+    return match != null &&
+        match.end == match.start + editing.selectedText.length;
   }
 
   void _remember() {
@@ -668,7 +691,7 @@ class ReEditorSearchController extends ChangeNotifier {
       _textIs(_undoneReplacements.last.before);
 
   bool _textIs(CodeLines lines) =>
-      _editingController?.codeLines.equals(lines) ?? false;
+      identical(_editingController?.codeLines, lines);
 
   /// Takes the last replacement back, *All* as one step.
   void undoReplacement() {
@@ -691,6 +714,7 @@ class ReEditorSearchController extends ChangeNotifier {
     if (onSessionEnded == null || before == null || after == null) return;
     _remember();
     if (before.equals(after)) return;
+    if (_replacements.length == _maxReplacements) _replacements.removeAt(0);
     _replacements.add((before: before, after: after));
     _undoneReplacements.clear();
   }
@@ -805,21 +829,41 @@ class ReEditorSearchController extends ChangeNotifier {
     );
   }
 
+  /// Whether the match find stands at is the one selected in the text.
+  bool get _isMatchSelected {
+    final match = _findController?.currentMatchSelection;
+    final selection = _editingController?.selection;
+    return match != null &&
+        selection != null &&
+        selection.start == match.start &&
+        selection.end == match.end;
+  }
+
   /// Replace current match
+  ///
+  /// With [onSessionEnded] it is replaced only while it is the one selected in
+  /// the text. A click there says where to go on, for this as for [step]: the
+  /// match after it is shown first, and the next call replaces that one.
   ReplaceResultState replaceCurrent() {
     if (!hasMatches || !_hasFindController) {
       return const ReplaceFailureState('No match selected');
     }
-    // The fork passes over a Return that comes before the search after the
-    // last replacement is back, and the bar must not say it replaced one.
-    if (onSessionEnded != null && _findController!.value!.result!.dirty) {
+    // The fork replaces nothing before the search after a change is back, and
+    // the bar must not say that it did.
+    if (!_findController!.isUpToDate) {
       return const ReplaceFailureState('Search is out');
+    }
+    final hasOwnBar = onSessionEnded != null;
+    if (hasOwnBar && !_isMatchSelected) {
+      step(forward: true, fromSelection: true);
+      return const ReplaceFailureState('Shown first');
     }
 
     _findController!.replaceInputController.text = _replacement;
     _keepingBothSides(_findController!.replaceMatch);
     // With the keys in the text nothing else goes on to the next match there.
-    if (onSessionEnded != null) _findController!.showMatch();
+    // It is the one behind what was written, which may hold the query itself.
+    if (hasOwnBar) _findController!.step(forward: true, fromSelection: true);
     _lastReplacementCount = 1;
 
     return ReplaceSuccessState(
@@ -833,6 +877,9 @@ class ReEditorSearchController extends ChangeNotifier {
   ReplaceResultState replaceAll() {
     if (!hasMatches || !_hasFindController) {
       return const ReplaceFailureState('No matches to replace');
+    }
+    if (!_findController!.isUpToDate) {
+      return const ReplaceFailureState('Search is out');
     }
 
     final count = matchCount;

@@ -1,13 +1,17 @@
 part of re_editor;
 
 /// A move to a match by [by], 0 for the one find stands at, that may have to
-/// wait for the search that is out.
+/// wait for the search that is out. Once the text is another than the one it
+/// was asked for [over] it comes too late: it would select a match under what
+/// is being typed.
 class _CodeFindStep {
   final int by;
+  final CodeLines over;
   final bool fromSelection;
   final ValueChanged<bool>? onShown;
 
-  const _CodeFindStep(this.by, {this.fromSelection = false, this.onShown});
+  const _CodeFindStep(this.by,
+      {required this.over, this.fromSelection = false, this.onShown});
 }
 
 /// The match a step leads to, and whether it lies round the end of the text.
@@ -28,6 +32,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   late final FocusNode _replaceInputFocusNode;
   late bool _shouldNotUpdateResults;
   late bool _replacingMatch;
+  CodeLinePosition? _replacedFrom;
   _CodeFindStep? _waitingStep;
 
   @override
@@ -98,6 +103,14 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   }
 
   @override
+  bool get isUpToDate {
+    final CodeFindResult? result = value?.result;
+    return result != null &&
+        !result.dirty &&
+        _controller.codeLines.equals(result.codeLines);
+  }
+
+  @override
   CodeLineSelection? get currentMatchSelection {
     final CodeLineSelection? currentMatch = value?.result?.currentMatch;
     if (currentMatch == null) {
@@ -130,10 +143,13 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     ValueChanged<bool>? onShown,
   }) =>
       _take(_CodeFindStep(forward ? 1 : -1,
-          fromSelection: fromSelection, onShown: onShown));
+          over: _controller.codeLines,
+          fromSelection: fromSelection,
+          onShown: onShown));
 
   @override
   void showMatch({VoidCallback? onShown}) => _take(_CodeFindStep(0,
+      over: _controller.codeLines,
       onShown: onShown == null ? null : (_) => onShown()));
 
   void _take(_CodeFindStep step) {
@@ -141,14 +157,11 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (current == null || current.option.pattern.isEmpty) {
       return;
     }
-    final CodeFindResult? result = current.result;
-    if (current.searching ||
-        (result != null &&
-            (result.dirty || !_controller.codeLines.equals(result.codeLines)))) {
+    if (current.searching || (current.result != null && !isUpToDate)) {
       _waitingStep = step;
       return;
     }
-    if (result != null) {
+    if (current.result != null) {
       _show(current, step);
     }
   }
@@ -174,7 +187,10 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
       return;
     }
     shownMatch = match;
-    _controller.selection = match;
+    // What an input method was composing is let go of, as by a click: its next
+    // letter would be written over the same places of the match's line.
+    _controller.value = _controller.value
+        .copyWith(selection: match, composing: TextRange.empty);
     _controller.makePositionCenterIfInvisible(match.start);
     step.onShown?.call(target.wrapped);
   }
@@ -392,7 +408,8 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   @override
   void replaceMatch() {
     final CodeFindResult? result = value?.result;
-    if (result == null || result.dirty) {
+    // The match may stand elsewhere by now.
+    if (result == null || !isUpToDate) {
       return;
     }
     if (currentMatchSelection == null) {
@@ -403,6 +420,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
       return;
     }
     _replacingMatch = true;
+    _replacedFrom = result.currentMatch!.start;
     final CodeLines preCodeLines = _controller.codeLines;
     _controller.replaceSelection(_replaceInputController.text, selection);
     final CodeFindValue newValue = value!.copyWith(
@@ -411,12 +429,13 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     _expandChunkIfNeeded(newValue);
     value = newValue;
     _replacingMatch = false;
+    _replacedFrom = null;
   }
 
   @override
   void replaceAllMatches() {
     final CodeFindResult? result = value?.result;
-    if (result == null || result.matches.isEmpty || result.dirty) {
+    if (result == null || result.matches.isEmpty || !isUpToDate) {
       return;
     }
     final CodeFindOption? option = value?.option;
@@ -496,14 +515,19 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     final bool optionChanged = value?.result?.option != option;
     if (!optionChanged &&
         _controller.codeLines.equals(value?.result?.codeLines)) {
-      value = value?.copyWith(result: value?.result, searching: false);
-      final _CodeFindStep? waiting = _waitingStep;
-      if (waiting != null) {
-        // An undo brought back the lines of the result that stands, and the
-        // run the step waited for will be dropped.
-        _waitingStep = null;
-        _take(waiting);
-      }
+      final CodeFindResult result = value!.result!;
+      // Taken back before the search after it was answered, a replacement
+      // leaves the matches it was made in, and the run that is out will not
+      // say so: its text is gone.
+      value = value!.copyWith(
+          result: result.dirty
+              ? result.copyWith(
+                  index: _indexAt(
+                      result.matches, _controller.unfoldLineSelection),
+                  dirty: false)
+              : result,
+          searching: false);
+      _waitingStep = null;
       return;
     }
     // The isolate gets the text and sends back positions only; the result
@@ -514,7 +538,8 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
         text: codeLines.asString(TextLineBreak.lf),
         selection: _controller.unfoldLineSelection,
         option: option,
-        forwardMatch: !_replacingMatch);
+        forwardMatch: !_replacingMatch,
+        replacedFrom: _replacedFrom);
     _tasker.run(payload, (found) {
       // The text moved on while the run was out: its positions would paint
       // over other text. Nothing newer was queued behind it because the
@@ -537,7 +562,9 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
             value!.copyWith(result: result, searching: false);
         final _CodeFindStep? waiting = _waitingStep;
         _waitingStep = null;
-        if (waiting != null && result != null) {
+        if (waiting != null &&
+            result != null &&
+            waiting.over.equals(codeLines)) {
           _show(newValue, waiting);
           return;
         }
@@ -593,38 +620,59 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     if (selections.isEmpty) {
       return null;
     }
-    int index;
-    if (payload.forwardMatch) {
-      index = selections.length - 1;
-      for (; index > 0; index--) {
-        if (selections[index].contains(payload.selection)) {
-          break;
-        }
-        if (selections[index].endIndex < payload.selection.startIndex) {
-          break;
-        }
-        if (selections[index].endIndex == payload.selection.startIndex &&
-            selections[index].endOffset <= payload.selection.startOffset) {
-          break;
-        }
+    return _CodeFindMatches(
+        index: payload.forwardMatch
+            ? _indexAt(selections, payload.selection)
+            : _indexAfter(selections, payload.selection,
+                replacedFrom: payload.replacedFrom),
+        matches: selections);
+  }
+
+  /// The last match that [selection] lies in or behind, else the first.
+  static int _indexAt(
+      List<CodeLineSelection> matches, CodeLineSelection selection) {
+    int index = matches.length - 1;
+    for (; index > 0; index--) {
+      if (matches[index].contains(selection)) {
+        break;
       }
-    } else {
-      index = 0;
-      for (; index < selections.length; index++) {
-        if (selections[index].contains(payload.selection)) {
-          break;
-        }
-        if (selections[index].startIndex > payload.selection.endIndex) {
-          break;
-        }
-        if (selections[index].startIndex == payload.selection.endIndex &&
-            selections[index].startOffset >= payload.selection.endOffset) {
-          break;
-        }
+      if (matches[index].endIndex < selection.startIndex) {
+        break;
+      }
+      if (matches[index].endIndex == selection.startIndex &&
+          matches[index].endOffset <= selection.startOffset) {
+        break;
       }
     }
-    return _CodeFindMatches(
-        index: max(min(index, selections.length - 1), 0), matches: selections);
+    return index;
+  }
+
+  /// The first match that [selection] lies in or before, else the last.
+  ///
+  /// With [replacedFrom] a replacement was written from there to the selection,
+  /// and may hold the pattern itself. That one is passed over while there is
+  /// another: it would be replaced again, and the rest never.
+  static int _indexAfter(
+      List<CodeLineSelection> matches, CodeLineSelection selection,
+      {CodeLinePosition? replacedFrom}) {
+    bool isWritten(CodeLineSelection match) =>
+        replacedFrom != null &&
+        !match.start.isBefore(replacedFrom) &&
+        !match.end.isAfter(selection.end);
+    for (int index = 0; index < matches.length; index++) {
+      final CodeLineSelection match = matches[index];
+      if (isWritten(match)) {
+        continue;
+      }
+      if (match.contains(selection) ||
+          match.startIndex > selection.endIndex ||
+          (match.startIndex == selection.endIndex &&
+              match.startOffset >= selection.endOffset)) {
+        return index;
+      }
+    }
+    final int last = matches.lastIndexWhere((match) => !isWritten(match));
+    return last == -1 ? matches.length - 1 : last;
   }
 }
 
@@ -680,12 +728,14 @@ class _CodeFindPayload {
   final CodeLineSelection selection;
   final CodeFindOption option;
   final bool forwardMatch;
+  final CodeLinePosition? replacedFrom;
 
   const _CodeFindPayload({
     required this.text,
     required this.selection,
     required this.option,
     required this.forwardMatch,
+    this.replacedFrom,
   });
 }
 
