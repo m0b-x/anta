@@ -10,16 +10,20 @@ import '../bloc/search/search_bloc.dart';
 import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/shell_metrics.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/list_keys.dart';
 import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
 import '../controllers/shell_search.dart';
 import '../l10n/app_localizations.dart';
+import '../models/note_metadata.dart';
 import '../models/search_scope.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/folder_search_service.dart';
 import '../services/folder_storage_service.dart';
 import '../utils/search_marks.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/flat_row.dart';
@@ -62,6 +66,13 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     onAbove: _search.focus.requestFocus,
   );
 
+  late final ListCommands _commands = ListCommands(
+    keys: _keys,
+    openId: () => _openNote.id,
+    rowOf: _rowOf,
+    isListed: _isThere,
+  );
+
   late final PartnerLookReader _partnerLook = PartnerLookReader()
     ..addListener(_onChanged);
 
@@ -69,6 +80,10 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
   /// was asked for stands in its notes. The search may have let go of its own
   /// in the frame that takes the page away.
   late SearchState _found = widget.search.found!;
+
+  /// The notes of [_found] by their id, for what is asked of one at each read
+  /// of the menu bar.
+  late Map<String, NoteMetadata> _notes = _notesOf(_found);
   late bool _isCut = widget.search.isCut;
   late SearchMarks _marks = ShellSearch.marksOf(_found);
 
@@ -103,6 +118,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     if (isOfAnother && _scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _found = found;
+      _notes = _notesOf(found);
       _isCut = _search.isCut;
       _marks = ShellSearch.marksOf(found);
     });
@@ -162,17 +178,22 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     return KeyEventResult.handled;
   }
 
-  Iterable<SearchResult> get _hits =>
-      _found.titleHits.followedBy(_found.contentHits);
+  static Iterable<SearchResult> _hitsOf(SearchState found) =>
+      found.titleHits.followedBy(found.contentHits);
 
-  bool _isThere(String id) => _hits.any((hit) => hit.metadata.id == id);
+  static Map<String, NoteMetadata> _notesOf(SearchState found) => {
+    for (final hit in _hitsOf(found)) hit.metadata.id: hit.metadata,
+  };
+
+  Iterable<SearchResult> get _hits => _hitsOf(_found);
+
+  bool _isThere(String id) => _notes.containsKey(id);
 
   /// The note [id] as the row of a list, for what is done to it; null once it
   /// is gone. The menu and the questions it asks are that row's.
   NoteRow? _rowOf(String? id) {
-    final hit = _hits.where((hit) => hit.metadata.id == id).firstOrNull;
-    if (hit == null) return null;
-    final note = hit.metadata;
+    final note = _notes[id];
+    if (note == null) return null;
     return NoteRow(
       metadata: note,
       folderId: note.folderId,
@@ -193,7 +214,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
 
   void _deleteRow(String? id) {
     final row = _rowOf(id);
-    if (row == null || row.metadata.fromPartner) return;
+    if (row == null || row.isTheirs) return;
     row.confirmDelete(context, () => _isThere(row.metadata.id));
   }
 
@@ -214,7 +235,15 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _search.escape();
       },
-      child: _buildPage(l10n, ground),
+      // What acts on a row, and no more: the list beneath has the rest, and it
+      // is not the one that is seen.
+      child: AppCommandScope(
+        commands: {
+          ..._commands.answers(context),
+          AppCommandId.refreshList: AppCommandBinding(invoke: _search.refresh),
+        },
+        child: _buildPage(l10n, ground),
+      ),
     );
   }
 

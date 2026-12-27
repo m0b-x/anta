@@ -16,6 +16,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/list_keys.dart';
 import '../controllers/open_note.dart';
 import '../controllers/partner_look_reader.dart';
@@ -23,6 +24,7 @@ import '../l10n/app_localizations.dart';
 import '../models/note_change.dart';
 import '../models/note_metadata.dart';
 import '../models/search_scope.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/folder_search_service.dart';
 import '../services/folder_storage_service.dart';
@@ -31,6 +33,7 @@ import '../services/label_appearance_service.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
 import '../utils/bloc_helpers.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/column_empty_state.dart';
@@ -129,6 +132,18 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   /// route.
   ListKeys? _keys;
 
+  /// What the list answers the Mac's menu bar with for its rows; null on a
+  /// route.
+  ListCommands? _commands;
+
+  /// In a column of the Mac's shell, where each of [_lastNotes] stands by its
+  /// id: the menu bar asks for a row whenever the keys go anywhere.
+  Map<String, int> _places = const {};
+
+  /// The notes that were deleted and are drawn until the list is read again,
+  /// which nothing may act on.
+  final Set<String> _gone = {};
+
   /// The line under the title of the Mac's toolbar as it last was, which stays
   /// while the list is read again; empty until it was read once.
   String _shownCount = '';
@@ -176,7 +191,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
   void initState() {
     super.initState();
     if (_isSeated) {
-      _keys = ListKeys(
+      final keys = _keys = ListKeys(
         rings: _rings = RingedRows(),
         scroll: _scrollController,
         openId: () => _openNote?.id,
@@ -185,12 +200,24 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
         onMenu: (id, at) => _rowOf(id)?.openMenu(at),
         onDelete: _deleteRow,
       );
+      _commands = ListCommands(
+        keys: keys,
+        openId: () => _openNote?.id,
+        rowOf: _rowOf,
+        isListed: _isListed,
+      );
     }
     if (_column != null) {
       _openNote = OpenNote(AppNavigator.shell!)..addListener(_onOpenNote);
     }
     _noteChangesSub = GetIt.I<NoteStorageService>().changes.listen((change) {
       _openNote?.heard(change.noteId);
+      if (_keys != null) {
+        change.type == NoteChangeType.deleted
+            ? _gone.add(change.noteId)
+            : _gone.remove(change.noteId);
+        AppCommands.instance.refresh();
+      }
       _scheduleReload();
     });
     // A share marks notes that no change announces. On a route every way back
@@ -540,7 +567,15 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
     if (isSeated) {
       return ImportExportFeedback(
         onImported: _scheduleReload,
-        child: scaffold,
+        // No New Note and no sort: nothing here says where one would go, and
+        // the list has the one order.
+        child: AppCommandScope(
+          commands: {
+            ..._commands!.answers(context),
+            AppCommandId.refreshList: AppCommandBinding(invoke: _refreshByHand),
+          },
+          child: scaffold,
+        ),
       );
     }
     return BlocProvider<SearchBloc>.value(
@@ -677,9 +712,13 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
           );
         }
         _lastNotes = notes;
-        _keys?.update([
-          for (final note in notes) note.id,
-        ], hasMore: _hasMore(state));
+        if (_keys case final keys?) {
+          _places = {for (final (index, note) in notes.indexed) note.id: index};
+          _gone.removeWhere((id) => !_places.containsKey(id));
+          keys.update([
+            for (final note in notes) note.id,
+          ], hasMore: _hasMore(state));
+        }
         unawaited(_loadPaths(notes));
         if (PartnerLookReader.mayShare(
           holdsShared: GetIt.I<FolderStorageService>().holdsShared,
@@ -748,18 +787,19 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
 
   /// The row [id] for what a key does to it, which may be scrolled out of what
   /// is built; null once it is gone.
-  NoteRow? _rowOf(String id) {
-    final at = _lastNotes.indexWhere((note) => note.id == id);
-    return at < 0 ? null : _buildRow(_lastNotes, at);
-  }
+  NoteRow? _rowOf(String id) => switch (_places[id]) {
+    final at? => _buildRow(_lastNotes, at),
+    null => null,
+  };
+
+  /// Whether the note [id] is one of this list still.
+  bool _isListed(String id) => _places.containsKey(id) && !_gone.contains(id);
 
   void _deleteRow(String? id) {
-    final row = id == null ? null : _rowOf(id);
-    if (row == null || row.metadata.fromPartner) return;
-    row.confirmDelete(
-      context,
-      () => _lastNotes.any((note) => note.id == row.metadata.id),
-    );
+    if (id == null || !_isListed(id)) return;
+    final row = _rowOf(id);
+    if (row == null || row.isTheirs) return;
+    row.confirmDelete(context, () => _isListed(id));
   }
 
   /// What the flat row of the [index]th of [notes] is told of its place; null
@@ -788,7 +828,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
       rings: rings,
       at: at,
       actions: actions,
-      isThere: () => _lastNotes.any((note) => note.id == id),
+      isThere: () => _isListed(id),
     );
   }
 

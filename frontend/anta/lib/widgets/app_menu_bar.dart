@@ -254,13 +254,24 @@ class _MacMenuBarState extends State<_MacMenuBar> {
         );
       case AppMenuSubmenu(:final id):
         final title = item.title(_l10n);
-        final children = answers[id]?.read().children ?? const [];
+        final state = answers[id]?.read();
+        final children = state?.children ?? const [];
         lines.add((title: title, enabled: children.isNotEmpty, checked: false));
+        for (final (index, child) in children.indexed) {
+          if (index != state?.checkedChild) continue;
+          checked.add([menu, title, child.label]);
+        }
         return PlatformMenu(
           label: title,
           menus: [
             for (final (index, child) in children.indexed)
-              _child(id, index, child.label, lines),
+              _child(
+                id,
+                index,
+                child.label,
+                lines,
+                isChecked: index == state?.checkedChild,
+              ),
           ],
         );
     }
@@ -272,9 +283,10 @@ class _MacMenuBarState extends State<_MacMenuBar> {
     AppCommandId id,
     int index,
     String label,
-    List<_Line> lines,
-  ) {
-    lines.add((title: label, enabled: true, checked: false));
+    List<_Line> lines, {
+    required bool isChecked,
+  }) {
+    lines.add((title: label, enabled: true, checked: isChecked));
     return PlatformMenuItem(
       label: label,
       onSelected: () => _run(

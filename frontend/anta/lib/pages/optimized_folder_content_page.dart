@@ -23,6 +23,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/in_place_search_controller.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/list_keys.dart';
 import '../controllers/list_picks.dart';
 import '../controllers/open_note.dart';
@@ -72,6 +73,7 @@ import '../widgets/share_list_frame.dart' show undoSharePastBloc;
 import '../widgets/selection_action_bar.dart';
 import '../widgets/selection_app_bar.dart';
 import '../widgets/selection_toolbar.dart';
+import '../widgets/sort_choices.dart';
 import '../widgets/toolbar_ends.dart';
 import '../widgets/toolbar_title.dart';
 import '../widgets/unified_app_bars.dart';
@@ -316,6 +318,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// route.
   ListKeys? _keys;
 
+  /// What the list answers the Mac's menu bar with for its rows; null on a
+  /// route.
+  ListCommands? _commands;
+
+  /// The label that all that is picked has, null where they differ; none of
+  /// it while it was not looked for since a row or the picking changed.
+  ({ItemLabel? label})? _pickedLabel;
+
   /// In a list column, the orders that drags gave the two groups and that are
   /// not read back yet.
   late final DraggedOrder _draggedFolders = DraggedOrder(
@@ -483,6 +493,24 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// reorder handler reads it to translate a row index into a content index.
   List<_RowEntry> _entries = const [];
 
+  /// In the Mac's list column, where each row of [_entries] stands by its id,
+  /// and whether any of them can be picked: the menu bar asks for both whenever
+  /// the keys go anywhere, and a list can be long.
+  Map<String, int> _places = const {};
+  bool _hasPickable = false;
+
+  void _setEntries(List<_RowEntry> entries) {
+    _entries = entries;
+    if (!_isSeated) return;
+    _places = {
+      for (final (index, entry) in entries.indexed) ?_idOf(entry): index,
+    };
+    _hasPickable = entries.any(
+      (entry) => entry is _ItemEntry && !_isTheirs(entry.item),
+    );
+    _pickedLabel = null;
+  }
+
   /// Sync the local list from the bloc list, preserving local order if it
   /// contains exactly the same set of ids (covers the case where we just
   /// reordered locally and the bloc refresh confirms with the same items).
@@ -534,6 +562,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           _reorderPending = false;
         }
         if (_selection.isActive) _leaveSearch();
+        _pickedLabel = null;
         _compensateBarSwap();
         setState(() {});
         if (_isSeated) _showPicked();
@@ -551,15 +580,32 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         ),
         isShown: () => _column?.isShown ?? true,
       );
-      _keys = ListKeys(
+      final keys = _keys = ListKeys(
         rings: _rings = RingedRows(),
         scroll: _scrollController,
         openId: () => _openNote?.id,
         onLoadMore: _loadMore,
-        onOpen: _openByKey,
-        onMenu: _openMenuByKey,
+        onOpen: (id) => _rowOf(id)?.open(context),
+        onMenu: (id, at) => _rowOf(id)?.openMenu(at),
         onDelete: _deleteByKey,
         picks: _picks,
+      );
+      _commands = ListCommands(
+        keys: keys,
+        openId: () => _openNote?.id,
+        rowOf: _rowOf,
+        isListed: _isListed,
+        picked: PickedRows(
+          selection: _selection,
+          commonLabel: () => (_pickedLabel ??= (
+            label: _commonLabelOf(_selection.items),
+          )).label,
+          onMove: _moveSelected,
+          onLabel: (label) =>
+              _giveLabel(_selection.items.toList(growable: false), label),
+          onSendCopy: _shareSelected,
+          onRenamed: _endSelection,
+        ),
       );
     }
     if (_column != null) {
@@ -1412,27 +1458,13 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
   /// The row [id] for what a key does to it, which may be scrolled out of what
   /// is built; null once it is gone.
-  Widget? _rowOf(String id) {
-    final at = _entries.indexWhere((entry) => _idOf(entry) == id);
-    return at < 0 ? null : _buildEntry(_entries[at], at, isSelecting: false);
-  }
-
-  void _openByKey(String id) {
-    switch (_rowOf(id)) {
-      case final FolderRow row:
-        row.open(context);
-      case final NoteRow row:
-        row.open(context);
-    }
-  }
-
-  void _openMenuByKey(String id, Offset at) {
-    switch (_rowOf(id)) {
-      case final FolderRow row:
-        row.openMenu(at);
-      case final NoteRow row:
-        row.openMenu(at);
-    }
+  ListRow? _rowOf(String id) {
+    final at = _places[id];
+    if (at == null) return null;
+    return switch (_buildEntry(_entries[at], at, isSelecting: false)) {
+      final ListRow row => row,
+      _ => null,
+    };
   }
 
   /// Deletes the row [id], or what is picked where there is none. The partner's
@@ -1442,26 +1474,19 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
       unawaited(_deleteSelected());
       return;
     }
-    bool isThere() => _isListed(id);
-    switch (_rowOf(id)) {
-      case final FolderRow row when !row.folder.fromPartner:
-        row.confirmDelete(context, isThere);
-      case final NoteRow row when !row.metadata.fromPartner:
-        row.confirmDelete(context, isThere);
-    }
+    final row = _rowOf(id);
+    if (row == null || row.isTheirs) return;
+    row.confirmDelete(context, () => _isListed(id));
   }
 
   /// Whether Select All is the list's to answer, which the menu bar asks: with
   /// the keys in it, and something there that can be picked.
-  bool _mayPickAll() =>
-      AppCommands.hasKeys(_keys!.node) &&
-      _pickable.any((row) => row.ref != null);
+  bool _mayPickAll() => AppCommands.hasKeys(_keys!.node) && _hasPickable;
 
   /// Whether the row [id] is one of this list still: not one that has left and
   /// is drawn until the list is read again.
   bool _isListed(String id) =>
-      !(_picks?.hasLeft(id) ?? false) &&
-      _entries.any((entry) => _idOf(entry) == id);
+      !(_picks?.hasLeft(id) ?? false) && _places.containsKey(id);
 
   /// Every row of the folder that can be picked, with the notes that no page of
   /// the list has brought yet.
@@ -1510,6 +1535,8 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     } else if (isDeleted || isMoved) {
       _picks?.left(id);
     }
+    // It is drawn as before until the list is read again.
+    AppCommands.instance.refresh();
   }
 
   /// Ends the selection by the person's word, in the Mac's list with a read
@@ -1657,15 +1684,14 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// The label every picked item already carries, or null when they disagree —
   /// what the bulk sheet rings and the bulk menu ticks, so a selection that is
   /// uniformly red does not open on "no label".
-  ItemLabel? _commonLabelOf(List<MovableItemRef> items) {
+  ItemLabel? _commonLabelOf(Iterable<MovableItemRef> items) {
+    final labels = {
+      for (final folder in _visibleFolders) folder.id: folder.label,
+      for (final note in _visibleNotes) note.id: note.label,
+    };
     ItemLabel? common;
     for (final ref in items) {
-      final label = switch (ref.kind) {
-        MovableItemKind.folder =>
-          _visibleFolders.where((f) => f.id == ref.id).firstOrNull?.label,
-        MovableItemKind.note =>
-          _visibleNotes.where((n) => n.id == ref.id).firstOrNull?.label,
-      };
+      final label = labels[ref.id];
       if (label == null) return null;
       if (common != null && common != label) return null;
       common = label;
@@ -1686,7 +1712,10 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         : await showLabelMenu(context, at: at, value: common);
 
     if (picked == null || !mounted) return;
+    _giveLabel(items, picked);
+  }
 
+  void _giveLabel(List<MovableItemRef> items, ItemLabel picked) {
     final folderIds = <String>[];
     final noteIds = <String>[];
     for (final ref in _stillPicked(items)) {
@@ -2124,12 +2153,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
         },
         child: isSeated
             ? AppCommandScope(
-                commands: {
-                  AppCommandId.selectAll: AppCommandBinding(
-                    invoke: () => unawaited(_picks?.pickAll()),
-                    isEnabled: _mayPickAll,
-                  ),
-                },
+                commands: _menuAnswers(context),
                 child: Focus(
                   canRequestFocus: false,
                   skipTraversal: true,
@@ -2143,6 +2167,44 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     return isSeated
         ? page
         : BlocProvider<SearchBloc>.value(value: _search.bloc, child: page);
+  }
+
+  /// What the list answers the Mac's menu bar with: by the functions its
+  /// toolbar and More call, and on where they are on there.
+  Map<AppCommandId, AppCommandBinding> _menuAnswers(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final isRoot = widget.folderId == null;
+    return {
+      ..._commands!.answers(context),
+      AppCommandId.selectAll: AppCommandBinding(
+        invoke: () => unawaited(_picks?.pickAll()),
+        isEnabled: _mayPickAll,
+      ),
+      AppCommandId.newNote: AppCommandBinding(
+        invoke: _createNewNote,
+        isEnabled: () => !isRoot && !_readOnly,
+      ),
+      AppCommandId.newFolder: AppCommandBinding(
+        invoke: _showCreateFolderDialog,
+        isEnabled: () => !_readOnly,
+      ),
+      AppCommandId.importFile: AppCommandBinding(
+        invoke: () => unawaited(_pickAndImport()),
+        isEnabled: () => !_readOnly,
+      ),
+      // Left on in the partner's folder, as in More: how her rows stand is
+      // this phone's own to say.
+      AppCommandId.sortFolders: sortSubmenu(
+        () => _folderSorts(l10n),
+        sort: _sortFoldersBy,
+      ),
+      if (!isRoot)
+        AppCommandId.sortNotes: sortSubmenu(
+          () => _noteSorts(l10n),
+          sort: _sortNotesBy,
+        ),
+      AppCommandId.refreshList: AppCommandBinding(invoke: _refreshByHand),
+    };
   }
 
   String _title(BuildContext context) => widget.folderId == null
@@ -2556,7 +2618,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// writes no position.
   void _showFolderSortOptions() {
     final l10n = AppLocalizations.of(context)!;
-    final isSeated = _isSeated;
 
     showFormSheet<void>(
       context,
@@ -2579,66 +2640,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                   ],
                 ),
               ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortFolderNameAsc,
-                icon: Icons.sort_by_alpha,
-                title: '${l10n.sortByName} (A-Z)',
-                isSelected: _foldersSortOrder == FoldersSortOrder.nameAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortFoldersBy(FoldersSortOrder.nameAsc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortFolderNameDesc,
-                icon: Icons.sort_by_alpha,
-                title: '${l10n.sortByName} (Z-A)',
-                isSelected: _foldersSortOrder == FoldersSortOrder.nameDesc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortFoldersBy(FoldersSortOrder.nameDesc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortFolderCreatedDesc,
-                icon: Icons.calendar_today,
-                title: '${l10n.sortByCreated} (${l10n.descending})',
-                isSelected: _foldersSortOrder == FoldersSortOrder.createdDesc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortFoldersBy(FoldersSortOrder.createdDesc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortFolderCreatedAsc,
-                icon: Icons.calendar_today,
-                title: '${l10n.sortByCreated} (${l10n.ascending})',
-                isSelected: _foldersSortOrder == FoldersSortOrder.createdAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortFoldersBy(FoldersSortOrder.createdAsc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortFolderLabel,
-                icon: Icons.label_outline,
-                title: l10n.sortByLabel,
-                isSelected: _foldersSortOrder == FoldersSortOrder.labelAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortFoldersBy(FoldersSortOrder.labelAsc);
-                },
-              ),
-              if (isSeated)
+              for (final choice in _folderSorts(l10n))
                 _buildSortOption(
-                  identifier: SemanticsIds.browserSortFolderCustom,
-                  icon: Icons.drag_handle,
-                  title: l10n.sortByCustom,
-                  isSelected: _foldersSortOrder.isCustom,
+                  choice,
                   onTap: () {
                     AppNavigator.pop(context);
-                    if (_foldersSortOrder.isCustom) return;
-                    _sortFoldersBy(FoldersSortOrder.positionAsc);
+                    _sortFoldersBy(choice.order);
                   },
                 ),
             ],
@@ -2652,7 +2659,6 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
   /// taller of the twins.
   void _showNoteSortOptions() {
     final l10n = AppLocalizations.of(context)!;
-    final isSeated = _isSeated;
 
     showFormSheet<void>(
       context,
@@ -2675,86 +2681,12 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
                   ],
                 ),
               ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteTitleAsc,
-                icon: Icons.sort_by_alpha,
-                title: '${l10n.sortByTitle} (A-Z)',
-                isSelected: _notesSortOrder == NotesSortOrder.titleAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.titleAsc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteTitleDesc,
-                icon: Icons.sort_by_alpha,
-                title: '${l10n.sortByTitle} (Z-A)',
-                isSelected: _notesSortOrder == NotesSortOrder.titleDesc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.titleDesc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteUpdatedDesc,
-                icon: Icons.update,
-                title: '${l10n.sortByUpdated} (${l10n.descending})',
-                isSelected: _notesSortOrder == NotesSortOrder.updatedDesc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.updatedDesc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteUpdatedAsc,
-                icon: Icons.update,
-                title: '${l10n.sortByUpdated} (${l10n.ascending})',
-                isSelected: _notesSortOrder == NotesSortOrder.updatedAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.updatedAsc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteCreatedDesc,
-                icon: Icons.calendar_today,
-                title: '${l10n.sortByCreated} (${l10n.descending})',
-                isSelected: _notesSortOrder == NotesSortOrder.createdDesc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.createdDesc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteCreatedAsc,
-                icon: Icons.calendar_today,
-                title: '${l10n.sortByCreated} (${l10n.ascending})',
-                isSelected: _notesSortOrder == NotesSortOrder.createdAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.createdAsc);
-                },
-              ),
-              _buildSortOption(
-                identifier: SemanticsIds.browserSortNoteLabel,
-                icon: Icons.label_outline,
-                title: l10n.sortByLabel,
-                isSelected: _notesSortOrder == NotesSortOrder.labelAsc,
-                onTap: () {
-                  AppNavigator.pop(context);
-                  _sortNotesBy(NotesSortOrder.labelAsc);
-                },
-              ),
-              if (isSeated)
+              for (final choice in _noteSorts(l10n))
                 _buildSortOption(
-                  identifier: SemanticsIds.browserSortNoteCustom,
-                  icon: Icons.drag_handle,
-                  title: l10n.sortByCustom,
-                  isSelected: _notesSortOrder.isCustom,
+                  choice,
                   onTap: () {
                     AppNavigator.pop(context);
-                    if (_notesSortOrder.isCustom) return;
-                    _sortNotesBy(NotesSortOrder.positionAsc);
+                    _sortNotesBy(choice.order);
                   },
                 ),
             ],
@@ -2764,18 +2696,30 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     );
   }
 
-  Widget _buildSortOption({
-    required String identifier,
-    required IconData icon,
-    required String title,
-    required bool isSelected,
+  /// What the sheet offers and the Mac's menu bar too.
+  List<SortChoice<FoldersSortOrder>> _folderSorts(AppLocalizations l10n) =>
+      folderSortChoices(
+        l10n,
+        inUse: _foldersSortOrder,
+        hasCustom: _keys != null,
+      );
+
+  List<SortChoice<NotesSortOrder>> _noteSorts(AppLocalizations l10n) =>
+      noteSortChoices(l10n, inUse: _notesSortOrder, hasCustom: _keys != null);
+
+  Widget _buildSortOption(
+    SortChoice<Enum> choice, {
     required VoidCallback onTap,
   }) {
+    final isSelected = choice.isInUse;
     final colorScheme = Theme.of(context).colorScheme;
     final tile = ListTile(
-      leading: Icon(icon, color: isSelected ? colorScheme.primary : null),
+      leading: Icon(
+        choice.icon,
+        color: isSelected ? colorScheme.primary : null,
+      ),
       title: Text(
-        title,
+        choice.title,
         style: TextStyle(
           color: isSelected ? colorScheme.primary : null,
           fontWeight: isSelected ? FontWeight.bold : null,
@@ -2786,10 +2730,17 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
           : null,
       onTap: onTap,
     );
-    return Semantics(container: true, identifier: identifier, child: tile);
+    return Semantics(
+      container: true,
+      identifier: choice.identifier,
+      child: tile,
+    );
   }
 
+  /// The order made by hand is one, whichever way round it is stored: chosen
+  /// again it stays as it is.
   void _sortFoldersBy(FoldersSortOrder order) {
+    if (order.isCustom && _foldersSortOrder.isCustom) return;
     _openNote?.folders.release(isAnswered: true);
     _draggedFolders.drop();
     setState(() {
@@ -2809,7 +2760,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     }
   }
 
+  /// As [_sortFoldersBy].
   void _sortNotesBy(NotesSortOrder order) {
+    if (order.isCustom && _notesSortOrder.isCustom) return;
     _openNote?.notes.release(isAnswered: true);
     _draggedNotes.drop();
     setState(() {
@@ -3334,7 +3287,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
 
             if (folders.isEmpty && notes.isEmpty && _partnerFolders.isEmpty) {
               _localMixed = null;
-              _entries = const [];
+              _setEntries(const []);
               _keys?.update(const [], hasMore: false);
               return const SliverToBoxAdapter(child: SizedBox.shrink());
             }
@@ -3518,7 +3471,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     required bool isLoadingMore,
   }) {
     final entries = _buildEntries(display, AppLocalizations.of(context)!);
-    _entries = entries;
+    _setEntries(entries);
     final list = _buildList(
       entries,
       isSelecting: isSelecting,

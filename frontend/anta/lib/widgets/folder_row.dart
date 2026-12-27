@@ -13,6 +13,7 @@ import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/selection_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../models/folder.dart';
@@ -42,7 +43,7 @@ import 'row_share_mark.dart';
 /// note count in a single statement. A null [noteCount] means "not answered
 /// yet" and draws nothing — the trailing slot keeps its width either way, so
 /// a late answer moves neither the name beside it nor the rows below.
-class FolderRow extends StatelessWidget {
+class FolderRow extends StatelessWidget implements ListRow {
   final Folder folder;
   final String? parentId;
   final int? noteCount;
@@ -108,7 +109,17 @@ class FolderRow extends StatelessWidget {
     this.onDrag,
   });
 
+  @override
+  String get id => folder.id;
+
+  @override
+  bool get isTheirs => folder.fromPartner;
+
+  @override
+  ItemLabel get label => folder.label;
+
   /// Opens the folder, from a [context] of the page or of the row.
+  @override
   void open(BuildContext context) => unawaited(
     AppNavigator.toFolder(
       context,
@@ -375,7 +386,7 @@ class FolderRow extends StatelessWidget {
               value: folder.label,
               onChanged: (label) {
                 Navigator.of(sheetContext).pop();
-                _setLabel(context, label);
+                setLabel(context, label);
               },
             ),
       actions: _actions(context, isThere: () => context.mounted),
@@ -393,6 +404,7 @@ class FolderRow extends StatelessWidget {
   /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
   /// the sheet's strip, is an entry of it. The partner's folder has no action
   /// that is on, and says so: a click that opened nothing would look broken.
+  @override
   void openMenu(Offset at) => onMenu?.call(
     at,
     (page, isThere) => folder.fromPartner
@@ -421,10 +433,11 @@ class FolderRow extends StatelessWidget {
   }) async {
     final label = await showLabelMenu(context, at: at, value: folder.label);
     if (label == null || !context.mounted || !isThere()) return;
-    _setLabel(context, label);
+    setLabel(context, label);
   }
 
-  void _setLabel(BuildContext context, ItemLabel label) {
+  @override
+  void setLabel(BuildContext context, ItemLabel label) {
     if (label == folder.label) return;
     context.read<OptimizedFolderBloc>().add(
       SetOptimizedFolderLabel(folderId: folder.id, label: label),
@@ -457,7 +470,7 @@ class FolderRow extends StatelessWidget {
         label: l10n.rename,
         identifier: SemanticsIds.rowActionRename,
         enabled: !theirs,
-        onSelected: () => _showRenameDialog(context, isThere),
+        onSelected: () => unawaited(rename(context, isThere)),
       ),
       if (onLabel != null)
         RowAction(
@@ -472,12 +485,7 @@ class FolderRow extends StatelessWidget {
         label: l10n.moveToFolder,
         identifier: SemanticsIds.rowActionMove,
         enabled: !theirs,
-        onSelected: () => MoveCoordinator.moveFolder(
-          context,
-          folder: folder,
-          currentParentId: parentId,
-          isThere: isThere,
-        ),
+        onSelected: () => move(context, isThere),
       ),
       if (share != null && !theirs)
         RowAction(
@@ -494,9 +502,7 @@ class FolderRow extends StatelessWidget {
         label: l10n.shareFolder,
         identifier: SemanticsIds.rowActionSendCopy,
         enabled: !theirs,
-        onSelected: () => context.read<ImportExportBloc>().add(
-          ExportFolderRequested(folderId: folder.id, share: true),
-        ),
+        onSelected: () => sendCopy(context, isThere),
       ),
       RowAction(
         icon: Icons.delete_rounded,
@@ -509,10 +515,24 @@ class FolderRow extends StatelessWidget {
     ];
   }
 
-  void _showRenameDialog(
-    BuildContext context,
-    ValueGetter<bool> isThere,
-  ) async {
+  @override
+  void move(BuildContext context, ValueGetter<bool> isThere) => unawaited(
+    MoveCoordinator.moveFolder(
+      context,
+      folder: folder,
+      currentParentId: parentId,
+      isThere: isThere,
+    ),
+  );
+
+  /// Sent as it is, for a folder's copy has one format and nothing is asked.
+  @override
+  void sendCopy(BuildContext context, ValueGetter<bool> isThere) => context
+      .read<ImportExportBloc>()
+      .add(ExportFolderRequested(folderId: folder.id, share: true));
+
+  @override
+  Future<bool> rename(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final name = await AppDialogs.textInput(
       context,
@@ -520,28 +540,32 @@ class FolderRow extends StatelessWidget {
       hintText: l10n.enterNewName,
       initialValue: folder.name,
     );
-    if (name == null || name.trim().isEmpty) return;
-    if (!context.mounted || !isThere()) return;
+    if (name == null || name.trim().isEmpty) return false;
+    if (!context.mounted || !isThere()) return false;
     final trimmed = name.trim();
-    if (trimmed.toLowerCase() == folder.name.trim().toLowerCase()) return;
+    if (trimmed.toLowerCase() == folder.name.trim().toLowerCase()) {
+      return false;
+    }
     final exists = await GetIt.I<FolderStorageService>()
         .folderNameExistsInParent(
           parentId: parentId,
           name: trimmed,
           excludeId: folder.id,
         );
-    if (!context.mounted || !isThere()) return;
+    if (!context.mounted || !isThere()) return false;
     if (exists) {
       CustomSnackbar.showError(context, l10n.folderNameAlreadyExists(trimmed));
-      return;
+      return false;
     }
     context.read<OptimizedFolderBloc>().add(
       UpdateOptimizedFolder(folderId: folder.id, name: trimmed),
     );
+    return true;
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24); off, the
   /// note count only the dialog shows is not looked up either.
+  @override
   void confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();

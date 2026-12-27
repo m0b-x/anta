@@ -14,6 +14,7 @@ import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/note_chart_door.dart';
 import '../controllers/selection_controller.dart';
 import '../controllers/shared_note_copy.dart';
@@ -66,7 +67,7 @@ String formatRowDate({
 /// [showPreview] is on. The preview text is used as the note service produced
 /// it — a money-ledger line keeps whatever figures it was stored with, and
 /// nothing here re-parses it.
-class NoteRow extends StatelessWidget {
+class NoteRow extends StatelessWidget implements ListRow {
   final NoteMetadata metadata;
   final String folderId;
   final RowGroupPosition groupPosition;
@@ -129,7 +130,17 @@ class NoteRow extends StatelessWidget {
     this.onDrag,
   });
 
+  @override
+  String get id => metadata.id;
+
+  @override
+  bool get isTheirs => metadata.fromPartner;
+
+  @override
+  ItemLabel get label => metadata.label;
+
   /// Opens the note, from a [context] of the page or of the row.
+  @override
   void open(BuildContext context) => unawaited(
     AppNavigator.toNoteEditorInstant(
       context,
@@ -429,7 +440,7 @@ class NoteRow extends StatelessWidget {
               value: metadata.label,
               onChanged: (label) {
                 Navigator.of(sheetContext).pop();
-                _setLabel(context, label);
+                setLabel(context, label);
               },
             ),
       actions: _actions(context, isThere: () => context.mounted),
@@ -438,6 +449,7 @@ class NoteRow extends StatelessWidget {
 
   /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
   /// the sheet's strip, is an entry of it.
+  @override
   void openMenu(Offset at) => onMenu?.call(
     at,
     (page, isThere) => _actions(
@@ -459,10 +471,11 @@ class NoteRow extends StatelessWidget {
   }) async {
     final label = await showLabelMenu(context, at: at, value: metadata.label);
     if (label == null || !context.mounted || !isThere()) return;
-    _setLabel(context, label);
+    setLabel(context, label);
   }
 
-  void _setLabel(BuildContext context, ItemLabel label) {
+  @override
+  void setLabel(BuildContext context, ItemLabel label) {
     if (label == metadata.label) return;
     context.read<OptimizedNoteBloc>().add(
       SetOptimizedNoteLabel(noteId: metadata.id, label: label),
@@ -495,7 +508,7 @@ class NoteRow extends StatelessWidget {
         label: l10n.rename,
         identifier: SemanticsIds.rowActionRename,
         enabled: !theirs,
-        onSelected: () => _showRenameDialog(context, isThere),
+        onSelected: () => unawaited(rename(context, isThere)),
       ),
       if (onLabel != null)
         RowAction(
@@ -510,19 +523,14 @@ class NoteRow extends StatelessWidget {
         label: l10n.moveToFolder,
         identifier: SemanticsIds.rowActionMove,
         enabled: !theirs,
-        onSelected: () => MoveCoordinator.moveNote(
-          context,
-          metadata: metadata,
-          currentFolderId: folderId,
-          isThere: isThere,
-        ),
+        onSelected: () => move(context, isThere),
       ),
       RowAction(
         icon: Icons.share_rounded,
         label: l10n.shareNote,
         identifier: SemanticsIds.rowActionSendCopy,
         enabled: !theirs,
-        onSelected: () => _showExportFormatDialog(context, isThere),
+        onSelected: () => sendCopy(context, isThere),
       ),
       // Absent, not off, on her note: it is never read into a chart (M).
       if (!theirs)
@@ -559,10 +567,18 @@ class NoteRow extends StatelessWidget {
     ];
   }
 
-  void _showExportFormatDialog(
-    BuildContext context,
-    ValueGetter<bool> isThere,
-  ) async {
+  @override
+  void move(BuildContext context, ValueGetter<bool> isThere) => unawaited(
+    MoveCoordinator.moveNote(
+      context,
+      metadata: metadata,
+      currentFolderId: folderId,
+      isThere: isThere,
+    ),
+  );
+
+  @override
+  void sendCopy(BuildContext context, ValueGetter<bool> isThere) async {
     final format = await NoteExportDialog.chooseFormat(context);
     if (format == null || !context.mounted || !isThere()) return;
     context.read<ImportExportBloc>().add(
@@ -570,10 +586,8 @@ class NoteRow extends StatelessWidget {
     );
   }
 
-  void _showRenameDialog(
-    BuildContext context,
-    ValueGetter<bool> isThere,
-  ) async {
+  @override
+  Future<bool> rename(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final name = await AppDialogs.textInput(
       context,
@@ -581,9 +595,11 @@ class NoteRow extends StatelessWidget {
       hintText: l10n.enterNewName,
       initialValue: metadata.title,
     );
-    if (name == null || !context.mounted || !isThere()) return;
+    if (name == null || !context.mounted || !isThere()) return false;
     final trimmed = name.trim();
-    if (trimmed.toLowerCase() == metadata.title.trim().toLowerCase()) return;
+    if (trimmed.toLowerCase() == metadata.title.trim().toLowerCase()) {
+      return false;
+    }
     if (trimmed.isNotEmpty) {
       final exists = await GetIt.I<NoteStorageService>()
           .noteTitleExistsInFolder(
@@ -591,18 +607,20 @@ class NoteRow extends StatelessWidget {
             title: trimmed,
             excludeId: metadata.id,
           );
-      if (!context.mounted || !isThere()) return;
+      if (!context.mounted || !isThere()) return false;
       if (exists) {
         CustomSnackbar.showError(context, l10n.noteTitleAlreadyExists(trimmed));
-        return;
+        return false;
       }
     }
     context.read<OptimizedNoteBloc>().add(
       UpdateOptimizedNote(noteId: metadata.id, title: trimmed),
     );
+    return true;
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24).
+  @override
   void confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();

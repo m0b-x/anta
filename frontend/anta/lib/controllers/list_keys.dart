@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../constants/shell_metrics.dart';
+import '../services/app_commands.dart';
 import '../widgets/flat_row.dart';
 import 'list_picks.dart';
 
@@ -19,7 +20,7 @@ import 'list_picks.dart';
 /// known by its id, and a step builds nothing but the rings of [rings].
 ///
 /// What the list has no use for is left to whoever is above it.
-class ListKeys {
+class ListKeys with WidgetsBindingObserver {
   ListKeys({
     required this.rings,
     required this.scroll,
@@ -36,6 +37,8 @@ class ListKeys {
       picks?.cameTo(id);
     };
     node.addListener(_onFocus);
+    scroll.addListener(_markAfterFrame);
+    WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onAnyKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
   }
@@ -76,6 +79,10 @@ class ListKeys {
   static const double _pageShare = 0.8;
   static const Duration _pageTurn = Duration(milliseconds: 100);
 
+  /// Longer than a key held down waits before it begins to repeat, and than it
+  /// takes from one repeat to the next, as the system sets both by itself.
+  static const Duration _heldKeyGap = Duration(milliseconds: 500);
+
   List<String> _rows = const [];
   bool _hasMore = false;
 
@@ -102,6 +109,49 @@ class ListKeys {
   ({bool toLast, bool picks})? _goal;
   bool _isDisposed = false;
 
+  String? _marked;
+  bool _marksAfterFrame = false;
+
+  /// Runs from one [delete] of the menu bar's to the next while they come
+  /// faster than a person asks: a key held down, whose repeats the menu bar
+  /// does not tell from presses.
+  Timer? _held;
+
+  /// The row with the keys while a person can see that it is: by its ring, in
+  /// view. Null for one that has them and shows nothing, as after a click.
+  ///
+  /// It is still that row while the window is closed, for the menu bar is
+  /// there then and has the window back first. Kept, and not looked up as it
+  /// is asked for, so that [AppCommands] hears of each change of it.
+  String? get marked => _marked;
+
+  void _mark() {
+    if (_isDisposed) return;
+    final on = _on;
+    final marked =
+        on != null && _isKeyed && AppCommands.hasKeys(node) && _isInView(on)
+        ? on
+        : null;
+    if (marked == _marked) return;
+    _marked = marked;
+    AppCommands.instance.refresh();
+  }
+
+  /// As the list is scrolled or laid out anew, when a row may have come into
+  /// view that is built only then.
+  void _markAfterFrame() {
+    if (_marksAfterFrame) return;
+    _marksAfterFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _marksAfterFrame = false;
+      _mark();
+    });
+  }
+
+  /// The window has another size, and the list with it.
+  @override
+  void didChangeMetrics() => _markAfterFrame();
+
   /// Has the list take the keys, for the next one to be meant for it: a click
   /// leaves them where they were.
   void take() => node.requestFocus();
@@ -124,6 +174,10 @@ class ListKeys {
   /// of the frame.
   void update(List<String> rows, {required bool hasMore}) {
     picks?.update(rows);
+    // The rows are other ones to the menu bar too, or have another label, and
+    // no page is built anew by a read of its list.
+    AppCommands.instance.refresh();
+    _markAfterFrame();
     final before = _rows;
     _rows = rows;
     _hasMore = hasMore;
@@ -217,8 +271,10 @@ class ListKeys {
 
   bool get _isRinged => _isKeyed && node.hasPrimaryFocus && _on != null;
 
-  void _show() =>
-      rings.showKeys(node.hasPrimaryFocus ? _on : null, isRinged: _isRinged);
+  void _show() {
+    rings.showKeys(node.hasPrimaryFocus ? _on : null, isRinged: _isRinged);
+    _mark();
+  }
 
   void _onFocus() {
     if (node.hasPrimaryFocus) {
@@ -347,9 +403,8 @@ class ListKeys {
         if (isRepeat || on == null) break;
         _press(on, () => onOpen(on));
       case LogicalKeyboardKey.backspace when held == command:
-        if (isRepeat) break;
-        _goal = null;
-        _delete();
+        if (isRepeat || _isHeld()) break;
+        _delete(wasRinged: _wasRinged);
       case LogicalKeyboardKey.keyA when held == command && picks != null:
         if (isRepeat) break;
         _goal = null;
@@ -360,20 +415,40 @@ class ListKeys {
     return KeyEventResult.handled;
   }
 
+  /// Edit ▸ Delete: the ⌘⌫ of [_onKey], which the menu bar takes before any
+  /// handler here hears it, so that the ring is as it was before the press. The
+  /// list has the keys, or it is not asked.
+  void delete() {
+    final isHeld = _isHeld();
+    _held?.cancel();
+    _held = Timer(_heldKeyGap, () {});
+    if (!isHeld) _delete(wasRinged: _isKeyed);
+  }
+
+  /// Whether what asks to delete now is the last press of ⌘⌫ still. One that
+  /// went to the menu bar can go on here, where the menu's item is off for a
+  /// moment.
+  bool _isHeld() => _held?.isActive ?? false;
+
   /// What is picked goes, or nothing while the mode has nothing picked. Else
   /// the row with the keys does, once it can be seen that they are on it: by
-  /// the ring, as it was before this very key, or by the fill of the open note.
-  /// A row that nothing marked is only shown, and the next press deletes it.
-  void _delete() {
+  /// the ring, if it was there before the press, or by the fill of the open
+  /// note. A row that nothing marked is only shown, and the next press deletes
+  /// it.
+  void _delete({required bool wasRinged}) {
+    _goal = null;
     if (picks case final picks? when picks.isActive) {
       if (picks.count > 0) onDelete(null);
       return;
     }
-    final on = _on;
+    final open = openId();
+    final on = _on ?? (_rows.contains(open) ? open : null);
     if (on == null) return;
-    if (on == openId() || (_wasRinged && _isInView(on))) {
+    if (on == open || (wasRinged && _isInView(on))) {
       onDelete(on);
     } else {
+      _isKeyed = true;
+      _show();
       _reveal();
     }
   }
@@ -541,6 +616,9 @@ class ListKeys {
 
   void dispose() {
     _isDisposed = true;
+    _held?.cancel();
+    scroll.removeListener(_markAfterFrame);
+    WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onAnyKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAnyPointer);
     rings.onFocusAsked = null;
