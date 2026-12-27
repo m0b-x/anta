@@ -228,6 +228,12 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 2. **Part 2 — from 2027-01-03, two writers.** What is left of W2–W4, should the doubling end first, and of W5, W7, W8 and W9.
 3. **Part 3 — one after another.** W6 (after W4), W10 (after W9), then W11, the close.
 
+**Before the second leg's merges (the owner's ask, 2026-12-27).** The first leg ran without a Fable lead: Opus built, decided and reviewed, and each stream was proven on its own branch only. Back at the reset, the lead:
+
+- reads the decisions each stream's record took after `d263f07e` (2026-12-26) — the decisions, not the code — and overrules what it would not have taken, before that stream's merge;
+- once W2, W3 and W4 are in `main`, has the whole suite, the `mac` pass and the phone's suites run on the merged tree: the three meet in the shell and were never green together;
+- holds the editor's save path (E22–E37, and the length of `docs/macos-editor.md` §9) for the likeliest place of a loss nobody found. A `fable-max` review of it before W3 merges is the owner's to name.
+
 ## 7. Open decisions
 
 - **The owner's no to any of P9–P19.** Two differ from what the owner last read: a narrow window never turns into the phone layout (P9; the question had offered the Mac's sizes under 700), and closing the window hides it (P12; the default had been to quit).
