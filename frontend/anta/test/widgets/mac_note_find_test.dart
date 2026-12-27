@@ -155,7 +155,7 @@ void main() {
         (widget) =>
             widget is CircularProgressIndicator ||
             widget is Text &&
-                RegExp(r'^[ \d]+(/\d+\+?)?$').hasMatch(widget.data!),
+                RegExp(r'^[ \d]+(/\d+\+?)?$').hasMatch(widget.data ?? ''),
       ),
       matching: find.byType(Material),
     ),
@@ -196,6 +196,11 @@ void main() {
     await tester.enterText(fieldAt(0), words);
     await found(tester);
   }
+
+  /// Whether a screen reader was told since it was last asked for.
+  bool saysItWentRound(WidgetTester tester) => tester.takeAnnouncements().any(
+    (said) => said.message == l10n.wrappedToFirstMatch,
+  );
 
   Future<void> click(WidgetTester tester, Finder target) async {
     await tester.tap(target, kind: PointerDeviceKind.mouse);
@@ -1447,6 +1452,33 @@ void main() {
       expect(around.bottom, lessThanOrEqualTo(seen.bottom));
     });
 
+    testNote('goes to the match picked in the list once a search that is out '
+        'has it', (tester) async {
+      await mountPreview(tester, id: 'long');
+      await run(tester, AppCommandId.findInNote);
+      await look(tester, 'squat');
+      await click(tester, chip);
+      final number = find.descendant(
+        of: find.byType(NoteMatchListSheet),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(number.first, '3');
+      // Another device's words, as the panel closes.
+      textOf(tester).replaceSelection(
+        'new ',
+        const CodeLineSelection.collapsed(index: 0, offset: 0),
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pump(const Duration(milliseconds: 500));
+      await searched(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(inBar(find.text('3/4')), findsOne);
+      expect(
+        drawn(tester, 'line 140 squat').center.dy,
+        moreOrLessEquals(tester.getRect(view).center.dy, epsilon: 1),
+      );
+    });
+
     for (final isDark in const [false, true]) {
       testNote('turns the current match around, in every form a line has, '
           '${isDark ? 'dark' : 'light'}', (tester) async {
@@ -1687,18 +1719,21 @@ void main() {
       expect(editor.text, _squats.replaceFirst('squat', 'press'));
       expect(textOf(tester).selection, squats[1]);
       expect(field(tester, 1).focusNode!.hasFocus, isTrue);
+      expect(saysItWentRound(tester), isFalse);
       await _tab(tester, back: true);
       expect(isSelectedField(tester, 0), isTrue);
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testNote('replace the last match and go on with the first', (tester) async {
+    testNote('replace the last match and go on with the first, and say that '
+        'they went round', (tester) async {
       final editor = await mount(tester);
       await run(tester, AppCommandId.findAndReplace);
       await look(tester, 'squat');
       await tester.enterText(fieldAt(1), 'press');
       await click(tester, previous);
       expect(textOf(tester).selection, squats[2]);
+      tester.takeAnnouncements();
       await press(tester, LogicalKeyboardKey.enter);
       await SeatedEditorHarness.settleUntil(
         tester,
@@ -1708,6 +1743,18 @@ void main() {
       expect(editor.text, _squats.replaceFirst('front squat', 'front press'));
       expect(inBar(find.text('1/2')), findsOne);
       expect(textOf(tester).selection, squats[0]);
+      expect(saysItWentRound(tester), isTrue);
+
+      // One that is left alone is where it was.
+      await click(tester, next);
+      await press(tester, LogicalKeyboardKey.enter);
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => searchOf(tester).matchCount == 1,
+      );
+      await settle(tester);
+      expect(textOf(tester).selection, squats[0]);
+      expect(saysItWentRound(tester), isFalse);
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -1745,15 +1792,22 @@ void main() {
         ..replaceSelection('two squats, a ')
         ..selection = match;
       final changed = editor.text;
+      await tester.pump();
+      final looking = inBar(find.byType(CircularProgressIndicator));
+      expect(looking, findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(message, findsNothing);
+      // The count says why.
+      expect(looking, findsOne);
       await tester.tap(inBar(find.widgetWithText(OutlinedButton, 'All')));
       await tester.pump();
       expect(message, findsNothing);
       expect(editor.text, changed);
 
       await searched(tester);
+      expect(looking, findsNothing);
+      expect(inBar(find.text('1/4')), findsOne);
       await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
       expect(editor.text, changed.replaceAll('squat', 'press'));
       expect(find.text(l10n.replacedCount(4)), findsOne);
@@ -1773,12 +1827,19 @@ void main() {
       expect(textOf(tester).selection, squats[1]);
       expect(inBar(find.text('2/3')), findsOne);
       expect(message, findsNothing);
+      expect(saysItWentRound(tester), isFalse);
 
       await click(tester, one);
       await searched(tester);
       expect(editor.text, _squats.replaceFirst('back squat', 'back press'));
       expect(textOf(tester).selection, squats[2]);
       expect(editor.focusNode.hasFocus, isTrue);
+
+      final last = textOf(tester).codeLines.length - 1;
+      await putCaret(tester, editor, last, 'front squat 5x3'.length);
+      await click(tester, one);
+      expect(textOf(tester).selection, squats[0]);
+      expect(saysItWentRound(tester), isTrue);
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -1890,6 +1951,28 @@ void main() {
       expect(editor.text, replaced);
       await undo(tester);
       expect(editor.text, replaced);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testNote('brings again no letter typed and taken back in the text since', (
+      tester,
+    ) async {
+      final editor = await mount(tester);
+      await run(tester, AppCommandId.findAndReplace);
+      await look(tester, 'squat');
+      await tester.enterText(fieldAt(1), 'press');
+      await tester.pump(const Duration(seconds: 1));
+      await click(tester, inBar(find.widgetWithText(OutlinedButton, 'All')));
+      await undo(tester);
+      expect(editor.text, _squats);
+
+      await editor.type(tester, 'x');
+      textOf(tester).undo();
+      await settle(tester);
+      expect(editor.text, _squats);
+      expect(textOf(tester).canRedo, isTrue);
+      await undo(tester, again: true);
+      expect(editor.text, _squats);
       await tester.pump(const Duration(seconds: 5));
     });
   });

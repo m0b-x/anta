@@ -281,6 +281,186 @@ void main() {
     expect(edit.text, 'squat.');
   });
 
+  group('over what the search finds', () {
+    late CodeLineEditingController edit;
+    late CodeFindController find;
+    late ReEditorSearchController search;
+
+    /// Lends the isolate time until it has answered over the text as it is.
+    Future<void> found() async {
+      find.showSearching();
+      while (find.value!.searching) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    }
+
+    Future<void> begin(
+      String text,
+      String query, {
+      bool isMac = true,
+      bool regex = false,
+    }) async {
+      edit = CodeLineEditingController.fromText(text);
+      find = CodeFindController(edit);
+      search = ReEditorSearchController(onSessionEnded: isMac ? () {} : null)
+        ..initialize(edit)
+        ..setFindController(find);
+      addTearDown(() {
+        search.dispose();
+        find.dispose();
+        edit.dispose();
+      });
+      isMac ? search.open(readsSelection: false) : search.openSearch();
+      search.search(query);
+      if (regex) search.toggleRegex();
+      await found();
+      if (isMac) search.step(forward: true, fromSelection: true);
+    }
+
+    Future<int> replaceWith(String replacement, {bool all = false}) async {
+      search.updateReplacement(replacement);
+      final result = all ? search.replaceAll() : search.replaceCurrent();
+      await found();
+      return (result as ReplaceSuccessState).replacementCount;
+    }
+
+    /// Types at the start of the text and takes it back there.
+    void typeAndTakeBack() {
+      edit.replaceSelection(
+        'typed ',
+        const CodeLineSelection.collapsed(index: 0, offset: 0),
+      );
+      edit.undo();
+    }
+
+    test('a redo brings back the replacement, and never what was typed in its '
+        'stead', () async {
+      await begin('kg 1 kg 2', 'kg');
+      await replaceWith('lb');
+      search.undoReplacement();
+      expect(edit.text, 'kg 1 kg 2');
+      expect(search.canRedoReplacement, isTrue);
+
+      typeAndTakeBack();
+      expect(edit.text, 'kg 1 kg 2');
+      expect(edit.canRedo, isTrue);
+      expect(search.canRedoReplacement, isFalse);
+      search.redoReplacement();
+      expect(edit.text, 'kg 1 kg 2');
+    });
+
+    test('one the text itself took back leaves the ones before and after it to '
+        'the bar', () async {
+      await begin('kg 1 kg 2', 'kg');
+      await replaceWith('lb');
+      await replaceWith('lb');
+      expect(edit.text, 'lb 1 lb 2');
+
+      edit.undo();
+      expect(edit.text, 'lb 1 kg 2');
+      expect(search.canRedoReplacement, isTrue);
+      search.undoReplacement();
+      expect(edit.text, 'kg 1 kg 2');
+      expect(search.canUndoReplacement, isFalse);
+      search
+        ..redoReplacement()
+        ..redoReplacement();
+      expect(edit.text, 'lb 1 lb 2');
+      expect(search.canRedoReplacement, isFalse);
+      typeAndTakeBack();
+      expect(search.canUndoReplacement, isTrue);
+    });
+
+    for (final isMac in [true, false]) {
+      final where = isMac ? 'on the Mac' : 'on the phone';
+
+      test(
+        'a match that reads as its replacement does is not counted, $where',
+        () async {
+          await begin('kg 1 kg 2', 'kg', isMac: isMac);
+          expect(await replaceWith('lb'), 1);
+          expect(edit.text, 'lb 1 kg 2');
+          expect(await replaceWith('kg'), 0);
+          expect(await replaceWith('kg', all: true), 0);
+          expect(edit.text, 'lb 1 kg 2');
+          expect(search.lastReplacementCount, 0);
+
+          // Nor does it stand in the way of the one before.
+          expect(search.canUndoReplacement, isMac);
+          search.undoReplacement();
+          expect(edit.text, isMac ? 'kg 1 kg 2' : 'lb 1 kg 2');
+        },
+      );
+
+      test('nothing is replaced while a search is out, $where', () async {
+        await begin('kg 1 kg 2', 'kg', isMac: isMac);
+        for (final replace in [search.replaceCurrent, search.replaceAll]) {
+          edit.replaceSelection(
+            '!',
+            CodeLineSelection.collapsed(index: 0, offset: edit.text.length),
+          );
+          final text = edit.text;
+          expect(search.isSearchPending, isFalse);
+          search.updateReplacement('lb');
+          expect(replace(), isA<ReplaceFailureState>());
+          expect(edit.text, text);
+          // The phone's bar goes on looking as it did.
+          expect(search.isSearchPending, isMac);
+          await found();
+          expect(search.isSearchPending, isFalse);
+        }
+      });
+    }
+
+    test(
+      'a match picked while a search is out is the one that is shown',
+      () async {
+        await begin('kg 1 kg 2 kg 3 kg 4', 'kg');
+        edit.replaceSelection(
+          '!',
+          const CodeLineSelection.collapsed(index: 0, offset: 0),
+        );
+        var isShown = false;
+        search.showMatchAt(2, onShown: () => isShown = true);
+        expect(isShown, isFalse);
+        await found();
+        expect(isShown, isTrue);
+        expect(search.currentMatchIndex, 2);
+        expect(edit.selection.startOffset, '!kg 1 kg 2 '.length);
+      },
+    );
+
+    test('a pattern that looks past the line of its match is still what was '
+        'looked for', () async {
+      const pattern = r'kg(?=[^\n]*\nkg)';
+      await begin('one\nkg two\nkg three', pattern, regex: true);
+      expect(search.matchCount, 1);
+      expect(edit.selectedText, 'kg');
+      search
+        ..closeSearch()
+        ..open(readsSelection: true);
+      expect(search.query, pattern);
+      expect(search.useRegex, isTrue);
+
+      // Not once what follows is another.
+      search.closeSearch();
+      final match = edit.selection;
+      edit.replaceSelection(
+        'lb',
+        const CodeLineSelection(
+          baseIndex: 2,
+          baseOffset: 0,
+          extentIndex: 2,
+          extentOffset: 2,
+        ),
+      );
+      edit.selection = match;
+      search.open(readsSelection: true);
+      expect(search.query, 'kg');
+      expect(search.useRegex, isFalse);
+    });
+  });
+
   test('matches are converted once per find result', () {
     final text = List.generate(200, (i) => 'row $i squat').join('\n');
     final editor = _editorWith(text, 'squat');

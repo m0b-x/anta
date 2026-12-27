@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:re_editor/re_editor.dart';
 
 import 'package:anta/constants/note_search_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -258,6 +259,65 @@ void main() {
     expect(find.text('All'), findsOneWidget);
     final field = tester.getSize(find.byType(TextField).last);
     expect(field.width, greaterThan(100));
+  });
+
+  testWidgets('a match that reads as its replacement does is counted for '
+      'none', (tester) async {
+    final edit = CodeLineEditingController.fromText(_note);
+    final finder = CodeFindController(edit);
+    final controller = ReEditorSearchController()
+      ..initialize(edit)
+      ..setFindController(finder)
+      ..openSearch()
+      ..searchImmediate('squat');
+    addTearDown(() {
+      controller.dispose();
+      finder.dispose();
+      edit.dispose();
+    });
+    Future<void> found() async {
+      while (controller.isSearchPending || !finder.isUpToDate) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      await tester.pump();
+    }
+
+    await found();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: NoteSearchBar(
+            searchController: controller,
+            showReplaceField: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find & Replace'));
+    await tester.pumpAndSettle();
+
+    for (final (replacement, button, said) in const [
+      ('squat', 'Replace', 'Replaced 0 matches'),
+      ('squat', 'All', 'Replaced 0 matches'),
+      ('press', 'Replace', 'Replaced 1 match'),
+      ('press', 'All', 'Replaced 2 matches'),
+    ]) {
+      await tester.enterText(find.byType(TextField).last, replacement);
+      await tester.tap(find.text(button));
+      await tester.pump();
+      expect(find.text(said), findsOneWidget, reason: '$replacement, $button');
+      if (said != 'Replaced 2 matches') await found();
+      await tester.pump(NoteSearchMetrics.messageDuration);
+      await tester.pumpAndSettle();
+    }
+    expect(edit.text, _note.replaceAll('squat', 'press'));
   });
 
   testWidgets('the arrows stay mounted so the cluster never reflows', (

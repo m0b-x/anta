@@ -164,6 +164,7 @@ void main() {
   testWidgets('goes through its rows by the arrows, from the current one, and '
       'to one by Return', (tester) async {
     await open(tester, _lines(5), current: 1);
+    tester.takeAnnouncements();
     for (final (key, line) in const [
       (LogicalKeyboardKey.arrowDown, 3),
       (LogicalKeyboardKey.arrowDown, 4),
@@ -174,7 +175,17 @@ void main() {
       await press(tester, key);
       expect(typed(tester), '$line');
       expect(targets(tester), [line]);
+      // The keys stay in the number, so a screen reader hears the row.
+      expect(tester.takeAnnouncements().map((said) => said.message), [
+        'Line $line, back squat $line x 5',
+      ]);
     }
+    await tester.enterText(number, '2');
+    await tester.pumpAndSettle();
+    expect(targets(tester), [2]);
+    expect(tester.takeAnnouncements(), isEmpty);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.arrowDown);
     expect(left, isNull);
     await press(tester, LogicalKeyboardKey.enter);
     await tester.testTextInput.receiveAction(TextInputAction.go);

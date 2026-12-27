@@ -163,6 +163,12 @@ abstract class CodeLineEditingController
   /// Whether the redo action can be performed.
   bool get canRedo;
 
+  /// The lines [undo] leads back to, null where there is nothing to undo.
+  CodeLines? get undoCodeLines;
+
+  /// The lines [redo] leads on to, null where there is nothing to redo.
+  CodeLines? get redoCodeLines;
+
   /// Set the current editor text.
   ///
   /// Setting this will notify all the listeners of this [CodeLineEditingController]

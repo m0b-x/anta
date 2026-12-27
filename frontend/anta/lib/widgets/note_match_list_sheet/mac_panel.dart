@@ -71,11 +71,27 @@ class _MacMatchPanelState extends State<_MacMatchPanel> {
         selection: TextSelection(baseOffset: 0, extentOffset: number.length),
       ),
     );
+    _sayRow(index);
     if (!_scroll.hasClients) return;
     final view = _scroll.position;
     final top = index * _rowExtent;
     _scrollTo(
       max(min(view.pixels, top), top + _rowExtent - view.viewportDimension),
+    );
+  }
+
+  /// Tells a screen reader where ↑ or ↓ has led: the row is marked, but the
+  /// keys stay in the number.
+  void _sayRow(int index) {
+    final preview = _search.previewAt(index);
+    if (preview == null) return;
+    final line = AppLocalizations.of(
+      context,
+    )!.matchAtLine(preview.lineNumber + 1);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      '$line, ${preview.snippet}',
+      Directionality.of(context),
     );
   }
 

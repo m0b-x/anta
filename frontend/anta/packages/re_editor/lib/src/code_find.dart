@@ -235,17 +235,23 @@ abstract class CodeFindController extends ValueNotifier<CodeFindValue?> {
   ///
   /// It counts from the match find stands at or, with [fromSelection], from
   /// the caret or the selection of the text. While a search is out the step
-  /// waits for what it finds. One that asks for something else drops it, and so
-  /// does another change of the text. [onShown] says whether it went round the
-  /// end.
+  /// waits for what it finds, and [value] says so. One that asks for something
+  /// else drops it, and so does another change of the text. [onShown] says
+  /// whether it went round the end.
   void step({
     required bool forward,
     bool fromSelection = false,
     ValueChanged<bool>? onShown,
   });
 
-  /// As [step], for the match find stands at.
-  void showMatch({VoidCallback? onShown});
+  /// As [step], for the match at [index] or, without one, for the match find
+  /// stands at.
+  void showMatch({int? index, VoidCallback? onShown});
+
+  /// Has [value] say that a search is out, where one is. After a change of the
+  /// text it does not by itself, or a bar would turn with every letter: a host
+  /// says it where it has to refuse something until the search is back.
+  void showSearching();
 
   void findMode();
 

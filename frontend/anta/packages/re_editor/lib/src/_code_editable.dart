@@ -414,15 +414,14 @@ class _CodeEditableState extends State<_CodeEditable>
       widget.focusNode.requestFocus();
       return;
     }
-    if (widget.focusNode.hasFocus || _isLentTheKeys) {
+    // While a search is out, what was found stands for an earlier text.
+    if (value.searching || widget.focusNode.hasFocus || _isLentTheKeys) {
       return;
     }
     final CodeLineSelection? currentMatch =
         widget.findController.currentMatchSelection;
     if (currentMatch == null) {
-      if (!value.searching) {
-        _releaseFindSelection();
-      }
+      _releaseFindSelection();
       return;
     }
     widget.findController.shownMatch = currentMatch;

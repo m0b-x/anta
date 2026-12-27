@@ -256,6 +256,161 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('where it began past the first match, one that holds the pattern '
+      'goes round to it behind the last', (tester) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    find.goToMatch(1);
+    for (final replaced in const [
+      ['a squat one', 'nothing', 'front squat and squat', 'last'],
+      ['a squat one', 'nothing', 'front squat and front squat', 'last'],
+      ['a front squat one', 'nothing', 'front squat and front squat', 'last'],
+    ]) {
+      find.replaceMatch();
+      await answered(tester);
+      expect(edit.text, replaced.join('\n'));
+    }
+    await end(tester);
+  });
+
+  testWidgets('and one that does not hold it goes back to the last above', (
+    tester,
+  ) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'row';
+    find.goToMatch(2);
+    find.replaceMatch();
+    await answered(tester);
+    expect(find.allMatchSelections, _matches.take(2));
+    expect(find.currentMatchSelection, _matches[1]);
+    await end(tester);
+  });
+
+  testWidgets('what a replacement wrote is known until a search is back, '
+      'wherever the caret is by then and whatever else came', (tester) async {
+    await pump(tester);
+    await takeKeys(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    void writeAtTheEnd() {
+      edit.selection = CodeLineSelection.collapsed(
+        index: 3,
+        offset: edit.codeLines[3].length,
+      );
+      edit.replaceSelection('!');
+    }
+
+    find.replaceMatch();
+    writeAtTheEnd();
+    await answered(tester);
+    expect(find.currentMatchSelection, _matches[1]);
+
+    // Not once it is: a search counts from the caret again.
+    writeAtTheEnd();
+    await answered(tester);
+    expect(find.currentMatchSelection, _matches[2]);
+    await end(tester);
+  });
+
+  testWidgets('nor once it is taken back, or something else is looked for', (
+    tester,
+  ) async {
+    await pump(tester);
+    await takeKeys(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    find.replaceMatch();
+    edit.undo();
+    edit.selection = const CodeLineSelection.collapsed(index: 3, offset: 4);
+    edit.replaceSelection('!');
+    await answered(tester);
+    expect(find.currentMatchSelection, _matches[2]);
+
+    find.goToMatch(0);
+    find.replaceMatch();
+    find.toggleCaseSensitive();
+    await answered(tester);
+    expect(find.currentMatchSelection, _match(0, 8));
+    await end(tester);
+  });
+
+  testWidgets(
+    'a step after a change waits too where nothing was found before',
+    (tester) async {
+      await pump(tester);
+      await takeKeys(tester);
+      find.find(_option.copyWith(pattern: 'zzz'));
+      while (find.value!.searching) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      expect(find.value!.result, isNull);
+      edit.selection = const CodeLineSelection.collapsed(index: 1, offset: 0);
+      edit.replaceSelection('a zzz ');
+      find.step(forward: false, fromSelection: true);
+      expect(find.value!.searching, isTrue);
+      await answered(tester);
+      expect(
+        edit.selection,
+        const CodeLineSelection(
+          baseIndex: 1,
+          baseOffset: 2,
+          extentIndex: 1,
+          extentOffset: 5,
+        ),
+      );
+      await end(tester);
+    },
+  );
+
+  testWidgets('a search that is out says so once it is asked to, until it is '
+      'back or not needed, and selects nothing meanwhile', (tester) async {
+    await pump(tester);
+    seed(index: 1);
+    await settle(tester);
+    expect(edit.selection, _matches[1]);
+    find.showSearching();
+    expect(find.value!.searching, isFalse);
+
+    const caret = CodeLineSelection.collapsed(index: 1, offset: 1);
+    void write() {
+      edit.selection = const CodeLineSelection.collapsed(index: 1, offset: 0);
+      edit.replaceSelection('x');
+    }
+
+    write();
+    expect(find.value!.searching, isFalse);
+    find.showSearching();
+    expect(find.value!.searching, isTrue);
+    expect(find.value!.result!.matches, _matches);
+    await settle(tester);
+    expect(edit.selection, caret);
+
+    edit.undo();
+    expect(find.value!.searching, isFalse);
+    find.step(forward: true, fromSelection: true);
+    expect(edit.selection, _matches[2]);
+
+    write();
+    find.showSearching();
+    await answered(tester);
+    expect(find.value!.searching, isFalse);
+    expect(find.allMatchSelections, _matches);
+
+    write();
+    find.findInputController.clear();
+    find.showSearching();
+    expect(find.value!.searching, isFalse);
+    await end(tester);
+  });
+
   testWidgets('nothing is replaced while the search after a change is out', (
     tester,
   ) async {
@@ -348,6 +503,30 @@ void main() {
     expect(isShown, isTrue);
     await end(tester);
   });
+
+  testWidgets(
+    'or the one it is given, of what the search that is out finds and '
+    'never past the last',
+    (tester) async {
+      await pump(tester);
+      await takeKeys(tester);
+      seed();
+      find.showMatch(index: 2);
+      expect(edit.selection, _matches[2]);
+      expect(find.value!.result!.index, 2);
+
+      for (final (index, shown) in const [(1, 1), (9, 2)]) {
+        edit.selection = const CodeLineSelection.collapsed(index: 1, offset: 0);
+        edit.replaceSelection('x');
+        find.showMatch(index: index);
+        expect(_matches, isNot(contains(edit.selection)));
+        await answered(tester);
+        expect(edit.selection, _matches[shown]);
+        expect(find.value!.result!.index, shown);
+      }
+      await end(tester);
+    },
+  );
 
   for (final keeps in const [false, true]) {
     testWidgets(

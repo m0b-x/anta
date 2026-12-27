@@ -296,10 +296,15 @@ class NoteSearchBarState extends State<NoteSearchBar>
     if (!MacLayout.active) _searchFocus.requestFocus();
     if (index == null) return;
     if (MacLayout.active) {
-      _search.showMatchAt(index);
-    } else {
-      _search.goToMatch(index);
+      _search.showMatchAt(
+        index,
+        onShown: () {
+          if (mounted) _navigateToCurrent();
+        },
+      );
+      return;
     }
+    _search.goToMatch(index);
     _navigateToCurrent();
   }
 
@@ -390,23 +395,28 @@ class NoteSearchBarState extends State<NoteSearchBar>
 
   void _replaceCurrent() {
     _search.updateReplacement(_replaceController.text);
-    final result = _search.replaceCurrent();
-    if (result is ReplaceSuccessState) {
-      _hasTyped = false;
-      widget.onReplace?.call('', result.newContent);
-      _sayReplaced(1);
-    }
+    _afterReplacing(
+      _search.replaceCurrent(
+        onShown: (wrapped) {
+          if (mounted && wrapped && _search.matchCount > 1) {
+            NoteSearchBar.announceWrap(context, forward: true);
+          }
+        },
+      ),
+    );
   }
 
   void _replaceAll() {
     if (!_search.hasMatches) return;
-    final count = _search.matchCount;
     _search.updateReplacement(_replaceController.text);
-    final result = _search.replaceAll();
+    _afterReplacing(_search.replaceAll());
+  }
+
+  void _afterReplacing(ReplaceResultState result) {
     if (result is ReplaceSuccessState) {
       _hasTyped = false;
       widget.onReplace?.call('', result.newContent);
-      _sayReplaced(count);
+      _sayReplaced(result.replacementCount);
     }
   }
 

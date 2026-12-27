@@ -194,6 +194,12 @@ class _CodeLineEditingControllerImpl extends ValueNotifier<CodeLineEditingValue>
   bool get canRedo => _cache.canRedo;
 
   @override
+  CodeLines? get undoCodeLines => _cache.undoCodeLines;
+
+  @override
+  CodeLines? get redoCodeLines => _cache.redoCodeLines;
+
+  @override
   set text(String value) {
     runRevocableOp(() {
       this.value = CodeLineEditingValue(codeLines: value.codeLines);
@@ -2087,6 +2093,10 @@ class _CodeLineEditingCache {
 
   bool get canRedo => _node.next != null;
 
+  CodeLines? get undoCodeLines => _node.pre?.value.codeLines;
+
+  CodeLines? get redoCodeLines => _node.next?.value.codeLines;
+
   /// Whether a node was restored: with nothing to undo the caret did not
   /// move, so the controller does not scroll to it either.
   bool undo() {
@@ -2339,6 +2349,12 @@ class _CodeLineEditingControllerDelegate implements CodeLineEditingController {
 
   @override
   bool get canUndo => _delegate.canUndo;
+
+  @override
+  CodeLines? get redoCodeLines => _delegate.redoCodeLines;
+
+  @override
+  CodeLines? get undoCodeLines => _delegate.undoCodeLines;
 
   @override
   void cancelSelection() {

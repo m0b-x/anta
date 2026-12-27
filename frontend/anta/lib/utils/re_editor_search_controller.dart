@@ -104,12 +104,10 @@ class ReEditorSearchController extends ChangeNotifier {
   /// anew.
   CodeFindOption? _standingOption;
 
-  /// The text on both sides of each replacement that ⌘Z in the bar can take
-  /// back, and of each it took back. It is that very text or not: once
-  /// anything else changed it, its history has another step on top, be the
-  /// words the same again.
+  /// The text on both sides of each replacement. ⌘Z in the bar takes one back
+  /// while the text's own history has that very step next, whoever led there:
+  /// the words can be the same again with something typed on top.
   final List<_Replacement> _replacements = [];
-  final List<_Replacement> _undoneReplacements = [];
 
   /// More than anybody takes back one by one, and fewer than the text itself
   /// remembers.
@@ -629,20 +627,16 @@ class ReEditorSearchController extends ChangeNotifier {
   }
 
   /// Whether what is selected is a match of what was looked for last, where
-  /// find has shown it. Other words can stand in that place by now.
+  /// find has shown it. Other words can stand in that place by now. The whole
+  /// text is asked, for a pattern may look past the lines it matches.
   bool _isFound(CodeLineEditingController editing) {
     final selection = editing.selection;
     if (selection != _findController?.shownMatch) return false;
-    final lines = [
-      for (var i = selection.startIndex; i <= selection.endIndex; i++)
-        editing.codeLines[i].text,
-    ].join('\n');
     final match = _standingOption?.regExp?.matchAsPrefix(
-      lines,
-      selection.startOffset,
+      editing.codeLines.asString(TextLineBreak.lf),
+      _selectionToOffset(selection.start),
     );
-    return match != null &&
-        match.end == match.start + editing.selectedText.length;
+    return match != null && match.end == _selectionToOffset(selection.end);
   }
 
   void _remember() {
@@ -679,51 +673,59 @@ class ReEditorSearchController extends ChangeNotifier {
 
   /// Goes to the match at [index] as [step] goes to the next one.
   void showMatchAt(int index, {VoidCallback? onShown}) {
-    goToMatch(index);
-    if (_hasFindController) _findController!.showMatch(onShown: onShown);
+    if (_hasFindController) {
+      _findController!.showMatch(index: index, onShown: onShown);
+    } else {
+      goToMatch(index);
+    }
   }
 
-  bool get canUndoReplacement =>
-      _replacements.isNotEmpty && _textIs(_replacements.last.after);
+  bool get canUndoReplacement {
+    final text = _editingController;
+    return _replacements.any(
+      (step) =>
+          step.after.equals(text?.codeLines) &&
+          step.before.equals(text?.undoCodeLines),
+    );
+  }
 
-  bool get canRedoReplacement =>
-      _undoneReplacements.isNotEmpty &&
-      _textIs(_undoneReplacements.last.before);
-
-  bool _textIs(CodeLines lines) =>
-      identical(_editingController?.codeLines, lines);
+  bool get canRedoReplacement {
+    final text = _editingController;
+    return _replacements.any(
+      (step) =>
+          step.before.equals(text?.codeLines) &&
+          step.after.equals(text?.redoCodeLines),
+    );
+  }
 
   /// Takes the last replacement back, *All* as one step.
   void undoReplacement() {
-    if (!canUndoReplacement) return;
-    _undoneReplacements.add(_replacements.removeLast());
-    _editingController!.undo();
+    if (canUndoReplacement) _editingController!.undo();
   }
 
   void redoReplacement() {
-    if (!canRedoReplacement) return;
-    _replacements.add(_undoneReplacements.removeLast());
-    _editingController!.redo();
+    if (canRedoReplacement) _editingController!.redo();
   }
 
-  /// Runs [replace] and keeps the text on both sides of it.
-  void _keepingBothSides(VoidCallback replace) {
+  /// Runs [replace], keeps the text on both sides of it and says whether that
+  /// is another: a match can read as its replacement does.
+  bool _isChangedBy(VoidCallback replace) {
     final before = _editingController?.codeLines;
     replace();
     final after = _editingController?.codeLines;
-    if (onSessionEnded == null || before == null || after == null) return;
+    final isChanged = before != null && !before.equals(after);
+    if (onSessionEnded == null) return isChanged;
     _remember();
-    if (before.equals(after)) return;
+    if (!isChanged) return false;
     if (_replacements.length == _maxReplacements) _replacements.removeAt(0);
-    _replacements.add((before: before, after: after));
-    _undoneReplacements.clear();
+    _replacements.add((before: before, after: after!));
+    return true;
   }
 
   /// Close search
   void closeSearch() {
     if (_isSearching && onSessionEnded != null) _remember();
     _replacements.clear();
-    _undoneReplacements.clear();
     _isSearching = false;
     _showReplace = false;
     _replacement = '';
@@ -844,33 +846,45 @@ class ReEditorSearchController extends ChangeNotifier {
   /// With [onSessionEnded] it is replaced only while it is the one selected in
   /// the text. A click there says where to go on, for this as for [step]: the
   /// match after it is shown first, and the next call replaces that one.
-  ReplaceResultState replaceCurrent() {
+  /// [onShown] is told of the match it goes on to, as by [step].
+  ReplaceResultState replaceCurrent({ValueChanged<bool>? onShown}) {
     if (!hasMatches || !_hasFindController) {
       return const ReplaceFailureState('No match selected');
     }
-    // The fork replaces nothing before the search after a change is back, and
-    // the bar must not say that it did.
-    if (!_findController!.isUpToDate) {
-      return const ReplaceFailureState('Search is out');
-    }
+    if (_waitsForSearch()) return const ReplaceFailureState('Search is out');
     final hasOwnBar = onSessionEnded != null;
     if (hasOwnBar && !_isMatchSelected) {
-      step(forward: true, fromSelection: true);
+      step(forward: true, fromSelection: true, onShown: onShown);
       return const ReplaceFailureState('Shown first');
     }
 
     _findController!.replaceInputController.text = _replacement;
-    _keepingBothSides(_findController!.replaceMatch);
+    final isChanged = _isChangedBy(_findController!.replaceMatch);
     // With the keys in the text nothing else goes on to the next match there.
     // It is the one behind what was written, which may hold the query itself.
-    if (hasOwnBar) _findController!.step(forward: true, fromSelection: true);
-    _lastReplacementCount = 1;
+    if (hasOwnBar) {
+      _findController!.step(
+        forward: true,
+        fromSelection: true,
+        onShown: onShown,
+      );
+    }
+    _lastReplacementCount = isChanged ? 1 : 0;
 
     return ReplaceSuccessState(
       newContent: _editingController?.text ?? '',
-      replacementCount: 1,
+      replacementCount: _lastReplacementCount,
       cursorPosition: 0,
     );
+  }
+
+  /// Whether what was found is not what the text holds now. The fork replaces
+  /// nothing then, and the bar must not say that it did: the Mac's shows that
+  /// a search is out.
+  bool _waitsForSearch() {
+    if (_findController!.isUpToDate) return false;
+    if (onSessionEnded != null) _findController!.showSearching();
+    return true;
   }
 
   /// Replace all matches
@@ -878,18 +892,16 @@ class ReEditorSearchController extends ChangeNotifier {
     if (!hasMatches || !_hasFindController) {
       return const ReplaceFailureState('No matches to replace');
     }
-    if (!_findController!.isUpToDate) {
-      return const ReplaceFailureState('Search is out');
-    }
+    if (_waitsForSearch()) return const ReplaceFailureState('Search is out');
 
     final count = matchCount;
     _findController!.replaceInputController.text = _replacement;
-    _keepingBothSides(_findController!.replaceAllMatches);
-    _lastReplacementCount = count;
+    final isChanged = _isChangedBy(_findController!.replaceAllMatches);
+    _lastReplacementCount = isChanged ? count : 0;
 
     return ReplaceSuccessState(
       newContent: _editingController?.text ?? '',
-      replacementCount: count,
+      replacementCount: _lastReplacementCount,
       cursorPosition: 0,
     );
   }
