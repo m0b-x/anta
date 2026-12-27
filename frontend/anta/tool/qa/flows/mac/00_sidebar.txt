@@ -35,9 +35,9 @@ expect id:category-section-in-use id:sidebar-calendar-categories
 tap id:sidebar-alerts --wait id:settings-bar-alerts
 tap id:sidebar-alerts
 expect id:settings-bar-alerts id:sidebar-alerts
-tap id:sidebar-all-notes --wait id:all-notes-search
+tap id:sidebar-all-notes --wait id:all-notes-more
 tap id:sidebar-all-notes
-expect id:all-notes-search id:sidebar-all-notes "January" id:shell-list id:shell-detail
+expect id:all-notes-more id:sidebar-all-notes "January" id:shell-list id:shell-detail
 tap id:sidebar-recent
 wait "Recent" --nth 1
 tap id:sidebar-recent

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -7,8 +8,10 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/pages/search_results_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/folder_search_service.dart';
+import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
@@ -40,7 +43,10 @@ void main() {
   const wide = Size(1280, 800);
   const small = Size(700, 480);
   const down = LogicalKeyboardKey.arrowDown;
+  const up = LogicalKeyboardKey.arrowUp;
+  const enter = LogicalKeyboardKey.enter;
   const escape = LogicalKeyboardKey.escape;
+  const command = LogicalKeyboardKey.metaLeft;
 
   setUpAll(() async {
     await loadGoldenFonts();
@@ -840,6 +846,448 @@ void main() {
     });
   });
 
+  group('the keys', () {
+    testWidgets('go from the field to the first of what was found, and over it '
+        'back to the field', (tester) async {
+      final seated = await pump(tester);
+      await search(tester, 'session 4');
+      final hits = _hits(tester);
+      await _press(tester, down);
+      expect(hasKeys(tester), isFalse);
+      expect(_ringed(tester), [hits.first]);
+      await _press(tester, down);
+      expect(_ringed(tester), [hits[1]]);
+      await _press(tester, up);
+      expect(_ringed(tester), [hits.first]);
+
+      // Held down it stops there.
+      await tester.sendKeyRepeatEvent(up);
+      await settle(tester);
+      expect(_ringed(tester), [hits.first]);
+      await _press(tester, up);
+      expect(hasKeys(tester), isTrue);
+      expect(_ringed(tester), isEmpty);
+      expect(_hits(tester), hits);
+      expect(_shown(seated, ShellColumn.detail), isEmpty);
+    });
+
+    testWidgets('stay in the field where nothing is to go to', (tester) async {
+      await pump(tester);
+      await tester.tap(SeatedListHarness.searchField);
+      await settle(tester);
+      await _press(tester, down);
+      expect(hasKeys(tester), isTrue);
+      await search(tester, 'nothing of the kind');
+      await _press(tester, down);
+      expect(hasKeys(tester), isTrue);
+    });
+
+    testWidgets('are the list\'s in what was found, but for those that pick', (
+      tester,
+    ) async {
+      final seated = await pump(tester);
+      await search(tester, 'session 4');
+      final hits = _hits(tester);
+      await _press(tester, down);
+      await _press(tester, LogicalKeyboardKey.end);
+      expect(_ringed(tester), [hits.last]);
+      await _press(tester, LogicalKeyboardKey.home);
+      expect(_ringed(tester), [hits.first]);
+
+      await _press(tester, enter);
+      expect(_shown(seated, ShellColumn.detail), [hits.first]);
+      expect(_filled(tester), [hits.first]);
+      await _press(tester, down);
+      expect(_ringed(tester), [hits[1]]);
+
+      await _press(tester, down, held: LogicalKeyboardKey.shiftLeft);
+      await _press(tester, LogicalKeyboardKey.keyA, held: command);
+      expect(seated.controller.picked, isNull);
+      expect(_ringed(tester), [hits[1]]);
+
+      await _press(tester, enter, held: LogicalKeyboardKey.controlLeft);
+      expect(_id(SemanticsIds.rowActionDelete), findsOneWidget);
+      await _press(tester, escape);
+      expect(_results, findsOneWidget);
+
+      await _press(tester, LogicalKeyboardKey.backspace, held: command);
+      expect(seated.library.acts, isEmpty);
+      await tester.tap(find.text(l10n.delete).last);
+      await settle(tester);
+      expect(seated.library.acts, ['delete ${hits[1]}']);
+      expect(_hits(tester), hits.where((id) => id != hits[1]));
+      // The click on Delete took the ring away, and no key goes on from it.
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_ringed(tester), [hits[2]]);
+
+      await _press(tester, escape);
+      expect(_results, findsNothing);
+      expect(hasKeys(tester), isFalse);
+    });
+
+    testWidgets('search in full by a Return, and stay in the field', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library.texts['m1'] = 'Paid the plumber',
+      );
+      await search(tester, 'plumber');
+      expect(_hits(tester), isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expect(seated.library.searches, ['quick plumber', 'full plumber']);
+      expect(_hits(tester), ['m1']);
+      expect(hasKeys(tester), isTrue);
+    });
+
+    testWidgets('go by a Tab to the first stop of what was found, and on', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library.saveNote('w1', label: ItemLabel.red),
+      );
+      bool isIn(Finder of) {
+        final at = FocusManager.instance.primaryFocus?.context;
+        final element = tester.element(of);
+        var isBelow = false;
+        at?.visitAncestorElements((above) {
+          isBelow = isBelow || identical(above, element);
+          return !isBelow;
+        });
+        return isBelow;
+      }
+
+      await seated.openFolder(tester, 'training');
+      await search(tester, 'warm');
+      await _press(tester, LogicalKeyboardKey.tab);
+      expect(isIn(_id(SemanticsIds.searchScopeFolder)), isTrue);
+      await _press(tester, LogicalKeyboardKey.tab);
+      expect(isIn(_tooltip(l10n.labelRed)), isTrue);
+      await _press(tester, LogicalKeyboardKey.tab);
+      expect(_ringed(tester), ['w1']);
+
+      await seated.openFolder(tester, 'money');
+      await tester.tap(SeatedListHarness.searchField);
+      await settle(tester);
+      await _press(tester, LogicalKeyboardKey.tab);
+      expect(hasKeys(tester), isFalse);
+    });
+  });
+
+  group('Search All Notes', () {
+    bool isOn() =>
+        AppCommands.instance
+            .bindingOf(AppCommandId.searchAllNotes)
+            ?.read()
+            .isEnabled ??
+        false;
+
+    Future<void> ask(WidgetTester tester) async {
+      AppCommands.instance.invoke(AppCommandId.searchAllNotes);
+      await settle(tester);
+    }
+
+    TextSelection selected(WidgetTester tester) => tester
+        .widget<EditableText>(SeatedListHarness.searchField)
+        .controller
+        .selection;
+
+    testWidgets('has the keys in the field with its text selected, and the '
+        'section as it is', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await search(tester, 'warm');
+      const all = TextSelection(baseOffset: 0, extentOffset: 4);
+      await ask(tester);
+      expect(selected(tester), all);
+      await _click(tester, 'w1');
+      expect(hasKeys(tester), isFalse);
+      await ask(tester);
+      expect(hasKeys(tester), isTrue);
+      expect(selected(tester), all);
+      expect(_hits(tester), ['w1']);
+      await _press(tester, escape);
+      expect(_title(tester), 'Training');
+    });
+
+    testWidgets('opens All notes from a section without a list, once the page '
+        'there lets go', (tester) async {
+      final seated = await pump(tester);
+      for (final mayGo in [false, true]) {
+        unawaited(
+          seated.shell.open(calendarPlace, page: const StubPage('calendar')),
+        );
+        await settle(tester);
+        var isClean = false;
+        final answer = Completer<bool>();
+        PageSeat.of(
+          tester.element(find.text('page calendar')),
+        )!.guard(isClean: () => isClean, ask: (_) => answer.future);
+        await ask(tester);
+        expect(_field, findsNothing);
+        isClean = mayGo;
+        answer.complete(mayGo);
+        await settle(tester);
+        if (!mayGo) {
+          expect(_field, findsNothing);
+          // What was not opened then is not owed to the list opened next.
+          isClean = true;
+          await seated.openRoot(tester);
+          expect(hasKeys(tester), isFalse);
+        }
+      }
+      expect(_title(tester), l10n.allNotes);
+      expect(hasKeys(tester), isTrue);
+    });
+
+    testWidgets('is off under a dialog and under a page over the window', (
+      tester,
+    ) async {
+      final seated = await pump(tester, seatsNotes: false);
+      await seated.openFolder(tester, 'training');
+      expect(isOn(), isTrue);
+      await tester.tap(_id(SemanticsIds.createFolder));
+      await settle(tester);
+      expect(isOn(), isFalse);
+      await tester.tap(find.text(l10n.cancel));
+      await settle(tester);
+      expect(isOn(), isTrue);
+      await _click(tester, 's45');
+      expect(_pagesOverWindow(), 1);
+      expect(isOn(), isFalse);
+    });
+
+    testWidgets('has a sidebar that lies over the content go', (tester) async {
+      await pump(tester, surface: small);
+      await tester.tap(_id(SemanticsIds.shellSidebarShow));
+      await settle(tester);
+      await ask(tester);
+      expect(hasKeys(tester), isTrue);
+      // The field's, where the sidebar would have had it first.
+      await _press(tester, escape);
+      expect(hasKeys(tester), isFalse);
+    });
+  });
+
+  group('a hit', () {
+    void planned(NotesLibrary library) {
+      for (final id in ['d1', 'm1', 'w1']) {
+        library.saveNote(id, preview: 'planned');
+      }
+    }
+
+    testWidgets('follows its note, and no other row moves', (tester) async {
+      final seated = await pump(tester, library: planned);
+      final library = seated.library;
+      await search(tester, 'planned');
+      final hits = _hits(tester);
+      expect(hits.toSet(), {'d1', 'm1', 'w1'});
+      expect(library.singleReads, isEmpty);
+
+      library.saveNote('d1', title: 'Rest', preview: 'nothing left of it');
+      await settle(tester);
+      expect(_lines(tester, 'd1'), ['Rest', 'Week 1', ' · nothing left of it']);
+      library.retitle('m1', 'February');
+      await settle(tester);
+      expect(_lines(tester, 'm1').first, 'February');
+      library.saveNote('w1', label: ItemLabel.red);
+      await settle(tester);
+      expect(
+        tester
+            .widget<SearchHitRow>(
+              find.ancestor(
+                of: _row('w1'),
+                matching: find.byType(SearchHitRow),
+              ),
+            )
+            .hit
+            .metadata
+            .label,
+        ItemLabel.red,
+      );
+      library.moveNote('w1', to: 'money');
+      await settle(tester);
+      expect(_lines(tester, 'w1')[1], 'Money');
+      // One that it would find now does not come.
+      library.saveNote('s1', preview: 'planned');
+      await settle(tester);
+      expect(_hits(tester), hits);
+      expect(library.singleReads, ['d1', 'm1', 'w1', 'w1']);
+      expect(library.searches, ['quick planned']);
+    });
+
+    testWidgets('has what was found in the whole of a note from there again', (
+      tester,
+    ) async {
+      final seated = await pump(
+        tester,
+        library: (library) => library.texts['m1'] = 'Paid the plumber',
+      );
+      await search(tester, 'plumber');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expect(_lines(tester, 'm1').last, ' · Paid the plumber');
+      seated.library
+        ..texts['m1'] = 'Paid nobody. The plumber is late'
+        ..saveNote('m1');
+      await settle(tester);
+      expect(_lines(tester, 'm1').last, ' · …nobody. The plumber is late');
+    });
+
+    testWidgets('goes with its note at once, and the row after it has the '
+        'keys', (tester) async {
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
+      final hits = _hits(tester);
+      await _press(tester, down);
+      expect(_ringed(tester), [hits.first]);
+      seated.library.removeNote(hits.first);
+      // The word of it, and the frame.
+      await tester.pump();
+      await tester.pump();
+      expect(_hits(tester), hits.skip(1));
+      expect(
+        tester.widget<ToolbarTitle>(find.byType(ToolbarTitle)).subtitle,
+        l10n.noteCountLabel(2),
+      );
+      await tester.pump();
+      expect(_ringed(tester), [hits[1]]);
+    });
+
+    testWidgets('that has left is deleted by nothing that was asked of it', (
+      tester,
+    ) async {
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
+      final hits = _hits(tester);
+      await _press(tester, down);
+      await _press(tester, LogicalKeyboardKey.backspace, held: command);
+      seated.library.removeNote(hits.first);
+      await settle(tester);
+      await tester.tap(find.text(l10n.delete).last);
+      await settle(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_hits(tester), hits.skip(1));
+    });
+
+    testWidgets('is as its note is now where that was written while the answer '
+        'was on its way', (tester) async {
+      final seated = await pump(tester, library: planned);
+      final gate = seated.library.searchGate = Completer<void>();
+      await search(tester, 'planned');
+      seated.library
+        ..retitle('m1', 'February')
+        ..removeNote('d1');
+      await settle(tester);
+      gate.complete();
+      await settle(tester);
+      expect(_hits(tester).toSet(), {'m1', 'w1'});
+      expect(_lines(tester, 'm1').first, 'February');
+    });
+
+    testWidgets('has its folder by the name that one has now, and so has the '
+        'chip', (tester) async {
+      final seated = await pump(tester, library: planned);
+      await seated.openFolder(tester, 'winter');
+      await search(tester, 'planned');
+      seated.library.renameFolder('winter', 'Summer');
+      await settle(tester);
+      expect(_lines(tester, 'w1')[1], 'Summer');
+      final chip = _id(SemanticsIds.searchScopeFolder);
+      expect(
+        find.descendant(of: chip, matching: find.text('Summer')),
+        findsOneWidget,
+      );
+      await tester.tap(chip);
+      await settle(tester);
+      expect(_hits(tester).toSet(), {'d1', 'w1'});
+    });
+
+    testWidgets('is found anew once another note is open', (tester) async {
+      final seated = await pump(tester, library: planned);
+      await search(tester, 'planned');
+      final hits = _hits(tester);
+      seated.library
+        ..saveNote(hits[0], preview: 'done')
+        ..saveNote('s1', preview: 'planned');
+      await settle(tester);
+      expect(_hits(tester), hits);
+      await _click(tester, hits[1]);
+      expect(seated.library.searches, ['quick planned', 'quick planned']);
+      expect(_hits(tester).toSet(), {hits[1], hits[2], 's1'});
+      expect(_filled(tester), [hits[1]]);
+    });
+  });
+
+  group('to a screen reader', () {
+    testWidgets('the field is a text field called Search, with a query in it '
+        'too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester);
+      for (final query in ['', 'warm']) {
+        await search(tester, query);
+        final node = tester
+            .getSemantics(_id(SemanticsIds.searchField))
+            .getSemanticsData();
+        expect(node.label, l10n.search);
+        expect(node.value, query);
+        expect(node.flagsCollection.isTextField, isTrue);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('the chip is a switch with the folder\'s name', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'winter');
+      await search(tester, 'warm');
+      final chip = _id(SemanticsIds.searchScopeFolder);
+      for (final isOn in [Tristate.isFalse, Tristate.isTrue]) {
+        final node = tester.getSemantics(chip).getSemanticsData();
+        expect(node.label, '${l10n.searchInFolder}: Winter block');
+        expect(node.flagsCollection.isToggled, isOn);
+        await tester.tap(chip);
+        await settle(tester);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('the count is said once an answer', (tester) async {
+      final said = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler(
+        SystemChannels.accessibility,
+        (message) async {
+          if (message case {
+            'type': 'announce',
+            'data': {'message': String it},
+          }) {
+            said.add(it);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<Object?>(
+              SystemChannels.accessibility,
+              null,
+            ),
+      );
+      final seated = await pump(tester);
+      await search(tester, 'warm');
+      expect(said, [l10n.noteCountLabel(1)]);
+      await _click(tester, 'w1');
+      seated.library.saveNote('w1', title: 'Warm-up, long');
+      await settle(tester);
+      expect(said, hasLength(1));
+      await search(tester, 'nothing of the kind');
+      expect(said.last, l10n.noSearchResults);
+      expect(said, hasLength(2));
+    });
+  });
+
   for (final surface in [wide, small]) {
     for (final locale in AppLocalizations.supportedLocales) {
       for (final scale in [1.0, 1.3, 2.0]) {
@@ -973,8 +1421,14 @@ double _offset(WidgetTester tester) => tester
     .controller!
     .offset;
 
-Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
+Future<void> _press(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  LogicalKeyboardKey? held,
+}) async {
+  if (held != null) await tester.sendKeyDownEvent(held);
   await tester.sendKeyEvent(key);
+  if (held != null) await tester.sendKeyUpEvent(held);
   await SeatedListHarness.settle(tester);
 }
 

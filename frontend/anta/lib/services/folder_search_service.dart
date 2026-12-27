@@ -811,6 +811,18 @@ class FolderSearchService {
     ),
   ];
 
+  /// Where [query] is in the [title] and in the [text] of a note, as the hits of
+  /// both passes have it: for a surface that keeps its hits while their notes
+  /// are written. Whether the query would still find the note is not said.
+  static List<SearchMatch> matchesIn(
+    String query, {
+    required String title,
+    required String text,
+  }) => [
+    ..._findMatchesInText(query, title, SearchMatchType.title),
+    ..._findMatchesInText(query, text, SearchMatchType.content),
+  ];
+
   /// Every note wearing one of [labels], newest first, as search results with
   /// nothing highlighted — the listing a colour chip produces with the field
   /// empty, and the total the header above it counts.
@@ -883,7 +895,7 @@ class FolderSearchService {
     return matches;
   }
 
-  List<SearchMatch> _findMatchesInText(
+  static List<SearchMatch> _findMatchesInText(
     String query,
     String text,
     SearchMatchType type, {

@@ -21,7 +21,7 @@ wheel id:overview-list --dy 5000
 expect id:overview-list --absent "New Year's Day"
 wheel id:overview-list --dy=-5000
 expect id:overview-list "New Year's Day"
-tap id:sidebar-all-notes --wait id:all-notes-search
+tap id:sidebar-all-notes --wait id:all-notes-more
 wait "3 note" --nth 1
 wait "3 note" --nth 2 --gone
 hover "All notes" --settle 1200

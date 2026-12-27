@@ -142,6 +142,10 @@ class _AppShellState extends State<AppShell>
         // The menu's item then reads Show Sidebar.
         isChecked: () => !_isInline && !_isOver,
       ),
+      AppCommandId.searchAllNotes: AppCommandBinding(
+        invoke: _searchAllNotes,
+        isEnabled: () => widget.controller.isInFront,
+      ),
     });
   }
 
@@ -214,6 +218,12 @@ class _AppShellState extends State<AppShell>
 
   void _toggleSidebar() =>
       _isInline || _isOver ? _hideSidebar() : _showSidebar();
+
+  /// What lies over the field goes first, or its Escape would be the first.
+  void _searchAllNotes() {
+    _closeSidebar();
+    _search.open();
+  }
 
   /// Slides the sidebar out from over the content; the user's own choice is
   /// for a window with room and stays as it is.
@@ -482,6 +492,7 @@ class _AppShellState extends State<AppShell>
           search: _search,
           // Of the sidebar over the content, under which the field lies.
           leavesEscape: () => _isOver,
+          onTab: () => _focus.toFirstStop(widget.controller),
         ),
       ),
     ),
@@ -1003,6 +1014,20 @@ class _PageFocus {
   void toList(ShellController controller, FocusScopeNode home) {
     final list = controller.stackOf(ShellColumn.list).lastOrNull;
     if (_scopes[list] case final scope?) home.setFirstFocus(scope);
+  }
+
+  /// Gives the keys to the first stop of Tab in the list's top page; false
+  /// where it has none.
+  bool toFirstStop(ShellController controller) {
+    final scope = _scopes[controller.stackOf(ShellColumn.list).lastOrNull];
+    if (scope == null) return false;
+    final first = ReadingOrderTraversalPolicy().findFirstFocus(
+      scope,
+      ignoreCurrentFocus: true,
+    );
+    if (first == null || identical(first, scope)) return false;
+    first.requestFocus();
+    return true;
   }
 
   /// Hands what has the keys under [going], which this frame takes away, to

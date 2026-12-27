@@ -10,11 +10,11 @@ tap id:alerts-settings-open --wait id:settings-bar-alert-settings
 wait id:sidebar-list --gone
 tap id:nav-back --wait-gone id:settings-bar-alert-settings
 expect id:settings-bar-alerts id:sidebar-list id:shell-content
-tap id:sidebar-all-notes --wait id:all-notes-search
+tap id:sidebar-all-notes --wait id:all-notes-more
 tap "January" --wait id:editor-body
 wait id:sidebar-list --gone
 key back --wait-gone id:editor-body
-expect id:all-notes-search id:sidebar-list id:shell-list
+expect id:all-notes-more id:sidebar-list id:shell-list
 tap id:sidebar-sync --wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list

@@ -9,14 +9,16 @@
 #   closing `errors --strict` would be red for it. The Calendar workstream
 #   fixes that and puts the row back.
 # - The settle after each show is the slide: a row is tapped where it rests.
-# - Root's bar has New folder and More here, and its search is in More; of
-#   what is done to picked rows, Move and Delete are in it.
+# - Root's bar has New folder and More here, and the window its search field;
+#   of what is done to picked rows, Move and Delete are in the bar.
 window size 700x480
 wait id:shell-sidebar-show
-expect id:shell-list id:shell-detail id:create-folder "Money" "Training" --absent id:sidebar-list --absent id:create-note --absent id:search-open
-tap id:folder-more --wait id:list-menu-search
-tap id:list-menu-search --wait id:search-field
-key back --wait-gone id:search-field
+expect id:shell-list id:shell-detail id:create-folder id:search-field "Money" "Training" --absent id:sidebar-list --absent id:create-note
+tap id:search-field
+type "jan"
+wait "January"
+key escape --wait-gone id:search-clear
+expect id:create-folder "Money" --absent "January"
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
 wait id:sidebar-list --gone

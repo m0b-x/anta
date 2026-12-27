@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +58,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
     onOpen: (id) => _rowOf(id)?.open(context),
     onMenu: (id, at) => _rowOf(id)?.openMenu(at),
     onDelete: _deleteRow,
+    onAbove: _search.focus.requestFocus,
   );
 
   late final PartnerLookReader _partnerLook = PartnerLookReader()
@@ -69,13 +73,17 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
   @override
   void initState() {
     super.initState();
-    _search.addListener(_onSearch);
+    _search
+      ..addListener(_onSearch)
+      ..toHits = _keys.enter;
     _openNote.addListener(_onOpenNote);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sayCount());
   }
 
   @override
   void dispose() {
     _search.removeListener(_onSearch);
+    if (_search.toHits == _keys.enter) _search.toHits = null;
     _openNote.dispose();
     _keys.dispose();
     _rings.dispose();
@@ -87,8 +95,27 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
   void _onSearch() {
     final found = _search.found;
     if (found == null) return;
-    if (_isOfAnother(found) && _scroll.hasClients) _scroll.jumpTo(0);
+    final isOfAnother = _isOfAnother(found);
+    if (isOfAnother && _scroll.hasClients) _scroll.jumpTo(0);
     setState(() => _found = found);
+    if (isOfAnother) _sayCount();
+  }
+
+  /// Says how many there are, for whoever types and does not see it: nothing
+  /// that has the keys has changed. Once an answer, and not again as its rows
+  /// follow their notes.
+  void _sayCount() {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        _found.hasResults
+            ? l10n.noteCountLabel(_hits.length)
+            : l10n.noSearchResults,
+        Directionality.of(context),
+      ),
+    );
   }
 
   /// Whether [found] answers something else than what is drawn, and not the

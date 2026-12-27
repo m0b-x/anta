@@ -190,7 +190,7 @@ void main() {
     expect(
       read('Edit'),
       'Undo ⌘z · Redo ⇧⌘z | Cut ⌘x · Copy ⌘c · Paste ⌘v · Select All ⌘a | '
-      'Search All Notes… ⌥⌘f · Find in Note… ⌘f · Find & Replace… · '
+      '*Search All Notes… ⌥⌘f · Find in Note… ⌘f · Find & Replace… · '
       'Find Next ⌘g · Find Previous ⇧⌘g',
     );
     expect(

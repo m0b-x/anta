@@ -17,9 +17,14 @@ class ShellSearchField extends StatefulWidget {
     super.key,
     required this.search,
     this.leavesEscape = _never,
+    this.onTab = _never,
   });
 
   final ShellSearch search;
+
+  /// Takes the keys on by a Tab; false leaves that to the framework, which
+  /// goes by where things stand and knows nothing of what a search is for.
+  final ValueGetter<bool> onTab;
 
   /// Whether an Escape is somebody else's now, though the field has the keys.
   final ValueGetter<bool> leavesEscape;
@@ -41,9 +46,20 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent || _isComposing) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    final isAlone =
+        !keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape when !widget.leavesEscape():
         _search.escape();
+      case LogicalKeyboardKey.arrowDown
+          when isAlone && (_search.toHits?.call() ?? false):
+        break;
+      case LogicalKeyboardKey.tab when isAlone && widget.onTab():
+        break;
       default:
         return KeyEventResult.ignored;
     }

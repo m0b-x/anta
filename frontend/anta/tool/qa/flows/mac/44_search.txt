@@ -1,0 +1,50 @@
+# A search from the field at the window's edge: narrowed to the folder it began
+# in, a hit opened, ended, begun by a note's tag, and asked for by its keys from
+# a page without a list.
+# - The note opens over the window or beside the results, whichever the build
+#   does, so nothing here closes it: the tag tapped in it leads back.
+# - Two notes have a word with "check" in it, one in Money and one below
+#   Training. Return asks for the whole text, whatever is read of it by then.
+# - A tag in the open note is a node of its own, which says what a click does.
+tap id:sidebar-root --wait id:create-folder
+tap "Money" --nth 1 --wait "January"
+expect id:create-note id:search-field --absent id:search-clear
+tap id:search-field
+type "check"
+key enter
+wait "Session 2"
+expect "January" id:search-clear id:search-scope-folder id:sidebar-list --absent id:create-note
+shot 44_results
+tap id:search-scope-folder --wait-gone "Session 2"
+expect "January" id:search-scope-folder
+shot 44_in_money
+tap id:search-scope-folder --wait "Session 2"
+
+window key escape --wait-gone id:search-clear
+expect "January" id:create-note --absent id:search-scope-folder --absent "Session 2"
+
+# From the field to the one hit in Money, and into it, by the keys alone.
+tap id:search-field
+type "check"
+key enter
+wait "Session 2"
+tap id:search-scope-folder --wait-gone "Session 2"
+key down
+key enter --wait id:editor-body
+tap "Search tag: #food" --wait id:search-clear
+text id:search-field --match "#food"
+expect "January" id:sidebar-list --absent "Session 2"
+shot 44_tag
+tap id:search-clear --wait-gone id:search-clear
+expect "January" id:create-note
+
+tap id:sidebar-calendar --wait id:calendar-month-title
+expect --absent id:search-field
+window key alt+cmd+f --wait id:all-notes-more
+type "check"
+key enter
+wait "Session 2"
+expect "January" --absent id:search-scope-folder
+window key escape --wait-gone id:search-clear
+expect id:all-notes-more "January"
+errors --strict

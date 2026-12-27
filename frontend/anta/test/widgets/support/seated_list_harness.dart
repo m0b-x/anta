@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -363,6 +362,9 @@ class NotesLibrary {
 
   /// What was searched for, each as its pass and the query.
   final List<String> searches = [];
+
+  /// The notes that were read by themselves, as a hit is for what it shows.
+  final List<String> singleReads = [];
 
   /// Holds back every search that is asked for while it is set, until it is
   /// completed; the answer is of when it was asked for.
@@ -980,8 +982,14 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   Future<int> getNoteCount(String? folderId) async => _library.notes.length;
 
   @override
-  Future<NoteMetadata?> getNoteMetadata(String noteId) async =>
-      _library.notes[noteId];
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    _library.singleReads.add(noteId);
+    return _library.notes[noteId];
+  }
+
+  @override
+  Future<String> loadNoteContent(String noteId) async =>
+      _library.texts[noteId] ?? _library.notes[noteId]!.preview;
 
   @override
   Future<LazyNote?> loadNoteWithContent(String noteId) async => LazyNote(
@@ -1232,38 +1240,17 @@ class _Search extends Fake implements FolderSearchService {
       for (final note in _library.notes.values)
         if (folderIds?.contains(note.folderId) ?? true)
           if (labels.isEmpty || labels.contains(note.label))
-            if (_matches(query, note, textOf(note)) case final matches
-                when matches.isNotEmpty)
+            if (FolderSearchService.matchesIn(
+                  query,
+                  title: note.title,
+                  text: textOf(note),
+                )
+                case final matches when matches.isNotEmpty)
               SearchResult(metadata: note, matches: matches, relevanceScore: 1),
     ];
     if (_library.searchGate case final gate?) await gate.future;
     return (results: results, incomplete: _library.indexGate != null);
   }
-
-  /// Where [query] is, each match with as much of the text around it as the
-  /// real ones have.
-  static List<SearchMatch> _matches(
-    String query,
-    NoteMetadata note,
-    String text,
-  ) => [
-    for (final (type, text) in [
-      (SearchMatchType.title, note.title),
-      (SearchMatchType.content, text),
-    ])
-      if (text.toLowerCase().indexOf(query.toLowerCase()) case final at
-          when at >= 0)
-        if (math.max(0, at - 30) case final from)
-          SearchMatch(
-            text: text.substring(
-              from,
-              math.min(text.length, at + query.length + 30),
-            ),
-            startIndex: at - from,
-            endIndex: at - from + query.length,
-            type: type,
-          ),
-  ];
 }
 
 /// The folder picker's index, which nobody searches here.

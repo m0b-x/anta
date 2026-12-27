@@ -28,6 +28,7 @@ class ListKeys {
     required this.onOpen,
     required this.onMenu,
     required this.onDelete,
+    this.onAbove,
     this.picks,
   }) {
     rings.onFocusAsked = (id) {
@@ -52,6 +53,10 @@ class ListKeys {
 
   /// Deletes the row, or all that is picked where it is handed none.
   final ValueChanged<String?> onDelete;
+
+  /// Takes the keys over the first row, for a list with something above it
+  /// that they came from; without it they stay on that row.
+  final VoidCallback? onAbove;
 
   /// What the keys pick; null for a list whose rows are not picked.
   final ListPicks? picks;
@@ -100,6 +105,17 @@ class ListKeys {
   /// Has the list take the keys, for the next one to be meant for it: a click
   /// leaves them where they were.
   void take() => node.requestFocus();
+
+  /// Has the first row take the keys, by a key pressed over the list
+  /// ([onAbove]); false for a list without rows, which leaves them there.
+  bool enter() {
+    final first = _rows.firstOrNull;
+    if (first == null) return false;
+    _isKeyed = true;
+    cameTo(first);
+    _reveal();
+    return true;
+  }
 
   /// The list has [rows] now, in the order they stand in, and [hasMore] to be
   /// read. While it is read again it says nothing: its rows stay until then.
@@ -391,6 +407,11 @@ class ListKeys {
     var at = _on == null ? -1 : _rows.indexOf(_on!);
     if (at < 0) at = _rows.indexOf(openId() ?? '');
     final to = at < 0 ? 0 : at + by;
+    // Held down, the key stops at the first row.
+    if (onAbove case final leave? when to < 0 && !isRepeat) {
+      leave();
+      return;
+    }
     if (to >= _rows.length && _hasMore) {
       // Held down it asks once: a read that failed is asked for again by the
       // next press.
