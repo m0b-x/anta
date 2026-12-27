@@ -79,10 +79,14 @@ A partner's face without a photo stands on a `rowGroup` disc while its row is fi
 | Current (open note) | fill `secondaryContainer`; title and date `onSecondaryContainer`; preview and path stay `onSurfaceVariant` |
 | Selected | the same fill and colours; no check glyph; the folder's glyph and count stay as they are. While a selection is active the current fill is not drawn, so the fill always marks what the detail column is about |
 | Focused by the keys | a 2 pt `primary` ring inside the row's edge, radius 8, over a fill if there is one; only in the traditional highlight mode; the InkWell's `focusColor` is transparent. New `focusRingWidth` 2 |
-| Drop target | the ring and the fill together; what is dragged is a chip with the count, 12 to the right of the pointer and 8 below it (`dragChipOffset`) |
+| Drop target | the ring and the fill together; what is dragged is a chip with the count, 12 to the right of the pointer and 8 below it (`dragChipOffset`), 10 and 5 around its words (`dragChipPadding`) |
+| Dragged | what goes with the drag at 40 % (`draggedOpacity`). Lifted by a handle, the row has their number over its fill's start corner, 2 in and 6 above it: 11 / bold `onPrimary` on `primary`, 6 and 2 around it (`dragBadge…`) |
+| A partner's, while rows are picked | the row at 38 % (`FormMetrics.disabledOpacity`), its ring at full strength |
 | Divider next to a filled or ringed row | not painted, above and below; its 1 pt stays, so nothing moves |
 
-**Drag handle** (selected row, manual order): `drag_handle` 18 `onSurfaceVariant` in a 28 slot (`FormMetrics.dragHandleGlyphSize`, `dragHandleSlot`), 2 before it and 2 to the fill's end. It takes the chevron's place on a folder row and the count does not move. A label dot moves 22 toward the start.
+The scrollbar, the sidebar's too, is 7 wide at the column's edge (`rowsScrollbar`): Material's own lies over the ring.
+
+**Drag handle** (every row of a group in the order made by hand, but for a partner's; N30): `drag_handle` 18 `onSurfaceVariant` in a 28 slot (`FormMetrics.dragHandleGlyphSize`, `dragHandleSlot`), 2 before it and 2 to the fill's end. It takes the chevron's place on a folder row and the count does not move. A label dot moves 22 toward the start.
 
 ## 4. The sidebar's folder rows
 
@@ -106,9 +110,10 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 | --- | --- |
 | Title / subtitle | the folder's name stays; the subtitle becomes "3 selected" |
 | Buttons | Move `drive_file_move_outline` · Label `label_outline` · Send a copy `share_outlined` · Delete `delete_outline` in `error`; sizes and gaps of §2; the title has 154 pt |
-| Sidebar folded | Move · Delete · More, which holds Label and Send a copy; the title has 75 pt |
+| Sidebar folded | Move · Delete · More, which holds Label and Send a copy; the title has 75 pt. With a way back too, Move · More, which holds Delete as well: a third button would cut the count in every language |
 | Below the second level | the back control and the path stay |
-| Detail column | `library_books_outlined` 40 `outline`, 12, then "3 selected" 15 / w600 `onSurface`, centred; no note's buttons in the toolbar, the search field stays |
+| Detail column | `library_books_outlined` 40 `outline`, 12, then "3 selected" 15 / w600 `onSurface`, letter spacing 0, where the glyph and the words of an empty column stand (§7); 12 under them a text button, "Clear selection". No note's buttons in the toolbar, the search field stays |
+| The same, nothing picked in the mode | "Click rows to select them", and the button is "Cancel"; the toolbar says "0 selected". At a zoom of 2.0 in the 700 window the sentence takes two lines, and glyph and words stand half a line higher |
 
 ## 6. Search
 
@@ -162,7 +167,9 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Element | Role and label | Identifier |
 | --- | --- | --- |
 | Toolbar title | heading, level 1 (`AppBarHeading`); the subtitle read after it. The search field is not a heading | |
-| Buttons | button, tooltip as label | `create-folder`, `create-note`, `folder-more`, `selection-label`; new ids for the other selection buttons |
+| Buttons | button, tooltip as label | `create-folder`, `create-note`, `folder-more`, `selection-label`; `selection-move`, `-send-copy`, `-delete`, in More as in the bar |
+| The detail's count | read out as it changes (`liveRegion`), the toolbar's is not; its button | `selection-cancel` |
+| Custom Order in a sort menu | as the other choices | `browser-sort-folder-custom`, `browser-sort-note-custom` |
 | Back / path | button, value = the title it leads to / button, the full path | `shell-list-back` / new `shell-list-path` |
 | Row | button; `selected` for the current and for the selected row | `browser-row-<id>`, `browser-drag-handle-<n>` |
 | A row's menu | the phone's action ids, and `row-action-label`; on a partner's folder one entry, off, whose label says why | `row-action-reason` |
@@ -170,7 +177,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Its chevron | button, `expanded`, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
 | Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
 
-New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels.
+New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels · "Click rows to select them" / "Zum Auswählen auf Zeilen klicken" / "Fă clic pe rânduri pentru a le selecta" · "Clear selection" / "Auswahl aufheben" / "Anulează selecția".
 
 ## 10. What stays
 
