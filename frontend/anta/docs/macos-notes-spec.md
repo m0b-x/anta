@@ -34,9 +34,8 @@ The subtitle is `folderAndNoteCount`, `folderCountLabel` or `noteCountLabel`, th
 | Root | the same; New note stays in place, disabled (`onSurface` at 38 %) |
 | All notes, Recent | More |
 | A partner's folder | New folder and New note disabled; the partner line stays, under the toolbar |
-| Any folder, sidebar folded | New note · More, with New folder and Search as More's first entries (N19) |
-| Root, sidebar folded | New folder · More, with Search as More's first entry (N18, N19) |
-| All notes, Recent, sidebar folded | More, with Search as its first entry |
+| Any folder, sidebar folded | New note · More, with New folder as More's first entry |
+| Root, sidebar folded | New folder · More (N18) |
 
 More loses Settings and gains Refresh. It keeps the badge with the number of recent moves, offset (8, −7) so that the glyph stays readable (`toolbarBadgeOffset`).
 
@@ -80,7 +79,7 @@ A partner's face without a photo stands on a `rowGroup` disc while its row is fi
 | Selected | the same fill and colours; no check glyph; the folder's glyph and count stay as they are. While a selection is active the current fill is not drawn, so the fill always marks what the detail column is about |
 | Focused by the keys | a 2 pt `primary` ring inside the row's edge, radius 8, over a fill if there is one; only in the traditional highlight mode; the InkWell's `focusColor` is transparent. New `focusRingWidth` 2 |
 | Drop target | the ring and the fill together; what is dragged is a chip with the count, 12 to the right of the pointer and 8 below it (`dragChipOffset`), 10 and 5 around its words (`dragChipPadding`) |
-| Dragged | what goes with the drag at 40 % (`draggedOpacity`). Lifted by a handle, the row has their number over its fill's start corner, 2 in and 6 above it: 11 / bold `onPrimary` on `primary`, 6 and 2 around it (`dragBadge…`) |
+| Dragged | what goes with the drag at 40 % (`draggedOpacity`). Lifted by a handle, the row has their number over its fill's start corner, 2 in and 6 above it: 11 / bold `onPrimary` on `primary`, 6 and 2 around it (`dragBadge…`), clamped as the toolbar's text (§8) to stay off the title |
 | A partner's, while rows are picked | the row at 38 % (`FormMetrics.disabledOpacity`), its ring at full strength |
 | Divider next to a filled or ringed row | not painted, above and below; its 1 pt stays, so nothing moves |
 
@@ -126,21 +125,23 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 | Focused | the same, with a 2 pt `primary` ring inside its edge | `focusRingWidth` |
 | With text | 13 `onSurface`; clear `cancel_rounded` 14 `onSurfaceVariant` in a 28 square at the end, only while there is text | |
 
-**List toolbar while there is a query:** title "Search", the number of results (`noteCountLabel`) as subtitle, no buttons, no back control and no path.
+**List toolbar while there is an answer:** title "Search", no buttons, no back control and no path. The subtitle is the number of notes (`noteCountLabel`), "100+ notes" at a hundred, the most that are listed (`noteCountOrMore`, `SearchConstants.windowHitLimit`), and "… in all folders" while the chip is there and off (`notesInAllFolders`).
 
-**Scope strip** under it: min 36 (`FormMetrics.chipTapTarget`), horizontal 18, vertical 4, scrolling sideways when it is too long.
+**Scope strip** under it: min 36 (`FormMetrics.chipTapTarget`), horizontal 18, vertical 4, scrolling sideways when it is too long, by a wheel that turns up and down too. The keys in it are said by the ring alone; its `focusColor` is transparent.
 
 | Element | Value |
 | --- | --- |
-| Scope chip | the folder's name; 28 high, radius 8, horizontal padding 10, text 12, glyph 14, 6 between (`FormMetrics.chipHeight`, `chipRadius`, `chipFontSize`, `chipGlyphSize`); at most 2/3 of the strip, then ellipsis |
+| Scope chip | the folder's name; 28 high, radius 8, horizontal padding 10, text 12, glyph 14, 6 between (`FormMetrics.chipHeight`, `chipRadius`, `chipFontSize`, `chipGlyphSize`); at most half of the strip, then ellipsis (`searchChipShare`), so that with many colours one is cut by the edge and says there are more |
 | Off (default) | 1 pt `outlineVariant`, `folder_outlined`, text and glyph `onSurfaceVariant` |
 | On | fill `secondaryContainer`, `check_rounded` in the same slot, text and glyph `onSecondaryContainer`; the width does not change |
 | Absent | when the search began on Root, All notes or Recent |
-| Label dots | after 10, a 1 × 18 `rowDivider`, and 10: the phone's dots, 12 in 28 targets, with the phone's selected ring. The phone's "Everywhere" chip is not shown |
+| Label dots | after 10, a 1 × 18 `rowDivider`, and 10: the phone's dots, 12 in 28 targets, with the phone's selected ring. The phone's "Everywhere" chip is not shown. Without the scope chip the strip begins at 10 (`searchDotsStart`), which puts the first dot at 18, under the bar's text |
 
-**Result row**: a note row of §3 (min 50, same states). First line the title; second line the folder's name w500 in the title's colour, at most half the line, then " · " and the snippet in `onSurfaceVariant`. The snippet starts at most 12 characters before the hit, with "…" where it was cut (new `searchHitLead` 12, in `lib/constants/search_constants.dart`). A hit is `primary` at 20 % behind the text (new `searchHitTint` 0.20), its letters `onSurface`, or `onSecondaryContainer` on the current row. The phone's hit colour, `primaryContainer`, cannot be told from the current row's fill (1.00:1). The headers "Titles" and "In text" stay, as section labels.
+**Result row**: a note row of §3 (min 50, same states). First line the title; second line the folder's name w500 in the title's colour, at most a third of the line (`searchFolderShare`), then " · " and the snippet in `onSurfaceVariant`. The snippet is the place in the text that says most of what the title does not, its words at most 40 characters from the first (`searchHitReach`). It starts at most 12 characters before the hit, with "…" where it was cut (new `searchHitLead` 12, in `lib/constants/search_constants.dart`). A title is cut in the same way where its first hit would be past the line's end, and is whole in its tooltip and its semantics. Every word looked for is marked in both lines, words with nothing but spaces between them as one. A hit is `primary` at 20 % behind the text (new `searchHitTint` 0.20), its letters `onSurface`, or `onSecondaryContainer` on the current row. The phone's hit colour, `primaryContainer`, cannot be told from the current row's fill (1.00:1). The headers "Titles" and "In text" stay, as section labels.
 
 **No results**: §7's form with `search_off_rounded` and `noSearchResults`; the strip stays above it.
+
+**While the index is behind** (`searchStillIndexing`): over the first header, with 6 above it and 14 below (`listTopPadding`, `RowMetrics.groupGap`), or it reads as a line of that header.
 
 ## 7. Empty states
 
@@ -159,7 +160,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | A menu's entry | 4 above and below its text (`FormMetrics.menuRowPadding`): 28, 28, 38; more where the text takes two lines |
 | Path line, chips, section labels | grow with the zoom; the path line and the strip push the list down |
 | Sidebar count | not painted from 1.3, on All notes and on every folder, but still spoken: the name needs the room (128 pt instead of 105) |
-| Result row | from 1.5, three lines: title, folder, snippet, so that the hit stays in view; 117 at 2.0 |
+| Result row | from 1.5, three lines: title, folder, snippet, so that the hit stays in view; 119 at 2.0 |
 | Under `foldWidth` (1000) | the sidebar folds: the shorter button sets of §2 and §5, the field at 140 |
 
 ## 9. Semantics and strings
@@ -177,7 +178,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Its chevron | button, `expanded`, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
 | Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
 
-New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels · "Click rows to select them" / "Zum Auswählen auf Zeilen klicken" / "Fă clic pe rânduri pentru a le selecta" · "Clear selection" / "Auswahl aufheben" / "Anulează selecția".
+New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels · "Click rows to select them" / "Zum Auswählen auf Zeilen klicken" / "Fă clic pe rânduri pentru a le selecta" · "Clear selection" / "Auswahl aufheben" / "Anulează selecția" · "{count}+ notes" / "{count}+ Notizen" / "{count}+ de notițe" · "{notes} in all folders" / "{notes} in allen Ordnern" / "{notes} în toate folderele".
 
 ## 10. What stays
 
