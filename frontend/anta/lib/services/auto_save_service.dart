@@ -388,6 +388,13 @@ class AutoSaveService {
       content.length == _savedContentLength &&
       content.hashCode == _savedContentHash;
 
+  /// [isSavedContent] as it answers now, whatever is saved later.
+  bool Function(String content) get savedContentNow {
+    final length = _savedContentLength;
+    final hash = _savedContentHash;
+    return (content) => content.length == length && content.hashCode == hash;
+  }
+
   /// The write [onSave] was asked for is going out now.
   ///
   /// Everything [onSave] does before this — a hold the page kept the write

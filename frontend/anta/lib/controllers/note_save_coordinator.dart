@@ -330,6 +330,10 @@ class NoteSaveCoordinator {
   /// whose body equals it changed something else (record §3.9, H1).
   bool isSavedContent(String content) => _autoSave.isSavedContent(content);
 
+  /// [isSavedContent] as it answers now, whatever a write still out lands.
+  bool Function(String content) get savedContentNow =>
+      _autoSave.savedContentNow;
+
   /// Whether [title] is the one last loaded or written; before the text has
   /// loaded, the one the page opened with.
   bool isSavedTitle(String title) => _autoSave.isSavedTitle(title);
@@ -625,25 +629,33 @@ class NoteSaveCoordinator {
     if (isWritten) return null;
     final title = _title();
     final content = _content();
+    final wasStored = _autoSave.isSavedContent(content);
     return (
       title: title,
       content: content,
-      settled: () => _settled(title, content),
+      isWriting: _autoSave.inFlightSave != null,
+      settled: () => _settled(title, content, wasStored: wasStored),
     );
   }
 
   /// Waits for the writes still out — a save, a create — and says where
   /// [title] and [content] belong, which of them those writes left behind, and
   /// what text the row holds if nobody but this page has written it.
-  Future<LateNoteTarget> _settled(String title, String content) async {
+  Future<LateNoteTarget> _settled(
+    String title,
+    String content, {
+    required bool wasStored,
+  }) async {
     while (_autoSave.inFlightSave != null) {
       await _autoSave.inFlightSave;
     }
     if (_effectiveNoteId case final id?) {
+      final isStored = _autoSave.isSavedContent(content);
       return (
         noteId: id,
         title: !_autoSave.isSavedTitle(title),
-        body: !_autoSave.isSavedContent(content),
+        body: !isStored,
+        landedLate: isStored && !wasStored,
         untold: false,
         isBaseline: _autoSave.isSavedContent,
       );
@@ -658,6 +670,8 @@ class NoteSaveCoordinator {
       noteId: _createdId,
       title: title != _createdTitle,
       body: content != _createdContent,
+      // No list had that note to open it from.
+      landedLate: false,
       untold: false,
       isBaseline: (content) => content == _createdContent,
     );

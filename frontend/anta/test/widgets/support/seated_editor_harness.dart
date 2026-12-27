@@ -101,16 +101,27 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// While true no note can be read, though the database is open.
   bool failsReads = false;
 
-  void _ensureReadable() {
-    _ensureOpen();
+  void _ensureReadable([int? sentOver]) {
+    _ensureOpen(sentOver);
     if (failsReads) throw StateError('the row cannot be read');
   }
 
   /// While true the database under it is closed, and nothing is answered.
-  bool isClosed = false;
+  bool get isClosed => _isClosed;
+  bool _isClosed = false;
+  set isClosed(bool value) {
+    if (value) _connection++;
+    _isClosed = value;
+  }
 
-  void _ensureOpen() {
-    if (isClosed) throw StateError('the database is closed');
+  /// Counts the connections to a database. What was sent over one that has
+  /// closed since fails, and is done in no database, whichever is open by then.
+  int _connection = 0;
+
+  void _ensureOpen([int? sentOver]) {
+    if (isClosed || (sentOver ?? _connection) != _connection) {
+      throw StateError('the database is closed');
+    }
   }
 
   /// The ids of the notes a page created, oldest first.
@@ -255,18 +266,22 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   @override
   Future<LazyNote?> loadNoteWithContent(String noteId) async {
-    // Read, then held: what a page is answered can be older than the row.
+    final sentOver = _connection;
+    // Read, then held: what a page is answered can be older than the row. It is
+    // of the database that was asked, whichever is open by then.
+    final held = heldReads;
     final row = _rows[noteId];
-    await (heldReads ?? loadGate)?.future;
+    await (held ?? loadGate)?.future;
     await _untilOver();
-    _ensureReadable();
-    return heldReads == null ? _rows[noteId] : row;
+    _ensureReadable(held == null ? sentOver : null);
+    return held == null ? _rows[noteId] : row;
   }
 
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    final sentOver = _connection;
     await _untilOver();
-    _ensureReadable();
+    _ensureReadable(sentOver);
     return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
   }
 
@@ -288,9 +303,11 @@ class NoteShelf extends Fake implements NoteStorageService {
     required String title,
     String? excludeId,
   }) async {
+    final sentOver = _connection;
     titlesLookedUpIn.add(folderId);
     await titleGate?.future;
     await _untilOver();
+    _ensureOpen(sentOver);
     return takenTitles.contains(title);
   }
 
@@ -305,9 +322,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     required String content,
     ItemLabel label = ItemLabel.none,
   }) async {
+    final sentOver = _connection;
     await createGate?.future;
     await _untilOver();
-    _ensureOpen();
+    _ensureOpen(sentOver);
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
     return _announce(
@@ -342,9 +360,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     NoteMetadata? current,
     String? onlyOver,
   }) async {
+    final sentOver = _connection;
     await updateGate?.future;
     await _untilOver();
-    _ensureOpen();
+    _ensureOpen(sentOver);
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
@@ -366,10 +385,30 @@ class NoteShelf extends Fake implements NoteStorageService {
   bool isDeleted(String id) => _deleted.contains(id);
 
   /// What the notes that are there hold, by their ids.
-  Map<String, String> get live => {
-    for (final MapEntry(key: id, value: row) in _rows.entries)
-      if (!_deleted.contains(id)) id: row.content ?? '',
+  Map<String, String> get live => _liveOf(_rows, _deleted);
+
+  /// [live] of [database], whichever one is open.
+  Map<String, String> liveIn(String database) {
+    final (rows, deleted) = _shelves[database]!;
+    return _liveOf(rows, deleted);
+  }
+
+  static Map<String, String> _liveOf(
+    Map<String, LazyNote> rows,
+    Set<String> deleted,
+  ) => {
+    for (final MapEntry(key: id, value: row) in rows.entries)
+      if (!deleted.contains(id)) id: row.content ?? '',
   };
+
+  /// Runs [act], a change made in the list, once what was sent to the database
+  /// before it is through, a merge's transaction too.
+  Future<void> inTurn(void Function() act) async {
+    final sentOver = _connection;
+    await updateGate?.future;
+    await _untilOver();
+    if (!isClosed && sentOver == _connection) act();
+  }
 
   /// While a merge's transaction runs: whoever writes or reads waits for it.
   Completer<void>? transaction;

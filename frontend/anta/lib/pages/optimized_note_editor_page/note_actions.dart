@@ -107,7 +107,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     // After the write, which it never delays: that one may have gone over a
     // text just merged, whose page of changes is announced a moment later. The
     // app would end in between, and the text never come again.
-    await OpenNoteRegistry.announcing;
+    await _announcing;
     if (!mounted || (_remoteBusy == 0 && _unfiled.isEmpty)) return;
     await _remoteWork;
     if (mounted) await _retryUnfiled();
@@ -123,10 +123,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// be handled, and the claim on one that is not announced yet.
   ///
   /// Even a page that is written, and claimed nothing, hands one on while a
-  /// page of changes is committed and not announced yet: its text may have
-  /// landed over one of them. One with a write still out listens until that has
-  /// landed and what is being announced by then is over: the write may wait
-  /// behind a merge not committed by now, or go over one announced before it.
+  /// change of its note is committed and not announced yet: its text may have
+  /// landed over it. One with a write still out listens until that has landed
+  /// and what is being announced by then is over, with a claim as without one:
+  /// the write may wait behind a merge not committed by now, or go over one
+  /// announced before it.
   ///
   /// Over another database as well, where the writer holds it all until the
   /// page's own is back; of a database that was deleted nothing is left to keep.
@@ -136,9 +137,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   void _handOverUnwritten() {
     final note = _saves.takeUnwritten();
     final undealtWith = _undealtWith();
-    final announcing = note == null && _saves.bodyLandings == 0
-        ? null
-        : OpenNoteRegistry.announcing;
+    final announcing = _announcing;
     if (note == null &&
         undealtWith.isEmpty &&
         _claim == null &&
@@ -166,8 +165,10 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
             (
               title: note.title,
               content: note.content,
+              isWriting: note.isWriting,
               settled: () => _settledWithFilings(note),
             ),
+            noteId: noteId,
             folderId: _folderId,
             onKept: tellKept,
             database: _database,
@@ -214,22 +215,19 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       );
     }
     if (noteId == null) return;
-    if (_claim != null) {
-      return writer.awaitMerge(
-        mergeInto(noteId, claimed: true),
-        database: _database,
-        isPast: _isUnsettled,
-        overwritten: goneOver(_claimLandings),
-      );
-    }
+    final claimed = _claim != null;
     final until = note == null
-        ? announcing
-        : note.settled().then((_) => OpenNoteRegistry.announcing);
-    if (until == null || !_isInItsDatabase()) return;
+        ? (claimed ? null : announcing)
+        : note.settled().then((_) => OpenNoteRegistry.announcing(noteId));
+    if (!claimed && (until == null || !_isInItsDatabase())) return;
+    final isKnown = _baselineNow;
     writer.awaitMerge(
-      mergeInto(noteId, claimed: false),
+      mergeInto(noteId, claimed: claimed),
+      database: _database,
+      isPast: claimed && _isUnsettled,
       until: until,
-      overwritten: goneOver(_saves.bodyLandings),
+      overwritten: goneOver(claimed ? _claimLandings : _saves.bodyLandings),
+      isKnown: isKnown,
     );
   }
 
@@ -260,6 +258,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       noteId: kept.note.id,
       title: note.title != kept.note.title,
       body: note.content != kept.content,
+      landedLate: false,
       untold: true,
       isBaseline: (content) => content == kept.content,
     );

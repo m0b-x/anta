@@ -42,25 +42,36 @@ void main() {
   tearDown(DatabaseLifecycle.notifyDatabaseReplaced);
 
   /// Hands over a page whose note held 'alpha' under 'Log' when it last
-  /// loaded or saved it.
+  /// loaded or saved it. [created] is the note of one whose create had not
+  /// answered as it went.
   Future<bool> write({
     String? noteId = 'a',
+    String? created,
     String title = 'Log',
     String content = 'alpha typed',
     bool untold = false,
+    bool landedLate = false,
+    bool isWriting = false,
+    Future<void>? until,
     VoidCallback? onKept,
   }) => writer.write(
     (
       title: title,
       content: content,
-      settled: () async => (
-        noteId: noteId,
-        title: title != 'Log',
-        body: content != 'alpha',
-        untold: untold,
-        isBaseline: (String content) => content == 'alpha',
-      ),
+      isWriting: isWriting,
+      settled: () async {
+        await until;
+        return (
+          noteId: created ?? noteId,
+          title: title != 'Log',
+          body: content != 'alpha' && !landedLate,
+          landedLate: landedLate,
+          untold: untold,
+          isBaseline: (String content) => content == 'alpha',
+        );
+      },
     ),
+    noteId: noteId,
     folderId: 'f',
     onKept: onKept,
   );
@@ -105,10 +116,12 @@ void main() {
         writer.write((
           title: 'Log',
           content: 'alpha typed',
+          isWriting: false,
           settled: () async => (
             noteId: 'a',
             title: true,
             body: true,
+            landedLate: false,
             untold: false,
             isBaseline: (String content) => content == 'alpha',
           ),
@@ -141,10 +154,12 @@ void main() {
           writer.write((
             title: 'Log',
             content: typed,
+            isWriting: false,
             settled: () async => (
               noteId: 'a',
               title: false,
               body: true,
+              landedLate: false,
               untold: false,
               isBaseline: (String content) => content == 'one\ntwo\nthree',
             ),
@@ -182,10 +197,12 @@ void main() {
         writer.write((
           title: 'Squat log',
           content: '',
+          isWriting: false,
           settled: () async => (
             noteId: 'a',
             title: true,
             body: false,
+            landedLate: false,
             untold: false,
             isBaseline: (String content) => content.isEmpty,
           ),
@@ -277,6 +294,137 @@ void main() {
           'a': ('Log', 'alpha'),
           'new-1': ('Log (2)', 'alpha typed'),
         });
+      });
+    });
+
+    test('the page\'s own write landed under an editor that had the note open '
+        'again, even when keeping the text fails first', () {
+      fakeAsync((async) {
+        notes.put('a', 'alpha typed', title: 'Log');
+        openEditorOn('a');
+        notes.failsCreates = true;
+        var kept = 0;
+        bool? isKept;
+        write(landedLate: true, onKept: () => kept++).then((it) => isKept = it);
+        async.flushMicrotasks();
+        expect(notes.rows, hasLength(1));
+        expect(isKept, isNull);
+
+        notes.failsCreates = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows, {
+          'a': ('Log', 'alpha typed'),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+        expect((isKept, kept), (true, 1));
+        expect(notes.updates, 0);
+      });
+    });
+
+    test('the page\'s own write landed under that of a page opened since, '
+        'which is gone as well', () {
+      fakeAsync((async) {
+        final first = Completer<void>();
+        final second = Completer<void>();
+        write(landedLate: true, until: first.future);
+        write(
+          content: 'alpha anew',
+          landedLate: true,
+          isWriting: true,
+          until: second.future,
+        );
+        notes.put('a', 'alpha typed', title: 'Log');
+        first.complete();
+        async.flushMicrotasks();
+        notes.put('a', 'alpha anew', title: 'Log');
+        second.complete();
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Log', 'alpha anew'),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
+    test('a page opened since has gone with a write out, be it before the text '
+        'is tried again or during its write', () {
+      fakeAsync((async) {
+        final landing = Completer<void>();
+        void goWithWriteOut() => write(
+          content: 'alpha anew',
+          landedLate: true,
+          isWriting: true,
+          until: landing.future,
+        );
+
+        notes.fails = true;
+        write();
+        async.flushMicrotasks();
+        goWithWriteOut();
+        notes.fails = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows, {
+          'a': ('Log', 'alpha'),
+          'new-1': ('Log (2)', 'alpha typed'),
+        });
+
+        final gate = notes.gate = Completer<void>();
+        write(content: 'alpha typed again');
+        async.flushMicrotasks();
+        goWithWriteOut();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(notes.rows['new-2'], ('Log (3)', 'alpha typed again'));
+      });
+    });
+
+    test('and not where that page has nothing out, for its text is the one '
+        'beside it, or is of another note', () {
+      fakeAsync((async) {
+        notes.put('b', 'beta', title: 'Other');
+        final landed = Completer<void>();
+        write(landedLate: true, until: landed.future);
+        write(content: 'alpha anew', until: landed.future);
+        write(noteId: 'b', content: 'alpha', isWriting: true);
+        notes.put('a', 'alpha typed', title: 'Log');
+        landed.complete();
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Log', 'alpha typed'),
+          'b': ('Other', 'beta'),
+          'new-1': ('Log (2)', 'alpha anew'),
+        });
+      });
+    });
+
+    test('and none of two new notes, whose pages say no name', () {
+      fakeAsync((async) {
+        write(noteId: null, created: 'a');
+        write(noteId: null, title: 'Two', content: 'two', isWriting: true);
+        async.flushMicrotasks();
+        expect(notes.rows, {
+          'a': ('Log', 'alpha typed'),
+          'new-1': ('Two', 'two'),
+        });
+      });
+    });
+
+    test('and not one that landed before an editor opened, or before the page '
+        'went, or that was emptied', () {
+      fakeAsync((async) {
+        notes.put('a', 'alpha typed', title: 'Log');
+        final gate = notes.readGate = Completer<void>();
+        write(landedLate: true);
+        async.flushMicrotasks();
+        openEditorOn('a');
+        gate.complete();
+        async.flushMicrotasks();
+        write(content: 'alpha', title: 'Renamed');
+        write(content: '', landedLate: true);
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+        expect(unsavedWork.hasUnwritten, isFalse);
       });
     });
 
@@ -537,6 +685,21 @@ void main() {
       });
     }
 
+    test('of a note that is gone once it can be read again has the other '
+        'device\'s text filed, which nobody could look for before', () {
+      fakeAsync((async) {
+        notes.failsReads = true;
+        expect(filedOver(async, 'mine'), isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        notes
+          ..failsReads = false
+          ..deleted.add('a');
+        async.elapse(const Duration(seconds: 4));
+        expect(notes.rows['new-1']!.$2, 'theirs');
+        expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
     test('has the claimed text filed though the page\'s title waits on for a '
         'note that cannot be read', () {
       fakeAsync((async) {
@@ -735,14 +898,43 @@ void main() {
         });
       });
 
-      test('has the other text left to an editor that is open again', () {
+      test('has the other text filed though an editor is open again, which '
+          'hears of it, and not that the page\'s is over it', () {
+        fakeAsync((async) {
+          for (final (row, filed) in [('mine', 1), ('theirs', 1)]) {
+            notes.rows.clear();
+            notes.put('a', row, title: 'Log');
+            listen();
+            openEditorOn('a');
+            notes.announce(changed('theirs'));
+            async.flushMicrotasks();
+            expect(notes.rows, hasLength(1 + filed));
+            expect(notes.rows.values.map((row) => row.$2).toSet(), {
+              'mine',
+              'theirs',
+            });
+          }
+        });
+      });
+
+      test('has nothing filed for a merge that brings what the page\'s text '
+          'was based on: it changed something else', () {
         fakeAsync((async) {
           notes.put('a', 'mine', title: 'Log');
-          listen();
-          openEditorOn('a');
-          notes.announce(changed('theirs'));
-          async.flushMicrotasks();
-          expect(notes.rows, hasLength(1));
+          for (final claimed in [true, false]) {
+            final written = Completer<void>();
+            writer.awaitMerge(
+              merge(claimed: claimed),
+              until: written.future,
+              isKnown: (text) => text == 'old',
+            );
+            notes.announce(changed('old'));
+            async.flushMicrotasks();
+            expect(notes.rows, hasLength(1));
+            written.complete();
+            async.flushMicrotasks();
+            expect(unsavedWork.hasUnwritten, isFalse);
+          }
         });
       });
 
@@ -776,6 +968,67 @@ void main() {
         });
       });
 
+      test('is one of several where a write of the page\'s is still out, and '
+          'the claim is over with the first', () {
+        fakeAsync((async) {
+          final written = Completer<bool>();
+          var landings = 0;
+          notes.put('a', 'theirs', title: 'Log');
+          writer.awaitMerge(
+            merge(claimed: true, keptBeside: written.future),
+            until: written.future,
+            overwritten: (_) => landings > 0,
+          );
+          notes.announce(changed('theirs'));
+          async.flushMicrotasks();
+          expect(notes.isHeard, isTrue);
+          expect(writer.takeBack('a', 'mine'), isFalse);
+
+          notes
+            ..put('a', 'theirs, later', title: 'Log')
+            ..announce(changed('theirs, later'));
+          async.flushMicrotasks();
+          expect(notes.rows, hasLength(1), reason: 'the write is still out');
+
+          landings++;
+          notes.put('a', 'mine', title: 'Log');
+          written.complete(false);
+          async.flushMicrotasks();
+          expect(
+            [for (final (_, body) in notes.rows.values) body],
+            ['mine', 'theirs', 'theirs, later'],
+          );
+          expect(notices, 0);
+          expect(notes.isHeard, isFalse);
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+
+      for (final (which, end) in [
+        ('released', () => OpenNoteRegistry.release('a')),
+        ('taken back', () => expect(writer.takeBack('a', 'mine'), isTrue)),
+      ]) {
+        test('is still listened for while a write of the page\'s is out, '
+            'though the claim is $which', () {
+          fakeAsync((async) {
+            final written = Completer<void>();
+            notes.put('a', 'mine', title: 'Log');
+            writer.awaitMerge(merge(claimed: true), until: written.future);
+            end();
+            expect(notes.isHeard, isTrue);
+            notes.announce(changed('theirs'));
+            async.flushMicrotasks();
+            expect(notes.rows['new-1']!.$2, 'theirs');
+            expect(notices, 0);
+
+            written.complete();
+            async.flushMicrotasks();
+            expect(notes.isHeard, isFalse);
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+      }
+
       test('and is past already is judged by the note, at once', () {
         fakeAsync((async) {
           notes.put('a', 'theirs', title: 'Log');
@@ -783,6 +1036,24 @@ void main() {
           expect(notes.isHeard, isFalse);
           async.flushMicrotasks();
           expect(notes.rows['new-1']!.$2, 'mine');
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+
+      test('and was claimed by two pages is filed once, and the text of each '
+          'that the note does not hold', () {
+        fakeAsync((async) {
+          notes.put('a', 'second', title: 'Log');
+          writer
+            ..awaitMerge(merge(claimed: true))
+            ..awaitMerge(merge(held: 'second', claimed: true));
+          notes.announce(changed('theirs'));
+          async.flushMicrotasks();
+          expect(
+            [for (final (_, body) in notes.rows.values) body],
+            ['second', 'theirs', 'mine'],
+          );
+          expect(notes.isHeard, isFalse);
           expect(unsavedWork.hasUnwritten, isFalse);
         });
       });
@@ -846,6 +1117,95 @@ void main() {
             });
           });
         }
+
+        test('is listened for until the writes of both of two pages are over, '
+            'the first of which comes last', () {
+          fakeAsync((async) {
+            final first = Completer<bool>();
+            var landings = 0;
+            notes.put('a', 'second', title: 'Log');
+            writer
+              ..awaitMerge(
+                merge(keptBeside: first.future),
+                until: first.future,
+                overwritten: (_) => landings > 0,
+              )
+              ..awaitMerge(
+                merge(held: 'second', keptBeside: Future.value(false)),
+                until: Future.value(),
+              );
+            async.flushMicrotasks();
+            expect(notes.isHeard, isTrue);
+            notes
+              ..put('a', 'theirs', title: 'Log')
+              ..announce(changed('theirs'));
+            async.flushMicrotasks();
+            expect(notes.rows, hasLength(1));
+
+            landings++;
+            notes.put('a', 'mine', title: 'Log');
+            first.complete(false);
+            async.flushMicrotasks();
+            expect(
+              [for (final (_, body) in notes.rows.values) body],
+              ['mine', 'theirs'],
+            );
+            expect(notes.isHeard, isFalse);
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+
+        test('is filed once where another page of the note went with a '
+            'claim', () {
+          fakeAsync((async) {
+            final announced = Completer<void>();
+            notes.put('a', 'second', title: 'Log');
+            writer
+              ..awaitMerge(merge(claimed: true), overwritten: (_) => true)
+              ..awaitMerge(
+                merge(held: 'second'),
+                until: announced.future,
+                overwritten: (_) => true,
+              );
+            notes.announce(changed('theirs'));
+            announced.complete();
+            async.flushMicrotasks();
+            expect(
+              [for (final (_, body) in notes.rows.values) body],
+              ['second', 'theirs', 'mine'],
+            );
+            expect(notes.isHeard, isFalse);
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
+
+        test('is judged for one that claimed it only once the writes of the '
+            'other are over, and by the texts of both', () {
+          fakeAsync((async) {
+            final written = Completer<bool>();
+            notes.put('a', 'theirs', title: 'Log');
+            writer
+              ..awaitMerge(
+                merge(claimed: true, keptBeside: Future.value(false)),
+              )
+              ..awaitMerge(
+                merge(held: 'second', keptBeside: written.future),
+                until: written.future,
+              );
+            notes.announce(changed('theirs'));
+            async.flushMicrotasks();
+            expect(notes.rows, hasLength(1));
+
+            notes.put('a', 'second', title: 'Log');
+            written.complete(false);
+            async.flushMicrotasks();
+            expect(
+              [for (final (_, body) in notes.rows.values) body],
+              ['second', 'theirs', 'mine'],
+            );
+            expect(unsavedWork.hasUnwritten, isFalse);
+          });
+        });
 
         test('is over with the announcement, or another database, and has '
             'left a claim on the note alone', () {
@@ -1171,10 +1531,12 @@ void main() {
           (
             title: 'Log',
             content: 'alpha typed',
+            isWriting: false,
             settled: () async => (
               noteId: 'a',
               title: false,
               body: true,
+              landedLate: false,
               untold: false,
               isBaseline: (String content) => content == 'alpha',
             ),
@@ -1186,6 +1548,25 @@ void main() {
         expect(notes.updates, 0);
         expect(unsavedWork.hasUnwritten, isTrue);
 
+        comeBack();
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+      });
+    });
+
+    test('a text is not passed over for a page of that one, though its note '
+        'has the same id', () {
+      fakeAsync((async) {
+        notes.fails = true;
+        write();
+        async.flushMicrotasks();
+        leave();
+        notes.fails = false;
+        write(content: 'alpha anew', isWriting: true);
+        async.flushMicrotasks();
+        expect(notes.rows, {'a': ('Log', 'alpha anew')});
+
+        notes.put('a', 'alpha', title: 'Log');
         comeBack();
         async.flushMicrotasks();
         expect(notes.rows, {'a': ('Log', 'alpha typed')});

@@ -55,8 +55,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// ([LateNoteWriter.awaitMerge]).
   Completer<void>? _claim;
 
-  /// How many of the page's writes had landed as [_claim] was made. One that
-  /// lands after that has waited for the merge, and is over it.
+  /// How many of the page's writes had landed as [_claim] was made. One that is
+  /// counted after that has as a rule waited for the merge, and is over it. One
+  /// that was only slow to say so is under it, and the row tells: it holds the
+  /// merged text then.
   int _claimLandings = 0;
 
   void _takeClaim() {
@@ -235,11 +237,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// What [_queueRemote] could not run over another database, oldest first.
   final List<Future<void> Function()> _untilBack = [];
 
-  /// Whether another database has been open since the page last knew what its
-  /// note holds: from the moment that one opens until the row has been read on
-  /// the way back ([_settleByRow]), however often that has to be tried. No
-  /// write goes out before: it could go over a text the page was never told of,
-  /// and that nobody would be told of after it.
+  /// Whether the note may hold a text the page was never told of: from the
+  /// moment another database opens, or the read on the way back from a page
+  /// above has failed, until the row has been read ([_settleByRow]), however
+  /// often that has to be tried. No write goes out before: it could go over
+  /// such a text, and nobody would be told of that after it.
   bool _isUnsettled = false;
 
   /// Has the row looked at now, once more where that has failed before, and
@@ -428,7 +430,16 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _claim != null ||
       _arriving.isNotEmpty ||
       _unfiled.any((filing) => !filing.keepsText) ||
-      (_saves.bodyLandings > 0 && OpenNoteRegistry.announcing != null);
+      _announcing != null;
+
+  /// [OpenNoteRegistry.announcing] of the page's note, null as well for a page
+  /// that has stored no text, which can be over nobody's.
+  Future<void>? get _announcing => switch (_saves.effectiveNoteId) {
+    final noteId? when _saves.bodyLandings > 0 => OpenNoteRegistry.announcing(
+      noteId,
+    ),
+    _ => null,
+  };
 
   /// The updates this page has not dealt with, for whoever does once it is
   /// gone, each with the filing that may still have ended it. None of a page
@@ -468,9 +479,14 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
 
   /// Whether [content] is the text the page last loaded, saved or took over,
   /// which an imported note may hold under other line endings.
-  bool _isBaseline(String content) =>
-      _saves.isSavedContent(content) ||
-      _saves.isSavedContent(withEditorLineEndings(content));
+  bool _isBaseline(String content) => _baselineNow(content);
+
+  /// [_isBaseline] as it answers now, whatever a write still out lands.
+  bool Function(String content) get _baselineNow {
+    final isSaved = _saves.savedContentNow;
+    return (content) =>
+        isSaved(content) || isSaved(withEditorLineEndings(content));
+  }
 
   /// Runs [filing] once — a retry asked while an attempt is still running
   /// joins that attempt, so one filing never creates its note twice.
@@ -485,7 +501,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _unfiled.remove(filing);
     } catch (error, stack) {
       debugPrint('[NoteEditor] filing the synced text failed: $error\n$stack');
-      _raiseFilingFailure(filing);
+      // Cut short by another database it has not failed: it is run once the
+      // page's own is back.
+      if (_isInItsDatabase()) _raiseFilingFailure(filing);
     }
   }
 

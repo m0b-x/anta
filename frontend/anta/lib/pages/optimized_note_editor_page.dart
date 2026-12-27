@@ -375,9 +375,14 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         state == AppLifecycleState.detached) {
       _saveOnLifecycleEvent();
       // A write tries these again ahead of itself. A page with nothing of its
-      // own to write has none, and a phone may end the app from here on.
-      if (_unfiled.isNotEmpty && _isInItsDatabase()) {
-        unawaited(_retryUnfiled());
+      // own to write has none, and a phone may end the app from here on. What is
+      // filed may leave the page's text to be written over the merged one.
+      if (_unfiled.isNotEmpty) {
+        unawaited(
+          _retryUnfiled().then((_) {
+            if (mounted) _saves.saveOnLifecyclePause();
+          }),
+        );
       }
     }
   }
@@ -486,6 +491,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     unawaited(
       reread.catchError((Object e) {
         debugPrint('[NoteEditor] note not read on the way back: $e');
+        if (mounted) {
+          _isUnsettled = true;
+          unawaited(_settle());
+        }
         return null;
       }),
     );

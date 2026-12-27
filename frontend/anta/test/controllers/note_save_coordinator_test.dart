@@ -13,6 +13,7 @@ import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/repositories/note_repository.dart' show NoteRepository;
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/late_note_writer.dart' show LateNoteTarget;
 import 'package:anta/services/note_storage_service.dart';
 
 import '../database/support/db_test_support.dart';
@@ -1278,6 +1279,77 @@ void main() {
         expect(h.events, isEmpty);
 
         h.dispose();
+      });
+    });
+  });
+
+  group('what a page that goes leaves unwritten', () {
+    /// Takes it and lets the page go, then the write it still has out land.
+    ({bool isWriting, bool title, bool body, bool landedLate}) leftBy(
+      FakeAsync async,
+      _Harness h,
+    ) {
+      final left = h.coordinator.takeUnwritten()!;
+      final settled = left.settled();
+      h.dispose();
+      h.updateGate?.complete();
+      late LateNoteTarget target;
+      unawaited(settled.then((it) => target = it));
+      async.flushMicrotasks();
+      return (
+        isWriting: left.isWriting,
+        title: target.title,
+        body: target.body,
+        landedLate: target.landedLate,
+      );
+    }
+
+    test('is no text where its write, still out, lands behind the page', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start()
+          ..type('v1');
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: true,
+        ));
+      });
+    });
+
+    test('is a text that no write is out for', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..type('v1');
+        expect(leftBy(async, h), (
+          isWriting: false,
+          title: false,
+          body: true,
+          landedLate: false,
+        ));
+      });
+    });
+
+    test('is a title, over a text that landed before the page went', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..type('v1');
+        async.elapse(_Harness.debounce);
+        h
+          ..updateGate = Completer<void>()
+          ..rename('Named');
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: false,
+        ));
       });
     });
   });
