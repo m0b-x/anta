@@ -9,14 +9,16 @@ mixin _NoteEditorCommands on _NoteEditorFind {
   late final Map<AppCommandId, AppCommandBinding> _commands = {
     ..._findCommands,
     // Also with nothing to write: a line that is off answers its key with a
-    // beep, and this one is pressed out of habit.
+    // beep, and this one is pressed out of habit. In the preview as well, where
+    // a box can be ticked.
     AppCommandId.save: AppCommandBinding(
       invoke: () => unawaited(_save()),
-      isEnabled: () => _isWritable,
+      isEnabled: () => !_isLoading && !_readOnly && _isInItsDatabase(),
     ),
     AppCommandId.sendCopy: AppCommandBinding(
       invoke: _showExportFormatDialog,
-      isEnabled: () => !_isLoading && !_readOnly && _isStorable,
+      isEnabled: () =>
+          !_isLoading && !_readOnly && _isStorable && _isInItsDatabase(),
     ),
     AppCommandId.undo: _inText(
       const CodeShortcutUndoIntent(),
@@ -57,7 +59,7 @@ mixin _NoteEditorCommands on _NoteEditorFind {
       children: () => [
         for (final shortcut in _shortcuts)
           if (!shortcut.isDefault && shortcut.isVisible)
-            (label: shortcut.label, invoke: () => _handleShortcut(shortcut)),
+            (label: shortcut.label, invoke: () => _pressShortcut(shortcut)),
       ],
       isEnabled: () => _isWritable,
     ),
@@ -75,19 +77,21 @@ mixin _NoteEditorCommands on _NoteEditorFind {
 
   /// Whether the note has a row to be sent by, or gets one from the flush that
   /// goes before the sending: an empty new note does not.
-  bool get _isStorable => _saves.effectiveNoteId != null || !_saves.isWritten;
+  bool get _isStorable => _saves.effectiveNoteId != null || !_saves.isBlank;
 
   /// Whether the menu bar was last told that a new note is [_isStorable].
   bool _toldStorable = false;
 
   /// Writes now what auto-save would write a little later. A new note that
-  /// could not be created is tried again, which else takes another letter.
+  /// could not be created is tried again, which else takes another letter. What
+  /// fails is said: of a new note the bar shows no more than that it is unsaved.
   Future<void> _save() async {
-    try {
-      await _saves.flush();
-    } catch (e) {
-      debugPrint('[NoteEditor] save on request failed: $e');
-    }
+    if (await _saves.saveOnRequest() || !mounted) return;
+    CustomSnackbar.showError(
+      _messageContext,
+      AppLocalizations.of(context)!.saveStatusError,
+      withToolbarOffset: _barIsDocked,
+    );
   }
 
   /// One of Edit's six, by the intent its key has in the text and so through
@@ -102,6 +106,12 @@ mixin _NoteEditorCommands on _NoteEditorFind {
     },
     isEnabled: () => AppCommands.hasKeys(_contentFocusNode) && isEnabled(),
   );
+
+  /// Does what the button of [shortcut] does in the bar.
+  Future<void> _pressShortcut(CustomMarkdownShortcut shortcut) =>
+      shortcut.insertType == CustomMarkdownShortcut.generatorType
+      ? _showGenerator()
+      : _handleShortcut(shortcut);
 
   /// Presses the built-in button [id] of this note's bar, hidden or not, or
   /// the shipped one where the bar has none.
@@ -130,5 +140,12 @@ mixin _NoteEditorCommands on _NoteEditorFind {
     if (_isStorable == _toldStorable) return;
     _toldStorable = !_toldStorable;
     AppCommands.instance.refresh();
+  }
+
+  /// Nor does anything when the note's database closes or is back.
+  @override
+  void _onDatabaseReplaced() {
+    super._onDatabaseReplaced();
+    if (MacLayout.active) AppCommands.instance.refresh();
   }
 }

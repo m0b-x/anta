@@ -7,26 +7,33 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 
+import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/config/default_markdown_shortcuts.dart';
+import 'package:anta/models/checkbox_toggle_info.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/markdown_bar_profile.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/folder_name_index.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/widgets/app_menu_model.dart';
+import 'package:anta/widgets/generator_sheet.dart';
 import 'package:anta/widgets/label_swatch_strip.dart';
 import 'package:anta/widgets/markdown_bar.dart';
+import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_overflow_menu.dart';
 import 'package:anta/widgets/note_search_bar.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -347,6 +354,7 @@ void main() {
         expect(onOf(_others), {
           AppCommandId.previewNote,
           AppCommandId.sendCopy,
+          AppCommandId.save,
         });
         expect(isChecked(AppCommandId.previewNote), isTrue);
         // The preview is a text to copy from and answers for itself.
@@ -424,6 +432,52 @@ void main() {
       await settle(tester);
       expect(isOn(AppCommandId.sendCopy), isTrue);
       expect(read(), greaterThan(0));
+    });
+
+    testNote('for Send a Copy not once that word is taken back again, whether '
+        'the note could be created meanwhile or not', (tester) async {
+      await mount(tester);
+      for (final fails in const [true, false]) {
+        final editor = await app.openNote(tester, id: null);
+        final creating = app.shelf.createGate = Completer<void>();
+        app.shelf.failsCreates = fails;
+        await editor.type(tester, 'w');
+        await settle(tester);
+        final read = tellings();
+        await editor.replaceAll(tester, '');
+        await settle(tester);
+        expect(isOn(AppCommandId.sendCopy), isFalse);
+        expect(read(), greaterThan(0));
+
+        app.shelf.createGate = null;
+        creating.complete();
+        await settle(tester);
+        expect(isOn(AppCommandId.sendCopy), !fails, reason: 'fails: $fails');
+        expect(read(), fails ? 0 : greaterThan(0));
+        app.shelf.failsCreates = false;
+        await app.openNote(tester, id: 'b');
+      }
+    });
+
+    testNote('for neither Save nor Send a Copy while another database is open '
+        'than the note\'s, and the menu bar is told', (tester) async {
+      const stores = {AppCommandId.save, AppCommandId.sendCopy};
+      await mount(tester);
+      await app.switchTo(tester, 'mine');
+      final editor = await app.openNote(tester, id: 'a');
+      await editor.type(tester, '!');
+      expect(onOf(stores), stores);
+
+      final read = tellings();
+      await app.switchTo(tester, 'other');
+      expect(onOf(stores), isEmpty);
+      expect(read(), greaterThan(0));
+      expect(isOn(AppCommandId.bold), isTrue);
+
+      await app.switchTo(tester, 'mine');
+      expect(onOf(stores), stores);
+      expect(read(), greaterThan(0));
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
     });
 
     testNote('for Undo and Redo as they have something, and the menu bar is '
@@ -565,6 +619,178 @@ void main() {
       expect(app.shelf.created, hasLength(1));
       expect(app.shelf.writes, ['one', 'one two']);
     });
+
+    final failed = find.descendant(
+      of: find.byType(OverlaySnackbarBody),
+      matching: find.text('Save failed'),
+    );
+
+    for (final (name, id) in const [('a new note', null), ('a note', 'a')]) {
+      testNote('says that $name could not be written, and nothing once it is', (
+        tester,
+      ) async {
+        await mount(tester);
+        final editor = await app.openNote(tester, id: id);
+        app.shelf
+          ..failsCreates = true
+          ..failsUpdates = true;
+        await editor.type(tester, '!');
+        expect(failed, findsNothing);
+        await run(tester, AppCommandId.save);
+        expect(failed, findsOne);
+        expect(app.shelf.writes, isEmpty);
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        expect(failed, findsNothing);
+
+        app.shelf
+          ..failsCreates = false
+          ..failsUpdates = false;
+        await run(tester, AppCommandId.save);
+        expect(failed, findsNothing);
+        expect(app.shelf.writes, hasLength(1));
+        expect(app.unsavedWork.hasUnwritten, isFalse);
+      });
+    }
+
+    testNote('says nothing of a new note whose words were all taken back', (
+      tester,
+    ) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: null);
+      app.shelf.failsCreates = true;
+      await editor.type(tester, 'w');
+      await settle(tester);
+      await editor.replaceAll(tester, '');
+      await run(tester, AppCommandId.save);
+      expect(failed, findsNothing);
+      expect(app.shelf.created, isEmpty);
+    });
+
+    testNote('pressed again and again while the disk fails leaves the text its '
+        'retries, which are all it has with auto-save off', (tester) async {
+      await tester.runAsync(
+        () async =>
+            (await SettingsService.getInstance()).setAutoSaveEnabled(false),
+      );
+      addTearDown(
+        () async =>
+            (await SettingsService.getInstance()).setAutoSaveEnabled(true),
+      );
+      Future<void> pass(int seconds) async {
+        for (var i = 0; i < seconds; i++) {
+          await tester.pump(const Duration(seconds: 1));
+          await settle(tester, rounds: 1);
+        }
+      }
+
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      app.shelf.failsUpdates = true;
+      await editor.type(tester, '!');
+      for (var i = 0; i < 4; i++) {
+        await run(tester, AppCommandId.save);
+      }
+      expect(editor.saveStatus, SaveStatus.error);
+      await pass(10);
+      app.shelf.failsUpdates = false;
+      expect(app.shelf.writes, isEmpty);
+      await pass(6);
+      expect(app.shelf.writes, ['one two\nthree\nfour!']);
+      expect(editor.saveStatus, SaveStatus.saved);
+    });
+
+    testNote('writes a box ticked in the preview', (tester) async {
+      await allowPreview(tester);
+      await mount(tester);
+      app.shelf.put('tasks', '- [ ] one', title: 'Tasks');
+      final editor = await app.openNote(tester, id: 'tasks');
+      await run(tester, AppCommandId.previewNote);
+      tester
+          .widget<MarkdownPreviewBlocView>(find.byType(MarkdownPreviewBlocView))
+          .onCheckboxToggle!(
+        const CheckboxToggleInfo(start: 2, end: 5, replacement: '[x]'),
+      );
+      await settle(tester);
+      expect(editor.saveStatus, SaveStatus.unsaved);
+      expect(app.shelf.writes, isEmpty);
+      expect(isOn(AppCommandId.save), isTrue);
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.writes, ['- [x] one']);
+      expect(editor.saveStatus, SaveStatus.saved);
+    });
+
+    for (final isClaimed in const [true, false]) {
+      testNote('again and again in the middle of a merge '
+          '${isClaimed ? 'the note has claimed' : 'nobody was asked of'} keeps '
+          'both texts, each once', (tester) async {
+        await mount(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        await editor.type(tester, '!');
+        final merging = app.shelf.transaction = Completer<void>();
+        if (isClaimed) {
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+        }
+        for (var i = 0; i < 3; i++) {
+          await run(tester, AppCommandId.save);
+        }
+        expect(app.shelf.writes, isEmpty);
+        final merged = app.shelf.commitMerge('a', 'theirs');
+        app.shelf.transaction = null;
+        merging.complete();
+        await run(tester, AppCommandId.save);
+
+        app.shelf.announceMerged(merged, 'theirs');
+        await settle(tester);
+        expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+        expect(app.shelf.createdBodies, ['theirs']);
+
+        // A note that claimed the merge writes its text once more behind it.
+        await run(tester, AppCommandId.save);
+        expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+        expect(app.shelf.createdBodies, ['theirs']);
+        expect(editor.saveStatus, SaveStatus.saved);
+        expect(failed, findsNothing);
+      });
+    }
+
+    testNote('files another device\'s text that could not be, and then writes '
+        'its own', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await editor.type(tester, '!');
+      app.shelf.failsCreates = true;
+      app.shelf.merge('a', 'theirs');
+      await settle(tester);
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.created, isEmpty);
+      expect(app.shelf.bodyOf('a'), 'theirs');
+
+      app.shelf.failsCreates = false;
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.createdBodies, ['theirs']);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+      expect(editor.saveStatus, SaveStatus.saved);
+    });
+
+    testNote('on a note deleted elsewhere keeps the text in a new one, and '
+        'writes there from then on', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await editor.type(tester, '!');
+      app.shelf.buryUnannounced('a');
+      await run(tester, AppCommandId.save);
+      expect(failed, findsNothing);
+      app.shelf.announceBuried('a');
+      await settle(tester);
+      expect(app.shelf.createdBodies, ['one two\nthree\nfour!']);
+
+      await editor.type(tester, '?');
+      await run(tester, AppCommandId.save);
+      expect(app.shelf.created, hasLength(1));
+      expect(app.shelf.createdBodies, ['one two\nthree\nfour!?']);
+      expect(editor.saveStatus, SaveStatus.saved);
+    });
   });
 
   group('Format', () {
@@ -661,6 +887,35 @@ void main() {
         expect(editor.text, before);
       });
     }
+
+    testNote('Bold with the keys in the find bar takes the match shown and '
+        'gives the text the keys, and one undo takes it back', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      await giveKeys(tester, editor, _Keys.findBar);
+      final search = tester
+          .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+          .searchController;
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(NoteSearchBar),
+              matching: find.byType(TextField),
+            )
+            .first,
+        'two',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => search.hasMatches && !search.isSearchPending,
+      );
+      await run(tester, AppCommandId.bold);
+      expect(editor.text, 'one **two**\nthree\nfour');
+      expect(editor.focusNode.hasFocus, isTrue);
+      await run(tester, AppCommandId.undo);
+      expect(editor.text, 'one two\nthree\nfour');
+    });
 
     for (final (id, first) in const [
       (AppCommandId.bold, '**one two**'),
@@ -764,6 +1019,50 @@ void main() {
         expect(editor.focusNode.hasFocus, isTrue);
         await run(tester, AppCommandId.undo);
       }
+    });
+
+    testNote('do what their buttons do: one that counts counts once, and one '
+        'of the Generator\'s opens its sheet', (tester) async {
+      late String sets;
+      await tester.runAsync(() async {
+        sets = await (await CounterService.getInstance()).addCounter(
+          name: 'Sets',
+        );
+        app.counters.add(const LoadCounters());
+        await app.counters.stream.firstWhere((state) => state is CounterLoaded);
+      });
+      await mount(
+        tester,
+        shortcuts: [
+          own(
+            'set',
+            'Set',
+            before: 'Set {c1} ',
+            after: '',
+          ).copyWith(counters: [CounterBinding(counterId: sets)]),
+          own(
+            'series',
+            'Series',
+          ).copyWith(insertType: CustomMarkdownShortcut.generatorType),
+        ],
+      );
+      final editor = await app.openNote(tester, id: 'a');
+      textOf(editor).selection = words(0, 4, 7);
+      // A counter starts at one.
+      for (final counted in const ['Set 2 two', 'Set 3 Set 2 two']) {
+        ownLines().first.invoke();
+        await settle(tester);
+        expect(editor.text, 'one $counted\nthree\nfour');
+        textOf(editor).selection = words(0, 4, 4 + counted.length);
+      }
+
+      ownLines().last.invoke();
+      await settle(tester);
+      expect(find.byType(GeneratorSheet), findsOne);
+      expect(editor.text, 'one Set 3 Set 2 two\nthree\nfour');
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
     });
 
     testNote('follow another bar chosen for the note, and what Settings '

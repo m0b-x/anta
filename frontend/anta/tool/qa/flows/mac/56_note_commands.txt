@@ -91,7 +91,7 @@ menu View --has "*Preview Note ⇧⌘P"
 window click id:editor-body
 window key cmd+shift+p
 menu View --has "*✓Preview Note ⇧⌘P"
-menu File --has "Save ⌘S" --has "*Send a Copy…"
+menu File --has "*Save ⌘S" --has "*Send a Copy…"
 menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
 menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
 shot 56_preview

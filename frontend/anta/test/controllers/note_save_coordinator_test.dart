@@ -1283,6 +1283,121 @@ void main() {
     });
   });
 
+  group('saveOnRequest', () {
+    /// Runs it and gives its answer, null while there is none.
+    bool? Function() asked(_Harness h) {
+      bool? answer;
+      unawaited(h.coordinator.saveOnRequest().then((it) => answer = it));
+      return () => answer;
+    }
+
+    test(
+      'is true once the text is stored, and where there is none to store',
+      () {
+        fakeAsync((async) {
+          final h = _Harness.existing()
+            ..updateGate = Completer<void>()
+            ..coordinator.start();
+          h.type('v1');
+          final first = asked(h);
+          async.flushMicrotasks();
+          expect(first(), isNull);
+          h.updateGate!.complete();
+          async.flushMicrotasks();
+          expect(first(), isTrue);
+          final again = asked(h);
+          async.flushMicrotasks();
+          expect(again(), isTrue);
+          expect(h.updates.single.content, 'v1');
+          h.dispose();
+
+          final blank = _Harness()..coordinator.start();
+          final nothing = asked(blank);
+          async.flushMicrotasks();
+          expect(nothing(), isTrue);
+          expect(blank.creates, isEmpty);
+          blank.dispose();
+        });
+      },
+    );
+
+    test('is false where a write failed, a create or the lookup before it, '
+        'and leaves no error behind', () {
+      fakeAsync((async) {
+        final written = _Harness.existing()
+          ..failUpdates = true
+          ..coordinator.start();
+        written.type('v1');
+        final update = asked(written);
+        async.flushMicrotasks();
+        expect(update(), isFalse);
+        written.failUpdates = false;
+        final again = asked(written);
+        async.flushMicrotasks();
+        expect(again(), isTrue);
+        written.dispose();
+
+        for (final lookupFails in [false, true]) {
+          final h = _Harness()..coordinator.start();
+          h
+            ..title = 'Named'
+            ..content = 'draft';
+          if (lookupFails) h.failLookups = 1;
+          final gate = h.createGate = Completer<void>();
+          final create = asked(h);
+          async.flushMicrotasks();
+          if (!lookupFails) gate.completeError(StateError('disk full'));
+          async.flushMicrotasks();
+          expect(create(), isFalse, reason: 'lookup: $lookupFails');
+
+          h.createGate = Completer<void>()..complete();
+          final next = asked(h);
+          async.flushMicrotasks();
+          expect(next(), isTrue);
+          expect(h.creates.last.content, 'draft');
+          h.dispose();
+        }
+      });
+    });
+
+    test('says nothing against a text that is held, or refused by a deleted '
+        'row', () {
+      fakeAsync((async) {
+        for (final isRefused in [false, true]) {
+          final h = _Harness.existing()..coordinator.start();
+          h
+            ..mayWrite = isRefused
+            ..refuseUpdates = isRefused
+            ..type('v1');
+          final save = asked(h);
+          async.flushMicrotasks();
+          expect(save(), isTrue);
+          expect(h.coordinator.isWritten, isFalse);
+          h.dispose();
+        }
+      });
+    });
+
+    test('asked again and again leaves the text all its retries', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..failUpdates = true
+          ..coordinator.start();
+        h.type('v1');
+        for (var i = 0; i < 6; i++) {
+          asked(h);
+          async.flushMicrotasks();
+        }
+        expect(h.updates, hasLength(6));
+
+        // Short of the sweep that would write it as well.
+        async.elapse(const Duration(seconds: 2 + 4 + 8));
+        expect(h.updates, hasLength(9));
+        h.dispose();
+      });
+    });
+  });
+
   group('what a page that goes leaves unwritten', () {
     /// Takes it and lets the page go, then the write it still has out land.
     ({bool isWriting, bool title, bool body, bool landedLate}) leftBy(
@@ -2143,6 +2258,9 @@ class _Harness {
   /// is a tombstone a delete merged from another device (record §3.9, M2).
   bool refuseUpdates = false;
 
+  /// Whether every update fails, as on a full disk.
+  bool failUpdates = false;
+
   /// When set, a create is answered as the bloc answers one — the page
   /// adopts the id, then the completer — once this completes; with an error,
   /// the create failed. Left null, a create is never answered.
@@ -2175,6 +2293,11 @@ class _Harness {
       if (refuseUpdates) {
         event.completer?.completeError(
           NoteWriteRefusedException(event.noteId),
+          StackTrace.current,
+        );
+      } else if (failUpdates) {
+        event.completer?.completeError(
+          StateError('disk full'),
           StackTrace.current,
         );
       } else {

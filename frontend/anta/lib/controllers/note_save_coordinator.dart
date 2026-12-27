@@ -232,15 +232,14 @@ class NoteSaveCoordinator {
   /// [hasChanges] and [saveStatus], which wait for a frame to end.
   bool get isWritten {
     if (_savesDisabled) return true;
-    if (_effectiveNoteId == null) {
-      return !_isCreatingNewNote &&
-          _title().trim().isEmpty &&
-          _content().trim().isEmpty;
-    }
+    if (_effectiveNoteId == null) return !_isCreatingNewNote && isBlank;
     return !_autoSave.hasPendingChanges &&
         _autoSave.inFlightSave == null &&
         !_lastSaveFailed;
   }
+
+  /// Whether there is no word to create a note by.
+  bool get isBlank => _title().trim().isEmpty && _content().trim().isEmpty;
 
   /// Whether the last write to end failed, where [isWritten] is false for
   /// that and not for a write held or refused.
@@ -540,6 +539,19 @@ class NoteSaveCoordinator {
     if (_savesDisabled) return;
     if (_effectiveNoteId == null) await _storeNewNote();
     if (!_disposed) await forceSave();
+  }
+
+  /// [flush] for a person who asked for it, whatever was tried before. False
+  /// where the text could not be written. One that is held until a synced change
+  /// is filed, or refused by a deleted note's row, is on its way elsewhere.
+  Future<bool> saveOnRequest() async {
+    _autoSave.restartRetries();
+    try {
+      await flush();
+    } catch (e) {
+      debugPrint('[NoteSaveCoordinator] save on request failed: $e');
+    }
+    return isWritten || !writeFailed;
   }
 
   /// The exit [saveBeforeExit] flushed for did not happen — the page is
