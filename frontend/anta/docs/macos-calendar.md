@@ -1,6 +1,6 @@
 # ANTA for macOS — W4, the Calendar page (2026-12-26)
 
-**Status: IN PROGRESS — C0, the safety net (`517ebb71`), C1, the arrangement (`851ea197`, `e10b20d2`), C2, the toolbar, the header and the commands (`e53dad8a`, `2f8bc2f1`), C3, the cells with titles (`94690b5c`, `c47586b5`, `df3589a8`), C4, the pointer and the keys (`6a905f72`, `04312294`, `659d910d`, C28 to C30), and C5, an event's details beside what was clicked (`8c4e59f2`, `8179a2fe`, `b50fb432`, `38d7860d`, C31 to C36), are committed with their reviews answered; `38d7860d` is read with the next slice. Next: C6, the close. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
+**Status: IN PROGRESS — C0, the safety net (`517ebb71`), C1, the arrangement (`851ea197`, `e10b20d2`), C2, the toolbar, the header and the commands (`e53dad8a`, `2f8bc2f1`), C3, the cells with titles (`94690b5c`, `c47586b5`, `df3589a8`), C4, the pointer and the keys (`6a905f72`, `04312294`, `659d910d`, C28 to C30), and C5, an event's details beside what was clicked (`8c4e59f2`, `8179a2fe`, `b50fb432`, `38d7860d`, C31 to C36), are committed with their reviews answered; C6, the close, is committed (`b890551d`, its goldens and flow, and `b6201970`, a turn that keeps its cells) and is being read together with `38d7860d`. Then the `calendar` and `alerts` suites on the emulator, and the pull request. Issue #33, branch `feature/33-macos-calendar`.** One workstream of the program in `docs/macos-program.md`: that record's §5 is the contract (§5.4 is this page), and `docs/macos-seam.md` §4 says how a surface uses the shell. Nothing here repeats them.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -127,6 +127,20 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
   - Not there yet: a card of Overview or of the Report, and a check's page, open the details through a flow of their own, in place and as a panel.
   - At 700 × 480 a cell draws bars: only a card has a popover there. It is as high as the window allows, and starts under the title bar where it reaches in under the window's own buttons.
   - `SeatedCalendar.answer` waits for a query of its own on both stores: 2 ms alone had one red in 14 runs, under load.
+- **From the close.** A profile build at 1280 × 800 on a 120 Hz display (8.3 ms a frame), six events on every day, the day column shown / hidden. Frames over 8.3 ms, one run before a cell was kept and one after:
+
+  | | before | after |
+  | --- | --- | --- |
+  | ten turns by the arrow | 39 of 457 / 20 of 479 | 9 of 460 / 23 of 473 |
+  | ten turns by a swipe | 36 of 1190 / 19 of 1346 | 9 of 1191 / 24 of 1340 |
+  | an arrow key held for 3 s | 32 of 281 / 15 of 108 | 2 of 287 / 21 of 107 |
+  | the build in mid-turn, median (longest) | 11.0 (17.7) / 8.5 (11.7) ms | 4.3 (5.0) / 5.5 (6.1) ms |
+
+  - A turn had two slow frames. The one in the middle, where the month in focus changes and the grid is built again, built all the cells of both pages anew: that one is gone. The first one stays, 9 to 17 ms at the median: the 35 or 42 cells of the month that comes are built and laid out in it. The counts swing with the machine and its load, and with the column hidden they show no gain; the build in mid-turn was lower in every run.
+  - `_titleCell` (`table.dart`) hands back the cell of the last build while `_TitleCellInputs` is the same, and `_syncResolverOutputCache` drops the cells with the memos. An input of a cell goes into one of the two; a field of `CalendarTitleLook` goes into its `props`. What a cell calls has to hold for as long as the page: a closure over the builder's context does not.
+  - With the harness attached more frames start late the longer the app has run (by up to 22 ms before the change, 30 after it and more turns): the cells of pages that are gone stay in memory, held through the semantics tree, which the harness keeps on. That this is the cause is likely and not shown: a run without semantics has not been made. Compare runs of an app just started.
+  - For the other calendar pages (W6): give their cards `EventAnchor` and pass its context on, and their details become popovers; without it they stay panels. The goldens draw shadows as black strokes, as all of the app's do: a popover's edge is judged on a build.
+  - The ✕ of a popover stands on a grey ground after a click: `FormSheetHeader` hands its `IconButton` a `color`, whose overlay wins over the clear one that `form_sheet_presenter.dart` gives the first control. The goldens of the popover hold the fault and are redrawn with its repair.
 
 ## 7. Slices
 
@@ -158,3 +172,5 @@ Survey area 5 in `docs/macos-program-survey.md` holds the rows by number, read a
 - **A click outside a popover that also acts** on what it hits (C12).
 - **The day's turn at midnight.** In a window left open overnight the add button's "Today", the ring round today and the agenda's groups stay on yesterday until something redraws them. The phone has the gap too, and is seldom left open that long. One notice of a new day, on a timer and on waking, belongs to the shell and not to this page.
 - **The net's colours in dark.** Green 3.63 and red 3.31 to 1 on the header's ground, where text wants 4.5 (`calendar_colors.dart`; light 4.87 and 5.34). One definition serves the phone's header, the day panel and the bars: a change on `main`, for both layouts.
+- **Not seen on a build:** VoiceOver, from day to day and in a popover; a partner's Outlined block; Romanian; how many frames a turn drops in the app as it ships, with no harness on it (§6, "From the close"). The Windows golden set of `calendar_page_mac_golden_test` is drawn on that machine, and the suite is red there until then.
+- **An event moved in time while its popover is open** has the open line round its card again only once the popover is closed.
