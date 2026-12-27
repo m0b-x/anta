@@ -150,6 +150,62 @@ void main() {
       await teardownEditor(tester);
     });
 
+    testWidgets('goes on over a slip of the hand, on any of its clicks', (
+      tester,
+    ) async {
+      final e = await pumpMacEditor(tester, text: text);
+      final place = characterAt(tester, 1, 6);
+      final seen = <String>[];
+      now += const Duration(seconds: 2);
+      for (var i = 0; i < 3; i++) {
+        final slip = await press(tester, place, hold: true);
+        await slip.moveBy(const Offset(3, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+        await slip.up();
+        await tester.pump(const Duration(milliseconds: 20));
+        seen.add(described(e.controller.selection));
+      }
+      expect(seen.skip(1), ['1:5-1:9', '1:0-2:0']);
+      await teardownEditor(tester);
+    });
+
+    testWidgets('leaves nothing behind where a press was cancelled', (
+      tester,
+    ) async {
+      final e = await pumpMacEditor(tester, text: text);
+      final place = characterAt(tester, 1, 6);
+      await press(tester, place, after: const Duration(seconds: 2));
+      final cancelled = await press(tester, place, hold: true);
+      expect(e.controller.selectedText, 'five');
+      await cancelled.cancel();
+      await tester.pump(const Duration(milliseconds: 20));
+      await press(tester, place);
+      expect(
+        e.controller.selection.isCollapsed,
+        isTrue,
+        reason: 'a first click, not the third',
+      );
+
+      await press(tester, place);
+      expect(e.controller.selectedText, 'five');
+      await (await press(
+        tester,
+        place,
+        after: const Duration(seconds: 2),
+        hold: true,
+      )).cancel();
+      final drag = await press(tester, characterAt(tester, 3, 1), hold: true);
+      await drag.moveBy(const Offset(3, 0));
+      await drag.moveTo(characterAt(tester, 3, 3));
+      await tester.pump();
+      final dragged = e.controller.selection;
+      expect((dragged.baseIndex, dragged.extentIndex), (3, 3));
+      expect(dragged.baseOffset, anyOf(1, 2), reason: 'by the letter');
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 200));
+      await teardownEditor(tester);
+    });
+
     testWidgets('does not count a click that was taken', (tester) async {
       final taps = <CodeLinePosition>[];
       final e = await pumpMacEditor(

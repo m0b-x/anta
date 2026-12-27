@@ -1,5 +1,28 @@
 part of '../optimized_note_editor_page.dart';
 
+/// What the keys do in the preview. Left to the app, an arrow up or down would
+/// hand the keys to a control there, and the next Page Down scroll nothing.
+final Map<SingleActivator, void Function(PreviewScrollController)>
+_previewKeys = {
+  const SingleActivator(LogicalKeyboardKey.arrowUp): (preview) =>
+      preview.scrollByRow(forward: false),
+  const SingleActivator(LogicalKeyboardKey.arrowDown): (preview) =>
+      preview.scrollByRow(forward: true),
+  const SingleActivator(LogicalKeyboardKey.space): (preview) =>
+      preview.scrollByPage(forward: true),
+  const SingleActivator(LogicalKeyboardKey.space, shift: true): (preview) =>
+      preview.scrollByPage(forward: false),
+  const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true): _toTop,
+  const SingleActivator(LogicalKeyboardKey.home): _toTop,
+  const SingleActivator(LogicalKeyboardKey.arrowDown, meta: true): _toBottom,
+  const SingleActivator(LogicalKeyboardKey.end): _toBottom,
+};
+
+void _toTop(PreviewScrollController preview) =>
+    preview.scrollToTop(animate: false);
+
+void _toBottom(PreviewScrollController preview) => preview.scrollToEnd();
+
 /// The preview surface and the place in the note: feeding the preview its
 /// text and its search matches, switching between it and the editor, the
 /// text size, and saving and restoring where the reader is.
@@ -172,6 +195,19 @@ mixin _NoteEditorPreview on _NoteEditorState {
         _contentFocusNode.requestFocus();
       }
     }
+  }
+
+  /// The Mac's keys of a text that is only read, asked before that text, which
+  /// a click hands them to, has a use for them. The page keys, which are none's,
+  /// scroll all the same ([_buildPreview]).
+  KeyEventResult _onPreviewKey(FocusNode node, KeyEvent event) {
+    for (final MapEntry(key: keys, value: scroll) in _previewKeys.entries) {
+      if (keys.accepts(event, HardwareKeyboard.instance)) {
+        scroll(_previewController);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
   }
 
   void _togglePreviewMode() {

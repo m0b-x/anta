@@ -40,6 +40,11 @@ class _MacYankIntent extends CodeShortcutEditableIntent {
   const _MacYankIntent();
 }
 
+/// Breaks the line after the caret.
+class _MacOpenLineIntent extends CodeShortcutEditableIntent {
+  const _MacOpenLineIntent();
+}
+
 /// Hands the keys to the control after the text, or the one before it.
 class _MacLeaveTextIntent extends Intent {
   final bool forward;
@@ -56,6 +61,7 @@ const List<Intent> _kMacIntents = [
   _MacDeleteToRowStartIntent(),
   _MacKillIntent(),
   _MacYankIntent(),
+  _MacOpenLineIntent(),
   _MacLeaveTextIntent(true),
 ];
 
@@ -63,9 +69,9 @@ const List<Intent> _kMacIntents = [
 /// shortcuts take the page keys for the nearest scrollable, and the Mac's
 /// table the arrows; ⌃⇥ does come, and is here for its two directions to be
 /// told apart by the key and not by the character a layout gives it. For the
-/// last four the system's own text view would write as well, before it names
-/// the command: ⌃Y the piece it cut itself, the two Returns a break, ⌃↩ one
-/// that is no line's end in a note.
+/// last seven the system's own text view would write as well, before it names
+/// the command: ⌃Y the piece it cut itself, ⌃O and the Returns a break, that of
+/// ⌃↩ no line's end in a note.
 const Map<ShortcutActivator, Intent> _kMacTextActivators = {
   SingleActivator(LogicalKeyboardKey.pageUp): _MacScrollPageIntent(false),
   SingleActivator(LogicalKeyboardKey.pageDown): _MacScrollPageIntent(true),
@@ -93,9 +99,14 @@ const Map<ShortcutActivator, Intent> _kMacTextActivators = {
       _MacLeaveTextIntent(false),
   SingleActivator(LogicalKeyboardKey.keyK, control: true): _MacKillIntent(),
   SingleActivator(LogicalKeyboardKey.keyY, control: true): _MacYankIntent(),
+  SingleActivator(LogicalKeyboardKey.keyO, control: true): _MacOpenLineIntent(),
   SingleActivator(LogicalKeyboardKey.enter, alt: true):
       CodeShortcutNewLineIntent(),
+  SingleActivator(LogicalKeyboardKey.numpadEnter, alt: true):
+      CodeShortcutNewLineIntent(),
   SingleActivator(LogicalKeyboardKey.enter, control: true):
+      CodeShortcutNewLineIntent(),
+  SingleActivator(LogicalKeyboardKey.numpadEnter, control: true):
       CodeShortcutNewLineIntent(),
 };
 
@@ -130,6 +141,32 @@ const Map<ShortcutActivator, Intent> _kMacReadOnlyActivators = {
       CodeShortcutSelectionExtendIntent(AxisDirection.down),
   SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true):
       _MacExtendPageIntent(true),
+  SingleActivator(LogicalKeyboardKey.keyB, control: true, alt: true):
+      CodeShortcutCursorMoveWordBoundaryIntent(false),
+  SingleActivator(LogicalKeyboardKey.keyF, control: true, alt: true):
+      CodeShortcutCursorMoveWordBoundaryIntent(true),
+  SingleActivator(LogicalKeyboardKey.keyB,
+          control: true, alt: true, shift: true):
+      CodeShortcutSelectionExtendWordBoundaryIntent(true),
+  SingleActivator(LogicalKeyboardKey.keyF,
+          control: true, alt: true, shift: true):
+      CodeShortcutSelectionExtendWordBoundaryIntent(false),
+  SingleActivator(LogicalKeyboardKey.arrowUp, alt: true, shift: true):
+      _MacExtendLineIntent(false),
+  SingleActivator(LogicalKeyboardKey.arrowDown, alt: true, shift: true):
+      _MacExtendLineIntent(true),
+  SingleActivator(LogicalKeyboardKey.arrowUp, control: true):
+      _MacScrollPageIntent(false),
+  SingleActivator(LogicalKeyboardKey.arrowDown, control: true):
+      _MacScrollPageIntent(true),
+  SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
+      _MacRowEdgeIntent(false),
+  SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
+      _MacRowEdgeIntent(true),
+  SingleActivator(LogicalKeyboardKey.arrowLeft, control: true, shift: true):
+      _MacRowEdgeIntent(false, extend: true),
+  SingleActivator(LogicalKeyboardKey.arrowRight, control: true, shift: true):
+      _MacRowEdgeIntent(true, extend: true),
 };
 
 /// The system's names for what a key does to a text, by the person's own key
@@ -251,6 +288,24 @@ class _CodeMacKeys {
     if (_taken.isNotEmpty) {
       controller.restoreText(_taken);
     }
+  }
+
+  /// [CodeLineSelection.withoutNextLine] from here on, ahead of a command for
+  /// the selected lines. Whether that is another selection.
+  static bool leaveNextLineOut(CodeLineEditingController controller) {
+    final CodeLineSelection selection = controller.selection;
+    controller.selection = selection.withoutNextLine(controller.codeLines);
+    return controller.selection != selection;
+  }
+
+  /// Breaks the line and stays before the break. As text put back and not as
+  /// one typed: a list would go on in the new line, and the caret, on its way
+  /// back over one character, end up in the marker.
+  static void openLine(CodeLineEditingController controller) {
+    final CodeLinePosition caret = controller.selection.start;
+    controller.restoreText('\n');
+    controller.selection = CodeLineSelection.fromPosition(position: caret);
+    controller.makeCursorVisible();
   }
 
   static void scrollPage(_CodeShortcutActions actions,

@@ -474,7 +474,8 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('asks nothing for a touch or a keystroke', (tester) async {
+    testWidgets('asks nothing for a touch, nor for a letter typed with no '
+        'mouse over the text', (tester) async {
       final editor = await pump(tester);
       ModernEditorWrapper.debugHoverResolveCount = 0;
       await tester.tapAt(at(tester, 2, 6));
@@ -486,6 +487,33 @@ void main() {
       editor.controller.replaceSelection('x');
       await tester.pump(const Duration(milliseconds: 20));
       expect(ModernEditorWrapper.debugHoverResolveCount, 0);
+      await unmount(tester);
+    });
+
+    testWidgets('asks once a letter for the line that is typed in, under a '
+        'mouse that rests on it, and nothing for one on another line', (
+      tester,
+    ) async {
+      final editor = await pump(tester);
+      final pointer = await mouse(tester);
+      Future<int> asked({required int line}) async {
+        await pointer.moveTo(at(tester, line, 3));
+        await tester.pump(const Duration(milliseconds: 20));
+        editor.controller.selection = const CodeLineSelection.collapsed(
+          index: 0,
+          offset: 3,
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        ModernEditorWrapper.debugHoverResolveCount = 0;
+        for (final letter in ['x', 'y', 'z']) {
+          editor.controller.replaceSelection(letter);
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        return ModernEditorWrapper.debugHoverResolveCount;
+      }
+
+      expect(await asked(line: 0), 3);
+      expect(await asked(line: 4), 0);
       await unmount(tester);
     });
 

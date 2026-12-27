@@ -191,6 +191,10 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
             },
             child: Focus(
               focusNode: _previewFocusNode,
+              onKeyEvent: _onPreviewKey,
+              // The keys are for scrolling: to a screen reader the whole
+              // preview would be one more control, and one without a name.
+              includeSemantics: false,
               // Built ahead behind the text, it is no stop for ⌃⇧⇥.
               descendantsAreFocusable: _showPreview,
               child: LayoutBuilder(

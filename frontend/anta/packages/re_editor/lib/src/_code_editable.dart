@@ -515,11 +515,14 @@ class _CodeCursorBlinkController extends ValueNotifier<bool> {
     }
     _timer = Timer.periodic(_kCursorBlinkHalfPeriod, _cursorTick);
     if (kIsAndroid || kIsIOS) {
-      // Wait selection position to update
-      _firstShow?.cancel();
-      _firstShow = Timer(const Duration(milliseconds: 100), () {
-        value = true;
-      });
+      // Wait selection position to update. One wait goes on whatever comes
+      // meanwhile: a held key moves the caret more often than that, and put
+      // off by each of them it would stay unseen until the key is let go.
+      if (!(_firstShow?.isActive ?? false)) {
+        _firstShow = Timer(const Duration(milliseconds: 100), () {
+          value = true;
+        });
+      }
     } else {
       value = true;
     }

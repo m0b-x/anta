@@ -588,6 +588,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     if (_showPreview) {
       if (toTop) {
         _previewController.scrollToTop();
+      } else if (MacLayout.active) {
+        _previewController.scrollToEnd();
       } else {
         _previewController.scrollToBottom();
       }

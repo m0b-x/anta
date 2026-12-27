@@ -36,4 +36,46 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a key held down keeps the caret in sight, whichever half of '
+      'its blink it began in', (tester) async {
+    final controller = CodeLineEditingController.fromText('alpha ' * 8);
+    final focusNode = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+    const ink = Color(0xFF00FF7F);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeEditor(
+            controller: controller,
+            focusNode: focusNode,
+            autofocus: false,
+            style: const CodeEditorStyle(cursorColor: ink),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    controller.selection = const CodeLineSelection.collapsed(
+      index: 0,
+      offset: 40,
+    );
+    focusNode.requestFocus();
+    await settle(tester);
+    bool isShown() => paintsCaret(tester, ink);
+    expect(isShown(), isTrue);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(isShown(), isFalse, reason: 'the half without it');
+
+    final seen = <bool>[];
+    for (var i = 0; i < 20; i++) {
+      controller.deleteBackward();
+      await tester.pump(const Duration(milliseconds: 33));
+      seen.add(isShown());
+    }
+
+    expect(seen.skip(4), everyElement(isTrue));
+    await teardownEditor(tester);
+  });
 }

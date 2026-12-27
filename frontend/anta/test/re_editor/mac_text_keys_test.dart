@@ -162,25 +162,40 @@ void main() {
       });
     }
 
-    testWidgets('but a Return with Option or Control is one line break', (
+    testWidgets('but a Return with Option or Control is one line break, and '
+        'the keypad\'s with it', (tester) async {
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+      ]) {
+        for (final (alt, control) in const [(true, false), (false, true)]) {
+          final editor = await pumpMacEditor(tester, text: text);
+          putCaret(editor, 1, 5);
+
+          await press(tester, key, alt: alt, control: control);
+
+          expect(
+            editor.controller.text,
+            'one two three\nfour \nfive six\nseven eight nine',
+          );
+        }
+      }
+    });
+
+    testWidgets('⌃O breaks the line after the caret, in one step', (
       tester,
     ) async {
-      for (final (alt, control) in const [(true, false), (false, true)]) {
-        final editor = await pumpMacEditor(tester, text: text);
-        putCaret(editor, 1, 5);
+      final editor = await pumpMacEditor(tester, text: text);
+      putCaret(editor, 1, 5);
 
-        await press(
-          tester,
-          LogicalKeyboardKey.enter,
-          alt: alt,
-          control: control,
-        );
+      await press(tester, LogicalKeyboardKey.keyO, control: true);
 
-        expect(
-          editor.controller.text,
-          'one two three\nfour \nfive six\nseven eight nine',
-        );
-      }
+      const broken = 'one two three\nfour \nfive six\nseven eight nine';
+      expect(editor.controller.text, broken);
+      expect(after(editor), '1:5-1:5');
+      editor.controller.undo();
+      expect(editor.controller.text, text);
+      await settle(tester);
     });
 
     testWidgets('and a paragraph at its edge goes on with the next one', (
@@ -229,6 +244,106 @@ void main() {
     });
   });
 
+  // Three clicks on a paragraph take its line break with it, so that the
+  // selection ends where the next one begins.
+  group('a paragraph taken with its line break', () {
+    for (final (name, selection) in const [
+      (
+        'from its start',
+        CodeLineSelection(
+          baseIndex: 1,
+          baseOffset: 0,
+          extentIndex: 2,
+          extentOffset: 0,
+        ),
+      ),
+      (
+        'from its end',
+        CodeLineSelection(
+          baseIndex: 2,
+          baseOffset: 0,
+          extentIndex: 1,
+          extentOffset: 0,
+        ),
+      ),
+    ]) {
+      testWidgets('is what ⌘D deletes, and the next one is not, $name', (
+        tester,
+      ) async {
+        final editor = await pumpMacEditor(tester, text: text);
+        editor.controller.selection = selection;
+
+        await press(tester, LogicalKeyboardKey.keyD, meta: true);
+
+        expect(editor.controller.text, 'one two three\nseven eight nine');
+        expect(after(editor), '1:0-1:0');
+        editor.controller.undo();
+        expect(editor.controller.text, text);
+        await settle(tester);
+      });
+
+      testWidgets('is what ⌥↑ and ⌥↓ move, over and over, $name', (
+        tester,
+      ) async {
+        final editor = await pumpMacEditor(tester, text: text);
+        editor.controller.selection = selection;
+
+        await press(tester, LogicalKeyboardKey.arrowUp, alt: true);
+        expect(
+          editor.controller.text,
+          'four five six\none two three\nseven eight nine',
+        );
+        expect(editor.controller.selectedText, 'four five six');
+        for (var i = 0; i < 2; i++) {
+          await press(tester, LogicalKeyboardKey.arrowDown, alt: true);
+        }
+        expect(
+          editor.controller.text,
+          'one two three\nseven eight nine\nfour five six',
+        );
+        expect(editor.controller.selectedText, 'four five six');
+      });
+    }
+
+    testWidgets('that is empty is one too', (tester) async {
+      final editor = await pumpMacEditor(tester, text: 'one\n\ntwo');
+      editor.controller.selection = const CodeLineSelection(
+        baseIndex: 1,
+        baseOffset: 0,
+        extentIndex: 2,
+        extentOffset: 0,
+      );
+
+      await press(tester, LogicalKeyboardKey.keyD, meta: true);
+
+      expect(editor.controller.text, 'one\ntwo');
+    });
+
+    testWidgets('and several of them, but a line the selection goes into '
+        'stays with it', (tester) async {
+      final editor = await pumpMacEditor(tester, text: text);
+      editor.controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 4,
+        extentIndex: 2,
+        extentOffset: 0,
+      );
+      await press(tester, LogicalKeyboardKey.keyD, meta: true);
+      expect(editor.controller.text, 'seven eight nine');
+
+      editor.controller.undo();
+      await settle(tester);
+      editor.controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 4,
+        extentIndex: 1,
+        extentOffset: 1,
+      );
+      await press(tester, LogicalKeyboardKey.keyD, meta: true);
+      expect(editor.controller.text, 'seven eight nine');
+    });
+  });
+
   group('a page', () {
     // Paragraphs of several rows, which the scroll offset counts at one row
     // each while they are out of sight.
@@ -273,6 +388,29 @@ void main() {
       }
 
       expect(after(editor), '0:1-0:1', reason: 'the caret stays');
+    });
+
+    testWidgets('comes twice where the key does before a frame is drawn', (
+      tester,
+    ) async {
+      final keys = [
+        ...List.filled(5, LogicalKeyboardKey.pageDown),
+        ...List.filled(2, LogicalKeyboardKey.pageUp),
+      ];
+      await pumpMacEditor(tester, text: long);
+      for (final key in keys) {
+        await press(tester, key);
+      }
+      final apart = tops(tester);
+      await teardownEditor(tester);
+
+      await pumpMacEditor(tester, text: long);
+      for (final key in keys) {
+        await tester.sendKeyEvent(key, platform: 'macos');
+      }
+      await settle(tester);
+
+      expect(tops(tester), apart);
     });
 
     testWidgets('ends at the text\'s end and at its top, and stays there', (
@@ -369,12 +507,20 @@ void main() {
       expect(renderOfEditor(tester).displayedLineIndices.last, 39);
     });
 
-    testWidgets('works in a read-only text', (tester) async {
+    testWidgets('works in a read-only text, and ⌃↓ and ⌃↑ are one too', (
+      tester,
+    ) async {
       final editor = await pumpMacEditor(tester, text: long, readOnly: true);
+      final position = editor.scroll.verticalScroller.position;
 
       await press(tester, LogicalKeyboardKey.pageDown);
 
-      expect(editor.scroll.verticalScroller.position.pixels, greaterThan(0));
+      final page = position.pixels;
+      expect(page, greaterThan(0));
+      await press(tester, LogicalKeyboardKey.arrowUp, control: true);
+      expect(position.pixels, 0);
+      await press(tester, LogicalKeyboardKey.arrowDown, control: true);
+      expect(position.pixels, page);
     });
 
     testWidgets('is not the list\'s around the editor', (tester) async {
@@ -570,6 +716,27 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('is that of the text as it is, though no frame has shown it '
+        'yet', (tester) async {
+      final editor = await pumpMacEditor(tester, text: wrapped, width: width);
+      putCaret(editor, 0, wrapped.length);
+      // The letters go on into a row of their own.
+      editor.controller.replaceSelection('fffffff');
+      final longer = editor.controller.text;
+      await press(tester, LogicalKeyboardKey.backspace, meta: true);
+      expect(editor.controller.text, longer.substring(0, wrapped.length - 3));
+
+      putCaret(editor, 0, editor.controller.text.length);
+      editor.controller.applyNewLine();
+      editor.controller.replaceSelection('new');
+      await press(tester, LogicalKeyboardKey.backspace, meta: true);
+      expect(
+        editor.controller.text,
+        '${longer.substring(0, wrapped.length - 3)}\n',
+      );
+      expect(after(editor), '1:0-1:0');
+    });
+
     testWidgets('leaves ⌃A, ⌃E and ⌃K the paragraph\'s', (tester) async {
       final editor = await pumpMacEditor(tester, text: wrapped, width: width);
       putCaret(editor, 0, 18);
@@ -653,7 +820,28 @@ void main() {
       await press(tester, LogicalKeyboardKey.keyN, control: true, shift: true);
       expect(after(editor), '1:0-2:0');
 
-      for (final key in [LogicalKeyboardKey.keyK, LogicalKeyboardKey.keyY]) {
+      for (final (key, control, alt, shift, expected) in const [
+        (LogicalKeyboardKey.keyF, true, true, false, '1:9-1:9'),
+        (LogicalKeyboardKey.keyB, true, true, false, '1:0-1:0'),
+        (LogicalKeyboardKey.keyF, true, true, true, '1:5-1:9'),
+        (LogicalKeyboardKey.keyB, true, true, true, '1:5-1:0'),
+        (LogicalKeyboardKey.arrowUp, false, true, true, '1:5-1:0'),
+        (LogicalKeyboardKey.arrowDown, false, true, true, '1:5-1:13'),
+        (LogicalKeyboardKey.arrowLeft, true, false, false, '1:0-1:0'),
+        (LogicalKeyboardKey.arrowRight, true, false, false, '1:13-1:13'),
+        (LogicalKeyboardKey.arrowLeft, true, false, true, '1:5-1:0'),
+        (LogicalKeyboardKey.arrowRight, true, false, true, '1:5-1:13'),
+      ]) {
+        putCaret(editor, 1, 5);
+        await press(tester, key, control: control, alt: alt, shift: shift);
+        expect(after(editor), expected, reason: '${key.debugName} $shift');
+      }
+
+      for (final key in [
+        LogicalKeyboardKey.keyK,
+        LogicalKeyboardKey.keyY,
+        LogicalKeyboardKey.keyO,
+      ]) {
         await press(tester, key, control: true);
       }
       await press(tester, LogicalKeyboardKey.backspace, meta: true);

@@ -180,7 +180,9 @@ class _CodeShortcutActions extends StatelessWidget {
       actions.editingController.redo();
     },
     ShortcutLineDeleteIntent: (intent, actions) {
-      actions.editingController.deleteSelectionLines(true);
+      final bool isLessTheNext = actions.macKeys != null &&
+          _CodeMacKeys.leaveNextLineOut(actions.editingController);
+      actions.editingController.deleteSelectionLines(!isLessTheNext);
     },
     ShortcutLineDeleteDirectionIntent: (intent, actions) {
       if ((intent as ShortcutLineDeleteDirectionIntent).forward) {
@@ -190,6 +192,9 @@ class _CodeShortcutActions extends StatelessWidget {
       }
     },
     ShortcutLineMoveIntent: (intent, actions) {
+      if (actions.macKeys != null) {
+        _CodeMacKeys.leaveNextLineOut(actions.editingController);
+      }
       if ((intent as ShortcutLineMoveIntent).direction ==
           VerticalDirection.up) {
         actions.editingController.moveSelectionLinesUp();
@@ -335,6 +340,9 @@ class _CodeShortcutActions extends StatelessWidget {
     },
     _MacKillIntent: (intent, actions) {
       actions.macKeys?.take(actions.editingController);
+    },
+    _MacOpenLineIntent: (intent, actions) {
+      _CodeMacKeys.openLine(actions.editingController);
     },
     _MacYankIntent: (intent, actions) {
       actions.macKeys?.putBack(actions.editingController);

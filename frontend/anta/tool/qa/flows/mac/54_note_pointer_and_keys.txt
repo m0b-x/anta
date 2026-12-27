@@ -13,8 +13,8 @@
 #   third alone goes that way. A copy with nothing selected takes the line as
 #   well: that the paragraph was selected is read off the word typed over it.
 # - The bar's first control is the title: Space opens its dialog, which shows
-#   that the keys left the text, and for where. The shot after the way back
-#   has the ring on the last button of the row.
+#   that the keys left the text, and for where. The last button of its row is
+#   the gear: there Space goes to the settings of that row.
 # - The menu's rows have no id and the bar has a Copy and a Cut of its own. But
 #   an Escape with no menu to close drops the selection: the word typed next
 #   takes the place of the one clicked only where a menu was open over it.
@@ -106,6 +106,9 @@ window key escape --wait-gone id:sheet-confirm
 tap id:editor-body
 window key ctrl+shift+tab
 shot 54_last_of_the_bar
+window key space --wait id:settings-bar-markdown
+key back --wait-gone id:settings-bar-markdown
+wait id:editor-body
 
 click id:editor-body --double --settle 0
 window click id:editor-body

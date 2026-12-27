@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:re_editor/re_editor.dart';
 
 import '../config/default_markdown_shortcuts.dart';
+import '../core/mac_layout.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../utils/markdown_callout_syntax.dart';
 import '../utils/markdown_inline_grammar.dart';
@@ -43,9 +44,26 @@ class ShortcutApplier {
   /// Generator falls back to the same one, so its dates read like the bar's.
   static const String fallbackDateFormat = 'yyyy-MM-dd';
 
+  /// The selection of [controller] as a command that writes over or around it
+  /// takes it, the controller's own from here on. On the Mac a third click
+  /// ends it where the next paragraph begins
+  /// ([CodeLineSelection.withoutNextLine]), and a closing marker would go
+  /// there; a phone's stays as it is.
+  static CodeLineSelection selectionToWrite(
+    CodeLineEditingController controller,
+  ) {
+    if (MacLayout.active) {
+      controller.selection = controller.selection.withoutNextLine(
+        controller.codeLines,
+      );
+    }
+    return controller.selection;
+  }
+
   /// Resolves [shortcut] to the text it inserts, mutating counters along
   /// the way but leaving the document untouched — so the caller can run
-  /// the insert itself, synchronously, under whatever guards it needs.
+  /// the insert itself, synchronously, under whatever guards it needs. The
+  /// selection it is for is [selectionToWrite]'s.
   ///
   /// Returns `null` for a shortcut that [rewrites] the document rather
   /// than inserting at the selection: run [applyRewrite] instead.
@@ -61,6 +79,7 @@ class ShortcutApplier {
   }) async {
     if (rewrites(shortcut)) return null;
 
+    selectionToWrite(controller);
     final selectedText = controller.selectedText;
     final repeatCount = shortcut.repeatConfig?.count ?? 1;
     final separator = shortcut.repeatConfig?.separator ?? '\n';
@@ -548,7 +567,7 @@ class ShortcutApplier {
   ///
   /// The replace and the selection that follows it are one undo entry.
   static void toggleWrap(CodeLineEditingController controller, String marker) {
-    final selection = controller.selection;
+    final selection = selectionToWrite(controller);
     final startIndex = selection.startIndex;
     final startOffset = selection.startOffset;
     final endIndex = selection.endIndex;

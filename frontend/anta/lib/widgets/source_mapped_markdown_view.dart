@@ -365,15 +365,39 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
   /// Scrolls by what is seen less one row, so that a line stays for the eye,
   /// to the note's ends and no further.
-  void scrollByPage({required bool forward}) {
+  void scrollByPage({required bool forward}) =>
+      _scrollBy((seen, row) => max(row, seen - row), forward: forward);
+
+  /// Scrolls by one row, to the note's ends and no further.
+  void scrollByRow({required bool forward}) =>
+      _scrollBy((_, row) => row, forward: forward);
+
+  /// To the note's very end. By way of its last chunk, which can be longer
+  /// than the view: how long it is the list knows only once that is laid out.
+  void scrollToEnd() {
+    if (chunkCount == 0) return;
+    _itemScrollController.jumpTo(index: chunkCount - 1, alignment: 0.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final position = _scrollPosition;
+      if (position == null || !position.hasContentDimensions) return;
+      position.jumpTo(position.maxScrollExtent);
+    });
+  }
+
+  void _scrollBy(
+    double Function(double seen, double row) step, {
+    required bool forward,
+  }) {
     final position = _scrollPosition;
     if (position == null || !position.hasContentDimensions) return;
-    final row =
-        MediaQuery.textScalerOf(context).scale(widget.fontSize) *
-        MarkdownConstants.lineHeight;
-    final page = max(row, position.viewportDimension - row);
+    final by = step(
+      position.viewportDimension,
+      MediaQuery.textScalerOf(context).scale(widget.fontSize) *
+          MarkdownConstants.lineHeight,
+    );
     position.jumpTo(
-      (position.pixels + (forward ? page : -page)).clamp(
+      (position.pixels + (forward ? by : -by)).clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       ),

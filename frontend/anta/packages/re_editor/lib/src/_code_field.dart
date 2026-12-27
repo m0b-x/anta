@@ -1528,17 +1528,32 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     return _LinePlace(index, inLine);
   }
 
-  /// Moves the view by a page, to the text's top and end and no further.
-  void scrollByPage({required bool forward}) {
+  /// What the view has at its top, or will have with the next layout: a key
+  /// held down comes again before a slow frame is drawn. Null with no line
+  /// drawn there.
+  _LinePlace? _placeAtTopNow() {
+    final _ViewTop? pending = _pendingTop;
+    if (pending != null) {
+      return _placeOf(pending);
+    }
     final double pixels = _verticalViewport.pixels;
     final int at =
         _displayParagraphs.indexWhere((paragraph) => paragraph.bottom > pixels);
     if (at < 0) {
-      return;
+      return null;
     }
     final CodeLineRenderParagraph first = _displayParagraphs[at];
-    final _LinePlace asked = _placeFrom(first.index,
-        pixels - first.top + (forward ? _pageHeight : -_pageHeight));
+    return _LinePlace(first.index, pixels - first.top);
+  }
+
+  /// Moves the view by a page, to the text's top and end and no further.
+  void scrollByPage({required bool forward}) {
+    final _LinePlace? from = _placeAtTopNow();
+    if (from == null) {
+      return;
+    }
+    final _LinePlace asked = _placeFrom(
+        from.index, from.inLine + (forward ? _pageHeight : -_pageHeight));
     final int lastIndex = _codes.length - 1;
     final _LinePlace end = _placeFrom(lastIndex,
         _buildParagraph(lastIndex).height + paddingBottom - size.height);
@@ -1852,21 +1867,27 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   static double _rowTopOf(IParagraph paragraph, int offset) =>
       paragraph.getOffset(TextPosition(offset: offset))?.dy ?? 0;
 
+  _LinePlace _placeOf(_ViewTop top) {
+    final int index = min(top.index, _codes.length - 1);
+    final IParagraph paragraph = _buildParagraph(index);
+    return _LinePlace(
+        index,
+        _rowTopOf(paragraph, min(top.offset, _codes[index].length)) +
+            top.below * paragraph.preferredLineHeight);
+  }
+
   /// Moves the view to [top] inside the layout. The window is built from that
   /// line, for a line before it only counts one row until it is seen.
   void _placeAtTop(_ViewTop top) {
-    final int index = min(top.index, _codes.length - 1);
-    final IParagraph paragraph = _buildParagraph(index);
-    final double inParagraph =
-        _rowTopOf(paragraph, min(top.offset, _codes[index].length)) +
-            top.below * paragraph.preferredLineHeight;
+    final _LinePlace place = _placeOf(top);
     _verticalViewport.correctBy(max(
-            0, index * _preferredLineHeight + paddingTop + inParagraph) -
+            0,
+            place.index * _preferredLineHeight + paddingTop + place.inLine) -
         _verticalViewport.pixels);
     _displayParagraphs
       ..clear()
       ..addAll(_buildDisplayRenderParagraphs(
-          index,
+          place.index,
           _horizontalViewport == null
               ? constraints.maxWidth - _padding.horizontal
               : double.infinity));

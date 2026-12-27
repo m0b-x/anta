@@ -1008,6 +1008,21 @@ class CodeLineSelection {
     return startInside && endInside;
   }
 
+  /// This selection without a line it only reaches the start of, as a third
+  /// click on a Mac leaves it, which takes a paragraph with its line break.
+  /// Nothing of that line looks selected: a command for the selected lines, or
+  /// one that writes behind the selection, does not mean it.
+  CodeLineSelection withoutNextLine(CodeLines codeLines) {
+    if (startIndex == endIndex || endOffset > 0) {
+      return this;
+    }
+    final int index = endIndex - 1;
+    final int offset = codeLines[index].length;
+    return baseIndex < extentIndex
+        ? copyWith(extentIndex: index, extentOffset: offset)
+        : copyWith(baseIndex: index, baseOffset: offset);
+  }
+
   CodeLineSelection copyWith({
     int? baseIndex,
     int? extentIndex,

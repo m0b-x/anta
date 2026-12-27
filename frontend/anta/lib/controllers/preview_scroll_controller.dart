@@ -54,6 +54,17 @@ class PreviewScrollController {
     _state?.scrollByPage(forward: forward);
   }
 
+  /// Scrolls by a row, as an arrow does in a text that is only read.
+  void scrollByRow({required bool forward}) {
+    _state?.scrollByRow(forward: forward);
+  }
+
+  /// Shows the note's last row, where [scrollToBottom] stops at the chunk
+  /// before the last.
+  void scrollToEnd() {
+    _state?.scrollToEnd();
+  }
+
   /// Scrolls to the very top of the preview.
   void scrollToTop({bool animate = true}) {
     scrollToProgress(0.0, animate: animate);

@@ -331,6 +331,20 @@ Future<MacEditor> pumpMacEditor(
 CodeFieldRenderForTesting renderOfEditor(WidgetTester tester) =>
     CodeFieldRenderForTesting.of(tester.renderObject(find.byType(CodeEditor)));
 
+/// Whether the one editor there is draws its caret, in [color], just now.
+bool paintsCaret(WidgetTester tester, Color color) {
+  final drawing = paints
+    ..something((method, arguments) {
+      if (method != #drawRRect && method != #drawRect) return false;
+      // A paint keeps its colour less exactly than the one it was given.
+      return (arguments.last as Paint).color.toARGB32() == color.toARGB32();
+    });
+  return (drawing as Matcher).matches(
+    tester.renderObject(find.byType(CodeEditor)),
+    <Object?, Object?>{},
+  );
+}
+
 /// The middle of the character at [offset] of line [index], as drawn.
 Offset characterAt(WidgetTester tester, int index, int offset) =>
     renderOfEditor(tester).rectsOf(index, offset, offset + 1).first.center;

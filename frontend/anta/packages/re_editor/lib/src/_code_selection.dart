@@ -510,6 +510,10 @@ class _CodeSelectionGestureDetectorState
             _handleByNextEvent = false;
             _pointerTapTimestamp = null;
             _pointerTapPosition = null;
+            if (widget.macText) {
+              _clickCount = 0;
+              _anchorSelection = null;
+            }
           },
           behavior: widget.behavior ?? HitTestBehavior.translucent,
           child: widget.child,
@@ -728,8 +732,12 @@ class _CodeSelectionGestureDetectorState
   void _onDesktopTapUp(Offset position) {
     _anchorSelection = null;
     if (_dragPosition != null) {
-      // A drag is no click: a press after it starts a run of its own.
-      _clickCount = 0;
+      // A drag is no click: a press after it starts a run of its own. But a
+      // mouse is said to drag after a single pixel, which a hand slips by as
+      // it clicks.
+      if (!_lastClickPosition.isSamePosition(position)) {
+        _clickCount = 0;
+      }
       return;
     }
     if (_handleByNextEvent != true) {
