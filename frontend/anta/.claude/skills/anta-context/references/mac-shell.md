@@ -77,7 +77,8 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 - A page answers by wrapping itself: `AppCommandScope(commands: {AppCommandId.x: AppCommandBinding(invoke: …, isEnabled: …, isChecked: …)}, child: …)` (`lib/widgets/app_command_scope.dart`). Published from mount to dispose and asked at every read where its page stands (D34): under a popup the popup's answers, then the app's own; otherwise the shown page with the keys, the list's, the detail's, the app's own. The first that publishes the id answers, enabled or not.
 - A command that needs the keys says so in `isEnabled`, with `AppCommands.hasKeys(node)`. Edit's six go first to the text widget that has the keys (D35, D38).
 - A state a binding reads that changes without a rebuild: `AppCommands.instance.refresh()`.
-- `worksInPopups: true` for a command that holds under a popup; `AppCommandBinding.submenu(children: …)` for a submenu. A toolbar button uses the same binding: `AppCommands.instance.bindingOf(id)`, `invoke(id)`.
+- `worksInPopups: true` for a command that holds under a popup; `AppCommandBinding.submenu(children: …)` for a submenu, with `checkedChild:` for the line that is in use, by its place. A toolbar button uses the same binding: `AppCommands.instance.bindingOf(id)`, `invoke(id)`.
+- A notes list answers by a `ListCommands` (`lib/controllers/list_commands.dart`), which holds the one rule for the rows a command means (W2's N43). The page hands it its `ListKeys`, whose `marked` is the row with its ring in view, the open note, `rowOf(id)`, `isListed(id)` and, where rows are picked, its `PickedRows`. What can be done to a row is a `ListRow`, which `NoteRow` and `FolderRow` are: its own menu, a key and the menu bar call the same method.
 
 ## The window
 
