@@ -473,6 +473,71 @@ void main() {
       expectColumns([allNotes, folder, null, null], [null]);
     });
 
+    testWidgets('a page that lies under others of its column is gone back to, '
+        'whichever column asks, and is the page it was', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(folder, from: list);
+      open(inner, from: list);
+      final inList = shell.stackOf(list);
+      open(note);
+      final shown = shell.stackOf(detail).single;
+      var askedAgain = 0;
+      shell.listAskedAgain.addListener(() => askedAgain++);
+
+      for (final from in [list, detail, null]) {
+        final over = [open(folder, from: detail), open(inner, from: detail)];
+        expectColumns([allNotes, folder, inner], [note, folder, inner]);
+        final revision = shell.revision;
+
+        final again = open(note, from: from);
+        expect(shell.landed, detail);
+        expect(shell.revision, revision + 1);
+        expect(shell.stackOf(detail), [same(shown)]);
+        await tester.pump();
+        expect([again, ...over], everyElement([null]));
+        expect(askedAgain, 1, reason: 'the list asked first, and once');
+      }
+      expect(shell.stackOf(list), inList);
+
+      open(folder);
+      expect(shell.landed, list);
+      expect(shell.stackOf(list), inList.take(2));
+      expect(shell.stackOf(detail), [same(shown)]);
+    });
+
+    testWidgets('a page that has another destination from now on moves '
+        'nothing, covered or not, and is found there', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      openUnstamped(UnstampedPage.newNote);
+      final page = shell.stackOf(detail).single;
+      open(folder, from: detail);
+      final columns = [shell.stackOf(list), shell.stackOf(detail)];
+      open(folder, from: list);
+      await shell.leaveTop(list);
+      final before = (shell.revision, shell.landed);
+      var heard = 0;
+      shell.addListener(() => heard++);
+
+      ColumnSeat(shell, detail, page).nowShows(note);
+      expect(heard, 1, reason: 'the history stores where it is found');
+      expect((shell.revision, shell.landed), before);
+      expect([shell.stackOf(list), shell.stackOf(detail)], columns);
+      expect(shell.path, [allNotes, note, folder]);
+
+      open(note);
+      expect(shell.stackOf(detail), [same(page)]);
+      ColumnSeat(shell, detail, page).nowShows(other);
+      expect(shell.path, [allNotes, other]);
+
+      open(note);
+      expect(shell.stackOf(detail).single, isNot(same(page)));
+      heard = 0;
+      ColumnSeat(shell, detail, page).nowShows(other);
+      expect(heard, 0, reason: 'it is gone');
+    });
+
     testWidgets('a renamed folder and a moved note are the pages they were', (
       tester,
     ) async {

@@ -41,6 +41,7 @@ import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_dialogs.dart';
+import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 
@@ -814,6 +815,10 @@ class Editor {
 
   /// Taps the link to [title] by the call the text's own tap makes.
   void tapWikiLink(String title) => _editor.onOpenWikiLink!(title);
+
+  /// Asks for the Generator's sheet by the call its button in the bar makes.
+  void openGenerator() =>
+      (_in(MarkdownBar).evaluate().single.widget as MarkdownBar).onGenerator!();
 
   Future<void> moveCaret(WidgetTester tester, int offset) async {
     _controller.selection = CodeLineSelection.collapsed(

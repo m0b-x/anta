@@ -10,6 +10,7 @@ import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/generator_config.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/pages/settings_hub_page.dart';
@@ -20,8 +21,10 @@ import 'package:anta/services/late_note_writer.dart';
 import 'package:anta/services/note_position_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/recent_destinations_service.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
+import 'package:anta/widgets/generator_sheet.dart';
 
 import 'support/seated_editor_harness.dart';
 import 'support/shell_harness.dart';
@@ -2068,6 +2071,25 @@ void main() {
           expect(editor.text, 'alpha typed');
         });
 
+        testInShell('of an editor covered in its column is filed in silence, '
+            'and not told of after either', (tester) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          await editor.type(tester, ' typed');
+          app.shelf.merge('a', 'theirs');
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['theirs']);
+          final filed = find.text(l10n.syncNoteConflictCopyFiled);
+          expect(filed, findsNothing);
+
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(filed, findsNothing);
+          expect(editor.text, 'alpha typed');
+        });
+
         testInShell('that the page wrote over before it was announced is '
             'filed and not shown with a title still to be written', (
           tester,
@@ -2809,6 +2831,29 @@ void main() {
           expect(app.shelf.createdBodies, ['alpha typed']);
         });
 
+        testInShell('whose text is kept under a page of the column is not told '
+            'of, then or later, and its page is the new note\'s', (
+          tester,
+        ) async {
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          await editor.type(tester, ' typed');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(app.shelf.createdBodies, ['alpha typed']);
+          final kept = find.text(l10n.syncNoteKeptAsNew);
+          expect(kept, findsNothing);
+
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+          expect(kept, findsNothing);
+          expect(editor.isMounted, isTrue);
+          final page = app.shell.controller.stackOf(ShellColumn.detail).single;
+          expect(page.destination?.noteId, 'new-1');
+        });
+
         testInShell('on a seated editor one level deeper: it goes, and the '
             'page beneath is shown', (tester) async {
           await pump(tester);
@@ -2990,17 +3035,57 @@ void main() {
           expect(contextNote(), isNull);
         });
 
-        testInShell('the counters are not told of a note created under the one '
-            'that is shown', (tester) async {
+        testInShell('the counters follow it over the window as well, and past '
+            'a delete to the one beneath', (tester) async {
+          await pump(tester);
+          await app.openNote(tester, id: 'b');
+          unawaited(
+            app.shell.open(settingsPlace, page: const StubPage('over it all')),
+          );
+          await tester.pumpAndSettle();
+          expect(contextNote(), isNull);
+
+          final overAll = find.text('page over it all');
+          await app.openNote(tester, id: 'a', from: overAll);
+          expect(contextNote(), 'a');
+          await app.openNote(tester, id: 'b', from: detailPage());
+          expect(contextNote(), 'b');
+          for (final next in ['a', null, 'b']) {
+            unawaited(app.shell.navigator.maybePop());
+            await settle(tester);
+            await tester.pumpAndSettle();
+            await settle(tester);
+            expect(contextNote(), next);
+          }
+
+          await app.openNote(tester, id: 'a', from: detailPage());
+          for (final (gone, next) in [('a', 'b'), ('b', null)]) {
+            app.shelf.mergeDelete(gone);
+            await settle(tester);
+            expect(contextNote(), next);
+          }
+        });
+
+        testInShell('the keys and the counters stay with the one that is shown '
+            'as the note under it is created', (tester) async {
           await pump(tester);
           final gate = app.shelf.createGate = Completer<void>();
           final first = await app.openNote(tester, id: null);
           await first.type(tester, 'first');
-          await app.openNote(tester, id: 'b', from: detailPage());
+          final shown = await app.openNote(
+            tester,
+            id: 'b',
+            from: detailPage(),
+          );
+          shown.focusNode.requestFocus();
+          await shown.moveCaret(tester, 2);
           gate.complete();
           await settle(tester);
           expect(app.shelf.createdBodies, ['first']);
           expect(contextNote(), 'b');
+          expect(shown.focusNode.hasPrimaryFocus, isTrue);
+          expect(shown.caret, 2);
+          expect(PageSeat.of(shown.page)!.isShown, isTrue);
 
           expect(await AppNavigator.goBack(), isTrue);
           await settle(tester);
@@ -3095,6 +3180,35 @@ void main() {
           expect(app.shell.controller.stackOf(ShellColumn.detail), isEmpty);
           await outlastAutoSave(tester);
           expect(app.shelf.writes, isEmpty);
+        });
+
+        testInShell('the Generator, whose series lands in the note as its '
+            'panel goes, with the keys', (tester) async {
+          await tester.runAsync(() async {
+            final settings = await SettingsService.getInstance();
+            await settings.setGeneratorConfig(
+              const GeneratorConfig(
+                beforeText: 'set {n}',
+                middle: GeneratorMiddle.none,
+                count: 2,
+              ),
+            );
+          });
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.moveCaret(tester, editor.text.length);
+          editor.openGenerator();
+          final panel = find.byType(GeneratorSheet);
+          await settleUntil(tester, () => panel.evaluate().isNotEmpty);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.generatorInsert),
+          );
+          await settleUntil(tester, () => panel.evaluate().isEmpty);
+          await settle(tester);
+
+          expect(editor.text, 'alpha\nset 1\nset 2');
+          expect(editor.focusNode.hasFocus, isTrue);
         });
 
         testInShell('an existing note leaves the keys with the list', (

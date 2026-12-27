@@ -421,10 +421,14 @@ void main() {
     var notices = 0;
     setUp(() => notices = 0);
 
-    /// A page that held 'mine' last.
-    LateMerge merge({bool claimed = false, Future<bool>? keptBeside}) => (
+    /// A page that had [held] last.
+    LateMerge merge({
+      String held = 'mine',
+      bool claimed = false,
+      Future<bool>? keptBeside,
+    }) => (
       noteId: 'a',
-      held: 'mine',
+      held: held,
       claimed: claimed,
       copy: (change, text) => (
         folderId: change.folderId ?? 'f',
@@ -511,16 +515,49 @@ void main() {
       });
     });
 
-    test('of a note that cannot be read is given up with the last try in a '
-        'row, and has the claimed text filed', () {
+    for (final (which, claimed, filed) in const [
+      ('the other device\'s text filed', false, ['theirs']),
+      ('both texts filed where one was claimed', true, ['theirs', 'mine']),
+    ]) {
+      test('of a note that cannot be read is given up with the last try in a '
+          'row, and has $which', () {
+        fakeAsync((async) {
+          notes.failsReads = true;
+          expect(filedOver(async, 'mine', claimed: claimed), isEmpty);
+          async.elapse(const Duration(seconds: 13));
+          expect(notes.rows, hasLength(1));
+          expect(unsavedWork.hasUnwritten, isTrue);
+          async.elapse(const Duration(seconds: 1));
+          expect([
+            for (final MapEntry(:key, value: (_, body)) in notes.rows.entries)
+              if (key != 'a') body,
+          ], filed);
+          expect(unsavedWork.hasUnwritten, isFalse);
+        });
+      });
+    }
+
+    test('has the claimed text filed though the page\'s title waits on for a '
+        'note that cannot be read', () {
       fakeAsync((async) {
         notes.failsReads = true;
-        expect(filedOver(async, 'theirs', claimed: true), isEmpty);
-        async.elapse(const Duration(seconds: 13));
+        final keptBeside = write(title: 'Renamed', content: 'alpha');
+        writer.fileMerge(
+          merge(claimed: true, keptBeside: keptBeside),
+          changed('theirs'),
+          arrived: null,
+        );
+        async.elapse(const Duration(seconds: 14));
+        expect(notes.rows, {
+          'a': ('Log', 'alpha'),
+          'new-1': ('Log, copy 2', 'mine'),
+        });
         expect(unsavedWork.hasUnwritten, isTrue);
-        async.elapse(const Duration(seconds: 1));
-        expect(notes.rows.keys, ['a', 'new-1']);
-        expect(notes.rows['new-1']!.$2, 'mine');
+
+        notes.failsReads = false;
+        unawaited(unsavedWork.flushAll());
+        async.flushMicrotasks();
+        expect(notes.rows['a'], ('Renamed', 'alpha'));
         expect(unsavedWork.hasUnwritten, isFalse);
       });
     });
@@ -774,6 +811,42 @@ void main() {
           });
         });
 
+        for (final (which, row, isFiled) in const [
+          ('the last text of the first', 'mine', true),
+          ('an earlier one of the first', 'mine, earlier', true),
+          ('the last text of the second', 'second', true),
+          ('an earlier one of the second', 'second, earlier', true),
+          ('a text of neither', 'newer', false),
+        ]) {
+          test('is one wait for two pages, the first of which comes last, and '
+              'the note holds $which', () {
+            fakeAsync((async) {
+              final announced = Completer<void>();
+              notes.put('a', row, title: 'Log');
+              writer
+                ..awaitMerge(
+                  merge(held: 'second'),
+                  until: announced.future,
+                  overwritten: (body) => body == 'second, earlier',
+                )
+                ..awaitMerge(
+                  merge(),
+                  until: announced.future,
+                  overwritten: (body) => body == 'mine, earlier',
+                );
+              notes.announce(changed('theirs'));
+              announced.complete();
+              async.flushMicrotasks();
+              expect(
+                [for (final (_, body) in notes.rows.values) body],
+                [row, if (isFiled) 'theirs'],
+              );
+              expect(notes.isHeard, isFalse);
+              expect(unsavedWork.hasUnwritten, isFalse);
+            });
+          });
+        }
+
         test('is over with the announcement, or another database, and has '
             'left a claim on the note alone', () {
           fakeAsync((async) {
@@ -901,6 +974,35 @@ void main() {
           'new-1': ('Log (2)', 'alpha typed'),
         });
         expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
+    test('has these tries at their time, however often it is tried in '
+        'between', () {
+      fakeAsync((async) {
+        notes.failsReads = true;
+        write();
+        for (var second = 0; second < 13; second++) {
+          unawaited(unsavedWork.flushAll());
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(notes.rows, hasLength(1));
+        async.elapse(const Duration(seconds: 1));
+        expect(notes.rows['new-1'], ('Log (2)', 'alpha typed'));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('has none of them left once a try in between lands', () {
+      fakeAsync((async) {
+        notes.fails = true;
+        write();
+        async.elapse(const Duration(seconds: 1));
+        notes.fails = false;
+        unawaited(unsavedWork.flushAll());
+        async.flushMicrotasks();
+        expect(notes.updates, 2);
+        expect(async.pendingTimers, isEmpty);
       });
     });
 

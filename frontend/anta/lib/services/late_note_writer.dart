@@ -96,7 +96,8 @@ typedef LateMerge = ({
 /// [retryDelays], then by one whenever the app goes to the background or comes
 /// back and at every flush of the [UnsavedWorkRegistry], which counts it as
 /// unwritten meanwhile. A note that cannot be read by the last of these delays
-/// is taken for one that is gone: a text that waited on might never land.
+/// is taken for one that is gone, and for one that may have held any text of
+/// its page's: a text that waited on might never land.
 class LateNoteWriter {
   LateNoteWriter({
     required NoteStorageService notes,
@@ -129,8 +130,8 @@ class LateNoteWriter {
   /// page that hands [note] over, from its `dispose`, is gone. [folderId] is
   /// where a note that was never stored goes, or the nearest folder above it
   /// that is still there. [onKept] is called once the text of one that was
-  /// stored has become a new note, and the answer, once the text has landed, is
-  /// whether it did.
+  /// stored has become a new note, and the answer is whether it did: given once
+  /// the text has landed, or before that where there is none to become one.
   Future<bool> write(
     UnwrittenNote note, {
     required String folderId,
@@ -188,7 +189,9 @@ class LateNoteWriter {
   /// A page that wrote its text beside a merge it was not asked about hands
   /// that over as well, not claimed: the merge may have been under the text.
   /// [until] ends the wait then, for whether the changes on their way have one
-  /// for the note at all is not known.
+  /// for the note at all is not known. Two pages may do so for the same ones,
+  /// the first of them last where its write was slow: there is one wait then,
+  /// for a merge under a text of either.
   void awaitMerge(
     LateMerge merge, {
     int? database,
@@ -203,7 +206,12 @@ class LateNoteWriter {
     _followDatabase();
     final noteId = merge.noteId;
     final key = (noteId: noteId, claimed: merge.claimed);
-    _awaited.remove(key)?.cancel();
+    final before = _awaited.remove(key);
+    before?.cancel();
+    bool holdsPagesText(String? body) =>
+        (body != null && isSameText(body, merge.held)) ||
+        (overwritten?.call(body) ?? false) ||
+        (before?.holdsPagesText(body) ?? false);
     final over = Completer<void>();
     unawaited(
       until?.then((_) {
@@ -212,6 +220,7 @@ class LateNoteWriter {
     );
     _awaited[key] = (
       merge: merge,
+      holdsPagesText: holdsPagesText,
       database: now,
       over: over,
       release: _unsavedWork.registerHolder(
@@ -232,7 +241,7 @@ class LateNoteWriter {
           arrived: OpenNoteRegistry.isOpen(noteId)
               ? null
               : change.remoteContent,
-          overwritten: overwritten,
+          overwritten: holdsPagesText,
         );
       }),
       releases: OpenNoteRegistry.released.listen((released) {
@@ -330,6 +339,10 @@ class LateNoteWriter {
 
 typedef _AwaitedMerge = ({
   LateMerge merge,
+
+  /// Whether a text of the page's is what the note holds, or one of a page's
+  /// that waited for the same merge before it.
+  bool Function(String? body) holdsPagesText,
   int database,
   Completer<void> over,
   VoidCallback release,
@@ -360,6 +373,7 @@ abstract class _LateWork {
 
   bool get _isAway => database != DatabaseLifecycle.identity.value;
 
+  /// How many of [LateNoteWriter.retryDelays] are over.
   int _retries = 0;
   Timer? _retry;
   Future<void>? _running;
@@ -368,6 +382,10 @@ abstract class _LateWork {
   /// Whether another database was open at any time since the try under way
   /// began: what it has read may be that one's.
   bool _wasAway = false;
+
+  /// Whether the try under way has given the note up as one that cannot be
+  /// read: what it holds, or if it is there at all, is not known then.
+  bool isUnread = false;
   late final VoidCallback _release;
   late final VoidCallback _onLanded;
 
@@ -408,19 +426,17 @@ abstract class _LateWork {
   }
 
   Future<void> _run() async {
-    _retry?.cancel();
-    _wasAway = false;
+    _wasAway = isUnread = false;
     try {
       await write();
     } catch (e, st) {
       if (_cancelled || _isAway) return;
       debugPrint('[LateNoteWriter] not written: $e\n$st');
-      const delays = LateNoteWriter.retryDelays;
-      if (_retries >= delays.length) return;
-      _retry = Timer(delays[_retries++], () => unawaited(attempt()));
+      _tryLater();
       return;
     }
     if (_cancelled) return;
+    _retry?.cancel();
     _release();
     _onLanded();
     try {
@@ -428,6 +444,19 @@ abstract class _LateWork {
     } catch (e, st) {
       debugPrint('[LateNoteWriter] landed without its notice: $e\n$st');
     }
+  }
+
+  /// Waits for the next of [LateNoteWriter.retryDelays], unless that is under
+  /// way: a try in between, for a flush or as the app hides, is none of them. A
+  /// few in a second would else use up what is given to a note to be readable
+  /// again.
+  void _tryLater() {
+    const delays = LateNoteWriter.retryDelays;
+    if ((_retry?.isActive ?? false) || _retries >= delays.length) return;
+    _retry = Timer(delays[_retries], () {
+      _retries++;
+      unawaited(attempt());
+    });
   }
 
   Future<void> write();
@@ -442,9 +471,9 @@ abstract class _LateWork {
     if (_cancelled || _wasAway) throw StateError('its database was not open');
   }
 
-  /// What [read] says of the text's note, null too where that has failed as
-  /// often as it is tried without a pause ([LateNoteWriter.retryDelays]), and
-  /// the text [canStandAlone].
+  /// What [read] says of the text's note, null too where that still fails with
+  /// the last of [LateNoteWriter.retryDelays] over ([isUnread]), and the text
+  /// [canStandAlone].
   Future<T?> readNote<T extends Object>(
     Future<T?> Function() read, {
     bool canStandAlone = true,
@@ -455,6 +484,7 @@ abstract class _LateWork {
     } catch (_) {
       final isLastTry = _retries >= LateNoteWriter.retryDelays.length;
       if (!canStandAlone || !isLastTry) rethrow;
+      isUnread = true;
     }
     ensureHeld();
     return answer;
@@ -526,9 +556,11 @@ class _LateMerge extends _LateWork {
     final isOver = body != null && isSameText(body, merge.held);
     final arrived = this.arrived;
     // A note deleted since holds neither, and a page that had begun to file
-    // the other device's text would have gone on.
+    // the other device's text would have gone on. One that cannot be read may
+    // well hold the page's: a copy too many is the lesser harm.
     final isOwed =
         isOver ||
+        isUnread ||
         (overwritten?.call(body) ?? false) ||
         (body == null && _filed != null);
     return (
@@ -587,6 +619,10 @@ class _LateText extends _LateWork {
   /// [_kept], for whoever waits for the text to land.
   final Completer<bool> keptBeside = Completer<bool>();
 
+  void _tellKept(bool isKept) {
+    if (!keptBeside.isCompleted) keptBeside.complete(isKept);
+  }
+
   @override
   Future<void> write() async {
     final target = await _target;
@@ -595,8 +631,10 @@ class _LateText extends _LateWork {
     if (id == null) return _create();
 
     // A title alone never becomes a note, nor does an emptied text: those wait
-    // for the one they belong to, however long it cannot be read.
+    // for the one they belong to, however long it cannot be read, and a merge
+    // that asks whether there is such a note must not wait with them.
     final isText = target.body && note.content.trim().isNotEmpty;
+    if (!isText) _tellKept(false);
     final row = await readNote(
       () => notes.getNoteMetadata(id),
       canStandAlone: isText,
@@ -703,7 +741,7 @@ class _LateText extends _LateWork {
 
   @override
   void tellLanded() {
-    keptBeside.complete(_kept);
+    _tellKept(_kept);
     if (_kept || _untold) onKept?.call();
   }
 }
