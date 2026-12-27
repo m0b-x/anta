@@ -1,0 +1,51 @@
+# A note that is open follows what the list beside it does to it: a new name is
+# in its bar, a move in its menu, and a delete closes it with nothing said.
+# - The words typed just before the rename are stored under the new name, and
+#   those typed just before the delete go with the note.
+# - The row has its actions under a long press. Its name is the first match:
+#   the note's bar has the same one after it.
+# - The picker gets a stem of the folder's name; the whole one would match the
+#   field's own text. A search result moves the note at once.
+# - The menu's first row opens that folder, a section of the sidebar, which
+#   the note gives way to: it is opened again there.
+tap "Money" --wait "January"
+tap "January" --wait id:editor-body
+tap id:editor-body
+key enter
+type "QA before"
+longpress "January" --nth 0 --wait id:row-action-rename
+tap id:row-action-rename --wait id:sheet-confirm
+type "Renamed note" --replace
+tap id:sheet-confirm --wait-gone id:sheet-confirm
+wait "Renamed note" --nth 1
+expect id:editor-body "# January"
+shot 52_renamed
+
+longpress "Renamed note" --nth 0 --wait id:row-action-move
+tap id:row-action-move --wait id:folder-picker-search
+tap id:folder-picker-search
+type "Trai"
+wait "Training"
+tap "Training" --wait-gone id:folder-picker-search
+expect id:editor-body "# January" id:create-note
+tap id:editor-more --wait id:editor-menu-folder
+text id:editor-menu-folder --match "Training"
+shot 52_moved
+tap id:editor-menu-folder --wait "Week 1"
+wait id:editor-body --gone
+tap "Renamed note" --wait id:editor-body
+expect "# January"
+text "$= 1000 opening balance" --match "QA before"
+
+tap id:editor-body
+key enter
+type "QA lost with it"
+longpress "Renamed note" --nth 0 --wait id:row-action-delete
+tap id:row-action-delete --wait id:sheet-confirm
+tap id:sheet-confirm --wait-gone id:editor-body
+expect "Week 1" id:shell-list id:shell-detail --absent "Renamed note" --absent "# January"
+shot 52_deleted
+tap id:sidebar-all-notes
+wait "All notes" --nth 1
+expect "Session 1" --absent "Renamed note" --absent "QA lost with it"
+errors --strict

@@ -3,6 +3,8 @@
 # import gives both a fresh id, so they are named by their titles.
 Money
 January
+# That note once 52_list_acts_on_open_note has renamed it.
+Renamed note
 # That note's own text, by a line of it: `editor-body` is the node around it
 # and has no text itself, and its row shows the line without the mark.
 $= 1000 opening balance

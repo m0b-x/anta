@@ -110,6 +110,9 @@ class ColumnEntry {
   /// their own: two tear-offs may compare equal, and one leaving must not take
   /// the other's out.
   final Map<Object, _Guard> _guards = {};
+
+  /// What [ColumnSeat.whenAskedAgain] was handed.
+  ValueChanged<Widget>? _askedAgain;
 }
 
 typedef _Guard = ({ValueGetter<bool> isClean, LeaveAsk ask});
@@ -447,7 +450,8 @@ class ShellController extends ChangeNotifier {
       _report(
         e,
         st,
-        'while telling a page that it was covered, shown again or left',
+        'while telling a page that it was covered, shown or asked for again, '
+        'or left',
       );
     }
   }
@@ -531,13 +535,14 @@ class ShellController extends ChangeNotifier {
       if (place == PagePlace.detail && asking == ShellColumn.list) {
         _listAskedAgain.send();
       }
+      _tellAskedAgain(_stack(column).last, page, column);
       return Future<T?>.value();
     }
     if (to != null &&
         (place == PagePlace.detail || place == PagePlace.deeper)) {
       for (final covered in _stack(column)) {
         if (!to.isSamePlaceAs(covered.destination)) continue;
-        _uncover(covered, column, asking);
+        _uncover(covered, column, asking, page);
         return Future<T?>.value();
       }
     }
@@ -639,26 +644,38 @@ class ShellController extends ChangeNotifier {
   /// Brings [page] back from under what lies over it in [column], as it was
   /// left, asked for as a pick is. The keys go as they would to a page opened
   /// in its place: to the list where that asked.
-  void _uncover(ColumnEntry page, ShellColumn column, ShellColumn? asking) =>
-      _move(
-        _Move(
-          LeaveReason.back,
-          going: () {
-            final pages = _stack(column);
-            final at = pages.indexOf(page);
-            return at < 0 ? null : pages.sublist(at + 1);
-          },
-          carryOut: () {
-            _landed = column;
-            final pages = _stack(column);
-            _showIn(column, pages.sublist(0, pages.indexOf(page) + 1));
-            if (column == ShellColumn.detail && asking == ShellColumn.list) {
-              _listAskedAgain.send();
-            }
-          },
-          drop: () {},
-        ),
-      );
+  void _uncover(
+    ColumnEntry page,
+    ShellColumn column,
+    ShellColumn? asking,
+    Widget askedFor,
+  ) => _move(
+    _Move(
+      LeaveReason.back,
+      going: () {
+        final pages = _stack(column);
+        final at = pages.indexOf(page);
+        return at < 0 ? null : pages.sublist(at + 1);
+      },
+      carryOut: () {
+        _landed = column;
+        final pages = _stack(column);
+        _showIn(column, pages.sublist(0, pages.indexOf(page) + 1));
+        if (column == ShellColumn.detail && asking == ShellColumn.list) {
+          _listAskedAgain.send();
+        }
+        _tellAskedAgain(page, askedFor, column);
+      },
+      drop: () {},
+    ),
+  );
+
+  /// Hands [askedFor] to the live [page] that stands for it in [column]. Not
+  /// where a page that was told of the move has moved on from it since.
+  void _tellAskedAgain(ColumnEntry page, Widget askedFor, ShellColumn column) {
+    if (!identical(_stack(column).lastOrNull, page)) return;
+    if (page._askedAgain case final heard?) _tell(() => heard(askedFor));
+  }
 
   /// Whether [backSeat] names a page.
   bool get canGoBack => backSeat != null;
@@ -1060,6 +1077,16 @@ class ColumnSeat implements PageSeat {
   /// page open instead of putting a second one in its place.
   void nowShows(NavDestination destination) =>
       _controller._stamp(entry, destination);
+
+  /// Has [heard] called each time the page is asked for while it is in its
+  /// column already ([ShellController.place]), with the widget that was asked
+  /// for and never mounts: what that carries beyond its place, a heading to
+  /// scroll to, is for the live page to take from it.
+  ///
+  /// Called once the page is on top, after its `didPopNext`; for an ask that
+  /// was refused, dropped or lost with the page never, now or later. A
+  /// section's own page is not told. One [heard] a page, which goes with it.
+  void whenAskedAgain(ValueChanged<Widget> heard) => entry._askedAgain = heard;
 
   @override
   VoidCallback guard({

@@ -521,6 +521,79 @@ void main() {
     });
   });
 
+  group('a page asked for again', () {
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+    final other = NavDestination.note(noteId: 'n2', folderId: 'f1');
+
+    /// Asks for [to] from the detail with a widget of its own, and answers it.
+    Widget ask(NavDestination to) {
+      final asked = SizedBox(key: UniqueKey());
+      unawaited(shell.place<void>(null, asked, to, null, fromColumn: detail));
+      return asked;
+    }
+
+    /// The note alone beside its list, and what it is told.
+    Future<List<Widget>> seatNote(WidgetTester tester) async {
+      await mount(tester);
+      pick(allNotes);
+      ask(note);
+      final told = <Widget>[];
+      topSeat().whenAskedAgain(told.add);
+      return told;
+    }
+
+    testWidgets('is handed the widget, on top at once and under others once '
+        'it is shown', (tester) async {
+      final told = await seatNote(tester);
+      expect(told, isEmpty, reason: 'the first ask is the page itself');
+      final first = ask(note);
+      expect(told, [same(first)]);
+
+      final page = topSeat();
+      final aware = _Aware();
+      shell.listen(aware, page);
+      page.whenAskedAgain((asked) {
+        aware.told.add('asked');
+        told.add(asked);
+      });
+      ask(other);
+      final over = _Guard(topSeat());
+      final second = ask(note);
+      expect(told, hasLength(1), reason: 'the page over it is asked first');
+      aware.told.clear();
+      over.answer(true);
+      await tester.pump();
+      expect(told, [same(first), same(second)]);
+      expect(aware.told, ['didPopNext', 'asked']);
+    });
+
+    testWidgets('hears nothing of an ask that was refused, dropped for a newer '
+        'one or lost with it, then or later', (tester) async {
+      final told = await seatNote(tester);
+      final page = topSeat();
+      ask(other);
+      final over = _Guard(topSeat());
+      ask(note);
+      over.answer(false);
+      await tester.pump();
+      expect(told, isEmpty);
+
+      ask(note);
+      final newer = ask(note);
+      over.answer(true);
+      await tester.pump();
+      expect(told, [same(newer)]);
+
+      ask(other);
+      final again = _Guard(topSeat());
+      ask(note);
+      page.leave();
+      again.answer(true);
+      await tester.pump();
+      expect(told, [same(newer)]);
+    });
+  });
+
   group('a page that takes itself away', () {
     testWidgets('goes at once, asking nobody, and the pick that waits for '
         'another page goes on waiting', (tester) async {

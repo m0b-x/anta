@@ -317,6 +317,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       _folderChanges = GetIt.I<FolderStorageService>().changes.listen(
         _onFolderChange,
       );
+      ShellSeat.of(context)?.seat.whenAskedAgain(_onAskedAgain);
     }
     _claimReleases = OpenNoteRegistry.released.listen(_onClaimReleased);
     _shareFactsChanges = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
@@ -469,7 +470,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     context.read<MarkdownBarBloc>().add(
       ResolveBarForNote(noteId: _saves.effectiveNoteId ?? widget.noteId),
     );
-    unawaited(_reloadContentIfChanged());
+    unawaited(_reread = _reloadContentIfChanged());
     // The page above may have been the Sharing page.
     unawaited(_refreshSharedSign(returning: true));
     _leaveIfDeletedWhileCovered();

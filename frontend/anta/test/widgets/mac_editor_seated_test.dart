@@ -2761,6 +2761,190 @@ void main() {
         });
       });
 
+      group('a heading link into a note whose page is there', () {
+        const coolDown = 150;
+        const warmUp = 300;
+        String body({int shiftedBy = 0}) => [
+          for (var line = 0; line < 400 + shiftedBy; line++)
+            switch (line - shiftedBy) {
+              coolDown => '## Cool-down',
+              warmUp => '## Warm-up',
+              _ => 'line $line',
+            },
+        ].join('\n');
+
+        /// The page of the long note a, its caret in the first line.
+        Future<Editor> openLong(WidgetTester tester) async {
+          app.shelf.put('a', body(), title: 'Title of a');
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.moveCaret(tester, 2);
+          expect(editor.scrolled, 0);
+          return editor;
+        }
+
+        Future<Editor> cover(WidgetTester tester) =>
+            app.openNote(tester, id: 'b', from: detailPage());
+
+        testInShell('brings it back as it was left, scrolled to the heading, '
+            'and a second one scrolls again', (tester) async {
+          final editor = await openLong(tester);
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 2);
+          final text = editor.text;
+          for (final (heading, line) in [
+            ('Cool-down', coolDown),
+            ('warm-up', warmUp),
+            ('Cool-down', coolDown),
+          ]) {
+            final over = await cover(tester);
+            over.tapWikiLink('Title of a#$heading');
+            await settleUntil(tester, () => !over.isMounted);
+            await settle(tester);
+            expect(editor.linesShown, contains(line));
+            expect(editor.scrolled, greaterThan(0));
+            expect(editor.caret, 2);
+            expect(editor.text, text);
+            expect(editor.canUndo, isTrue);
+          }
+        });
+
+        testInShell('scrolls it where it is on top already', (tester) async {
+          final editor = await openLong(tester);
+          unawaited(
+            AppNavigator.toNoteEditor(
+              tester.element(find.text('page list')),
+              folderId: editorFolder,
+              noteId: 'a',
+              targetHeading: 'Warm-up',
+            ),
+          );
+          await settle(tester);
+          expect(editor.linesShown, contains(warmUp));
+          expect(editor.caret, 2);
+          final pages = app.shell.controller.stackOf(ShellColumn.detail);
+          expect(pages, hasLength(1));
+        });
+
+        testInShell('leaves it as it was where it holds no such heading, or '
+            'shows the preview', (tester) async {
+          await tester.runAsync(() async {
+            final settings = await SettingsService.getInstance();
+            await settings.setPreviewModeEnabled(true);
+          });
+          addTearDown(() async {
+            final settings = await SettingsService.getInstance();
+            await settings.setPreviewModeEnabled(false);
+          });
+          final editor = await openLong(tester);
+          var over = await cover(tester);
+          over.tapWikiLink('Title of a#Nowhere');
+          await settleUntil(tester, () => !over.isMounted);
+          await settle(tester);
+          expect(editor.scrolled, 0);
+          expect(editor.caret, 2);
+
+          editor.togglePreview();
+          await settle(tester);
+          over = await cover(tester);
+          over.tapWikiLink('Title of a#Cool-down');
+          await settleUntil(tester, () => !over.isMounted);
+          await settle(tester);
+          editor.togglePreview();
+          await settle(tester);
+          expect(editor.linesShown, isNot(contains(coolDown)));
+          expect(editor.caret, 2);
+        });
+
+        testInShell('goes with the ask that the page over it refused, and with '
+            'one a newer pick overtook', (tester) async {
+          final editor = await openLong(tester);
+          var over = await cover(tester);
+          await over.type(tester, ' typed');
+          app.shelf.failsUpdates = true;
+          over.tapWikiLink('Title of a#Cool-down');
+          await untilKeptOpen(tester);
+          app.shelf.failsUpdates = false;
+          unawaited(AppNavigator.goBack());
+          await settleUntil(tester, () => !over.isMounted);
+          await settle(tester);
+          expect(editor.scrolled, 0);
+
+          over = await cover(tester);
+          await over.type(tester, ' more');
+          app.shelf.updateGate = Completer<void>();
+          over.tapWikiLink('Title of a#Cool-down');
+          await settle(tester);
+          await app.pickNote(tester, id: 'a');
+          app.shelf.updateGate!.complete();
+          await settleUntil(tester, () => !over.isMounted);
+          await settle(tester);
+          expect(editor.scrolled, 0);
+        });
+
+        testInShell('is looked up in the text the way back read again', (
+          tester,
+        ) async {
+          final editor = await openLong(tester);
+          final over = await cover(tester);
+          app.shelf
+            ..put('a', body(shiftedBy: 60), title: 'Title of a')
+            ..loadGate = Completer<void>();
+          over.tapWikiLink('Title of a#Cool-down');
+          await settleUntil(tester, () => !over.isMounted);
+          await settle(tester);
+          expect(editor.scrolled, 0, reason: 'the note is still being read');
+
+          app.shelf.loadGate!.complete();
+          await settle(tester);
+          expect(editor.text, body(shiftedBy: 60));
+          expect(editor.linesShown, contains(coolDown + 60));
+          expect(editor.caret, 2);
+        });
+
+        testInShell('does not jump later where the page was covered again '
+            'meanwhile', (tester) async {
+          final editor = await openLong(tester);
+          final over = await cover(tester);
+          app.shelf.heldReads = Completer<void>();
+          over.tapWikiLink('Title of a#Cool-down');
+          await settleUntil(tester, () => !over.isMounted);
+          app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+          await settle(tester);
+          app.shelf.heldReads!.complete();
+          await settle(tester);
+          app.shelf.heldReads = null;
+          unawaited(AppNavigator.goBack());
+          await settle(tester);
+          expect(PageSeat.of(editor.page)!.isShown, isTrue);
+          expect(editor.scrolled, 0);
+        });
+
+        testInShell('waits for its text where that has not loaded yet', (
+          tester,
+        ) async {
+          app.shelf
+            ..put('a', body(), title: 'Title of a')
+            ..loadGate = Completer<void>();
+          await pump(tester);
+          final editor = await app.openNote(tester, id: 'a', loaded: false);
+          unawaited(
+            AppNavigator.toNoteEditor(
+              tester.element(find.text('page list')),
+              folderId: editorFolder,
+              noteId: 'a',
+              targetHeading: 'Cool-down',
+            ),
+          );
+          await settle(tester);
+          app.shelf.loadGate!.complete();
+          await settleUntil(tester, () => editor.isReady);
+          await settle(tester);
+          expect(editor.linesShown, contains(coolDown));
+          expect(editor.caret, 0);
+        });
+      });
+
       group('what the list does to an open note:', () {
         List<ColumnEntry> detail() =>
             app.shell.controller.stackOf(ShellColumn.detail);

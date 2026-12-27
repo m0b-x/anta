@@ -917,8 +917,29 @@ class Editor {
 
   bool get canUndo => _controller.canUndo;
 
+  /// How far down the text is scrolled.
+  double get scrolled =>
+      _editor.scrollController.verticalScroller.position.pixels;
+
+  /// The lines the editor has laid out for where it is scrolled to.
+  Iterable<int> get linesShown => CodeFieldRenderForTesting.of(
+    _in(CodeEditor).evaluate().single.renderObject!,
+  ).displayedLineIndices;
+
   /// Taps the link to [title] by the call the text's own tap makes.
   void tapWikiLink(String title) => _editor.onOpenWikiLink!(title);
+
+  /// Presses the bar's preview button, there once the setting allows it.
+  void togglePreview() => _in(IconButton)
+      .evaluate()
+      .map((button) => button.widget as IconButton)
+      .singleWhere(
+        (button) => switch (button.icon) {
+          Icon(icon: Icons.visibility || Icons.edit) => true,
+          _ => false,
+        },
+      )
+      .onPressed!();
 
   /// Asks for the Generator's sheet by the call its button in the bar makes.
   void openGenerator() =>

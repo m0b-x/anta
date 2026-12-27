@@ -88,6 +88,7 @@ mixin _NoteEditorMount on _NoteEditorInputs {
     if (_isLoading) return;
     _position.contentReady();
     _applyTargetHeadingOnce();
+    _showHeadingAsked();
     _focusNewNoteOnce();
   }
 
@@ -107,6 +108,43 @@ mixin _NoteEditorMount on _NoteEditorInputs {
       index: line,
       offset: 0,
     );
+    _editorScrollController.makeCenterIfInvisibleOnLayout(
+      CodeLinePosition(index: line, offset: 0),
+    );
+  }
+
+  /// The note was asked for while this page of it is in the column, which the
+  /// shell has brought in front: a link's heading is on [askedFor] then, a
+  /// page that never mounts. An ask without one leaves the page as it was.
+  ///
+  /// Looked for once the way back has read the note again, which may have
+  /// changed under the page above.
+  Future<void> _onAskedAgain(Widget askedFor) async {
+    final ask = ++_headingAsks;
+    _headingAsked = null;
+    if (askedFor is! OptimizedNoteEditorPage) return;
+    if (askedFor.targetHeading == null) return;
+    try {
+      await _reread;
+    } catch (e) {
+      debugPrint('[NoteEditor] note not read again: $e');
+    }
+    if (!mounted || ask != _headingAsks) return;
+    _headingAsked = askedFor.targetHeading;
+    if (!_isLoading) _showHeadingAsked();
+  }
+
+  /// Scrolls to [_headingAsked] and leaves the caret, as a link to a heading
+  /// of the note it stands in does ([_NoteEditorTaps._centreHeading]). In the
+  /// next layout, for the text may be new and the page was not on screen. A
+  /// page covered again by now has been left, and does not jump later.
+  void _showHeadingAsked() {
+    final heading = _headingAsked;
+    if (heading == null) return;
+    _headingAsked = null;
+    if (_showPreview || !_isShown) return;
+    final line = _headingLine(heading);
+    if (line < 0) return;
     _editorScrollController.makeCenterIfInvisibleOnLayout(
       CodeLinePosition(index: line, offset: 0),
     );

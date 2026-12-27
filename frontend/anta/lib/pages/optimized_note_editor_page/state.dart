@@ -186,6 +186,17 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// caret back after the reader moved it.
   bool _targetHeadingApplied = false;
 
+  /// The heading of a link that found the page in its column already
+  /// ([_NoteEditorMount._onAskedAgain]), from when its text is the one to look
+  /// in until the editor can show it.
+  String? _headingAsked;
+
+  /// Counts those links, each of which calls off the one before it.
+  int _headingAsks = 0;
+
+  /// The last re-read of the note on the way back to the page, over or not.
+  Future<void>? _reread;
+
   /// Latched by the first Back the page handles, and released only when the
   /// pop it led to did not take the page (a drawer's local-history entry
   /// consumed it).
