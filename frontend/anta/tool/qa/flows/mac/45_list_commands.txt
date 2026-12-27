@@ -37,8 +37,8 @@ window key escape --wait-gone id:sheet-confirm
 key down
 key enter --wait id:editor-body
 tap id:editor-body --settle 500
-menu File --has "*New Note ⌘N" --has "*New Folder ⇧⌘N" --has "*Rename…" --has "*Move to Folder…" --has "*Label ▸ (*No label · *✓Red" --has "*Import…" --has "*Send a Copy…"
-menu View --has "*Sort Notes By" --has "*Refresh ⌘R"
+menu File --has "*New Note ⌘N" --has "*New Folder ⇧⌘N" --has "*Rename…" --has "*Move to Folder…" --has "*Label ▸ (*No label · *✓Red · *Orange · *Yellow · *Green · *Teal · *Blue · *Pink)" --has "*Import…" --has "*Send a Copy…"
+menu View --has "*Sort Notes By ▸ (*Title (A-Z) · *Title (Z-A) · *✓Last updated (Descending) · *Last updated (Ascending) · *Date created (Descending) · *Date created (Ascending) · *Label · *Custom Order)" --has "*Refresh ⌘R"
 menu Edit --has "Delete ⌘⌫"
 type "zebra"
 expect "zebra"
@@ -47,8 +47,8 @@ expect "eating out" id:editor-body --absent "zebra" --absent id:sheet-confirm
 
 # In the list it asks for the row, and is off while it asks. A click on the row of
 # the open note gives the list the keys.
-# - Its name is the first match: the note's bar has the same one after it.
-tap "January" --nth 0
+# - By its id: the name alone is the title over the note.
+tap id:browser-row-*
 key down
 window key cmd+backspace --wait id:sheet-confirm
 menu Edit --has "Delete ⌘⌫"

@@ -19,5 +19,5 @@ expect "# January" id:editor-body id:sidebar-list id:create-note
 tap id:sidebar-root
 wait "Training" --nth 1
 wait "Money" --nth 1
-expect id:create-folder id:shell-detail --absent "January" --absent id:create-note --absent id:editor-body
+expect id:create-folder id:create-note id:shell-detail --absent "January" --absent id:editor-body
 errors --strict
