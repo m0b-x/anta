@@ -1677,14 +1677,16 @@ void main() {
       await expectKept('unfolded');
     });
 
-    testNote('keeps its state, its caret and about its place through a zoom '
-        'and a step of the font', (tester) async {
+    testNote('keeps its state, its caret and the line at its top through a '
+        'zoom and a step of the font', (tester) async {
       final editor = await mount(tester, id: 'long');
       final state = tester.state(field);
       await editor.scrollTo(tester, 900);
       await tester.pump();
+      // High enough up to stay in sight at every size: the page brings a
+      // caret that a step of the font put out of it to the middle.
       await tester.tapAt(
-        _linesDrawn(tester).elementAt(4).rect.topLeft + const Offset(40, 5),
+        _linesDrawn(tester).elementAt(2).rect.topLeft + const Offset(40, 5),
         kind: PointerDeviceKind.mouse,
       );
       await settle(tester);
@@ -1703,9 +1705,7 @@ void main() {
         expect(tester.state(field), same(state), reason: reason);
         expect((editor.caretLine, editor.caret), caret, reason: reason);
         expect(editor.focusNode.hasFocus, isTrue, reason: reason);
-        // The fork has a line at the row height times its number, and the
-        // lines before it at one row, so a new height moves the place a little.
-        expect(topLine(), closeTo(top, 5), reason: reason);
+        expect(topLine(), top, reason: reason);
       }
 
       for (final scale in const [1.3, 2.0, 1.0, 0.85, 1.0]) {

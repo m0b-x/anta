@@ -36,6 +36,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? semanticsZonesOf;
   final ValueChanged<CodeLinePosition> onSemanticsPerformZone;
   final CodeEditorTapInterceptor? tapInterceptor;
+  final bool keepsPlaceThroughZoom;
 
   _CodeField({
     super.key,
@@ -74,6 +75,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
     required this.semanticsZonesOf,
     required this.onSemanticsPerformZone,
     required this.tapInterceptor,
+    required this.keepsPlaceThroughZoom,
   })  : assert(codes.isNotEmpty),
         floatingCursorColor = floatingCursorColor ?? cursorColor,
         floatingCursorWidth = floatingCursorWidth ?? cursorWidth;
@@ -115,7 +117,9 @@ class _CodeField extends SingleChildRenderObjectWidget {
         onSemanticsSetSelection: onSemanticsSetSelection,
         semanticsZonesOf: semanticsZonesOf,
         onSemanticsPerformZone: onSemanticsPerformZone,
-      )..tapInterceptor = tapInterceptor;
+      )
+        ..tapInterceptor = tapInterceptor
+        ..keepsPlaceThroughZoom = keepsPlaceThroughZoom;
 
   @override
   void updateRenderObject(
@@ -130,6 +134,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
       ..selection = selection
       ..highlightSelections = highlightSelections
       ..currentHighlightSelection = currentHighlightSelection
+      ..keepsPlaceThroughZoom = keepsPlaceThroughZoom
       ..textStyle = textStyle
       ..hasFocus = hasFocus
       ..highlighter = highlighter
@@ -189,6 +194,12 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   /// Read when a press or a mouse asks, and by no layout or paint, so
   /// setting it schedules nothing.
   CodeEditorTapInterceptor? tapInterceptor;
+
+  bool keepsPlaceThroughZoom = false;
+
+  /// What the next layout has at the top of the view, wherever the lines
+  /// before it then are; null where the scroll offset says it.
+  _ViewTop? _pendingTop;
 
   /// Whether a press that was not claimed is down: until it is up it drags a
   /// selection, and the pointer says so over a link too.
@@ -404,6 +415,9 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     final RenderComparison comparison = _textStyle.compareTo(value);
     _textStyle = value;
     if (comparison.index >= RenderComparison.layout.index) {
+      if (keepsPlaceThroughZoom) {
+        _pendingTop ??= _viewTop();
+      }
       _calculatePreferredLineHeight();
       markNeedsLayout();
     } else {
@@ -1619,6 +1633,11 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       _horizontalViewport!.applyViewportDimension(size.width);
     }
     _verticalViewport.applyViewportDimension(size.height);
+    final _ViewTop? pendingTop = _pendingTop;
+    if (pendingTop != null) {
+      _pendingTop = null;
+      _placeAtTop(pendingTop);
+    }
     _updateDisplayRenderParagraphs();
     final CodeLinePosition? pendingCenter = _scrollController._pendingCenter;
     if (pendingCenter != null) {
@@ -1711,6 +1730,55 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   }
 
   static const int _kMaxLayoutCycles = 10;
+
+  /// The row at the top of the view, by what survives another wrapping: its
+  /// first character, and how much of the row is scrolled out. Null at the
+  /// text's top, which stays the top.
+  _ViewTop? _viewTop() {
+    final double pixels = _verticalViewport.pixels;
+    final int at =
+        _displayParagraphs.indexWhere((paragraph) => paragraph.bottom > pixels);
+    if (at < 0 || pixels <= paddingTop) {
+      return null;
+    }
+    final CodeLineRenderParagraph paragraph = _displayParagraphs[at];
+    // The first line drawn can begin a little below the view's top, after a
+    // jump to where no line was laid out yet.
+    final double inParagraph = max(0, pixels - paragraph.top);
+    final TextRange row = paragraph.getLineBoundary(
+        paragraph.paragraph.getPosition(Offset(0, inParagraph)));
+    final int offset = max(0, row.start);
+    return _ViewTop(
+      index: paragraph.index,
+      offset: offset,
+      below: (inParagraph - _rowTopOf(paragraph.paragraph, offset)) /
+          paragraph.preferredLineHeight,
+    );
+  }
+
+  /// Where in [paragraph] the row that begins at [offset] has its top.
+  static double _rowTopOf(IParagraph paragraph, int offset) =>
+      paragraph.getOffset(TextPosition(offset: offset))?.dy ?? 0;
+
+  /// Moves the view to [top] inside the layout. The window is built from that
+  /// line, for a line before it only counts one row until it is seen.
+  void _placeAtTop(_ViewTop top) {
+    final int index = min(top.index, _codes.length - 1);
+    final IParagraph paragraph = _buildParagraph(index);
+    final double inParagraph =
+        _rowTopOf(paragraph, min(top.offset, _codes[index].length)) +
+            top.below * paragraph.preferredLineHeight;
+    _verticalViewport.correctBy(max(
+            0, index * _preferredLineHeight + paddingTop + inParagraph) -
+        _verticalViewport.pixels);
+    _displayParagraphs
+      ..clear()
+      ..addAll(_buildDisplayRenderParagraphs(
+          index,
+          _horizontalViewport == null
+              ? constraints.maxWidth - _padding.horizontal
+              : double.infinity));
+  }
 
   void _updateDisplayRenderParagraphs([int cycle = 0]) {
     if (cycle > _kMaxLayoutCycles) {
@@ -2079,6 +2147,20 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       maxLengthSingleLineRendering: _maxLengthSingleLineRendering,
     );
   }
+}
+
+/// A place for the top of the view: the row of line [index] that has the
+/// character at [offset] first, scrolled out by [below] of its height.
+class _ViewTop {
+  final int index;
+  final int offset;
+  final double below;
+
+  const _ViewTop({
+    required this.index,
+    required this.offset,
+    required this.below,
+  });
 }
 
 class _CodeChunkIndicator {

@@ -328,6 +328,7 @@ class CodeEditor extends StatefulWidget {
     this.tapInterceptor,
     this.lineSwipeHandler,
     this.macText = false,
+    this.keepsPlaceThroughZoom = false,
   }) : assert(indicatorBuilder != null ||
             (indicatorBuilder == null && sperator == null));
 
@@ -474,6 +475,12 @@ class CodeEditor extends StatefulWidget {
   /// is under it. Off, which is the default, the clicks of every desktop
   /// stay as they are. A phone never asks.
   final bool macText;
+
+  /// Whether the row at the top of the view stays there when the text's
+  /// style takes another height, as a zoom or a step of the font makes it.
+  /// Off, which is the default, the scroll offset stays and the rows move
+  /// under it.
+  final bool keepsPlaceThroughZoom;
 
   @override
   State<StatefulWidget> createState() => _CodeEditorState();
@@ -730,6 +737,7 @@ class _CodeEditorState extends State<CodeEditor> {
           widget.tapInterceptor?.zonesOf == null ? null : _semanticsZonesOf,
       onSemanticsPerformZone: _handleSemanticsPerformZone,
       tapInterceptor: widget.tapInterceptor,
+      keepsPlaceThroughZoom: widget.keepsPlaceThroughZoom,
     );
     final Widget detector = _CodeSelectionGestureDetector(
         controller: _editingController,

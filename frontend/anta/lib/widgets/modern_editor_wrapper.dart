@@ -1283,6 +1283,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           : null,
       lineSwipeHandler: _lineSwipeHandler,
       macText: MacLayout.active,
+      keepsPlaceThroughZoom: MacLayout.active,
       chunkAnalyzer: const NonCodeChunkAnalyzer(),
       // List-aware Tab / Shift-Tab: indent/outdent the whole list item
       // when the caret is on one; otherwise re_editor's default applies.
