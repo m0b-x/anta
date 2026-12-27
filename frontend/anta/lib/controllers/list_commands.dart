@@ -88,14 +88,18 @@ class ListCommands {
 
   /// What is picked, for every command below: the rows of the selection where
   /// one stands, and that is none while the mode has none picked; else the row
-  /// that shows the ring of the keys; else the open note's. Never the folder
-  /// whose list this is.
+  /// that shows the ring of the keys; else the open note's, but no row while
+  /// the list is on its way to one. Never the folder whose list this is.
+  ///
+  /// A selection is meant with its rows out of view, or not read yet: how many
+  /// they are stands in the toolbar and beside the list.
   bool get _isPicking => picked?.selection.isActive ?? false;
 
   bool get _hasAny =>
       _isPicking ? picked!.selection.count > 0 : _marked != null;
 
-  ListRow? get _marked => _mine(keys.marked ?? openId());
+  ListRow? get _marked =>
+      keys.isOnTheWay ? null : _mine(keys.marked ?? openId());
 
   /// That row where it is one alone.
   ListRow? get _only => !_isPicking
@@ -111,6 +115,13 @@ class ListCommands {
   }
 
   ItemLabel? get _label => _isPicking ? picked!.commonLabel() : _marked?.label;
+
+  /// Whether nobody sees any row, the menu bar being there while the window is
+  /// closed or in the Dock too. What would be done at once, and asked by
+  /// nothing, only brings the window back then. The app is told a quarter of a
+  /// second after the window went; sooner than that the row has just been seen.
+  static bool get _isUnseen =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden;
 
   /// From a [context] of the page, whose build this is a part of.
   Map<AppCommandId, AppCommandBinding> answers(BuildContext context) {
@@ -144,10 +155,13 @@ class ListCommands {
           for (final label in labels)
             (
               label: label.displayName(l10n),
-              invoke: () => act(
-                (row, _) => row.setLabel(context, label),
-                onPicked: (picked) => picked.onLabel(label),
-              ),
+              invoke: () {
+                if (_isUnseen) return;
+                act(
+                  (row, _) => row.setLabel(context, label),
+                  onPicked: (picked) => picked.onLabel(label),
+                );
+              },
             ),
         ],
         checkedChild: () => switch (_label) {
@@ -167,7 +181,9 @@ class ListCommands {
       // the same press.
       AppCommandId.delete: AppCommandBinding(
         isEnabled: () => AppCommands.hasKeys(keys.node) && _hasAny,
-        invoke: keys.delete,
+        invoke: () {
+          if (!_isUnseen) keys.delete();
+        },
       ),
     };
   }
