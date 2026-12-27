@@ -161,8 +161,10 @@ class _MacField extends StatelessWidget {
     );
     return SizedBox(
       height: NoteSearchMetrics.fieldHeight,
+      // One node of its own either way: a field without one lends its name to
+      // the whole bar, and VoiceOver draws its frame around both rows.
       child: identifier == null
-          ? field
+          ? MergeSemantics(child: field)
           : AutomationId(identifier: identifier!, child: field),
     );
   }

@@ -598,6 +598,10 @@ void main() {
         field,
         Rect.fromLTWH(column.left + 16, column.top + 52 + 37 + 4, 320, 28),
       );
+      expect(
+        tester.getSemantics(fieldAt(1)).rect.size,
+        tester.getSize(fieldAt(1)),
+      );
       final one = inBar(find.widgetWithText(OutlinedButton, 'Replace'));
       final all = inBar(find.widgetWithText(FilledButton, 'All'));
       expect(tester.getRect(one).left, field.right + 8);
