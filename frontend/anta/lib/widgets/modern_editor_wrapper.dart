@@ -1278,13 +1278,31 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
         highlightColor: isDark
             ? theme.colorScheme.primaryContainer
             : theme.colorScheme.tertiary.withValues(
-                alpha: MarkdownConstants.findMatchAlphaLight,
+                alpha: MacLayout.active
+                    ? MarkdownConstants.macFindMatchAlphaLight
+                    : MarkdownConstants.findMatchAlphaLight,
               ),
         currentHighlightColor: isDark
             ? theme.colorScheme.tertiaryContainer
+            : MacLayout.active
+            // Opaque: the match is selected as well, and the selection would
+            // darken the ground under its letters.
+            ? Color.alphaBlend(
+                theme.colorScheme.tertiary.withValues(
+                  alpha: MarkdownConstants.macFindMatchAlphaLight,
+                ),
+                theme.colorScheme.surface,
+              )
             : theme.colorScheme.tertiary.withValues(
                 alpha: MarkdownConstants.findCurrentMatchAlphaLight,
               ),
+        currentHighlightBorder: MacLayout.active
+            ? BorderSide(
+                color: theme.colorScheme.tertiary,
+                width: MarkdownConstants.macFindCurrentMatchLine,
+                strokeAlign: BorderSide.strokeAlignCenter,
+              )
+            : null,
       ),
       wordWrap: widget.wordWrap,
       readOnly: widget.readOnly,

@@ -19,6 +19,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
   final Color selectionColor;
   final Color highlightColor;
   final Color currentHighlightColor;
+  final BorderSide? currentHighlightBorder;
   final Color cursorColor;
   final Color floatingCursorColor;
   final Color? cursorLineColor;
@@ -58,6 +59,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
     required this.selectionColor,
     required this.highlightColor,
     required this.currentHighlightColor,
+    this.currentHighlightBorder,
     required this.cursorColor,
     floatingCursorColor,
     this.cursorLineColor,
@@ -100,6 +102,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
         selectionColor: selectionColor,
         highlightColor: highlightColor,
         currentHighlightColor: currentHighlightColor,
+        currentHighlightBorder: currentHighlightBorder,
         cursorColor: cursorColor,
         floatingCursorColor: floatingCursorColor,
         cursorLineColor: cursorLineColor,
@@ -144,6 +147,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
       ..selectionColor = selectionColor
       ..highlightColor = highlightColor
       ..currentHighlightColor = currentHighlightColor
+      ..currentHighlightBorder = currentHighlightBorder
       ..cursorColor = cursorColor
       ..floatingCursorColor = floatingCursorColor
       ..cursorLineColor = cursorLineColor
@@ -250,6 +254,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     required Color selectionColor,
     required Color highlightColor,
     required Color currentHighlightColor,
+    BorderSide? currentHighlightBorder,
     required Color cursorColor,
     required Color floatingCursorColor,
     Color? cursorLineColor,
@@ -305,7 +310,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       // still answers that one and the current box paints on top of it.
       _CodeFieldCurrentHighlightPainter(currentHighlightColor, [
         if (currentHighlightSelection != null) currentHighlightSelection,
-      ]),
+      ], currentHighlightBorder),
     ]);
     adoptChild(_backgroundRender);
     _foregroundRender = _CodeFieldExtraRender(painters: [
@@ -516,6 +521,10 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
 
   set currentHighlightColor(Color value) {
     _backgroundRender.find<_CodeFieldCurrentHighlightPainter>().color = value;
+  }
+
+  set currentHighlightBorder(BorderSide? value) {
+    _backgroundRender.find<_CodeFieldCurrentHighlightPainter>().border = value;
   }
 
   set cursorColor(Color value) {
@@ -2533,18 +2542,43 @@ class _CodeFieldHighlightPainter extends _CodeFieldSelectionsPainter {
   @override
   void _drawRect(Canvas canvas, Rect rect, Offset offset) {
     _paint.color = _color;
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromPoints(rect.topLeft + offset, rect.bottomRight + offset),
-            _radius),
-        _paint);
+    canvas.drawRRect(_boxOf(rect, offset), _paint);
   }
+
+  static RRect _boxOf(Rect rect, Offset offset) => RRect.fromRectAndRadius(
+      Rect.fromPoints(rect.topLeft + offset, rect.bottomRight + offset),
+      _radius);
 }
 
 /// The find session's selected match, drawn over the all-matches boxes in
-/// its own colour so the hop target is told apart from the rest.
+/// its own colour, and with a line around it where the style names one, so
+/// the hop target is told apart from the rest.
 class _CodeFieldCurrentHighlightPainter extends _CodeFieldHighlightPainter {
-  _CodeFieldCurrentHighlightPainter(super.color, super.selections);
+  BorderSide? _border;
+
+  _CodeFieldCurrentHighlightPainter(
+      super.color, super.selections, this._border);
+
+  set border(BorderSide? value) {
+    if (_border == value) {
+      return;
+    }
+    _border = value;
+    notifyListeners();
+  }
+
+  @override
+  void _drawRect(Canvas canvas, Rect rect, Offset offset) {
+    super._drawRect(canvas, rect, offset);
+    final BorderSide? border = _border;
+    if (border == null || border.style == BorderStyle.none) {
+      return;
+    }
+    canvas.drawRRect(
+        _CodeFieldHighlightPainter._boxOf(rect, offset)
+            .inflate(border.strokeOffset / 2),
+        border.toPaint());
+  }
 }
 
 class _CodeFieldCursorPainter extends _CodeFieldExtraPainter {

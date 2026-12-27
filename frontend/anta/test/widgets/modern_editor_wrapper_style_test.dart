@@ -11,6 +11,8 @@ import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/utils/re_editor_search_controller.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 
+import '../support/mac_layout_variant.dart';
+
 /// E9, E10, E12 — the editor body's own chrome, read straight off the
 /// style the wrapper hands the fork.
 ///
@@ -119,6 +121,47 @@ void main() {
       await teardownEditor(tester);
     });
   }
+
+  double contrast(Color a, Color b) {
+    final lights = [a.computeLuminance(), b.computeLuminance()]..sort();
+    return (lights.last + 0.05) / (lights.first + 0.05);
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the Mac\'s current find hit is told by a line, and text and '
+        'links read on every hit (${brightness.name})', (tester) async {
+      final scheme = brightness == Brightness.light
+          ? AppTheme.lightScheme
+          : AppTheme.darkScheme;
+      final style = await pumpAndReadStyle(tester, brightness);
+
+      final line = style.currentHighlightBorder!;
+      expect(line.color, scheme.tertiary);
+      expect(line.width, 2);
+      // The current hit is selected as well: nothing of that shines through.
+      expect(style.currentHighlightColor!.a, 1);
+      for (final page in [scheme.surface, style.cursorLineColor!]) {
+        for (final fill in [
+          style.highlightColor!,
+          style.currentHighlightColor!,
+        ]) {
+          final ground = Color.alphaBlend(fill, page);
+          expect(contrast(scheme.onSurface, ground), greaterThan(4.5));
+          expect(contrast(scheme.primary, ground), greaterThan(4.5));
+          expect(contrast(line.color, ground), greaterThan(3));
+        }
+        expect(contrast(line.color, page), greaterThan(3));
+      }
+
+      await teardownEditor(tester);
+    }, variant: const MacLayoutVariant());
+  }
+
+  testWidgets('no line is drawn around a find hit off the Mac', (tester) async {
+    final style = await pumpAndReadStyle(tester, Brightness.light);
+    expect(style.currentHighlightBorder, isNull);
+    await teardownEditor(tester);
+  });
 
   group('U2.5 the editor font follows the system text size, de', () {
     for (final (scale, follows, expected) in [

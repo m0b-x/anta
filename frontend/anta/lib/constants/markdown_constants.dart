@@ -181,6 +181,15 @@ class MarkdownConstants {
   /// match box so a hop is seen landing; dark text still clears 4.5:1.
   static const double findCurrentMatchAlphaLight = 0.45;
 
+  /// [findMatchAlphaLight] on the Mac, where the current match has the same
+  /// ground under a line: a link still clears 4.5:1 on it, on the caret's
+  /// line too.
+  static const double macFindMatchAlphaLight = 0.18;
+
+  /// The line around the Mac's current find match. Dark grounds that let
+  /// letters clear 4.5:1 differ too little to tell two matches apart.
+  static const double macFindCurrentMatchLine = 2;
+
   // List item widths
   /// Width reserved for numbered list numbers
   static const double numberedListNumberWidth = 24.0;

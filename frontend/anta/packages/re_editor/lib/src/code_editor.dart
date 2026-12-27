@@ -14,6 +14,7 @@ class CodeEditorStyle {
     this.selectionColor,
     this.highlightColor,
     this.currentHighlightColor,
+    this.currentHighlightBorder,
     this.cursorColor,
     this.cursorWidth,
     this.cursorLineColor,
@@ -120,6 +121,11 @@ class CodeEditorStyle {
   /// over [highlightColor] so the hop target reads apart from every other
   /// match. Null paints it like the rest.
   final Color? currentHighlightColor;
+
+  /// A line around the match a find session has selected, over its
+  /// [currentHighlightColor]: for a pair of grounds only their hue tells
+  /// apart. Null draws none.
+  final BorderSide? currentHighlightBorder;
 
   /// The color of the cursor.
   ///
@@ -708,6 +714,7 @@ class _CodeEditorState extends State<CodeEditor> {
           selectionTheme.selectionColor ??
           theme.colorScheme.primary.withValues(alpha: 0.4),
       currentHighlightColor: widget.style?.currentHighlightColor,
+      currentHighlightBorder: widget.style?.currentHighlightBorder,
       cursorColor: widget.style?.cursorColor ??
           selectionTheme.cursorColor ??
           theme.colorScheme.primary,
