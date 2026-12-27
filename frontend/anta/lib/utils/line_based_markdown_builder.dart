@@ -53,6 +53,17 @@ class LineMarkdownStyle {
   final Color highlightColor;
   final Color currentHighlightColor;
 
+  /// The letters of the current match, where its ground asks for others than
+  /// the text around it has. Null leaves them theirs.
+  final Color? currentHighlightTextColor;
+
+  /// What every run of the current match has, and by which the view looks up
+  /// where that match is drawn: its offset in the source cannot say.
+  TextStyle get currentMatchStyle => TextStyle(
+    backgroundColor: currentHighlightColor,
+    color: currentHighlightTextColor,
+  );
+
   /// Colour for ghost-text placeholders (`{{ … }}`): the text colour at
   /// [MarkdownConstants.hintTextAlpha], the editor's ghost tone.
   final Color ghostColor;
@@ -82,6 +93,7 @@ class LineMarkdownStyle {
     required this.blockquoteColor,
     required this.highlightColor,
     required this.currentHighlightColor,
+    this.currentHighlightTextColor,
     required this.ghostColor,
     required this.markColor,
     required this.isDark,
@@ -103,7 +115,14 @@ class LineMarkdownStyle {
       codeBackground: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
       blockquoteColor: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
       highlightColor: theme.colorScheme.primaryContainer,
-      currentHighlightColor: theme.colorScheme.primary.withValues(alpha: 0.5),
+      // The Mac turns the current match around: a tint that a link stays
+      // legible on tells too little from the other matches.
+      currentHighlightColor: MacLayout.active
+          ? theme.colorScheme.tertiary
+          : theme.colorScheme.primary.withValues(alpha: 0.5),
+      currentHighlightTextColor: MacLayout.active
+          ? theme.colorScheme.onTertiary
+          : null,
       ghostColor: base.withValues(alpha: MarkdownConstants.hintTextAlpha),
       markColor: isDark
           ? MarkdownConstants.markBackgroundDark
@@ -2680,13 +2699,12 @@ class LineBasedMarkdownBuilder {
         children.add(TextSpan(text: text.substring(pos, start)));
       }
 
-      final bgColor = range.isCurrent
-          ? style.currentHighlightColor
-          : style.highlightColor;
       children.add(
         TextSpan(
           text: text.substring(start, range.end),
-          style: TextStyle(backgroundColor: bgColor),
+          style: range.isCurrent
+              ? style.currentMatchStyle
+              : TextStyle(backgroundColor: style.highlightColor),
         ),
       );
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
@@ -273,12 +274,23 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
   /// Scrolls to the chunk containing the given source offset.
   /// Returns true if scroll was successful.
+  ///
+  /// On the Mac the offset is a found match's, and the text stands still
+  /// while that is in view.
   Future<bool> scrollToSourceOffset(
     int sourceOffset, {
     Duration duration = const Duration(milliseconds: 300),
   }) async {
     if (_builder == null || _builder!.chunkCount == 0) {
       return false;
+    }
+    if (MacLayout.active) {
+      // The render bloc has handed the match over as the current one by the
+      // time the next frame is laid out.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _showMatchAt(sourceOffset))
+        ..ensureVisualUpdate();
+      return true;
     }
 
     final chunkIndex = _builder!.getChunkIndexForOffset(sourceOffset);
@@ -307,6 +319,69 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     );
 
     return true;
+  }
+
+  void _showMatchAt(int sourceOffset) {
+    if (!mounted || _showCurrentMatch()) return;
+    final chunk = _builder?.getChunkIndexForOffset(sourceOffset) ?? -1;
+    if (chunk < 0 || chunk >= chunkCount || _isInView(chunk)) return;
+    _itemScrollController.jumpTo(index: chunk, alignment: 0.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_showCurrentMatch(always: true)) _scrollWithin();
+    });
+  }
+
+  /// Where a match stands in what the preview does not draw, a link's address
+  /// say, its chunk is all there is to show.
+  bool _isInView(int chunk) => _itemPositionsListener.itemPositions.value.any(
+    (position) => position.index == chunk,
+  );
+
+  /// Brings the current match to the middle of the view where it is out of
+  /// it, or [always]. False where it is not laid out.
+  bool _showCurrentMatch({bool always = false}) {
+    final view = context.findRenderObject();
+    final style = _builder?.style.currentMatchStyle;
+    if (view is! RenderBox || style == null) return false;
+    final match = _firstRunOf(style, view);
+    if (match == null) return false;
+    final height = view.size.height;
+    if (always || match.top < 0 || match.bottom > height) {
+      _scrollWithin(by: match.center.dy - height / 2);
+    }
+    return true;
+  }
+
+  /// Where the first run of [style] at or below [object] is drawn in this
+  /// view, by its first line.
+  Rect? _firstRunOf(TextStyle style, RenderObject object) {
+    if (object is RenderParagraph) {
+      var offset = 0;
+      TextSelection? run;
+      object.text.visitChildren((span) {
+        final length = span is TextSpan ? span.text!.length : 1;
+        if (span.style == style) {
+          run = TextSelection(
+            baseOffset: offset,
+            extentOffset: offset + length,
+          );
+        }
+        offset += length;
+        return run == null;
+      });
+      if (run case final run?) {
+        final boxes = object.getBoxesForSelection(run);
+        if (boxes.isNotEmpty) {
+          return MatrixUtils.transformRect(
+            object.getTransformTo(context.findRenderObject()),
+            boxes.first.toRect(),
+          );
+        }
+      }
+    }
+    Rect? found;
+    object.visitChildren((child) => found ??= _firstRunOf(style, child));
+    return found;
   }
 
   /// Scrolls to show a specific line index.
@@ -396,8 +471,15 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
       MediaQuery.textScalerOf(context).scale(widget.fontSize) *
           MarkdownConstants.lineHeight,
     );
+    _scrollWithin(by: forward ? by : -by);
+  }
+
+  /// Scrolls by [by], to the note's ends and no further.
+  void _scrollWithin({double by = 0}) {
+    final position = _scrollPosition;
+    if (position == null || !position.hasContentDimensions) return;
     position.jumpTo(
-      (position.pixels + (forward ? by : -by)).clamp(
+      (position.pixels + by).clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       ),
@@ -406,7 +488,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
   /// The list's own position, which its controllers do not hand out: by index
   /// alone a page cannot be said. The first scrollable below this view is the
-  /// list; a wide table's own lies inside it.
+  /// list.
   ScrollPosition? get _scrollPosition {
     ScrollPosition? found;
     void visit(Element element) {
