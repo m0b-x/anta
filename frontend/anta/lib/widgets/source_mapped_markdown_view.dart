@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -361,6 +362,41 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
   /// Get the total number of chunks
   int get chunkCount => _builder?.chunkCount ?? 0;
+
+  /// Scrolls by what is seen less one row, so that a line stays for the eye,
+  /// to the note's ends and no further.
+  void scrollByPage({required bool forward}) {
+    final position = _scrollPosition;
+    if (position == null || !position.hasContentDimensions) return;
+    final row =
+        MediaQuery.textScalerOf(context).scale(widget.fontSize) *
+        MarkdownConstants.lineHeight;
+    final page = max(row, position.viewportDimension - row);
+    position.jumpTo(
+      (position.pixels + (forward ? page : -page)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  /// The list's own position, which its controllers do not hand out: by index
+  /// alone a page cannot be said. The first scrollable below this view is the
+  /// list; a wide table's own lies inside it.
+  ScrollPosition? get _scrollPosition {
+    ScrollPosition? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element case StatefulElement(state: final ScrollableState state)) {
+        found = state.position;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
 
   /// Scroll to a specific progress value (0.0 to 1.0)
   /// Used by interactive scrollbars

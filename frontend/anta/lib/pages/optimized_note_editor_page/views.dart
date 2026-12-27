@@ -182,13 +182,26 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     // On the Mac the sides are the editor's, in the editor's font and not the
     // preview's own size, so that switching does not move the left edge.
     final markdownView = MacLayout.active
-        ? LayoutBuilder(
-            builder: (context, constraints) => _buildMarkdownView(
-              NoteTextMetrics.padding(
-                columnWidth: constraints.maxWidth,
-                fontSize: ModernEditorWrapper.scaledFontSize(
-                  context,
-                  _editorSettings.value.editorFontSize,
+        ? CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  _previewController.scrollByPage(forward: false),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  _previewController.scrollByPage(forward: true),
+            },
+            child: Focus(
+              focusNode: _previewFocusNode,
+              // Built ahead behind the text, it is no stop for ⌃⇧⇥.
+              descendantsAreFocusable: _showPreview,
+              child: LayoutBuilder(
+                builder: (context, constraints) => _buildMarkdownView(
+                  NoteTextMetrics.padding(
+                    columnWidth: constraints.maxWidth,
+                    fontSize: ModernEditorWrapper.scaledFontSize(
+                      context,
+                      _editorSettings.value.editorFontSize,
+                    ),
+                  ),
                 ),
               ),
             ),

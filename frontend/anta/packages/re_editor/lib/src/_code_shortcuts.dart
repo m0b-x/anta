@@ -2,28 +2,38 @@ part of re_editor;
 
 class _CodeShortcuts extends StatefulWidget {
   final CodeShortcutsActivatorsBuilder builder;
+
+  /// [CodeEditor.macText].
+  final bool macText;
+  final bool readOnly;
   final Widget child;
 
-  const _CodeShortcuts({required this.builder, required this.child});
+  const _CodeShortcuts({
+    required this.builder,
+    required this.macText,
+    required this.readOnly,
+    required this.child,
+  });
 
   @override
   State<StatefulWidget> createState() => _CodeShortcutsState();
 }
 
 class _CodeShortcutsState extends State<_CodeShortcuts> {
-  late final Map<ShortcutActivator, Intent> _shortcuts;
+  late Map<ShortcutActivator, Intent> _shortcuts;
 
   @override
   void initState() {
     super.initState();
-    _shortcuts = {};
     _buildShortcuts();
   }
 
   @override
   void didUpdateWidget(_CodeShortcuts oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.builder != widget.builder) {
+    if (oldWidget.builder != widget.builder ||
+        oldWidget.macText != widget.macText ||
+        (widget.macText && oldWidget.readOnly != widget.readOnly)) {
       _buildShortcuts();
     }
   }
@@ -34,7 +44,11 @@ class _CodeShortcutsState extends State<_CodeShortcuts> {
   }
 
   void _buildShortcuts() {
-    _shortcuts.clear();
+    // A new map each time: [Shortcuts] takes no notice of a changed one.
+    _shortcuts = {
+      if (widget.macText) ..._kMacTextActivators,
+      if (widget.macText && widget.readOnly) ..._kMacReadOnlyActivators,
+    };
     for (final CodeShortcutType type in CodeShortcutType.values) {
       if (type == CodeShortcutType.backspace) {
         if (kIsAndroid || kIsIOS) {
@@ -46,6 +60,9 @@ class _CodeShortcutsState extends State<_CodeShortcuts> {
         continue;
       }
       for (final ShortcutActivator activator in activators) {
+        if (_kMacTextActivators.containsKey(activator) && widget.macText) {
+          continue;
+        }
         _shortcuts[activator] = kCodeShortcutIntents[type]!;
       }
     }
@@ -65,6 +82,9 @@ class _CodeShortcutActions extends StatelessWidget {
   final CodeCommentFormatter? commentFormatter;
   final Map<Type, Action<Intent>>? overrideActions;
   final bool readOnly;
+
+  /// Null without [CodeEditor.macText], and the intents of it unknown.
+  final _CodeMacKeys? macKeys;
   final Widget child;
 
   const _CodeShortcutActions({
@@ -75,6 +95,7 @@ class _CodeShortcutActions extends StatelessWidget {
     this.commentFormatter,
     required this.overrideActions,
     required this.readOnly,
+    required this.macKeys,
     required this.child,
   });
 
@@ -91,7 +112,10 @@ class _CodeShortcutActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Map<Type, Action<Intent>> actions = {};
-    for (final Intent intent in kCodeShortcutIntents.values) {
+    for (final Intent intent in [
+      ...kCodeShortcutIntents.values,
+      if (macKeys != null) ..._kMacIntents,
+    ]) {
       // Do not add editable actions when read only.
       if (intent is CodeShortcutEditableIntent && readOnly) {
         continue;
@@ -290,7 +314,35 @@ class _CodeShortcutActions extends StatelessWidget {
       } else {
         actions.editingController.cancelSelection();
       }
-    }
+    },
+    _MacScrollPageIntent: (intent, actions) {
+      _CodeMacKeys.scrollPage(actions,
+          forward: (intent as _MacScrollPageIntent).forward);
+    },
+    _MacExtendPageIntent: (intent, actions) {
+      _CodeMacKeys.extendPage(actions,
+          forward: (intent as _MacExtendPageIntent).forward);
+    },
+    _MacRowEdgeIntent: (intent, actions) {
+      _CodeMacKeys.goToRowEdge(actions, intent as _MacRowEdgeIntent);
+    },
+    _MacExtendLineIntent: (intent, actions) {
+      _CodeMacKeys.extendLine(actions.editingController,
+          forward: (intent as _MacExtendLineIntent).forward);
+    },
+    _MacDeleteToRowStartIntent: (intent, actions) {
+      _CodeMacKeys.deleteToRowStart(actions);
+    },
+    _MacKillIntent: (intent, actions) {
+      actions.macKeys?.take(actions.editingController);
+    },
+    _MacYankIntent: (intent, actions) {
+      actions.macKeys?.putBack(actions.editingController);
+    },
+    _MacLeaveTextIntent: (intent, actions) {
+      _CodeMacKeys.leaveText(actions.inputController._focusNode,
+          forward: (intent as _MacLeaveTextIntent).forward);
+    },
   };
 
   Object? _onAction(BuildContext context, Intent intent) {

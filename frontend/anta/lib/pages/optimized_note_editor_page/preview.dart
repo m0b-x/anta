@@ -149,8 +149,8 @@ mixin _NoteEditorPreview on _NoteEditorState {
 
   /// On the Mac the text cannot have the keys while the preview hides it,
   /// whoever asks for them, a find that ends among them: its keyboard would go
-  /// on writing into a note nobody sees. The page has them meanwhile, and the
-  /// text again after it where they were its own.
+  /// on writing into a note nobody sees. Where they were the text's, the
+  /// preview has them meanwhile and the text again after it.
   ///
   /// To be called with every change of [_isPreviewMode], before what follows
   /// it asks for the text's focus. One that nobody made in the note, as when
@@ -164,6 +164,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
       _contentFocusNode
         ..unfocus()
         ..canRequestFocus = false;
+      if (_textHadKeys) _previewFocusNode.requestFocus();
     } else {
       _contentFocusNode.canRequestFocus = true;
       final areHere = _contentFocusNode.enclosingScope?.hasFocus ?? false;

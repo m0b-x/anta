@@ -1496,6 +1496,98 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         position: downParagraph.getPosition(Offset(offset.dx, 0)));
   }
 
+  /// The characters of the row [position] is drawn on, seen or not; its
+  /// affinity says which row, where one ends and the next begins.
+  TextRange rowAt(CodeLinePosition position) {
+    final TextRange row = _buildParagraph(position.index)
+        .getLineBoundary(position.textPosition);
+    return TextRange(start: max(0, row.start), end: max(0, row.end));
+  }
+
+  /// What is seen less one row, so that a line stays for the eye.
+  double get _pageHeight =>
+      max(_preferredLineHeight, size.height - _preferredLineHeight);
+
+  /// The place [inLine] below the top of line [index], said by the line it is
+  /// in. By the lines' real heights, where the scroll offset counts one that
+  /// is out of sight at a single row; before the first line and after the
+  /// last it lies outside of them.
+  _LinePlace _placeFrom(int index, double inLine) {
+    while (inLine < 0 && index > 0) {
+      index--;
+      inLine += _buildParagraph(index).height;
+    }
+    while (index < _codes.length - 1) {
+      final double height = _buildParagraph(index).height;
+      if (inLine < height) {
+        break;
+      }
+      inLine -= height;
+      index++;
+    }
+    return _LinePlace(index, inLine);
+  }
+
+  /// Moves the view by a page, to the text's top and end and no further.
+  void scrollByPage({required bool forward}) {
+    final double pixels = _verticalViewport.pixels;
+    final int at =
+        _displayParagraphs.indexWhere((paragraph) => paragraph.bottom > pixels);
+    if (at < 0) {
+      return;
+    }
+    final CodeLineRenderParagraph first = _displayParagraphs[at];
+    final _LinePlace asked = _placeFrom(first.index,
+        pixels - first.top + (forward ? _pageHeight : -_pageHeight));
+    final int lastIndex = _codes.length - 1;
+    final _LinePlace end = _placeFrom(lastIndex,
+        _buildParagraph(lastIndex).height + paddingBottom - size.height);
+    final _LinePlace top = asked.isAfter(end) ? end : asked;
+    final double inLine =
+        top.index == 0 ? max(top.inLine, -paddingTop) : top.inLine;
+    _pendingTop = _ViewTop(
+      index: top.index,
+      offset: 0,
+      below: inLine / _buildParagraph(top.index).preferredLineHeight,
+    );
+    // Through the viewport, which ends a fling and tells who follows the
+    // offset; the layout then has the same offset show this very place.
+    _verticalViewport
+        .jumpTo(top.index * _preferredLineHeight + paddingTop + inLine);
+    markNeedsLayout();
+  }
+
+  /// Moves the view by a page and says where a caret at [position] goes with
+  /// it: as far, under the same x, or to the text's edge where less is left.
+  CodeLinePosition goByPage(CodeLinePosition position,
+      {required bool forward}) {
+    final Offset caret =
+        _buildParagraph(position.index).getOffset(position.textPosition) ??
+            Offset.zero;
+    final _LinePlace place = _placeFrom(position.index,
+        caret.dy + (forward ? _pageHeight : -_pageHeight));
+    final IParagraph paragraph = _buildParagraph(place.index);
+    final CodeLinePosition to;
+    if (place.inLine < 0) {
+      to = const CodeLinePosition(index: 0, offset: 0);
+    } else if (place.inLine >= paragraph.height) {
+      to = CodeLinePosition(
+          index: place.index, offset: _codes[place.index].length);
+    } else {
+      to = CodeLinePosition.from(
+          index: place.index,
+          position: paragraph.getPosition(Offset(caret.dx, place.inLine)));
+    }
+    scrollByPage(forward: forward);
+    // Not before the layout: until then the lines are where they were.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached && hasSize) {
+        makePositionVisible(to);
+      }
+    });
+    return to;
+  }
+
   /// The mouse tracker reads this right after its hit test, for a mouse
   /// alone. What a press would do is asked here rather than in [hitTest],
   /// which runs for every touch as well.
@@ -2161,6 +2253,17 @@ class _ViewTop {
     required this.offset,
     required this.below,
   });
+}
+
+/// The place [inLine] below the top of line [index].
+class _LinePlace {
+  final int index;
+  final double inLine;
+
+  const _LinePlace(this.index, this.inLine);
+
+  bool isAfter(_LinePlace other) =>
+      index > other.index || (index == other.index && inLine > other.inLine);
 }
 
 class _CodeChunkIndicator {

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:re_editor/re_editor.dart';
@@ -545,6 +546,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _contentFocusNode.removeListener(_onContentFocusChanged);
     _render.bindFocus(null);
     _contentFocusNode.dispose();
+    _previewFocusNode.dispose();
     _editorScrollController.dispose();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();

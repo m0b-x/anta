@@ -517,13 +517,17 @@ class _CodeLineEditingControllerImpl extends ValueNotifier<CodeLineEditingValue>
   }
 
   @override
-  void moveCursorToPageUp() {
-    // TODO
-  }
+  void moveCursorToPageUp() => _moveCursorByPage(forward: false);
 
   @override
-  void moveCursorToPageDown() {
-    // TODO
+  void moveCursorToPageDown() => _moveCursorByPage(forward: true);
+
+  void _moveCursorByPage({required bool forward}) {
+    final CodeLinePosition? to =
+        _render?.goByPage(selection.extent, forward: forward);
+    if (to != null) {
+      selection = CodeLineSelection.fromPosition(position: to);
+    }
   }
 
   @override
@@ -946,6 +950,16 @@ class _CodeLineEditingControllerImpl extends ValueNotifier<CodeLineEditingValue>
     runRevocableOp(() {
       _replaceRange(replacement, range);
     });
+  }
+
+  @override
+  void restoreText(String text) {
+    _restoringHistory = true;
+    try {
+      replaceSelection(text);
+    } finally {
+      _restoringHistory = false;
+    }
   }
 
   @override
@@ -2604,6 +2618,11 @@ class _CodeLineEditingControllerDelegate implements CodeLineEditingController {
   @override
   void replaceSelection(String replacement, [CodeLineSelection? selection]) {
     _delegate.replaceSelection(replacement, selection);
+  }
+
+  @override
+  void restoreText(String text) {
+    _delegate.restoreText(text);
   }
 
   @override

@@ -62,6 +62,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   late TextEditingController _titleController;
   late CodeLineEditingController _contentController;
   late FocusNode _contentFocusNode;
+
+  /// The preview's own place for the keys, on the Mac alone: Page Up and Page
+  /// Down come to it where the text had them as the preview covered it. No
+  /// stop of ⇥, for nothing would show it there.
+  final FocusNode _previewFocusNode = FocusNode(skipTraversal: true);
   late CodeScrollController _editorScrollController;
   late TextHistoryObserver _historyObserver;
   late ReEditorSearchController _searchController;

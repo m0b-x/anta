@@ -468,12 +468,15 @@ class CodeEditor extends StatefulWidget {
   /// line action. See [CodeEditorLineSwipeHandler].
   final CodeEditorLineSwipeHandler? lineSwipeHandler;
 
-  /// Whether the text answers a mouse as a Mac's own text does: a third
-  /// click takes the paragraph, a drag after two or three clicks goes on by
-  /// the word or the paragraph, a run of clicks may take [kMacClickInterval]
-  /// between two, and a secondary click outside the selection selects what
-  /// is under it. Off, which is the default, the clicks of every desktop
-  /// stay as they are. A phone never asks.
+  /// Whether the text answers a mouse and a keyboard as a Mac's own text
+  /// does. A third click takes the paragraph, a drag after two or three
+  /// clicks goes on by the word or the paragraph, a run of clicks may take
+  /// [kMacClickInterval] between two, and a secondary click outside the
+  /// selection selects what is under it. The system's key bindings are
+  /// answered (⌃A, ⌃K, ⌃Y, ⌃⇥ …), the page keys go by what is seen, and ⌘←,
+  /// ⌘→ and ⌘⌫ stop at the edge of the drawn row. Off, which is the default,
+  /// the clicks and the keys of every desktop stay as they are. A phone never
+  /// asks.
   final bool macText;
 
   /// Whether the row at the top of the view stays there when the text's
@@ -495,6 +498,7 @@ class _CodeEditorState extends State<CodeEditor> {
   late CodeScrollController _scrollController;
   late CodeFindController _findController;
   late CodeChunkController _chunkController;
+  final _CodeMacKeys _macKeys = _CodeMacKeys();
 
   final LayerLink _startHandleLayerLink = LayerLink();
   final LayerLink _endHandleLayerLink = LayerLink();
@@ -522,6 +526,7 @@ class _CodeEditorState extends State<CodeEditor> {
       focusNode: _focusNode,
       readOnly: widget.readOnly ?? false,
       autocompleteSymbols: widget.autocompleteSymbols ?? true,
+      macText: widget.macText,
     );
     _inputController.bindEditor(_editorKey);
 
@@ -658,6 +663,7 @@ class _CodeEditorState extends State<CodeEditor> {
     if (oldWidget.autocompleteSymbols != widget.autocompleteSymbols) {
       _inputController.autocompleteSymbols = widget.autocompleteSymbols ?? true;
     }
+    _inputController.macText = widget.macText;
     super.didUpdateWidget(oldWidget);
   }
 
@@ -851,7 +857,10 @@ class _CodeEditorState extends State<CodeEditor> {
       child = _CodeShortcuts(
         builder: widget.shortcutsActivatorsBuilder ??
             const DefaultCodeShortcutsActivatorsBuilder(),
+        macText: widget.macText,
+        readOnly: readOnly,
         child: _CodeShortcutActions(
+            macKeys: widget.macText ? _macKeys : null,
             editingController: _editingController,
             inputController: _inputController,
             findController: find != null ? _findController : null,

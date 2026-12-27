@@ -49,6 +49,11 @@ class PreviewScrollController {
     _state?.scrollToProgress(value, animate: animate);
   }
 
+  /// Scrolls by a page, as Page Up and Page Down do in the text.
+  void scrollByPage({required bool forward}) {
+    _state?.scrollByPage(forward: forward);
+  }
+
   /// Scrolls to the very top of the preview.
   void scrollToTop({bool animate = true}) {
     scrollToProgress(0.0, animate: animate);

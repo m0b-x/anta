@@ -326,6 +326,11 @@ abstract class CodeLineEditingController
   /// Replace the selected code with a new string [replacement].
   void replaceSelection(String replacement, [CodeLineSelection? selection]);
 
+  /// Puts [text], which was cut out of this text before, in the place of the
+  /// selection. A step of its own for [undo]; [isRestoringHistory] is true
+  /// meanwhile, for it is no typing and no paste.
+  void restoreText(String text);
+
   /// Replaces all substrings that match [pattern] with [replacement].
   void replaceAll(Pattern pattern, String replacement);
 
@@ -336,7 +341,8 @@ abstract class CodeLineEditingController
   void redo();
 
   /// Whether a value change being notified right now comes from [undo] or
-  /// [redo] restoring a history node rather than from an edit. Listeners
+  /// [redo] restoring a history node, or from [restoreText], rather than
+  /// from an edit. Listeners
   /// that classify growth (a paste heuristic, say) read it synchronously
   /// from inside their notification; it is false again once the restore
   /// has returned.
