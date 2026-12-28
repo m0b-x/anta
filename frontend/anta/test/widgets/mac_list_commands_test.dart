@@ -263,6 +263,69 @@ void main() {
       expect(_onOf(ofRows), isEmpty);
     });
 
+    testWidgets('is nothing while the keys are in the sidebar, whose folders '
+        'have no command of these, but for what is picked', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      expect(_onOf(ofRows), ofRows);
+      var heard = _all();
+      void hear() => heard = _all();
+      AppCommands.instance.addListener(hear);
+      addTearDown(() => AppCommands.instance.removeListener(hear));
+
+      final folder = Focus.of(
+        tester.element(
+          find.descendant(
+            of: _id(SemanticsIds.sidebarFolder('money')),
+            matching: find.byIcon(Icons.folder_outlined),
+          ),
+        ),
+      );
+      folder.requestFocus();
+      await settle(tester);
+      expect(folder.hasPrimaryFocus, isTrue);
+      expect(_onOf(ofRows), isEmpty);
+      expect(heard, _all());
+      // What is no row's does not ask where the keys are.
+      const ofTheList = ['newNote', 'newFolder', 'sortNotes', 'refreshList'];
+      expect(_onOf(ofTheList), ofTheList);
+
+      // Neither the sidebar nor the search field is on a page.
+      tester
+          .widget<EditableText>(SeatedListHarness.searchField)
+          .focusNode
+          .requestFocus();
+      await settle(tester);
+      expect(SeatedListHarness.searchHasKeys(tester), isTrue);
+      expect(_onOf(ofRows), withoutKeys);
+      expect(heard, _all());
+      _listNode(tester).requestFocus();
+      await settle(tester);
+      expect(_onOf(ofRows), ofRows);
+
+      await pick(tester, 's44');
+      expect(_picked(tester), ['s45', 's44']);
+      folder.requestFocus();
+      await settle(tester);
+      expect(folder.hasPrimaryFocus, isTrue);
+      expect(_onOf(ofRows), ['moveToFolder', 'setLabel', 'sendCopy']);
+      expect(heard, _all());
+    });
+
+    testWidgets('is the open note after a click in the sidebar, which leaves '
+        'the keys where they are', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      await tester.tap(
+        _id(SemanticsIds.sidebarFolder('training')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(_onOf(ofRows), ofRows);
+    });
+
     testWidgets('is the selection where one stands, whatever is open, and '
         'none while its mode has none', (tester) async {
       final seated = await pump(tester);
