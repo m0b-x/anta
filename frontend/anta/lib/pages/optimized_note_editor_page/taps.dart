@@ -115,12 +115,24 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     }
   }
 
+  /// Whether a task's box, `[ ]` or a marked one, stands from [start] to [end].
+  static bool _isBoxAt(String text, int start, int end) =>
+      end - start == 3 &&
+      end <= text.length &&
+      text[start] == '[' &&
+      text[end - 1] == ']';
+
   void _handleCheckboxToggle(CheckboxToggleInfo info) {
     if (_readOnly) {
       _sayReadOnlyOnce();
       return;
     }
     final text = _contentController.text;
+    if (!_isBoxAt(text, info.start, info.end)) {
+      // The preview still drew a text of before, in which it stood there.
+      _pushPreviewContent(text);
+      return;
+    }
     final lines = _contentController.codeLines;
     final line = TextPositionUtils.getLineFromOffset(text, info.start);
     final column = TextPositionUtils.getColumnFromOffset(text, info.start);

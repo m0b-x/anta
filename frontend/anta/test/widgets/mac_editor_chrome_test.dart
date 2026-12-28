@@ -688,6 +688,31 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
         }
 
+        /// Has a page come over the note and go again, and [meanwhile] run
+        /// beneath it.
+        Future<void> cover(
+          WidgetTester tester, {
+          void Function()? meanwhile,
+        }) async {
+          final navigator = AppNavigator.navigatorKey.currentState!;
+          const page = StubPage('over');
+          if (isMac) {
+            app.shell.cover(page, from: ShellColumn.detail);
+          } else {
+            unawaited(
+              navigator.push(MaterialPageRoute<void>(builder: (_) => page)),
+            );
+          }
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.text('page over'), findsOne);
+          meanwhile?.call();
+          isMac ? unawaited(AppNavigator.goBack()) : navigator.pop();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+        }
+
         testNote('has the text as it was left, whichever line the caret is '
             'on', (tester) async {
           app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
@@ -788,6 +813,45 @@ void main() {
           expect((editor.caretLine, editor.caret), (42, 7));
         });
 
+        testNote('has a box ticked where it stands in a note with another '
+            'system\'s line ends, once it was read again', (tester) async {
+          app.shelf.put('long', 'one\r\ntwo\r\n- [ ] three');
+          final editor = await mountLong(tester);
+          await toggle(tester, editor);
+          await cover(
+            tester,
+            meanwhile: () => app.shelf.put(
+              'long',
+              'one\r\ntwo\r\n- [ ] three\r\n- [ ] four',
+            ),
+          );
+          final box = find.descendant(
+            of: view,
+            matching: find.textContaining('☐'),
+          );
+          await tester.tap(box.last);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
+
+          // Drawn from a text of before, it is no box of this one.
+          final tick = tester
+              .widget<SourceMappedMarkdownView>(view)
+              .onCheckboxToggle!;
+          for (final (start, end) in const [(7, 10), (10, 12), (29, 32)]) {
+            tick(
+              CheckboxToggleInfo(start: start, end: end, replacement: '[x]'),
+            );
+          }
+          await settle(tester);
+          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(
+            app.shelf.bodyOf('long')!.replaceAll('\r', ''),
+            'one\ntwo\n- [ ] three\n- [x] four',
+          );
+        });
+
         testNote('has it by a second press while a long note still slides in', (
           tester,
         ) async {
@@ -814,20 +878,35 @@ void main() {
           }
 
           // Whoever goes on once it is there reads, and whoever puts a finger
-          // on it before it has begun.
-          for (final isStopped in const [false, true]) {
+          // on it, or has it elsewhere, before it has begun.
+          for (final (how, stop) in [
+            ('there', null),
+            ('a finger', () => tester.tap(view)),
+            (
+              'a match',
+              () async => tester
+                  .state<SourceMappedMarkdownViewState>(view)
+                  .scrollToSourceOffset(0),
+            ),
+            (
+              'elsewhere',
+              () async => tester
+                  .state<SourceMappedMarkdownViewState>(view)
+                  .scrollToEnd(),
+            ),
+          ]) {
             await editor.moveCaret(tester, 7, line: 400);
-            if (isStopped) {
+            if (stop == null) {
+              await toggle(tester, editor);
+            } else {
               editor.togglePreview();
               await tester.pump();
-              await tester.tap(view);
+              await stop();
               await settle(tester);
-            } else {
-              await toggle(tester, editor);
             }
             await readOn(tester, 6000);
             await toggle(tester, editor);
-            expect(editor.caretLine, isNot(400), reason: '$isStopped');
+            expect(editor.caretLine, isNot(400), reason: how);
             expect(editor.linesShown, contains(editor.caretLine));
           }
         });

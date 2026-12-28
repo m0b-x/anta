@@ -311,6 +311,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
       alignment = (relativePos * 0.3).clamp(0.1, 0.4);
     }
 
+    _slidingTo = null;
     _itemScrollController.scrollTo(
       index: chunkIndex,
       duration: duration,
@@ -325,7 +326,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     if (!mounted || _bringIntoView(sourceOffset)) return;
     final chunk = _builder?.getChunkIndexForOffset(sourceOffset) ?? -1;
     if (chunk < 0 || chunk >= chunkCount) return;
-    _itemScrollController.jumpTo(index: chunk, alignment: 0.0);
+    _jumpTo(chunk);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _bringIntoView(sourceOffset, always: true);
     });
@@ -439,8 +440,15 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     return found;
   }
 
-  /// The line [scrollToLineIndex] is sliding to, until it is there.
+  /// The line [scrollToLineIndex] is sliding to, until it is there. Whatever
+  /// scrolls elsewhere clears it: a slide called off before its first frame
+  /// never says that it is over.
   int? _slidingTo;
+
+  void _jumpTo(int chunk, {double alignment = 0.0}) {
+    _slidingTo = null;
+    _itemScrollController.jumpTo(index: chunk, alignment: alignment);
+  }
 
   /// Scrolls to show a specific line index.
   /// Used for syncing scroll position between editor and preview.
@@ -484,7 +492,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
             }),
       );
     } else {
-      _itemScrollController.jumpTo(index: chunkIndex, alignment: alignment);
+      _jumpTo(chunkIndex, alignment: alignment);
     }
 
     return true;
@@ -538,7 +546,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
   /// than the view: how long it is the list knows only once that is laid out.
   void scrollToEnd() {
     if (chunkCount == 0) return;
-    _itemScrollController.jumpTo(index: chunkCount - 1, alignment: 0.0);
+    _jumpTo(chunkCount - 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final position = _scrollPosition;
@@ -601,13 +609,13 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
     // Handle edge cases
     if (clampedProgress <= 0.0) {
-      _itemScrollController.jumpTo(index: 0, alignment: 0.0);
+      _jumpTo(0);
       return;
     }
     if (clampedProgress >= 1.0) {
       // Scroll to the last chunk — alignment 1.0 places its leading edge
       // at the bottom of the viewport, showing the very end of the content.
-      _itemScrollController.jumpTo(index: chunkCount - 1, alignment: 1.0);
+      _jumpTo(chunkCount - 1, alignment: 1.0);
       return;
     }
 
@@ -630,6 +638,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     final alignment = (targetPosition - targetChunk).clamp(0.0, 0.8);
 
     if (animate) {
+      _slidingTo = null;
       _itemScrollController.scrollTo(
         index: targetChunk,
         duration: const Duration(milliseconds: 200),
@@ -637,7 +646,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         alignment: alignment,
       );
     } else {
-      _itemScrollController.jumpTo(index: targetChunk, alignment: alignment);
+      _jumpTo(targetChunk, alignment: alignment);
     }
   }
 

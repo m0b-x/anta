@@ -149,7 +149,8 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     } else {
       _saves.contentLoaded();
     }
-    _pushPreviewContent(content);
+    // As the editor holds it: a tap in the preview answers with offsets.
+    _pushPreviewContent(_contentController.text);
     _markEditorReady();
   }
 
