@@ -697,7 +697,10 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
               return;
             }
             // `canPop` is false, so this callback is the only way out.
-            await _wayOut(() => AppNavigator.pop(context));
+            await _wayOut(() {
+              // A page that has come over the note would go in its place.
+              if (_isFrontmost) AppNavigator.pop(context);
+            });
           },
           child: Scaffold(
             key: _scaffoldKey,

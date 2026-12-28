@@ -97,6 +97,9 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
 
+  /// How many have failed so.
+  int failedUpdates = 0;
+
   /// While true every note that would be created fails.
   bool failsCreates = false;
 
@@ -387,7 +390,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     await updateGate?.future;
     await _untilOver();
     _ensureOpen(sentOver);
-    if (failsUpdates) throw StateError('updateNote failed');
+    if (failsUpdates) {
+      failedUpdates++;
+      throw StateError('updateNote failed');
+    }
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
     if (onlyOver != null && row.content != onlyOver) return null;

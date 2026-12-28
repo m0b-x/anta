@@ -1817,6 +1817,42 @@ void main() {
       });
     }
 
+    testNote('Back asks a disk that refuses the text once, and leaves it to '
+        'who tries behind the page', (tester) async {
+      final editor = await mountOn(tester, isMac: false);
+      app.shelf.failsUpdates = true;
+      await editor.type(tester, '!');
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await goes(tester, editor);
+      expect(app.shelf.failedUpdates, 2);
+      app.shelf.failsUpdates = false;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+    });
+
+    testNote('a page that comes over the note while Back waits stays, and so '
+        'does the note', (tester) async {
+      final editor = await mountOn(tester, isMac: false);
+      final gate = app.shelf.updateGate = Completer<void>();
+      await editor.type(tester, '!');
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await settle(tester);
+      await cover(tester, isMac: false);
+      app.shelf.updateGate = null;
+      gate.complete();
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('page over'), findsOne);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+
+      await uncover(tester, isMac: false);
+      expect(editor.isMounted, isTrue);
+      await expectFree(tester);
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await goes(tester, editor);
+    });
+
     testNote('a folder that nothing leads back to opens once on the phone, '
         'however often it is asked for', (tester) async {
       final editor = await mountOn(tester, isMac: false);
