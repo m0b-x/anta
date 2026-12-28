@@ -828,7 +828,13 @@ class NoteSaveCoordinator {
   void _startCreateNewNoteEarly() {
     if (_effectiveNoteId != null || _isCreatingNewNote) return;
     final pending = _createNewNoteEarly();
-    unawaited(pending);
+    // Whoever joins it hears of a failure. Nobody waits for it here, and the
+    // next keystroke or flush creates the note.
+    unawaited(
+      pending.catchError((Object e, StackTrace st) {
+        debugPrint('[NoteSaveCoordinator] create not dispatched: $e\n$st');
+      }),
+    );
     // `_createNewNoteEarly` raises the in-flight flag synchronously once it
     // commits; an empty note bails out before that, and remembering its
     // finished future would give `saveBeforeExit` nothing to join.

@@ -1136,6 +1136,27 @@ void main() {
       });
     });
 
+    test('a title lookup that fails as the note is typed leaves no error '
+        'behind, and the next keystroke creates the note', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..failLookups = 1
+          ..createGate = (Completer<void>()..complete())
+          ..title = 'Named'
+          ..coordinator.start();
+        h.type('d');
+        async.flushMicrotasks();
+        expect(h.creates, isEmpty);
+
+        h.type('draft');
+        async.flushMicrotasks();
+        expect(h.creates.single.content, 'draft');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
     test('a create that landed is not started again', () {
       fakeAsync((async) {
         final h = _Harness()
