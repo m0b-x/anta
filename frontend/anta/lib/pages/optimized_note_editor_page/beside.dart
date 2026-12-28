@@ -43,10 +43,7 @@ mixin _NoteEditorBeside on _NoteEditorRemote {
   void _followRow(String title, String folderId) {
     _hasHeardOfRow = true;
     if (_saves.adoptRename(title) && title != _titleController.text) {
-      // Not the listener's to hear, which would save it as an edit.
-      _titleController.removeListener(_onTextChanged);
-      setState(() => _titleController.text = title);
-      _titleController.addListener(_onTextChanged);
+      _showStoredTitle(title);
     }
     _takeFolder(folderId);
   }

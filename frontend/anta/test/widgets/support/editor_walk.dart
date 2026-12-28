@@ -236,6 +236,17 @@ class Walk {
   final Map<String, String> _former = {};
   int _copies = 0;
 
+  /// How often it brought each text: one it takes back is brought again.
+  final Map<String, int> _brought = {};
+
+  bool _hasFailedReads = false;
+  bool _hasHeldCreates = false;
+
+  /// The note of each page that is open, and how many have gone from each note
+  /// with something still to come: a write that is held, a merge to be told of.
+  final Map<Element, String?> _pages = {};
+  final Map<String, int> _left = {};
+
   List<Merge>? _transaction;
   Completer<void>? _announcing;
 
@@ -314,6 +325,52 @@ class Walk {
       if (editor!.text != _stored[id])
         '$id shows "${editor.text}" and has "${_stored[id]}"',
     ];
+  }
+
+  /// The texts that stand in more of the notes made on the way than there was
+  /// cause for. Where reads have failed there may be: a text that cannot be
+  /// looked for is filed once more at worst. So is one that a page could not
+  /// file in time, where a later merge had it filed by then, and one that comes
+  /// into a note a page has gone from early: what that page left to do is done
+  /// behind it, and by the next page of the note once more. The engine files a
+  /// text at each merge that goes over it, which counts once.
+  List<String> get twice {
+    if (_hasFailedReads) return const [];
+    final made = <String, int>{};
+    for (final body in [
+      for (final id in shelf.created) _stored[id],
+      if (!_hasHeldCreates) ...{
+        for (var i = 1; i <= _copies; i++) _stored['copy-$i'],
+      },
+    ]) {
+      if (body == null || wordsIn(body).isEmpty) continue;
+      made.update(body, (times) => times + 1, ifAbsent: () => 1);
+    }
+    int cause(String body) =>
+        max(1, _brought[body] ?? 0) *
+        wordsIn(body).fold(1, (most, word) {
+          return max(most, 1 + (_left[written[word]] ?? 0));
+        });
+    return [
+      for (final MapEntry(key: body, value: times) in made.entries)
+        if (times > cause(body)) '$times have "$body"',
+    ];
+  }
+
+  void _lookForGone() {
+    final open = {
+      for (final editor in app.editors)
+        if (editor.isMounted) editor.page: noteOf(editor),
+    };
+    if (!_isWell) {
+      for (final MapEntry(key: page, value: id) in _pages.entries) {
+        if (id == null || open.containsKey(page)) continue;
+        _left.update(id, (pages) => pages + 1, ifAbsent: () => 1);
+      }
+    }
+    _pages
+      ..clear()
+      ..addAll(open);
   }
 
   /// The window is hidden and comes back, twice: in between the person writes
@@ -531,6 +588,7 @@ class Walk {
       };
     }
     final merged = shelf.commitMerge(id, body, title: merge.title);
+    _brought.update(body, (times) => times + 1, ifAbsent: () => 1);
     _former[id] = synced[id]!;
     synced[id] = body;
     for (final word in wordsIn(body)) {
@@ -627,15 +685,17 @@ class Walk {
   }
 
   /// The text goes to one it was before, which may be the one that is stored
-  /// or the one a write that is out has replaced.
+  /// or the one a write that is out has replaced. A word that stands in both
+  /// may be one taken out in an earlier page of the note, and stays that.
   Future<bool> _goBack({required bool on}) async {
     final editor = shown;
     if (editor == null || !(on ? editor.canRedo : editor.canUndo)) return false;
     final before = wordsIn(editor.text);
     on ? await editor.redo(tester) : await editor.undo(tester);
+    final after = wordsIn(editor.text);
     takenOut
-      ..addAll(before)
-      ..removeAll(wordsIn(editor.text));
+      ..addAll(before.difference(after))
+      ..removeAll(after.difference(before));
     return true;
   }
 
@@ -1019,6 +1079,7 @@ class Walk {
       case 'free updates':
         return _free(shelf.updateGate, () => shelf.updateGate = null);
       case 'hold creates':
+        _hasHeldCreates = true;
         return _hold(
           () => shelf.createGate,
           () => shelf.createGate = Completer<void>(),
@@ -1056,12 +1117,12 @@ class Walk {
         shelf.failsUpdates = false;
         return true;
       case 'fail creates':
-        return shelf.failsCreates = true;
+        return _hasHeldCreates = shelf.failsCreates = true;
       case 'mend creates':
         shelf.failsCreates = false;
         return true;
       case 'fail reads':
-        return shelf.failsReads = true;
+        return _hasFailedReads = shelf.failsReads = true;
       case 'mend reads':
         shelf.failsReads = false;
         return true;
@@ -1069,7 +1130,7 @@ class Walk {
         if (_isAway || shelf.isClosed) return false;
         if (_transaction != null || _announcing != null) return false;
         app.closeDatabase();
-        return true;
+        return _hasFailedReads = true;
       case 'open db':
         if (!shelf.isClosed) return false;
         app.reopenDatabase();
@@ -1080,7 +1141,7 @@ class Walk {
         // What was asked for is there before.
         await tester.pump();
         _ours.addAll([for (final editor in app.editors) editor.page]);
-        _isAway = true;
+        _isAway = _hasFailedReads = true;
         await app.switchTo(tester, 'elsewhere');
         return true;
       case 'home':
@@ -1156,6 +1217,7 @@ class Walk {
         undone.add('$i ${step.what}');
       }
       await _breathe(step.then);
+      _lookForGone();
       _lookAtRest();
     }
   }
@@ -1206,8 +1268,8 @@ class Walk {
 }
 
 /// The walks kept as steps, those of [layout] in `kept_walks.json`. Each lost a
-/// text once and is cut down to what that took, so all of its steps have
-/// something to be done to.
+/// text once, or kept it twice, and is cut down to what that took, so all of its
+/// steps have something to be done to.
 Map<String, List<Step>> keptWalks(String layout) {
   final file = File('test/widgets/support/kept_walks.json');
   final all = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
@@ -1296,6 +1358,7 @@ void editorWalks({
         check('lost with nothing unwritten', walk.lostAtRest);
         check('a quit asked for nothing', walk.needless);
         check('misplaced', walk.misplaced);
+        check('twice', walk.twice);
         if (!walk.isOver) {
           check('not as shown', walk.unlikeShown);
           check('stuck', await walk.leaveEach());

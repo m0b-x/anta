@@ -73,9 +73,9 @@ class NoteSaveCoordinator {
 
   /// The note's persisted title when the page opened (`null` for a new
   /// note), the one [rowReadAs] corrected that to, the one [retarget] created,
-  /// or the one [adoptRename] took over. A save whose title would collide falls
-  /// back to exactly this one, so a rename that cannot be applied never
-  /// rewrites what is stored.
+  /// or the one [adoptRename] or [adoptRowTitle] took over. A save whose title
+  /// would collide falls back to exactly this one, so a rename that cannot be
+  /// applied never rewrites what is stored.
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
 
@@ -87,7 +87,7 @@ class NoteSaveCoordinator {
   /// The title the write that is out carries, until its row is announced.
   String? _titleOut;
 
-  /// How often [adoptRename] took a title over: whether one read or handed on
+  /// How often [adoptRowTitle] took a title over: whether one read or handed on
   /// before an await is still the page's after it.
   int get renames => _renames;
   int _renames = 0;
@@ -381,11 +381,17 @@ class NoteSaveCoordinator {
       return false;
     }
     if (title == _rowTitle) return false;
+    adoptRowTitle(title);
+    return true;
+  }
+
+  /// The row was read to hold [title], by a page whose own title is stored: it
+  /// is the page's from now on, as after [adoptRename], and the page shows it.
+  void adoptRowTitle(String title) {
     _rowTitle = title;
     _originalTitle = title;
     _renames++;
     _autoSave.adoptTitle(title, isStored: _titleOut == null);
-    return true;
   }
 
   /// The row holds [title] by a merge, which the page deals with elsewhere: a

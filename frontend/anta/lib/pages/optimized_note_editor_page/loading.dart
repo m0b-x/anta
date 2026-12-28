@@ -20,6 +20,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// adopted newer text meanwhile.
   int _adoptions = 0;
 
+  /// [NoteSaveCoordinator.bodyLandings] as the page last took a text over:
+  /// what it shows is of its own writing only once one has landed since.
+  int _landingsAtAdoption = 0;
+
+  /// How many pages have been above and gone: what was asked of the row before
+  /// the last of them went says nothing of what that one stored.
+  int _returns = 0;
+
   /// The last remote update of this note that arrived before the first
   /// load landed, when its handler had nothing to compare against.
   _Arrival? _updatedWhileLoading;
@@ -90,6 +98,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     CodeLines? codeLines,
   }) {
     _adoptions++;
+    _landingsAtAdoption = _saves.bodyLandings;
     final previous = keepCaret ? _contentController.selection : null;
     final selected = previous == null || previous.isCollapsed
         ? null
@@ -175,9 +184,9 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   ///
   /// Answers true when the title or the text was adopted, false when the
   /// row held what the page shows, and null when nothing was read, or the
-  /// page turned dirty or wrote its text during the read, which is then older
-  /// than the row — the sync rule (§3.9) files the arriving text as a copy
-  /// then, and the way back the one it finds ([_settleByRow]).
+  /// page turned dirty, wrote its text or was uncovered during the read, which
+  /// is then older than the row — the sync rule (§3.9) files the arriving text
+  /// as a copy then, and the way back the one it finds ([_settleByRow]).
   Future<bool?> _reloadContentIfChanged() async {
     if (!_contentLoaded) return null;
     if (_hasUnsavedText || !_isInItsDatabase()) return null;
@@ -186,6 +195,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
 
     final landings = _saves.bodyLandings;
     final renames = _saves.renames;
+    final returns = _returns;
     final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       noteId,
     );
@@ -194,6 +204,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // the editor's text the newer one again, and one that is stored by now
     // even reads clean.
     if (_hasUnsavedText || _saves.bodyLandings != landings) return null;
+    if (returns != _returns) return null;
 
     // The title is held in a plain controller seeded from `widget.metadata`,
     // not by a bloc, so a rename made in the editor above this one would
@@ -207,7 +218,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     }
 
     final content = lazy.content ?? '';
-    if (content == _contentController.text) {
+    if (isSameText(content, _contentController.text)) {
       // Nothing changed, so nothing is adopted: an unchanged round trip
       // must cost neither the caret nor the undo history. The title write
       // above still fired the page's text listener, so re-baseline
