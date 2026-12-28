@@ -220,6 +220,26 @@ void main() {
       await _run(tester, AppCommandId.refreshList);
       expect(_ringed(tester), ['w1']);
       expect(_onOf(marked), marked);
+
+      // What is picked stays meant, whose number the toolbar says.
+      await pick(tester, 'week');
+      await pick(tester, 'w1');
+      expect(_picked(tester), ['week', 'w1']);
+      final again = seated.library.subfoldersGate = Completer<void>();
+      await _runLine(
+        tester,
+        AppCommandId.sortFolders,
+        '${l10n.sortByName} (A-Z)',
+      );
+      expect(find.byType(ContentRowShell), findsNothing);
+      expect(SeatedListHarness.pickedCount(tester), 2);
+      expect(_onOf(ofRows), ofPicked);
+      seated.library.subfoldersGate = null;
+      again.completeError(StateError('not read'));
+      await settle(tester);
+      expect(find.textContaining('not read'), findsOneWidget);
+      expect(SeatedListHarness.pickedCount(tester), 2);
+      expect(_onOf(ofRows), ofPicked);
     });
 
     testWidgets('is the open note while the keys are in it, and nothing in a '
@@ -241,6 +261,62 @@ void main() {
       );
       await settle(tester);
       expect(_onOf(ofRows), isEmpty);
+    });
+
+    testWidgets('is nothing while the keys are in the sidebar, whose folders '
+        'have no command of these, but for what is picked', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      expect(_onOf(ofRows), ofRows);
+
+      final folder = Focus.of(
+        tester.element(
+          find.descendant(
+            of: _id(SemanticsIds.sidebarFolder('money')),
+            matching: find.byIcon(Icons.folder_outlined),
+          ),
+        ),
+      );
+      folder.requestFocus();
+      await settle(tester);
+      expect(folder.hasPrimaryFocus, isTrue);
+      expect(_onOf(ofRows), isEmpty);
+      // What is no row's does not ask where the keys are.
+      const ofTheList = ['newNote', 'newFolder', 'sortNotes', 'refreshList'];
+      expect(_onOf(ofTheList), ofTheList);
+
+      // Neither the sidebar nor the search field is on a page.
+      tester
+          .widget<EditableText>(SeatedListHarness.searchField)
+          .focusNode
+          .requestFocus();
+      await settle(tester);
+      expect(SeatedListHarness.searchHasKeys(tester), isTrue);
+      expect(_onOf(ofRows), withoutKeys);
+      _listNode(tester).requestFocus();
+      await settle(tester);
+      expect(_onOf(ofRows), ofRows);
+
+      await pick(tester, 's44');
+      expect(_picked(tester), ['s45', 's44']);
+      folder.requestFocus();
+      await settle(tester);
+      expect(folder.hasPrimaryFocus, isTrue);
+      expect(_onOf(ofRows), ['moveToFolder', 'setLabel', 'sendCopy']);
+    });
+
+    testWidgets('is the open note after a click in the sidebar, which leaves '
+        'the keys where they are', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      await _click(tester, 's45');
+      await tester.tap(
+        _id(SemanticsIds.sidebarFolder('training')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      expect(_onOf(ofRows), ofRows);
     });
 
     testWidgets('is the selection where one stands, whatever is open, and '

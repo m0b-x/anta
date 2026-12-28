@@ -463,6 +463,7 @@ const Map<String, (Object, Object)> _shell = {
   'emptyPadding': (ShellMetrics.emptyPadding, 32.0),
   'searchFieldWidth': (ShellMetrics.searchFieldWidth, 200.0),
   'searchFieldNarrowWidth': (ShellMetrics.searchFieldNarrowWidth, 140.0),
+  'searchFieldRoomBeside': (ShellMetrics.searchFieldRoomBeside, 360.0),
   'searchFieldHeight': (ShellMetrics.searchFieldHeight, 28.0),
   'searchFieldRadius': (ShellMetrics.searchFieldRadius, 14.0),
   'searchFieldEnd': (ShellMetrics.searchFieldEnd, 12.0),

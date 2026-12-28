@@ -120,8 +120,8 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 
 | Element | Value | Constant |
 | --- | --- | --- |
-| Size | 200 × 28; 140 × 28 while the sidebar is folded. The shell reserves it through `ToolbarEnds.trailing` | `searchFieldWidth`, `searchFieldHeight`; new `searchFieldNarrowWidth` 140 |
-| Resting | fill `surfaceContainerHigh`, radius 14, no border; `search_rounded` 14 `onSurfaceVariant` at start 10, then 6; hint `search` 13 `onSurfaceVariant` | `searchFieldGlyph` |
+| Size | 28 high, as wide as the detail less 360, at least 140 and at most 200 (N51). The shell reserves it through `ToolbarEnds.trailing` | `searchFieldWidth`, `searchFieldHeight`, `searchFieldNarrowWidth`, `searchFieldRoomBeside` |
+| Resting | fill `surfaceContainerHigh`, radius 14, no border; `search_rounded` 14 `onSurfaceVariant` at start 10, then 6; hint `searchNotes`, or `search` where that is not drawn whole, 13 `onSurfaceVariant` | `searchFieldGlyph` |
 | Focused | the same, with a 2 pt `primary` ring inside its edge | `focusRingWidth` |
 | With text | 13 `onSurface`; clear `cancel_rounded` 14 `onSurfaceVariant` in a 28 square at the end, only while there is text | |
 
@@ -161,7 +161,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Path line, chips, section labels | grow with the zoom; the path line and the strip push the list down |
 | Sidebar count | not painted from 1.3, on All notes and on every folder, but still spoken: the name needs the room (128 pt instead of 105) |
 | Result row | from 1.5, three lines: title, folder, snippet, so that the hit stays in view; 119 at 2.0 |
-| Under `foldWidth` (1000) | the sidebar folds: the shorter button sets of §2 and §5, the field at 140 |
+| Under `foldWidth` (1000) | the sidebar folds: the shorter button sets of §2 and §5; the field gives way below 861, where the detail has less than 560, and is at 140 from 801 down |
 
 ## 9. Semantics and strings
 
@@ -176,7 +176,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | A row's menu | the phone's action ids, and `row-action-label`; on a partner's folder one entry, off, whose label says why | `row-action-reason` |
 | Sidebar folder | button, "name, count", `selected`, and `expanded` where it holds others | `sidebar-root`; `sidebar-folder-<id>` |
 | Its chevron | button, `expanded`, "Show subfolders" / "Hide subfolders" (new), the folder's name as its hint | `sidebar-folder-fold-<id>` |
-| Search field, clear, chip | text field; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
+| Search field, clear, chip | text field, named `searchNotes` whatever its hint says; button `clearSearch`; toggle with `searchInFolder` and the folder's name as label and tooltip | `search-field`; new `search-clear`, `search-scope-folder` |
 
 New strings, en / de / ro: "{count} selected" / "{count} ausgewählt" / "1 selectat", "{count} selectate" (plural) · "No note open" / "Keine Notiz geöffnet" / "Nicio notiță deschisă" · the two chevron labels · "Click rows to select them" / "Zum Auswählen auf Zeilen klicken" / "Fă clic pe rânduri pentru a le selecta" · "Clear selection" / "Auswahl aufheben" / "Anulează selecția" · "{count}+ notes" / "{count}+ Notizen" / "{count}+ de notițe" · "{notes} in all folders" / "{notes} in allen Ordnern" / "{notes} în toate folderele".
 
