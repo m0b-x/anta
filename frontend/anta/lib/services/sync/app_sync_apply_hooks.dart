@@ -236,7 +236,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
         // Left are those nothing was announced for.
         _releaseClaims();
       }
-    });
+    }, notes: {for (final row in rows) row.rowKey});
   }
 
   Future<void> _applyPage(String table, List<SyncAppliedRow> rows) async {

@@ -54,13 +54,16 @@ mixin _NoteEditorMount on _NoteEditorInputs {
   ///
   /// The first run also opens the render half of the mount gate — in a
   /// `finally`, so a read that throws still lets the editor mount rather
-  /// than leaving the page blank for good. The two resolved settings are
-  /// independent reads and run side by side.
+  /// than leaving the page blank for good. One does where the database closes
+  /// under it. The two resolved settings are independent reads and run side by
+  /// side.
   Future<void> _reloadSettings() async {
     try {
       await _editorSettings.reload();
       if (!mounted) return;
       await Future.wait([_refreshMoneyConfig(), _refreshColorPalette()]);
+    } catch (e, st) {
+      debugPrint('[NoteEditor] settings not read: $e\n$st');
     } finally {
       if (!_renderConfigLoaded && mounted) {
         setState(() => _renderConfigLoaded = true);

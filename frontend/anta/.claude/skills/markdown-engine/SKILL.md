@@ -5,7 +5,7 @@ description: Invariants of ANTA's custom markdown engine - the preview pipeline,
 
 # Markdown Engine & Editor
 
-The full invariant lists for the preview pipeline, chunking and lists are in `references/preview-pipeline.md`, ghost text and colours in `references/inline-syntaxes.md`.
+The full invariant lists for the preview pipeline, chunking and lists are in `references/preview-pipeline.md`, ghost text and colours in `references/inline-syntaxes.md`. On the Mac the note is drawn and commanded differently: `anta-context/references/mac-shell.md`, "The note's page".
 
 ## The one hard constraint
 
@@ -30,7 +30,7 @@ OptimizedNoteEditorPage
 - Theme dispatch (`PreviewThemeChanged`) only from `MarkdownPreviewBlocView` lifecycle hooks — never `build()`. Scroll progress bypasses the event queue via `bloc.scrollController.updateProgress(progress)`.
 - Search sync: call `_searchController.updateContent(content)` from `_pushPreviewContent` / `_scheduleLivePreviewRefresh` when searching — never from `build()`.
 - `MarkdownPreviewBlocView` binds its own `GlobalKey<SourceMappedMarkdownViewState>` into the bloc's scroll controller on mount (reusing one already bound, so a remount keeps targeting the live state); the page holds no preview key of its own (2026-09-04) and reads `scrollController.currentLineIndex` — never an inline anonymous key on the view.
-- Chunks are **block-aligned with variable line counts** — never compute `lineIndex ~/ linesPerChunk`; use `chunkStartLine(i)`, `chunkIndexForLine(line)`, `MarkdownRenderService.chunkStartLineForLine(line)`.
+- Chunks are **block-aligned with variable line counts** — never compute `lineIndex ~/ linesPerChunk`; use `chunkStartLine(i)`, `chunkIndexForLine(line)`.
 - Toolbar: `_buildMarkdownBar()` is the only `MarkdownBar(...)` tree; new async render inputs join the `_isLoading` gate, never a post-mount refresh (`references/preview-layering.md`).
 - The bar's Generator (`docs/bar-generator-roadmap.md`): a series is planned and rendered by `GeneratorPlan` alone — pure, UTC days, no clock, one `tokenPattern` — and written by `GeneratorInserter` with every `await` before the guards; a host draws the button only by passing `MarkdownBar.onGenerator`; the built-in never takes a seed guard; a bar shortcut pressed over a plain `TextField` (the Generator's texts, the shortcut editor) goes through `TextFieldShortcut.apply`, never a second copy of that logic (`anta-context/references/feature-areas.md`, the bar's entry).
 - Preview links: validate schemes (`http`, `https`, `mailto`, `tel`) before `launchUrl` in `LaunchMode.externalApplication`; localized errors via `CustomSnackbar.showError`.

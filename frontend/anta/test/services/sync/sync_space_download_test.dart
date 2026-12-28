@@ -191,6 +191,7 @@ void main() {
         ).write((
           title: 'Log',
           content: 'alpha typed',
+          isWriting: false,
           settled: () => settled.future,
         ), folderId: folder.id);
     final space = await createSpace('Tablet');
@@ -205,6 +206,7 @@ void main() {
               noteId: note.id,
               title: false,
               body: true,
+              landedLate: false,
               untold: false,
               isBaseline: (String content) => content == 'alpha',
             ));

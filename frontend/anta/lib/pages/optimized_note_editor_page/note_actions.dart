@@ -107,7 +107,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     // After the write, which it never delays: that one may have gone over a
     // text just merged, whose page of changes is announced a moment later. The
     // app would end in between, and the text never come again.
-    await OpenNoteRegistry.announcing;
+    await _announcing;
     if (!mounted || (_remoteBusy == 0 && _unfiled.isEmpty)) return;
     await _remoteWork;
     if (mounted) await _retryUnfiled();
@@ -123,9 +123,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// be handled, and the claim on one that is not announced yet.
   ///
   /// Even a page that is written, and claimed nothing, hands one on while a
-  /// page of changes is committed and not announced yet: its text may have
-  /// landed over one of them. One with a write still out looks again once that
-  /// has landed, for it may have waited behind a merge not committed by now.
+  /// change of its note is committed and not announced yet: its text may have
+  /// landed over it. One with a write still out listens until that has landed
+  /// and what is being announced by then is over, with a claim as without one:
+  /// the write may wait behind a merge not committed by now, or go over one
+  /// announced before it.
   ///
   /// Over another database as well, where the writer holds it all until the
   /// page's own is back; of a database that was deleted nothing is left to keep.
@@ -135,9 +137,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   void _handOverUnwritten() {
     final note = _saves.takeUnwritten();
     final undealtWith = _undealtWith();
-    final announcing = note == null && _saves.bodyLandings == 0
-        ? null
-        : OpenNoteRegistry.announcing;
+    final announcing = _announcing;
     if (note == null &&
         undealtWith.isEmpty &&
         _claim == null &&
@@ -165,8 +165,10 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
             (
               title: note.title,
               content: note.content,
+              isWriting: note.isWriting,
               settled: () => _settledWithFilings(note),
             ),
+            noteId: noteId,
             folderId: _folderId,
             onKept: tellKept,
             database: _database,
@@ -185,9 +187,15 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       keptBeside: isKept,
       onKept: tellKept,
     );
-    // The page's last text or an earlier one, which may have landed between the
-    // merge and its announcement, where no count of landings tells it.
-    bool isOwnText(String? body) => body != null && _isBaseline(body);
+    // Whether a write of the page's went over a merge: one that landed since the
+    // page had [landings] of them, or one whose text the note holds, for that
+    // may have landed between the merge and its announcement. The text alone
+    // says too little: what is asked late may find another over it, and an
+    // early write may land late, with a text the page has long taken for past.
+    bool Function(String? body) goneOver(int landings) =>
+        (body) =>
+            _saves.bodyLandings > landings ||
+            (body != null && _isBaseline(body));
     for (final (arrival, filing) in undealtWith) {
       final merged = arrival.change.noteId;
       final arrived = arrival.change.remoteContent;
@@ -202,30 +210,24 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
                 await filing.attempt;
                 return !_unfiled.contains(filing);
               },
-        overwritten: (body) =>
-            _saves.bodyLandings > arrival.landings || isOwnText(body),
+        overwritten: goneOver(arrival.landings),
         database: _database,
       );
     }
     if (noteId == null) return;
-    if (_claim != null) {
-      return writer.awaitMerge(
-        mergeInto(noteId, claimed: true),
-        database: _database,
-        isPast: _isUnsettled,
-        overwritten: isOwnText,
-      );
-    }
-    final merge = mergeInto(noteId, claimed: false);
-    void awaitMergeUntil(Future<void>? announced) {
-      if (announced == null || !_isInItsDatabase()) return;
-      writer.awaitMerge(merge, until: announced, overwritten: isOwnText);
-    }
-
-    awaitMergeUntil(announcing);
-    if (note == null) return;
-    unawaited(
-      note.settled().then((_) => awaitMergeUntil(OpenNoteRegistry.announcing)),
+    final claimed = _claim != null;
+    final until = note == null
+        ? (claimed ? null : announcing)
+        : note.settled().then((_) => OpenNoteRegistry.announcing(noteId));
+    if (!claimed && (until == null || !_isInItsDatabase())) return;
+    final isKnown = _baselineNow;
+    writer.awaitMerge(
+      mergeInto(noteId, claimed: claimed),
+      database: _database,
+      isPast: claimed && _isUnsettled,
+      until: until,
+      overwritten: goneOver(claimed ? _claimLandings : _saves.bodyLandings),
+      isKnown: isKnown,
     );
   }
 
@@ -256,6 +258,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       noteId: kept.note.id,
       title: note.title != kept.note.title,
       body: note.content != kept.content,
+      landedLate: false,
       untold: true,
       isBaseline: (content) => content == kept.content,
     );
@@ -305,11 +308,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   }
 
   /// "Copy to my notes" from the ⋮ menu of the partner's note.
-  Future<void> _copyToMine() async {
-    final metadata = await _currentNoteMetadata();
+  Future<void> _copyToMine() => _openDoor((mayOpen) async {
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null) return;
     await copySharedNoteToMine(context, metadata, partnerName: _partnerName);
-  }
+  });
 
   /// The note as it is stored right now.
   ///
@@ -326,8 +329,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// says why instead.
   ///
   /// Null is always reported before it is returned — the filing's notice, or
-  /// "note not found" — so a caller only has to stop.
-  Future<NoteMetadata?> _currentNoteMetadata() async {
+  /// "note not found" — so a caller only has to stop. In a door it is null too
+  /// where that may open nothing any more ([_openDoor]), and nothing is said.
+  Future<NoteMetadata?> _currentNoteMetadata({
+    ValueGetter<bool>? mayOpen,
+  }) async {
     if (!await _awaitRemoteWork(leaving: false)) {
       // The deleted note's text first, the more urgent of the two, as
       // [_showFilingNoticeOwed] prefers it (R127) — and only when the wait's
@@ -346,7 +352,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     final metadata = noteId == null || !_isInItsDatabase()
         ? null
         : await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
-    if (metadata == null && mounted) {
+    if (!mounted || mayOpen != null && !mayOpen()) return null;
+    if (metadata == null) {
       CustomSnackbar.showError(
         _messageContext,
         AppLocalizations.of(context)!.noteNotFound,
@@ -355,13 +362,21 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     return metadata;
   }
 
+  /// The page stays after all, and what its way out kept from it is made good.
+  void _stay() {
+    _isExiting = false;
+    _saves.exitAborted();
+    if (mounted) _leaveIfDeletedWhileCovered();
+  }
+
   /// Returns to the folder this note lives in, playing one transition even
   /// when the note was reached through a chain of wiki links.
   ///
   /// [_isExiting] is held for the whole way out, as the `PopScope` handler
   /// holds it: a remote delete arriving while `popToFolder` runs would
   /// otherwise still reach [_leaveRemotelyDeleted] and pop a second route
-  /// (R19).
+  /// (R19). Nothing calls that way off, as nothing does Back's: the door is
+  /// shut before the save.
   ///
   /// A note can sit under a deleted folder until the sync repair re-files it:
   /// the row then opens the nearest live folder, the root when there is none,
@@ -369,9 +384,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// In a column of the Mac's shell the folder lands where its place rule
   /// puts it ([_openFolderFromSeat]).
-  Future<void> _openFolder() async {
-    if (_isExiting) return;
-    if (_isSeated) return _openFolderFromSeat();
+  Future<void> _openFolder() => _openDoor(_goToFolder);
+
+  Future<void> _goToFolder(ValueGetter<bool> mayOpen) async {
+    if (_isSeated) return _openFolderFromSeat(mayOpen);
+    if (!mayOpen()) return;
     _isExiting = true;
     try {
       await _saveBeforeExit();
@@ -379,16 +396,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       debugPrint('[NoteEditor] save before open folder failed: $e');
     }
     if (!mounted) return;
-    if (!await _keptDeletedNotesText()) {
-      _isExiting = false;
-      _saves.exitAborted();
-      return;
-    }
+    if (!await _keptDeletedNotesText()) return _stay();
     if (!mounted) return;
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       _folderId,
     );
     if (!mounted) return;
+    // A page that has come over the note would go with it.
+    if (!_isFrontmost) return _stay();
     if (folderId.isEmpty) {
       await AppNavigator.popToAncestor(context);
     } else {
@@ -401,34 +416,52 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         fromPartner: folderId == _folderId && _readOnly ? true : null,
       );
     }
-    if (mounted && _isFrontmost) {
-      _isExiting = false;
-      _saves.exitAborted();
-    }
+    // The Mac's shell asks for the folder after a read, and lets that go where
+    // anything else opened meanwhile: the page is still there then, with or
+    // without something over it.
+    if (mounted && (ModalRoute.of(context)?.isActive ?? false)) _stay();
   }
 
   /// [_openFolder] for a seated page, which only asks for the folder. Where
   /// that takes the note's place the shell asks the page's guard on the way;
   /// where it opens over the window the note stays beneath.
-  Future<void> _openFolderFromSeat() async {
+  ///
+  /// Over once the columns have changed: what the ask answers is the folder's
+  /// going, and the note may stand beside it until then, with every other door
+  /// shut ([_openDoor]).
+  Future<void> _openFolderFromSeat(ValueGetter<bool> mayOpen) async {
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       _folderId,
     );
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (folderId.isEmpty) return AppNavigator.popToAncestor(context);
-    await AppNavigator.popToFolder(
-      context,
-      folderId: folderId,
-      title: folderId == _folderId ? _folderName ?? '' : '',
-      fromPartner: folderId == _folderId && _readOnly ? true : null,
-    );
+    final columns = AppNavigator.shell!;
+    final changed = Completer<void>();
+    void change() {
+      if (!changed.isCompleted) changed.complete();
+    }
+
+    columns.addListener(change);
+    try {
+      await Future.any([
+        AppNavigator.popToFolder(
+          context,
+          folderId: folderId,
+          title: folderId == _folderId ? _folderName ?? '' : '',
+          fromPartner: folderId == _folderId && _readOnly ? true : null,
+        ),
+        changed.future,
+      ]);
+    } finally {
+      columns.removeListener(change);
+    }
   }
 
-  Future<void> _moveNote() async {
-    final metadata = await _currentNoteMetadata();
+  Future<void> _moveNote() => _openDoor((mayOpen) async {
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null || !_isInItsDatabase()) return;
     await MoveCoordinator.moveNote(
-      context,
+      _messageContext,
       metadata: metadata,
       currentFolderId: _folderId,
     );
@@ -445,7 +478,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     });
     unawaited(_loadFolderName());
     if (readFacts) unawaited(_loadShareFacts());
-  }
+  });
 
   /// Assigns the note's colour label from the editor.
   ///
@@ -453,13 +486,13 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// `widget.metadata`, which is whatever the browser held when it pushed
   /// this page. Deliberately no flush first: a label is not an edit, and the
   /// partial companion `updateNote` writes never touches the column.
-  Future<void> _labelNote() async {
+  Future<void> _labelNote() => _openDoor((mayOpen) async {
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return;
     final current = _isInItsDatabase()
         ? await GetIt.I<NoteStorageService>().getNoteMetadata(noteId)
         : null;
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (current == null) {
       CustomSnackbar.showError(
         _messageContext,
@@ -474,7 +507,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     context.read<OptimizedNoteBloc>().add(
       SetOptimizedNoteLabel(noteId: noteId, label: picked),
     );
-  }
+  });
 
   /// Deletes the note the editor is showing, then leaves.
   ///
@@ -483,13 +516,13 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// would write into a row that is already a tombstone, and the early
   /// create of a never-persisted note would bring it back outright.
   /// "Confirm before delete" off skips the dialog (record D24).
-  Future<void> _deleteNote() async {
+  Future<void> _deleteNote() => _openDoor((mayOpen) async {
     final l10n = AppLocalizations.of(context)!;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     final title = _titleController.text.trim();
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (confirm) {
       final confirmed = await AppDialogs.confirm(
         context,
@@ -507,10 +540,15 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       context.read<OptimizedNoteBloc>().add(DeleteOptimizedNote(noteId));
     }
     AppNavigator.pop(context);
-  }
+  });
 
+  /// The door is over with the choice: the copy waits for the note's writes,
+  /// and opens nothing of the page's.
   Future<void> _showExportFormatDialog() async {
-    final format = await NoteExportDialog.chooseFormat(context);
+    final format = await _openDoor(
+      (mayOpen) async =>
+          mayOpen() ? await NoteExportDialog.chooseFormat(context) : null,
+    );
     if (format == null || !mounted) return;
     final metadata = await _currentNoteMetadata();
     if (!mounted || metadata == null) return;
@@ -524,17 +562,18 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// before it is read. The menu offered Chart from a read-only flag that
   /// can still be the list's stale one; the stored row is the word on whose
   /// note it is (M).
-  Future<void> _openChart() async {
-    final metadata = await _currentNoteMetadata();
+  Future<void> _openChart() => _openDoor((mayOpen) async {
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null || metadata.fromPartner) return;
     await OptimizedNoteEditorPage.chartDoor.open(
       context,
       noteId: metadata.id,
       title: metadata.title,
     );
-  }
+  });
 
-  void _editTitle() async {
+  Future<void> _editTitle() => _openDoor((mayOpen) async {
+    if (!mayOpen()) return;
     final l10n = AppLocalizations.of(context)!;
     // Answers of the folder's title check, by lower-cased title; the dialog
     // asks again as each one lands, so a taken title is flagged before Save.
@@ -578,12 +617,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     setState(() {
       _titleController.text = newTitle;
     });
-  }
+  });
 
   void _scrollToEdge({required bool toTop}) {
     if (_showPreview) {
       if (toTop) {
         _previewController.scrollToTop();
+      } else if (MacLayout.active) {
+        _previewController.scrollToEnd();
       } else {
         _previewController.scrollToBottom();
       }

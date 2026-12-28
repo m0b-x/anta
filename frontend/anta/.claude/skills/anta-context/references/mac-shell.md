@@ -82,6 +82,21 @@ Reference, not rules. The seam of the macOS port (W1) as a surface uses it; the 
 - `worksInPopups: true` for a command that holds under a popup; `AppCommandBinding.submenu(children: …)` for a submenu, with `checkedChild:` for the line that is in use, by its place. A toolbar button uses the same binding: `AppCommands.instance.bindingOf(id)`, `invoke(id)`.
 - A notes list answers by a `ListCommands` (`lib/controllers/list_commands.dart`), which holds the one rule for the rows a command means (W2's N43). The page hands it its `ListKeys`, whose `marked` is the row with its ring in view, the open note, `rowOf(id)`, `isListed(id)` and, where rows are picked, its `PickedRows`. What can be done to a row is a `ListRow`, which `NoteRow` and `FolderRow` are: its own menu, a key and the menu bar call the same method.
 
+## The note's page
+
+The record is `docs/macos-editor.md`, the numbers `docs/macos-editor-spec.md`; the page is `lib/pages/optimized_note_editor_page.dart` and its parts.
+
+- Where it is: `detail` from a list and from no column, `deeper` from the detail, a route over a page over the window. One editor per note in the column: a note that is asked for again comes back from under the others, and only its heading reaches it (`_onAskedAgain`).
+- Opening one from a new place: `AppNavigator.toNoteEditor` or `toNoteById`, never the page itself, and with the note's `metadata`: a partner's note is read-only from its first frame by it. The page takes no keys as it opens, but a new note does. The one it replaces is asked first and writes its text (`PageSeat.guard`), so the open can be refused.
+- What acts on an open note from outside (rename, move, delete, label) goes through the storage service alone: the page hears it (`beside.dart`), and tells its own writes apart.
+- Toolbar: `NoteAppBar`, on the Mac `_MacNoteBar`: the title is a button that renames (`editor-title`, with the note's name for its label), then the save status, the preview's eye and ⋮. Find has no button there.
+- Above the text, one row: the markdown bar, or the suggestions or the find bar in its place; it scrolls under a wheel, never wraps, and nothing is docked at the foot. Sizes are `MarkdownBarMetrics` and `NoteSearchMetrics`; the text's place and its cap are `NoteTextMetrics`. A partner's note has the shared line there and no bar.
+- Find: ⌘F, the menu bar and `AppCommandId.findInNote` and its three neighbours (`find.dart`); the bar is `note_search_bar/mac_bar.dart`, the list of matches a panel.
+- Commands: one `AppCommandScope` at the end of `build`, `_commands` (`commands.dart`). A key in the text, a line of the menu bar and a button run one method. The fork's keys come before the menu bar's: a chord the menu is to have is taken out of the text's table in `_MacTextActivators`.
+- Who has the keys: the text once it is clicked, the preview's own node while the preview is up, the find bar's fields; whatever was opened over the note gives them back to the text. A command that writes into the text wants no keys, Edit's six do.
+- What opens from the note goes through `_openDoor` (`state.dart`), and asks `mayOpen` right before it opens. Its messages are raised from `_messageContext`.
+- Tests: `test/widgets/support/seated_editor_harness.dart` seats the real page over fakes; the flows are `mac/50` on.
+
 ## The window
 
 - `MacWindow.instance` (`lib/services/mac_window.dart`): `leadingInset` (0 in full screen), `show()`, `bringBack()`, `closeWindow()`, `whileAnsweringQuit`. Closing the window hides it and the app runs on; `AppLifecycleState.hidden` comes a quarter of a second later, and a command chosen in the menu bar brings the window back before it runs.

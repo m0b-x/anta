@@ -73,25 +73,33 @@ abstract final class OpenNoteRegistry {
   /// from what it wrote (`NoteRepository.announceMerged`).
   static void release(String noteId) => _released.add(noteId);
 
-  static Future<void>? _announcing;
+  static ({Set<String>? notes, Future<void> done})? _announcing;
 
   /// Done once the page of notes that is committed is announced too and every
-  /// listener has heard all of it, null where none is under way: a text stored
-  /// meanwhile may be over one of its own, and the editor that wrote it has yet
-  /// to hear.
-  static Future<void>? get announcing => _announcing;
+  /// listener has heard all of it, null where none is under way that has a
+  /// change of [noteId]: a text stored meanwhile may be over that one, and the
+  /// editor that wrote it has yet to hear.
+  static Future<void>? announcing(String noteId) {
+    final page = _announcing;
+    if (page == null || !(page.notes?.contains(noteId) ?? true)) return null;
+    return page.done;
+  }
 
   /// Runs [announce], the announcement of a page that has just committed, as
-  /// what [announcing] waits for.
-  static Future<void> whileAnnouncing(Future<void> Function() announce) {
+  /// what [announcing] waits for. [notes] are the ones it has a change of, null
+  /// where that is not known.
+  static Future<void> whileAnnouncing(
+    Future<void> Function() announce, {
+    Set<String>? notes,
+  }) {
     final done = Completer<void>();
-    final announcing = _announcing = done.future;
+    final announcing = _announcing = (notes: notes, done: done.future);
     return announce().whenComplete(() {
       // Announced is not heard yet: a broadcast hands each listener one change
       // to a microtask, and the last of a large page is still to come when this
       // runs. A turn of the event loop begins only after all of them.
       Timer.run(() {
-        if (identical(_announcing, announcing)) _announcing = null;
+        if (_announcing == announcing) _announcing = null;
         done.complete();
       });
     });

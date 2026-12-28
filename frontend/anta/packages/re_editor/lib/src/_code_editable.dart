@@ -19,6 +19,7 @@ class _CodeEditable extends StatefulWidget {
   final Color selectionColor;
   final Color highlightColor;
   final Color? currentHighlightColor;
+  final BorderSide? currentHighlightBorder;
   final Color cursorColor;
   final Color? cursorLineColor;
   final Color? chunkIndicatorColor;
@@ -52,6 +53,9 @@ class _CodeEditable extends StatefulWidget {
   final ValueChanged<CodeLineSelection> onSemanticsSetSelection;
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? semanticsZonesOf;
   final ValueChanged<CodeLinePosition> onSemanticsPerformZone;
+  final CodeEditorTapInterceptor? tapInterceptor;
+  final bool keepsPlaceThroughZoom;
+  final bool keepsFindSelection;
 
   const _CodeEditable({
     required this.editorKey,
@@ -66,6 +70,7 @@ class _CodeEditable extends StatefulWidget {
     required this.selectionColor,
     required this.highlightColor,
     this.currentHighlightColor,
+    this.currentHighlightBorder,
     required this.cursorColor,
     this.cursorLineColor,
     this.chunkIndicatorColor,
@@ -99,6 +104,9 @@ class _CodeEditable extends StatefulWidget {
     required this.onSemanticsSetSelection,
     required this.semanticsZonesOf,
     required this.onSemanticsPerformZone,
+    required this.tapInterceptor,
+    required this.keepsPlaceThroughZoom,
+    required this.keepsFindSelection,
   });
 
   @override
@@ -116,15 +124,6 @@ class _CodeEditableState extends State<_CodeEditable>
 
   late _CodeHighlighter _highlighter;
   late CodeIndicatorValueNotifier _codeIndicatorValueNotifier;
-
-  /// The selection [_onCodeFindChanged] last applied for a match.
-  ///
-  /// A settled search with no match must give that range back — left in
-  /// place it paints in `selectionColor` and reads as a hit that is no
-  /// longer there. Anything the user selected since is not ours to touch,
-  /// which is why the identity of the applied range is remembered rather
-  /// than merely the fact that one was applied.
-  CodeLineSelection? _findSelection;
 
   @override
   bool get wantKeepAlive => widget.focusNode.hasFocus;
@@ -330,6 +329,7 @@ class _CodeEditableState extends State<_CodeEditable>
       highlightColor: widget.highlightColor,
       currentHighlightColor:
           widget.currentHighlightColor ?? widget.highlightColor,
+      currentHighlightBorder: widget.currentHighlightBorder,
       cursorColor: widget.cursorColor,
       cursorLineColor: widget.cursorLineColor,
       chunkIndicatorColor: widget.chunkIndicatorColor,
@@ -348,6 +348,8 @@ class _CodeEditableState extends State<_CodeEditable>
       onSemanticsSetSelection: widget.onSemanticsSetSelection,
       semanticsZonesOf: widget.semanticsZonesOf,
       onSemanticsPerformZone: widget.onSemanticsPerformZone,
+      tapInterceptor: widget.tapInterceptor,
+      keepsPlaceThroughZoom: widget.keepsPlaceThroughZoom,
     );
   }
 
@@ -393,28 +395,36 @@ class _CodeEditableState extends State<_CodeEditable>
     });
   }
 
+  /// Whether the keys come back to the text once another window, a panel or a
+  /// menu is done with them. The next letter goes where its caret was then, on
+  /// a host that leaves the selection to the user as a session ends.
+  bool get _isLentTheKeys =>
+      widget.keepsFindSelection &&
+      widget.focusNode.enclosingScope?.focusedChild == widget.focusNode;
+
   void _onCodeFindChanged() {
     if (!mounted) {
       return;
     }
     final CodeFindValue? value = widget.findController.value;
     if (value == null) {
-      _releaseFindSelection();
+      if (!widget.keepsFindSelection) {
+        _releaseFindSelection();
+      }
       widget.focusNode.requestFocus();
       return;
     }
-    if (widget.focusNode.hasFocus) {
+    // While a search is out, what was found stands for an earlier text.
+    if (value.searching || widget.focusNode.hasFocus || _isLentTheKeys) {
       return;
     }
     final CodeLineSelection? currentMatch =
         widget.findController.currentMatchSelection;
     if (currentMatch == null) {
-      if (!value.searching) {
-        _releaseFindSelection();
-      }
+      _releaseFindSelection();
       return;
     }
-    _findSelection = currentMatch;
+    widget.findController.shownMatch = currentMatch;
     widget.controller.selection = currentMatch;
     if (currentMatch.isSameLine) {
       widget.controller.makePositionCenterIfInvisible(CodeLinePosition(
@@ -425,12 +435,19 @@ class _CodeEditableState extends State<_CodeEditable>
     }
   }
 
+  /// Gives back the range find has selected.
+  ///
+  /// A settled search with no match must do it — left in place the range
+  /// paints in `selectionColor` and reads as a hit that is no longer there.
+  /// Anything the user selected since is not ours to touch, which is why the
+  /// range itself is remembered rather than merely the fact that one was
+  /// applied.
   void _releaseFindSelection() {
-    final CodeLineSelection? applied = _findSelection;
+    final CodeLineSelection? applied = widget.findController.shownMatch;
     if (applied == null) {
       return;
     }
-    _findSelection = null;
+    widget.findController.shownMatch = null;
     if (widget.controller.selection != applied) {
       return;
     }
@@ -499,6 +516,7 @@ class _CodeEditableState extends State<_CodeEditable>
 
 class _CodeCursorBlinkController extends ValueNotifier<bool> {
   Timer? _timer;
+  Timer? _firstShow;
 
   _CodeCursorBlinkController() : super(false);
 
@@ -508,10 +526,14 @@ class _CodeCursorBlinkController extends ValueNotifier<bool> {
     }
     _timer = Timer.periodic(_kCursorBlinkHalfPeriod, _cursorTick);
     if (kIsAndroid || kIsIOS) {
-      // Wait selection position to update
-      Future.delayed(const Duration(milliseconds: 100), () {
-        value = true;
-      });
+      // Wait selection position to update. One wait goes on whatever comes
+      // meanwhile: a held key moves the caret more often than that, and put
+      // off by each of them it would stay unseen until the key is let go.
+      if (!(_firstShow?.isActive ?? false)) {
+        _firstShow = Timer(const Duration(milliseconds: 100), () {
+          value = true;
+        });
+      }
     } else {
       value = true;
     }
@@ -523,6 +545,7 @@ class _CodeCursorBlinkController extends ValueNotifier<bool> {
     }
     _timer?.cancel();
     _timer = null;
+    _firstShow?.cancel();
     value = false;
   }
 

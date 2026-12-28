@@ -62,6 +62,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   late TextEditingController _titleController;
   late CodeLineEditingController _contentController;
   late FocusNode _contentFocusNode;
+
+  /// The preview's own place for the keys, on the Mac alone: Page Up and Page
+  /// Down come to it where the text had them as the preview covered it. No
+  /// stop of ⇥, for nothing would show it there.
+  final FocusNode _previewFocusNode = FocusNode(skipTraversal: true);
   late CodeScrollController _editorScrollController;
   late TextHistoryObserver _historyObserver;
   late ReEditorSearchController _searchController;
@@ -228,6 +233,43 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// drawer itself, otherwise the latch would stay set on a page that is
   /// still there (found on the emulator, 2026-09-07).
   bool _isExiting = false;
+
+  /// Whether a run of [_openDoor] has opened something and is not over.
+  bool _isDoorOpen = false;
+
+  /// Counts those runs, each of which calls off the one before it.
+  int _doorRuns = 0;
+
+  /// Runs [open], which leads from the note to a sheet, a dialog or a page.
+  ///
+  /// Nearly every one of them reads something first, the note's row or a
+  /// setting or the counters, and until its sheet is there nothing keeps a
+  /// second press out: each would open one of its own over the first. So the
+  /// last press goes ahead and calls off what still reads, and does not wait
+  /// for it: that may wait for a write of the note's which never ends.
+  ///
+  /// [open] asks `mayOpen` once it has read what it needs, right before it
+  /// opens or says anything, and of a mounted page alone: false where it was
+  /// called off, where the page is on its way out, or where another has come
+  /// over the note, whose reader pressed nothing here. From then on every door
+  /// is shut until the run is over. What only writes into the note does not
+  /// come through here.
+  Future<T?> _openDoor<T>(
+    Future<T?> Function(ValueGetter<bool> mayOpen) open,
+  ) async {
+    if (_isDoorOpen) return null;
+    final run = ++_doorRuns;
+    bool mayOpen() {
+      if (run != _doorRuns || _isExiting || !_isFrontmost) return false;
+      return _isDoorOpen = true;
+    }
+
+    try {
+      return await open(mayOpen);
+    } finally {
+      if (run == _doorRuns) _isDoorOpen = false;
+    }
+  }
 
   /// Completed while the Mac's shell has the page asked whether it can go
   /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but

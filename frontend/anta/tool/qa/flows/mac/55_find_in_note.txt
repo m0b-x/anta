@@ -1,0 +1,97 @@
+# Find and replace in a note by the keys of the menu bar, all through AppKit,
+# and the menu's four items beside them.
+# - A search begins at the last match before the caret, as on the phone: after
+#   the typing that is the note's last one.
+# - Whose the keys are is read off what is typed next, and what is selected off
+#   what is copied, or taken by the next letter.
+# - The match copied is the only one with a capital, so the paste says which
+#   one Escape left selected.
+# - A control under the pointer shows its tooltip, and an open one has the next
+#   Escape. The click into the query after the panel and the one after the copy
+#   take the pointer off the bar's buttons; hover would move another pointer
+#   than the window's.
+# - A step from the text goes on from its caret, whatever the count said.
+# - Straight after a replacement cmd+z is the note's, though the keys are in
+#   the bar.
+# - The first line is a heading: the note's own text alone has its mark, and
+#   the row shows the line without.
+# - The arrows, the options and All have no id, nor have the options' rows; All
+#   is spoken as what it does.
+tap "Money" --nth 1 --wait "January"
+tap "January" --wait id:editor-body
+menu Edit --has "*Find in Note… ⌘F" --has "*Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
+tap id:editor-body
+window key cmd+a
+type "## QA first line squat squats"
+key enter
+type "Squat"
+key enter
+type "QA last line squat"
+
+window key cmd+f --wait id:editor-find-field
+menu Edit --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
+type "squat"
+text id:editor-find-count --match "Match 4 of 4"
+menu Edit --has "*Find Next ⌘G" --has "*Find Previous ⇧⌘G"
+shot 55_one_row
+window key enter
+text id:editor-find-count --match "Match 1 of 4"
+window key cmd+shift+g
+text id:editor-find-count --match "Match 4 of 4"
+window key cmd+g
+text id:editor-find-count --match "Match 1 of 4"
+window click "Next"
+text id:editor-find-count --match "Match 2 of 4"
+window key enter
+window key enter
+text id:editor-find-count --match "Match 4 of 4"
+
+window click id:editor-find-count --wait id:mac-panel
+shot 55_matches
+type "3"
+window key enter --wait-gone id:mac-panel
+text id:editor-find-count --match "Match 3 of 4"
+window click id:editor-find-field
+window key escape --wait-gone id:editor-find-field
+window key cmd+c
+window click id:editor-body
+window key cmd+down
+type " "
+window key cmd+v
+text "## QA first line" --match "QA last line squat Squat$"
+
+window key cmd+g --wait id:editor-find-count
+text id:editor-find-count --match "Match 1 of 5"
+type "Taken"
+text "## QA first line" --match "QA first line Taken squats"
+window key cmd+g
+text id:editor-find-count --match "Match 1 of 4"
+type "Rows"
+text "## QA first line" --match "QA first line Taken Rowss"
+window key escape --wait-gone id:editor-find-field
+window key cmd+z
+text "## QA first line" --match "QA first line Taken squats"
+
+window key cmd+f --wait id:editor-find-count
+tap "Options" --wait "Whole word"
+tap "Whole word" --wait-gone "Whole word"
+text id:editor-find-count --match "of 3$"
+menu Edit --choose "Find & Replace…"
+wait "Replace with"
+type "Row"
+shot 55_two_rows
+tap "Replace all" --wait "Replaced 3 matches"
+text "## QA first line" --match "Taken squats[^ ]Row[^ ]QA last line Row Row$"
+text id:editor-find-count --match "No results found"
+menu Edit --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
+shot 55_replaced
+window key cmd+z
+text "## QA first line" --match "Taken squats[^ ]Squat[^ ]QA last line squat Squat$"
+text id:editor-find-count --match "of 3$"
+window key cmd+shift+z
+text "## QA first line" --match "Taken squats[^ ]Row[^ ]QA last line Row Row$"
+window key cmd+z
+text "## QA first line" --match "Taken squats[^ ]Squat[^ ]QA last line squat Squat$"
+
+window key escape --wait-gone id:editor-find-field
+errors --strict

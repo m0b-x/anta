@@ -1,6 +1,7 @@
 import 'package:re_editor/re_editor.dart';
 
 import '../utils/generator_series.dart';
+import 'shortcut_applier.dart';
 
 /// Writes a rendered Generator series into the note
 /// (`docs/bar-generator-roadmap.md` §3.2, "Placement").
@@ -22,7 +23,7 @@ class GeneratorInserter {
     required String separator,
   }) {
     if (series.isEmpty) return;
-    final selection = controller.selection;
+    final selection = ShortcutApplier.selectionToWrite(controller);
     final lines = controller.codeLines;
     final insertion = GeneratorPlan.place(
       series: series,

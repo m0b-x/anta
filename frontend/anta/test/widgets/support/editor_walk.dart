@@ -1,0 +1,1242 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_exit_flush.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/page_seat.dart';
+import 'package:anta/services/quit_guard.dart';
+import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/sync/open_note_registry.dart';
+import 'package:anta/widgets/note_overflow_menu.dart';
+
+import 'seated_editor_harness.dart';
+import 'shell_harness.dart';
+
+/// One step of a walk: what is done, a number that picks among what it can be
+/// done to, and how long the app is given afterwards.
+typedef Step = ({String what, int pick, int then});
+
+/// How often each step comes in a mix.
+typedef Mix = Map<String, int>;
+
+const Mix everyday = {
+  'type': 24,
+  'save': 3,
+  'empty': 1,
+  'replace': 1,
+  'undo': 3,
+  'redo': 2,
+  'rename': 1,
+  'open': 8,
+  'new': 2,
+  'link': 2,
+  'back': 3,
+  'folder': 2,
+  'section': 2,
+  'taken away': 1,
+  'reopen': 2,
+  'dialog': 1,
+  'over': 1,
+  'pop': 3,
+  'list delete': 1,
+  'list rename': 1,
+  'list move': 1,
+  'push': 1,
+  'begin': 6,
+  'commit': 8,
+  'roll back': 1,
+  'announce': 7,
+  'merge': 5,
+  'take back': 2,
+  'hold updates': 2,
+  'free updates': 3,
+  'hold creates': 1,
+  'free creates': 2,
+  'hold titles': 1,
+  'free titles': 2,
+  'hold loads': 1,
+  'free loads': 2,
+  'hold reads': 1,
+  'free reads': 2,
+  'fail updates': 1,
+  'mend updates': 2,
+  'fail creates': 1,
+  'mend creates': 2,
+  'fail reads': 1,
+  'mend reads': 2,
+  'close db': 1,
+  'open db': 3,
+  'away': 1,
+  'home': 3,
+  'hide': 2,
+  'show': 3,
+  'quit': 1,
+  'killed': 1,
+  'wait 1': 3,
+  'wait 3': 3,
+  'wait 6': 6,
+  'wait 16': 1,
+  'wait 31': 1,
+};
+
+/// A mix that writes on both sides of one note most of the time.
+const Mix conflicts = {
+  'conflict': 14,
+  'type': 26,
+  'save': 4,
+  'wait 6': 14,
+  'wait 1': 4,
+  'begin': 10,
+  'commit': 10,
+  'announce': 10,
+  'roll back': 2,
+  'merge': 8,
+  'take back': 3,
+  'push': 1,
+  'undo': 4,
+  'redo': 2,
+  'rename': 1,
+  'open': 5,
+  'new': 1,
+  'link': 2,
+  'back': 3,
+  'folder': 2,
+  'section': 2,
+  'taken away': 1,
+  'reopen': 3,
+  'dialog': 1,
+  'over': 1,
+  'pop': 3,
+  'list delete': 1,
+  'list rename': 1,
+  'list move': 1,
+  'hold updates': 3,
+  'free updates': 5,
+  'hold creates': 2,
+  'free creates': 3,
+  'hold titles': 1,
+  'free titles': 2,
+  'hold loads': 1,
+  'free loads': 2,
+  'hold reads': 1,
+  'free reads': 2,
+  'fail updates': 1,
+  'mend updates': 3,
+  'fail creates': 1,
+  'mend creates': 3,
+  'fail reads': 1,
+  'mend reads': 3,
+  'close db': 1,
+  'open db': 3,
+  'away': 1,
+  'home': 3,
+  'hide': 1,
+  'show': 3,
+  'quit': 1,
+  'killed': 1,
+  'wait 31': 1,
+};
+
+const int _stepCount = 60;
+
+List<Step> stepsOf(int seed, Mix mix) {
+  final random = Random(seed);
+  // Each walk has a mix of its own, and leaves some of it out: one without a
+  // failing disk goes further than one that has it all.
+  // What ends another step is left in, or the walk would stand still after it.
+  int mixed(String what, int weight) => switch (what) {
+    'type' || 'open' || 'commit' || 'announce' => weight,
+    'show' || 'pop' || 'back' || 'section' || 'open db' || 'home' => weight,
+    _ when what.startsWith('free ') || what.startsWith('mend ') => weight,
+    _ => weight * const [0, 0, 1, 1, 3][random.nextInt(5)],
+  };
+  final all = [
+    for (final MapEntry(key: what, value: weight) in mix.entries)
+      for (var i = mixed(what, weight); i > 0; i--) what,
+  ];
+  // A text is at stake from the start, and for a while before the end.
+  String next(int i) => switch (all[random.nextInt(all.length)]) {
+    'quit' || 'killed' when i < _stepCount ~/ 3 => 'type',
+    final what => what,
+  };
+  return [
+    (what: 'open', pick: random.nextInt(1000), then: 5),
+    (what: 'type', pick: 0, then: random.nextInt(6)),
+    for (var i = 0; i < _stepCount; i++)
+      (
+        what: next(i),
+        pick: random.nextInt(1000),
+        then: const [0, 0, 1, 2, 2, 3, 3, 4, 4, 5][random.nextInt(10)],
+      ),
+  ];
+}
+
+typedef Merge = ({
+  String id,
+  String? body,
+  String? title,
+  bool claimed,
+  String? copy,
+});
+
+/// A person at the Mac and another device of theirs, both writing, and a
+/// machine that is slow or fails: every word either of them typed is numbered,
+/// and has to be in a note that is there once all has settled. Before that as
+/// well, whenever the app says that nothing is unwritten.
+class Walk {
+  Walk(this.app, this.tester, {this.isPhone = false, this.home});
+
+  final SeatedEditorHarness app;
+  final WidgetTester tester;
+
+  /// The phone's app: every page a route, no column, no quit. It may be ended
+  /// while it is in the background.
+  final bool isPhone;
+
+  /// The database of the walk's notes, where it goes to another one on its way.
+  final String? home;
+
+  bool _isAway = false;
+
+  /// The pages there were as the walk left its own database, and the ones that
+  /// came before it was back, which belong to the other one.
+  final Set<StatefulElement> _ours = {};
+  final Set<StatefulElement> _foreign = {};
+
+  bool _isOurs(StatefulElement page) =>
+      _isAway ? _ours.contains(page) : !_foreign.contains(page);
+
+  NavigatorState get _navigator => AppNavigator.navigatorKey.currentState!;
+
+  NoteShelf get shelf => app.shelf;
+
+  int _words = 0;
+
+  /// Every word written, with the note it was written in: null for a new one.
+  final Map<String, String?> written = {};
+
+  /// The words somebody did away with, knowing it.
+  final Set<String> givenUp = {};
+
+  /// Those the person took out of a text, which an undo or a redo brings back.
+  final Set<String> takenOut = {};
+
+  /// What the other device has of each note, and had before its last change.
+  final Map<String, String> synced = {};
+  final Map<String, String> _former = {};
+  int _copies = 0;
+
+  List<Merge>? _transaction;
+  Completer<void>? _announcing;
+
+  bool isHidden = false;
+
+  /// Whether the app has ended.
+  bool isOver = false;
+  List<String>? lostAtExit;
+  bool _isQuitting = false;
+
+  /// What was lost the first time the app said that nothing is unwritten.
+  List<String> lostAtRest = const [];
+
+  /// Why a quit asked the person though all was stored.
+  final List<String> needless = [];
+
+  final List<String> trace = [];
+
+  /// How often each step found something to be done to.
+  final Map<String, int> did = {};
+
+  /// The steps that found nothing to be done to.
+  final List<String> undone = [];
+
+  /// The steps so far that were more than a wait.
+  int _acts = 0;
+  final QuitGuard _quitGuard = QuitGuard();
+
+  static final RegExp _word = RegExp(r'[tr]\d+;');
+
+  static Set<String> wordsIn(String? text) => {
+    for (final match in _word.allMatches(text ?? '')) match[0]!,
+  };
+
+  String _newWord(String kind, String? note) {
+    final word = '$kind${++_words};';
+    written[word] = note;
+    return word;
+  }
+
+  Map<String, String> get _stored => switch (home) {
+    final database? => shelf.liveIn(database),
+    null => shelf.live,
+  };
+
+  List<String> get lost {
+    final kept = {for (final body in _stored.values) ...wordsIn(body)};
+    final done = {...kept, ...givenUp, ...takenOut};
+    return [
+      for (final word in written.keys)
+        if (!done.contains(word)) word,
+    ];
+  }
+
+  /// The note in front, where what it shows is not what is stored of it.
+  List<String> get unlikeShown {
+    final editor = shown;
+    final id = editor == null ? null : noteOf(editor);
+    if (id == null || !_stored.containsKey(id)) return const [];
+    return [
+      if (editor!.text != _stored[id])
+        '$id shows "${editor.text}" and has "${_stored[id]}"',
+    ];
+  }
+
+  /// The window is hidden and comes back, twice: in between the person writes
+  /// on, for the text on the screen may be older than the note's.
+  Future<void> flush() async {
+    for (final isLast in const [false, true]) {
+      await _hide();
+      await SeatedEditorHarness.settle(tester);
+      _show();
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      if (!isLast) await _type();
+    }
+    trace.add('--- flushed\n    ${_look()}');
+  }
+
+  /// All is well by now: the note in front opens its title, which it does not
+  /// while it is on its way out, and on the phone it goes when it is asked to,
+  /// as do those behind it. Answers the first that does not.
+  Future<List<String>> leaveEach() async {
+    for (var pages = 0; app.editors.isNotEmpty; pages++) {
+      final editor = shown;
+      if (editor != null) {
+        if (!await editor.openTitle(tester)) {
+          return ['${noteOf(editor)} opens nothing'];
+        }
+        await _popInFront();
+      }
+      if (!isPhone || !_navigator.canPop()) break;
+      await _popInFront();
+      if (editor != null && editor.isMounted) {
+        return ['${noteOf(editor)} stays'];
+      }
+      if (pages > 50) return ['the pages stay'];
+    }
+    return const [];
+  }
+
+  Future<void> _popInFront() async {
+    unawaited(_navigator.maybePop());
+    await SeatedEditorHarness.settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await SeatedEditorHarness.settle(tester, rounds: 1);
+  }
+
+  /// The words that stand in another of the first notes than their own.
+  List<String> get misplaced => [
+    for (final MapEntry(key: id, value: body) in _stored.entries)
+      if (id.length == 1)
+        for (final word in wordsIn(body))
+          if (written[word] != null && written[word] != id) '$word in $id',
+  ];
+
+  // --- What is on the screen -------------------------------------------
+
+  bool get _isCovered => find.byType(Dialog).evaluate().isNotEmpty;
+
+  static String? noteOf(Editor editor) {
+    final seat = PageSeat.of(editor.page);
+    if (seat is ColumnSeat) return seat.entry.destination?.noteId;
+    return (editor.page.widget as OptimizedNoteEditorPage).noteId;
+  }
+
+  /// The editor the person sees and can type in.
+  Editor? get shown {
+    if (isHidden || _isCovered) return null;
+    for (final editor in app.editors.reversed) {
+      if (!editor.isMounted || !editor.isReady) continue;
+      if (!(PageSeat.of(editor.page)?.isShown ?? false)) continue;
+      return _isOurs(editor.page) ? editor : null;
+    }
+    return null;
+  }
+
+  /// Whether the page in front only waits for its note to be read.
+  bool get _isComing =>
+      !isHidden &&
+      !_isCovered &&
+      !_isAway &&
+      !shelf.isClosed &&
+      !shelf.failsReads &&
+      shelf.loadGate == null &&
+      shelf.heldReads == null &&
+      shelf.transaction == null &&
+      app.editors.any(
+        (editor) =>
+            editor.isMounted &&
+            !editor.isReady &&
+            (PageSeat.of(editor.page)?.isShown ?? false),
+      );
+
+  /// The page a note is picked from.
+  BuildContext? get _asking {
+    if (isHidden || _isCovered || _isAway) return null;
+    return find.byType(StubPage).evaluate().lastOrNull;
+  }
+
+  List<String> get _liveIds => shelf.live.keys.toList()..sort();
+
+  /// Whether the machine does as it is told, with no merge under way.
+  bool get _isWell =>
+      !_isAway &&
+      !shelf.isClosed &&
+      _transaction == null &&
+      _announcing == null &&
+      !shelf.failsUpdates &&
+      !shelf.failsCreates &&
+      !shelf.failsReads &&
+      shelf.updateGate == null &&
+      shelf.createGate == null &&
+      shelf.titleGate == null &&
+      shelf.loadGate == null &&
+      shelf.heldReads == null;
+
+  // --- The other device ------------------------------------------------
+
+  /// The note last typed in, which most of what the other device does is to.
+  String? _latest;
+
+  /// The notes merged into since reads were held. No second merge of one comes
+  /// ahead of a read that was asked for at the first.
+  final Set<String> _unread = {};
+
+  /// [goesBack] where it takes its last change back.
+  Future<bool> _begin(int pick, {bool goesBack = false}) async {
+    if (_transaction != null || _announcing != null) return false;
+    if (_isAway || shelf.isClosed) return false;
+    final ids = synced.keys.toList()..sort();
+    if (ids.isEmpty) return false;
+    final id = pick % 4 != 0 && synced.containsKey(_latest)
+        ? _latest!
+        : ids[pick % ids.length];
+    if (shelf.loadGate == null && shelf.heldReads == null) _unread.clear();
+    if (goesBack && !_former.containsKey(id)) return false;
+    // A page of changes has a note once, and at times more notes than one.
+    final changed = [
+      ...{id, if (pick ~/ 7 % 4 == 0) ids[pick ~/ 3 % ids.length]},
+    ].where(_unread.add).toList();
+    if (changed.isEmpty) return false;
+    shelf.transaction = Completer<void>();
+    // What was sent before it lands before it reads.
+    await _breathe(1);
+    _transaction = [
+      for (final (i, id) in changed.indexed)
+        _mergeInto(id, pick + 10 * i, former: goesBack ? _former[id] : null),
+    ];
+    return true;
+  }
+
+  Merge _mergeInto(String id, int pick, {String? former}) {
+    final local = shelf.live[id];
+    final isPending = local != null && local != synced[id];
+    final isDelete = former == null && pick ~/ 10 % 8 == 0;
+    final body = isDelete ? null : former ?? '${synced[id]} r${++_words};';
+    var claimed = false;
+    String? copy;
+    if (isPending && local != (body ?? '')) {
+      claimed = OpenNoteRegistry.claimsConflictFiling(id);
+      if (!claimed) copy = local;
+      final what = claimed ? 'claimed' : 'copied by the engine';
+      did[what] = (did[what] ?? 0) + 1;
+    }
+    return (
+      id: id,
+      body: body,
+      title: pick ~/ 100 % 5 == 0 ? 'Renamed far $pick' : null,
+      claimed: claimed,
+      copy: copy,
+    );
+  }
+
+  void _endTransaction() {
+    _transaction = null;
+    final running = shelf.transaction;
+    shelf.transaction = null;
+    running?.complete();
+  }
+
+  bool _commit([int pick = 1]) {
+    final merges = _transaction;
+    if (merges == null) return false;
+    final announcements = [for (final merge in merges) _store(merge)];
+    _endTransaction();
+    final announced = _announcing = Completer<void>();
+    // The rows are read back first: an instant as a rule, and at times longer
+    // than a quit waits.
+    final limit = Duration(seconds: pick % 5 == 0 ? 5 : 2);
+    unawaited(
+      OpenNoteRegistry.whileAnnouncing(() async {
+        await Future.any([announced.future, Future<void>.delayed(limit)]);
+        _announcing = null;
+        for (final announce in announcements) {
+          announce();
+        }
+      }, notes: {for (final merge in merges) merge.id}),
+    );
+    return true;
+  }
+
+  /// Stores [merge], and answers what announces it.
+  void Function() _store(Merge merge) {
+    final id = merge.id;
+    if (merge.copy case final copy?) {
+      shelf.put('copy-${++_copies}', copy, title: 'Copy $_copies of $id');
+    }
+    final body = merge.body;
+    if (body == null) {
+      givenUp.addAll(wordsIn(synced.remove(id)));
+      shelf.buryUnannounced(id);
+      return () => shelf.isClosed
+          ? shelf.announceUnread(id, null)
+          : shelf.announceBuried(id);
+    }
+    final merged = shelf.commitMerge(id, body, title: merge.title);
+    givenUp.addAll(wordsIn(synced[id]).difference(wordsIn(body)));
+    _former[id] = synced[id]!;
+    synced[id] = body;
+    for (final word in wordsIn(body)) {
+      written.putIfAbsent(word, () => id);
+    }
+    return () => shelf.isClosed
+        ? shelf.announceUnread(id, body)
+        : shelf.announceMerged(merged, body);
+  }
+
+  bool _rollBack() {
+    final merges = _transaction;
+    if (merges == null) return false;
+    _endTransaction();
+    for (final merge in merges) {
+      if (merge.claimed) OpenNoteRegistry.release(merge.id);
+    }
+    return true;
+  }
+
+  bool _announce() {
+    final announcing = _announcing;
+    if (announcing == null || announcing.isCompleted) return false;
+    announcing.complete();
+    return true;
+  }
+
+  // --- The person ------------------------------------------------------
+
+  Future<bool> _type() async {
+    for (var i = 0; i < 100 && _isComing; i++) {
+      await SeatedEditorHarness.settle(tester, rounds: 1);
+    }
+    final editor = shown;
+    if (editor == null) return false;
+    final word = _newWord('t', _latest = noteOf(editor));
+    await editor.type(tester, ' $word');
+    return true;
+  }
+
+  /// The menu bar's Save, which the phone does without.
+  bool _save() {
+    final save = AppCommands.instance.bindingOf(AppCommandId.save);
+    if (shown == null || !(save?.read().isEnabled ?? false)) return false;
+    AppCommands.instance.invoke(AppCommandId.save);
+    return true;
+  }
+
+  Future<bool> _replace(String Function(String? note) text) async {
+    final editor = shown;
+    if (editor == null || editor.text.isEmpty) return false;
+    takenOut.addAll(wordsIn(editor.text));
+    await editor.replaceAll(tester, text(noteOf(editor)));
+    return true;
+  }
+
+  /// The text goes to one it was before, which may be the one that is stored
+  /// or the one a write that is out has replaced.
+  Future<bool> _goBack({required bool on}) async {
+    final editor = shown;
+    if (editor == null || !(on ? editor.canRedo : editor.canUndo)) return false;
+    final before = wordsIn(editor.text);
+    on ? await editor.redo(tester) : await editor.undo(tester);
+    takenOut
+      ..addAll(before)
+      ..removeAll(wordsIn(editor.text));
+    return true;
+  }
+
+  Future<bool> _rename(int pick) async {
+    final editor = shown;
+    if (editor == null || !await editor.openTitle(tester)) return false;
+    await Editor.enterTitle(tester, pick.isEven ? 'Named $pick' : 'Taken');
+    return true;
+  }
+
+  bool _open(int pick, {bool isNew = false}) {
+    // One that cannot be read shows an error, and nobody types in it.
+    if (shelf.failsReads && pick % 3 != 0) return false;
+    if (isNew) return _openNote(null);
+    final ids = _liveIds;
+    return ids.isNotEmpty && _openNote(ids[pick % ids.length]);
+  }
+
+  bool _openNote(String? id) {
+    final asking = _asking;
+    if (asking == null || shelf.isClosed) return false;
+    if (id != null && _wouldHideText(id)) return false;
+    unawaited(
+      AppNavigator.toNoteEditor(
+        asking,
+        folderId: editorFolder,
+        noteId: id,
+        metadata: id == null ? null : shelf.storedMetadata(id),
+      ),
+    );
+    return true;
+  }
+
+  bool _link(int pick) {
+    final editor = shown;
+    final ids = _liveIds;
+    if (editor == null || ids.isEmpty) return false;
+    final title = shelf.titleOf(ids[pick % ids.length]) ?? '';
+    if (_isAway || title.isEmpty) return false;
+    // A link goes by the title, which two copies of one note may share.
+    bool isMeant(String id) => shelf.titleOf(id) == title;
+    if (ids.where(isMeant).any(_wouldHideText)) return false;
+    editor.tapWikiLink(title);
+    return true;
+  }
+
+  /// The note's *Open folder*, whose folder is gone: that leads to the root,
+  /// which is always there. On the phone it is a way out, and takes every page
+  /// between along.
+  bool _folder() {
+    final editor = shown;
+    if (editor == null || _isAway) return false;
+    app.folders.nearest = '';
+    final page = find.byElementPredicate((e) => identical(e, editor.page));
+    tester
+        .widget<NoteOverflowMenu>(
+          find.descendant(of: page, matching: find.byType(NoteOverflowMenu)),
+        )
+        .onOpenFolder();
+    return true;
+  }
+
+  /// Whether [id] would be opened over an editor of it that may have more to
+  /// write. The second shows what is stored: that it knows nothing of what the
+  /// first has yet to write is a known limit.
+  bool _wouldHideText(String id) =>
+      (isPhone || !_isHomeInFront) &&
+      OpenNoteRegistry.isOpen(id) &&
+      (!_isWell || app.unsavedWork.hasUnwritten);
+
+  /// Whether the page under [editor] may show the same note. It reads that again
+  /// on the way back alone, and none is taken away from over it.
+  bool _isOverItsTwin(Editor editor) =>
+      (isPhone || !_isHomeInFront) &&
+      app.editors.where((other) => other.isMounted).length > 1;
+
+  bool _takeAway() {
+    final editor = shown;
+    if (editor == null || _isOverItsTwin(editor)) return false;
+    PageSeat.of(editor.page)!.leave();
+    return true;
+  }
+
+  /// The page goes, a write of it still out most of the time, and its note is
+  /// opened again at once and typed in.
+  Future<bool> _reopen(int pick) async {
+    final editor = shown;
+    final id = editor == null ? null : noteOf(editor);
+    if (_asking == null || !_liveIds.contains(id)) return false;
+    if (shelf.isClosed || _isOverItsTwin(editor!)) return false;
+    if (pick % 3 != 0) {
+      shelf.updateGate ??= Completer<void>();
+      await _type();
+      await _wait(6100);
+      if (!identical(shown?.page, editor.page)) return true;
+    }
+    PageSeat.of(editor.page)!.leave();
+    await _breathe(3);
+    if (!_openNote(id)) return true;
+    await _breathe(5);
+    await _type();
+    return true;
+  }
+
+  bool _section(int pick) {
+    if (isPhone || isHidden || _isCovered || !_isHomeInFront) return false;
+    unawaited(
+      pick % 3 == 0
+          ? app.shell.open(calendarPlace)
+          : app.shell.open(allNotesPlace, page: const StubPage('list')),
+    );
+    return true;
+  }
+
+  bool get _isHomeInFront => app.shell.controller.isInFront;
+
+  bool _dialog() {
+    if (isHidden || _isCovered) return false;
+    unawaited(
+      showDialog<void>(
+        context: _navigator.context,
+        builder: (_) => const AlertDialog(content: Text('dialog')),
+      ),
+    );
+    return true;
+  }
+
+  bool _over() {
+    if (isHidden || _isCovered) return false;
+    if (isPhone) {
+      unawaited(
+        _navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const StubPage('over it')),
+        ),
+      );
+      return true;
+    }
+    if (!_isHomeInFront) return false;
+    unawaited(
+      app.shell.open(settingsPlace, page: const StubPage('over it all')),
+    );
+    return true;
+  }
+
+  Future<bool> _pop() async {
+    if (isHidden || !_navigator.canPop()) return false;
+    // A route is asked only once it has been drawn.
+    await tester.pump();
+    if (!_navigator.canPop()) return false;
+    unawaited(_navigator.maybePop());
+    return true;
+  }
+
+  /// [change] of a note in the list, which comes behind what was written before
+  /// it.
+  bool _inList(int pick, void Function(String id) change) {
+    final ids = _liveIds;
+    if (_asking == null || ids.isEmpty || shelf.isClosed) return false;
+    final id = ids[pick % ids.length];
+    unawaited(
+      shelf.inTurn(() {
+        if (!shelf.isDeleted(id)) change(id);
+      }),
+    );
+    return true;
+  }
+
+  void _deleteInList(String id) {
+    givenUp.addAll(wordsIn(shelf.live[id]));
+    // What was merged into it goes with it, where no copy holds that yet.
+    givenUp.addAll([
+      for (final MapEntry(key: word, value: note) in written.entries)
+        if (note == id) word,
+    ]);
+    for (final editor in app.editors) {
+      if (editor.isReady && noteOf(editor) == id) {
+        givenUp.addAll(wordsIn(editor.text));
+      }
+    }
+    unawaited(shelf.deleteNote(id));
+  }
+
+  /// The phone pauses the app and ends it in a moment, which nobody hears of.
+  Future<bool> _kill() async {
+    if (!isPhone || isHidden || !_isWell) return false;
+    await _hide();
+    await SeatedEditorHarness.settle(tester);
+    isOver = true;
+    lostAtExit = lost;
+    return true;
+  }
+
+  bool _quit() {
+    if (isPhone || _isQuitting) return false;
+    _isQuitting = true;
+    final acts = _isWell ? _acts : null;
+    unawaited(
+      answerExitRequest(
+        mayQuit: _quitGuard.mayQuit,
+        flush: () => flushBeforeAppExit(
+          unsavedWork: app.unsavedWork,
+          afterwards: const [],
+          guard: _quitGuard,
+          quitAnyway: () async {
+            if (acts == _acts && _isWell && lost.isEmpty) {
+              needless.add('after ${trace.length} lines of the trace');
+            }
+            return false;
+          },
+        ),
+      ).then((answer) {
+        _isQuitting = false;
+        trace.add('    the quit is answered: ${answer.name}');
+        did['quit ${answer.name}'] = (did['quit ${answer.name}'] ?? 0) + 1;
+        if (answer == AppExitResponse.exit && !isOver) {
+          isOver = true;
+          lostAtExit = lost;
+        }
+      }),
+    );
+    return true;
+  }
+
+  Future<bool> _hide() async {
+    if (isHidden) return false;
+    isHidden = true;
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    if (isPhone) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    } else {
+      unawaited(app.unsavedWork.flushAll());
+    }
+    return true;
+  }
+
+  bool _show() {
+    if (!isHidden) return false;
+    isHidden = false;
+    if (isPhone) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    }
+    app.windowComesBack(tester);
+    return true;
+  }
+
+  // --- The machine -----------------------------------------------------
+
+  bool _hold(Completer<void>? Function() get, void Function() set) {
+    if (get() != null) return false;
+    set();
+    return true;
+  }
+
+  bool _free(Completer<void>? gate, void Function() clear) {
+    if (gate == null) return false;
+    clear();
+    gate.complete();
+    return true;
+  }
+
+  Future<bool> _wait(int milliseconds) async {
+    await tester.pump(Duration(milliseconds: milliseconds));
+    await SeatedEditorHarness.settle(tester, rounds: 3);
+    return true;
+  }
+
+  Future<bool> _do(Step step) async {
+    final pick = step.pick;
+    switch (step.what) {
+      case 'type':
+        return _type();
+      case 'conflict':
+        // Written and stored, written on, and then the other device's comes.
+        if (!await _type()) return false;
+        await _wait(6100);
+        await _type();
+        return _begin(pick | 1);
+      case 'save':
+        return _save();
+      case 'empty':
+        return _replace((_) => '');
+      case 'replace':
+        return _replace((note) => 'anew ${_newWord('t', note)}');
+      case 'undo':
+        return _goBack(on: false);
+      case 'redo':
+        return _goBack(on: true);
+      case 'rename':
+        return _rename(pick);
+      case 'open':
+        return _open(pick);
+      case 'new':
+        return _open(pick, isNew: true);
+      case 'link':
+        return _link(pick);
+      case 'back':
+        if (isPhone || isHidden || _isCovered) return false;
+        unawaited(AppNavigator.goBack());
+        return true;
+      case 'folder':
+        return _folder();
+      case 'section':
+        return _section(pick);
+      case 'taken away':
+        return _takeAway();
+      case 'reopen':
+        return _reopen(pick);
+      case 'dialog':
+        return _dialog();
+      case 'over':
+        return _over();
+      case 'pop':
+        return _pop();
+      case 'list delete':
+        return _inList(pick, _deleteInList);
+      case 'list rename':
+        return _inList(pick, (id) => shelf.renameInList(id, 'Listed $pick'));
+      case 'list move':
+        return _inList(
+          pick,
+          (id) => shelf.moveInList(id, pick.isEven ? 'folder-2' : editorFolder),
+        );
+      case 'push':
+        // It comes in the run that merges, once what was merged is announced.
+        if (_transaction != null || _announcing != null) return false;
+        if (_isAway || shelf.isClosed) return false;
+        synced
+          ..removeWhere((id, _) => shelf.isDeleted(id))
+          ..addAll(shelf.live);
+        return true;
+      case 'begin':
+        return _begin(pick);
+      case 'commit':
+        return _commit(pick);
+      case 'roll back':
+        return _rollBack();
+      case 'announce':
+        return _announce();
+      case 'merge':
+        return await _begin(pick) && _commit() && _announce();
+      case 'take back':
+        if (!await _begin(pick, goesBack: true)) return false;
+        return pick.isOdd || _commit() && _announce();
+      case 'hold updates':
+        return _hold(
+          () => shelf.updateGate,
+          () => shelf.updateGate = Completer<void>(),
+        );
+      case 'free updates':
+        return _free(shelf.updateGate, () => shelf.updateGate = null);
+      case 'hold creates':
+        return _hold(
+          () => shelf.createGate,
+          () => shelf.createGate = Completer<void>(),
+        );
+      case 'free creates':
+        return _free(shelf.createGate, () => shelf.createGate = null);
+      case 'hold titles':
+        return _hold(
+          () => shelf.titleGate,
+          () => shelf.titleGate = Completer<void>(),
+        );
+      case 'free titles':
+        return _free(shelf.titleGate, () => shelf.titleGate = null);
+      case 'hold loads':
+        return _hold(
+          () => shelf.loadGate,
+          () => shelf.loadGate = Completer<void>(),
+        );
+      case 'free loads':
+        return _free(shelf.loadGate, () => shelf.loadGate = null);
+      case 'hold reads':
+        return _hold(
+          () => shelf.heldReads,
+          () => shelf.heldReads = Completer<void>(),
+        );
+      case 'free reads':
+        final gate = shelf.heldReads;
+        if (gate == null) return false;
+        shelf.heldReads = null;
+        gate.complete();
+        return true;
+      case 'fail updates':
+        return shelf.failsUpdates = true;
+      case 'mend updates':
+        shelf.failsUpdates = false;
+        return true;
+      case 'fail creates':
+        return shelf.failsCreates = true;
+      case 'mend creates':
+        shelf.failsCreates = false;
+        return true;
+      case 'fail reads':
+        return shelf.failsReads = true;
+      case 'mend reads':
+        shelf.failsReads = false;
+        return true;
+      case 'close db':
+        if (_isAway || shelf.isClosed) return false;
+        if (_transaction != null || _announcing != null) return false;
+        app.closeDatabase();
+        return true;
+      case 'open db':
+        if (!shelf.isClosed) return false;
+        app.reopenDatabase();
+        return true;
+      case 'away':
+        if (home == null || _isAway || shelf.isClosed) return false;
+        if (_transaction != null || _announcing != null) return false;
+        // What was asked for is there before.
+        await tester.pump();
+        _ours.addAll([for (final editor in app.editors) editor.page]);
+        _isAway = true;
+        await app.switchTo(tester, 'elsewhere');
+        return true;
+      case 'home':
+        return _goHome();
+      case 'hide':
+        return _hide();
+      case 'show':
+        return _show();
+      case 'quit':
+        return _quit();
+      case 'killed':
+        return _kill();
+      case final what when what.startsWith('wait '):
+        return _wait(int.parse(what.substring(5)) * 1000 + 100);
+    }
+    throw StateError('no such step: ${step.what}');
+  }
+
+  Future<bool> _goHome() async {
+    if (!_isAway) return false;
+    _foreign.addAll([
+      for (final editor in app.editors)
+        if (!_ours.contains(editor.page)) editor.page,
+    ]);
+    _isAway = false;
+    await app.switchTo(tester, home!);
+    return true;
+  }
+
+  Future<void> _breathe(int then) async {
+    switch (then) {
+      case 0:
+        return;
+      case 1:
+        for (var i = 0; i < 5; i++) {
+          await null;
+        }
+      case 2:
+        await tester.pump();
+      case 3:
+        await SeatedEditorHarness.settle(tester, rounds: 1);
+      case 4:
+        await SeatedEditorHarness.settle(tester, rounds: 4);
+      default:
+        await SeatedEditorHarness.settle(tester, rounds: 12);
+    }
+  }
+
+  String _look() {
+    final editors = [
+      for (final editor in app.editors)
+        if (editor.isMounted)
+          '${noteOf(editor) ?? 'new'}'
+              '${editor.isReady ? '"${editor.text}"' : ' loading'}'
+              '${identical(editor.page, shown?.page) ? '*' : ''}',
+    ];
+    return '${editors.join(' | ')}   rows $_stored';
+  }
+
+  Future<void> run(List<Step> steps) async {
+    for (final (i, step) in steps.indexed) {
+      if (isOver) return;
+      final before = _words;
+      if (!step.what.startsWith('wait ')) _acts++;
+      final done = await _do(step);
+      if (done) {
+        did[step.what] = (did[step.what] ?? 0) + 1;
+        trace.add(
+          '${i.toString().padLeft(3)} ${step.what} ${step.pick} then '
+          '${step.then}${_words > before ? ' [$_words]' : ''}   ${_look()}',
+        );
+      } else {
+        undone.add('$i ${step.what}');
+      }
+      await _breathe(step.then);
+      _lookAtRest();
+    }
+  }
+
+  void _lookAtRest() {
+    if (lostAtRest.isNotEmpty || isOver) return;
+    if (_transaction != null || _announcing != null) return;
+    if (app.unsavedWork.hasUnwritten) return;
+    lostAtRest = lost;
+    if (lostAtRest.isNotEmpty) trace.add('    lost, and nothing unwritten');
+  }
+
+  /// All is well again and stays so for as long as anything could still be
+  /// written.
+  Future<void> mend() async {
+    if (isOver) return;
+    trace.add('--- mended');
+    await _goHome();
+    if (_transaction != null) _commit();
+    shelf
+      ..failsUpdates = false
+      ..failsCreates = false
+      ..failsReads = false;
+    if (shelf.isClosed) app.reopenDatabase();
+    for (final gate in {
+      shelf.updateGate,
+      shelf.createGate,
+      shelf.titleGate,
+      shelf.loadGate,
+      shelf.heldReads,
+    }) {
+      if (gate != null && !gate.isCompleted) gate.complete();
+    }
+    shelf.updateGate = shelf.createGate = shelf.titleGate = null;
+    shelf.loadGate = shelf.heldReads = null;
+    _announce();
+    _show();
+    await SeatedEditorHarness.settle(tester);
+    for (var i = 0; i < 4 && _isCovered; i++) {
+      unawaited(_navigator.maybePop());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await SeatedEditorHarness.outlastAutoSave(tester);
+    await SeatedEditorHarness.outlastAutoSave(tester);
+    trace.add('    ${_look()}');
+  }
+}
+
+/// The walks kept as steps, those of [layout] in `kept_walks.json`. Each lost a
+/// text once and is cut down to what that took, so all of its steps have
+/// something to be done to.
+Map<String, List<Step>> keptWalks(String layout) {
+  final file = File('test/widgets/support/kept_walks.json');
+  final all = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+  return {
+    for (final MapEntry(key: name, value: steps)
+        in (all[layout]! as Map<String, Object?>).entries)
+      name: stepsFrom(steps! as List<Object?>),
+  };
+}
+
+List<Step> stepsFrom(List<Object?> json) => [
+  for (final step in json.cast<List<Object?>>())
+    (what: step[0]! as String, pick: step[1]! as int, then: step[2]! as int),
+];
+
+/// A test for each of the walks: the steps are walked, all is mended, and every
+/// word has to be in its note.
+///
+/// A red one says what it did, and ends with its steps: the shortest list of
+/// them that is still red is one to keep. The few of [seeds] only keep watch. A
+/// change of what the editor writes, and when, is worth some hundred new ones,
+/// from a file that calls this with them and is not kept.
+void editorWalks({
+  Map<String, List<Step>> kept = const {},
+  Map<String, List<Step>> seeds = const {},
+  bool isPhone = false,
+}) {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late SeatedEditorHarness app;
+
+  setUpAll(() async => app = await SeatedEditorHarness.open());
+  tearDownAll(() => app.close());
+  setUp(() async {
+    await app.begin(notes: {'a': 'alpha', 'b': 'beta', 'c': 'gamma'});
+    app.shelf.takenTitles.add('Taken');
+  });
+
+  for (final MapEntry(key: name, value: steps) in {...kept, ...seeds}.entries) {
+    testWidgets(name, (tester) async {
+      final printed = debugPrint;
+      final home = steps.any((step) => step.what == 'away') ? 'mine' : null;
+      final walk = Walk(app, tester, isPhone: isPhone, home: home);
+      debugPrint = (message, {wrapWidth}) {
+        final line = '$message'.trim().split('\n').first;
+        if (line.isNotEmpty && !line.contains('══')) {
+          walk.trace.add('    > $line');
+        }
+      };
+      final wrong = <String>[];
+      void check(String what, List<String> found) {
+        if (found.isNotEmpty) wrong.add('$what: ${found.join(' ')}');
+      }
+
+      try {
+        if (home != null) await app.switchTo(tester, home);
+        for (final id in app.shelf.live.keys) {
+          final word = 'r${++walk._words};';
+          walk.written[word] = id;
+          app.shelf.put(
+            id,
+            '${app.shelf.bodyOf(id)} $word',
+            title: 'Title of $id',
+          );
+        }
+        walk.synced.addAll(app.shelf.live);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('com.alexzamfir.anta/mac_window'),
+          (_) async => null,
+        );
+        isPhone
+            ? await app.pumpPhone(tester)
+            : await app.pump(tester, surface: const Size(1280, 800));
+        await walk.run(steps);
+        await walk.mend();
+        if (!walk.isOver) {
+          // What nothing has written by now waits in memory for the next
+          // keystroke, pause or leave, as it is meant to where a create failed.
+          final waiting = walk.lost;
+          await walk.flush();
+          check('lost', walk.lost);
+          waiting.removeWhere(walk.lost.contains);
+          if (waiting.isNotEmpty) walk.trace.add('waited: $waiting');
+        }
+        check('lost at the exit', walk.lostAtExit ?? const []);
+        check('lost with nothing unwritten', walk.lostAtRest);
+        check('a quit asked for nothing', walk.needless);
+        check('misplaced', walk.misplaced);
+        if (!walk.isOver) {
+          check('not as shown', walk.unlikeShown);
+          check('stuck', await walk.leaveEach());
+        }
+        if (kept.containsKey(name)) check('found nothing to do', walk.undone);
+      } catch (e, st) {
+        wrong.add('threw: $e\n$st');
+      } finally {
+        walk._show();
+        await SeatedEditorHarness.unmount(tester);
+        await tester.pump(const Duration(seconds: 20));
+        await SeatedEditorHarness.settle(tester);
+        if (!walk.isOver) check('lost behind the pages', walk.lost);
+        debugPrint = printed;
+      }
+      if (tester.takeException() case final thrown?) wrong.add('$thrown');
+      if (wrong.isEmpty) return;
+      fail(
+        [
+          ...wrong,
+          ...walk.trace,
+          jsonEncode([
+            for (final step in steps) [step.what, step.pick, step.then],
+          ]),
+        ].join('\n'),
+      );
+    });
+  }
+}

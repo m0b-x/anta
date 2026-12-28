@@ -329,6 +329,11 @@ class AutoSaveService {
     });
   }
 
+  /// Has the next write that fails be tried again as the first one is. For a
+  /// save its user asked for: each one that failed would else use up one of the
+  /// retries, and with auto-save off nothing writes the text after the last.
+  void restartRetries() => _retryCount = 0;
+
   void _scheduleRetry() {
     if (_retryCount >= _maxRetries) {
       debugPrint('[AutoSaveService] Max retries ($_maxRetries) reached.');
@@ -387,6 +392,13 @@ class AutoSaveService {
   bool isSavedContent(String content) =>
       content.length == _savedContentLength &&
       content.hashCode == _savedContentHash;
+
+  /// [isSavedContent] as it answers now, whatever is saved later.
+  bool Function(String content) get savedContentNow {
+    final length = _savedContentLength;
+    final hash = _savedContentHash;
+    return (content) => content.length == length && content.hashCode == hash;
+  }
 
   /// The write [onSave] was asked for is going out now.
   ///

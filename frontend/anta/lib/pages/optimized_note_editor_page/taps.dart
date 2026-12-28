@@ -300,7 +300,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   /// balance-changing entries (clamped to the current period) from
   /// their baseline through the tapped row; `$~ N` sheets span the last
   /// N `$=` checkpoints, reaching across period boundaries.
-  void _handleMoneyTap(int lineIndex) {
+  Future<void> _handleMoneyTap(int lineIndex) async {
     final codeLines = _contentController.codeLines;
     if (lineIndex < 0 || lineIndex >= codeLines.length) return;
     final tapped = MarkdownMoneySyntax.parse(codeLines[lineIndex].text);
@@ -335,12 +335,15 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       ),
       _ => collected.entries,
     };
-    MoneyDetailSheet.show(
-      context,
-      entries: entries,
-      tappedKind: tapped.kind,
-      config: _render.moneyConfig,
-    );
+    await _openDoor((mayOpen) async {
+      if (!mayOpen()) return;
+      await MoneyDetailSheet.show(
+        context,
+        entries: entries,
+        tappedKind: tapped.kind,
+        config: _render.moneyConfig,
+      );
+    });
   }
 
   void _scrollToOffsetInPreview(int charOffset) {
@@ -408,6 +411,11 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     // but the actual text change happens through the controller
     _saves.markChanged();
   }
+
+  void _sayReplaced(int count) => CustomSnackbar.showSuccess(
+    _messageContext,
+    AppLocalizations.of(context)!.replacedCount(count),
+  );
 
   /// Character offset of a line's first character, for the debug
   /// overlay's cursor/selection read-out.

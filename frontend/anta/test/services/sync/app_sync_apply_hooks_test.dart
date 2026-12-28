@@ -1056,19 +1056,27 @@ void main() {
       test('and a quit can wait for its page, from the commit to the '
           'announcement', () async {
         await claim();
-        expect(OpenNoteRegistry.announcing, isNull);
+        expect(OpenNoteRegistry.announcing(note.id), isNull);
         var announced = false;
         final subscription = notes.noteChanges.listen((_) => announced = true);
         addTearDown(subscription.cancel);
         final page = hooks.afterPage('notes', [
           row(note.id, MergeResult.applied),
         ]);
-        await OpenNoteRegistry.announcing!;
+        expect(
+          OpenNoteRegistry.announcing('another'),
+          isNull,
+          reason: 'the page has no change of it',
+        );
+        await OpenNoteRegistry.announcing(note.id)!;
         expect(announced, isTrue);
         await page;
-        expect(OpenNoteRegistry.announcing, isNull);
-        await hooks.afterPage('folders', const []);
-        expect(OpenNoteRegistry.announcing, isNull);
+        expect(OpenNoteRegistry.announcing(note.id), isNull);
+        final folders = hooks.afterPage('folders', [
+          row(note.id, MergeResult.applied),
+        ]);
+        expect(OpenNoteRegistry.announcing(note.id), isNull);
+        await folders;
       });
 
       test('which is over once the last note of a full page has been heard of '
@@ -1085,7 +1093,7 @@ void main() {
         final page = hooks.afterPage('notes', [
           for (final id in ids) row(id, MergeResult.applied),
         ]);
-        await OpenNoteRegistry.announcing!;
+        await OpenNoteRegistry.announcing(ids.first)!;
         expect(heard, unorderedEquals(ids));
         await page;
       });

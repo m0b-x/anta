@@ -1,5 +1,28 @@
 part of '../optimized_note_editor_page.dart';
 
+/// What the keys do in the preview. Left to the app, an arrow up or down would
+/// hand the keys to a control there, and the next Page Down scroll nothing.
+final Map<SingleActivator, void Function(PreviewScrollController)>
+_previewKeys = {
+  const SingleActivator(LogicalKeyboardKey.arrowUp): (preview) =>
+      preview.scrollByRow(forward: false),
+  const SingleActivator(LogicalKeyboardKey.arrowDown): (preview) =>
+      preview.scrollByRow(forward: true),
+  const SingleActivator(LogicalKeyboardKey.space): (preview) =>
+      preview.scrollByPage(forward: true),
+  const SingleActivator(LogicalKeyboardKey.space, shift: true): (preview) =>
+      preview.scrollByPage(forward: false),
+  const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true): _toTop,
+  const SingleActivator(LogicalKeyboardKey.home): _toTop,
+  const SingleActivator(LogicalKeyboardKey.arrowDown, meta: true): _toBottom,
+  const SingleActivator(LogicalKeyboardKey.end): _toBottom,
+};
+
+void _toTop(PreviewScrollController preview) =>
+    preview.scrollToTop(animate: false);
+
+void _toBottom(PreviewScrollController preview) => preview.scrollToEnd();
+
 /// The preview surface and the place in the note: feeding the preview its
 /// text and its search matches, switching between it and the editor, the
 /// text size, and saving and restoring where the reader is.
@@ -149,8 +172,8 @@ mixin _NoteEditorPreview on _NoteEditorState {
 
   /// On the Mac the text cannot have the keys while the preview hides it,
   /// whoever asks for them, a find that ends among them: its keyboard would go
-  /// on writing into a note nobody sees. The page has them meanwhile, and the
-  /// text again after it where they were its own.
+  /// on writing into a note nobody sees. Where they were the text's, the
+  /// preview has them meanwhile and the text again after it.
   ///
   /// To be called with every change of [_isPreviewMode], before what follows
   /// it asks for the text's focus. One that nobody made in the note, as when
@@ -164,13 +187,29 @@ mixin _NoteEditorPreview on _NoteEditorState {
       _contentFocusNode
         ..unfocus()
         ..canRequestFocus = false;
+      if (_textHadKeys) _previewFocusNode.requestFocus();
     } else {
       _contentFocusNode.canRequestFocus = true;
       final areHere = _contentFocusNode.enclosingScope?.hasFocus ?? false;
-      if (_textHadKeys && (isAsked || areHere)) {
+      // Whoever went from the preview into the find bar goes on writing there.
+      final isFinding = _searchBarKey.currentState?.hasKeys ?? false;
+      if (_textHadKeys && !isFinding && (isAsked || areHere)) {
         _contentFocusNode.requestFocus();
       }
     }
+  }
+
+  /// The Mac's keys of a text that is only read, asked before that text, which
+  /// a click hands them to, has a use for them. The page keys, which are none's,
+  /// scroll all the same ([_buildPreview]).
+  KeyEventResult _onPreviewKey(FocusNode node, KeyEvent event) {
+    for (final MapEntry(key: keys, value: scroll) in _previewKeys.entries) {
+      if (keys.accepts(event, HardwareKeyboard.instance)) {
+        scroll(_previewController);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
   }
 
   void _togglePreviewMode() {
@@ -283,27 +322,17 @@ mixin _NoteEditorPreview on _NoteEditorState {
       });
     }
 
-    // Capture the topmost source-line currently visible in the preview so
-    // we can scroll the editor to the same logical position.
+    // The text comes back as it was left for as long as the reader is about
+    // where the way in brought them. Once they have read on, the text comes to
+    // that place and the caret with it, so that what is typed next lands on a
+    // row that is seen.
     //
-    // Caveat: when entering preview we already scrolled to the cursor's
-    // chunk, so a `currentLineIndex` that maps to the same chunk as the
-    // saved selection means the user *didn't* meaningfully scroll — in
-    // that case the saved selection is the truer target. Otherwise (the
-    // user paged through the preview) we honor the new reading location
-    // and also move the caret so subsequent typing happens at a visible
-    // position.
-    //
-    // Chunks are block-aligned (variable line counts), so we compare the
-    // preview's top line against the *chunk-start line* of the saved
-    // cursor via the render service rather than assuming uniform chunks.
+    // Not told by the preview's top: the way in puts the caret's lines some
+    // way down it, and what stands above them is no sign of a reader.
     final previewTopLine = _previewController.currentLineIndex;
-    final savedBaseIndex = _position.savedEditorSelection?.baseIndex;
-    final savedChunkStart = savedBaseIndex != null
-        ? _previewBloc.renderService.chunkStartLineForLine(savedBaseIndex)
-        : null;
+    final saved = _position.savedEditorSelection;
     final userMovedPreview =
-        savedChunkStart != null && savedChunkStart != previewTopLine;
+        saved != null && !_previewController.isNearLine(saved.baseIndex);
 
     // Just flip the mode
     setState(() {
@@ -351,18 +380,6 @@ mixin _NoteEditorPreview on _NoteEditorState {
   void _applyRestoredPosition(NotePositionData position) {
     _applySavedPreviewMode();
 
-    if (_canPreview && position.isPreviewMode) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        // Restore preview scroll using progress ratio (0.0–1.0)
-        // via the PreviewScrollController's deferred restore.
-        _previewController.restoreProgress(
-          position.previewScrollProgress.clamp(0.0, 1.0),
-        );
-      });
-      return;
-    }
-
     // The record stores an absolute line number; this resolves it back
     // to a visible index (and clamps a stale line/column against the
     // note as it is now).
@@ -375,6 +392,18 @@ mixin _NoteEditorPreview on _NoteEditorState {
       offset: target.offset,
     );
     _editorScrollController.makeCenterIfInvisibleOnLayout(target);
+    if (!_canPreview || !position.isPreviewMode) return;
+
+    // The text stands behind the preview, and the way back leads to its caret.
+    _position.savedEditorSelection = _contentController.selection;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Restore preview scroll using progress ratio (0.0–1.0)
+      // via the PreviewScrollController's deferred restore.
+      _previewController.restoreProgress(
+        position.previewScrollProgress.clamp(0.0, 1.0),
+      );
+    });
   }
 
   /// The record describing where the reader is right now.

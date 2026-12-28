@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, LogicalKeyboardKey;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/default_markdown_shortcuts.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_dialogs.dart';
 import '../bloc/import_export/import_export_bloc.dart';
@@ -97,6 +100,8 @@ import '../services/pairing_service.dart';
 import '../services/share_service.dart';
 import '../utils/share_copy.dart';
 import '../utils/share_leave_voice.dart';
+import '../services/app_commands.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/overlay_snackbar.dart';
@@ -126,6 +131,8 @@ part 'optimized_note_editor_page/beside.dart';
 part 'optimized_note_editor_page/note_actions.dart';
 part 'optimized_note_editor_page/taps.dart';
 part 'optimized_note_editor_page/toolbar.dart';
+part 'optimized_note_editor_page/find.dart';
+part 'optimized_note_editor_page/commands.dart';
 part 'optimized_note_editor_page/views.dart';
 
 class OptimizedNoteEditorPage extends StatefulWidget {
@@ -189,6 +196,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         _NoteEditorNoteActions,
         _NoteEditorTaps,
         _NoteEditorToolbar,
+        _NoteEditorFind,
+        _NoteEditorCommands,
         _NoteEditorViews {
   @override
   void initState() {
@@ -247,7 +256,9 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _render.bindFocus(_contentFocusNode);
     _render.bindRevealWhenUnfocused(_findActive);
     _editorScrollController = CodeScrollController();
-    _searchController = ReEditorSearchController();
+    _searchController = ReEditorSearchController(
+      onSessionEnded: MacLayout.active ? _onFindClosed : null,
+    );
     _searchController.initialize(_contentController);
     _previewBloc = MarkdownPreviewBloc();
     _previewBloc.bindContentProvider(() => _contentController.text);
@@ -372,6 +383,16 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       _saveOnLifecycleEvent();
+      // A write tries these again ahead of itself. A page with nothing of its
+      // own to write has none, and a phone may end the app from here on. What is
+      // filed may leave the page's text to be written over the merged one.
+      if (_unfiled.isNotEmpty) {
+        unawaited(
+          _retryUnfiled().then((_) {
+            if (mounted) _saves.saveOnLifecyclePause();
+          }),
+        );
+      }
     }
   }
 
@@ -475,7 +496,17 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     context.read<MarkdownBarBloc>().add(
       ResolveBarForNote(noteId: _saves.effectiveNoteId ?? widget.noteId),
     );
-    unawaited(_reread = _reloadContentIfChanged());
+    final reread = _reread = _reloadContentIfChanged();
+    unawaited(
+      reread.catchError((Object e) {
+        debugPrint('[NoteEditor] note not read on the way back: $e');
+        if (mounted) {
+          _isUnsettled = true;
+          unawaited(_settle());
+        }
+        return null;
+      }),
+    );
     // The page above may have been the Sharing page.
     unawaited(_refreshSharedSign(returning: true));
     _leaveIfDeletedWhileCovered();
@@ -545,6 +576,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     _contentFocusNode.removeListener(_onContentFocusChanged);
     _render.bindFocus(null);
     _contentFocusNode.dispose();
+    _previewFocusNode.dispose();
     _editorScrollController.dispose();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
@@ -566,7 +598,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     final bottomSpacing = keyboardVisible
         ? 0.0
         : MediaQuery.viewPaddingOf(context).bottom;
-    return BlocProvider<MarkdownPreviewBloc>.value(
+    final page = BlocProvider<MarkdownPreviewBloc>.value(
       value: _previewBloc,
       child: MultiBlocListener(
         listeners: [
@@ -683,17 +715,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
               debugPrint('[NoteEditor] save before exit failed: $e');
             }
             if (!context.mounted) return;
-            if (!await _keptDeletedNotesText()) {
-              _isExiting = false;
-              _saves.exitAborted();
-              return;
-            }
+            if (!await _keptDeletedNotesText()) return _stay();
             if (!context.mounted) return;
             AppNavigator.pop(context);
             if (context.mounted &&
                 (ModalRoute.of(context)?.isCurrent ?? false)) {
-              _isExiting = false;
-              _saves.exitAborted();
+              _stay();
             }
           },
           child: Scaffold(
@@ -804,18 +831,25 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                         key: const ValueKey('note-body'),
                         children: [
                           if (_readOnly) _buildSharedLine(),
+                          if (MacLayout.active && !_readOnly)
+                            _buildMarkdownRow(),
                           // Search bar
                           if (_searchController.isSearching)
                             NoteSearchBar(
                               key: _searchBarKey,
                               searchController: _searchController,
-                              onClose: () => setState(() {}),
+                              onClose: MacLayout.active
+                                  ? _onFindClosed
+                                  : () => setState(() {}),
                               onNavigateToMatch: _navigateToSearchMatch,
-                              showReplaceField: !showPreview && !_readOnly,
+                              showReplaceField: _hasReplaceRow,
                               onReplace: _handleSearchReplace,
-                            )
-                          else if (MacLayout.active && !_readOnly)
-                            RepaintBoundary(child: _buildMarkdownBar()),
+                              onReplaced: _sayReplaced,
+                              onStep: MacLayout.active ? _findStep : null,
+                              openThrough: _openMatches,
+                              takesKeys: _findTakesKeys,
+                              startsWithReplace: _findWithReplace,
+                            ),
                           if (_editorSettings.value.showStatsBar)
                             RepaintBoundary(child: _buildNoteStats()),
                           Expanded(
@@ -931,6 +965,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
         ),
       ),
     );
+    return AppCommandScope(commands: _commands, child: page);
   }
 }
 

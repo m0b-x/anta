@@ -8,6 +8,7 @@ import 'package:re_editor/re_editor.dart';
 import '../constants/app_constants.dart';
 import '../controllers/list_indent_action.dart';
 import '../controllers/shortcut_applier.dart';
+import '../core/mac_layout.dart';
 import '../constants/app_spacing.dart';
 import '../constants/font_constants.dart';
 import '../constants/markdown_constants.dart';
@@ -95,6 +96,11 @@ class ModernEditorWrapper extends StatefulWidget {
   /// [ShortcutApplier.toggleWrap] for hosts with no such path.
   final ValueChanged<String>? onFormatShortcut;
 
+  /// ⌘F with the keys in the text, on the Mac alone: Flutter has the key
+  /// before the menu bar does. Null for a host without a find bar, whose text
+  /// then lets the key go.
+  final VoidCallback? onFind;
+
   final GlobalKey? lineNumbersKey;
   final GlobalKey? scrollIndicatorKey;
 
@@ -174,6 +180,7 @@ class ModernEditorWrapper extends StatefulWidget {
     this.hapticsEnabled = true,
     this.revealWhenUnfocused,
     this.onFormatShortcut,
+    this.onFind,
     this.hint,
     this.followsTextScale = false,
     this.lineNumbersKey,
@@ -204,6 +211,13 @@ class ModernEditorWrapper extends StatefulWidget {
   @visibleForTesting
   static int debugZoneResolveCount = 0;
 
+  /// Number of times a line's tap zones have been enumerated for a mouse
+  /// that hovers since the counter was last reset. Only exists so tests can
+  /// pin that a mouse moving within one line runs the grammars once;
+  /// nothing in the app reads it.
+  @visibleForTesting
+  static int debugHoverResolveCount = 0;
+
   @override
   State<ModernEditorWrapper> createState() => _ModernEditorWrapperState();
 }
@@ -231,6 +245,29 @@ class _TapClaim {
   final VoidCallback action;
 }
 
+/// The tap zones of the line a mouse rests on, with everything they were
+/// enumerated from. A mouse asks with every movement, and a line's zones
+/// change only when one of these does.
+class _HoverZones {
+  const _HoverZones({
+    required this.index,
+    required this.lineText,
+    required this.revealed,
+    required this.caretOffset,
+    required this.inFence,
+    required this.enabled,
+    required this.zones,
+  });
+
+  final int index;
+  final String? lineText;
+  final bool revealed;
+  final int? caretOffset;
+  final bool inFence;
+  final EditorTapZones enabled;
+  final List<EditorTapZone> zones;
+}
+
 class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   late final SelectionToolbarController _toolbarController;
 
@@ -249,6 +286,9 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   /// The pending tap claim (see [_claimTapAction] / [_consumeTapAction]).
   _TapClaim? _tapClaim;
 
+  /// What [_wouldClaimTap] last enumerated: the one line under the mouse.
+  _HoverZones? _hoverZones;
+
   /// Claims taps on checkbox boxes and concealed links at pointer level
   /// (via the fork's [CodeEditorTapInterceptor]) so the editor never
   /// moves the caret, never requests focus (no keyboard rise on an
@@ -263,6 +303,8 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
       CodeEditorTapInterceptor(
         shouldIntercept: (position) => _claimTapAction(position) != null,
         zonesOf: _semanticsZonesOf,
+        wouldIntercept: MacLayout.active ? _wouldClaimTap : null,
+        overTextOnly: MacLayout.active,
         onTap: (position) {
           // The tap was claimed — it must not double as a ghost-arming
           // tap, or the action's own controller notification could
@@ -279,6 +321,13 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           });
         },
       );
+
+  /// What a click on the Mac last opened, until [kMacClickInterval] has
+  /// passed without another on it: the second and the third press of an
+  /// impatient double click find it still set and open nothing. A box is not
+  /// held back, each click on one being a toggle of its own.
+  EditorTapAction? _justOpened;
+  Timer? _justOpenedExpiry;
 
   static const Duration _ghostTapWindow = Duration(milliseconds: 350);
 
@@ -432,6 +481,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   @override
   void dispose() {
     _ghostTapExpiry?.cancel();
+    _justOpenedExpiry?.cancel();
     widget.searchController.clearFindController();
     widget.controller.removeListener(_onControllerChanged);
     _scrollMetricsTick.dispose();
@@ -630,6 +680,57 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
             action: action,
           );
     return action;
+  }
+
+  /// Whether [_claimTapAction] would claim a tap at [position], asked for a
+  /// mouse that only moves over the text. It leaves the pending claim alone
+  /// and answers from [EditorInputPolicy.zonesOf], which agrees with
+  /// `resolveTap` offset by offset, so one enumeration serves the whole
+  /// line until something it was read from changes.
+  bool _wouldClaimTap(CodeLinePosition position) {
+    final lineIndex = position.index;
+    final lineText = _lineTextAt(lineIndex);
+    final selection = widget.controller.selection;
+    final revealed = MarkdownEditorSpanBuilder.revealsLine(
+      focused: widget.focusNode.hasFocus,
+      findActive: widget.revealWhenUnfocused?.value ?? false,
+      selection: selection,
+      index: lineIndex,
+    );
+    final caretOffset = revealed
+        ? MarkdownEditorSpanBuilder.caretOffsetOn(selection, lineIndex)
+        : null;
+    final inFence = widget.isFenceLine?.call(lineIndex) ?? false;
+    var hover = _hoverZones;
+    if (hover == null ||
+        hover.index != lineIndex ||
+        hover.revealed != revealed ||
+        hover.caretOffset != caretOffset ||
+        hover.inFence != inFence ||
+        !identical(hover.enabled, _enabledZones) ||
+        hover.lineText != lineText) {
+      ModernEditorWrapper.debugHoverResolveCount++;
+      hover = _HoverZones(
+        index: lineIndex,
+        lineText: lineText,
+        revealed: revealed,
+        caretOffset: caretOffset,
+        inFence: inFence,
+        enabled: _enabledZones,
+        zones: EditorInputPolicy.zonesOf(
+          lineText: lineText,
+          lineIndex: lineIndex,
+          lineRevealed: revealed,
+          inFence: inFence,
+          zones: _enabledZones,
+          caretOffset: caretOffset,
+        ),
+      );
+      _hoverZones = hover;
+    }
+    return hover.zones.any(
+      (zone) => position.offset >= zone.start && position.offset < zone.end,
+    );
   }
 
   /// The renderer's reveal gate, from the same two inputs it reads:
@@ -885,22 +986,37 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
             ? () => widget.onReadOnlyTaskTap?.call()
             : () => _toggleTaskLine(lineIndex),
       EditorOpenLinkAction(:final url) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenLink?.call(url);
       },
       EditorOpenWikiLinkAction(:final title) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenWikiLink?.call(title);
       },
       EditorOpenMoneyAction(:final lineIndex) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onMoneyTap?.call(lineIndex);
       },
       EditorOpenTagAction(:final tag) => () {
+        if (_opensAgain(action)) return;
         _openerHaptic();
         onOpenTag?.call(tag);
       },
     };
+  }
+
+  /// Whether [action] is only a further click of the run that opened it (see
+  /// [_justOpened]). A phone's taps are never held back.
+  bool _opensAgain(EditorTapAction action) {
+    if (!MacLayout.active) return false;
+    final again = _justOpened == action;
+    _justOpened = action;
+    _justOpenedExpiry?.cancel();
+    _justOpenedExpiry = Timer(kMacClickInterval, () => _justOpened = null);
+    return again;
   }
 
   /// The four openers' confirmation, read when the tap fires so a setting
@@ -935,7 +1051,17 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
   /// start (the markdown-editor convention) instead of inserting spaces
   /// at the caret. Multi-line selections and non-list lines fall through
   /// to re_editor's default indent behavior.
+  ///
+  /// ⌘F of the text is the host's as well, so that the fork starts no session
+  /// of its own under a bar that is not there.
   late final Map<Type, Action<Intent>> _shortcutOverrides = {
+    if (widget.onFind != null)
+      CodeShortcutFindIntent: CallbackAction<CodeShortcutFindIntent>(
+        onInvoke: (intent) {
+          widget.onFind?.call();
+          return null;
+        },
+      ),
     CodeShortcutIndentIntent: CallbackAction<CodeShortcutIndentIntent>(
       onInvoke: (intent) {
         _onListIndent(outdent: false);
@@ -1152,13 +1278,31 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
         highlightColor: isDark
             ? theme.colorScheme.primaryContainer
             : theme.colorScheme.tertiary.withValues(
-                alpha: MarkdownConstants.findMatchAlphaLight,
+                alpha: MacLayout.active
+                    ? MarkdownConstants.macFindMatchAlphaLight
+                    : MarkdownConstants.findMatchAlphaLight,
               ),
         currentHighlightColor: isDark
             ? theme.colorScheme.tertiaryContainer
+            : MacLayout.active
+            // Opaque: the match is selected as well, and the selection would
+            // darken the ground under its letters.
+            ? Color.alphaBlend(
+                theme.colorScheme.tertiary.withValues(
+                  alpha: MarkdownConstants.macFindMatchAlphaLight,
+                ),
+                theme.colorScheme.surface,
+              )
             : theme.colorScheme.tertiary.withValues(
                 alpha: MarkdownConstants.findCurrentMatchAlphaLight,
               ),
+        currentHighlightBorder: MacLayout.active
+            ? BorderSide(
+                color: theme.colorScheme.tertiary,
+                width: MarkdownConstants.macFindCurrentMatchLine,
+                strokeAlign: BorderSide.strokeAlignCenter,
+              )
+            : null,
       ),
       wordWrap: widget.wordWrap,
       readOnly: widget.readOnly,
@@ -1172,6 +1316,14 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           ? _tapInterceptor
           : null,
       lineSwipeHandler: _lineSwipeHandler,
+      macText: MacLayout.active,
+      keepsPlaceThroughZoom: MacLayout.active,
+      keepsFindSelection: MacLayout.active,
+      shortcutsActivatorsBuilder: !MacLayout.active
+          ? null
+          : widget.onFind == null
+          ? const _MacTextActivators(hasFind: false)
+          : const _MacTextActivators(hasFind: true),
       chunkAnalyzer: const NonCodeChunkAnalyzer(),
       // List-aware Tab / Shift-Tab: indent/outdent the whole list item
       // when the caret is on one; otherwise re_editor's default applies.
@@ -1213,6 +1365,33 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
           : CallbackShortcuts(bindings: formatShortcuts, child: editor),
     );
   }
+}
+
+/// The fork's keys for a text of the Mac's, without those the menu bar has or
+/// nobody. One it answers never gets to the menu bar, and an override that is
+/// not enabled does not let it go either: the fork then runs its own.
+class _MacTextActivators extends DefaultCodeShortcutsActivatorsBuilder {
+  const _MacTextActivators({required this.hasFind});
+
+  /// Whether the host has a find bar. Without one a session would paint its
+  /// matches with nothing to end it by.
+  final bool hasFind;
+
+  @override
+  List<ShortcutActivator>? build(CodeShortcutType type) => switch (type) {
+    // ⌥⌘F is the window's search of all notes, ⌘S the menu bar's Save, and
+    // ⇧⌘/ the system's search of the Help menu; on a German keyboard it is
+    // also what types the bulleted list's ⇧⌘7. The fork did nothing with the
+    // last three.
+    CodeShortcutType.replace ||
+    CodeShortcutType.save ||
+    CodeShortcutType.singleLineComment ||
+    CodeShortcutType.multiLineComment => null,
+    CodeShortcutType.find ||
+    CodeShortcutType.findToggleMatchCase ||
+    CodeShortcutType.findToggleRegex when !hasFind => null,
+    _ => super.build(type),
+  };
 }
 
 /// Runs [onShow] once when the selection toolbar mounts. The fork builds

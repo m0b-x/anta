@@ -2,7 +2,7 @@ part of '../optimized_note_editor_page.dart';
 
 /// The pieces `build` assembles: the shared line, the stats, the markdown
 /// bar, the preview and the editor.
-mixin _NoteEditorViews on _NoteEditorToolbar {
+mixin _NoteEditorViews on _NoteEditorCommands {
   /// Bottom inset the body must give up to the on-screen keyboard.
   ///
   /// The raw `viewInsets.bottom` is only trusted while this page actually
@@ -57,10 +57,12 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
 
   /// The overlay the Mac's messages of this note are raised in
   /// ([_messageContext]), empty but for them. A click on one is the text's
-  /// own, or the message would cost it the keys.
+  /// own and the find bar's, or the message would cost them the keys.
   Widget _buildMessageOverlay() => CodeEditorTapRegion(
     key: const ValueKey('note-messages'),
-    child: Overlay.wrap(child: SizedBox.shrink(key: _messagesKey)),
+    child: NoteFindTapRegion(
+      child: Overlay.wrap(child: SizedBox.shrink(key: _messagesKey)),
+    ),
   );
 
   /// "From {name} · Read only", pinned between the bar and the body.
@@ -104,6 +106,20 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
           ? metadata?.chunkCount ?? 1
           : null,
       isCompressed: metadata?.isCompressed ?? false,
+    );
+  }
+
+  /// The markdown bar over the Mac's text, whose row find takes while it is
+  /// open. The bar stays mounted without it, or its strips would be back at
+  /// their start after every find.
+  Widget _buildMarkdownRow() {
+    final isCovered = _searchController.isSearching;
+    return Offstage(
+      offstage: isCovered,
+      child: ExcludeFocus(
+        excluding: isCovered,
+        child: RepaintBoundary(child: _buildMarkdownBar()),
+      ),
     );
   }
 
@@ -182,13 +198,32 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     // On the Mac the sides are the editor's, in the editor's font and not the
     // preview's own size, so that switching does not move the left edge.
     final markdownView = MacLayout.active
-        ? LayoutBuilder(
-            builder: (context, constraints) => _buildMarkdownView(
-              NoteTextMetrics.padding(
-                columnWidth: constraints.maxWidth,
-                fontSize: ModernEditorWrapper.scaledFontSize(
-                  context,
-                  _editorSettings.value.editorFontSize,
+        ? CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  _previewController.scrollByPage(forward: false),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  _previewController.scrollByPage(forward: true),
+              if (_searchController.isSearching)
+                const SingleActivator(LogicalKeyboardKey.escape): _closeFind,
+            },
+            child: Focus(
+              focusNode: _previewFocusNode,
+              onKeyEvent: _onPreviewKey,
+              // The keys are for scrolling: to a screen reader the whole
+              // preview would be one more control, and one without a name.
+              includeSemantics: false,
+              // Built ahead behind the text, it is no stop for ⌃⇧⇥.
+              descendantsAreFocusable: _showPreview,
+              child: LayoutBuilder(
+                builder: (context, constraints) => _buildMarkdownView(
+                  NoteTextMetrics.padding(
+                    columnWidth: constraints.maxWidth,
+                    fontSize: ModernEditorWrapper.scaledFontSize(
+                      context,
+                      _editorSettings.value.editorFontSize,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -243,7 +278,33 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
     );
   }
 
+  /// On the Mac Esc puts the suggestions away, as their ✕ does: heard once the
+  /// text has declined it, which ends its own menu, find or selection first,
+  /// and never while an input method composes, whose key it is then.
+  KeyEventResult _onTextKey(FocusNode node, KeyEvent event) {
+    const escape = SingleActivator(LogicalKeyboardKey.escape);
+    if (_vocabularySuggestions.value == null ||
+        _contentController.isComposing ||
+        !escape.accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
+    }
+    _vocabularySuggestions.dismiss();
+    return KeyEventResult.handled;
+  }
+
   Widget _buildEditor() {
+    final text = _buildText();
+    if (!MacLayout.active) return text;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: _onTextKey,
+      child: text,
+    );
+  }
+
+  Widget _buildText() {
     final devOptions = DevOptions.instance;
     final showChunkDebug = devOptions.showChunkIndicators;
     final settings = _editorSettings.value;
@@ -300,7 +361,10 @@ mixin _NoteEditorViews on _NoteEditorToolbar {
           // The span builder reads the same listenable, so a find match's
           // line reveals for render and taps alike.
           revealWhenUnfocused: _findActive,
-          onFormatShortcut: _toggleFormatShortcut,
+          onFormatShortcut: MacLayout.active
+              ? _runFormat
+              : _toggleFormatShortcut,
+          onFind: MacLayout.active ? _findInNote : null,
           hint: _readOnly ? null : AppLocalizations.of(context)!.editorHint,
           followsTextScale: true,
           keepsReadableWidth: MacLayout.active,

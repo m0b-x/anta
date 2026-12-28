@@ -1,0 +1,104 @@
+# The lines of the menu bar that act on the open note, and their keys, all
+# through AppKit: which are on with no note, with the keys in its list, with
+# the keys in its text and in its preview, and what each does.
+# - Edit's six are on where the keys are in the text, the others wherever they
+#   are: a note opened beside its list leaves the keys in the list.
+# - A line and its key are two roads into one thing: Bold and Checkbox go both.
+# - The word is selected before Bold: the marks then stand round it alone, and
+#   one cmd+z takes them both.
+# - The text is read by its first line, a heading: its row shows the line
+#   without the mark. What the keys do is read off the last line.
+# - The save is proven by the relaunch straight after it, which ends the
+#   process without asking.
+# - The preview is off in a fresh install, and a setting goes in with a seed
+#   alone: the second relaunch starts over.
+# - The way back goes through the find bar: `window key` makes its own event,
+#   and while no text field has the keys AppKit finds no menu item for one with
+#   shift and cmd in it. For a keyboard's own event it does.
+# - A partner's note has a column of its own in the suite: no fixture has one.
+tap "Money" --nth 1 --wait "January"
+menu File --has "Save ⌘S" --has "Send a Copy…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
+menu View --has "Preview Note ⇧⌘P"
+
+tap "January" --wait id:editor-body
+menu File --has "*Save ⌘S" --has "*Send a Copy…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Format --is "*Bold ⌘B · *Italic ⌘I | *Checkbox ⇧⌘L · *Bulleted List ⇧⌘7 · *Numbered List ⇧⌘9 | Your Shortcuts"
+menu View --has "Preview Note ⇧⌘P"
+
+window click id:editor-body
+menu File --has "*Save ⌘S" --has "*Send a Copy…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "*Cut ⌘X" --has "*Copy ⌘C" --has "*Paste ⌘V" --has "*Select All ⌘A"
+menu Edit --choose "Select All"
+type "## QA first line"
+key enter
+type "squat"
+menu Edit --has "*Undo ⌘Z" --has "Redo ⇧⌘Z"
+
+window key shift+alt+left
+window key cmd+b
+text "## QA first line" --match "line[^ ][*][*]squat[*][*]$"
+window key cmd+z
+text "## QA first line" --match "line[^ ]squat$"
+menu Edit --has "*Redo ⇧⌘Z"
+menu Edit --choose "Redo"
+text "## QA first line" --match "line[^ ][*][*]squat[*][*]$"
+menu Edit --choose "Undo"
+text "## QA first line" --match "line[^ ]squat$"
+menu Format --choose "Bold"
+text "## QA first line" --match "line[^ ][*][*]squat[*][*]$"
+window key cmd+z
+text "## QA first line" --match "line[^ ]squat$"
+
+window key cmd+shift+l
+text "## QA first line" --match "line[^ ]- [[] [^ ] squat$"
+shot 56_checkbox
+window key cmd+z
+menu Format --choose "Checkbox"
+text "## QA first line" --match "line[^ ]- [[] [^ ] squat$"
+window key cmd+z
+window key cmd+shift+7
+text "## QA first line" --match "line[^ ]- squat$"
+window key cmd+z
+text "## QA first line" --match "line[^ ]squat$"
+
+menu File --choose "Send a Copy…"
+wait "Choose Export Format"
+menu Format --has "Bold ⌘B"
+shot 56_send_a_copy
+window key escape --wait-gone "Choose Export Format" --settle 800
+
+window key cmd+down
+type " saved"
+window key cmd+s
+errors --strict
+relaunch
+window show
+window size 1280x800
+wait id:editor-body
+text "## QA first line" --match "line[^ ]squat saved$"
+errors --strict
+
+relaunch --fresh --seed tool/qa/fixtures/basic.json --setting preview_mode_enabled=true
+window show
+window size 1280x800
+wait id:sidebar-list
+tap "Money" --nth 1 --wait "January"
+tap "January" --wait id:editor-body
+menu View --has "*Preview Note ⇧⌘P"
+window click id:editor-body
+window key cmd+shift+p
+menu View --has "*✓Preview Note ⇧⌘P"
+menu File --has "*Save ⌘S" --has "*Send a Copy…"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
+shot 56_preview
+window key cmd+b
+window key cmd+f --wait id:editor-find-field
+window key cmd+shift+p
+menu View --has "*Preview Note ⇧⌘P"
+window key escape --wait-gone id:editor-find-field
+text "$= 1000 opening balance" --match "^# January[^ ]"
+errors --strict

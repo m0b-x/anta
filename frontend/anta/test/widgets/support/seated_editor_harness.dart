@@ -24,9 +24,11 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/folder_change.dart';
 import 'package:anta/models/item_label.dart';
+import 'package:anta/models/movable_item.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auth_service.dart';
@@ -101,16 +103,27 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// While true no note can be read, though the database is open.
   bool failsReads = false;
 
-  void _ensureReadable() {
-    _ensureOpen();
+  void _ensureReadable([int? sentOver]) {
+    _ensureOpen(sentOver);
     if (failsReads) throw StateError('the row cannot be read');
   }
 
   /// While true the database under it is closed, and nothing is answered.
-  bool isClosed = false;
+  bool get isClosed => _isClosed;
+  bool _isClosed = false;
+  set isClosed(bool value) {
+    if (value) _connection++;
+    _isClosed = value;
+  }
 
-  void _ensureOpen() {
-    if (isClosed) throw StateError('the database is closed');
+  /// Counts the connections to a database. What was sent over one that has
+  /// closed since fails, and is done in no database, whichever is open by then.
+  int _connection = 0;
+
+  void _ensureOpen([int? sentOver]) {
+    if (isClosed || (sentOver ?? _connection) != _connection) {
+      throw StateError('the database is closed');
+    }
   }
 
   /// The ids of the notes a page created, oldest first.
@@ -203,6 +216,27 @@ class NoteShelf extends Fake implements NoteStorageService {
   void renameInList(String id, String title) =>
       _changeInList(NoteChangeType.updated, id, title: title);
 
+  @override
+  Future<BulkMoveResult> moveNotes({
+    required List<String> noteIds,
+    required String targetFolderId,
+  }) async {
+    final moved = {for (final id in noteIds) id: _rows[id]!.metadata.folderId};
+    for (final id in noteIds) {
+      moveInList(id, targetFolderId);
+    }
+    return BulkMoveResult(moved: moved);
+  }
+
+  @override
+  Future<NoteMetadata?> moveNote({
+    required String noteId,
+    required String targetFolderId,
+  }) async {
+    moveInList(noteId, targetFolderId);
+    return _rows[noteId]!.metadata;
+  }
+
   /// The list moves it to [folderId], or an Undo there brings it back.
   void moveInList(String id, String folderId) =>
       _changeInList(NoteChangeType.moved, id, folderId: folderId);
@@ -255,16 +289,22 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   @override
   Future<LazyNote?> loadNoteWithContent(String noteId) async {
-    // Read, then held: what a page is answered can be older than the row.
+    final sentOver = _connection;
+    // Read, then held: what a page is answered can be older than the row. It is
+    // of the database that was asked, whichever is open by then.
+    final held = heldReads;
     final row = _rows[noteId];
-    await (heldReads ?? loadGate)?.future;
-    _ensureReadable();
-    return heldReads == null ? _rows[noteId] : row;
+    await (held ?? loadGate)?.future;
+    await _untilOver();
+    _ensureReadable(held == null ? sentOver : null);
+    return held == null ? _rows[noteId] : row;
   }
 
   @override
   Future<NoteMetadata?> getNoteMetadata(String noteId) async {
-    _ensureReadable();
+    final sentOver = _connection;
+    await _untilOver();
+    _ensureReadable(sentOver);
     return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
   }
 
@@ -286,8 +326,11 @@ class NoteShelf extends Fake implements NoteStorageService {
     required String title,
     String? excludeId,
   }) async {
+    final sentOver = _connection;
     titlesLookedUpIn.add(folderId);
     await titleGate?.future;
+    await _untilOver();
+    _ensureOpen(sentOver);
     return takenTitles.contains(title);
   }
 
@@ -302,8 +345,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     required String content,
     ItemLabel label = ItemLabel.none,
   }) async {
+    final sentOver = _connection;
     await createGate?.future;
-    _ensureOpen();
+    await _untilOver();
+    _ensureOpen(sentOver);
     if (failsCreates) throw StateError('createNote failed');
     writes.add(content);
     return _announce(
@@ -338,8 +383,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     NoteMetadata? current,
     String? onlyOver,
   }) async {
+    final sentOver = _connection;
     await updateGate?.future;
-    _ensureOpen();
+    await _untilOver();
+    _ensureOpen(sentOver);
     if (failsUpdates) throw StateError('updateNote failed');
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
@@ -359,6 +406,64 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   bool isDeleted(String id) => _deleted.contains(id);
+
+  /// What the notes that are there hold, by their ids.
+  Map<String, String> get live => _liveOf(_rows, _deleted);
+
+  /// [live] of [database], whichever one is open.
+  Map<String, String> liveIn(String database) {
+    final (rows, deleted) = _shelves[database]!;
+    return _liveOf(rows, deleted);
+  }
+
+  static Map<String, String> _liveOf(
+    Map<String, LazyNote> rows,
+    Set<String> deleted,
+  ) => {
+    for (final MapEntry(key: id, value: row) in rows.entries)
+      if (!deleted.contains(id)) id: row.content ?? '',
+  };
+
+  /// Runs [act], a change made in the list, once what was sent to the database
+  /// before it is through, a merge's transaction too.
+  Future<void> inTurn(void Function() act) async {
+    final sentOver = _connection;
+    await updateGate?.future;
+    await _untilOver();
+    if (!isClosed && sentOver == _connection) act();
+  }
+
+  /// While a merge's transaction runs: whoever writes or reads waits for it.
+  Completer<void>? transaction;
+
+  Future<void> _untilOver() async {
+    while (transaction != null) {
+      await transaction!.future;
+    }
+  }
+
+  NoteMetadata? storedMetadata(String id) => _rows[id]?.metadata;
+
+  /// Announces the delete another device made of [id], stored before by
+  /// [buryUnannounced].
+  void announceBuried(String id) => _changes.add(
+    NoteChange(
+      type: NoteChangeType.deleted,
+      noteId: id,
+      folderId: _rows[id]?.metadata.folderId,
+      remote: true,
+    ),
+  );
+
+  /// What is announced of a merge whose rows cannot be read back.
+  void announceUnread(String id, String? body) => _changes.add(
+    NoteChange(
+      type: body == null ? NoteChangeType.deleted : NoteChangeType.updated,
+      noteId: id,
+      remote: true,
+      remoteContent: body,
+    ),
+  );
 
   /// The ids of the notes a label was written to.
   final List<String> labelled = [];
@@ -461,7 +566,10 @@ class FolderShelf extends Fake implements FolderStorageService {
     bool includeDeleted = true,
     bool forceRefresh = false,
   }) async {
-    final folder = known?.id == folderId ? known : null;
+    final folder = [
+      ?known,
+      ...listed,
+    ].where((folder) => folder.id == folderId).firstOrNull;
     await readGates[folderId]?.future;
     return folder;
   }
@@ -476,14 +584,25 @@ class FolderShelf extends Fake implements FolderStorageService {
   /// root; null while each is there itself.
   String? nearest;
 
-  @override
-  Future<String> nearestLiveFolderId(String folderId) async =>
-      nearest ?? folderId;
+  /// Holds the answer to that while it is set.
+  Completer<void>? nearestGate;
 
-  /// What the folder picker lists: nothing.
+  /// How often it was asked: once for each way to a folder that was gone.
+  int nearestAsked = 0;
+
+  @override
+  Future<String> nearestLiveFolderId(String folderId) async {
+    nearestAsked++;
+    await nearestGate?.future;
+    return nearest ?? folderId;
+  }
+
+  /// What the folder picker lists in the folder it opens in.
+  List<model.Folder> listed = const [];
+
   @override
   Future<List<model.Folder>> loadAllFoldersForParent(String? parentId) async =>
-      const [];
+      parentId == known?.id ? listed : const [];
 }
 
 /// The real note editor in the Mac's shell, over a [NoteShelf].
@@ -545,10 +664,18 @@ class SeatedEditorHarness {
   /// The database [open] opened, and every case begins with.
   static const String _home = 'gym_notes';
 
+  /// Opens [database] before a page can. One that asks for the database on the
+  /// fake clock is answered on the real one, and where the name has changed by
+  /// then it begins the opening itself, on a clock that stands still meanwhile.
+  /// So who has asked already goes first, and the name changes in the turn in
+  /// which this asks.
   static Future<AppDatabase> _activate(String database) async {
     final databases = await DatabaseManager.getInstance();
-    await databases.setActiveDatabaseName(database);
-    return AppDatabase.getInstance();
+    await Future<void>.delayed(Duration.zero);
+    final named = databases.setActiveDatabaseName(database);
+    final opened = AppDatabase.getInstance();
+    await named;
+    return opened;
   }
 
   /// The databases [switchTo] has taken the app to, out of [_home].
@@ -746,6 +873,11 @@ class SeatedEditorHarness {
     OptimizedNoteEditorPage,
     skipOffstage: false,
   );
+
+  /// Every editor there is, covered or not.
+  List<Editor> get editors => [
+    for (final page in _pages.evaluate()) Editor._(page as StatefulElement),
+  ];
 
   /// Lends the page's database real time, then draws what it answered. Each
   /// round moves the fake clock by [_round] alone, so an exit under test is
@@ -958,6 +1090,18 @@ class Editor {
 
   bool get canUndo => _controller.canUndo;
 
+  bool get canRedo => _controller.canRedo;
+
+  Future<void> undo(WidgetTester tester) async {
+    _controller.undo();
+    await tester.pump();
+  }
+
+  Future<void> redo(WidgetTester tester) async {
+    _controller.redo();
+    await tester.pump();
+  }
+
   ScrollPosition get _scroll =>
       _editor.scrollController.verticalScroller.position;
 
@@ -980,13 +1124,17 @@ class Editor {
   /// Taps the link to [title] by the call the text's own tap makes.
   void tapWikiLink(String title) => _editor.onOpenWikiLink!(title);
 
-  /// Presses the bar's preview button, there once the setting allows it.
+  /// Presses the bar's preview button, there once the setting allows it: an
+  /// eye, and on the phone a pencil for as long as the text is shown.
   void togglePreview() => _in(IconButton)
       .evaluate()
       .map((button) => button.widget as IconButton)
       .singleWhere(
         (button) => switch (button.icon) {
-          Icon(icon: Icons.visibility || Icons.visibility_outlined) => true,
+          Icon(
+            icon: Icons.visibility || Icons.visibility_outlined || Icons.edit,
+          ) =>
+            true,
           _ => false,
         },
       )
@@ -999,10 +1147,9 @@ class Editor {
       .findAncestorWidgetOfExactType<Offstage>()!
       .offstage;
 
-  /// Opens the find of this note by the call the phone's button makes.
+  /// Opens the find of the note shown by the command the menu bar runs.
   Future<void> openFind(WidgetTester tester) async {
-    _editor.searchController.openSearch();
-    page.markNeedsBuild();
+    AppCommands.instance.invoke(AppCommandId.findInNote);
     await tester.pump();
     await tester.pump();
   }
@@ -1011,24 +1158,41 @@ class Editor {
   void openGenerator() =>
       (_in(MarkdownBar).evaluate().single.widget as MarkdownBar).onGenerator!();
 
-  Future<void> moveCaret(WidgetTester tester, int offset) async {
+  Future<void> moveCaret(
+    WidgetTester tester,
+    int offset, {
+    int line = 0,
+  }) async {
     _controller.selection = CodeLineSelection.collapsed(
-      index: 0,
+      index: line,
       offset: offset,
     );
     await tester.pump();
   }
 
-  /// Gives the note [title] through the bar's rename dialog. Never by
-  /// `pumpAndSettle`: the bar's sign turns for as long as a write is out.
-  Future<void> rename(WidgetTester tester, String title) async {
-    Future<void> slide() async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-    }
+  /// Never by `pumpAndSettle`: the bar's sign turns for as long as a write is
+  /// out.
+  static Future<void> _slide(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
 
+  /// Presses the title in the bar. Whether its dialog comes: a page on its way
+  /// out opens nothing.
+  Future<bool> openTitle(WidgetTester tester) async {
     tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
-    await slide();
+    await _slide(tester);
+    return find.byType(Dialog).evaluate().isNotEmpty;
+  }
+
+  /// Gives the note [title] through the bar's rename dialog.
+  Future<void> rename(WidgetTester tester, String title) async {
+    expect(await openTitle(tester), isTrue);
+    await enterTitle(tester, title);
+  }
+
+  /// What [rename] does once the dialog is there.
+  static Future<void> enterTitle(WidgetTester tester, String title) async {
     await tester.enterText(
       find.descendant(
         of: find.byType(Dialog),
@@ -1037,7 +1201,7 @@ class Editor {
       title,
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await slide();
+    await _slide(tester);
   }
 
   /// Types [text] at the end, by the path a keystroke takes once the input

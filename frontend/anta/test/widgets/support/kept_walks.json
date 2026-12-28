@@ -1,0 +1,28 @@
+{
+  "mac": {
+    "a text lands in its note once that is open again":
+      [["open", 0, 5], ["reopen", 1, 5]],
+    "a text lands under the last write of the page opened after its own":
+      [["open", 0, 5], ["reopen", 1, 5], ["wait 6", 0, 0], ["taken away", 0, 5]],
+    "a text is kept beside its note as that is opened again":
+      [["open", 648, 3], ["merge", 234, 5], ["reopen", 823, 4], ["merge", 169, 0], ["type", 274, 4], ["type", 922, 4], ["reopen", 666, 5], ["taken away", 746, 0], ["wait 6", 201, 4]],
+    "a merge comes when both pages of its note have gone, the first with its write out":
+      [["open", 0, 5], ["reopen", 1, 5], ["taken away", 0, 5], ["merge", 61, 5]],
+    "two merges come while the write of a page that has gone is out":
+      [["open", 0, 5], ["type", 0, 5], ["wait 6", 0, 5], ["type", 0, 5], ["hold updates", 0, 0], ["wait 6", 0, 5], ["begin", 111, 5], ["taken away", 0, 5], ["commit", 0, 5], ["announce", 0, 5], ["begin", 111, 5], ["commit", 0, 5], ["announce", 0, 5], ["free updates", 0, 5], ["wait 6", 0, 5]],
+    "a merge comes under the write of a page that had claimed it":
+      [["open", 295, 5], ["conflict", 19, 4], ["reopen", 578, 0], ["commit", 701, 4]],
+    "a merge comes under the write of a page that had claimed it, and the one opened since loads late":
+      [["open", 629, 4], ["conflict", 270, 5], ["hold reads", 838, 2], ["reopen", 769, 3], ["commit", 962, 0], ["wait 6", 460, 1]],
+    "a merge is announced once the page that has read it is gone as well":
+      [["open", 321, 5], ["begin", 145, 0], ["reopen", 488, 0], ["commit", 607, 1], ["open", 137, 3]],
+    "a quit waits for a merge that a write is held behind":
+      [["open", 0, 5], ["begin", 1, 5], ["reopen", 1, 5], ["quit", 0, 5], ["commit", 1, 5]],
+    "another database opens while a note does":
+      [["open", 71, 5], ["open", 811, 4], ["away", 38, 3]]
+  },
+  "phone": {
+    "a text of another device that could not be filed is there as the app ends":
+      [["open", 167, 5], ["fail creates", 963, 4], ["type", 968, 4], ["hold updates", 658, 2], ["link", 423, 4], ["begin", 32, 0], ["commit", 608, 2], ["wait 6", 877, 4]]
+  }
+}

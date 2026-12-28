@@ -40,16 +40,6 @@ class MarkdownRenderService {
   int get lineCount => _builder?.lineCount ?? 0;
   int get linesPerChunk => _builder?.linesPerChunk ?? 0;
 
-  /// The first source line of the block-aligned chunk that contains
-  /// [lineIndex]. Returns 0 when no builder is prepared. Used by the
-  /// editor page to compare the preview's top line against the saved
-  /// cursor's chunk without assuming uniform chunk sizes.
-  int chunkStartLineForLine(int lineIndex) {
-    final b = _builder;
-    if (b == null) return 0;
-    return b.chunkStartLine(b.chunkIndexForLine(lineIndex));
-  }
-
   /// Ensures the underlying builder is up to date for the given inputs.
   ///
   /// Returns `true` when the builder was rebuilt (i.e. cached spans

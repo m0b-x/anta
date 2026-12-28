@@ -856,6 +856,32 @@ void main() {
       });
     });
 
+    test('restartRetries gives the next write that fails the whole ladder '
+        'again, and writes nothing by itself', () {
+      fakeAsync((async) {
+        final h = failing();
+        h.saver.failures = -1;
+        h.type('v1');
+        async.elapse(h.service.debounceDelay);
+        async.elapse(const Duration(minutes: 5));
+        expect(h.saver.callCount, 4);
+
+        h.service.restartRetries();
+        async.elapse(const Duration(minutes: 1));
+        expect(h.saver.callCount, 4);
+
+        unawaited(h.service.forceSave());
+        async.flushMicrotasks();
+        expect(h.saver.callCount, 5);
+        for (final (seconds, calls) in const [(2, 6), (4, 7), (8, 8)]) {
+          async.elapse(Duration(seconds: seconds));
+          expect(h.saver.callCount, calls);
+        }
+
+        h.dispose();
+      });
+    });
+
     test('stopTracking cancels a scheduled retry', () {
       fakeAsync((async) {
         final h = failing();

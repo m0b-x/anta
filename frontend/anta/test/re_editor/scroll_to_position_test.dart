@@ -14,11 +14,14 @@ import 'support/editor_test_support.dart';
 /// arithmetic, which has to measure from the LAST displayed line and
 /// CENTRE by subtracting half a viewport.
 ///
-/// The last group is the layout-time variant behind opening a note at its
+/// The fourth group is the layout-time variant behind opening a note at its
 /// stored position: `CodeScrollController.makeCenterIfInvisibleOnLayout`
 /// is consumed inside the render's layout, so the frame that comes out of
 /// it — the editor's very first frame, when armed before the mount —
 /// already shows the line, with nothing painted at the top first.
+///
+/// The last is about a line far off among paragraphs of many rows, which the
+/// jump by single rows does not reach: the next one goes to the line itself.
 void main() {
   const double viewportWidth = 300.0;
   const double viewportHeight = 220.0;
@@ -304,6 +307,217 @@ void main() {
       expect(displayedParagraphAt(e.notifier, 30), isNotNull);
       expectCentred(e.notifier, 30);
       expect(displayedParagraphAt(e.notifier, 55), isNull);
+      await teardownEditor(tester);
+    });
+  });
+
+  group('a line far off among paragraphs of many rows', () {
+    const int last = 119;
+
+    String paragraphs({int words = 24}) =>
+        [for (var i = 0; i <= last; i++) '$i ${'word ' * words}'].join('\n');
+
+    Future<ScrollEditor> pumpAt(
+      WidgetTester tester,
+      int line, {
+      String? text,
+    }) async {
+      final CodeScrollController scroll = CodeScrollController();
+      addTearDown(scroll.dispose);
+      scroll.makeCenterIfInvisibleOnLayout(
+        CodeLinePosition(index: line, offset: 0),
+      );
+      final ScrollEditor e = await pumpScrollEditor(
+        tester,
+        text: text ?? paragraphs(),
+        width: viewportWidth,
+        height: viewportHeight,
+        scroll: scroll,
+      );
+      expect(displayedParagraphAt(e.notifier, line), isNotNull);
+      return e;
+    }
+
+    /// Where the row of [position] is drawn, from the view's top.
+    ({double top, double bottom}) rowOf(
+      ScrollEditor e,
+      CodeLinePosition position,
+    ) {
+      final CodeLineRenderParagraph paragraph = displayedParagraphAt(
+        e.notifier,
+        position.index,
+      )!;
+      final double top =
+          paragraph.top + paragraph.getOffset(position.textPosition)!.dy;
+      return (top: top, bottom: top + paragraph.preferredLineHeight);
+    }
+
+    /// Two frames are all it takes, and nothing moves after them.
+    Future<void> expectThere(
+      WidgetTester tester,
+      ScrollEditor e,
+      CodeLinePosition position,
+      Matcher isPlaced,
+    ) async {
+      await tester.pump();
+      await tester.pump();
+      expect(displayedParagraphAt(e.notifier, position.index), isNotNull);
+      final placed = rowOf(e, position);
+      expect(placed, isPlaced);
+      await settle(tester);
+      expect(rowOf(e, position), placed);
+      final ScrollPosition view = e.scroll.verticalScroller.position;
+      expect(view.pixels, inInclusiveRange(0, view.maxScrollExtent));
+    }
+
+    /// Give or take the row, whose top or bottom is at the middle where the
+    /// first jump had its line laid out already.
+    final Matcher isInTheMiddle = predicate(
+      (({double top, double bottom}) row) =>
+          row.top < viewportHeight / 2 + 0.5 &&
+          row.bottom > viewportHeight / 2 - 0.5,
+      'a row in the middle of the view',
+    );
+    final Matcher isAtTheTop = predicate(
+      (({double top, double bottom}) row) => row.top.abs() < 0.5,
+      'a row at the top edge of the view',
+    );
+    final Matcher isAtTheBottom = predicate(
+      (({double top, double bottom}) row) =>
+          (row.bottom - viewportHeight).abs() < 0.5,
+      'a row at the bottom edge of the view',
+    );
+
+    for (final (from, to, offset) in const [
+      (last, 50, 0),
+      (last, 3, 60),
+      (0, 60, 0),
+      (0, 110, 60),
+    ]) {
+      testWidgets('is centred, from $from to $to', (tester) async {
+        final ScrollEditor e = await pumpAt(tester, from);
+        final position = CodeLinePosition(index: to, offset: offset);
+        e.controller.makePositionCenterIfInvisible(position);
+        await expectThere(tester, e, position, isInTheMiddle);
+        await teardownEditor(tester);
+      });
+
+      testWidgets('comes in at the nearer edge, from $from to $to', (
+        tester,
+      ) async {
+        final ScrollEditor e = await pumpAt(
+          tester,
+          from,
+          text: paragraphs(words: 60),
+        );
+        final position = CodeLinePosition(index: to, offset: offset);
+        e.controller.makePositionVisible(position);
+        await expectThere(
+          tester,
+          e,
+          position,
+          from > to ? isAtTheTop : isAtTheBottom,
+        );
+        await teardownEditor(tester);
+      });
+    }
+
+    testWidgets('is the first or the last, with no blank before or after it', (
+      tester,
+    ) async {
+      final ScrollEditor e = await pumpAt(tester, 60);
+      final ScrollPosition view = e.scroll.verticalScroller.position;
+      final List<double> told = [];
+      view.addListener(() => told.add(view.pixels));
+      const first = CodeLinePosition(index: 0, offset: 0);
+      final end = CodeLinePosition(
+        index: last,
+        offset: e.controller.codeLines[last].length,
+      );
+      for (final reveal in [
+        e.controller.makePositionCenterIfInvisible,
+        e.controller.makePositionVisible,
+      ]) {
+        reveal(first);
+        await expectThere(tester, e, first, isAtTheTop);
+        reveal(end);
+        await expectThere(tester, e, end, isAtTheBottom);
+      }
+      expect(told, everyElement(greaterThanOrEqualTo(0)));
+      await teardownEditor(tester);
+    });
+
+    testWidgets('is centred within one layout, among paragraphs higher than '
+        'the view', (tester) async {
+      final ScrollEditor e = await pumpAt(
+        tester,
+        0,
+        text: paragraphs(words: 300),
+      );
+      for (final (to, offset) in const [(60, 700), (4, 0), (last, 700)]) {
+        final position = CodeLinePosition(index: to, offset: offset);
+        e.scroll.makeCenterIfInvisibleOnLayout(position);
+        await tester.pump();
+        expect(rowOf(e, position), isInTheMiddle);
+      }
+      await teardownEditor(tester);
+    });
+
+    for (final (frames, name, reveal, isPlaced) in [
+      for (final frames in const [0, 1]) ...[
+        (
+          frames,
+          'to be seen',
+          (CodeLineEditingController text, CodeLinePosition position) =>
+              text.makePositionVisible(position),
+          isAtTheBottom,
+        ),
+        (
+          frames,
+          'to be centred',
+          (CodeLineEditingController text, CodeLinePosition position) =>
+              text.makePositionCenterIfInvisible(position),
+          isInTheMiddle,
+        ),
+      ],
+    ]) {
+      testWidgets('gives way to one asked $name $frames frames after it', (
+        tester,
+      ) async {
+        final ScrollEditor e = await pumpAt(tester, 60);
+        final double before = pixelsOf(e.scroll);
+        e.controller.makePositionCenterIfInvisible(
+          const CodeLinePosition(index: 3, offset: 0),
+        );
+        for (var i = 0; i < frames; i++) {
+          await tester.pump();
+        }
+        expect(displayedParagraphAt(e.notifier, 3), isNull);
+        expect(pixelsOf(e.scroll), isNot(before));
+        final other = CodeLinePosition(
+          index: displayedIndices(e.notifier).first,
+          offset: 0,
+        );
+        reveal(e.controller, other);
+        await expectThere(tester, e, other, isPlaced);
+        await teardownEditor(tester);
+      });
+    }
+
+    testWidgets('may be gone with the text before it is there', (tester) async {
+      final ScrollEditor e = await pumpAt(tester, last);
+      e.controller.makePositionCenterIfInvisible(
+        const CodeLinePosition(index: 50, offset: 0),
+      );
+      e.controller.loadText('one\ntwo');
+      await settle(tester);
+      expect(displayedIndices(e.notifier), [0, 1]);
+      expect(pixelsOf(e.scroll), 0);
+      e.controller.makePositionVisible(
+        const CodeLinePosition(index: -1, offset: -1),
+      );
+      await settle(tester);
+      expect(tester.takeException(), isNull);
       await teardownEditor(tester);
     });
   });

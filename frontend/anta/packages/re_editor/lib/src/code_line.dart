@@ -163,6 +163,12 @@ abstract class CodeLineEditingController
   /// Whether the redo action can be performed.
   bool get canRedo;
 
+  /// The lines [undo] leads back to, null where there is nothing to undo.
+  CodeLines? get undoCodeLines;
+
+  /// The lines [redo] leads on to, null where there is nothing to redo.
+  CodeLines? get redoCodeLines;
+
   /// Set the current editor text.
   ///
   /// Setting this will notify all the listeners of this [CodeLineEditingController]
@@ -326,6 +332,11 @@ abstract class CodeLineEditingController
   /// Replace the selected code with a new string [replacement].
   void replaceSelection(String replacement, [CodeLineSelection? selection]);
 
+  /// Puts [text], which was cut out of this text before, in the place of the
+  /// selection. A step of its own for [undo]; [isRestoringHistory] is true
+  /// meanwhile, for it is no typing and no paste.
+  void restoreText(String text);
+
   /// Replaces all substrings that match [pattern] with [replacement].
   void replaceAll(Pattern pattern, String replacement);
 
@@ -336,7 +347,8 @@ abstract class CodeLineEditingController
   void redo();
 
   /// Whether a value change being notified right now comes from [undo] or
-  /// [redo] restoring a history node rather than from an edit. Listeners
+  /// [redo] restoring a history node, or from [restoreText], rather than
+  /// from an edit. Listeners
   /// that classify growth (a paste heuristic, say) read it synchronously
   /// from inside their notification; it is false again once the restore
   /// has returned.
@@ -1002,6 +1014,21 @@ class CodeLineSelection {
     return startInside && endInside;
   }
 
+  /// This selection without a line it only reaches the start of, as a third
+  /// click on a Mac leaves it, which takes a paragraph with its line break.
+  /// Nothing of that line looks selected: a command for the selected lines, or
+  /// one that writes behind the selection, does not mean it.
+  CodeLineSelection withoutNextLine(CodeLines codeLines) {
+    if (startIndex == endIndex || endOffset > 0) {
+      return this;
+    }
+    final int index = endIndex - 1;
+    final int offset = codeLines[index].length;
+    return baseIndex < extentIndex
+        ? copyWith(extentIndex: index, extentOffset: offset)
+        : copyWith(baseIndex: index, baseOffset: offset);
+  }
+
   CodeLineSelection copyWith({
     int? baseIndex,
     int? extentIndex,
@@ -1307,6 +1334,9 @@ class CodeLineRenderParagraph {
   TextRange getRangeForSpan(InlineSpan span) => paragraph.getRangeForSpan(span);
 
   Offset? getOffset(TextPosition position) => paragraph.getOffset(position);
+
+  TextRange getLineBoundary(TextPosition position) =>
+      paragraph.getLineBoundary(position);
 
   List<Rect> getRangeRects(TextRange range) => paragraph.getRangeRects(range);
 

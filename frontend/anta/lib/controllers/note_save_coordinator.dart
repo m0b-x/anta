@@ -232,15 +232,14 @@ class NoteSaveCoordinator {
   /// [hasChanges] and [saveStatus], which wait for a frame to end.
   bool get isWritten {
     if (_savesDisabled) return true;
-    if (_effectiveNoteId == null) {
-      return !_isCreatingNewNote &&
-          _title().trim().isEmpty &&
-          _content().trim().isEmpty;
-    }
+    if (_effectiveNoteId == null) return !_isCreatingNewNote && isBlank;
     return !_autoSave.hasPendingChanges &&
         _autoSave.inFlightSave == null &&
         !_lastSaveFailed;
   }
+
+  /// Whether there is no word to create a note by.
+  bool get isBlank => _title().trim().isEmpty && _content().trim().isEmpty;
 
   /// Whether the last write to end failed, where [isWritten] is false for
   /// that and not for a write held or refused.
@@ -329,6 +328,10 @@ class NoteSaveCoordinator {
   /// text, which differs by definition while the page is dirty. A sync merge
   /// whose body equals it changed something else (record §3.9, H1).
   bool isSavedContent(String content) => _autoSave.isSavedContent(content);
+
+  /// [isSavedContent] as it answers now, whatever a write still out lands.
+  bool Function(String content) get savedContentNow =>
+      _autoSave.savedContentNow;
 
   /// Whether [title] is the one last loaded or written; before the text has
   /// loaded, the one the page opened with.
@@ -538,6 +541,19 @@ class NoteSaveCoordinator {
     if (!_disposed) await forceSave();
   }
 
+  /// [flush] for a person who asked for it, whatever was tried before. False
+  /// where the text could not be written. One that is held until a synced change
+  /// is filed, or refused by a deleted note's row, is on its way elsewhere.
+  Future<bool> saveOnRequest() async {
+    _autoSave.restartRetries();
+    try {
+      await flush();
+    } catch (e) {
+      debugPrint('[NoteSaveCoordinator] save on request failed: $e');
+    }
+    return isWritten || !writeFailed;
+  }
+
   /// The exit [saveBeforeExit] flushed for did not happen — the page is
   /// still showing, and its writes are ordinary ones again.
   void exitAborted() => _exiting = false;
@@ -625,25 +641,33 @@ class NoteSaveCoordinator {
     if (isWritten) return null;
     final title = _title();
     final content = _content();
+    final wasStored = _autoSave.isSavedContent(content);
     return (
       title: title,
       content: content,
-      settled: () => _settled(title, content),
+      isWriting: _autoSave.inFlightSave != null,
+      settled: () => _settled(title, content, wasStored: wasStored),
     );
   }
 
   /// Waits for the writes still out — a save, a create — and says where
   /// [title] and [content] belong, which of them those writes left behind, and
   /// what text the row holds if nobody but this page has written it.
-  Future<LateNoteTarget> _settled(String title, String content) async {
+  Future<LateNoteTarget> _settled(
+    String title,
+    String content, {
+    required bool wasStored,
+  }) async {
     while (_autoSave.inFlightSave != null) {
       await _autoSave.inFlightSave;
     }
     if (_effectiveNoteId case final id?) {
+      final isStored = _autoSave.isSavedContent(content);
       return (
         noteId: id,
         title: !_autoSave.isSavedTitle(title),
-        body: !_autoSave.isSavedContent(content),
+        body: !isStored,
+        landedLate: isStored && !wasStored,
         untold: false,
         isBaseline: _autoSave.isSavedContent,
       );
@@ -658,6 +682,8 @@ class NoteSaveCoordinator {
       noteId: _createdId,
       title: title != _createdTitle,
       body: content != _createdContent,
+      // No list had that note to open it from.
+      landedLate: false,
       untold: false,
       isBaseline: (content) => content == _createdContent,
     );

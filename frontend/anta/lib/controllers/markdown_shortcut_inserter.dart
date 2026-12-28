@@ -2,6 +2,7 @@ import 'package:re_editor/re_editor.dart';
 
 import '../models/custom_markdown_shortcut.dart';
 import '../utils/ghost_text.dart';
+import 'shortcut_applier.dart';
 
 /// Insert behaviors that a few built-in shortcuts need instead of the
 /// generic [ShortcutApplier] wrap, shared by every surface that hosts a
@@ -42,9 +43,9 @@ class MarkdownShortcutInserter {
   /// Inserts a ghost placeholder. On an empty selection the caret lands
   /// inside the placeholder; a selection is wrapped in place.
   static void insertGhost(CodeLineEditingController controller) {
+    final caret = ShortcutApplier.selectionToWrite(controller);
     final selected = controller.selectedText;
     if (selected.isEmpty) {
-      final caret = controller.selection;
       final line = caret.baseIndex;
       final col = caret.baseOffset;
       controller.runRevocableOp(() {
@@ -82,6 +83,7 @@ class MarkdownShortcutInserter {
   ) {
     final before = shortcut.beforeText;
     final after = shortcut.afterText;
+    final caret = ShortcutApplier.selectionToWrite(controller);
     final selected = controller.selectedText;
 
     if (selected.isNotEmpty) {
@@ -91,7 +93,6 @@ class MarkdownShortcutInserter {
       return;
     }
 
-    final caret = controller.selection;
     final line = caret.baseIndex;
     final col = caret.baseOffset;
     final ghost = GhostText.wrap('');

@@ -1,16 +1,21 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../constants/app_spacing.dart';
 import '../constants/app_icon_sizes.dart';
 import '../constants/font_constants.dart';
 import '../constants/note_search_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/re_editor_search_controller.dart';
-import 'form_sheet_presenter.dart';
+import 'form_rows.dart';
+import 'note_search_bar/mac_pill.dart';
+
+part 'note_match_list_sheet/mac_panel.dart';
 
 /// Bottom sheet listing every search match as line number + source snippet,
 /// so an arbitrary match is one sighted tap away instead of N chevron taps.
@@ -128,6 +133,12 @@ class _NoteMatchListSheetState extends State<NoteMatchListSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) {
+      return _MacMatchPanel(
+        search: widget.searchController,
+        focusesNumber: widget.focusJumpField,
+      );
+    }
     final colors = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final media = MediaQuery.of(context);
@@ -156,11 +167,7 @@ class _NoteMatchListSheetState extends State<NoteMatchListSheet> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (MacLayout.active)
-                  // The header has no top padding of its own.
-                  const SizedBox(height: AppSpacing.md)
-                else
-                  _Grabber(color: colors.outlineVariant),
+                _Grabber(color: colors.outlineVariant),
                 _Header(
                   title: l10n.matchesForQuery(widget.searchController.query),
                   count: l10n.matchCountLabel(count),
@@ -402,7 +409,7 @@ class _JumpToMatchField extends StatelessWidget {
               onTap: onSubmitted,
               child: SizedBox(
                 width: NoteSearchMetrics.jumpGoButtonWidth,
-                height: NoteSearchMetrics.touchTarget,
+                height: NoteSearchMetrics.jumpGoButtonHeight,
                 child: Center(
                   child: Icon(
                     Icons.arrow_forward_rounded,
@@ -535,8 +542,20 @@ class _MatchRow extends StatelessWidget {
 class _Snippet extends StatelessWidget {
   final SearchMatchPreview preview;
   final bool isCurrent;
+  final double fontSize;
+  final double? lineHeight;
 
-  const _Snippet({required this.preview, required this.isCurrent});
+  /// The words that were found, in the accent unless their row's ground asks
+  /// for another colour.
+  final Color? matchColor;
+
+  const _Snippet({
+    required this.preview,
+    required this.isCurrent,
+    this.fontSize = FontConstants.body,
+    this.lineHeight,
+    this.matchColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -544,7 +563,11 @@ class _Snippet extends StatelessWidget {
     final baseColor = isCurrent
         ? colors.onSecondaryContainer
         : colors.onSurface;
-    final base = TextStyle(fontSize: FontConstants.body, color: baseColor);
+    final base = TextStyle(
+      fontSize: fontSize,
+      height: lineHeight,
+      color: baseColor,
+    );
 
     final snippet = preview.snippet;
     final start = min(preview.highlightStart, snippet.length);
@@ -561,7 +584,7 @@ class _Snippet extends StatelessWidget {
             text: snippet.substring(start, end),
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              color: colors.primary,
+              color: matchColor ?? colors.primary,
               backgroundColor: colors.primary.withValues(alpha: 0.12),
             ),
           ),

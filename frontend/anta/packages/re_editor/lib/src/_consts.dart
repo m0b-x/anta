@@ -20,6 +20,19 @@ final Stopwatch _undoGroupingStopwatch = Stopwatch()..start();
 Duration _undoGroupingNow() =>
     _debugUndoGroupingClock?.call() ?? _undoGroupingStopwatch.elapsed;
 
+/// How long after a click another at the same place still belongs to the same
+/// run on a Mac: `NSEvent.doubleClickInterval` as the system ships it. The
+/// person's own setting is not read, for no plugin of the app hands it over.
+const Duration kMacClickInterval = Duration(milliseconds: 500);
+
+/// The clock a run of clicks is counted by; tests swap it through
+/// `debugClickClock`.
+Duration Function()? _debugClickClock;
+
+final Stopwatch _clickStopwatch = Stopwatch()..start();
+
+Duration _clickNow() => _debugClickClock?.call() ?? _clickStopwatch.elapsed;
+
 final kIsMacOS = defaultTargetPlatform == TargetPlatform.macOS;
 final kIsAndroid = defaultTargetPlatform == TargetPlatform.android;
 final kIsIOS = defaultTargetPlatform == TargetPlatform.iOS;

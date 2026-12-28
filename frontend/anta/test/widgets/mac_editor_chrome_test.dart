@@ -35,10 +35,12 @@ import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_editor_chrome.dart';
+import 'package:anta/widgets/note_overflow_menu.dart';
 import 'package:anta/widgets/note_search_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
 import 'package:anta/widgets/shell_back_button.dart';
+import 'package:anta/widgets/source_mapped_markdown_view.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
@@ -661,6 +663,121 @@ void main() {
       expect(editor.text, 'alxpha');
     });
 
+    for (final isMac in const [true, false]) {
+      group('and back ${isMac ? 'on the Mac' : 'on the phone'}:', () {
+        final view = find.byType(SourceMappedMarkdownView);
+
+        Future<Editor> mountLong(WidgetTester tester) async {
+          await allowPreview(tester);
+          if (isMac) return mount(tester, id: 'long');
+          tester.view.physicalSize = const Size(412, 915);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await app.pumpPhone(tester);
+          return app.openNote(tester, id: 'long');
+        }
+
+        Future<void> toggle(WidgetTester tester, Editor editor) async {
+          final wasText = editor.isTextShown;
+          editor.togglePreview();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(editor.isTextShown, !wasText);
+        }
+
+        Future<void> readOn(WidgetTester tester, double pixels) async {
+          final pointer = TestPointer(9, PointerDeviceKind.mouse)
+            ..hover(tester.getCenter(view));
+          await tester.sendEventToBinding(pointer.scroll(Offset(0, pixels)));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+
+        testNote('has the text as it was left, whichever line the caret is '
+            'on', (tester) async {
+          app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
+          final editor = await mountLong(tester);
+          for (final (line, offset) in const [
+            (40, 3),
+            (45, 60),
+            (13, 0),
+            (79, 5),
+            (0, 2),
+            // The empty one behind the last line break.
+            (80, 0),
+          ]) {
+            await editor.moveCaret(tester, offset, line: line);
+            await toggle(tester, editor);
+            await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (line, offset));
+            expect(editor.linesShown, contains(line));
+          }
+        });
+
+        testNote('so it has after a look about, and goes along with who reads '
+            'on', (tester) async {
+          final editor = await mountLong(tester);
+          // Past the start of the caret's block the line itself is still there.
+          for (final (line, look) in const [(40, 40.0), (44, 180.0)]) {
+            await editor.moveCaret(tester, 3, line: line);
+            await toggle(tester, editor);
+            await readOn(tester, look);
+            await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (line, 3));
+          }
+
+          await toggle(tester, editor);
+          await readOn(tester, 3000);
+          await toggle(tester, editor);
+          expect(editor.caretLine, inInclusiveRange(41, 79));
+          expect(editor.linesShown, contains(editor.caretLine));
+        });
+
+        testNote('has the caret of a note that opened in its preview', (
+          tester,
+        ) async {
+          final first = await mountLong(tester);
+          await first.moveCaret(tester, 7, line: 40);
+          await toggle(tester, first);
+          await SeatedEditorHarness.unmount(tester);
+
+          for (var i = 0; i < 2; i++) {
+            final editor = await mountLong(tester);
+            await SeatedEditorHarness.settleUntil(
+              tester,
+              () => !editor.isTextShown,
+            );
+            await tester.pump(const Duration(milliseconds: 500));
+            if (i == 1) await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (40, 7));
+            if (i == 1) expect(editor.linesShown, contains(40));
+            await SeatedEditorHarness.unmount(tester);
+          }
+        });
+
+        testNote('goes along with who had read on before the note was left', (
+          tester,
+        ) async {
+          final first = await mountLong(tester);
+          await first.moveCaret(tester, 7, line: 20);
+          await toggle(tester, first);
+          await readOn(tester, 3000);
+          await SeatedEditorHarness.unmount(tester);
+
+          final editor = await mountLong(tester);
+          await SeatedEditorHarness.settleUntil(
+            tester,
+            () => !editor.isTextShown,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          await toggle(tester, editor);
+          expect(editor.caretLine, inInclusiveRange(21, 79));
+          expect(editor.linesShown, contains(editor.caretLine));
+        });
+      });
+    }
+
     testNote('leaves the keys where they were, the text having none', (
       tester,
     ) async {
@@ -1180,6 +1297,99 @@ void main() {
       expect(editor.text, 'alxpha');
     });
 
+    testNote('puts the suggestions away on Esc, once the text has nothing of '
+        'its own to end', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      await suggest(tester);
+      final suggestions = find.byType(VocabularySuggestionBar);
+      final text = tester.widget<ModernEditorWrapper>(
+        find.byType(ModernEditorWrapper),
+      );
+      text.controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: 2,
+      );
+      await suggest(tester);
+      expect(suggestions, findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(text.controller.selection.isCollapsed, isTrue);
+      await suggest(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await settle(tester);
+      expect(suggestions, findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(suggestions, findsNothing);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await press(tester, 'x');
+      expect(editor.text, 'alxpha');
+    });
+
+    testNote('leaves Esc to an input method while it composes', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      final text = tester.widget<ModernEditorWrapper>(
+        find.byType(ModernEditorWrapper),
+      );
+      text.controller.value = text.controller.value.copyWith(
+        composing: const TextRange(start: 0, end: 2),
+      );
+      await suggest(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(VocabularySuggestionBar), findsOne);
+    });
+
+    testNote('hears no Esc on the phone', (tester) async {
+      await app.pumpPhone(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      editor.focusNode.requestFocus();
+      await tester.pump();
+      await suggest(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(VocabularySuggestionBar), findsOne);
+    });
+
+    /// Whether each entry of the open menu can be told from the next: what
+    /// it draws ends short of its edges.
+    void expectAir(WidgetTester tester) {
+      final entries = find.byWidgetPredicate((each) => each is PopupMenuItem);
+      expect(entries, findsAtLeast(2));
+      for (final entry in entries.evaluate()) {
+        final box = tester.getRect(find.byWidget(entry.widget));
+        final words = find.descendant(
+          of: find.byWidget(entry.widget),
+          matching: find.byType(RichText),
+        );
+        for (var i = 0; i < words.evaluate().length; i++) {
+          final drawn = tester.getRect(words.at(i));
+          expect(drawn.top - box.top, greaterThanOrEqualTo(4));
+          expect(box.bottom - drawn.bottom, greaterThanOrEqualTo(4));
+        }
+      }
+    }
+
+    testNote('has air round every entry of its ⋮ menu at a zoom of 2.0', (
+      tester,
+    ) async {
+      await mount(tester);
+      zoom.value = 2;
+      await tester.pump();
+      await click(tester, find.byType(NoteOverflowMenu));
+      expectAir(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
     testNote('opens its heading menu under the button at every size', (
       tester,
     ) async {
@@ -1206,6 +1416,7 @@ void main() {
           greaterThanOrEqualTo(tester.getRect(heading).bottom),
         );
         expect(surface.bottom, lessThanOrEqualTo(_narrow.height));
+        expectAir(tester);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
       }
@@ -1683,14 +1894,16 @@ void main() {
       await expectKept('unfolded');
     });
 
-    testNote('keeps its state, its caret and about its place through a zoom '
-        'and a step of the font', (tester) async {
+    testNote('keeps its state, its caret and the line at its top through a '
+        'zoom and a step of the font', (tester) async {
       final editor = await mount(tester, id: 'long');
       final state = tester.state(field);
       await editor.scrollTo(tester, 900);
       await tester.pump();
+      // High enough up to stay in sight at every size: the page brings a
+      // caret that a step of the font put out of it to the middle.
       await tester.tapAt(
-        _linesDrawn(tester).elementAt(4).rect.topLeft + const Offset(40, 5),
+        _linesDrawn(tester).elementAt(2).rect.topLeft + const Offset(40, 5),
         kind: PointerDeviceKind.mouse,
       );
       await settle(tester);
@@ -1709,9 +1922,7 @@ void main() {
         expect(tester.state(field), same(state), reason: reason);
         expect((editor.caretLine, editor.caret), caret, reason: reason);
         expect(editor.focusNode.hasFocus, isTrue, reason: reason);
-        // The fork has a line at the row height times its number, and the
-        // lines before it at one row, so a new height moves the place a little.
-        expect(topLine(), closeTo(top, 5), reason: reason);
+        expect(topLine(), top, reason: reason);
       }
 
       for (final scale in const [1.3, 2.0, 1.0, 0.85, 1.0]) {

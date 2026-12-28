@@ -56,6 +56,24 @@ void main() {
     return texts;
   }
 
+  test('the lines a step back and a step on lead to are known before', () {
+    final controller = loaded('one');
+    expect(controller.undoCodeLines, isNull);
+    expect(controller.redoCodeLines, isNull);
+    final before = controller.codeLines;
+    type(controller, 'one two');
+    final after = controller.codeLines;
+    expect(controller.undoCodeLines!.equals(before), isTrue);
+    expect(controller.redoCodeLines, isNull);
+
+    controller.undo();
+    expect(controller.undoCodeLines, isNull);
+    expect(controller.redoCodeLines!.equals(after), isTrue);
+    controller.redo();
+    expect(controller.undoCodeLines!.equals(before), isTrue);
+    expect(controller.redoCodeLines, isNull);
+  });
+
   test('a burst of typing is one step', () {
     final controller = loaded('');
 

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/markdown_constants.dart';
+import '../core/mac_layout.dart';
 import 'ghost_text.dart';
 import 'markdown_callout_syntax.dart';
 import 'markdown_chunker.dart';
@@ -52,6 +53,17 @@ class LineMarkdownStyle {
   final Color highlightColor;
   final Color currentHighlightColor;
 
+  /// The letters of the current match, where its ground asks for others than
+  /// the text around it has. Null leaves them theirs.
+  final Color? currentHighlightTextColor;
+
+  /// What every run of the current match has, and by which the view looks up
+  /// where that match is drawn: its offset in the source cannot say.
+  TextStyle get currentMatchStyle => TextStyle(
+    backgroundColor: currentHighlightColor,
+    color: currentHighlightTextColor,
+  );
+
   /// Colour for ghost-text placeholders (`{{ … }}`): the text colour at
   /// [MarkdownConstants.hintTextAlpha], the editor's ghost tone.
   final Color ghostColor;
@@ -81,6 +93,7 @@ class LineMarkdownStyle {
     required this.blockquoteColor,
     required this.highlightColor,
     required this.currentHighlightColor,
+    this.currentHighlightTextColor,
     required this.ghostColor,
     required this.markColor,
     required this.isDark,
@@ -102,7 +115,14 @@ class LineMarkdownStyle {
       codeBackground: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
       blockquoteColor: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
       highlightColor: theme.colorScheme.primaryContainer,
-      currentHighlightColor: theme.colorScheme.primary.withValues(alpha: 0.5),
+      // The Mac turns the current match around: a tint that a link stays
+      // legible on tells too little from the other matches.
+      currentHighlightColor: MacLayout.active
+          ? theme.colorScheme.tertiary
+          : theme.colorScheme.primary.withValues(alpha: 0.5),
+      currentHighlightTextColor: MacLayout.active
+          ? theme.colorScheme.onTertiary
+          : null,
       ghostColor: base.withValues(alpha: MarkdownConstants.hintTextAlpha),
       markColor: isDark
           ? MarkdownConstants.markBackgroundDark
@@ -409,34 +429,31 @@ class LineBasedMarkdownBuilder {
 
   /// Get line index for a given source offset.
   int getLineIndexForOffset(int sourceOffset) {
-    if (_lineOffsets.length < 2) return 0;
-
     int low = 0;
-    int high = _lineOffsets.length - 2;
+    int high = _lineCount - 1;
 
-    while (low <= high) {
-      final mid = (low + high) >> 1;
-      final lineStart = _lineOffsets[mid];
-      final lineEnd = _lineOffsets[mid + 1];
-
-      if (sourceOffset < lineStart) {
+    while (low < high) {
+      final mid = (low + high + 1) >> 1;
+      if (sourceOffset < _lineOffsets[mid]) {
         high = mid - 1;
-      } else if (sourceOffset >= lineEnd) {
-        low = mid + 1;
       } else {
-        return mid;
+        low = mid;
       }
     }
 
-    return low.clamp(0, _lineOffsets.length - 2);
+    return low;
   }
 
   /// Get the source offset range for a given line index.
   List<int> getLineOffsetRange(int lineIndex) {
-    if (lineIndex < 0 || lineIndex >= _lineOffsets.length - 1) {
-      return [0, 0];
-    }
-    return [_lineOffsets[lineIndex], _lineOffsets[lineIndex + 1]];
+    if (lineIndex < 0 || lineIndex >= _lineCount) return [0, 0];
+    return [
+      _lineOffsets[lineIndex],
+      // Nothing follows a last line without a line break.
+      lineIndex + 1 < _lineOffsets.length
+          ? _lineOffsets[lineIndex + 1]
+          : _source.length,
+    ];
   }
 
   /// Get the source offset range for a given chunk index.
@@ -921,6 +938,27 @@ class LineBasedMarkdownBuilder {
       lineEnd,
     );
 
+    Widget box = GestureDetector(
+      onTap: checkboxRecognizer?.onTap,
+      child: Text(
+        '$checkboxChar ',
+        textScaler: _scaledByParagraph,
+        style: baseStyle.copyWith(
+          color: marked && state != '-'
+              ? style.primaryColor
+              : style.textColor.withValues(alpha: 0.7),
+        ),
+      ),
+    );
+    // A span with a recognizer shows the hand by itself; a widget does not,
+    // and a selectable text lays its own I-beam over any region around it.
+    if (MacLayout.active && checkboxRecognizer != null) {
+      box = DefaultSelectionStyle.merge(
+        mouseCursor: SystemMouseCursors.click,
+        child: box,
+      );
+    }
+
     // WidgetSpan gives a hanging indent so wrapped lines align under the
     // content; nesting is a left padding proportional to [level].
     return TextSpan(
@@ -934,18 +972,7 @@ class LineBasedMarkdownBuilder {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GestureDetector(
-                    onTap: checkboxRecognizer?.onTap,
-                    child: Text(
-                      '$checkboxChar ',
-                      textScaler: _scaledByParagraph,
-                      style: baseStyle.copyWith(
-                        color: marked && state != '-'
-                            ? style.primaryColor
-                            : style.textColor.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ),
+                  box,
                   Expanded(
                     child: Text.rich(
                       contentSpan,
@@ -2669,13 +2696,12 @@ class LineBasedMarkdownBuilder {
         children.add(TextSpan(text: text.substring(pos, start)));
       }
 
-      final bgColor = range.isCurrent
-          ? style.currentHighlightColor
-          : style.highlightColor;
       children.add(
         TextSpan(
           text: text.substring(start, range.end),
-          style: TextStyle(backgroundColor: bgColor),
+          style: range.isCurrent
+              ? style.currentMatchStyle
+              : TextStyle(backgroundColor: style.highlightColor),
         ),
       );
 
