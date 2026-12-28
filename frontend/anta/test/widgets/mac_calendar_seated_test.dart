@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,7 @@ import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_day_column.dart';
 import 'package:anta/widgets/calendar_filter_chips.dart';
 import 'package:anta/widgets/calendar_month_header.dart';
+import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/day_summary_panel.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
@@ -680,6 +682,87 @@ void main() {
         expect(tester.getSize(calendar.table).width, width - 320);
         expect(tester.getSize(column).width, 320);
         expect(controls(), before);
+      });
+    }
+
+    testWidgets("its cards have the text of the window's other rows, in Day as "
+        'in Upcoming', (tester) async {
+      await pumpAgenda(tester);
+      final now = DateTime.now();
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.dentist.copyWith(
+            id: 'said',
+            startDate: DateTime.utc(now.year, now.month, now.day),
+            description: 'Slowly',
+          ),
+        ),
+      );
+      for (final mode in [CalendarPanelMode.upcoming, CalendarPanelMode.day]) {
+        await calendar.click(
+          tester,
+          calendar.byId(SemanticsIds.panelMode(mode.name)),
+        );
+        final card = find.ancestor(
+          of: find.text('Slowly', findRichText: true),
+          matching: find.byType(Card),
+        );
+        expect(
+          [
+            for (final text in tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: card, matching: find.byType(RichText)),
+            ))
+              if (text.text.style case final style?
+                  when style.fontFamily != Icons.add.fontFamily)
+                (style.fontSize, style.fontWeight),
+          ],
+          [
+            (13, FontWeight.w500),
+            (11.5, FontWeight.w400),
+            (11.5, FontWeight.w400),
+          ],
+          reason: mode.name,
+        );
+      }
+    });
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('an empty day has one look in its three modes, clear of the '
+          'edges, in ${locale.languageCode} at a zoom of 2', (tester) async {
+        await calendar.pump(tester, surface: small, locale: locale, zoom: 2);
+        await calendar.dispatch(
+          tester,
+          SeatedCalendar.select(DateTime.utc(2025, 6, 12)),
+        );
+        final room = tester.getRect(column);
+        for (final mode in CalendarPanelMode.values) {
+          expect(
+            await layoutErrorsDuring(
+              () => calendar.click(
+                tester,
+                calendar.byId(SemanticsIds.panelMode(mode.name)),
+              ),
+            ),
+            isEmpty,
+          );
+          expect(find.byType(ColumnEmptyState), findsOneWidget);
+          final words = find.descendant(
+            of: find.byType(ColumnEmptyState),
+            matching: find.byType(Text),
+          );
+          // What there is to do about it too, but for a day's own list.
+          expect(words, findsNWidgets(mode == CalendarPanelMode.day ? 1 : 2));
+          for (var i = 0; i < words.evaluate().length; i++) {
+            expect(
+              tester.widget<Text>(words.at(i)).textAlign,
+              TextAlign.center,
+            );
+            final at = tester.getRect(words.at(i));
+            expect(at.left, greaterThanOrEqualTo(room.left + 32));
+            expect(at.right, lessThanOrEqualTo(room.right - 32));
+          }
+        }
       });
     }
 

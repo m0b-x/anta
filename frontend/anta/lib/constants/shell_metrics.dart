@@ -214,6 +214,7 @@ abstract final class ShellMetrics {
   static const double emptyGlyphSize = 40;
   static const double emptyGap = 12;
   static const double emptyPadding = 32;
+  static const double emptyHintGap = 4;
 
   /// Between the window's own three buttons and the bar of a page over the
   /// whole window.

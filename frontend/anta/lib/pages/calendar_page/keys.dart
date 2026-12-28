@@ -30,15 +30,21 @@ mixin _CalendarKeys on _CalendarNavigation {
     );
   }
 
+  /// Whether the grid shows the selected day, or the keys are taking it to that
+  /// day's page. The header's arrows leave the day behind.
+  bool _showsSelectedDay(CalendarPageLoaded state) =>
+      _turningTo != null && _turnFollowsKeys ||
+      _gridHolds(
+        state.selectedDay,
+        state.focusedDay,
+        state.format,
+        _appearance.weekStart,
+      );
+
   /// The day that has the keys while the grid does: the selected one, or the
-  /// page's own where the header's arrows have left that behind.
-  DateTime _lineDayOf(CalendarPageLoaded state) {
-    final CalendarPageLoaded(:selectedDay, :focusedDay, :format) = state;
-    return _turningTo != null && _turnFollowsKeys ||
-            _gridHolds(selectedDay, focusedDay, format, _appearance.weekStart)
-        ? selectedDay
-        : focusedDay;
-  }
+  /// page's own where that one is not shown.
+  DateTime _lineDayOf(CalendarPageLoaded state) =>
+      _showsSelectedDay(state) ? state.selectedDay : state.focusedDay;
 
   KeyEventResult _onGridKey(FocusNode _, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;

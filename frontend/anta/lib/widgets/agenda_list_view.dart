@@ -10,6 +10,7 @@ import '../constants/fasting_calendar.dart';
 import '../constants/public_holidays.dart';
 import '../constants/event_priorities.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list.dart';
 import '../models/calendar_appearance.dart';
@@ -22,8 +23,10 @@ import '../models/upcoming_agenda_filters.dart';
 import '../utils/markdown_color_syntax.dart';
 import 'automation_id.dart';
 import 'click_areas.dart';
+import 'column_empty_state.dart';
 import 'event_alert_badge.dart';
 import 'event_avatar.dart';
+import 'event_card_text.dart';
 import 'markdown_inline_text.dart';
 import '../services/day_summary_resolver.dart';
 import '../utils/event_agenda.dart';
@@ -1284,6 +1287,8 @@ class _AgendaCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(left: 4),
           child: ListTile(
+            titleTextStyle: EventCardText.title(theme),
+            subtitleTextStyle: EventCardText.secondLine(theme),
             leading: EventAvatar.ofRow(
               icon: entry.icon,
               color: entry.color,
@@ -1337,9 +1342,7 @@ class _AgendaCard extends StatelessWidget {
                           child: MarkdownInlineText(
                             data: description,
                             colorPalette: colorPalette,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                            style: EventCardText.description(theme),
                           ),
                         ),
                     ],
@@ -1422,38 +1425,44 @@ class AgendaEmptyState extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.event_available_rounded,
-                      size: 48,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      title,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+              child: MacLayout.active
+                  ? ColumnEmptyState(
+                      icon: Icons.event_available_rounded,
+                      text: title,
+                      hint: hint,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 16,
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      hint,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.event_available_rounded,
+                            size: 48,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            title,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            hint,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
-                      textAlign: TextAlign.center,
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         );
