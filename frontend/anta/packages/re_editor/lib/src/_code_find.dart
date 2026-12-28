@@ -26,6 +26,64 @@ class _CodeFindTarget {
   const _CodeFindTarget(this.index, {this.wrapped = false});
 }
 
+/// What a replacement wrote into [text], from [start] to [end]. It may hold the
+/// pattern itself.
+class _CodeFindWritten {
+  final String text;
+  final int start;
+  final int end;
+
+  const _CodeFindWritten(this.text, this.start, this.end);
+
+  _CodeFindWritten.at(this.text, CodeLinePosition from, CodeLinePosition to)
+      : start = _offsetOf(text, from),
+        end = _offsetOf(text, to);
+
+  /// The same in [changed], the text after another change. Null where that is
+  /// not all behind it or all before it.
+  _CodeFindWritten? movedInto(String changed) {
+    if (changed.startsWith(text.substring(0, end))) {
+      return _CodeFindWritten(changed, start, end);
+    }
+    if (changed.endsWith(text.substring(start))) {
+      final int by = changed.length - text.length;
+      return _CodeFindWritten(changed, start + by, end + by);
+    }
+    return null;
+  }
+
+  CodeLineSelection get place {
+    final CodeLinePosition from = _positionOf(start);
+    final CodeLinePosition to = _positionOf(end);
+    return CodeLineSelection(
+        baseIndex: from.index,
+        baseOffset: from.offset,
+        extentIndex: to.index,
+        extentOffset: to.offset);
+  }
+
+  CodeLinePosition _positionOf(int offset) {
+    final String before = text.substring(0, offset);
+    return CodeLinePosition(
+        index: '\n'.allMatches(before).length,
+        offset: offset - before.lastIndexOf('\n') - 1);
+  }
+
+  static int _offsetOf(String text, CodeLinePosition position) {
+    int start = 0;
+    for (int line = 0; line < position.index; line++) {
+      start = text.indexOf('\n', start) + 1;
+    }
+    return start + position.offset;
+  }
+}
+
+/// Whether [match] is of what a replacement wrote at [written].
+bool _isWritten(CodeLineSelection match, CodeLineSelection? written) =>
+    written != null &&
+    !match.start.isBefore(written.start) &&
+    !match.end.isAfter(written.end);
+
 class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     implements CodeFindController {
   late final CodeLineEditingController _controller;
@@ -42,9 +100,9 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   /// [CodeFindValue.searching] does not say so ([showSearching]).
   bool _isOut = false;
 
-  /// Where the last replacement was written, until a search has said which
-  /// match comes behind it: the caret can be elsewhere by then.
-  CodeLineSelection? _written;
+  /// The last replacement, until a search has said which match comes behind it:
+  /// the caret can be elsewhere by then, and other lines above it.
+  _CodeFindWritten? _written;
 
   @override
   CodeLineSelection? shownMatch;
@@ -188,14 +246,17 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
 
   /// Makes [found] the value with [step] taken from it. Where the step leads
   /// is asked before the value is set: whoever hears of it may select the match
-  /// find stood at, and the step would count from there.
-  void _show(CodeFindValue found, _CodeFindStep step) {
+  /// find stood at, and the step would count from there. What stands at
+  /// [written] is passed over, as by [_indexAfter].
+  void _show(CodeFindValue found, _CodeFindStep step,
+      {CodeLineSelection? written}) {
     final CodeFindResult result = found.result!;
     final _CodeFindTarget target = step.by == 0
         ? _CodeFindTarget(
             step.index?.clamp(0, result.matches.length - 1) ?? result.index)
         : step.fromSelection
-            ? _besideSelection(result.matches, forward: step.by > 0)
+            ? _besideSelection(result.matches,
+                forward: step.by > 0, written: written)
             : _beside(result, forward: step.by > 0);
     final CodeFindValue shown = CodeFindValue(
         option: found.option,
@@ -225,20 +286,24 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
   }
 
   _CodeFindTarget _besideSelection(List<CodeLineSelection> matches,
-      {required bool forward}) {
+      {required bool forward, CodeLineSelection? written}) {
     final CodeLineSelection from = _controller.unfoldLineSelection;
     // A match of no width lies after the caret that shows it, and before it.
     bool isShown(CodeLineSelection match) =>
         !match.start.isBefore(from.start) && !match.end.isAfter(from.end);
-    final int index = forward
-        ? matches.indexWhere((match) =>
-            !match.start.isBefore(from.end) && !isShown(match))
-        : matches.lastIndexWhere((match) =>
-            !match.end.isAfter(from.start) && !isShown(match));
+    bool isBeside(CodeLineSelection match) => forward
+        ? !match.start.isBefore(from.end)
+        : !match.end.isAfter(from.start);
+    int nearest(bool Function(CodeLineSelection match) test) =>
+        forward ? matches.indexWhere(test) : matches.lastIndexWhere(test);
+    final int index = nearest((match) =>
+        isBeside(match) && !isShown(match) && !_isWritten(match, written));
     if (index != -1) {
       return _CodeFindTarget(index);
     }
-    return _CodeFindTarget(forward ? 0 : matches.length - 1, wrapped: true);
+    final int round = nearest((match) => !_isWritten(match, written));
+    return _CodeFindTarget(round == -1 ? matches.length - 1 : round,
+        wrapped: true);
   }
 
   @override
@@ -446,13 +511,10 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     _shouldNotUpdateResults = true;
     _controller.replaceSelection(_replaceInputController.text, selection);
     _shouldNotUpdateResults = false;
-    final CodeLinePosition from = result.currentMatch!.start;
-    final CodeLinePosition to = _controller.unfoldLineSelection.end;
-    _written = CodeLineSelection(
-        baseIndex: from.index,
-        baseOffset: from.offset,
-        extentIndex: to.index,
-        extentOffset: to.offset);
+    _written = _CodeFindWritten.at(
+        _controller.codeLines.asString(TextLineBreak.lf),
+        result.currentMatch!.start,
+        _controller.unfoldLineSelection.end);
     _updateResult();
     final CodeFindValue newValue = value!.copyWith(
         result: result.next
@@ -569,15 +631,17 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
     // is stamped here with the lines it was searched over, which never
     // cross to the isolate and back.
     final CodeLines codeLines = _controller.codeLines;
-    final CodeLineSelection? written = _written;
+    final String text = codeLines.asString(TextLineBreak.lf);
+    _written = _written?.movedInto(text);
+    final CodeLineSelection? written = _written?.place;
     final _CodeFindPayload payload = _CodeFindPayload(
-        text: codeLines.asString(TextLineBreak.lf),
+        text: text,
         selection: written == null
             ? _controller.unfoldLineSelection
             : CodeLineSelection.fromPosition(position: written.end),
         option: option,
         forwardMatch: !_replacingMatch && written == null,
-        replacedFrom: written?.start);
+        written: written);
     _isOut = true;
     _tasker.run(payload, (found) {
       // The text moved on while the run was out: its positions would paint
@@ -606,7 +670,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
         if (waiting != null &&
             result != null &&
             waiting.over.equals(codeLines)) {
-          _show(newValue, waiting);
+          _show(newValue, waiting, written: written);
           return;
         }
         if (optionChanged) {
@@ -665,7 +729,7 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
         index: payload.forwardMatch
             ? _indexAt(selections, payload.selection)
             : _indexAfter(selections, payload.selection,
-                replacedFrom: payload.replacedFrom),
+                written: payload.written),
         matches: selections);
   }
 
@@ -690,21 +754,17 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
 
   /// The first match that [selection] lies in or before, else the last.
   ///
-  /// With [replacedFrom] a replacement was written from there to the selection,
-  /// and may hold the pattern itself. That one is passed over while there is
-  /// another. Behind the last match comes the text's first then, and not the
-  /// one before it: that is a replacement too, the two would take turns, and
-  /// what stands above the first of them would never have one.
+  /// What stands at [written] is a replacement, and may hold the pattern
+  /// itself. It is passed over while there is another match. Behind the last
+  /// one comes the text's first then, and not the one before it: that is a
+  /// replacement too, the two would take turns, and what stands above the first
+  /// of them would never have one.
   static int _indexAfter(
       List<CodeLineSelection> matches, CodeLineSelection selection,
-      {CodeLinePosition? replacedFrom}) {
-    bool isWritten(CodeLineSelection match) =>
-        replacedFrom != null &&
-        !match.start.isBefore(replacedFrom) &&
-        !match.end.isAfter(selection.end);
+      {CodeLineSelection? written}) {
     for (int index = 0; index < matches.length; index++) {
       final CodeLineSelection match = matches[index];
-      if (isWritten(match)) {
+      if (_isWritten(match, written)) {
         continue;
       }
       if (match.contains(selection) ||
@@ -714,10 +774,11 @@ class _CodeFindControllerImpl extends ValueNotifier<CodeFindValue?>
         return index;
       }
     }
-    if (!matches.any(isWritten)) {
+    if (!matches.any((match) => _isWritten(match, written))) {
       return matches.length - 1;
     }
-    final int first = matches.indexWhere((match) => !isWritten(match));
+    final int first =
+        matches.indexWhere((match) => !_isWritten(match, written));
     return first == -1 ? matches.length - 1 : first;
   }
 }
@@ -774,14 +835,14 @@ class _CodeFindPayload {
   final CodeLineSelection selection;
   final CodeFindOption option;
   final bool forwardMatch;
-  final CodeLinePosition? replacedFrom;
+  final CodeLineSelection? written;
 
   const _CodeFindPayload({
     required this.text,
     required this.selection,
     required this.option,
     required this.forwardMatch,
-    this.replacedFrom,
+    this.written,
   });
 }
 

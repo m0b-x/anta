@@ -392,6 +392,20 @@ void main() {
         },
       );
 
+      for (final (text, query, by, count, after) in const [
+        ('KG kg KG', 'kg', 'kg', 2, 'kg kg kg'),
+        ('a\nb a\nB', r'a\nb', 'a\nb', 1, 'a\nb a\nb'),
+      ]) {
+        test(
+          'of all of $query those alone count that change, $where',
+          () async {
+            await begin(text, query, isMac: isMac, regex: query != 'kg');
+            expect(await replaceWith(by, all: true), count);
+            expect(edit.text, after);
+          },
+        );
+      }
+
       test('nothing is replaced while a search is out, $where', () async {
         await begin('kg 1 kg 2', 'kg', isMac: isMac);
         for (final replace in [search.replaceCurrent, search.replaceAll]) {

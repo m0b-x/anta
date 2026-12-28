@@ -894,10 +894,14 @@ class ReEditorSearchController extends ChangeNotifier {
     }
     if (_waitsForSearch()) return const ReplaceFailureState('Search is out');
 
-    final count = matchCount;
+    final text = _editingController!.codeLines.asString(TextLineBreak.lf);
+    // One that reads as its replacement already stays as it is.
+    final count = matches
+        .where((m) => text.substring(m.start, m.end) != _replacement)
+        .length;
     _findController!.replaceInputController.text = _replacement;
-    final isChanged = _isChangedBy(_findController!.replaceAllMatches);
-    _lastReplacementCount = isChanged ? count : 0;
+    _isChangedBy(_findController!.replaceAllMatches);
+    _lastReplacementCount = count;
 
     return ReplaceSuccessState(
       newContent: _editingController?.text ?? '',

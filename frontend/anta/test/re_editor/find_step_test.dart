@@ -317,6 +317,132 @@ void main() {
     await end(tester);
   });
 
+  for (final (where, at, typed, next) in [
+    ('on lines above it', (0, 0), 'so\nmuch\n', _match(4, 0)),
+    ('before it in its line', (0, 1), ' very', _match(2, 0)),
+    ('behind it in its line', (0, 13), ' or\ntwo', _match(3, 0)),
+    // Which leaves nothing to go on with but the caret.
+    ('into it', (0, 4), 'xx', _match(0, 10)),
+  ]) {
+    testWidgets('and whatever is written $where', (tester) async {
+      await pump(tester);
+      find.find(_option);
+      await answered(tester);
+      find.replaceInputController.text = 'front squat';
+      find.replaceMatch();
+      edit.replaceSelection(
+        typed,
+        CodeLineSelection.collapsed(index: at.$1, offset: at.$2),
+      );
+      await answered(tester);
+      expect(find.currentMatchSelection, next);
+      await end(tester);
+    });
+  }
+
+  testWidgets('and one of several lines', (tester) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.goToMatch(1);
+    find.replaceInputController.text = 'squat\nand a squat';
+    find.replaceMatch();
+    edit.replaceSelection(
+      'new\nand quite some words ',
+      const CodeLineSelection.collapsed(index: 2, offset: 0),
+    );
+    await answered(tester);
+    expect(edit.codeLines[4].text, 'and a squat and squat');
+    expect(find.currentMatchSelection, _match(4, 16));
+    await end(tester);
+  });
+
+  testWidgets('but not the word itself typed before it', (tester) async {
+    await pump(tester);
+    edit.text = 'a squat';
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    find.replaceMatch();
+    edit.replaceSelection(
+      'squat ',
+      const CodeLineSelection.collapsed(index: 0, offset: 2),
+    );
+    await answered(tester);
+    expect(edit.text, 'a squat front squat');
+    expect(find.currentMatchSelection, _match(0, 2));
+    await end(tester);
+  });
+
+  testWidgets('nor a text that has no such line any more', (tester) async {
+    await pump(tester);
+    find.find(_option);
+    await answered(tester);
+    find.goToMatch(2);
+    find.replaceInputController.text = 'front squat';
+    find.replaceMatch();
+    edit
+      ..selectAll()
+      ..replaceSelection('a squat');
+    await answered(tester);
+    expect(find.currentMatchSelection, _match(0, 2));
+    await end(tester);
+  });
+
+  testWidgets('a step that waits passes over it too, from wherever the caret '
+      'is by then', (tester) async {
+    await pump(tester);
+    await takeKeys(tester);
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    for (final (match, caret, forward, next, isRound) in [
+      (0, (0, 0), true, _match(2, 0), false),
+      (0, (1, 0), false, _match(2, 10), true),
+      (0, (3, 0), true, _match(2, 0), true),
+      (2, (0, 0), false, _match(2, 0), true),
+      (1, (2, 0), true, _match(2, 16), false),
+      (1, (3, 0), false, _match(2, 16), false),
+      (2, (2, 6), true, _match(0, 2), true),
+    ]) {
+      find.goToMatch(match);
+      find.replaceMatch();
+      bool? wentRound;
+      find.step(
+        forward: forward,
+        fromSelection: true,
+        onShown: (wrapped) => wentRound = wrapped,
+      );
+      edit.selection = CodeLineSelection.collapsed(
+        index: caret.$1,
+        offset: caret.$2,
+      );
+      await answered(tester);
+      expect((edit.selection, wentRound), (next, isRound), reason: '$match');
+      edit.undo();
+      await answered(tester);
+      expect(edit.text, _lines.join('\n'));
+    }
+    await end(tester);
+  });
+
+  testWidgets('and shows it all the same where there is no other', (
+    tester,
+  ) async {
+    await pump(tester);
+    edit.text = 'a squat';
+    find.find(_option);
+    await answered(tester);
+    find.replaceInputController.text = 'front squat';
+    find
+      ..replaceMatch()
+      ..step(forward: true, fromSelection: true);
+    await answered(tester);
+    expect(edit.text, 'a front squat');
+    expect(edit.selection, _match(0, 8));
+    await end(tester);
+  });
+
   testWidgets('nor once it is taken back, or something else is looked for', (
     tester,
   ) async {
