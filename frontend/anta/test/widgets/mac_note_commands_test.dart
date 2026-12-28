@@ -11,6 +11,7 @@ import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/config/default_markdown_shortcuts.dart';
 import 'package:anta/controllers/note_chart_door.dart';
+import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/checkbox_toggle_info.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
@@ -22,6 +23,7 @@ import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/folder_name_index.dart';
 import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
@@ -665,6 +667,30 @@ void main() {
       });
     }
 
+    testNote('leaves that to the bar where another page lies over the note by '
+        'then, and auto-save goes on', (tester) async {
+      await mount(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      final gate = app.shelf.updateGate = Completer<void>();
+      app.shelf.failsUpdates = true;
+      await editor.type(tester, '!');
+      await run(tester, AppCommandId.save);
+      app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+      await settle(tester);
+      app.shelf.updateGate = null;
+      gate.complete();
+      await settle(tester);
+      expect(find.text('page over'), findsOne);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
+
+      expect(await AppNavigator.goBack(), isTrue);
+      await settle(tester);
+      expect(editor.saveStatus, SaveStatus.error);
+      app.shelf.failsUpdates = false;
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+    });
+
     testNote('says nothing of a new note whose words were all taken back', (
       tester,
     ) async {
@@ -1233,12 +1259,66 @@ void main() {
         .whereType<PopupRoute<dynamic>>()
         .length;
 
+    /// Until a press has opened something, and whatever else it may open: the
+    /// settings a door reads come from a file, for which a busy machine takes
+    /// its time.
+    Future<void> opens(WidgetTester tester) async {
+      await SeatedEditorHarness.settleUntil(tester, () => opened() > 0);
+      await settle(tester);
+    }
+
+    /// Until [editor] has gone, for the same reason.
+    Future<void> goes(WidgetTester tester, Editor editor) async {
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await SeatedEditorHarness.settleUntil(tester, () => !editor.isMounted);
+    }
+
     Future<void> close(WidgetTester tester) async {
       AppNavigator.navigatorKey.currentState!.pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
       expect(opened(), 0);
+    }
+
+    /// The door that opens in the turn it is pressed in does so again, once
+    /// the run before it has heard the end of what it read.
+    Future<void> expectFree(WidgetTester tester, {String? reason}) async {
+      await SeatedEditorHarness.settleUntil(tester, () {
+        if (opened() > 0) return true;
+        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
+        return opened() > 0;
+      });
+      await opens(tester);
+      expect(opened(), 1, reason: reason);
+      await tester.pump(const Duration(milliseconds: 500));
+      await close(tester);
+    }
+
+    /// Has a page come over the note, by nothing that was pressed on it.
+    Future<void> cover(WidgetTester tester, {required bool isMac}) async {
+      if (isMac) {
+        app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+      } else {
+        unawaited(
+          AppNavigator.navigatorKey.currentState!.push(
+            MaterialPageRoute<void>(builder: (_) => const StubPage('over')),
+          ),
+        );
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('page over'), findsOne);
+    }
+
+    Future<void> uncover(WidgetTester tester, {required bool isMac}) async {
+      isMac
+          ? unawaited(AppNavigator.goBack())
+          : AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
     }
 
     Future<Editor> mountOn(
@@ -1278,13 +1358,13 @@ void main() {
           expect(opened(), 0);
           app.shelf.transaction = null;
           gate.complete();
-          await settle(tester);
+          await opens(tester);
           await tester.pump(const Duration(milliseconds: 500));
           expect(opened(), 1);
           await close(tester);
 
           press(tester);
-          await settle(tester);
+          await opens(tester);
           expect(opened(), 1, reason: 'the door is free again');
           await tester.pump(const Duration(milliseconds: 500));
           await close(tester);
@@ -1331,16 +1411,16 @@ void main() {
           for (var i = 0; i < 3; i++) {
             press(tester);
           }
-          await settle(tester);
+          await opens(tester);
           expect(opened(), 1);
           press(tester);
-          await settle(tester);
+          await opens(tester);
           expect(opened(), 1);
           await tester.pump(const Duration(milliseconds: 500));
           await close(tester);
 
           press(tester);
-          await settle(tester);
+          await opens(tester);
           expect(opened(), 1, reason: 'the door is free again');
           await tester.pump(const Duration(milliseconds: 500));
           await close(tester);
@@ -1388,12 +1468,12 @@ void main() {
         for (var i = 0; i < 3; i++) {
           press();
         }
-        await settle(tester);
+        await opens(tester);
         expect(opened(), 1);
         await tester.pump(const Duration(milliseconds: 500));
         await close(tester);
         await tester.tap(count);
-        await settle(tester);
+        await opens(tester);
         expect(opened(), 1, reason: 'the door is free again');
         await tester.pump(const Duration(milliseconds: 500));
         await close(tester);
@@ -1412,20 +1492,21 @@ void main() {
           ('Move', () => menu(tester).onMove()),
           ('Label', () => menu(tester).onLabel!()),
           ('Chart', () => menu(tester).onChart()),
-          ('Open folder', () => menu(tester).onOpenFolder()),
+          // The phone's is a way out.
+          if (isMac) ('Open folder', () => menu(tester).onOpenFolder()),
           ('Delete', () => menu(tester).onDelete()),
           ('The counter picker', () => bar(tester).onCounter!()),
           ('The Generator', () => bar(tester).onGenerator!()),
         ]) {
           press();
           tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
-          await settle(tester);
+          await opens(tester);
           await tester.pump(const Duration(milliseconds: 500));
           expect(opened(), 1, reason: name);
           expect(columns?.stackOf(ShellColumn.list).length, pages);
           // The first of them is over by now, which frees nothing.
           press();
-          await settle(tester);
+          await opens(tester);
           expect(opened(), 1, reason: '$name, shut');
           await close(tester);
           expect(editor.isMounted, isTrue, reason: name);
@@ -1436,11 +1517,52 @@ void main() {
         await mountOn(tester, isMac: isMac, isPartners: true);
         menu(tester).onCopyToMine!();
         menu(tester).onShare();
-        await settle(tester);
+        await opens(tester);
         await tester.pump(const Duration(milliseconds: 500));
         expect(opened(), 1);
         await close(tester);
+
+        menu(tester).onCopyToMine!();
+        await cover(tester, isMac: isMac);
+        await settle(tester);
+        expect(opened(), 0);
       });
+
+      testNote(
+        'one that was called off says nothing of a note that is gone, on '
+        '$where',
+        (tester) async {
+          await mountOn(tester, isMac: isMac);
+          final gone = find.text(AppLocalizationsEn().noteNotFound);
+          for (final press in [
+            () => menu(tester).onMove(),
+            () => menu(tester).onLabel!(),
+          ]) {
+            final gate = app.shelf.transaction = Completer<void>();
+            press();
+            await settle(tester, rounds: 2);
+            tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
+            await opens(tester);
+            expect(opened(), 1);
+            app.shelf
+              ..buryUnannounced('a')
+              ..transaction = null;
+            gate.complete();
+            await settle(tester);
+            await tester.pump(const Duration(milliseconds: 500));
+            expect(gone, findsNothing);
+            await close(tester);
+
+            press();
+            await settle(tester);
+            expect(gone, findsOne);
+            await tester.pump(const Duration(seconds: 5));
+            await settle(tester);
+            expect(gone, findsNothing);
+            app.shelf.put('a', 'one two\nthree\nfour');
+          }
+        },
+      );
 
       testNote('a series that is still counted has its lines in the note '
           'before another opens, on $where', (tester) async {
@@ -1460,13 +1582,13 @@ void main() {
         menu(tester).onLabel!();
         await settle(tester, rounds: 2);
         bar(tester).onGenerator!();
-        await settle(tester);
+        await opens(tester);
         await tester.pump(const Duration(milliseconds: 500));
         expect(opened(), 1);
         // The one that was called off is over now, which frees nothing.
         app.shelf.transaction = null;
         gate.complete();
-        await settle(tester);
+        await opens(tester);
         expect(opened(), 1);
 
         void editTitle() =>
@@ -1483,15 +1605,14 @@ void main() {
           ),
         );
         editTitle();
-        await settle(tester);
+        await SeatedEditorHarness.settleUntil(
+          tester,
+          () => editor.text != 'one two\nthree\nfour',
+        );
         await tester.pump(const Duration(milliseconds: 500));
         expect(opened(), 0);
         expect(editor.text, 'one two\nset 2\nset 3\nthree\nfour');
-        editTitle();
-        await settle(tester);
-        expect(opened(), 1, reason: 'the door is free again');
-        await tester.pump(const Duration(milliseconds: 500));
-        await close(tester);
+        await expectFree(tester);
       });
 
       testNote('one that waits holds up neither itself, pressed anew after '
@@ -1502,7 +1623,7 @@ void main() {
         menu(tester).onLabel!();
         await settle(tester, rounds: 2);
         tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
-        await settle(tester);
+        await opens(tester);
         expect(opened(), 1);
         await tester.pump(const Duration(milliseconds: 500));
         await close(tester);
@@ -1526,7 +1647,7 @@ void main() {
         }
         app.shelf.transaction = null;
         gate.complete();
-        await settle(tester);
+        await opens(tester);
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(LabelSwatchStrip), findsOne);
         expect(opened(), 1, reason: 'for the last press alone');
@@ -1563,7 +1684,7 @@ void main() {
             ('Delete', false, () => menu(tester).onDelete()),
           ]) {
             press();
-            await settle(tester);
+            await (waits ? settle(tester) : opens(tester));
             if (waits) await tester.pump(const Duration(seconds: 20));
             expect(opened(), waits ? 0 : 1, reason: name);
             await tester.pump(const Duration(milliseconds: 500));
@@ -1593,7 +1714,7 @@ void main() {
         await settle(tester);
         expect(opened(), 0);
         menu(tester).onShare();
-        await settle(tester);
+        await opens(tester);
         expect(opened(), 1);
         await tester.pump(const Duration(milliseconds: 500));
         await close(tester);
@@ -1604,43 +1725,39 @@ void main() {
 
       testNote('one that waited opens nothing over a page that came meanwhile, '
           'on $where', (tester) async {
-        await mountOn(tester, isMac: isMac);
-        for (final press in [
-          () => menu(tester).onMove(),
-          () => menu(tester).onLabel!(),
+        final before = OptimizedNoteEditorPage.chartDoor;
+        OptimizedNoteEditorPage.chartDoor = _ChartDoor();
+        addTearDown(() => OptimizedNoteEditorPage.chartDoor = before);
+        final editor = await mountOn(tester, isMac: isMac);
+        app.folders.known = FolderShelf.folder('elsewhere');
+        for (final (name, press) in [
+          ('Move', () => menu(tester).onMove()),
+          ('Label', () => menu(tester).onLabel!()),
+          ('Chart', () => menu(tester).onChart()),
+          ('Delete', () => menu(tester).onDelete()),
+          ('The counter picker', () => bar(tester).onCounter!()),
+          ('The Generator', () => bar(tester).onGenerator!()),
+          ('Open folder', () => menu(tester).onOpenFolder()),
         ]) {
-          final gate = app.shelf.transaction = Completer<void>();
-          press();
-          await settle(tester, rounds: 2);
-          if (isMac) {
-            app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
-          } else {
-            unawaited(
-              AppNavigator.navigatorKey.currentState!.push(
-                MaterialPageRoute<void>(builder: (_) => const StubPage('over')),
-              ),
-            );
-          }
+          // The picker waits for the counters, the others for what is held.
+          app.counters.add(const LoadCounters());
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
+          final gate = Completer<void>();
+          app.shelf.transaction = gate;
+          app.folders.nearestGate = gate;
+          press();
+          await cover(tester, isMac: isMac);
           app.shelf.transaction = null;
+          app.folders.nearestGate = null;
           gate.complete();
           await settle(tester);
           await tester.pump(const Duration(milliseconds: 500));
-          expect(find.text('page over'), findsOne);
-          expect(opened(), 0);
+          expect(find.text('page over'), findsOne, reason: name);
+          expect(opened(), 0, reason: name);
 
-          isMac
-              ? unawaited(AppNavigator.goBack())
-              : AppNavigator.navigatorKey.currentState!.pop();
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          await settle(tester);
-          press();
-          await settle(tester);
-          expect(opened(), 1, reason: 'the door is free again');
-          await tester.pump(const Duration(milliseconds: 500));
-          await close(tester);
+          await uncover(tester, isMac: isMac);
+          expect(editor.isMounted, isTrue, reason: name);
+          await expectFree(tester, reason: name);
         }
       });
 
@@ -1648,49 +1765,91 @@ void main() {
         tester,
       ) async {
         await mountOn(tester, isMac: isMac);
-        Future<void> expectFree() async {
-          tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
-          await settle(tester);
-          expect(opened(), 1);
-          await tester.pump(const Duration(milliseconds: 500));
-          await close(tester);
-        }
-
         app.shelf.failsReads = true;
         // Typed to answer nothing, and the case's to listen to: an error that
         // nobody hears is the binding's.
         final Function move = menu(tester).onMove;
         await expectLater(move() as Future<void>, throwsStateError);
         app.shelf.failsReads = false;
-        await expectFree();
+        await expectFree(tester);
 
         app.shelf.buryUnannounced('a');
         menu(tester).onLabel!();
         await settle(tester);
         expect(opened(), 0);
-        await expectFree();
+        await expectFree(tester);
         await tester.pump(const Duration(seconds: 5));
       });
     }
 
-    testNote('Open folder that waits for a save is called off by another on '
-        'the phone, whose note is an open one again, and not by itself', (
-      tester,
-    ) async {
+    for (final way in const ['Open folder', 'Back']) {
+      testNote('$way is a way out of the note on the phone: while it saves '
+          'nothing opens, pressed before it or after', (tester) async {
+        final editor = await mountOn(tester, isMac: false);
+        app.folders.nearest = '';
+        final gate = app.shelf.updateGate = Completer<void>();
+        await editor.type(tester, '!');
+        menu(tester).onMove();
+        await settle(tester);
+        void leave() => way == 'Back'
+            ? unawaited(AppNavigator.navigatorKey.currentState!.maybePop())
+            : menu(tester).onOpenFolder();
+        leave();
+        await settle(tester);
+        for (final press in [
+          () =>
+              tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!(),
+          () => menu(tester).onDelete(),
+          () => bar(tester).onGenerator!(),
+          () => menu(tester).onOpenFolder(),
+          leave,
+        ]) {
+          press();
+          await settle(tester);
+          expect(opened(), 0);
+        }
+        app.shelf.updateGate = null;
+        gate.complete();
+        await goes(tester, editor);
+        expect(opened(), 0);
+        expect(app.folders.nearestAsked, way == 'Back' ? 0 : 1);
+        expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+      });
+    }
+
+    testNote('a folder that nothing leads back to opens once on the phone, '
+        'however often it is asked for', (tester) async {
       final editor = await mountOn(tester, isMac: false);
+      // Its page finds no services here, and says so once each time it opens.
+      app.folders.refusesListeners = true;
+      final gate = app.shelf.updateGate = Completer<void>();
+      await editor.type(tester, '!');
+      for (var i = 0; i < 3; i++) {
+        menu(tester).onOpenFolder();
+        await settle(tester);
+      }
+      expect(tester.takeException(), isNull);
+      app.shelf.updateGate = null;
+      gate.complete();
+      await goes(tester, editor);
+      expect(tester.takeException(), isUnimplementedError);
+      expect(app.folders.nearestAsked, 1);
+    });
+
+    testNote('a note whose folder was asked for on the phone is an open one '
+        'again where a page came over it meanwhile', (tester) async {
+      final editor = await mountOn(tester, isMac: false);
+      app.folders.nearest = '';
       final gate = app.shelf.updateGate = Completer<void>();
       await editor.type(tester, '!');
       menu(tester).onOpenFolder();
       await settle(tester);
-      menu(tester).onDelete();
-      await settle(tester);
-      expect(opened(), 1);
+      await cover(tester, isMac: false);
       app.shelf.updateGate = null;
       gate.complete();
       await settle(tester);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(opened(), 1);
-      await close(tester);
+      await uncover(tester, isMac: false);
+      expect(editor.isMounted, isTrue);
       expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
 
       // Only a note on its way out writes over a text that is not filed yet.
@@ -1701,15 +1860,108 @@ void main() {
       expect(app.shelf.bodyOf('a'), 'theirs');
       app.shelf.failsCreates = false;
 
-      app.folders.nearest = '';
-      for (var i = 0; i < 3; i++) {
-        menu(tester).onOpenFolder();
-      }
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(editor.isMounted, isFalse);
+      menu(tester).onOpenFolder();
+      await goes(tester, editor);
       expect(app.shelf.createdBodies, ['theirs']);
       expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!?');
+    });
+
+    for (final (over, isClosing) in const [
+      ('under a dialog', false),
+      ('from under one that closes', true),
+    ]) {
+      /// A note over the window whose folder is let go, for a dialog opened
+      /// while it was read.
+      Future<Editor> letGo(
+        WidgetTester tester, {
+        bool isDeleted = false,
+      }) async {
+        await app.pump(tester, surface: const Size(1280, 800), seated: false);
+        final editor = await app.openNote(tester, id: 'a');
+        expect(PageSeat.of(editor.page), isA<RouteSeat>());
+        final gate = Completer<void>();
+        app.folders.readGates[editorFolder] = gate;
+        menu(tester).onOpenFolder();
+        await settle(tester);
+        unawaited(
+          showDialog<void>(
+            context: AppNavigator.navigatorKey.currentContext!,
+            builder: (_) => const AlertDialog(content: Text('dialog')),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        if (isDeleted) {
+          app.shelf
+            ..buryUnannounced('a')
+            ..announceBuried('a');
+          await settle(tester);
+        }
+        if (isClosing) {
+          AppNavigator.navigatorKey.currentState!.pop();
+          await tester.pump();
+        }
+        gate.complete();
+        await settle(tester, rounds: 2);
+        expect(opened(), 1);
+        expect(editor.isMounted, isTrue);
+        if (!isClosing) await close(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        return editor;
+      }
+
+      testNote('a note over the window whose folder does not come is an open '
+          'one again, $over', (tester) async {
+        final editor = await letGo(tester);
+        menu(tester).onMove();
+        await opens(tester);
+        expect(opened(), 1);
+        await tester.pump(const Duration(milliseconds: 500));
+        await close(tester);
+
+        unawaited(app.shell.navigator.maybePop());
+        await goes(tester, editor);
+      });
+
+      testNote('and one deleted elsewhere meanwhile goes, $over', (
+        tester,
+      ) async {
+        await goes(tester, await letGo(tester, isDeleted: true));
+        expect(
+          find.text(AppLocalizationsEn().syncNoteDeletedElsewhere),
+          findsOne,
+        );
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+
+    testNote('and goes then where another device deleted it in that while', (
+      tester,
+    ) async {
+      final editor = await mountOn(tester, isMac: false);
+      final gate = app.folders.nearestGate = Completer<void>();
+      menu(tester).onOpenFolder();
+      await settle(tester);
+      await cover(tester, isMac: false);
+      app.shelf
+        ..buryUnannounced('a')
+        ..announceBuried('a');
+      await settle(tester);
+      app.folders.nearestGate = null;
+      gate.complete();
+      await settle(tester);
+      expect(find.text('page over'), findsOne);
+      expect(editor.isMounted, isTrue);
+
+      await uncover(tester, isMac: false);
+      await goes(tester, editor);
+      expect(
+        find.text(AppLocalizationsEn().syncNoteDeletedElsewhere),
+        findsOne,
+      );
+      expect(app.shelf.created, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testNote('Open folder is over once the folder is there, the note beside '
@@ -1720,14 +1972,6 @@ void main() {
       await mount(tester);
       final editor = await app.openNote(tester, id: 'a');
       app.folders.refusesListeners = true;
-      Future<void> expectFree() async {
-        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
-        await settle(tester);
-        expect(opened(), 1);
-        await tester.pump(const Duration(milliseconds: 500));
-        await close(tester);
-      }
-
       for (var i = 0; i < 3; i++) {
         menu(tester).onOpenFolder();
       }
@@ -1735,7 +1979,7 @@ void main() {
       tester.takeException();
       expect(editor.isMounted, isTrue);
       expect(app.shell.controller.stackOf(ShellColumn.list), hasLength(2));
-      await expectFree();
+      await expectFree(tester);
 
       // A section of the sidebar's instead, which would take its place.
       app.folders
@@ -1749,7 +1993,7 @@ void main() {
       await settle(tester);
       tester.takeException();
       expect(editor.isMounted, isTrue);
-      await expectFree();
+      await expectFree(tester);
       app.shelf.failsUpdates = false;
       await tester.pump(const Duration(seconds: 5));
     });

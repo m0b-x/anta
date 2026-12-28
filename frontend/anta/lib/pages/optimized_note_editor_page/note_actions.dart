@@ -309,8 +309,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
 
   /// "Copy to my notes" from the ⋮ menu of the partner's note.
   Future<void> _copyToMine() => _openDoor((mayOpen) async {
-    final metadata = await _currentNoteMetadata();
-    if (!mounted || metadata == null || !mayOpen()) return;
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
+    if (!mounted || metadata == null) return;
     await copySharedNoteToMine(context, metadata, partnerName: _partnerName);
   });
 
@@ -329,8 +329,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// says why instead.
   ///
   /// Null is always reported before it is returned — the filing's notice, or
-  /// "note not found" — so a caller only has to stop.
-  Future<NoteMetadata?> _currentNoteMetadata() async {
+  /// "note not found" — so a caller only has to stop. In a door it is null too
+  /// where that may open nothing any more ([_openDoor]), and nothing is said.
+  Future<NoteMetadata?> _currentNoteMetadata({
+    ValueGetter<bool>? mayOpen,
+  }) async {
     if (!await _awaitRemoteWork(leaving: false)) {
       // The deleted note's text first, the more urgent of the two, as
       // [_showFilingNoticeOwed] prefers it (R127) — and only when the wait's
@@ -349,7 +352,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     final metadata = noteId == null || !_isInItsDatabase()
         ? null
         : await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
-    if (metadata == null && mounted) {
+    if (!mounted || mayOpen != null && !mayOpen()) return null;
+    if (metadata == null) {
       CustomSnackbar.showError(
         _messageContext,
         AppLocalizations.of(context)!.noteNotFound,
@@ -358,13 +362,21 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     return metadata;
   }
 
+  /// The page stays after all, and what its way out kept from it is made good.
+  void _stay() {
+    _isExiting = false;
+    _saves.exitAborted();
+    if (mounted) _leaveIfDeletedWhileCovered();
+  }
+
   /// Returns to the folder this note lives in, playing one transition even
   /// when the note was reached through a chain of wiki links.
   ///
   /// [_isExiting] is held for the whole way out, as the `PopScope` handler
   /// holds it: a remote delete arriving while `popToFolder` runs would
   /// otherwise still reach [_leaveRemotelyDeleted] and pop a second route
-  /// (R19).
+  /// (R19). Nothing calls that way off, as nothing does Back's: the door is
+  /// shut before the save.
   ///
   /// A note can sit under a deleted folder until the sync repair re-files it:
   /// the row then opens the nearest live folder, the root when there is none,
@@ -372,13 +384,11 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   ///
   /// In a column of the Mac's shell the folder lands where its place rule
   /// puts it ([_openFolderFromSeat]).
-  Future<void> _openFolder() async {
-    // Pressed on the way out: it would call that off ([_openDoor]).
-    if (!_isExiting) await _openDoor(_goToFolder);
-  }
+  Future<void> _openFolder() => _openDoor(_goToFolder);
 
   Future<void> _goToFolder(ValueGetter<bool> mayOpen) async {
     if (_isSeated) return _openFolderFromSeat(mayOpen);
+    if (!mayOpen()) return;
     _isExiting = true;
     try {
       await _saveBeforeExit();
@@ -386,21 +396,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       debugPrint('[NoteEditor] save before open folder failed: $e');
     }
     if (!mounted) return;
-    if (!await _keptDeletedNotesText()) {
-      _isExiting = false;
-      _saves.exitAborted();
-      return;
-    }
+    if (!await _keptDeletedNotesText()) return _stay();
     if (!mounted) return;
     final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
       _folderId,
     );
     if (!mounted) return;
-    if (!mayOpen()) {
-      _isExiting = false;
-      _saves.exitAborted();
-      return;
-    }
+    // A page that has come over the note would go with it.
+    if (!_isFrontmost) return _stay();
     if (folderId.isEmpty) {
       await AppNavigator.popToAncestor(context);
     } else {
@@ -413,10 +416,10 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         fromPartner: folderId == _folderId && _readOnly ? true : null,
       );
     }
-    if (mounted && _isFrontmost) {
-      _isExiting = false;
-      _saves.exitAborted();
-    }
+    // The Mac's shell asks for the folder after a read, and lets that go where
+    // anything else opened meanwhile: the page is still there then, with or
+    // without something over it.
+    if (mounted && (ModalRoute.of(context)?.isActive ?? false)) _stay();
   }
 
   /// [_openFolder] for a seated page, which only asks for the folder. Where
@@ -455,9 +458,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   }
 
   Future<void> _moveNote() => _openDoor((mayOpen) async {
-    final metadata = await _currentNoteMetadata();
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null || !_isInItsDatabase()) return;
-    if (!mayOpen()) return;
     await MoveCoordinator.moveNote(
       context,
       metadata: metadata,
@@ -490,7 +492,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     final current = _isInItsDatabase()
         ? await GetIt.I<NoteStorageService>().getNoteMetadata(noteId)
         : null;
-    if (!mounted) return;
+    if (!mounted || !mayOpen()) return;
     if (current == null) {
       CustomSnackbar.showError(
         _messageContext,
@@ -498,7 +500,6 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       );
       return;
     }
-    if (!mayOpen()) return;
     final picked = await showLabelPickerSheet(context, value: current.label);
     if (!mounted || picked == null || picked == current.label) return;
     // The picker stays up as long as its user takes.
@@ -562,9 +563,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// can still be the list's stale one; the stored row is the word on whose
   /// note it is (M).
   Future<void> _openChart() => _openDoor((mayOpen) async {
-    final metadata = await _currentNoteMetadata();
+    final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null || metadata.fromPartner) return;
-    if (!mayOpen()) return;
     await OptimizedNoteEditorPage.chartDoor.open(
       context,
       noteId: metadata.id,

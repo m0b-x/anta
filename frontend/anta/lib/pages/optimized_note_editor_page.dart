@@ -715,17 +715,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
               debugPrint('[NoteEditor] save before exit failed: $e');
             }
             if (!context.mounted) return;
-            if (!await _keptDeletedNotesText()) {
-              _isExiting = false;
-              _saves.exitAborted();
-              return;
-            }
+            if (!await _keptDeletedNotesText()) return _stay();
             if (!context.mounted) return;
             AppNavigator.pop(context);
             if (context.mounted &&
                 (ModalRoute.of(context)?.isCurrent ?? false)) {
-              _isExiting = false;
-              _saves.exitAborted();
+              _stay();
             }
           },
           child: Scaffold(

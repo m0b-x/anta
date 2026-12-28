@@ -559,9 +559,18 @@ class FolderShelf extends Fake implements FolderStorageService {
   /// root; null while each is there itself.
   String? nearest;
 
+  /// Holds the answer to that while it is set.
+  Completer<void>? nearestGate;
+
+  /// How often it was asked: once for each way to a folder that was gone.
+  int nearestAsked = 0;
+
   @override
-  Future<String> nearestLiveFolderId(String folderId) async =>
-      nearest ?? folderId;
+  Future<String> nearestLiveFolderId(String folderId) async {
+    nearestAsked++;
+    await nearestGate?.future;
+    return nearest ?? folderId;
+  }
 
   /// What the folder picker lists: nothing.
   @override
@@ -628,10 +637,18 @@ class SeatedEditorHarness {
   /// The database [open] opened, and every case begins with.
   static const String _home = 'gym_notes';
 
+  /// Opens [database] before a page can. One that asks for the database on the
+  /// fake clock is answered on the real one, and where the name has changed by
+  /// then it begins the opening itself, on a clock that stands still meanwhile.
+  /// So who has asked already goes first, and the name changes in the turn in
+  /// which this asks.
   static Future<AppDatabase> _activate(String database) async {
     final databases = await DatabaseManager.getInstance();
-    await databases.setActiveDatabaseName(database);
-    return AppDatabase.getInstance();
+    await Future<void>.delayed(Duration.zero);
+    final named = databases.setActiveDatabaseName(database);
+    final opened = AppDatabase.getInstance();
+    await named;
+    return opened;
   }
 
   /// The databases [switchTo] has taken the app to, out of [_home].
@@ -1046,6 +1063,18 @@ class Editor {
 
   bool get canUndo => _controller.canUndo;
 
+  bool get canRedo => _controller.canRedo;
+
+  Future<void> undo(WidgetTester tester) async {
+    _controller.undo();
+    await tester.pump();
+  }
+
+  Future<void> redo(WidgetTester tester) async {
+    _controller.redo();
+    await tester.pump();
+  }
+
   ScrollPosition get _scroll =>
       _editor.scrollController.verticalScroller.position;
 
@@ -1106,16 +1135,29 @@ class Editor {
     await tester.pump();
   }
 
-  /// Gives the note [title] through the bar's rename dialog. Never by
-  /// `pumpAndSettle`: the bar's sign turns for as long as a write is out.
-  Future<void> rename(WidgetTester tester, String title) async {
-    Future<void> slide() async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-    }
+  /// Never by `pumpAndSettle`: the bar's sign turns for as long as a write is
+  /// out.
+  static Future<void> _slide(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
 
+  /// Presses the title in the bar. Whether its dialog comes: a page on its way
+  /// out opens nothing.
+  Future<bool> openTitle(WidgetTester tester) async {
     tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
-    await slide();
+    await _slide(tester);
+    return find.byType(Dialog).evaluate().isNotEmpty;
+  }
+
+  /// Gives the note [title] through the bar's rename dialog.
+  Future<void> rename(WidgetTester tester, String title) async {
+    expect(await openTitle(tester), isTrue);
+    await enterTitle(tester, title);
+  }
+
+  /// What [rename] does once the dialog is there.
+  static Future<void> enterTitle(WidgetTester tester, String title) async {
     await tester.enterText(
       find.descendant(
         of: find.byType(Dialog),
@@ -1124,7 +1166,7 @@ class Editor {
       title,
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await slide();
+    await _slide(tester);
   }
 
   /// Types [text] at the end, by the path a keystroke takes once the input

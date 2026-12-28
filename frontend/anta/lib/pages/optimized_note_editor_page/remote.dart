@@ -139,8 +139,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// arriving together file once.
   Future<void>? _filing;
 
-  /// A remote delete that reached this page while another route covered it:
-  /// acted on once the page is current again (H2).
+  /// A remote delete that reached this page while another route covered it, or
+  /// on a way out that it may not go to the end: acted on once the page is
+  /// current again (H2).
   NoteChange? _deletedWhileCovered;
 
   /// The new note that last took the text of a deleted one, with the text it
@@ -709,7 +710,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (!_shows(change.noteId)) return;
     if (claimed || _hasUnsavedText) {
       await _keepTextAsNewNote(change);
-    } else if (!_isExiting) {
+    } else {
       _leaveRemotelyDeleted(change);
     }
   }
@@ -842,10 +843,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// ([didChangeDependencies], [didPopNext]), and nothing is switched off
   /// before the pop really targets this page. A seated page goes alone and
   /// could go from under another; it waits all the same, or the message
-  /// would be said over a page it says nothing of.
+  /// would be said over a page it says nothing of. So does one on its way out,
+  /// which may stay after all ([_NoteEditorNoteActions._stay]).
   void _leaveRemotelyDeleted(NoteChange change) {
-    if (!mounted || _isExiting) return;
-    if (!_isFrontmost) {
+    if (!mounted) return;
+    if (_isExiting || !_isFrontmost) {
       _deletedWhileCovered = change;
       return;
     }

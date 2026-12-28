@@ -85,8 +85,9 @@ mixin _NoteEditorCommands on _NoteEditorFind {
   /// Writes now what auto-save would write a little later. A new note that
   /// could not be created is tried again, which else takes another letter. What
   /// fails is said: of a new note the bar shows no more than that it is unsaved.
+  /// Over another page it would read as that one's, and auto-save goes on.
   Future<void> _save() async {
-    if (await _saves.saveOnRequest() || !mounted) return;
+    if (await _saves.saveOnRequest() || !mounted || !_isShown) return;
     CustomSnackbar.showError(
       _messageContext,
       AppLocalizations.of(context)!.saveStatusError,

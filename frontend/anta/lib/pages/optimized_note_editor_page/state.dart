@@ -249,17 +249,18 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// for it: that may wait for a write of the note's which never ends.
   ///
   /// [open] asks `mayOpen` once it has read what it needs, right before it
-  /// opens anything, and of a mounted page alone: false where it was called
-  /// off, or where another page has come over the note, whose reader pressed
-  /// nothing here. From then on every door is shut until the run is over. What
-  /// only writes into the note does not come through here.
+  /// opens or says anything, and of a mounted page alone: false where it was
+  /// called off, where the page is on its way out, or where another has come
+  /// over the note, whose reader pressed nothing here. From then on every door
+  /// is shut until the run is over. What only writes into the note does not
+  /// come through here.
   Future<T?> _openDoor<T>(
     Future<T?> Function(ValueGetter<bool> mayOpen) open,
   ) async {
     if (_isDoorOpen) return null;
     final run = ++_doorRuns;
     bool mayOpen() {
-      if (run != _doorRuns || !_isFrontmost) return false;
+      if (run != _doorRuns || _isExiting || !_isFrontmost) return false;
       return _isDoorOpen = true;
     }
 
