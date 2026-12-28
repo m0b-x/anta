@@ -16,11 +16,16 @@ class ShellSearchField extends StatefulWidget {
   const ShellSearchField({
     super.key,
     required this.search,
+    this.isNarrow = false,
     this.leavesEscape = _never,
     this.onTab = _never,
   });
 
   final ShellSearch search;
+
+  /// Whether its hint is one short word: what it looks through, which tells it
+  /// from the search in a note's text beneath it, would be cut.
+  final bool isNarrow;
 
   /// Takes the keys on by a Tab; false leaves that to the framework, which
   /// goes by where things stand and knows nothing of what a search is for.
@@ -69,6 +74,7 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final name = widget.isNarrow ? l10n.search : l10n.searchNotes;
     final colors = Theme.of(context).colorScheme;
     final textScaler = MediaQuery.textScalerOf(
       context,
@@ -92,7 +98,7 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
         style: textStyle.copyWith(color: colors.onSurface),
         cursorHeight: textScaler.scale(ShellMetrics.searchFieldCaretHeight),
         decoration: InputDecoration.collapsed(
-          hintText: l10n.search,
+          hintText: name,
           hintStyle: textStyle.copyWith(color: colors.onSurfaceVariant),
         ),
         onChanged: _search.onChanged,
@@ -142,7 +148,7 @@ class _ShellSearchFieldState extends State<ShellSearchField> {
                       alignment: AlignmentDirectional.centerStart,
                       child: Semantics(
                         identifier: SemanticsIds.searchField,
-                        label: isEmpty ? null : l10n.search,
+                        label: isEmpty ? null : name,
                         child: field,
                       ),
                     ),

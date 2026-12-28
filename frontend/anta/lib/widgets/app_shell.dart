@@ -125,36 +125,66 @@ class _AppShellState extends State<AppShell>
       );
 
   late bool _isWide;
+  late double _width;
 
   /// Whether the user asked for the sidebar in a window too narrow for it.
   bool _isOver = false;
 
-  late final VoidCallback _withdrawCommands;
+  late final List<VoidCallback> _withdrawCommands;
 
   bool get _isInline => _isWide && !widget.controller.isSidebarHidden.value;
+
+  /// Where the columns begin.
+  double get _contentStart => _isInline
+      ? ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline
+      : 0;
 
   @override
   void initState() {
     super.initState();
     _follow(widget.controller);
-    _withdrawCommands = AppCommands.instance.publish({
-      AppCommandId.hideSidebar: AppCommandBinding(
-        invoke: _toggleSidebar,
-        isEnabled: () => widget.controller.isInFront,
-        // The menu's item then reads Show Sidebar.
-        isChecked: () => !_isInline && !_isOver,
-      ),
-      AppCommandId.searchAllNotes: AppCommandBinding(
-        invoke: _searchAllNotes,
-        isEnabled: () => widget.controller.isInFront,
-      ),
-    });
+    _withdrawCommands = [
+      AppCommands.instance.publish({
+        AppCommandId.hideSidebar: AppCommandBinding(
+          invoke: _toggleSidebar,
+          isEnabled: () => widget.controller.isInFront,
+          // The menu's item then reads Show Sidebar.
+          isChecked: () => !_isInline && !_isOver,
+        ),
+        AppCommandId.searchAllNotes: AppCommandBinding(
+          invoke: _searchAllNotes,
+          isEnabled: () => widget.controller.isInFront,
+        ),
+      }),
+      AppCommands.instance.publish(_noneOfTheSidebar, place: _keyedSidebar),
+    ];
+    _sidebarKeys.addListener(AppCommands.instance.refresh);
   }
+
+  /// What the menu bar does to a row, for the sidebar, whose folders have none
+  /// of it: with the ring on one of them the open note is not what is meant.
+  static final Map<AppCommandId, AppCommandBinding> _noneOfTheSidebar = {
+    for (final id in const [
+      AppCommandId.rename,
+      AppCommandId.moveToFolder,
+      AppCommandId.setLabel,
+      AppCommandId.sendCopy,
+    ])
+      id: AppCommandBinding(invoke: () {}, isEnabled: () => false),
+  };
+
+  /// Before every page while the keys are in the sidebar. What is picked in the
+  /// list is meant from anywhere, for its number is there to be read.
+  AppCommandPlace? _keyedSidebar() =>
+      widget.controller.picked == null && AppCommands.hasKeys(_sidebarKeys)
+      ? AppCommandPlace.keyedPage
+      : null;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isWide = MediaQuery.sizeOf(context).width >= ShellMetrics.foldWidth;
+    _width = MediaQuery.sizeOf(context).width;
+    _isWide = _width >= ShellMetrics.foldWidth;
     _place();
     _sidebarMoved();
   }
@@ -184,7 +214,9 @@ class _AppShellState extends State<AppShell>
 
   @override
   void dispose() {
-    _withdrawCommands();
+    for (final withdraw in _withdrawCommands) {
+      withdraw();
+    }
     _shut();
     _leave(widget.controller);
     _slide.dispose();
@@ -287,12 +319,7 @@ class _AppShellState extends State<AppShell>
   void _sidebarMoved() {
     AppCommands.instance.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.controller.contentStartsAt(
-        _isInline
-            ? ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline
-            : 0,
-      );
+      if (mounted) widget.controller.contentStartsAt(_contentStart);
     });
   }
 
@@ -470,7 +497,16 @@ class _AppShellState extends State<AppShell>
     ),
   );
 
-  double get _searchWidth => _isInline
+  /// Whether the detail has room for all of the search field, beside the name
+  /// of what it shows.
+  bool get _hasWideSearch =>
+      _width -
+          _contentStart -
+          ShellMetrics.listWidth -
+          ShellMetrics.columnHairline >=
+      ShellMetrics.searchFieldWideFrom;
+
+  double get _searchWidth => _hasWideSearch
       ? ShellMetrics.searchFieldWidth
       : ShellMetrics.searchFieldNarrowWidth;
 
@@ -492,6 +528,7 @@ class _AppShellState extends State<AppShell>
         child: ShellSearchField(
           key: ObjectKey(_search),
           search: _search,
+          isNarrow: !_hasWideSearch,
           // Of the sidebar over the content, under which the field lies.
           leavesEscape: () => _isOver,
           // To what it found. With no search on it is the window's last stop,

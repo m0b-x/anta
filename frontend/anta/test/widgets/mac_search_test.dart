@@ -23,6 +23,7 @@ import 'package:anta/widgets/search_hit_row.dart';
 import 'package:anta/widgets/search_scope_strip.dart';
 import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/shell_search_field.dart';
+import 'package:anta/widgets/toolbar_ends.dart';
 import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/gestures.dart';
@@ -138,17 +139,63 @@ void main() {
       expect(tester.getRect(_field), place);
     });
 
-    testWidgets('is narrower while the sidebar is away', (tester) async {
+    testWidgets('is narrower where the detail has no room for all of it, with '
+        'the sidebar or without', (tester) async {
       await pump(tester, surface: small);
       final place = tester.getRect(_field);
       expect(place.size, const Size(140, 28));
       expect(place.right, small.width - 12);
+
+      Future<double> widthAt(double window, {bool isFolded = false}) async {
+        tester.view.physicalSize = Size(window, 800);
+        AppNavigator.shell!.isSidebarHidden.value = isFolded;
+        await settle(tester);
+        final width = tester.getSize(_field).width;
+        final kept = tester.widgetList<ToolbarEnds>(find.byType(ToolbarEnds));
+        expect(kept.last.trailing, width + 20);
+        return width;
+      }
+
+      // The list beside it is 300 and the sidebar's zone 240, each with a line.
+      expect(await widthAt(860), 140);
+      expect(await widthAt(861), 200);
+      expect(await widthAt(999), 200);
+      expect(await widthAt(1000), 140);
+      expect(await widthAt(1000, isFolded: true), 200);
+      expect(await widthAt(1101), 140);
+      expect(await widthAt(1102), 200);
+      expect(await widthAt(1280, isFolded: true), 200);
     });
 
-    testWidgets('says what it is for, and has a button that empties it once '
-        'there is something in it', (tester) async {
+    for (final textScale in [1.0, 2.0]) {
+      for (final surface in [wide, small]) {
+        for (final locale in AppLocalizations.supportedLocales) {
+          testWidgets('says what it looks through, in one word where it is '
+              'narrow, uncut at ${surface.width.toInt()}, $textScale, '
+              '${locale.languageCode}', (tester) async {
+            await pump(
+              tester,
+              surface: surface,
+              locale: locale,
+              textScale: textScale,
+            );
+            final words = lookupAppLocalizations(locale);
+            final hint = find.text(
+              surface == wide ? words.searchNotes : words.search,
+            );
+            final text = tester.renderObject<RenderParagraph>(
+              find.descendant(of: hint, matching: find.byType(RichText)),
+            );
+            expect(text.didExceedMaxLines, isFalse);
+          });
+        }
+      }
+    }
+
+    testWidgets('has a button that empties it once there is something in it', (
+      tester,
+    ) async {
       await pump(tester);
-      expect(find.text(l10n.search), findsOneWidget);
       expect(_id(SemanticsIds.searchClear), findsNothing);
       await search(tester, 'warm');
       final button = tester.getRect(_id(SemanticsIds.searchClear));
@@ -1709,8 +1756,8 @@ void main() {
   });
 
   group('to a screen reader', () {
-    testWidgets('the field is a text field called Search, with a query in it '
-        'too', (tester) async {
+    testWidgets('the field is a text field with the name its hint gives it, '
+        'with a query in it too', (tester) async {
       final semantics = tester.ensureSemantics();
       await pump(tester);
       for (final query in ['', 'warm']) {
@@ -1718,7 +1765,7 @@ void main() {
         final node = tester
             .getSemantics(_id(SemanticsIds.searchField))
             .getSemanticsData();
-        expect(node.label, l10n.search);
+        expect(node.label, l10n.searchNotes);
         expect(node.value, query);
         expect(node.flagsCollection.isTextField, isTrue);
       }
