@@ -188,29 +188,24 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
       onKept: tellKept,
     );
     // Whether a write of the page's went over a merge: one that landed since the
-    // page had [landings] of them, or one whose text the note holds, for that
-    // may have landed between the merge and its announcement. The text alone
-    // says too little: what is asked late may find another over it, and an
-    // early write may land late, with a text the page has long taken for past.
+    // page had [landings] of them. The text the note holds says less: what is
+    // asked late may find another over it.
     bool Function(String? body) goneOver(int landings) =>
-        (body) =>
-            _saves.bodyLandings > landings ||
-            (body != null && _isBaseline(body));
+        (_) => _saves.bodyLandings > landings;
     for (final (arrival, filing) in undealtWith) {
       final merged = arrival.change.noteId;
-      final arrived = arrival.change.remoteContent;
       writer.fileMerge(
         // The text of a page that has moved on is in its new note.
         mergeInto(merged, claimed: arrival.claimed && merged == noteId),
         arrival.change,
-        arrived: arrived == null || _isBaseline(arrived) ? null : arrived,
+        arrived: _newsOf(arrival),
         filed: filing == null
             ? null
             : () async {
                 await filing.attempt;
                 return !_unfiled.contains(filing);
               },
-        overwritten: goneOver(arrival.landings),
+        overwritten: goneOver(arrival.since.landings),
         database: _database,
       );
     }
@@ -220,14 +215,26 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         ? (claimed ? null : announcing)
         : note.settled().then((_) => OpenNoteRegistry.announcing(noteId));
     if (!claimed && (until == null || !_isInItsDatabase())) return;
-    final isKnown = _baselineNow;
+    // One stored by now, of which the page knows how it stood then. Any that is
+    // stored later comes over all the page has.
+    final untold = _untoldMerge;
+    final atMerge = _lastMerge;
+    final isBaseline = _baselineNow;
     writer.awaitMerge(
       mergeInto(noteId, claimed: claimed),
       database: _database,
       isPast: claimed && _hasMissedChanges,
       until: until,
-      overwritten: goneOver(claimed ? _claimLandings : _saves.bodyLandings),
-      isKnown: isKnown,
+      overwritten: goneOver(switch (untold) {
+        _? => atMerge.landings,
+        null when claimed => _claimLandings,
+        null => _saves.bodyLandings,
+      }),
+      isKnown: (text) =>
+          isBaseline(text) ||
+          (untold != null &&
+              identical(OpenNoteRegistry.announcing(noteId), untold) &&
+              atMerge.isBasedOn(text)),
     );
   }
 

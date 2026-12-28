@@ -636,6 +636,7 @@ const Map<String, (Object, Object)> _shell = {
   ),
   'toolbarListGap': (ShellMetrics.toolbarListGap, 2.0),
   'toolbarDetailGap': (ShellMetrics.toolbarDetailGap, 4.0),
+  'toolbarRoomyFrom': (ShellMetrics.toolbarRoomyFrom, 460.0),
   'toolbarSubtitleSize': (ShellMetrics.toolbarSubtitleSize, 11.0),
   'toolbarTitleLine': (ShellMetrics.toolbarTitleLine, 18.0),
   'toolbarSubtitleLine': (ShellMetrics.toolbarSubtitleLine, 14.0),

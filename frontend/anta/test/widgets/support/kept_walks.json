@@ -18,6 +18,8 @@
       [["open", 321, 5], ["begin", 145, 0], ["reopen", 488, 0], ["commit", 607, 1], ["open", 137, 3]],
     "a merge comes under a page over the note, and is announced once that has gone":
       [["open", 0, 5], ["type", 0, 3], ["fail updates", 0, 0], ["over", 0, 5], ["begin", 111, 1], ["commit", 5, 2], ["mend updates", 0, 0], ["pop", 0, 5], ["wait 1", 0, 5], ["wait 1", 0, 5], ["announce", 0, 5], ["wait 6", 0, 5]],
+    "a merge is told of over a page that lies on the note, which goes while that is read for it":
+      [["open", 0, 5], ["type", 0, 3], ["begin", 111, 1], ["over", 0, 5], ["commit", 5, 2], ["hold reads", 0, 0], ["announce", 0, 2], ["pop", 0, 5], ["free reads", 0, 5], ["wait 6", 0, 5]],
     "a quit waits for a merge that a write is held behind":
       [["open", 0, 5], ["begin", 1, 5], ["reopen", 1, 5], ["quit", 0, 5], ["commit", 1, 5]],
     "another database opens while a note does":
@@ -37,6 +39,10 @@
     "a merge comes under a page over the note, and is announced once that has gone":
       [["open", 0, 5], ["type", 0, 3], ["fail updates", 0, 0], ["over", 0, 5], ["begin", 111, 1], ["commit", 5, 2], ["mend updates", 0, 0], ["pop", 0, 5], ["wait 1", 0, 5], ["wait 1", 0, 5], ["announce", 0, 5], ["wait 6", 0, 5]],
     "a word is typed under a page that wrote the note, before that is read":
-      [["open", 0, 5], ["open", 0, 5], ["type", 0, 5], ["hold reads", 0, 0], ["pop", 0, 3], ["type", 0, 3]]
+      [["open", 0, 5], ["open", 0, 5], ["type", 0, 5], ["hold reads", 0, 0], ["pop", 0, 3], ["type", 0, 3]],
+    "the app is ended while a page goes, with a word its note refuses, for another device has deleted that":
+      [["open", 518, 5], ["type", 528, 2], ["begin", 486, 3], ["pop", 42, 4], ["commit", 940, 0], ["killed", 732, 0]],
+    "a merge is told of over a page that lies on the note, which goes while that is read for it":
+      [["open", 0, 5], ["type", 0, 3], ["begin", 111, 1], ["over", 0, 5], ["commit", 5, 2], ["hold reads", 0, 0], ["announce", 0, 2], ["pop", 0, 5], ["free reads", 0, 5], ["wait 6", 0, 5]]
   }
 }

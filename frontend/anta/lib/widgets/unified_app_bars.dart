@@ -159,6 +159,17 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// A button of a [NoteAppBar] that the Mac leaves out where the column is
+/// narrow, for the title to have its room: the menu after it offers the same.
+class SpareBarAction extends StatelessWidget {
+  const SpareBarAction({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final bool hasChanges;
@@ -282,39 +293,46 @@ class _MacNoteBar extends StatelessWidget {
     // depends on.
     child: NoteFindTapRegion(
       child: SeatedBar(
-        builder: (context, _) {
-          final seat = ShellSeat.of(context)?.seat;
-          return UnifiedAppBar.settings(
-            pageTitle: bar.title,
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            // The title is the heading itself, and not the row it stands in.
-            excludeHeaderSemantics: true,
-            // A column draws its own way back; over the window it is the arrow
-            // the settings' bars wear there, by the same id.
-            leading: seat != null
-                ? null
-                : AutomationId(
-                    identifier: SemanticsIds.navBack,
-                    child: BackButton(
-                      onPressed:
-                          bar.onBackPressed ??
-                          () => AppNavigator.maybePop(context),
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, room) {
+            final seat = ShellSeat.of(context)?.seat;
+            final isRoomy = room.maxWidth >= ShellMetrics.toolbarRoomyFrom;
+            return UnifiedAppBar.settings(
+              pageTitle: bar.title,
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              // The title is the heading itself, and not the row it stands in.
+              excludeHeaderSemantics: true,
+              // A column draws its own way back; over the window it is the
+              // arrow the settings' bars wear there, by the same id.
+              leading: seat != null
+                  ? null
+                  : AutomationId(
+                      identifier: SemanticsIds.navBack,
+                      child: BackButton(
+                        onPressed:
+                            bar.onBackPressed ??
+                            () => AppNavigator.maybePop(context),
+                      ),
                     ),
-                  ),
-            title: _MacNoteTitle(
-              bar,
-              isColumnsFirst: seat != null && seat.below == null,
-            ),
-            actions: bar.actions,
-          );
-        },
+              title: _MacNoteTitle(
+                bar,
+                isColumnsFirst: seat != null && seat.below == null,
+              ),
+              actions: [
+                for (final action in bar.actions ?? const <Widget>[])
+                  if (isRoomy || action is! SpareBarAction) action,
+              ],
+            );
+          },
+        ),
       ),
     ),
   );
 }
 
 /// The title of a [_MacNoteBar], its sharing sign and its save status, one
-/// after the other from the start: of the three only the title gives way.
+/// after the other from the start: of the three only the title gives way, and
+/// a [SpareBarAction] before it.
 class _MacNoteTitle extends StatelessWidget {
   const _MacNoteTitle(this.bar, {required this.isColumnsFirst});
 

@@ -43,6 +43,7 @@ import 'package:anta/services/note_position_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/sync/open_note_registry.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/markdown_bar.dart';
@@ -93,6 +94,14 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// [loadGate] for a text that was read before the gate and is answered only
   /// after it, by when the row may hold another.
   Completer<void>? heldReads;
+
+  final List<({String id, LazyNote? row})> _heldRows = [];
+
+  /// Whether a read of [noteId] is held that was asked for before the note was
+  /// changed last.
+  bool hasOldRead(String noteId) => _heldRows.any(
+    (read) => read.id == noteId && !identical(read.row, _rows[noteId]),
+  );
 
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
@@ -297,7 +306,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     // of the database that was asked, whichever is open by then.
     final held = heldReads;
     final row = _rows[noteId];
+    final read = (id: noteId, row: row);
+    if (held != null) _heldRows.add(read);
     await (held ?? loadGate)?.future;
+    _heldRows.remove(read);
     await _untilOver();
     _ensureReadable(held == null ? sentOver : null);
     return held == null ? _rows[noteId] : row;
@@ -943,6 +955,28 @@ class SeatedEditorHarness {
     ]) {
       tester.binding.handleAppLifecycleStateChanged(state);
     }
+  }
+
+  /// Stores another device's [body] in [id] the way a sync pull does: the
+  /// editors hear that it is stored, and what of it once this answer is called.
+  Future<void> Function() mergeUntold(
+    WidgetTester tester,
+    String id,
+    String body, {
+    String? title,
+  }) {
+    final merged = shelf.commitMerge(id, body, title: title);
+    final told = Completer<void>();
+    unawaited(
+      OpenNoteRegistry.whileAnnouncing(() async {
+        await told.future;
+        shelf.announceMerged(merged, body);
+      }, notes: {id}),
+    );
+    return () async {
+      told.complete();
+      await settle(tester);
+    };
   }
 
   /// The answer the app gives a quit, from the same steps `main.dart` takes:

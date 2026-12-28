@@ -73,6 +73,15 @@ abstract final class OpenNoteRegistry {
   /// from what it wrote (`NoteRepository.announceMerged`).
   static void release(String noteId) => _released.add(noteId);
 
+  static final StreamController<Set<String>?> _committed =
+      StreamController<Set<String>?>.broadcast(sync: true);
+
+  /// The notes a page of changes has just been stored in, null where they are
+  /// not known. An open editor hears of it ahead of any text of its own that
+  /// waited for the page: what has landed by then is under the merge, and what
+  /// lands later is over it.
+  static Stream<Set<String>?> get committed => _committed.stream;
+
   static ({Set<String>? notes, Future<void> done})? _announcing;
 
   /// Done once the page of notes that is committed is announced too and every
@@ -85,15 +94,16 @@ abstract final class OpenNoteRegistry {
     return page.done;
   }
 
-  /// Runs [announce], the announcement of a page that has just committed, as
-  /// what [announcing] waits for. [notes] are the ones it has a change of, null
-  /// where that is not known.
+  /// Says that a page has just committed ([committed]) and runs [announce], its
+  /// announcement, as what [announcing] waits for. [notes] are the ones it has a
+  /// change of, null where that is not known.
   static Future<void> whileAnnouncing(
     Future<void> Function() announce, {
     Set<String>? notes,
   }) {
     final done = Completer<void>();
     final announcing = _announcing = (notes: notes, done: done.future);
+    _committed.add(notes);
     return announce().whenComplete(() {
       // Announced is not heard yet: a broadcast hands each listener one change
       // to a microtask, and the last of a large page is still to come when this

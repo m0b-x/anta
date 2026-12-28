@@ -20,9 +20,8 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// adopted newer text meanwhile.
   int _adoptions = 0;
 
-  /// [NoteSaveCoordinator.bodyLandings] as the page last took a text over:
-  /// what it shows is of its own writing only once one has landed since.
-  int _landingsAtAdoption = 0;
+  /// The page as the last merge into its note was stored.
+  _AtMerge _lastMerge = _AtMerge.before();
 
   /// How many pages have been above and gone: what was asked of the row before
   /// the last of them went says nothing of what that one stored.
@@ -98,7 +97,6 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     CodeLines? codeLines,
   }) {
     _adoptions++;
-    _landingsAtAdoption = _saves.bodyLandings;
     final previous = keepCaret ? _contentController.selection : null;
     final selected = previous == null || previous.isCollapsed
         ? null
@@ -158,6 +156,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     } else {
       _saves.contentLoaded();
     }
+    _lastMerge.basedOn.add(_saves.savedContentNow);
     // As the editor holds it: a tap in the preview answers with offsets.
     _pushPreviewContent(_contentController.text);
     _markEditorReady();

@@ -43,13 +43,15 @@ mixin _NoteEditorViews on _NoteEditorCommands {
             onPressed: _togglePreviewMode,
           ),
         ),
-      AutomationId(
-        identifier: SemanticsIds.editorShare,
-        child: IconButton(
-          icon: const Icon(Icons.share_outlined),
-          tooltip: l10n.shareNote,
-          // Off on a partner's note, as the menu's row is.
-          onPressed: _readOnly ? null : _showExportFormatDialog,
+      SpareBarAction(
+        child: AutomationId(
+          identifier: SemanticsIds.editorShare,
+          child: IconButton(
+            icon: const Icon(Icons.share_outlined),
+            tooltip: l10n.shareNote,
+            // Off on a partner's note, as the menu's row is.
+            onPressed: _readOnly ? null : _showExportFormatDialog,
+          ),
         ),
       ),
     ];

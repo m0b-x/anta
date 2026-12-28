@@ -344,8 +344,8 @@ void main() {
     // field stands over the line: with the sidebar in place, and folded.
     for (final trailing in const [0.0, 220.0, 160.0]) {
       for (final scale in const [0.85, 1.0, 1.3, 2.0]) {
-        testNote('gives way by its title alone, $trailing kept at its end, at '
-            '$scale', (tester) async {
+        testNote('gives way by its title once Share has gone, $trailing kept '
+            'at its end, at $scale', (tester) async {
           await tester.pumpWidget(
             _barAlone(
               tester,
@@ -374,6 +374,8 @@ void main() {
           expect(status.left, sign.right + 8);
           expect(status.width, 14);
           var end = 400 - (trailing == 0 ? 12.0 : trailing);
+          expect(find.byIcon(Icons.share_outlined), findsNothing);
+          expect(find.byType(IconButton), findsNWidgets(2));
           for (final button
               in find.byType(IconButton).evaluate().toList().reversed) {
             final rect = tester.getRect(find.byWidget(button.widget));
@@ -386,6 +388,49 @@ void main() {
         });
       }
     }
+
+    testNote('has Share from a column of 460 on, and its title the room of it '
+        'before', (tester) async {
+      final widths = <double, double>{};
+      for (final width in const [400.0, 459.0, 460.0]) {
+        await tester.pumpWidget(
+          _barAlone(tester, width: width, trailing: 160, title: _longTitle),
+        );
+        expect(
+          find.byIcon(Icons.share_outlined),
+          width < 460 ? findsNothing : findsOneWidget,
+          reason: '$width',
+        );
+        expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+        expect(find.byIcon(Icons.more_vert), findsOneWidget);
+        widths[width] = tester.getSize(find.text(_longTitle)).width;
+      }
+      // A button of 28 and the 4 before it.
+      expect(widths[459.0]! - widths[460.0]!, 32 - 1);
+      expect(widths[459.0]! - widths[400.0]!, 59);
+    });
+
+    testNote('leaves Share to the menu after it in the narrowest window, which '
+        'has it', (tester) async {
+      await allowPreview(tester);
+      await mount(tester, surface: _narrow, isFolded: true);
+      expect(barButton(Icons.visibility_outlined), findsOneWidget);
+      expect(barButton(Icons.share_outlined), findsNothing);
+
+      await click(tester, barButton(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await click(tester, find.text(l10n.shareNote));
+      await tester.pumpAndSettle();
+      expect(app.shell.controller.isInFront, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(app.shell.controller.isInFront, isTrue);
+
+      // The same window made wide again.
+      tester.view.physicalSize = _wide;
+      await tester.pumpAndSettle();
+      expect(barButton(Icons.share_outlined), findsOneWidget);
+    });
 
     testNote('says each status in words, on hover too, and by a glyph of '
         'full strength', (tester) async {
@@ -843,22 +888,30 @@ void main() {
           await settle(tester);
           expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
 
-          // Drawn from a text of before, it is no box of this one.
-          final tick = tester
-              .widget<SourceMappedMarkdownView>(view)
-              .onCheckboxToggle!;
-          for (final (start, end) in const [(7, 10), (10, 12), (29, 32)]) {
-            tick(
-              CheckboxToggleInfo(start: start, end: end, replacement: '[x]'),
-            );
-          }
-          await settle(tester);
-          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
           await SeatedEditorHarness.outlastAutoSave(tester);
           expect(
             app.shelf.bodyOf('long')!.replaceAll('\r', ''),
             'one\ntwo\n- [ ] three\n- [x] four',
           );
+        });
+
+        testNote('has no box ticked for one that was drawn from a text of '
+            'before, though another stands there by now', (tester) async {
+          app.shelf.put('long', '- [ ] one');
+          final editor = await mountLong(tester);
+          await toggle(tester, editor);
+          void tick() =>
+              tester.widget<SourceMappedMarkdownView>(view).onCheckboxToggle!(
+                const CheckboxToggleInfo(start: 2, end: 5, replacement: '[x]'),
+              );
+          await editor.replaceAll(tester, '- [ ] two\n- [ ] one');
+          tick();
+          await settle(tester);
+          expect(editor.text, '- [ ] two\n- [ ] one');
+
+          tick();
+          await settle(tester);
+          expect(editor.text, '- [x] two\n- [ ] one');
         });
 
         testNote('has it by a second press while a long note still slides in', (
@@ -2718,7 +2771,7 @@ Widget _barAlone(
                   actions ??
                   [
                     button(Icons.visibility_outlined),
-                    button(Icons.share_outlined),
+                    SpareBarAction(child: button(Icons.share_outlined)),
                     button(Icons.more_vert),
                   ],
             ),
