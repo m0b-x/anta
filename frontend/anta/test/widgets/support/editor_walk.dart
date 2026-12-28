@@ -16,6 +16,7 @@ import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/sync/open_note_registry.dart';
+import 'package:anta/widgets/note_overflow_menu.dart';
 
 import 'seated_editor_harness.dart';
 import 'shell_harness.dart';
@@ -32,11 +33,14 @@ const Mix everyday = {
   'save': 3,
   'empty': 1,
   'replace': 1,
+  'undo': 3,
+  'redo': 2,
   'rename': 1,
   'open': 8,
   'new': 2,
   'link': 2,
   'back': 3,
+  'folder': 2,
   'section': 2,
   'taken away': 1,
   'reopen': 2,
@@ -52,6 +56,7 @@ const Mix everyday = {
   'roll back': 1,
   'announce': 7,
   'merge': 5,
+  'take back': 2,
   'hold updates': 2,
   'free updates': 3,
   'hold creates': 1,
@@ -95,12 +100,16 @@ const Mix conflicts = {
   'announce': 10,
   'roll back': 2,
   'merge': 8,
+  'take back': 3,
   'push': 1,
+  'undo': 4,
+  'redo': 2,
   'rename': 1,
   'open': 5,
   'new': 1,
   'link': 2,
   'back': 3,
+  'folder': 2,
   'section': 2,
   'taken away': 1,
   'reopen': 3,
@@ -218,8 +227,12 @@ class Walk {
   /// The words somebody did away with, knowing it.
   final Set<String> givenUp = {};
 
-  /// What the other device has of each note.
+  /// Those the person took out of a text, which an undo or a redo brings back.
+  final Set<String> takenOut = {};
+
+  /// What the other device has of each note, and had before its last change.
   final Map<String, String> synced = {};
+  final Map<String, String> _former = {};
   int _copies = 0;
 
   List<Merge>? _transaction;
@@ -269,9 +282,21 @@ class Walk {
 
   List<String> get lost {
     final kept = {for (final body in _stored.values) ...wordsIn(body)};
+    final done = {...kept, ...givenUp, ...takenOut};
     return [
       for (final word in written.keys)
-        if (!kept.contains(word) && !givenUp.contains(word)) word,
+        if (!done.contains(word)) word,
+    ];
+  }
+
+  /// The note in front, where what it shows is not what is stored of it.
+  List<String> get unlikeShown {
+    final editor = shown;
+    final id = editor == null ? null : noteOf(editor);
+    if (id == null || !_stored.containsKey(id)) return const [];
+    return [
+      if (editor!.text != _stored[id])
+        '$id shows "${editor.text}" and has "${_stored[id]}"',
     ];
   }
 
@@ -286,6 +311,35 @@ class Walk {
       if (!isLast) await _type();
     }
     trace.add('--- flushed\n    ${_look()}');
+  }
+
+  /// All is well by now: the note in front opens its title, which it does not
+  /// while it is on its way out, and on the phone it goes when it is asked to,
+  /// as do those behind it. Answers the first that does not.
+  Future<List<String>> leaveEach() async {
+    for (var pages = 0; app.editors.isNotEmpty; pages++) {
+      final editor = shown;
+      if (editor != null) {
+        if (!await editor.openTitle(tester)) {
+          return ['${noteOf(editor)} opens nothing'];
+        }
+        await _popInFront();
+      }
+      if (!isPhone || !_navigator.canPop()) break;
+      await _popInFront();
+      if (editor != null && editor.isMounted) {
+        return ['${noteOf(editor)} stays'];
+      }
+      if (pages > 50) return ['the pages stay'];
+    }
+    return const [];
+  }
+
+  Future<void> _popInFront() async {
+    unawaited(_navigator.maybePop());
+    await SeatedEditorHarness.settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await SeatedEditorHarness.settle(tester, rounds: 1);
   }
 
   /// The words that stand in another of the first notes than their own.
@@ -366,7 +420,8 @@ class Walk {
   /// ahead of a read that was asked for at the first.
   final Set<String> _unread = {};
 
-  Future<bool> _begin(int pick) async {
+  /// [goesBack] where it takes its last change back.
+  Future<bool> _begin(int pick, {bool goesBack = false}) async {
     if (_transaction != null || _announcing != null) return false;
     if (_isAway || shelf.isClosed) return false;
     final ids = synced.keys.toList()..sort();
@@ -375,6 +430,7 @@ class Walk {
         ? _latest!
         : ids[pick % ids.length];
     if (shelf.loadGate == null && shelf.heldReads == null) _unread.clear();
+    if (goesBack && !_former.containsKey(id)) return false;
     // A page of changes has a note once, and at times more notes than one.
     final changed = [
       ...{id, if (pick ~/ 7 % 4 == 0) ids[pick ~/ 3 % ids.length]},
@@ -384,16 +440,17 @@ class Walk {
     // What was sent before it lands before it reads.
     await _breathe(1);
     _transaction = [
-      for (final (i, id) in changed.indexed) _mergeInto(id, pick + 10 * i),
+      for (final (i, id) in changed.indexed)
+        _mergeInto(id, pick + 10 * i, former: goesBack ? _former[id] : null),
     ];
     return true;
   }
 
-  Merge _mergeInto(String id, int pick) {
+  Merge _mergeInto(String id, int pick, {String? former}) {
     final local = shelf.live[id];
     final isPending = local != null && local != synced[id];
-    final isDelete = pick ~/ 10 % 8 == 0;
-    final body = isDelete ? null : '${synced[id]} r${++_words};';
+    final isDelete = former == null && pick ~/ 10 % 8 == 0;
+    final body = isDelete ? null : former ?? '${synced[id]} r${++_words};';
     var claimed = false;
     String? copy;
     if (isPending && local != (body ?? '')) {
@@ -454,6 +511,8 @@ class Walk {
           : shelf.announceBuried(id);
     }
     final merged = shelf.commitMerge(id, body, title: merge.title);
+    givenUp.addAll(wordsIn(synced[id]).difference(wordsIn(body)));
+    _former[id] = synced[id]!;
     synced[id] = body;
     for (final word in wordsIn(body)) {
       written.putIfAbsent(word, () => id);
@@ -504,15 +563,28 @@ class Walk {
   Future<bool> _replace(String Function(String? note) text) async {
     final editor = shown;
     if (editor == null || editor.text.isEmpty) return false;
-    givenUp.addAll(wordsIn(editor.text));
+    takenOut.addAll(wordsIn(editor.text));
     await editor.replaceAll(tester, text(noteOf(editor)));
+    return true;
+  }
+
+  /// The text goes to one it was before, which may be the one that is stored
+  /// or the one a write that is out has replaced.
+  Future<bool> _goBack({required bool on}) async {
+    final editor = shown;
+    if (editor == null || !(on ? editor.canRedo : editor.canUndo)) return false;
+    final before = wordsIn(editor.text);
+    on ? await editor.redo(tester) : await editor.undo(tester);
+    takenOut
+      ..addAll(before)
+      ..removeAll(wordsIn(editor.text));
     return true;
   }
 
   Future<bool> _rename(int pick) async {
     final editor = shown;
-    if (editor == null) return false;
-    await editor.rename(tester, pick.isEven ? 'Named $pick' : 'Taken');
+    if (editor == null || !await editor.openTitle(tester)) return false;
+    await Editor.enterTitle(tester, pick.isEven ? 'Named $pick' : 'Taken');
     return true;
   }
 
@@ -549,6 +621,22 @@ class Walk {
     bool isMeant(String id) => shelf.titleOf(id) == title;
     if (ids.where(isMeant).any(_wouldHideText)) return false;
     editor.tapWikiLink(title);
+    return true;
+  }
+
+  /// The note's *Open folder*, whose folder is gone: that leads to the root,
+  /// which is always there. On the phone it is a way out, and takes every page
+  /// between along.
+  bool _folder() {
+    final editor = shown;
+    if (editor == null || _isAway) return false;
+    app.folders.nearest = '';
+    final page = find.byElementPredicate((e) => identical(e, editor.page));
+    tester
+        .widget<NoteOverflowMenu>(
+          find.descendant(of: page, matching: find.byType(NoteOverflowMenu)),
+        )
+        .onOpenFolder();
     return true;
   }
 
@@ -778,6 +866,10 @@ class Walk {
         return _replace((_) => '');
       case 'replace':
         return _replace((note) => 'anew ${_newWord('t', note)}');
+      case 'undo':
+        return _goBack(on: false);
+      case 'redo':
+        return _goBack(on: true);
       case 'rename':
         return _rename(pick);
       case 'open':
@@ -790,6 +882,8 @@ class Walk {
         if (isPhone || isHidden || _isCovered) return false;
         unawaited(AppNavigator.goBack());
         return true;
+      case 'folder':
+        return _folder();
       case 'section':
         return _section(pick);
       case 'taken away':
@@ -829,6 +923,9 @@ class Walk {
         return _announce();
       case 'merge':
         return await _begin(pick) && _commit() && _announce();
+      case 'take back':
+        if (!await _begin(pick, goesBack: true)) return false;
+        return pick.isOdd || _commit() && _announce();
       case 'hold updates':
         return _hold(
           () => shelf.updateGate,
@@ -1114,6 +1211,10 @@ void editorWalks({
         check('lost with nothing unwritten', walk.lostAtRest);
         check('a quit asked for nothing', walk.needless);
         check('misplaced', walk.misplaced);
+        if (!walk.isOver) {
+          check('not as shown', walk.unlikeShown);
+          check('stuck', await walk.leaveEach());
+        }
         if (kept.containsKey(name)) check('found nothing to do', walk.undone);
       } catch (e, st) {
         wrong.add('threw: $e\n$st');
