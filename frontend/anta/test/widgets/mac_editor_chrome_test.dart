@@ -20,6 +20,7 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/checkbox_toggle_info.dart';
 import 'package:anta/models/dev_options.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
@@ -708,6 +709,129 @@ void main() {
           }
         });
 
+        testNote('the empty line behind the last line break counts as the one '
+            'before it', (tester) async {
+          app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
+          final editor = await mountLong(tester);
+          await editor.moveCaret(tester, 0, line: 80);
+          await toggle(tester, editor);
+          await readOn(tester, 100000);
+          await toggle(tester, editor);
+          expect((editor.caretLine, editor.caret), (80, 0));
+          expect(editor.linesShown, contains(80));
+
+          await toggle(tester, editor);
+          await readOn(tester, -100000);
+          await toggle(tester, editor);
+          expect(editor.caretLine, 0);
+          expect(editor.linesShown, contains(0));
+        });
+
+        testNote('has a selection longer than the view at the end it was left '
+            'at', (tester) async {
+          final editor = await mountLong(tester);
+          final text = tester
+              .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+              .controller;
+          for (final (from, to) in const [(3, 60), (70, 12)]) {
+            final selection = text.selection = CodeLineSelection(
+              baseIndex: from,
+              baseOffset: 0,
+              extentIndex: to,
+              extentOffset: 5,
+            );
+            text.makeCursorCenterIfInvisible();
+            await settle(tester);
+            final shown = editor.linesShown.toList();
+            expect(shown, contains(to));
+            await toggle(tester, editor);
+            await toggle(tester, editor);
+            expect(text.selection, selection);
+            expect(editor.linesShown, shown);
+          }
+        });
+
+        testNote('has all of it though a box was ticked, which an undo takes '
+            'back alone', (tester) async {
+          app.shelf.put(
+            'long',
+            [
+              for (var i = 0; i < 80; i++)
+                i % 5 == 0 ? '- [ ] task $i' : _paragraph(i),
+            ].join('\n'),
+          );
+          final editor = await mountLong(tester);
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 7, line: 42);
+          // Which brings the caret's line into the view.
+          await toggle(tester, editor);
+          await toggle(tester, editor);
+          final before = editor.text;
+          final shown = editor.linesShown.toList();
+
+          await toggle(tester, editor);
+          final box = before.indexOf('[ ] task 10');
+          tester.widget<SourceMappedMarkdownView>(view).onCheckboxToggle!(
+            CheckboxToggleInfo(start: box, end: box + 3, replacement: '[x]'),
+          );
+          await settle(tester);
+          await toggle(tester, editor);
+          expect(
+            editor.text,
+            before.replaceFirst('[ ] task 10', '[x] task 10'),
+          );
+          expect((editor.caretLine, editor.caret), (42, 7));
+          expect(editor.linesShown, shown);
+
+          await editor.undo(tester);
+          expect(editor.text, before);
+          expect((editor.caretLine, editor.caret), (42, 7));
+        });
+
+        testNote('has it by a second press while a long note still slides in', (
+          tester,
+        ) async {
+          app.shelf.put(
+            'long',
+            [for (var i = 0; i < 800; i++) _paragraph(i)].join('\n'),
+          );
+          final editor = await mountLong(tester);
+          await editor.moveCaret(tester, 7, line: 400);
+          for (final frames in const [0, 3, 6, 11]) {
+            editor.togglePreview();
+            await tester.pump();
+            for (var i = 0; i < frames; i++) {
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            expect(editor.isTextShown, isFalse);
+            await toggle(tester, editor);
+            expect(
+              (editor.caretLine, editor.caret),
+              (400, 7),
+              reason: 'after $frames frames',
+            );
+            expect(editor.linesShown, contains(400));
+          }
+
+          // Whoever goes on once it is there reads, and whoever puts a finger
+          // on it before it has begun.
+          for (final isStopped in const [false, true]) {
+            await editor.moveCaret(tester, 7, line: 400);
+            if (isStopped) {
+              editor.togglePreview();
+              await tester.pump();
+              await tester.tap(view);
+              await settle(tester);
+            } else {
+              await toggle(tester, editor);
+            }
+            await readOn(tester, 6000);
+            await toggle(tester, editor);
+            expect(editor.caretLine, isNot(400), reason: '$isStopped');
+            expect(editor.linesShown, contains(editor.caretLine));
+          }
+        });
+
         testNote('so it has after a look about, and goes along with who reads '
             'on', (tester) async {
           final editor = await mountLong(tester);
@@ -1308,10 +1432,15 @@ void main() {
       await suggest(tester);
       expect(suggestions, findsOne);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
       await settle(tester);
       expect(text.controller.selection.isCollapsed, isTrue);
       await suggest(tester);
+      // Held down it ends the one thing it was pressed for.
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(suggestions, findsOne);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);

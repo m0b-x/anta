@@ -439,6 +439,9 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     return found;
   }
 
+  /// The line [scrollToLineIndex] is sliding to, until it is there.
+  int? _slidingTo;
+
   /// Scrolls to show a specific line index.
   /// Used for syncing scroll position between editor and preview.
   Future<bool> scrollToLineIndex(
@@ -467,11 +470,18 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         : 0.1;
 
     if (animate) {
-      _itemScrollController.scrollTo(
-        index: chunkIndex,
-        duration: duration,
-        curve: Curves.easeInOut,
-        alignment: alignment,
+      _slidingTo = lineIndex;
+      unawaited(
+        _itemScrollController
+            .scrollTo(
+              index: chunkIndex,
+              duration: duration,
+              curve: Curves.easeInOut,
+              alignment: alignment,
+            )
+            .whenComplete(() {
+              if (_slidingTo == lineIndex) _slidingTo = null;
+            }),
       );
     } else {
       _itemScrollController.jumpTo(index: chunkIndex, alignment: alignment);
@@ -481,12 +491,17 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
   }
 
   /// Whether the reader is still about where [scrollToLineIndex] brings them
-  /// for [line]: its chunk begins in view, which is all there is to see of one
-  /// taller than the view, or the row the line starts with is there.
+  /// for [line], or on the way there: its chunk begins in view, which is all
+  /// there is to see of one taller than the view, or the row the line starts
+  /// with is there.
   bool isNearLine(int line) {
     final builder = _builder;
     final view = context.findRenderObject();
     if (builder == null || view is! RenderBox || !view.hasSize) return false;
+    if (line == _slidingTo) return true;
+    // The empty line behind the last line break is none of the builder's: it
+    // is where the one before it ends.
+    line = min(line, max(0, builder.lineCount - 1));
     final chunk = builder.chunkIndexForLine(line);
     for (final position in _itemPositionsListener.itemPositions.value) {
       if (position.index != chunk) continue;
@@ -691,7 +706,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     final debugEnabled = showColors || showBorders;
 
     // SelectionArea enables text selection across all chunks
-    final Widget view = SelectionArea(
+    final Widget list = SelectionArea(
       child: ScrollablePositionedList.builder(
         itemScrollController: _itemScrollController,
         itemPositionsListener: _itemPositionsListener,
@@ -784,6 +799,9 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         },
       ),
     );
+    // A finger ends the slide, before it has begun as well: the list then says
+    // nothing of it.
+    final view = Listener(onPointerDown: (_) => _slidingTo = null, child: list);
     if (!MacLayout.active) return view;
     // The margins and the space under the text are the text's own, as they
     // are in the editor; a paragraph's cursor covers its glyphs alone.

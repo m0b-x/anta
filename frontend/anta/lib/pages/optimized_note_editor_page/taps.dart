@@ -121,20 +121,26 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       return;
     }
     final text = _contentController.text;
-    final startLine = TextPositionUtils.getLineFromOffset(text, info.start);
-    final startCol = TextPositionUtils.getColumnFromOffset(text, info.start);
-    final endLine = TextPositionUtils.getLineFromOffset(text, info.end);
-    final endCol = TextPositionUtils.getColumnFromOffset(text, info.end);
+    final lines = _contentController.codeLines;
+    final line = TextPositionUtils.getLineFromOffset(text, info.start);
+    final column = TextPositionUtils.getColumnFromOffset(text, info.start);
 
-    // Select the checkbox bracket range [x] or [ ] and replace atomically
+    // One value change, as a box ticked in the text is: the caret and the
+    // text's place are what the way back from the preview leads to.
     _contentController.runRevocableOp(() {
-      _contentController.selection = CodeLineSelection(
-        baseIndex: startLine,
-        baseOffset: startCol,
-        extentIndex: endLine,
-        extentOffset: endCol,
+      _contentController.value = CodeLineEditingValue(
+        codeLines: lines.replaceLine(
+          line,
+          lines[line].copyWith(
+            text: lines[line].text.replaceRange(
+              column,
+              column + info.end - info.start,
+              info.replacement,
+            ),
+          ),
+        ),
+        selection: _contentController.selection,
       );
-      _contentController.replaceSelection(info.replacement);
     });
     _saves.markChanged();
 
