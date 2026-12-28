@@ -776,7 +776,12 @@ class NoteSearchBarState extends State<NoteSearchBar>
                     ),
                   ),
                   const SizedBox(width: NoteSearchMetrics.macButtonGap),
-                  _MacStop.options.around(_OptionsMenu(options: _options)),
+                  _MacStop.options.around(
+                    AutomationId(
+                      identifier: SemanticsIds.editorFindOptions,
+                      child: _OptionsMenu(options: _options),
+                    ),
+                  ),
                 ],
               ),
             ),

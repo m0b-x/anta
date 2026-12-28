@@ -141,10 +141,12 @@ abstract final class SemanticsIds {
   static const String editorShare = 'editor-share';
 
   /// The find bar of a note on the Mac: the query's field, the count in it
-  /// that opens the list of matches, and the way out. The other buttons are
-  /// told by their labels.
+  /// that opens the list of matches, the options, whose label the list beside
+  /// the note has too, and the way out. The other buttons are told by their
+  /// labels.
   static const String editorFindField = 'editor-find-field';
   static const String editorFindCount = 'editor-find-count';
+  static const String editorFindOptions = 'editor-find-options';
   static const String editorFindClose = 'editor-find-close';
 
   /// The editor ⋮ menu's first entry, which names the note's folder and
