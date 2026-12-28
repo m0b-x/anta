@@ -19,10 +19,14 @@
     "a quit waits for a merge that a write is held behind":
       [["open", 0, 5], ["begin", 1, 5], ["reopen", 1, 5], ["quit", 0, 5], ["commit", 1, 5]],
     "another database opens while a note does":
-      [["open", 71, 5], ["open", 811, 4], ["away", 38, 3]]
+      [["open", 71, 5], ["open", 811, 4], ["away", 38, 3]],
+    "over the window, a word is typed while Back waits, with the note open under it as well":
+      [["over", 0, 5], ["open", 813, 2], ["open", 207, 4], ["conflict", 75, 0], ["pop", 945, 5], ["type", 929, 2], ["commit", 102, 4]]
   },
   "phone": {
     "a text of another device that could not be filed is there as the app ends":
-      [["open", 167, 5], ["fail creates", 963, 4], ["type", 968, 4], ["hold updates", 658, 2], ["link", 423, 4], ["begin", 32, 0], ["commit", 608, 2], ["wait 6", 877, 4]]
+      [["open", 167, 5], ["fail creates", 963, 4], ["type", 968, 4], ["hold updates", 658, 2], ["link", 423, 4], ["begin", 32, 0], ["commit", 608, 2], ["wait 6", 877, 4]],
+    "a word is typed while Back waits, with the note open under it as well":
+      [["open", 813, 2], ["open", 207, 4], ["conflict", 75, 0], ["pop", 945, 5], ["type", 929, 2], ["commit", 102, 4]]
   }
 }

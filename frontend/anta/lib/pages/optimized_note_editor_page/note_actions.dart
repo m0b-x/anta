@@ -34,7 +34,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// that might never go, and what it holds waits in the [LateNoteWriter].
   bool get _mayLeave => _isWritten || !_isInItsDatabase();
 
-  /// How often [_writeToLeave] writes again because someone typed meanwhile.
+  /// How often a way out writes again because someone typed meanwhile.
   static const int _leaveRounds = 3;
 
   /// What the Mac's shell asks before it takes the page out of its column:
@@ -362,6 +362,51 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     return metadata;
   }
 
+  /// The way out of a page that is a route of its own, by Back or to its
+  /// folder: [go] once the text is stored, and what the page holds of a deleted
+  /// note is kept.
+  ///
+  /// [_isExiting] is held for all of it: a second Back would run it again, and
+  /// a remote delete arriving while [go] runs would still reach
+  /// [_leaveRemotelyDeleted] and pop a second route (R19). Whoever is still
+  /// there at the end stays after all, a [go] that threw included: nothing
+  /// strands the person on a page that opens and leaves nothing.
+  Future<void> _wayOut(FutureOr<void> Function() go) async {
+    _isExiting = true;
+    try {
+      try {
+        await _saveBeforeExit();
+      } catch (e) {
+        debugPrint('[NoteEditor] save before exit failed: $e');
+      }
+      if (!mounted || !await _keptDeletedNotesText()) return;
+      await _storeTypedMeanwhile();
+      if (!mounted) return;
+      await go();
+    } finally {
+      // With or without something over it: the route is there, or its page's
+      // own drawer took the pop.
+      if (mounted && (ModalRoute.of(context)?.isActive ?? false)) _stay();
+    }
+  }
+
+  /// Stores what was typed while the way out waited for a merge or a slow disk.
+  /// The page beneath may be of the same note, which it reads again as it is
+  /// uncovered: it would write over what lands after that.
+  Future<void> _storeTypedMeanwhile() async {
+    try {
+      for (
+        var round = 0;
+        round < _leaveRounds && !_saves.isWritten && !_saves.writeFailed;
+        round++
+      ) {
+        await _saves.flush();
+      }
+    } catch (e) {
+      debugPrint('[NoteEditor] typed on the way out, not stored: $e');
+    }
+  }
+
   /// The page stays after all, and what its way out kept from it is made good.
   void _stay() {
     _isExiting = false;
@@ -372,11 +417,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   /// Returns to the folder this note lives in, playing one transition even
   /// when the note was reached through a chain of wiki links.
   ///
-  /// [_isExiting] is held for the whole way out, as the `PopScope` handler
-  /// holds it: a remote delete arriving while `popToFolder` runs would
-  /// otherwise still reach [_leaveRemotelyDeleted] and pop a second route
-  /// (R19). Nothing calls that way off, as nothing does Back's: the door is
-  /// shut before the save.
+  /// Nothing calls that way off, as nothing does Back's: the door is shut
+  /// before the save.
   ///
   /// A note can sit under a deleted folder until the sync repair re-files it:
   /// the row then opens the nearest live folder, the root when there is none,
@@ -389,24 +431,14 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
   Future<void> _goToFolder(ValueGetter<bool> mayOpen) async {
     if (_isSeated) return _openFolderFromSeat(mayOpen);
     if (!mayOpen()) return;
-    _isExiting = true;
-    try {
-      await _saveBeforeExit();
-    } catch (e) {
-      debugPrint('[NoteEditor] save before open folder failed: $e');
-    }
-    if (!mounted) return;
-    if (!await _keptDeletedNotesText()) return _stay();
-    if (!mounted) return;
-    final folderId = await GetIt.I<FolderStorageService>().nearestLiveFolderId(
-      _folderId,
-    );
-    if (!mounted) return;
-    // A page that has come over the note would go with it.
-    if (!_isFrontmost) return _stay();
-    if (folderId.isEmpty) {
-      await AppNavigator.popToAncestor(context);
-    } else {
+    await _wayOut(() async {
+      final folders = GetIt.I<FolderStorageService>();
+      final folderId = await folders.nearestLiveFolderId(_folderId);
+      // A page that has come over the note would go with it.
+      if (!mounted || !_isFrontmost) return;
+      if (folderId.isEmpty) return AppNavigator.popToAncestor(context);
+      // The Mac's shell asks for the folder after a read, and lets that go
+      // where anything else opened meanwhile.
       await AppNavigator.popToFolder(
         context,
         folderId: folderId,
@@ -415,11 +447,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
         // the folder page.
         fromPartner: folderId == _folderId && _readOnly ? true : null,
       );
-    }
-    // The Mac's shell asks for the folder after a read, and lets that go where
-    // anything else opened meanwhile: the page is still there then, with or
-    // without something over it.
-    if (mounted && (ModalRoute.of(context)?.isActive ?? false)) _stay();
+    });
   }
 
   /// [_openFolder] for a seated page, which only asks for the folder. Where

@@ -12,6 +12,7 @@ import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/shell_controller.dart';
@@ -251,6 +252,9 @@ class Walk {
   /// Why a quit asked the person though all was stored.
   final List<String> needless = [];
 
+  /// The pages that did nothing on being asked, with all well.
+  final List<String> dead = [];
+
   final List<String> trace = [];
 
   /// How often each step found something to be done to.
@@ -289,11 +293,23 @@ class Walk {
     ];
   }
 
+  /// The notes deleted in the list so far, some of which a merge has brought
+  /// back.
+  final Set<String> _deletedInList = {};
+
   /// The note in front, where what it shows is not what is stored of it.
+  ///
+  /// A page on the phone does not say that it shows the new note by now in which
+  /// it kept its text of a deleted one.
   List<String> get unlikeShown {
     final editor = shown;
     final id = editor == null ? null : noteOf(editor);
     if (id == null || !_stored.containsKey(id)) return const [];
+    if (isPhone &&
+        _deletedInList.contains(id) &&
+        shelf.created.any((kept) => _stored[kept] == editor!.text)) {
+      return const [];
+    }
     return [
       if (editor!.text != _stored[id])
         '$id shows "${editor.text}" and has "${_stored[id]}"',
@@ -499,27 +515,69 @@ class Walk {
   /// Stores [merge], and answers what announces it.
   void Function() _store(Merge merge) {
     final id = merge.id;
+    final body = merge.body;
+    final giveUpUndone = _giveUp(id, before: synced[id]!, after: body);
     if (merge.copy case final copy?) {
       shelf.put('copy-${++_copies}', copy, title: 'Copy $_copies of $id');
     }
-    final body = merge.body;
     if (body == null) {
-      givenUp.addAll(wordsIn(synced.remove(id)));
+      synced.remove(id);
       shelf.buryUnannounced(id);
-      return () => shelf.isClosed
-          ? shelf.announceUnread(id, null)
-          : shelf.announceBuried(id);
+      return () {
+        giveUpUndone();
+        shelf.isClosed
+            ? shelf.announceUnread(id, null)
+            : shelf.announceBuried(id);
+      };
     }
     final merged = shelf.commitMerge(id, body, title: merge.title);
-    givenUp.addAll(wordsIn(synced[id]).difference(wordsIn(body)));
     _former[id] = synced[id]!;
     synced[id] = body;
     for (final word in wordsIn(body)) {
       written.putIfAbsent(word, () => id);
     }
-    return () => shelf.isClosed
-        ? shelf.announceUnread(id, body)
-        : shelf.announceMerged(merged, body);
+    return () {
+      giveUpUndone();
+      shelf.isClosed
+          ? shelf.announceUnread(id, body)
+          : shelf.announceMerged(merged, body);
+    };
+  }
+
+  /// What the other device does away with in [id] is given up, but for what a
+  /// text of here holds that it has not seen: that is kept whole, by the note
+  /// or beside it.
+  ///
+  /// Answers what gives up the rest as the change is announced: where an undo
+  /// has taken such a text back by then, the note takes the change.
+  void Function() _giveUp(
+    String id, {
+    required String before,
+    required String? after,
+  }) {
+    final gone = wordsIn(before).difference(wordsIn(after));
+    final unseen = [
+      for (final editor in app.editors)
+        if (editor.isMounted &&
+            editor.isReady &&
+            _isOurs(editor.page) &&
+            noteOf(editor) == id &&
+            editor.saveStatus != SaveStatus.saved)
+          editor,
+    ];
+    final kept = {
+      for (final text in [
+        shelf.live[id],
+        for (final editor in unseen) editor.text,
+      ])
+        if (text != before && text != after) ...wordsIn(text),
+    };
+    givenUp.addAll(gone.difference(kept));
+    return () {
+      if (unseen.any((editor) => editor.isMounted && editor.text == before)) {
+        givenUp.addAll(gone);
+      }
+    };
   }
 
   bool _rollBack() {
@@ -583,10 +641,23 @@ class Walk {
 
   Future<bool> _rename(int pick) async {
     final editor = shown;
-    if (editor == null || !await editor.openTitle(tester)) return false;
+    if (editor == null) return false;
+    for (var i = 0; !await editor.openTitle(tester); i++) {
+      if (!_isStillWith(editor)) return false;
+      if (i == 4) {
+        dead.add('${noteOf(editor)} opened no title');
+        return false;
+      }
+      await SeatedEditorHarness.settle(tester);
+    }
     await Editor.enterTitle(tester, pick.isEven ? 'Named $pick' : 'Taken');
     return true;
   }
+
+  /// Whether [editor] is in front with all well. A page that then answers
+  /// nothing is on its way out, and has gone in a moment.
+  bool _isStillWith(Editor editor) =>
+      _isWell && identical(shown?.page, editor.page);
 
   bool _open(int pick, {bool isNew = false}) {
     // One that cannot be read shows an error, and nobody types in it.
@@ -626,17 +697,30 @@ class Walk {
 
   /// The note's *Open folder*, whose folder is gone: that leads to the root,
   /// which is always there. On the phone it is a way out, and takes every page
-  /// between along.
-  bool _folder() {
+  /// between along. At times nothing comes in between, and the note has to go,
+  /// unless it stands beside that folder's list already.
+  Future<bool> _folder(int pick) async {
     final editor = shown;
     if (editor == null || _isAway) return false;
     app.folders.nearest = '';
+    final isBeside =
+        PageSeat.of(editor.page) is ColumnSeat &&
+        app.shell.controller.section == null;
     final page = find.byElementPredicate((e) => identical(e, editor.page));
     tester
         .widget<NoteOverflowMenu>(
           find.descendant(of: page, matching: find.byType(NoteOverflowMenu)),
         )
         .onOpenFolder();
+    if (pick.isEven || isBeside) return true;
+    for (var i = 0; _isStillWith(editor); i++) {
+      if (i == 20) {
+        dead.add('${noteOf(editor)} did not go to its folder');
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+      await SeatedEditorHarness.settle(tester, rounds: 1);
+    }
     return true;
   }
 
@@ -746,6 +830,7 @@ class Walk {
   }
 
   void _deleteInList(String id) {
+    _deletedInList.add(id);
     givenUp.addAll(wordsIn(shelf.live[id]));
     // What was merged into it goes with it, where no copy holds that yet.
     givenUp.addAll([
@@ -883,7 +968,7 @@ class Walk {
         unawaited(AppNavigator.goBack());
         return true;
       case 'folder':
-        return _folder();
+        return _folder(pick);
       case 'section':
         return _section(pick);
       case 'taken away':
@@ -1215,6 +1300,7 @@ void editorWalks({
           check('not as shown', walk.unlikeShown);
           check('stuck', await walk.leaveEach());
         }
+        check('stuck on the way', walk.dead);
         if (kept.containsKey(name)) check('found nothing to do', walk.undone);
       } catch (e, st) {
         wrong.add('threw: $e\n$st');

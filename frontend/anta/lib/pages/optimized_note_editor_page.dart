@@ -706,22 +706,8 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
             if (_isExiting) {
               return;
             }
-            _isExiting = true;
-            // `canPop` is false, so this callback is the only way out:
-            // a save that throws must never strand the user on the page.
-            try {
-              await _saveBeforeExit();
-            } catch (e) {
-              debugPrint('[NoteEditor] save before exit failed: $e');
-            }
-            if (!context.mounted) return;
-            if (!await _keptDeletedNotesText()) return _stay();
-            if (!context.mounted) return;
-            AppNavigator.pop(context);
-            if (context.mounted &&
-                (ModalRoute.of(context)?.isCurrent ?? false)) {
-              _stay();
-            }
+            // `canPop` is false, so this callback is the only way out.
+            await _wayOut(() => AppNavigator.pop(context));
           },
           child: Scaffold(
             key: _scaffoldKey,

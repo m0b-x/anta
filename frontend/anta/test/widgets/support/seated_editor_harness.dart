@@ -1177,12 +1177,17 @@ class Editor {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  static final Finder _titleField = find.descendant(
+    of: find.byType(Dialog),
+    matching: find.byType(EditableText),
+  );
+
   /// Presses the title in the bar. Whether its dialog comes: a page on its way
-  /// out opens nothing.
+  /// out, or one that something has come over, opens nothing.
   Future<bool> openTitle(WidgetTester tester) async {
     tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
     await _slide(tester);
-    return find.byType(Dialog).evaluate().isNotEmpty;
+    return _titleField.evaluate().isNotEmpty;
   }
 
   /// Gives the note [title] through the bar's rename dialog.
@@ -1193,13 +1198,7 @@ class Editor {
 
   /// What [rename] does once the dialog is there.
   static Future<void> enterTitle(WidgetTester tester, String title) async {
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(Dialog),
-        matching: find.byType(EditableText),
-      ),
-      title,
-    );
+    await tester.enterText(_titleField, title);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await _slide(tester);
   }
