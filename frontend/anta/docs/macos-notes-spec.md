@@ -120,8 +120,8 @@ Root: no chevron, glyph at 8, label at 32. Top folder: chevron in a 12 slot at 8
 
 | Element | Value | Constant |
 | --- | --- | --- |
-| Size | 200 × 28; 140 × 28 while the sidebar is folded. The shell reserves it through `ToolbarEnds.trailing` | `searchFieldWidth`, `searchFieldHeight`; new `searchFieldNarrowWidth` 140 |
-| Resting | fill `surfaceContainerHigh`, radius 14, no border; `search_rounded` 14 `onSurfaceVariant` at start 10, then 6; hint `search` 13 `onSurfaceVariant` | `searchFieldGlyph` |
+| Size | 200 × 28 where the detail has 560 or more, else 140 × 28 (N50). The shell reserves it through `ToolbarEnds.trailing` | `searchFieldWidth`, `searchFieldHeight`, `searchFieldNarrowWidth`, `searchFieldWideFrom` |
+| Resting | fill `surfaceContainerHigh`, radius 14, no border; `search_rounded` 14 `onSurfaceVariant` at start 10, then 6; hint `searchNotes`, in the narrow field `search`, 13 `onSurfaceVariant` | `searchFieldGlyph` |
 | Focused | the same, with a 2 pt `primary` ring inside its edge | `focusRingWidth` |
 | With text | 13 `onSurface`; clear `cancel_rounded` 14 `onSurfaceVariant` in a 28 square at the end, only while there is text | |
 
@@ -161,7 +161,7 @@ One form, centred in its column: glyph 40 `outline`, 12, text 13 / w400 `onSurfa
 | Path line, chips, section labels | grow with the zoom; the path line and the strip push the list down |
 | Sidebar count | not painted from 1.3, on All notes and on every folder, but still spoken: the name needs the room (128 pt instead of 105) |
 | Result row | from 1.5, three lines: title, folder, snippet, so that the hit stays in view; 119 at 2.0 |
-| Under `foldWidth` (1000) | the sidebar folds: the shorter button sets of §2 and §5, the field at 140 |
+| Under `foldWidth` (1000) | the sidebar folds: the shorter button sets of §2 and §5; the field is at 140 below 861, where the detail has less than 560 |
 
 ## 9. Semantics and strings
 
