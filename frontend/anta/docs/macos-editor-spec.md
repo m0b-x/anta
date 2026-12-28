@@ -32,7 +32,7 @@ Actions, from the left. No Search button (⌘F and the Edit menu), no menu butto
 - **One level deeper:** `ShellBackButton` stands at its own 8 inset; the title's target follows after `backTitleGap` 4. The back label takes at most a third of the bar and never more than 140 (D39), and its text scale stops where the title's does, 1.34, so the way back never reads larger than the title.
 - **Sidebar folded, no list:** the title starts after `ToolbarEnds`' reserved start; 22 is the minimum, not an addition. At 700 wide it starts at 149.
 - **Zoom:** the title's scale stops at 1.34 (`AppBar`'s own clamp). What gives way is the title, by ellipsis; status and actions keep their size.
-- **Semantics:** the title is a button, its label the note's name and its hint `editTitle`, which the tooltip says too (E40); on a read-only note it is plain text. New identifiers: `editor-title`, `editor-preview`, `editor-share`. Kept: `editor-more`, `shell-detail-back`.
+- **Semantics:** the title is a button, its label the note's name and its hint `editTitle`; the tooltip has both, the name whole (E40, E63). On a read-only note it is plain text, and the tooltip the name alone. New identifiers: `editor-title`, `editor-preview`, `editor-share`. Kept: `editor-more`, `shell-detail-back`.
 
 ## 2. States of a button, toolbar and row alike
 
@@ -101,7 +101,7 @@ It takes the markdown bar's row, at once and without a slide, and gives it back 
 - **Zoom:** field and count stop at 1.5, the two replace labels at 1.3; the field shrinks before a button does.
 - **Matches in the text:** in the light `tertiary` at 0.18 over `surface`, the current one's opaque, for it is selected too; in the dark `primaryContainer` and the current one `tertiaryContainer`, as on the phone. In both a line of 2 in `tertiary` stands on the current one's edge; in the preview that one is `onTertiary` on `tertiary`.
 - **List of the matches:** a panel of 480, as tall as its rows up to 0.6 of the window. In the header, before the arrow of 28 that goes there, a field like the bar's, 112 wide, its text 12 from the edge, hint `matchNumberHint`; under it the number of the matches, or in `error` the numbers there are. Rows of 48 in one group: the line's number, 11.5 / w500 with tabular figures, in the room of the last one's, then the snippet in 13, two lines at most. The current row is `secondaryContainer` with the marker of the phone's at its start, the one the number leads to has a line in `primary`.
-- **Semantics:** as today; new identifiers `editor-find-field`, `editor-find-count`, `editor-find-close`. A field keeps its name with words in it, and *All* is spoken `replaceAllMatches`.
+- **Semantics:** as today; new identifiers `editor-find-field`, `editor-find-count`, `editor-find-options`, `editor-find-close`. A field keeps its name with words in it, and *All* is spoken `replaceAllMatches`.
 
 ## 5. The text
 
