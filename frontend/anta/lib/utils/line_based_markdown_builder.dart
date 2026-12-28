@@ -429,34 +429,31 @@ class LineBasedMarkdownBuilder {
 
   /// Get line index for a given source offset.
   int getLineIndexForOffset(int sourceOffset) {
-    if (_lineOffsets.length < 2) return 0;
-
     int low = 0;
-    int high = _lineOffsets.length - 2;
+    int high = _lineCount - 1;
 
-    while (low <= high) {
-      final mid = (low + high) >> 1;
-      final lineStart = _lineOffsets[mid];
-      final lineEnd = _lineOffsets[mid + 1];
-
-      if (sourceOffset < lineStart) {
+    while (low < high) {
+      final mid = (low + high + 1) >> 1;
+      if (sourceOffset < _lineOffsets[mid]) {
         high = mid - 1;
-      } else if (sourceOffset >= lineEnd) {
-        low = mid + 1;
       } else {
-        return mid;
+        low = mid;
       }
     }
 
-    return low.clamp(0, _lineOffsets.length - 2);
+    return low;
   }
 
   /// Get the source offset range for a given line index.
   List<int> getLineOffsetRange(int lineIndex) {
-    if (lineIndex < 0 || lineIndex >= _lineOffsets.length - 1) {
-      return [0, 0];
-    }
-    return [_lineOffsets[lineIndex], _lineOffsets[lineIndex + 1]];
+    if (lineIndex < 0 || lineIndex >= _lineCount) return [0, 0];
+    return [
+      _lineOffsets[lineIndex],
+      // Nothing follows a last line without a line break.
+      lineIndex + 1 < _lineOffsets.length
+          ? _lineOffsets[lineIndex + 1]
+          : _source.length,
+    ];
   }
 
   /// Get the source offset range for a given chunk index.

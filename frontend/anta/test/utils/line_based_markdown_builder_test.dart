@@ -22,6 +22,38 @@ import '../goldens/support/golden_fonts.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('every offset of a source lies in the line it is written in, the last '
+      'one too where no line break ends it', () {
+    for (final source in const [
+      '',
+      'one',
+      'one\n',
+      'one\ntwo',
+      'one\ntwo\n',
+      '\n',
+      '\n\n',
+      '\n\none',
+      'one\n\nthree',
+    ]) {
+      final builder = _builder(_Calls())..prepare(source);
+      final ends = source.endsWith('\n');
+      final lines = source.split('\n');
+      if (ends) lines.removeLast();
+      var start = 0;
+      for (final (index, line) in lines.indexed) {
+        final isLast = index == lines.length - 1;
+        final end = start + line.length + (isLast && !ends ? 0 : 1);
+        expect(builder.getLineOffsetRange(index), [start, end]);
+        for (var offset = start; offset < end; offset++) {
+          expect(builder.getLineIndexForOffset(offset), index);
+        }
+        start = end;
+      }
+      expect(start, source.length);
+      expect(builder.getLineIndexForOffset(source.length), lines.length - 1);
+    }
+  });
+
   group('nested tap zones', () {
     test('a ghost inside link text keeps its own tap', () {
       final calls = _Calls();

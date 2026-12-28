@@ -66,6 +66,8 @@ void main() {
         'tall': _tall,
         'many': List.filled(1001, 'x').join(' '),
         'forms': _forms,
+        'one': _one,
+        'last': '# Title\n\n$_one',
       },
     );
   });
@@ -1492,6 +1494,31 @@ void main() {
       await goes(AppCommandId.findPrevious, '3/4', 'far side', within: 2 * row);
     });
 
+    for (final (id, what) in const [
+      ('one', 'the one line of a note'),
+      ('last', 'the last line of a note'),
+    ]) {
+      testNote('does so in $what, which no line break ends', (tester) async {
+        await mountPreview(tester, id: id);
+        final before = drawn(tester, 'the link');
+        final row = drawn(tester, 'word');
+        await run(tester, AppCommandId.findInNote);
+        await look(tester, 'squat');
+        expect(inBar(find.text('1/2')), findsOne);
+        final seen = tester.getRect(view);
+        expect(drawn(tester, 'the link'), before);
+
+        await run(tester, AppCommandId.findNext);
+        expect(inBar(find.text('2/2')), findsOne);
+        final far = drawn(tester, 'far side');
+        expect(far.top - drawn(tester, 'the link').top, greaterThan(1000));
+        expect(
+          far.center.dy,
+          moreOrLessEquals(seen.center.dy, epsilon: 3 * row.height),
+        );
+      });
+    }
+
     testNote('goes to the match picked in the list once a search that is out '
         'has it', (tester) async {
       await mountPreview(tester, id: 'long');
@@ -2255,6 +2282,12 @@ const String _forms =
 final String _long = [
   for (var i = 0; i < 200; i++) i % 50 == 40 ? 'line $i squat' : 'line $i',
 ].join('\n');
+
+/// Two matches in addresses, which the preview does not draw, some views apart
+/// in one line, the first of them at its beginning.
+final String _one =
+    'intro [the link](https://squat.org) ${'word ' * 700}'
+    '[far side](https://squat.org) ${'word ' * 200}end';
 
 /// A match in view, then three the preview does not draw, each a view and more
 /// from the one before and all in its first few lines: an address behind long
