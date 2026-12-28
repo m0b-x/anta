@@ -27,11 +27,11 @@ From the top of the detail column: toolbar 52, one row of 36 with a 1 px hairlin
 Actions, from the left. No Search button (⌘F and the Edit menu), no menu button, no drawer.
 
 - **Preview**, only when the page can preview. A toggle: off `visibility_outlined`; on `visibility` in `onSecondaryContainer` over `secondaryContainer`. Tooltip `previewMarkdown` in both states, `selected` in the semantics. The filled glyph carries the state (the ground alone is 1.2 : 1 in light).
-- **Send a copy**, `share_outlined`, tooltip `shareNote`.
+- **Send a copy**, `share_outlined`, tooltip `shareNote`. In a column under 460 wide (`ShellMetrics.toolbarRoomyFrom`) in **More** alone, which has it at every width (E64).
 - **More**, `more_vert`, the existing `NoteOverflowMenu` without its Settings row.
 - **One level deeper:** `ShellBackButton` stands at its own 8 inset; the title's target follows after `backTitleGap` 4. The back label takes at most a third of the bar and never more than 140 (D39), and its text scale stops where the title's does, 1.34, so the way back never reads larger than the title.
 - **Sidebar folded, no list:** the title starts after `ToolbarEnds`' reserved start; 22 is the minimum, not an addition. At 700 wide it starts at 149.
-- **Zoom:** the title's scale stops at 1.34 (`AppBar`'s own clamp). What gives way is the title, by ellipsis; status and actions keep their size.
+- **Zoom:** the title's scale stops at 1.34 (`AppBar`'s own clamp). What gives way is the title, by ellipsis, after *Send a copy* in a narrow column; status and the other actions keep their size.
 - **Semantics:** the title is a button, its label the note's name and its hint `editTitle`; the tooltip has both, the name whole (E40, E63). On a read-only note it is plain text, and the tooltip the name alone. New identifiers: `editor-title`, `editor-preview`, `editor-share`. Kept: `editor-more`, `shell-detail-back`.
 
 ## 2. States of a button, toolbar and row alike
