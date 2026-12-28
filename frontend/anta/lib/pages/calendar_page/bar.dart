@@ -35,13 +35,15 @@ mixin _CalendarBar on _CalendarArrangement {
         buildWhen: (previous, current) =>
             _isLoaded(previous) != _isLoaded(current) ||
             _formatOf(previous) != _formatOf(current) ||
-            _selectedDayOf(previous) != _selectedDayOf(current),
+            _selectedDayOf(previous) != _selectedDayOf(current) ||
+            _focusedDayOf(previous) != _focusedDayOf(current),
         builder: (context, state) => CalendarToolbar(
           format: _formatOf(state),
           onFormatSelected: !_isLoaded(state) ? null : _changeFormat,
           // Inert until the calendar services have resolved, as the phone's
           // floating button is.
           selectedDay: _selectedDayOf(state),
+          isDayShown: state is! CalendarPageLoaded || _showsSelectedDay(state),
           appearance: _appearance,
           onAdd: (day) => _addEvent(context, day),
           onAddMenu: (day, at) => unawaited(_showAddMenu(context, day, at)),
@@ -216,6 +218,9 @@ bool _hasEvents(CalendarPageState state) =>
 
 DateTime? _selectedDayOf(CalendarPageState state) =>
     state is CalendarPageLoaded ? state.selectedDay : null;
+
+DateTime? _focusedDayOf(CalendarPageState state) =>
+    state is CalendarPageLoaded ? state.focusedDay : null;
 
 /// The grid's format as the view menu checks it. Month before the load,
 /// which is what the loaded state starts on.
