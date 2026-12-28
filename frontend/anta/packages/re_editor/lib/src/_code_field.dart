@@ -205,6 +205,10 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   /// before it then are; null where the scroll offset says it.
   _ViewTop? _pendingTop;
 
+  /// The line a call is still trying to bring into view; a later call that
+  /// moves the view ends its tries.
+  CodeLinePosition? _sought;
+
   /// Whether a press that was not claimed is down: until it is up it drags a
   /// selection, and the pointer says so over a link too.
   bool isPressed = false;
@@ -1159,15 +1163,63 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   }
 
   void _jumpVerticallyTo(double offset) {
+    _pendingTop = null;
+    _sought = null;
     final double? maxOffset = _verticalViewportSize;
     _verticalViewport.jumpTo(
         maxOffset == null ? max(0, offset) : min(max(0, offset), maxOffset));
   }
 
-  void makePositionVisible(CodeLinePosition position, [int tryCount = 0]) {
+  /// Whether line [index] is there and the last layout had no place for it.
+  bool _isOutOfWindow(int index) =>
+      index >= 0 &&
+      index < _codes.length &&
+      findDisplayParagraphByLineIndex(index) == null;
+
+  /// Has the next layout show the row of [position], [at] says where: 0 is
+  /// the view's top edge, 0.5 its middle, 1 its bottom edge.
+  ///
+  /// For a line the first jump has not brought. That one counts every line
+  /// beyond the window as a single row, so among wrapped paragraphs it stops
+  /// short of the line or goes past it, and going on like that took a frame a
+  /// try and could end with the line still out of sight. This goes by the
+  /// real heights, and only of the lines the view will have.
+  void _jumpToRow(CodeLinePosition position, {required double at}) {
+    _jumpToTop(_topForRow(position, at: at));
+  }
+
+  _ViewTop _topForRow(CodeLinePosition position, {required double at}) {
+    final IParagraph paragraph = _buildParagraph(position.index);
+    final double row = paragraph.getOffset(position.textPosition)?.dy ?? 0;
+    return _withinText(_placeFrom(position.index,
+        row - (size.height - paragraph.preferredLineHeight) * at));
+  }
+
+  /// Goes on with [position] once the next frame has laid out where the view
+  /// went, unless the view was moved elsewhere since or has gone.
+  void _tryAgainAfterLayout(CodeLinePosition position, VoidCallback again) {
+    _sought = position;
+    SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
+      final ViewportOffset viewport = _verticalViewport;
+      if (!identical(_sought, position) ||
+          (viewport is ScrollPosition &&
+              viewport.context.notificationContext == null)) {
+        return;
+      }
+      again();
+    });
+  }
+
+  /// Scrolls no further than it takes to have the caret's line at [position]
+  /// in view. [isBelow] is for the tries after the first: the line was below
+  /// the view when it was asked for, and so comes in at the bottom edge.
+  void makePositionVisible(CodeLinePosition position,
+      [int tryCount = 0, bool isBelow = false]) {
     final Offset? offset = calculateTextPositionViewportOffset(position);
     if (offset == null) {
-      if (_displayParagraphs.isNotEmpty) {
+      if (tryCount > 0 && _isOutOfWindow(position.index)) {
+        _jumpToRow(position, at: isBelow ? 1 : 0);
+      } else if (_displayParagraphs.isNotEmpty) {
         final CodeLineRenderParagraph first = _displayParagraphs.first;
         if (position.index < first.index) {
           _jumpVerticallyTo(first.top +
@@ -1175,20 +1227,15 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         }
         final CodeLineRenderParagraph last = _displayParagraphs.last;
         if (position.index > last.index) {
+          isBelow = true;
           _jumpVerticallyTo(last.bottom -
               size.height +
               _preferredLineHeight * (position.index - last.index));
         }
       }
       if (tryCount < 10) {
-        SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
-          final ViewportOffset viewport = _verticalViewport;
-          if (viewport is ScrollPosition &&
-              viewport.context.notificationContext == null) {
-            return;
-          }
-          makePositionVisible(position, tryCount + 1);
-        });
+        _tryAgainAfterLayout(position,
+            () => makePositionVisible(position, tryCount + 1, isBelow));
       }
       return;
     }
@@ -1266,21 +1313,22 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     }
 
     final Offset? offset = calculateTextPositionViewportOffset(position);
-    final double? verticalTarget = _verticalCenteringTarget(position, offset);
-    if (verticalTarget != null) {
-      scrollViewport(_verticalViewport, verticalTarget);
+    if (tryCount > 0 && _isOutOfWindow(position.index)) {
+      _jumpToRow(position, at: 0.5);
+    } else {
+      final double? verticalTarget = _verticalCenteringTarget(position, offset);
+      if (verticalTarget != null) {
+        _pendingTop = null;
+        _sought = null;
+        scrollViewport(_verticalViewport, verticalTarget);
+      }
     }
     if (offset == null) {
       if (tryCount < 10) {
-        SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
-          final ViewportOffset viewport = _verticalViewport;
-          if (viewport is ScrollPosition &&
-              viewport.context.notificationContext == null) {
-            return;
-          }
-          makePositionCenterIfInvisible(position,
-              tryCount: tryCount + 1, animated: animated);
-        });
+        _tryAgainAfterLayout(
+            position,
+            () => makePositionCenterIfInvisible(position,
+                tryCount: tryCount + 1, animated: animated));
       }
       return;
     }
@@ -1312,11 +1360,12 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   /// coordinate space beyond the window — measured from the LAST displayed
   /// line and centred by SUBTRACTING half a viewport (adding it, from the
   /// first line, overshot by about two viewports and left the retry to walk
-  /// the scroll back — a visible flick). Once the line is laid out the
-  /// arithmetic is exact, and it uses the paragraph's own height: `offset`
-  /// is the caret top, so the bottom-edge test and the target both need
-  /// [lineHeightOfLine] or a scaled line stays half clipped after
-  /// re-centring.
+  /// the scroll back — a visible flick). It serves one jump: where that has
+  /// not brought the line, the next goes to the line's own row
+  /// ([_jumpToRow]). Once the line is laid out the arithmetic is exact, and
+  /// it uses the paragraph's own height: `offset` is the caret top, so the
+  /// bottom-edge test and the target both need [lineHeightOfLine] or a scaled
+  /// line stays half clipped after re-centring.
   ///
   /// Shared by [makePositionCenterIfInvisible] (a scroll after layout, with
   /// post-frame retries) and [_centerIfInvisibleInLayout] (a correction
@@ -1367,12 +1416,18 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   ///
   /// Loops because the first correction is only an estimate whenever the
   /// target lies outside the window (the space beyond it is flat by
-  /// design); once the line is laid out, one more pass centres it exactly
-  /// and the next finds nothing left to do. Bounded like the layout cycles
+  /// design); a line it has not brought is then built from by its own row,
+  /// and once the line is laid out, one more pass centres it exactly and the
+  /// next finds nothing left to do. Bounded like the layout cycles
   /// themselves — a line taller than half the viewport can never satisfy
   /// both edge tests.
   void _centerIfInvisibleInLayout(CodeLinePosition position) {
     for (int cycle = 0; cycle < _kMaxLayoutCycles; cycle++) {
+      if (cycle > 0 && _isOutOfWindow(position.index)) {
+        _placeAtTop(_topForRow(position, at: 0.5));
+        _updateDisplayRenderParagraphs();
+        return;
+      }
       final double? target = _verticalCenteringTarget(
           position, calculateTextPositionViewportOffset(position));
       if (target == null) {
@@ -1561,23 +1616,34 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     if (from == null) {
       return;
     }
-    final _LinePlace asked = _placeFrom(
-        from.index, from.inLine + (forward ? _pageHeight : -_pageHeight));
+    _jumpToTop(_withinText(_placeFrom(
+        from.index, from.inLine + (forward ? _pageHeight : -_pageHeight))));
+  }
+
+  /// [asked] as the top of the view, no further than the text's top and end.
+  _ViewTop _withinText(_LinePlace asked) {
     final int lastIndex = _codes.length - 1;
     final _LinePlace end = _placeFrom(lastIndex,
         _buildParagraph(lastIndex).height + paddingBottom - size.height);
     final _LinePlace top = asked.isAfter(end) ? end : asked;
     final double inLine =
         top.index == 0 ? max(top.inLine, -paddingTop) : top.inLine;
-    _pendingTop = _ViewTop(
+    return _ViewTop(
       index: top.index,
       offset: 0,
       below: inLine / _buildParagraph(top.index).preferredLineHeight,
     );
+  }
+
+  /// Moves the view to [top] with the next layout.
+  void _jumpToTop(_ViewTop top) {
+    final _LinePlace place = _placeOf(top);
+    _pendingTop = top;
+    _sought = null;
     // Through the viewport, which ends a fling and tells who follows the
     // offset; the layout then has the same offset show this very place.
     _verticalViewport
-        .jumpTo(top.index * _preferredLineHeight + paddingTop + inLine);
+        .jumpTo(place.index * _preferredLineHeight + paddingTop + place.inLine);
     markNeedsLayout();
   }
 
