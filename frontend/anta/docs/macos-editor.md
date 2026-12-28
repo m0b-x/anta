@@ -112,7 +112,7 @@ Survey area 4 in `docs/macos-program-survey.md` holds the rows by number, read a
   - `_isFrontmost` is for what opens, closes, writes late or can wait; `_isShown` for what is said once or never. No page asks the route when it is seated.
   - The counters' note is the shown page's (`_countersFollow`), null when none is; the bar's profile is resolved by each page as it opens and as it is shown again.
   - A pick, the way back and a section change announce the left note's text before the detail changes. A page taken away unasked (`leave`, a delete) cannot: its text goes through `LateNoteWriter`, one write later, or as many retries.
-  - The markdown bar has the detail's width, 400 points in the smallest window. A note's message sits at the bottom of both columns, over that bar.
+  - The markdown bar has the detail's width, 400 points in the smallest window.
 - **From what the list does to an open note (`e66c6dbb`, `e08e6e46`).** `_NoteEditorBeside` (`beside.dart`) hears it, in a column only.
   - A change says nobody's name, and the page's own writes come the same way: `NoteSaveCoordinator.adoptRename` tells them apart by the title the row was last announced with and the one that is out, `AutoSaveService.adoptTitle` makes the list's the saved one.
   - The title now changes without a keystroke: a bar that shows it reads `_titleController` in its `build`. `ColumnEntry.title`, the way back's label, follows by itself.
@@ -146,6 +146,16 @@ Survey area 4 in `docs/macos-program-survey.md` holds the rows by number, read a
   - Save is one more road into the save path, so the walks press it. They leave out two things: a second editor of a note over a first with text to write (§9), and a push between a merge and its announcement. The engine's single run has none; but `SyncEngine.reset()` does not wait for the run it stops, and what `afterPage` throws is logged and gone past. Neither was met.
   - `editor-preview` is the eye button's id in both states: a flow reads the state off View's check. `window key` with ⇧⌘ does nothing while the keys are in a list or in the preview; that is the probe (`post` in `MainFlutterWindow.swift`), the app answers a real key.
   - Not seen on a build: a partner's note, for which no fixture has one.
+- **From the close.** One profile build at 1280 × 800 and 120 Hz, in the Mac's layout and in the phone's, a note of 307,602 characters, semantics off, one run each on an idle machine:
+  - A letter is on the screen 8.7 ms after its press, the slowest of a hundred after 13.4 (the phone's layout: 8.4 and 15.0); at the note's end 8.0 and 14.4 (8.2 and 12.9). One frame in 139 and one in 169 took longer than the display's 8.3 ms, as in the phone's.
+  - ⏎, ⌫, an arrow held, Page Down and the wheel took no frame over that. A paste of 5,000 characters shows after 12 to 20 ms (33 to 73 in the phone's), its ⌘Z after 6 to 21.
+  - The note stands 379 to 394 ms after the press on its row, the short one beside it as well (214 to 228 in the phone's): the most of it is the fade, and no frame before it stood longer than 16 ms.
+  - Find: a letter after at most 12 ms, a step after 5.5, replacing a hundred words after 21 and taking them back after 13; one frame of 21 ms as the first letter is searched for, in both. The preview answers within 33 ms either way, with one or two frames of 15 to 24.
+  - With the semantics on, as every pass of the harness has them, a letter's frame costs 4.4 ms for 3.8 and is in time all the same.
+  - The preview gives back another place than it was entered from, on the phone too: `_togglePreviewMode` takes the preview's own scroll to the caret's line for the reader's, so the caret comes back at the top line. To compare with the line that was at the top right after entering would tell the two apart.
+  - Move's message is still centred under list and note, and a click on its Undo leaves the keys nowhere: `_moveNote` hands `MoveCoordinator` the page's `context`, not `_messageContext`.
+  - A letter typed in the last 72 points of the window, the room the messages have, puts its line into the middle of the view in one go (the fork's reference, "What the view does under a caret and a drag"). Escape does not close the suggestions, and the toolbar's title shows an arrow where the spec's §7 has the hand.
+  - A build's probes can be had in a profile build with `FLUTTER_XCODE_SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) DEBUG'`: without them nothing sizes the window, and the phone's layout opens at 800 × 600.
 - **Left by the seam, and where it lands here.** The editor's guard is the first a column meets: a pick that waits on it outlives the page it came from. A note bloc's `close()` must go on leaving the shared `NoteStorageService` alone (`optimized_note_bloc.dart:537`), and the markdown bar's bloc is still one for the whole app. The page sets `drawer:` whatever its seat (E2's chrome). No `autofocus` behind the loading state, or a note opened from a row takes the keys from the list a frame later (seam D41). The editor's own keys against the menu's, and Edit's items enabled only where they apply, are slice E5 (seam §9).
 
 ## 7. Slices
