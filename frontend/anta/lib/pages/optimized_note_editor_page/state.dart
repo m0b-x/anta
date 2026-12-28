@@ -136,6 +136,10 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// The claims a merge ends without announcing anything ([_onClaimReleased]).
   late final StreamSubscription<String> _claimReleases;
 
+  /// The merges as they are stored, ahead of their announcement
+  /// ([_onMergeStored]).
+  late final StreamSubscription<Set<String>?> _mergesStored;
+
   /// The census dropped — a share act, a merge, the shared reader — for the
   /// sign on a note of mine ([_refreshSharedSign]).
   late final StreamSubscription<void> _shareFactsChanges;

@@ -881,22 +881,30 @@ void main() {
           await settle(tester);
           expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
 
-          // Drawn from a text of before, it is no box of this one.
-          final tick = tester
-              .widget<SourceMappedMarkdownView>(view)
-              .onCheckboxToggle!;
-          for (final (start, end) in const [(7, 10), (10, 12), (29, 32)]) {
-            tick(
-              CheckboxToggleInfo(start: start, end: end, replacement: '[x]'),
-            );
-          }
-          await settle(tester);
-          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
           await SeatedEditorHarness.outlastAutoSave(tester);
           expect(
             app.shelf.bodyOf('long')!.replaceAll('\r', ''),
             'one\ntwo\n- [ ] three\n- [x] four',
           );
+        });
+
+        testNote('has no box ticked for one that was drawn from a text of '
+            'before, though another stands there by now', (tester) async {
+          app.shelf.put('long', '- [ ] one');
+          final editor = await mountLong(tester);
+          await toggle(tester, editor);
+          void tick() =>
+              tester.widget<SourceMappedMarkdownView>(view).onCheckboxToggle!(
+                const CheckboxToggleInfo(start: 2, end: 5, replacement: '[x]'),
+              );
+          await editor.replaceAll(tester, '- [ ] two\n- [ ] one');
+          tick();
+          await settle(tester);
+          expect(editor.text, '- [ ] two\n- [ ] one');
+
+          tick();
+          await settle(tester);
+          expect(editor.text, '- [x] two\n- [ ] one');
         });
 
         testNote('has it by a second press while a long note still slides in', (

@@ -2174,12 +2174,11 @@ void main() {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          final merge = app.shelf.commitMerge('a', 'theirs');
+          final tell = app.mergeUntold(tester, 'a', 'theirs');
           await app.hideWindow(tester);
           expect(app.shelf.bodyOf('a'), 'alpha typed');
 
-          app.shelf.announceMerged(merge, 'theirs');
-          await settle(tester);
+          await tell();
           expect(app.shelf.createdBodies, ['theirs']);
           expect(app.shelf.bodyOf('a'), 'alpha typed');
           expect(editor.text, 'alpha typed');
@@ -2211,14 +2210,13 @@ void main() {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          final merge = app.shelf.commitMerge('a', 'theirs');
+          final tell = app.mergeUntold(tester, 'a', 'theirs');
           await app.hideWindow(tester);
           app.windowComesBack(tester);
           expect(app.shelf.bodyOf('a'), 'alpha typed');
           await editor.rename(tester, 'Groceries');
 
-          app.shelf.announceMerged(merge, 'theirs');
-          await settle(tester);
+          await tell();
           expect(app.shelf.createdBodies, ['theirs']);
           expect(editor.text, 'alpha typed');
           await outlastAutoSave(tester);
@@ -2232,13 +2230,12 @@ void main() {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          final merge = app.shelf.commitMerge('a', 'theirs', title: 'Renamed');
+          final tell = app.mergeUntold(tester, 'a', 'theirs', title: 'Renamed');
           await app.hideWindow(tester);
           app.windowComesBack(tester);
 
           app.shelf.createGate = Completer<void>();
-          app.shelf.announceMerged(merge, 'theirs');
-          await settle(tester);
+          await tell();
           expect(find.text(l10n.syncNoteUpdatedElsewhere), findsNothing);
           app.shelf.createGate!.complete();
           await settle(tester);
@@ -2419,13 +2416,12 @@ void main() {
           await pump(tester);
           final editor = await app.openNote(tester, id: 'a');
           await editor.type(tester, ' typed');
-          final merge = app.shelf.commitMerge('a', 'theirs');
+          final tell = app.mergeUntold(tester, 'a', 'theirs');
           await app.hideWindow(tester);
           expect(app.shelf.bodyOf('a'), 'alpha typed');
           app.windowComesBack(tester);
           app.shelf.failsCreates = true;
-          app.shelf.announceMerged(merge, 'theirs');
-          await settle(tester);
+          await tell();
           await editor.type(tester, ' more');
 
           // Open again before the last text could be written under it.

@@ -147,6 +147,42 @@ const Mix conflicts = {
   'wait 31': 1,
 };
 
+/// A mix of pages that come over the note and go, while the other device writes
+/// in it.
+const Mix covers = {
+  'type': 24,
+  'save': 2,
+  'undo': 1,
+  'rename': 2,
+  'open': 8,
+  'link': 6,
+  'over': 10,
+  'dialog': 2,
+  'pop': 16,
+  'back': 3,
+  'folder': 1,
+  'section': 3,
+  'begin': 9,
+  'commit': 9,
+  'announce': 9,
+  'merge': 3,
+  'push': 1,
+  'hold updates': 3,
+  'free updates': 4,
+  'hold titles': 1,
+  'free titles': 2,
+  'hold reads': 5,
+  'free reads': 6,
+  'fail updates': 1,
+  'mend updates': 2,
+  'hide': 2,
+  'show': 3,
+  'quit': 1,
+  'killed': 2,
+  'wait 1': 4,
+  'wait 6': 8,
+};
+
 const int _stepCount = 60;
 
 List<Step> stepsOf(int seed, Mix mix) {
@@ -244,6 +280,7 @@ class Walk {
 
   /// The note of each page that is open, and how many have gone from each note
   /// with something still to come: a write that is held, a merge to be told of.
+  /// One that keeps a deleted note's text beside the engine's copy counts too.
   final Map<Element, String?> _pages = {};
   final Map<String, int> _left = {};
 
@@ -333,7 +370,8 @@ class Walk {
   /// file in time, where a later merge had it filed by then, and one that comes
   /// into a note a page has gone from early: what that page left to do is done
   /// behind it, and by the next page of the note once more. The engine files a
-  /// text at each merge that goes over it, which counts once.
+  /// text at each merge that goes over it, which counts once. A note's own text
+  /// is one of them, unless it came back to one it was before.
   List<String> get twice {
     if (_hasFailedReads) return const [];
     final made = <String, int>{};
@@ -342,6 +380,9 @@ class Walk {
       if (!_hasHeldCreates) ...{
         for (var i = 1; i <= _copies; i++) _stored['copy-$i'],
       },
+      if (!const ['undo', 'redo', 'take back'].any(did.containsKey))
+        for (final MapEntry(key: id, value: body) in _stored.entries)
+          if (id.length == 1) body,
     ]) {
       if (body == null || wordsIn(body).isEmpty) continue;
       made.update(body, (times) => times + 1, ifAbsent: () => 1);
@@ -360,18 +401,27 @@ class Walk {
   void _lookForGone() {
     final open = {
       for (final editor in app.editors)
-        if (editor.isMounted) editor.page: noteOf(editor),
+        if (editor.isMounted && !_isOnItsWayOut(editor))
+          editor.page: noteOf(editor),
     };
     if (!_isWell) {
       for (final MapEntry(key: page, value: id) in _pages.entries) {
-        if (id == null || open.containsKey(page)) continue;
-        _left.update(id, (pages) => pages + 1, ifAbsent: () => 1);
+        if (id != null && !open.containsKey(page)) _countLeft(id);
       }
     }
     _pages
       ..clear()
       ..addAll(open);
   }
+
+  void _countLeft(String id) =>
+      _left.update(id, (pages) => pages + 1, ifAbsent: () => 1);
+
+  static bool _isOnItsWayOut(Editor editor) =>
+      switch (PageSeat.of(editor.page)) {
+        RouteSeat(:final route) => !route.isActive,
+        _ => false,
+      };
 
   /// The window is hidden and comes back, twice: in between the person writes
   /// on, for the text on the screen may be older than the note's.
@@ -470,11 +520,13 @@ class Walk {
   List<String> get _liveIds => shelf.live.keys.toList()..sort();
 
   /// Whether the machine does as it is told, with no merge under way.
-  bool get _isWell =>
+  bool get _isWell => _isWorking && _announcing == null;
+
+  /// The same, though one may be stored that is still to be told of.
+  bool get _isWorking =>
       !_isAway &&
       !shelf.isClosed &&
       _transaction == null &&
-      _announcing == null &&
       !shelf.failsUpdates &&
       !shelf.failsCreates &&
       !shelf.failsReads &&
@@ -580,7 +632,12 @@ class Walk {
     if (body == null) {
       synced.remove(id);
       shelf.buryUnannounced(id);
+      // A page that has a title alone to write claims no text, and keeps it
+      // under that title: one more than the engine's copy.
+      var isKeptTwice = merge.copy != null && _unsavedOf(id).isNotEmpty;
       return () {
+        isKeptTwice |= merge.copy != null && _unsavedOf(id).isNotEmpty;
+        if (isKeptTwice) _countLeft(id);
         giveUpUndone();
         shelf.isClosed
             ? shelf.announceUnread(id, null)
@@ -614,15 +671,7 @@ class Walk {
     required String? after,
   }) {
     final gone = wordsIn(before).difference(wordsIn(after));
-    final unseen = [
-      for (final editor in app.editors)
-        if (editor.isMounted &&
-            editor.isReady &&
-            _isOurs(editor.page) &&
-            noteOf(editor) == id &&
-            editor.saveStatus != SaveStatus.saved)
-          editor,
-    ];
+    final unseen = _unsavedOf(id);
     final kept = {
       for (final text in [
         shelf.live[id],
@@ -637,6 +686,17 @@ class Walk {
       }
     };
   }
+
+  /// The pages of [id] that have something still to write.
+  List<Editor> _unsavedOf(String? id) => [
+    for (final editor in app.editors)
+      if (editor.isMounted &&
+          editor.isReady &&
+          _isOurs(editor.page) &&
+          noteOf(editor) == id &&
+          editor.saveStatus != SaveStatus.saved)
+        editor,
+  ];
 
   bool _rollBack() {
     final merges = _transaction;
@@ -730,7 +790,7 @@ class Walk {
   bool _openNote(String? id) {
     final asking = _asking;
     if (asking == null || shelf.isClosed) return false;
-    if (id != null && _wouldHideText(id)) return false;
+    if (id != null && !_mayOpen(id)) return false;
     unawaited(
       AppNavigator.toNoteEditor(
         asking,
@@ -750,7 +810,7 @@ class Walk {
     if (_isAway || title.isEmpty) return false;
     // A link goes by the title, which two copies of one note may share.
     bool isMeant(String id) => shelf.titleOf(id) == title;
-    if (ids.where(isMeant).any(_wouldHideText)) return false;
+    if (!ids.where(isMeant).every(_mayOpen)) return false;
     editor.tapWikiLink(title);
     return true;
   }
@@ -766,12 +826,16 @@ class Walk {
     final isBeside =
         PageSeat.of(editor.page) is ColumnSeat &&
         app.shell.controller.section == null;
-    final page = find.byElementPredicate((e) => identical(e, editor.page));
-    tester
-        .widget<NoteOverflowMenu>(
-          find.descendant(of: page, matching: find.byType(NoteOverflowMenu)),
-        )
-        .onOpenFolder();
+    // Uncovered in this very moment, and not drawn yet.
+    final menu = find.descendant(
+      of: find.byElementPredicate(
+        (element) => identical(element, editor.page),
+        skipOffstage: false,
+      ),
+      matching: find.byType(NoteOverflowMenu, skipOffstage: false),
+      skipOffstage: false,
+    );
+    tester.widget<NoteOverflowMenu>(menu).onOpenFolder();
     if (pick.isEven || isBeside) return true;
     for (var i = 0; _isStillWith(editor); i++) {
       if (i == 20) {
@@ -784,13 +848,19 @@ class Walk {
     return true;
   }
 
+  /// Not where the page would take for its own what was read for one before it,
+  /// ahead of a change: the phone's share a bloc. The database answers in the
+  /// order it is asked, so that one has its text by then.
+  bool _mayOpen(String id) =>
+      !_wouldHideText(id) && !(isPhone && shelf.hasOldRead(id));
+
   /// Whether [id] would be opened over an editor of it that may have more to
   /// write. The second shows what is stored: that it knows nothing of what the
   /// first has yet to write is a known limit.
   bool _wouldHideText(String id) =>
       (isPhone || !_isHomeInFront) &&
       OpenNoteRegistry.isOpen(id) &&
-      (!_isWell || app.unsavedWork.hasUnwritten);
+      (!_isWorking || app.unsavedWork.hasUnwritten);
 
   /// Whether the page under [editor] may show the same note. It reads that again
   /// on the way back alone, and none is taken away from over it.
@@ -906,14 +976,25 @@ class Walk {
   }
 
   /// The phone pauses the app and ends it in a moment, which nobody hears of.
+  /// What the other device wrote may be under the page's text then, with nobody
+  /// told of it yet.
   Future<bool> _kill() async {
-    if (!isPhone || isHidden || !_isWell) return false;
+    if (!isPhone || isHidden || !_isWorking) return false;
     await _hide();
     await SeatedEditorHarness.settle(tester);
     isOver = true;
-    lostAtExit = lost;
+    lostAtExit = [
+      for (final word in lost)
+        if (_isWell || word.startsWith('t')) word,
+    ];
     return true;
   }
+
+  /// Whether two pages of one note have a text to write each, the one above on
+  /// its way out after a write that failed. What has every page write before
+  /// that one is gone leaves the note with the later text: a known limit.
+  bool get _hasTwoToWrite =>
+      app.editors.any((editor) => _unsavedOf(noteOf(editor)).length > 1);
 
   bool _quit() {
     if (isPhone || _isQuitting) return false;
@@ -1146,6 +1227,8 @@ class Walk {
         return true;
       case 'home':
         return _goHome();
+      case 'hide' || 'quit' || 'killed' when _hasTwoToWrite:
+        return false;
       case 'hide':
         return _hide();
       case 'show':

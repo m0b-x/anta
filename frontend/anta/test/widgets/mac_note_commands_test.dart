@@ -776,13 +776,12 @@ void main() {
           await run(tester, AppCommandId.save);
         }
         expect(app.shelf.writes, isEmpty);
-        final merged = app.shelf.commitMerge('a', 'theirs');
+        final tell = app.mergeUntold(tester, 'a', 'theirs');
         app.shelf.transaction = null;
         merging.complete();
         await run(tester, AppCommandId.save);
 
-        app.shelf.announceMerged(merged, 'theirs');
-        await settle(tester);
+        await tell();
         expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
         expect(app.shelf.createdBodies, ['theirs']);
 

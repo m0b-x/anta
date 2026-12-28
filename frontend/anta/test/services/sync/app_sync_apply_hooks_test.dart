@@ -1060,9 +1060,15 @@ void main() {
         var announced = false;
         final subscription = notes.noteChanges.listen((_) => announced = true);
         addTearDown(subscription.cancel);
+        final committed = <Set<String>?>[];
+        final commits = OpenNoteRegistry.committed.listen(committed.add);
+        addTearDown(commits.cancel);
         final page = hooks.afterPage('notes', [
           row(note.id, MergeResult.applied),
         ]);
+        expect(committed, [
+          {note.id},
+        ], reason: 'an editor is to know before a text that waited can land');
         expect(
           OpenNoteRegistry.announcing('another'),
           isNull,
@@ -1077,6 +1083,7 @@ void main() {
         ]);
         expect(OpenNoteRegistry.announcing(note.id), isNull);
         await folders;
+        expect(committed, hasLength(1));
       });
 
       test('which is over once the last note of a full page has been heard of '

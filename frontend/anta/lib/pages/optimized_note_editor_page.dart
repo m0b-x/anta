@@ -336,6 +336,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       ShellSeat.of(context)?.seat.whenAskedAgain(_onAskedAgain);
     }
     _claimReleases = OpenNoteRegistry.released.listen(_onClaimReleased);
+    _mergesStored = OpenNoteRegistry.committed.listen(_onMergeStored);
     _shareFactsChanges = GetIt.I<NoteStorageService>().shareFactsChanged.listen(
       (_) => unawaited(_refreshSharedSign()),
     );
@@ -539,6 +540,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     DatabaseLifecycle.identity.removeListener(_onDatabaseReplaced);
     _endClaim();
     _claimReleases.cancel();
+    _mergesStored.cancel();
     _storageChanges.cancel();
     _folderChanges?.cancel();
     _shareFactsChanges.cancel();
@@ -948,13 +950,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
   }
 }
 
-/// An update another device's merge announced, as the page stood then.
+/// An update another device's merge announced.
 class _Arrival {
   _Arrival(
     this.change, {
     required this.claimed,
-    required this.writes,
-    required this.landings,
+    required this.since,
     this.isFromHere = false,
   });
 
@@ -964,16 +965,46 @@ class _Arrival {
   /// ([_NoteEditorRemote._claimsConflictFiling]).
   final bool claimed;
 
-  /// [NoteSaveCoordinator.bodyWrites] then: one sent out later is over the
-  /// merge for certain.
-  final int writes;
-
-  /// [NoteSaveCoordinator.bodyLandings] then: one that landed later may be.
-  final int landings;
+  /// The page as the merge was stored, or as it heard of a change that nobody
+  /// said was stored.
+  final _AtMerge since;
 
   /// Nobody announced it: a page that lay over this one stored the text, and
   /// the row held it on the way back. What is said of it names no other device.
   final bool isFromHere;
+}
+
+/// A page as a merge into its note was stored.
+class _AtMerge {
+  _AtMerge(NoteSaveCoordinator saves)
+    : writes = saves.bodyWrites,
+      landings = saves.bodyLandings,
+      basedOn = [saves.savedContentNow];
+
+  /// For a page opened since: all it writes comes after the merge.
+  _AtMerge.before() : writes = 0, landings = 0, basedOn = [];
+
+  /// [NoteSaveCoordinator.bodyWrites] then: one sent out later is over the
+  /// merge for certain.
+  final int writes;
+
+  /// [NoteSaveCoordinator.bodyLandings] then: one that landed later waited for
+  /// the merge and is over it as well, but for one that was only slow to say
+  /// so. The merge found that one's text unsaved, and was claimed.
+  final int landings;
+
+  /// The texts the page's own is based on, each as something that knows it: the
+  /// one it had last loaded or saved then, and those it has read from the note
+  /// since.
+  final List<bool Function(String content)> basedOn;
+
+  /// Whether a merge that brings [text] is no news to the page: it changed
+  /// something else, or was read before it was told of. An imported note may
+  /// hold a text under other line endings than the editor.
+  bool isBasedOn(String text) {
+    final asEdited = withEditorLineEndings(text);
+    return basedOn.any((isIt) => isIt(text) || isIt(asEdited));
+  }
 }
 
 /// One thing a remote change left the editor to file (record §3.9): a
