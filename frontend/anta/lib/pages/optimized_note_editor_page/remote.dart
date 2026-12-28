@@ -703,9 +703,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         return;
       }
     }
+    // Not where a text undone since is still being written: that one may land
+    // over the arriving one, which nobody would have then.
     bool hasTitleAlone() =>
         !overwritten &&
         !_isOwed(arrival) &&
+        !_saves.isWritingBody &&
         _saves.isSavedContent(_contentController.text);
     // The same for a page with a title still to be written, which read nothing
     // above. A text that lands during the read makes the arrival owed.

@@ -181,6 +181,9 @@ class NoteSaveCoordinator {
   int _landedBodyWrite = 0;
   int _bodyLandings = 0;
 
+  /// Whether the write asked for last has gone out with a body.
+  bool _wentOutWithBody = false;
+
   /// The exact title and content the early create dispatched.
   ///
   /// Auto-save baselines on these when the id lands, never on whatever the
@@ -269,6 +272,10 @@ class NoteSaveCoordinator {
   /// How many of them have landed. One sent out before a merge can land after
   /// it: whether the page may have written over the merge is told by this.
   int get bodyLandings => _bodyLandings;
+
+  /// Whether a body is on its way to the note: that is what the note holds
+  /// next, whatever has been typed, or undone, since it went out.
+  bool get isWritingBody => _wentOutWithBody && _autoSave.inFlightSave != null;
 
   /// Starts auto-save tracking for a note that already exists. A
   /// brand-new note starts tracking later, from [noteCreated].
@@ -717,6 +724,7 @@ class NoteSaveCoordinator {
   /// save.
   Future<void> _save(String? title, String? content) async {
     final write = ++_writes;
+    _wentOutWithBody = false;
     final renames = _renames;
     final leaving = _exiting || (_pauses > 0 && write >= _pauseFirstWrite);
     // Before the id is read: a write the page held while it moved the note
@@ -766,6 +774,7 @@ class NoteSaveCoordinator {
     // the page adopts is newer than the one this write carries (R1).
     _autoSave.writeIssued();
     final bodyWrite = content == null ? null : ++_bodyWrites;
+    _wentOutWithBody = content != null;
     _titleOut = titleToSave;
     _dispatch(
       UpdateOptimizedNote(

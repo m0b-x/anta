@@ -1089,6 +1089,53 @@ void main() {
       });
     });
 
+    test('a body is being written from the moment it goes out until it has '
+        'landed or failed, whatever is typed meanwhile, and none where the '
+        'write is held or carries a title alone', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        void write() {
+          unawaited(h.coordinator.flushToStorage().catchError((Object _) {}));
+          async.flushMicrotasks();
+        }
+
+        for (final fails in const [false, true]) {
+          h.failUpdates = fails;
+          final held = Completer<bool>();
+          h.gate = (_) => held.future;
+          final gate = h.updateGate = Completer<void>();
+          h.type('v1 $fails');
+          write();
+          expect(h.coordinator.isWritingBody, isFalse, reason: 'held');
+          held.complete(true);
+          async.flushMicrotasks();
+          expect(h.coordinator.isWritingBody, isTrue);
+          h.type('v0');
+          expect(h.coordinator.isWritingBody, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(h.coordinator.isWritingBody, isFalse, reason: 'over: $fails');
+        }
+
+        h
+          ..gate = null
+          ..failUpdates = false
+          ..updateGate = null;
+        write();
+        h
+          ..title = 'Another'
+          ..coordinator.onContentChanged();
+        final title = h.updateGate = Completer<void>();
+        write();
+        expect(h.updates.last.content, isNull);
+        expect(h.coordinator.isWritingBody, isFalse, reason: 'a title alone');
+        title.complete();
+        async.flushMicrotasks();
+
+        h.dispose();
+      });
+    });
+
     test('a create that landed is not started again', () {
       fakeAsync((async) {
         final h = _Harness()

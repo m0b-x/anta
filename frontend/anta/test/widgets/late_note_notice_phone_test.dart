@@ -665,6 +665,39 @@ void main() {
     });
   }
 
+  for (final isClaimed in const [true, false]) {
+    testWidgets(
+      'a merge ${isClaimed ? '' : 'not '}claimed, and told of while a '
+      'text undone since is still being written, is filed, for that '
+      'text goes over it',
+      (tester) async {
+        try {
+          await app.pumpPhone(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          final gate = app.shelf.updateGate = Completer<void>();
+          await tester.pump(const Duration(seconds: 6));
+          await settle(tester);
+          await editor.undo(tester);
+          expect(editor.text, 'alpha');
+          if (isClaimed) {
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+          }
+          app.shelf.merge('a', 'theirs');
+          await settle(tester);
+          app.shelf.updateGate = null;
+          gate.complete();
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.createdBodies, ['theirs']);
+          expect(editor.text, 'alpha');
+          expect(app.shelf.bodyOf('a'), 'alpha');
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      },
+    );
+  }
+
   testWidgets('a merge read behind the one before it, and told of only later, '
       'has no copy beside what is written on in it', (tester) async {
     try {

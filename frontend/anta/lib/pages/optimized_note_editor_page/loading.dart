@@ -235,13 +235,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   bool get _hasUnsavedText =>
       _saves.hasChanges.value || _saves.saveStatus.value == SaveStatus.saving;
 
-  /// The page's body differs from the text it last loaded or saved. The body
-  /// alone, never the title: a pending title edit leaves nothing to defend,
-  /// and [_adoptRemoteUpdate] reloads the arriving body in place (M6).
+  /// The page's body differs from the text it last loaded or saved, or one is
+  /// being written. The body alone, never the title: a pending title edit
+  /// leaves nothing to defend, and [_adoptRemoteUpdate] reloads the arriving
+  /// body in place (M6).
   /// Never on a read-only page: it takes no edit, and its coordinator, off
   /// for good, holds no baseline to compare against.
   bool get _bodyIsUnsaved =>
       !_readOnly &&
       _contentLoaded &&
-      !_saves.isSavedContent(_contentController.text);
+      (_saves.isWritingBody || !_saves.isSavedContent(_contentController.text));
 }
