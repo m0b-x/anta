@@ -93,30 +93,30 @@ void main() {
     );
     const group = 28 + 4 + 28 + 4 + 28 + 8 + 100 + 8 + 28;
 
-    ({bool title, bool saved, bool day}) kept(double width) {
+    ({bool words, bool title, bool saved}) kept(double width) {
       final (
         :hasTitle,
         :hasSavedFilters,
-        :namesDay,
+        :hasAddWords,
         switchStart: _,
         switchWidth: _,
       ) = fit(
         width,
       );
-      return (title: hasTitle, saved: hasSavedFilters, day: namesDay);
+      return (words: hasAddWords, title: hasTitle, saved: hasSavedFilters);
     }
 
     test('goes in the order of the spec, each at the last width that holds '
         'it', () {
       const all = 22 + 60 + 12 + 200 + 12 + group + 12;
-      expect(kept(all + 0.0), (title: true, saved: true, day: true));
-      expect(kept(all - 1.0), (title: false, saved: true, day: true));
-      const untitled = all - 72;
-      expect(kept(untitled + 0.0), (title: false, saved: true, day: true));
-      expect(kept(untitled - 1.0), (title: false, saved: false, day: true));
-      const unsaved = untitled - 32;
-      expect(kept(unsaved + 0.0), (title: false, saved: false, day: true));
-      expect(kept(unsaved - 1.0), (title: false, saved: false, day: false));
+      expect(kept(all + 0.0), (words: true, title: true, saved: true));
+      expect(kept(all - 1.0), (words: false, title: true, saved: true));
+      const wordless = all - 72;
+      expect(kept(wordless + 0.0), (words: false, title: true, saved: true));
+      expect(kept(wordless - 1.0), (words: false, title: false, saved: true));
+      const untitled = wordless - 72;
+      expect(kept(untitled + 0.0), (words: false, title: false, saved: true));
+      expect(kept(untitled - 1.0), (words: false, title: false, saved: false));
     });
 
     test('the switch stands in the centre of the bar while 12 are kept on both '
@@ -126,7 +126,7 @@ void main() {
       const pushed = 720.0;
       expect(fit(pushed).switchStart, pushed / 2 - 100);
       expect(fit(pushed - 10).switchStart, pushed - 10 - 12 - group - 12 - 200);
-      expect(fit(pushed - 10).hasTitle, isTrue);
+      expect(fit(pushed - 10).hasAddWords, isTrue);
       expect(fit(22 + 60 + 12 + 200 + 12 + group + 12).switchStart, 94);
     });
 
@@ -138,28 +138,29 @@ void main() {
     });
 
     /// What is in the bar as it is drawn.
-    ({bool title, bool saved, bool day}) drawn(Locale locale) => (
+    ({bool words, bool title, bool saved}) drawn(Locale locale) => (
+      words: inAdd(Text).evaluate().isNotEmpty,
       title: title(locale).evaluate().isNotEmpty,
       saved: calendar
           .byId(SemanticsIds.calendarSavedFiltersOpen)
           .evaluate()
           .isNotEmpty,
-      day: inAdd(Text).evaluate().isNotEmpty,
     );
 
-    const everything = (title: true, saved: true, day: true);
-    const untitled = (title: false, saved: true, day: true);
-    const unsaved = (title: false, saved: false, day: true);
+    const everything = (words: true, title: true, saved: true);
+    const wordless = (words: false, title: true, saved: true);
+    const untitled = (words: false, title: false, saved: true);
+    const unsaved = (words: false, title: false, saved: false);
     for (final (code, zoom, expected) in [
       ('en', 1.0, everything),
-      ('de', 1.0, everything),
-      ('ro', 1.0, untitled),
-      ('en', 1.3, untitled),
-      ('de', 1.3, untitled),
-      ('ro', 1.3, unsaved),
-      ('en', 2.0, untitled),
-      ('de', 2.0, untitled),
-      ('ro', 2.0, unsaved),
+      ('de', 1.0, wordless),
+      ('ro', 1.0, wordless),
+      ('en', 1.3, wordless),
+      ('de', 1.3, wordless),
+      ('ro', 1.3, untitled),
+      ('en', 2.0, wordless),
+      ('de', 2.0, wordless),
+      ('ro', 2.0, untitled),
     ]) {
       testWidgets('at 700 x 480 in $code at a text zoom of $zoom the bar keeps '
           '$expected, and what never goes is whole', (tester) async {
@@ -197,8 +198,11 @@ void main() {
     for (final surface in [const Size(1000, 800), wide]) {
       for (final code in ['en', 'de', 'ro']) {
         for (final zoom in [1.0, 2.0]) {
+          final expected = surface != wide && code == 'ro' && zoom > 1
+              ? wordless
+              : everything;
           testWidgets('at ${surface.width.round()} in $code at a text zoom of '
-              '$zoom nothing goes', (tester) async {
+              '$zoom the bar keeps $expected', (tester) async {
             final locale = Locale(code);
             expect(
               await calendar.pump(
@@ -209,7 +213,7 @@ void main() {
               ),
               isEmpty,
             );
-            expect(drawn(locale), everything);
+            expect(drawn(locale), expected);
           });
         }
       }
@@ -219,7 +223,13 @@ void main() {
         'and its words, and opens them', (tester) async {
       const locale = Locale('ro');
       final ro = lookupAppLocalizations(locale);
-      await calendar.pump(tester, surface: small, locale: locale, zoom: 2);
+      // In less than any window has: longer words than these come to it.
+      await calendar.pump(
+        tester,
+        surface: const Size(620, 480),
+        locale: locale,
+        zoom: 2,
+      );
       expect(drawn(locale), unsaved);
       await calendar.click(tester, calendar.byId(SemanticsIds.calendarMore));
       final entry = calendar.byId(SemanticsIds.calendarSavedFiltersOpen);
@@ -286,8 +296,9 @@ void main() {
     testWidgets('its title gone for want of room, the page keeps its heading: '
         'spoken before the switch and after the button that shows the '
         'sidebar, and not drawn', (tester) async {
-      await calendar.pump(tester, surface: small, zoom: 1.3);
-      expect(title(const Locale('en')), findsNothing);
+      const locale = Locale('ro');
+      await calendar.pump(tester, surface: small, locale: locale, zoom: 1.3);
+      expect(title(locale), findsNothing);
       final order = [
         for (final node in tester.semantics.simulatedAccessibilityTraversal())
           node.getSemanticsData(),
@@ -295,7 +306,7 @@ void main() {
       // By its level: the grid and the sidebar's row are called the same.
       final at = order.indexWhere((node) => node.headingLevel == 1);
       expect(order[at].flagsCollection.isHeader, isTrue);
-      expect(order[at].label, en.calendar);
+      expect(order[at].label, lookupAppLocalizations(locale).calendar);
       expect(
         order.indexWhere(
           (node) => node.identifier == SemanticsIds.shellSidebarShow,
@@ -329,19 +340,20 @@ void main() {
         final before = parts();
         final now = DateTime.now();
         final today = DateTime.utc(now.year, now.month, now.day);
-        for (final (day, label) in [
-          (SeatedCalendar.one, 'Jun 11'),
-          (SeatedCalendar.may, 'May 14'),
-          (today, en.upcomingToday),
-          (
-            DateTime.utc(today.year, today.month, today.day + 1),
-            en.upcomingTomorrow,
-          ),
+        for (final day in [
+          SeatedCalendar.one,
+          SeatedCalendar.may,
+          today,
+          DateTime.utc(today.year, today.month, today.day + 1),
         ]) {
           await calendar.dispatch(tester, SeatedCalendar.select(day));
           expect(
-            find.descendant(of: calendar.add, matching: find.text(label)),
+            find.descendant(of: calendar.add, matching: find.text(en.addEvent)),
             findsOneWidget,
+          );
+          expect(
+            semantics(tester, calendar.add).tooltip,
+            '${en.addEvent}, ${DateFormat.yMMMMEEEEd('en').format(day)}',
           );
           expect(parts(), before);
         }
@@ -494,15 +506,17 @@ void main() {
       expect(tester.getSize(buttons.last), const Size(28, 28));
     });
 
-    testWidgets('as it narrows, its title goes, then Saved filters into More, '
-        'then the day, and nothing ever overflows', (tester) async {
+    testWidgets('as it narrows, the words of its add button go, then its '
+        'title, then Saved filters into More, and nothing ever overflows', (
+      tester,
+    ) async {
       final seen = <(bool, bool, bool)>[];
       for (var width = 800.0; width >= 300; width -= 4) {
         await pumpBar(tester, day: SeatedCalendar.june, width: width);
         final parts = (
+          find.text(en.addEvent).evaluate().isNotEmpty,
           title(const Locale('en')).evaluate().isNotEmpty,
           find.byKey(const ValueKey(false)).evaluate().isNotEmpty,
-          find.text('Jun 18').evaluate().isNotEmpty,
         );
         if (seen.isEmpty || seen.last != parts) seen.add(parts);
       }
@@ -589,20 +603,16 @@ void main() {
       );
     });
 
-    testWidgets('with no day yet the add button is its glyph alone, disabled, '
-        'in the place it keeps, and so is the switch', (tester) async {
+    testWidgets('with no day yet the add button is disabled as it stands, and '
+        'so is the switch', (tester) async {
       await pumpBar(tester);
       final add = find.byType(FilledButton);
       expect(tester.widget<FilledButton>(add).onPressed, isNull);
-      expect(tester.getSize(add), const Size(28, 28));
       expect(
-        find.descendant(of: add, matching: find.byType(Text)),
-        findsNothing,
+        find.descendant(of: add, matching: find.text(en.addEvent)),
+        findsOneWidget,
       );
-      expect(
-        tester.getRect(add).right + 8,
-        tester.getRect(find.byKey(const ValueKey('toggle'))).left,
-      );
+      final at = tester.getRect(add);
       expect(
         tester
             .widget<SegmentedButton<CalendarFormat>>(formatSwitch)
@@ -613,7 +623,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await pumpBar(tester, day: SeatedCalendar.june);
-      expect(tester.getSize(add).width, greaterThan(28));
+      expect(tester.getRect(add), at);
       expect(tester.getCenter(formatSwitch), centre);
     });
 
