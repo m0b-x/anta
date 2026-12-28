@@ -10,6 +10,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/config/default_markdown_shortcuts.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/controllers/note_chart_door.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/checkbox_toggle_info.dart';
@@ -23,6 +24,8 @@ import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/folder_name_index.dart';
 import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/move_history_service.dart';
+import 'package:anta/services/move_history_store.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/recent_destinations_service.dart';
 import 'package:anta/services/settings_service.dart';
@@ -1935,6 +1938,59 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
     }
+
+    testNote('Move says so at the foot of the note, and neither that nor its '
+        'Undo takes the keys from the text', (tester) async {
+      GetIt.I.registerSingleton(
+        MoveHistoryService(store: InMemoryMoveHistoryStore()),
+      );
+      app.folders
+        ..known = FolderShelf.folder(editorFolder)
+        ..listed = [FolderShelf.folder('other')];
+      Future<String> filedIn() async =>
+          (await app.shelf.getNoteMetadata('a'))!.folderId;
+      final editor = await mountOn(tester, isMac: true);
+      editor.focusNode.requestFocus();
+      await editor.moveCaret(tester, 2);
+      await settle(tester);
+
+      menu(tester).onMove();
+      await opens(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.folderPickerRow('other')),
+      );
+      await settle(tester);
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.folderPickerConfirm),
+      );
+      final message = find.byType(OverlaySnackbarBody);
+      await SeatedEditorHarness.settleUntil(
+        tester,
+        () => message.evaluate().isNotEmpty,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(await filedIn(), 'other');
+      final note = tester.getRect(find.byType(OptimizedNoteEditorPage));
+      final box = tester.getRect(
+        find.descendant(of: message, matching: find.byType(PhysicalModel)),
+      );
+      expect(box.center.dx, moreOrLessEquals(note.center.dx));
+
+      await tester.tap(
+        find.descendant(
+          of: message,
+          matching: find.text(AppLocalizationsEn().undo),
+        ),
+        kind: PointerDeviceKind.mouse,
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(await filedIn(), editorFolder);
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(editor.caret, 2);
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testNote('and goes then where another device deleted it in that while', (
       tester,

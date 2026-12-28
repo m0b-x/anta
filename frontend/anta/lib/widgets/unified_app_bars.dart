@@ -407,6 +407,7 @@ class _MacNoteTitle extends StatelessWidget {
               borderRadius: radius,
               child: InkWell(
                 borderRadius: radius,
+                mouseCursor: SystemMouseCursors.click,
                 overlayColor: WidgetStateProperty<Color?>.fromMap({
                   WidgetState.pressed | WidgetState.focused: colorScheme
                       .onSurface

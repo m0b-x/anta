@@ -1290,6 +1290,68 @@ void main() {
       expect(editor.text, 'alxpha');
     });
 
+    testNote('puts the suggestions away on Esc, once the text has nothing of '
+        'its own to end', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      await suggest(tester);
+      final suggestions = find.byType(VocabularySuggestionBar);
+      final text = tester.widget<ModernEditorWrapper>(
+        find.byType(ModernEditorWrapper),
+      );
+      text.controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: 2,
+      );
+      await suggest(tester);
+      expect(suggestions, findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(text.controller.selection.isCollapsed, isTrue);
+      await suggest(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await settle(tester);
+      expect(suggestions, findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(suggestions, findsNothing);
+      expect(editor.focusNode.hasFocus, isTrue);
+      await press(tester, 'x');
+      expect(editor.text, 'alxpha');
+    });
+
+    testNote('leaves Esc to an input method while it composes', (tester) async {
+      final editor = await mount(tester);
+      await beginTyping(tester, editor);
+      final text = tester.widget<ModernEditorWrapper>(
+        find.byType(ModernEditorWrapper),
+      );
+      text.controller.value = text.controller.value.copyWith(
+        composing: const TextRange(start: 0, end: 2),
+      );
+      await suggest(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(VocabularySuggestionBar), findsOne);
+    });
+
+    testNote('hears no Esc on the phone', (tester) async {
+      await app.pumpPhone(tester);
+      final editor = await app.openNote(tester, id: 'a');
+      editor.focusNode.requestFocus();
+      await tester.pump();
+      await suggest(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(VocabularySuggestionBar), findsOne);
+    });
+
     testNote('opens its heading menu under the button at every size', (
       tester,
     ) async {

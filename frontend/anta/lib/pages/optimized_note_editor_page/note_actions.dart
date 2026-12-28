@@ -461,7 +461,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     final metadata = await _currentNoteMetadata(mayOpen: mayOpen);
     if (!mounted || metadata == null || !_isInItsDatabase()) return;
     await MoveCoordinator.moveNote(
-      context,
+      _messageContext,
       metadata: metadata,
       currentFolderId: _folderId,
     );

@@ -278,7 +278,33 @@ mixin _NoteEditorViews on _NoteEditorCommands {
     );
   }
 
+  /// On the Mac Esc puts the suggestions away, as their ✕ does: heard once the
+  /// text has declined it, which ends its own menu, find or selection first,
+  /// and never while an input method composes, whose key it is then.
+  KeyEventResult _onTextKey(FocusNode node, KeyEvent event) {
+    const escape = SingleActivator(LogicalKeyboardKey.escape);
+    if (_vocabularySuggestions.value == null ||
+        _contentController.isComposing ||
+        !escape.accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
+    }
+    _vocabularySuggestions.dismiss();
+    return KeyEventResult.handled;
+  }
+
   Widget _buildEditor() {
+    final text = _buildText();
+    if (!MacLayout.active) return text;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: _onTextKey,
+      child: text,
+    );
+  }
+
+  Widget _buildText() {
     final devOptions = DevOptions.instance;
     final showChunkDebug = devOptions.showChunkIndicators;
     final settings = _editorSettings.value;

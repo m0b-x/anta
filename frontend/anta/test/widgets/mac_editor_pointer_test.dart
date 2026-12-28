@@ -16,6 +16,7 @@ import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_search_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
@@ -623,6 +624,16 @@ void main() {
       ]) {
         expect(await cursorAt(tester, pointer, place), beam, reason: '$place');
       }
+    });
+
+    testNote('shows it over the title, which a click renames', (tester) async {
+      await mount(tester);
+      final pointer = await mouse(tester);
+      final title = find.descendant(
+        of: find.byType(NoteAppBar),
+        matching: find.text('Title of a'),
+      );
+      expect(await cursorAt(tester, pointer, tester.getCenter(title)), hand);
     });
 
     testNote('of a partner shows it where a click still acts', (tester) async {
