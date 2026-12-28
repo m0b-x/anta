@@ -10,9 +10,7 @@ import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../services/shell_controller.dart';
-import '../utils/event_agenda.dart';
 import '../utils/single_line_width.dart';
-import 'agenda_list_view.dart';
 import 'app_bar_heading.dart';
 import 'automation_id.dart';
 import 'calendar_add_fab.dart';
@@ -25,14 +23,14 @@ import 'toolbar_ends.dart';
 typedef CalendarToolbarFit = ({
   bool hasTitle,
   bool hasSavedFilters,
-  bool namesDay,
+  bool hasAddWords,
   double switchStart,
   double switchWidth,
 });
 
 /// Which parts of the calendar's toolbar give way in a slot of [width], in the
 /// order of `docs/macos-calendar-spec.md` §1: the switch leaves [centre], then
-/// the title goes, then Saved filters, then the add button's day. What is left
+/// the add button's words go, then the title, then Saved filters. What is left
 /// after them never goes; a slot too narrow even for that takes it from the
 /// switch.
 ///
@@ -50,52 +48,52 @@ CalendarToolbarFit fitCalendarToolbar({
 }) {
   const button = ShellMetrics.toolbarButtonSize;
   const gap = ShellMetrics.toolbarPartGap;
-  double group({required bool hasSavedFilters, required bool namesDay}) =>
+  double group({required bool hasSavedFilters, required bool hasAddWords}) =>
       (hasSavedFilters ? button + ShellMetrics.toolbarDetailGap : 0) +
       button +
       ShellMetrics.toolbarDetailGap +
       button +
       ShellMetrics.toolbarActionGap +
-      (namesDay ? addWidth : button) +
+      (hasAddWords ? addWidth : button) +
       ShellMetrics.toolbarActionGap +
       button;
 
   CalendarToolbarFit? fit({
     bool hasTitle = false,
     bool hasSavedFilters = false,
-    bool namesDay = false,
+    bool hasAddWords = false,
   }) {
     final least = start + (hasTitle ? titleWidth + gap : 0);
     final most =
         width -
         end -
-        group(hasSavedFilters: hasSavedFilters, namesDay: namesDay) -
+        group(hasSavedFilters: hasSavedFilters, hasAddWords: hasAddWords) -
         gap -
         switchWidth;
     if (most < least) return null;
     return (
       hasTitle: hasTitle,
       hasSavedFilters: hasSavedFilters,
-      namesDay: namesDay,
+      hasAddWords: hasAddWords,
       switchStart: (centre - switchWidth / 2).clamp(least, most),
       switchWidth: switchWidth,
     );
   }
 
-  return fit(hasTitle: true, hasSavedFilters: true, namesDay: true) ??
-      fit(hasSavedFilters: true, namesDay: true) ??
-      fit(namesDay: true) ??
+  return fit(hasTitle: true, hasSavedFilters: true, hasAddWords: true) ??
+      fit(hasTitle: true, hasSavedFilters: true) ??
+      fit(hasSavedFilters: true) ??
       fit() ??
       (
         hasTitle: false,
         hasSavedFilters: false,
-        namesDay: false,
+        hasAddWords: false,
         switchStart: start,
         switchWidth: math.max(
           0,
           width -
               end -
-              group(hasSavedFilters: false, namesDay: false) -
+              group(hasSavedFilters: false, hasAddWords: false) -
               gap -
               start,
         ),
@@ -129,9 +127,8 @@ enum _ToolbarPart { title, format, savedFilters, filter, more, add, dayColumn }
 /// day column's toggle. The title slot of an `AppBar` without a spacing of its
 /// own; `AppBar` stops the slot's text at [AppBarMetrics.titleMaxTextScale].
 ///
-/// Nothing in it moves with the day picked or the day column put away: the add
-/// button is as wide as its widest label, and the bar is the page's and no
-/// column's.
+/// Nothing in it moves with the day picked or the day column put away: the bar
+/// is the page's and no column's, and what names the day is a tooltip.
 class CalendarToolbar extends StatelessWidget {
   const CalendarToolbar({
     super.key,
@@ -152,7 +149,7 @@ class CalendarToolbar extends StatelessWidget {
   /// Null while the grid cannot take one yet: the switch stays, disabled.
   final ValueChanged<CalendarFormat>? onFormatSelected;
 
-  /// The day the add button adds to and names. Null disables it.
+  /// The day the add button adds to. Null disables it.
   final DateTime? selectedDay;
 
   /// For the accent the add button is filled with.
@@ -209,8 +206,9 @@ class CalendarToolbar extends StatelessWidget {
               ) +
               ShellMetrics.toolbarSwitchPadding.horizontal),
       add:
-          widest(
-            _CalendarAddButton.widestLabels(l10n),
+          singleLineWidth(
+            context,
+            l10n.addEvent,
             _CalendarAddButton.labelStyle(context),
           ) +
           ShellMetrics.toolbarAddGlyph +
@@ -321,7 +319,7 @@ class CalendarToolbar extends StatelessWidget {
             key: const ValueKey(_ToolbarPart.add),
             day: selectedDay,
             appearance: appearance,
-            width: fit.namesDay ? widths.add : null,
+            width: fit.hasAddWords ? widths.add : null,
             onPressed: onAdd,
             onMenu: onAddMenu,
           ),
@@ -373,7 +371,9 @@ class CalendarToolbar extends StatelessWidget {
 }
 
 /// The toolbar's one filled button, in the colours of the phone's floating one
-/// (`calendarAddFabColors`): it names the day it adds to.
+/// (`calendarAddFabColors`). That one names the day it adds to; this one stands
+/// over a button that goes to Today, and says what it does. The day is in its
+/// tooltip.
 class _CalendarAddButton extends StatelessWidget {
   const _CalendarAddButton({
     super.key,
@@ -389,25 +389,13 @@ class _CalendarAddButton extends StatelessWidget {
 
   final CalendarAppearance appearance;
 
-  /// The room kept for the widest of the labels, whichever is shown. Null
-  /// draws the glyph alone.
+  /// With its words. Null draws the glyph alone.
   final double? width;
 
   final ValueChanged<DateTime> onPressed;
   final void Function(DateTime day, Offset at)? onMenu;
 
   static final Map<String, DateFormat> _spokenDayFormats = {};
-
-  /// Every shape a label can take, each at its longest.
-  static Iterable<String> widestLabels(AppLocalizations l10n) => [
-    l10n.upcomingToday,
-    l10n.upcomingTomorrow,
-    for (var month = DateTime.january; month <= DateTime.december; month++)
-      AgendaListView.anchorLabel(
-        l10n.localeName,
-        DateTime.utc(2001, month, 28),
-      ),
-  ];
 
   static TextStyle labelStyle(BuildContext context) =>
       Theme.of(context).textTheme.labelLarge!.copyWith(
@@ -427,8 +415,7 @@ class _CalendarAddButton extends StatelessWidget {
         : '${l10n.addEvent}, '
               '${(_spokenDayFormats[l10n.localeName] ??= DateFormat.yMMMMEEEEd(l10n.localeName)).format(day)}';
     const glyph = Icon(Icons.add_rounded, size: ShellMetrics.toolbarAddGlyph);
-    final named = day != null && width != null;
-    final button = AutomationId(
+    return AutomationId(
       identifier: SemanticsIds.calendarAddEvent,
       child: Tooltip(
         message: words,
@@ -442,12 +429,12 @@ class _CalendarAddButton extends StatelessWidget {
                 FilledButton.styleFrom(
                   backgroundColor: colors.background,
                   foregroundColor: colors.foreground,
-                  padding: named
-                      ? ShellMetrics.toolbarAddPadding
-                      : EdgeInsets.zero,
+                  padding: width == null
+                      ? EdgeInsets.zero
+                      : ShellMetrics.toolbarAddPadding,
                   minimumSize: Size.zero,
                   fixedSize: Size(
-                    named ? width : ShellMetrics.toolbarButtonSize,
+                    width ?? ShellMetrics.toolbarButtonSize,
                     ShellMetrics.toolbarButtonSize,
                   ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -463,33 +450,20 @@ class _CalendarAddButton extends StatelessWidget {
             child: Semantics(
               label: words,
               excludeSemantics: true,
-              child: named
-                  ? Row(
+              child: width == null
+                  ? glyph
+                  : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         glyph,
                         const SizedBox(width: ShellMetrics.toolbarAddGap),
-                        Text(
-                          AgendaListView.shortDayLabel(
-                            l10n,
-                            day,
-                            EventAgenda.dateOnly(DateTime.now()),
-                          ),
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
+                        Text(l10n.addEvent, maxLines: 1, softWrap: false),
                       ],
-                    )
-                  : glyph,
+                    ),
             ),
           ),
         ),
       ),
-    );
-    if (width == null || named) return button;
-    return SizedBox(
-      width: width,
-      child: Align(alignment: AlignmentDirectional.centerEnd, child: button),
     );
   }
 }
