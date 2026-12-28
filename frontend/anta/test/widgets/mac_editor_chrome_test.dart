@@ -38,6 +38,7 @@ import 'package:anta/widgets/note_search_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
 import 'package:anta/widgets/shell_back_button.dart';
+import 'package:anta/widgets/source_mapped_markdown_view.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
@@ -654,6 +655,121 @@ void main() {
       await press(tester, 'x');
       expect(editor.text, 'alxpha');
     });
+
+    for (final isMac in const [true, false]) {
+      group('and back ${isMac ? 'on the Mac' : 'on the phone'}:', () {
+        final view = find.byType(SourceMappedMarkdownView);
+
+        Future<Editor> mountLong(WidgetTester tester) async {
+          await allowPreview(tester);
+          if (isMac) return mount(tester, id: 'long');
+          tester.view.physicalSize = const Size(412, 915);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await app.pumpPhone(tester);
+          return app.openNote(tester, id: 'long');
+        }
+
+        Future<void> toggle(WidgetTester tester, Editor editor) async {
+          final wasText = editor.isTextShown;
+          editor.togglePreview();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(editor.isTextShown, !wasText);
+        }
+
+        Future<void> readOn(WidgetTester tester, double pixels) async {
+          final pointer = TestPointer(9, PointerDeviceKind.mouse)
+            ..hover(tester.getCenter(view));
+          await tester.sendEventToBinding(pointer.scroll(Offset(0, pixels)));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+
+        testNote('has the text as it was left, whichever line the caret is '
+            'on', (tester) async {
+          app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
+          final editor = await mountLong(tester);
+          for (final (line, offset) in const [
+            (40, 3),
+            (45, 60),
+            (13, 0),
+            (79, 5),
+            (0, 2),
+            // The empty one behind the last line break.
+            (80, 0),
+          ]) {
+            await editor.moveCaret(tester, offset, line: line);
+            await toggle(tester, editor);
+            await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (line, offset));
+            expect(editor.linesShown, contains(line));
+          }
+        });
+
+        testNote('so it has after a look about, and goes along with who reads '
+            'on', (tester) async {
+          final editor = await mountLong(tester);
+          // Past the start of the caret's block the line itself is still there.
+          for (final (line, look) in const [(40, 40.0), (44, 180.0)]) {
+            await editor.moveCaret(tester, 3, line: line);
+            await toggle(tester, editor);
+            await readOn(tester, look);
+            await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (line, 3));
+          }
+
+          await toggle(tester, editor);
+          await readOn(tester, 3000);
+          await toggle(tester, editor);
+          expect(editor.caretLine, inInclusiveRange(41, 79));
+          expect(editor.linesShown, contains(editor.caretLine));
+        });
+
+        testNote('has the caret of a note that opened in its preview', (
+          tester,
+        ) async {
+          final first = await mountLong(tester);
+          await first.moveCaret(tester, 7, line: 40);
+          await toggle(tester, first);
+          await SeatedEditorHarness.unmount(tester);
+
+          for (var i = 0; i < 2; i++) {
+            final editor = await mountLong(tester);
+            await SeatedEditorHarness.settleUntil(
+              tester,
+              () => !editor.isTextShown,
+            );
+            await tester.pump(const Duration(milliseconds: 500));
+            if (i == 1) await toggle(tester, editor);
+            expect((editor.caretLine, editor.caret), (40, 7));
+            if (i == 1) expect(editor.linesShown, contains(40));
+            await SeatedEditorHarness.unmount(tester);
+          }
+        });
+
+        testNote('goes along with who had read on before the note was left', (
+          tester,
+        ) async {
+          final first = await mountLong(tester);
+          await first.moveCaret(tester, 7, line: 20);
+          await toggle(tester, first);
+          await readOn(tester, 3000);
+          await SeatedEditorHarness.unmount(tester);
+
+          final editor = await mountLong(tester);
+          await SeatedEditorHarness.settleUntil(
+            tester,
+            () => !editor.isTextShown,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          await toggle(tester, editor);
+          expect(editor.caretLine, inInclusiveRange(21, 79));
+          expect(editor.linesShown, contains(editor.caretLine));
+        });
+      });
+    }
 
     testNote('leaves the keys where they were, the text having none', (
       tester,

@@ -322,27 +322,17 @@ mixin _NoteEditorPreview on _NoteEditorState {
       });
     }
 
-    // Capture the topmost source-line currently visible in the preview so
-    // we can scroll the editor to the same logical position.
+    // The text comes back as it was left for as long as the reader is about
+    // where the way in brought them. Once they have read on, the text comes to
+    // that place and the caret with it, so that what is typed next lands on a
+    // row that is seen.
     //
-    // Caveat: when entering preview we already scrolled to the cursor's
-    // chunk, so a `currentLineIndex` that maps to the same chunk as the
-    // saved selection means the user *didn't* meaningfully scroll — in
-    // that case the saved selection is the truer target. Otherwise (the
-    // user paged through the preview) we honor the new reading location
-    // and also move the caret so subsequent typing happens at a visible
-    // position.
-    //
-    // Chunks are block-aligned (variable line counts), so we compare the
-    // preview's top line against the *chunk-start line* of the saved
-    // cursor via the render service rather than assuming uniform chunks.
+    // Not told by the preview's top: the way in puts the caret's lines some
+    // way down it, and what stands above them is no sign of a reader.
     final previewTopLine = _previewController.currentLineIndex;
-    final savedBaseIndex = _position.savedEditorSelection?.baseIndex;
-    final savedChunkStart = savedBaseIndex != null
-        ? _previewBloc.renderService.chunkStartLineForLine(savedBaseIndex)
-        : null;
+    final saved = _position.savedEditorSelection;
     final userMovedPreview =
-        savedChunkStart != null && savedChunkStart != previewTopLine;
+        saved != null && !_previewController.isNearLine(saved.baseIndex);
 
     // Just flip the mode
     setState(() {
@@ -390,18 +380,6 @@ mixin _NoteEditorPreview on _NoteEditorState {
   void _applyRestoredPosition(NotePositionData position) {
     _applySavedPreviewMode();
 
-    if (_canPreview && position.isPreviewMode) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        // Restore preview scroll using progress ratio (0.0–1.0)
-        // via the PreviewScrollController's deferred restore.
-        _previewController.restoreProgress(
-          position.previewScrollProgress.clamp(0.0, 1.0),
-        );
-      });
-      return;
-    }
-
     // The record stores an absolute line number; this resolves it back
     // to a visible index (and clamps a stale line/column against the
     // note as it is now).
@@ -414,6 +392,18 @@ mixin _NoteEditorPreview on _NoteEditorState {
       offset: target.offset,
     );
     _editorScrollController.makeCenterIfInvisibleOnLayout(target);
+    if (!_canPreview || !position.isPreviewMode) return;
+
+    // The text stands behind the preview, and the way back leads to its caret.
+    _position.savedEditorSelection = _contentController.selection;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Restore preview scroll using progress ratio (0.0–1.0)
+      // via the PreviewScrollController's deferred restore.
+      _previewController.restoreProgress(
+        position.previewScrollProgress.clamp(0.0, 1.0),
+      );
+    });
   }
 
   /// The record describing where the reader is right now.

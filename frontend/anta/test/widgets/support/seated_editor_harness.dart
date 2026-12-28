@@ -24,6 +24,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart' as model;
 import 'package:anta/models/folder_change.dart';
 import 'package:anta/models/item_label.dart';
+import 'package:anta/models/movable_item.dart';
 import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
@@ -214,6 +215,27 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// own write, and in none of the writes counted here.
   void renameInList(String id, String title) =>
       _changeInList(NoteChangeType.updated, id, title: title);
+
+  @override
+  Future<BulkMoveResult> moveNotes({
+    required List<String> noteIds,
+    required String targetFolderId,
+  }) async {
+    final moved = {for (final id in noteIds) id: _rows[id]!.metadata.folderId};
+    for (final id in noteIds) {
+      moveInList(id, targetFolderId);
+    }
+    return BulkMoveResult(moved: moved);
+  }
+
+  @override
+  Future<NoteMetadata?> moveNote({
+    required String noteId,
+    required String targetFolderId,
+  }) async {
+    moveInList(noteId, targetFolderId);
+    return _rows[noteId]!.metadata;
+  }
 
   /// The list moves it to [folderId], or an Undo there brings it back.
   void moveInList(String id, String folderId) =>
@@ -544,7 +566,10 @@ class FolderShelf extends Fake implements FolderStorageService {
     bool includeDeleted = true,
     bool forceRefresh = false,
   }) async {
-    final folder = known?.id == folderId ? known : null;
+    final folder = [
+      ?known,
+      ...listed,
+    ].where((folder) => folder.id == folderId).firstOrNull;
     await readGates[folderId]?.future;
     return folder;
   }
@@ -572,10 +597,12 @@ class FolderShelf extends Fake implements FolderStorageService {
     return nearest ?? folderId;
   }
 
-  /// What the folder picker lists: nothing.
+  /// What the folder picker lists in the folder it opens in.
+  List<model.Folder> listed = const [];
+
   @override
   Future<List<model.Folder>> loadAllFoldersForParent(String? parentId) async =>
-      const [];
+      parentId == known?.id ? listed : const [];
 }
 
 /// The real note editor in the Mac's shell, over a [NoteShelf].
@@ -1097,13 +1124,17 @@ class Editor {
   /// Taps the link to [title] by the call the text's own tap makes.
   void tapWikiLink(String title) => _editor.onOpenWikiLink!(title);
 
-  /// Presses the bar's preview button, there once the setting allows it.
+  /// Presses the bar's preview button, there once the setting allows it: an
+  /// eye, and on the phone a pencil for as long as the text is shown.
   void togglePreview() => _in(IconButton)
       .evaluate()
       .map((button) => button.widget as IconButton)
       .singleWhere(
         (button) => switch (button.icon) {
-          Icon(icon: Icons.visibility || Icons.visibility_outlined) => true,
+          Icon(
+            icon: Icons.visibility || Icons.visibility_outlined || Icons.edit,
+          ) =>
+            true,
           _ => false,
         },
       )
@@ -1127,9 +1158,13 @@ class Editor {
   void openGenerator() =>
       (_in(MarkdownBar).evaluate().single.widget as MarkdownBar).onGenerator!();
 
-  Future<void> moveCaret(WidgetTester tester, int offset) async {
+  Future<void> moveCaret(
+    WidgetTester tester,
+    int offset, {
+    int line = 0,
+  }) async {
     _controller.selection = CodeLineSelection.collapsed(
-      index: 0,
+      index: line,
       offset: offset,
     );
     await tester.pump();

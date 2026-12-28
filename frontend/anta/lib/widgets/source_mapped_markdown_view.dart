@@ -480,6 +480,23 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     return true;
   }
 
+  /// Whether the reader is still about where [scrollToLineIndex] brings them
+  /// for [line]: its chunk begins in view, which is all there is to see of one
+  /// taller than the view, or the row the line starts with is there.
+  bool isNearLine(int line) {
+    final builder = _builder;
+    final view = context.findRenderObject();
+    if (builder == null || view is! RenderBox || !view.hasSize) return false;
+    final chunk = builder.chunkIndexForLine(line);
+    for (final position in _itemPositionsListener.itemPositions.value) {
+      if (position.index != chunk) continue;
+      final begins = position.itemLeadingEdge;
+      if (begins >= 0 && begins < 1) return true;
+    }
+    final place = _placeInLine(builder.getLineOffsetRange(line).first);
+    return place != null && place.bottom > 0 && place.top < view.size.height;
+  }
+
   /// Get the current visible line index (approximate)
   int get currentLineIndex {
     if (_builder == null) return 0;

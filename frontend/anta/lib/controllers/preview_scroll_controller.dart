@@ -101,6 +101,10 @@ class PreviewScrollController {
   /// Current visible line index (approximate).
   int get currentLineIndex => _state?.currentLineIndex ?? 0;
 
+  /// Whether the reader is still about where [scrollToLineIndex] brings them
+  /// for [line].
+  bool isNearLine(int line) => _state?.isNearLine(line) ?? false;
+
   // ═══════════════════════════════════════════════════════════════════════════
   // Progress tracking
   // ═══════════════════════════════════════════════════════════════════════════
