@@ -123,6 +123,7 @@ class _AppShellState extends State<AppShell>
       );
 
   late bool _isWide;
+  late double _width;
 
   /// Whether the user asked for the sidebar in a window too narrow for it.
   bool _isOver = false;
@@ -130,6 +131,11 @@ class _AppShellState extends State<AppShell>
   late final List<VoidCallback> _withdrawCommands;
 
   bool get _isInline => _isWide && !widget.controller.isSidebarHidden.value;
+
+  /// Where the columns begin.
+  double get _contentStart => _isInline
+      ? ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline
+      : 0;
 
   @override
   void initState() {
@@ -175,7 +181,8 @@ class _AppShellState extends State<AppShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isWide = MediaQuery.sizeOf(context).width >= ShellMetrics.foldWidth;
+    _width = MediaQuery.sizeOf(context).width;
+    _isWide = _width >= ShellMetrics.foldWidth;
     _place();
     _sidebarMoved();
   }
@@ -310,12 +317,7 @@ class _AppShellState extends State<AppShell>
   void _sidebarMoved() {
     AppCommands.instance.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.controller.contentStartsAt(
-        _isInline
-            ? ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline
-            : 0,
-      );
+      if (mounted) widget.controller.contentStartsAt(_contentStart);
     });
   }
 
@@ -493,7 +495,16 @@ class _AppShellState extends State<AppShell>
     ),
   );
 
-  double get _searchWidth => _isInline
+  /// Whether the detail has room for all of the search field, beside the name
+  /// of what it shows.
+  bool get _hasWideSearch =>
+      _width -
+          _contentStart -
+          ShellMetrics.listWidth -
+          ShellMetrics.columnHairline >=
+      ShellMetrics.searchFieldWideFrom;
+
+  double get _searchWidth => _hasWideSearch
       ? ShellMetrics.searchFieldWidth
       : ShellMetrics.searchFieldNarrowWidth;
 
@@ -515,6 +526,7 @@ class _AppShellState extends State<AppShell>
         child: ShellSearchField(
           key: ObjectKey(_search),
           search: _search,
+          isNarrow: !_hasWideSearch,
           // Of the sidebar over the content, under which the field lies.
           leavesEscape: () => _isOver,
           // To what it found. With no search on it is the window's last stop,
