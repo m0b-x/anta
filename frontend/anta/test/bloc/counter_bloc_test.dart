@@ -392,6 +392,48 @@ void main() {
     expect(await counters.getValueForNote(laps, 'n1'), 5);
   });
 
+  for (final fails in const [false, true]) {
+    test(
+      'a note left before its values were read ${fails ? 'and could not be ' : ''}'
+      'does not come back in place of the one shown',
+      () async {
+        final hold = _HoldNoteRead();
+        final heldDb = await openTestDatabase(interceptor: hold);
+        addTearDown(heldDb.close);
+        final counters = await CounterService.forTesting(heldDb);
+        final held = CounterBloc(counterService: counters);
+        addTearDown(held.close);
+        final laps = await counters.addCounter(
+          name: 'Laps',
+          scope: CounterScope.perNote,
+        );
+        await counters.setValueForNote(laps, 5, noteId: 'n1');
+        await counters.setValueForNote(laps, 9, noteId: 'n2');
+        await counters.flush();
+        await counters.reload();
+        held.add(const LoadCounters(noteId: 'n2'));
+        await pumpEventQueue();
+
+        hold.noteId = 'n1';
+        held.add(const SetNoteContext(noteId: 'n1'));
+        await hold.reached.future;
+        held.add(const SetNoteContext(noteId: 'n2'));
+        await pumpEventQueue();
+        fails
+            ? hold.release.completeError(
+                StateError('counter_values unreadable'),
+              )
+            : hold.release.complete();
+        await pumpEventQueue();
+
+        final loaded = held.state as CounterLoaded;
+        expect(loaded.loadedNoteId, 'n2');
+        expect(loaded.counterValues[laps], 9);
+        expect(loaded.lastError, isNull);
+      },
+    );
+  }
+
   test('filing presses completes only once a flush would write them, however '
       'long the note\'s values take to read', () async {
     final hold = _HoldNoteRead();
