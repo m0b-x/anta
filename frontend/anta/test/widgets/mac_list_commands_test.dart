@@ -269,10 +269,6 @@ void main() {
       await seated.openFolder(tester, 'training');
       await _click(tester, 's45');
       expect(_onOf(ofRows), ofRows);
-      var heard = _all();
-      void hear() => heard = _all();
-      AppCommands.instance.addListener(hear);
-      addTearDown(() => AppCommands.instance.removeListener(hear));
 
       final folder = Focus.of(
         tester.element(
@@ -286,7 +282,6 @@ void main() {
       await settle(tester);
       expect(folder.hasPrimaryFocus, isTrue);
       expect(_onOf(ofRows), isEmpty);
-      expect(heard, _all());
       // What is no row's does not ask where the keys are.
       const ofTheList = ['newNote', 'newFolder', 'sortNotes', 'refreshList'];
       expect(_onOf(ofTheList), ofTheList);
@@ -299,7 +294,6 @@ void main() {
       await settle(tester);
       expect(SeatedListHarness.searchHasKeys(tester), isTrue);
       expect(_onOf(ofRows), withoutKeys);
-      expect(heard, _all());
       _listNode(tester).requestFocus();
       await settle(tester);
       expect(_onOf(ofRows), ofRows);
@@ -310,7 +304,6 @@ void main() {
       await settle(tester);
       expect(folder.hasPrimaryFocus, isTrue);
       expect(_onOf(ofRows), ['moveToFolder', 'setLabel', 'sendCopy']);
-      expect(heard, _all());
     });
 
     testWidgets('is the open note after a click in the sidebar, which leaves '

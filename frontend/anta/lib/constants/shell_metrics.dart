@@ -208,12 +208,12 @@ abstract final class ShellMetrics {
   static const double backTitleMinWidth = 96;
 
   /// The search field at the end of the detail's toolbar, with
-  /// [searchFieldEnd] to the window's edge and [searchFieldGap] to the bar:
-  /// narrower in a detail of less than [searchFieldWideFrom], where it would
-  /// take the room of the page's title.
+  /// [searchFieldEnd] to the window's edge and [searchFieldGap] to the bar. It
+  /// gives way, down to [searchFieldNarrowWidth], where the page beside it
+  /// would have less than [searchFieldRoomBeside] for its title and buttons.
   static const double searchFieldWidth = 200;
   static const double searchFieldNarrowWidth = 140;
-  static const double searchFieldWideFrom = 560;
+  static const double searchFieldRoomBeside = 360;
   static const double searchFieldHeight = 28;
   static const double searchFieldRadius = searchFieldHeight / 2;
   static const double searchFieldEnd = 12;
