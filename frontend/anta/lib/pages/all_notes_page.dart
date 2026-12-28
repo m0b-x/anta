@@ -711,6 +711,7 @@ class _AllNotesPageState extends State<AllNotesPage> with RouteAware {
             [for (final note in notes) note.id],
             hasMore: _hasMore(state),
             isReading: isLoadingMore,
+            readIn: _pageFrom(state),
           );
         }
         unawaited(_loadPaths(notes));

@@ -220,6 +220,26 @@ void main() {
       await _run(tester, AppCommandId.refreshList);
       expect(_ringed(tester), ['w1']);
       expect(_onOf(marked), marked);
+
+      // What is picked stays meant, whose number the toolbar says.
+      await pick(tester, 'week');
+      await pick(tester, 'w1');
+      expect(_picked(tester), ['week', 'w1']);
+      final again = seated.library.subfoldersGate = Completer<void>();
+      await _runLine(
+        tester,
+        AppCommandId.sortFolders,
+        '${l10n.sortByName} (A-Z)',
+      );
+      expect(find.byType(ContentRowShell), findsNothing);
+      expect(SeatedListHarness.pickedCount(tester), 2);
+      expect(_onOf(ofRows), ofPicked);
+      seated.library.subfoldersGate = null;
+      again.completeError(StateError('not read'));
+      await settle(tester);
+      expect(find.textContaining('not read'), findsOneWidget);
+      expect(SeatedListHarness.pickedCount(tester), 2);
+      expect(_onOf(ofRows), ofPicked);
     });
 
     testWidgets('is the open note while the keys are in it, and nothing in a '

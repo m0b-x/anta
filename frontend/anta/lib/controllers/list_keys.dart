@@ -88,6 +88,7 @@ class ListKeys {
   List<String> _rows = const [];
   bool _hasMore = false;
   bool _isReading = false;
+  Object? _readIn;
 
   /// The row the keys are on, or were last.
   String? _on;
@@ -108,8 +109,9 @@ class ListKeys {
   bool _isTabbed = false;
 
   /// What a key asked for past the last row that is read: to go on by one, or
-  /// to the very last.
-  ({bool toLast, bool picks})? _goal;
+  /// to the very last. The [_readIn] it was asked for from tells how the read
+  /// ended.
+  ({bool toLast, bool picks, Object? from})? _goal;
 
   /// The step that is taken next on the way to a row that was not built as the
   /// list set out for it; null on none. A new way takes its place, for two at
@@ -182,7 +184,9 @@ class ListKeys {
 
   /// The list has [rows] now, in the order they stand in, and [hasMore] to be
   /// read, of which it [isReading] the next page. While it is read again it
-  /// says nothing: its rows stay until then.
+  /// says nothing: its rows stay until then. What they were [readIn] is another
+  /// one with each answer, the same still after a page that could not be read,
+  /// and null where there is none.
   ///
   /// To be called as the page builds, so what follows of it waits for the end
   /// of the frame.
@@ -190,6 +194,7 @@ class ListKeys {
     List<String> rows, {
     required bool hasMore,
     bool isReading = false,
+    Object? readIn,
   }) {
     picks?.update(rows);
     // The rows are other ones to the menu bar too, or have another label, and
@@ -200,11 +205,21 @@ class ListKeys {
     _rows = rows;
     _hasMore = hasMore;
     _isReading = isReading;
+    _readIn = readIn;
     node.skipTraversal = rows.isEmpty;
     final on = _on;
     final isGone = on != null && !rows.contains(on);
     if (isGone) _on = _nearestTo(on, before);
-    final goesOn = _goal != null && rows.length > before.length;
+    // The page that was asked for is not on its way any more where the list was
+    // read again in its place, as a sync has it do: it is asked for once more.
+    final isReadAgain = readIn != null && !identical(readIn, _goal?.from);
+    final goesOn =
+        _goal != null &&
+        rows.isNotEmpty &&
+        (rows.length > before.length || isReadAgain);
+    // Nor does it wait for one that could not be read: the next rows to come
+    // would be taken for it.
+    if (!goesOn && !isReading) _goal = null;
     final begins = _on == null && before.isEmpty && rows.isNotEmpty;
     if (!isGone && !goesOn && !begins) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -363,13 +378,13 @@ class ListKeys {
       default:
         return;
     }
-    _stay();
+    stay();
     _show();
   }
 
-  /// Where the list was going to it goes no further: the person scrolls it, or
-  /// has gone on to something else.
-  void _stay() {
+  /// Where the list was going to it goes no further: the person scrolls it, has
+  /// it in another order now, or has gone on to something else.
+  void stay() {
     _goal = null;
     _way = null;
   }
@@ -419,7 +434,7 @@ class ListKeys {
         }
       case LogicalKeyboardKey.pageUp || LogicalKeyboardKey.pageDown
           when held == none:
-        _stay();
+        stay();
         _turnPage(event.logicalKey == LogicalKeyboardKey.pageUp ? -1 : 1);
       // The framework would take the keys to another column.
       case LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight
@@ -471,7 +486,7 @@ class ListKeys {
     final open = openId();
     final on = _on ?? (_rows.contains(open) ? open : null);
     if (on == null) return;
-    if (on == open || (wasRinged && !isPassing && _isInView(on))) {
+    if (!isPassing && (on == open || (wasRinged && _isInView(on)))) {
       onDelete(on);
     } else {
       _isKeyed = true;
@@ -527,7 +542,7 @@ class ListKeys {
   }
 
   void _askForMore({required bool toLast, bool picks = false}) {
-    _goal = (toLast: toLast, picks: picks);
+    _goal = (toLast: toLast, picks: picks, from: _readIn);
     onLoadMore();
   }
 
@@ -568,7 +583,7 @@ class ListKeys {
   /// Brings the row with the keys into view with the one on either side of it,
   /// and [then] calls back with its box. At once and not in a movement, which
   /// a key held down would outrun; to one that is not built it is a way of
-  /// some frames, which [_stay] ends.
+  /// some frames, which [stay] ends.
   void _reveal({ValueChanged<RenderBox>? then, int lookings = _lookings}) {
     _way = null;
     _look(then: then, lookings: lookings);

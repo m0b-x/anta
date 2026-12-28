@@ -442,17 +442,18 @@ void main() {
         return (code, since.elapsedMilliseconds);
       }
 
-      const settle = ['--settle', '1500', '--wait-timeout', '0'];
+      const settle = ['--settle', '1000', '--wait-timeout', '0'];
       for (final (wait, there, not) in [
         ('--wait', 'id:near-row', 'id:nowhere'),
         ('--wait-gone', 'id:nowhere', 'id:near-row'),
       ]) {
         final (done, whole) = await hover([wait, there, ...settle]);
         expect(done, 0, reason: wait);
-        expect(whole, greaterThanOrEqualTo(1500), reason: wait);
+        expect(whole, greaterThanOrEqualTo(1000), reason: wait);
         final (missed, short) = await hover([wait, not, ...settle]);
         expect(missed, exitTarget, reason: wait);
-        expect(short, lessThan(1500), reason: wait);
+        // By more than half of the pause, however busy the machine is.
+        expect(short, lessThan(whole - 500), reason: wait);
       }
     });
 

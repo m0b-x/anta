@@ -596,7 +596,6 @@ void main() {
           true,
         ),
         ('the wheel beside it', () async => wheel(beside), false),
-        ('an arrow', () => tester.sendKeyEvent(down), true),
       ]) {
         final bottom = _offset(tester);
         await tester.sendKeyEvent(LogicalKeyboardKey.home);
@@ -611,21 +610,121 @@ void main() {
         await goOn(tester, frames: 24);
         expect(_offset(tester), bottom, reason: name);
       }
+
+      // An arrow goes on from the row that the list was going to.
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await goOn(tester, frames: 2);
+      await tester.sendKeyEvent(down);
+      await goOn(tester);
+      expect(_ringed(tester), ['x498']);
+      expect(list.contains(tester.getCenter(_row('x498'))), isTrue);
     });
 
-    testWidgets('read no further once the list is scrolled', (tester) async {
+    for (final (name, act, stops)
+        in <(String, Future<void> Function(WidgetTester), bool)>[
+          ('the wheel', (tester) => _wheel(tester, -400), true),
+          (
+            'the keys gone, as with another app in front',
+            (tester) async => _listNode(tester).unfocus(),
+            true,
+          ),
+          (
+            'the wheel beside it',
+            (tester) => _wheel(tester, 40, aside: 500),
+            false,
+          ),
+        ]) {
+      testWidgets('read ${stops ? 'no further' : 'on'} after $name', (
+        tester,
+      ) async {
+        final seated = await pump(tester, library: many);
+        await seated.openFolder(tester, 'week');
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await goOn(tester, frames: 6);
+        await act(tester);
+        final offset = _offset(tester);
+        for (var i = 0; i < 5; i++) {
+          await settle(tester);
+        }
+        expect(_rows(tester).contains('d1'), !stops);
+        if (stops) expect(_offset(tester), offset);
+      });
+    }
+
+    testWidgets('go on where the list is read again in the place of the page '
+        'that was to come', (tester) async {
+      final seated = await pump(
+        tester,
+        library: (library) => many(library, count: 100),
+      );
+      final oldest = seated.library.notes.values.reduce(
+        (a, b) => b.updatedAt.isBefore(a.updatedAt) ? b : a,
+      );
+      for (final (open, last) in [
+        (() => seated.openFolder(tester, 'week'), 'd1'),
+        (() => seated.openAllNotes(tester), oldest.id),
+      ]) {
+        await open();
+        // The keys are the list's, whatever the page was opened by.
+        _listNode(tester).requestFocus();
+        final page = seated.library.nextPageGate = Completer<void>();
+        await _press(tester, LogicalKeyboardKey.end);
+        final passed = _ringed(tester);
+        expect(passed, isNot([last]));
+        seated.library.saveNote('x99');
+        await settle(tester);
+        expect(_ringed(tester), passed);
+        seated.library.nextPageGate = null;
+        page.complete();
+        for (var i = 0; i < 5; i++) {
+          await settle(tester);
+        }
+        expect(_ringed(tester), [last]);
+      }
+    });
+
+    testWidgets('are done with a page that could not be read, whatever rows '
+        'come later', (tester) async {
       final seated = await pump(tester, library: many);
       await seated.openFolder(tester, 'week');
-      await tester.sendKeyEvent(LogicalKeyboardKey.end);
-      await goOn(tester, frames: 6);
-      await _wheel(tester, -400);
+      seated.library.failsNextPages = true;
+      await _press(tester, LogicalKeyboardKey.end);
+      final last = _ringed(tester);
       final offset = _offset(tester);
-      final built = _rows(tester);
-      await settle(tester);
-      await settle(tester);
+      expect(last, isNot(['d1']));
+      seated.library
+        ..failsNextPages = false
+        ..moveFolder('money', to: 'week');
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
       expect(_offset(tester), offset);
-      expect(_rows(tester), built);
-      expect(built, isNot(contains('d1')));
+      await _press(tester, up);
+      await _press(tester, down);
+      expect(_ringed(tester), last);
+    });
+
+    testWidgets('are done with an order that another is chosen for', (
+      tester,
+    ) async {
+      final seated = await pump(tester, library: many);
+      await seated.openFolder(tester, 'week');
+      final page = seated.library.nextPageGate = Completer<void>();
+      await _press(tester, LogicalKeyboardKey.end);
+      AppCommands.instance
+          .bindingOf(AppCommandId.sortNotes)!
+          .read()
+          .children
+          .singleWhere((line) => line.label == '${l10n.sortByTitle} (A-Z)')
+          .invoke();
+      await settle(tester);
+      seated.library.nextPageGate = null;
+      page.complete();
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
+      expect(_rows(tester), contains('x0'));
+      expect(_offset(tester), 0);
     });
 
     testWidgets('give way to Control and Return, which open the menu of the '
@@ -895,6 +994,28 @@ void main() {
       expect(_ringed(tester), [passed]);
       await delete(tester);
       expect(seated.library.acts, ['delete $passed']);
+    });
+
+    testWidgets('only shows the open note\'s row too while the list is on its '
+        'way there', (tester) async {
+      final seated = await pump(tester, library: many);
+      seated.settings[SettingsKeys.confirmDelete] = 'false';
+      await seated.openFolder(tester, 'week');
+      await _click(tester, 'x499');
+      await _press(tester, LogicalKeyboardKey.end);
+      for (var i = 0; i < 5; i++) {
+        await settle(tester);
+      }
+      expect(_ringed(tester), ['d1']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_offset(tester), greaterThan(0));
+      await delete(tester);
+      expect(seated.library.acts, isEmpty);
+      expect(_ringed(tester), ['x499']);
+      expect(_offset(tester), 0);
+      await delete(tester);
+      expect(seated.library.acts, ['delete x499']);
     });
 
     testWidgets('only shows the row that nothing on screen says has the keys, '
@@ -1459,10 +1580,12 @@ Future<void> _click(WidgetTester tester, String id) async {
   await SeatedListHarness.settle(tester);
 }
 
-Future<void> _wheel(WidgetTester tester, double by) async {
+/// Over the list, or as far as [aside] beside its middle.
+Future<void> _wheel(WidgetTester tester, double by, {double aside = 0}) async {
   await tester.sendEventToBinding(
     PointerScrollEvent(
-      position: tester.getCenter(find.byType(CustomScrollView)),
+      position:
+          tester.getCenter(find.byType(CustomScrollView)) + Offset(aside, 0),
       scrollDelta: Offset(0, by),
     ),
   );

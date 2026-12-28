@@ -2787,6 +2787,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
     if (order.isCustom && _notesSortOrder.isCustom) return;
     _openNote?.notes.release(isAnswered: true);
     _draggedNotes.drop();
+    _keys?.stay();
     setState(() {
       _notesSortOrder = order;
       _localMixed = null;
@@ -3380,6 +3381,9 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
               [for (final entry in _entries) ?_idOf(entry)],
               hasMore: hasMore,
               isReading: isLoadingMore,
+              readIn: noteState is OptimizedNoteLoaded
+                  ? noteState.paginatedNotes
+                  : null,
             );
             return list;
           },
