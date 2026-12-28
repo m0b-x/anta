@@ -125,6 +125,13 @@ abstract final class ShellMetrics {
   static const double toolbarDetailGap = 4;
   static const double toolbarSubtitleSize = 11;
 
+  /// What a column says that has nothing to show: a glyph over a line of text.
+  /// The notes' columns define the first three: a merge keeps one.
+  static const double emptyGlyphSize = 40;
+  static const double emptyGap = 12;
+  static const double emptyPadding = 32;
+  static const double emptyHintGap = 4;
+
   /// Between the window's own three buttons and the bar of a page over the
   /// whole window.
   static const double windowButtonsGap = 12;
