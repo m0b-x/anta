@@ -156,7 +156,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     } else {
       _saves.contentLoaded();
     }
-    _lastMerge.basedOn.add(_saves.savedContentNow);
+    _lastMerge.tookOver(_saves.savedContentNow);
     // As the editor holds it: a tap in the preview answers with offsets.
     _pushPreviewContent(_contentController.text);
     _markEditorReady();

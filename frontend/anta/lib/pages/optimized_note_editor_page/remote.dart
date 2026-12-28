@@ -40,12 +40,16 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (_readOnly) return false;
     if (noteId != (_saves.effectiveNoteId ?? widget.noteId)) return false;
     if (!_bodyIsUnsaved || !_isInItsDatabase()) return false;
-    // The text it goes over may be of a page above, which this one knows
-    // nothing of: the engine files that.
-    if (_isUnsettled) return false;
+    // The text it goes over may be of a page above, or of one that has gone,
+    // and this one knows nothing of it: the engine files that.
+    if (_isUnsettled || _isAnotherLanding(noteId)) return false;
     _takeClaim();
     return true;
   }
+
+  bool _isAnotherLanding(String noteId) =>
+      GetIt.I.isRegistered<LateNoteWriter>() &&
+      GetIt.I<LateNoteWriter>().isLanding(noteId);
 
   /// Whether this page has [noteId] open ([OpenNoteRegistry.isOpen]).
   bool _shows(String noteId) =>
@@ -87,8 +91,15 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId != null && (notes?.contains(noteId) ?? true)) {
       _lastMerge = _AtMerge(_saves);
+      if (_claim != null) _loseStoredText();
     }
   }
+
+  /// The merge that was claimed is in the note, over the page's own text, which
+  /// the engine has left to the claim: it is written once more, whatever comes
+  /// of the merge. A page that reads clean would let go of the only copy, and
+  /// so would one that is answered now that its text was stored before.
+  void _loseStoredText() => _saves.loseStoredContent();
 
   /// The first load has landed, with a text that may be from before a merge: a
   /// claim is taken back from the page that left it, an update that arrived
@@ -111,6 +122,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (!GetIt.I.isRegistered<LateNoteWriter>()) return;
     if (GetIt.I<LateNoteWriter>().takeBack(noteId, _contentController.text)) {
       _takeClaim();
+      if (_untoldMerge != null) _loseStoredText();
     }
   }
 
@@ -353,9 +365,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       return;
     }
     final isUntold = _untoldMerge != null;
-    if (isUntold) {
-      _lastMerge.basedOn.add((content) => isSameText(content, body));
-    }
+    if (isUntold) _lastMerge.found(body);
     _queueArrival(
       _Arrival(
         NoteChange(
@@ -703,7 +713,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         !overwritten &&
         !arrival.claimed &&
         !_saves.isWritingBody &&
-        _saves.isSavedContent(_contentController.text);
+        !_saves.mustWrite(_contentController.text);
     // The same for a page that read nothing above: with a title still to be
     // written, or uncovered during the read. A text that lands during this one
     // makes the arrival owed.

@@ -979,10 +979,10 @@ class _AtMerge {
   _AtMerge(NoteSaveCoordinator saves)
     : writes = saves.bodyWrites,
       landings = saves.bodyLandings,
-      basedOn = [saves.savedContentNow];
+      _savedThen = saves.savedContentNow;
 
   /// For a page opened since: all it writes comes after the merge.
-  _AtMerge.before() : writes = 0, landings = 0, basedOn = [];
+  _AtMerge.before() : writes = 0, landings = 0;
 
   /// [NoteSaveCoordinator.bodyWrites] then: one sent out later is over the
   /// merge for certain.
@@ -993,17 +993,35 @@ class _AtMerge {
   /// so. The merge found that one's text unsaved, and was claimed.
   final int landings;
 
-  /// The texts the page's own is based on, each as something that knows it: the
-  /// one it had last loaded or saved then, and those it has read from the note
-  /// since.
-  final List<bool Function(String content)> basedOn;
+  /// Knows the text the page had last loaded or saved then. None once it has
+  /// taken another one over: that one was the note's, as a page above had stored
+  /// it, and a merge that goes back to this one has news.
+  bool Function(String content)? _savedThen;
 
-  /// Whether a merge that brings [text] is no news to the page: it changed
-  /// something else, or was read before it was told of. An imported note may
-  /// hold a text under other line endings than the editor.
+  /// Each knows a text the page has read from the note since, and shows or has
+  /// filed.
+  final List<bool Function(String content)> _readSince = [];
+
+  /// The page has taken over the text that [isIt] knows.
+  void tookOver(bool Function(String content) isIt) {
+    _savedThen = null;
+    _readSince.add(isIt);
+  }
+
+  /// The page has found [text] in the note, and files it beside its own.
+  void found(String text) =>
+      _readSince.add((content) => isSameText(content, text));
+
+  /// Whether a merge that brings [text] is no news to the page, whose own is
+  /// based on that: it changed something else, or was read before it was told
+  /// of. An imported note may hold a text under other line endings than the
+  /// editor.
   bool isBasedOn(String text) {
     final asEdited = withEditorLineEndings(text);
-    return basedOn.any((isIt) => isIt(text) || isIt(asEdited));
+    return [
+      ?_savedThen,
+      ..._readSince,
+    ].any((isIt) => isIt(text) || isIt(asEdited));
   }
 }
 

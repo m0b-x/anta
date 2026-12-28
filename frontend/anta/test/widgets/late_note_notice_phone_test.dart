@@ -337,6 +337,30 @@ void main() {
       expect(below.text, 'alpha below');
     });
 
+    for (final isNamed in const [false, true]) {
+      testUncovered('a merge that brings back what the one below had loaded, '
+          'stored before that has read it, is '
+          '${isNamed ? 'shown there under a title given meanwhile' : 'filed '
+                    'where what is typed there goes over it'}', (tester) async {
+        final (below, answer) = await uncovered(tester);
+        final tell = app.mergeUntold(tester, 'a', 'alpha');
+        await answer();
+        expect(below.text, 'alpha above');
+        if (isNamed) {
+          await below.rename(tester, 'Mine');
+        } else {
+          await below.type(tester, ' below');
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha above below');
+        }
+        await tell();
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(below.text, isNamed ? 'alpha' : 'alpha above below');
+        expect(app.shelf.bodyOf('a'), below.text);
+        expect(app.shelf.createdBodies, [if (!isNamed) 'alpha']);
+      });
+    }
+
     testUncovered('it stands beside a text of the one below that could not be '
         'stored before', (tester) async {
       final (below, answer) = await uncovered(tester, unstored: ' below');
@@ -385,7 +409,9 @@ void main() {
       meanwhile?.call();
       final gate = app.shelf.heldReads = Completer<void>();
       navigator.pop();
-      await tester.pumpAndSettle();
+      // A write that waits for this read turns its circle for as long.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       return () async {
         app.shelf.heldReads = null;
@@ -478,6 +504,47 @@ void main() {
           await SeatedEditorHarness.unmount(tester);
         }
       });
+    }
+
+    for (final isUndone in const [true, false]) {
+      testWidgets(
+        'a merge it had claimed, stored by then and told of later, is '
+        'filed beside the text of a page that has '
+        '${isUndone ? 'taken back what it had typed' : 'heard by then that '
+                  'its own is stored'}',
+        (tester) async {
+          try {
+            await app.pumpPhone(tester);
+            final editor = await app.openNote(tester, id: 'a');
+            await editor.type(tester, ' typed');
+            final stored = app.shelf.answerGate = Completer<void>();
+            if (!isUndone) {
+              await tester.pump(const Duration(seconds: 6));
+              await settle(tester);
+              expect(app.shelf.bodyOf('a'), 'alpha typed');
+            }
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+            if (isUndone) await editor.undo(tester);
+            late Future<void> Function() tell;
+            final answer = await coverAndUncover(
+              tester,
+              meanwhile: () {
+                tell = app.mergeUntold(tester, 'a', 'theirs');
+                app.shelf.answerGate = null;
+                stored.complete();
+              },
+            );
+            await answer();
+            await tell();
+            await SeatedEditorHarness.outlastAutoSave(tester);
+            expect(editor.text, isUndone ? 'alpha' : 'alpha typed');
+            expect(app.shelf.bodyOf('a'), editor.text);
+            expect(app.shelf.createdBodies, ['theirs']);
+          } finally {
+            await SeatedEditorHarness.unmount(tester);
+          }
+        },
+      );
     }
 
     testWidgets('a merge stored by then and told of later is filed once, '
@@ -939,31 +1006,31 @@ void main() {
     }
   });
 
-  for (final leaves in const [false, true]) {
+  for (final (leaves, isImported) in const [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
     testWidgets('a merge that changed the title alone, stored while a text of '
         'the page\'s was on its way, has no copy of the text before that'
-        '${leaves ? ', nor behind the page' : ''}', (tester) async {
+        '${leaves ? ', nor behind the page' : ''}'
+        '${isImported ? ', whatever its lines end in' : ''}', (tester) async {
+      final before = isImported ? 'one\r\nalpha' : 'alpha';
       try {
+        app.shelf.put('a', before, title: 'Title of a');
         await app.pumpPhone(tester);
         final editor = await app.openNote(tester, id: 'a');
         await editor.type(tester, ' typed');
         final write = app.shelf.updateGate = Completer<void>();
         await tester.pump(const Duration(seconds: 6));
         await settle(tester);
-        final merged = app.shelf.commitMerge('a', 'alpha', title: 'Theirs');
-        final told = Completer<void>();
-        unawaited(
-          OpenNoteRegistry.whileAnnouncing(() async {
-            await told.future;
-            app.shelf.announceMerged(merged, 'alpha');
-          }, notes: {'a'}),
-        );
+        final tell = app.mergeUntold(tester, 'a', before, title: 'Theirs');
         app.shelf.updateGate = null;
         write.complete();
         await settle(tester);
         final read = app.shelf.loadGate = leaves ? Completer<void>() : null;
-        told.complete();
-        await settle(tester);
+        await tell();
         if (leaves) {
           AppNavigator.navigatorKey.currentState!.removeRoute(
             ModalRoute.of(editor.page)!,
@@ -973,13 +1040,142 @@ void main() {
           read!.complete();
         }
         await SeatedEditorHarness.outlastAutoSave(tester);
-        expect(app.shelf.bodyOf('a'), 'alpha typed');
+        expect(app.shelf.bodyOf('a'), endsWith('alpha typed'));
         expect(app.shelf.titleOf('a'), 'Theirs');
         expect(app.shelf.created, isEmpty);
       } finally {
         await SeatedEditorHarness.unmount(tester);
       }
     });
+  }
+
+  for (final (isToldFirst, hides) in const [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    testWidgets(
+      'a text that is in the note, which the page has yet to hear, is '
+      'written once more where a merge of the title alone goes over it, told '
+      'of ${isToldFirst ? 'before' : 'after'} that'
+      '${hides ? ', and as the app hides in between' : ''}',
+      (tester) async {
+        try {
+          await app.pumpPhone(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          final stored = app.shelf.answerGate = Completer<void>();
+          await tester.pump(const Duration(seconds: 6));
+          await settle(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+          final tell = app.mergeUntold(tester, 'a', 'alpha', title: 'Theirs');
+          app.shelf.answerGate = null;
+          if (isToldFirst) await tell();
+          stored.complete();
+          await settle(tester);
+          if (hides) {
+            await hide(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+          }
+          if (!isToldFirst) await tell();
+          if (hides) await comeBack(tester);
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(editor.text, 'alpha typed');
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(app.shelf.titleOf('a'), 'Theirs');
+          expect(app.shelf.created, isEmpty);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      },
+    );
+  }
+
+  for (final isSent in const [true, false]) {
+    testWidgets('a text in the note that its page '
+        '${isSent ? 'went before hearing of' : 'left to be written'} is no '
+        'page\'s to claim that was opened before it landed, and is kept beside '
+        'once that is heard', (tester) async {
+      try {
+        await app.pumpPhone(tester);
+        final gone = await app.openNote(tester, id: 'a');
+        await gone.type(tester, ' one');
+        final write = app.shelf.updateGate = Completer<void>();
+        if (isSent) await tester.pump(const Duration(seconds: 6));
+        AppNavigator.navigatorKey.currentState!.removeRoute(
+          ModalRoute.of(gone.page)!,
+        );
+        await settle(tester);
+        final editor = await app.openNote(tester, id: 'a');
+        expect(editor.text, 'alpha');
+        await editor.type(tester, ' two');
+        final answer = app.shelf.answerGate = Completer<void>();
+        app.shelf.updateGate = null;
+        write.complete();
+        await settle(tester);
+        expect(app.shelf.bodyOf('a'), 'alpha one');
+        expect(OpenNoteRegistry.claimsConflictFiling('a'), isFalse);
+
+        app.shelf.answerGate = null;
+        answer.complete();
+        await settle(tester);
+        expect(app.shelf.createdBodies, ['alpha one']);
+        expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+  }
+
+  for (final isOpenedAgain in const [true, false]) {
+    testWidgets(
+      'a text that is in the note, which its page went before hearing, '
+      'is kept where a merge of the title alone goes over it'
+      '${isOpenedAgain ? ', by one that opens the note as it was before that '
+                'and has the claim back' : ''}',
+      (tester) async {
+        try {
+          await app.pumpPhone(tester);
+          final editor = await app.openNote(tester, id: 'a');
+          await editor.type(tester, ' typed');
+          final stored = app.shelf.answerGate = Completer<void>();
+          await tester.pump(const Duration(seconds: 6));
+          await settle(tester);
+          expect(app.shelf.bodyOf('a'), 'alpha typed');
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+          final tell = app.mergeUntold(
+            tester,
+            'a',
+            'alpha',
+            title: 'Theirs',
+            isCached: true,
+          );
+          AppNavigator.navigatorKey.currentState!.removeRoute(
+            ModalRoute.of(editor.page)!,
+          );
+          app.shelf.answerGate = null;
+          stored.complete();
+          await settle(tester);
+          if (isOpenedAgain) {
+            expect((await app.openNote(tester, id: 'a')).text, 'alpha typed');
+            // A phone may end the app without a word from here on.
+            await hide(tester);
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            await comeBack(tester);
+          }
+          await tell();
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.titleOf('a'), 'Theirs');
+          expect([
+            app.shelf.bodyOf('a'),
+            ...app.shelf.createdBodies,
+          ], contains('alpha typed'));
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      },
+    );
   }
 
   for (final isClaimed in const [true, false]) {
