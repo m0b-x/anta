@@ -158,7 +158,6 @@ class _AppShellState extends State<AppShell>
       }),
       AppCommands.instance.publish(_noneOfTheSidebar, place: _keyedSidebar),
     ];
-    _sidebarKeys.addListener(AppCommands.instance.refresh);
   }
 
   /// What the menu bar does to a row, for the sidebar, whose folders have none
@@ -497,18 +496,18 @@ class _AppShellState extends State<AppShell>
     ),
   );
 
-  /// Whether the detail has room for all of the search field, beside the name
-  /// of what it shows.
-  bool get _hasWideSearch =>
-      _width -
-          _contentStart -
-          ShellMetrics.listWidth -
-          ShellMetrics.columnHairline >=
-      ShellMetrics.searchFieldWideFrom;
-
-  double get _searchWidth => _hasWideSearch
-      ? ShellMetrics.searchFieldWidth
-      : ShellMetrics.searchFieldNarrowWidth;
+  /// As wide as the detail can spare, a point for a point: with a step in it
+  /// the buttons beside it would jump while the window is dragged.
+  double get _searchWidth =>
+      (_width -
+              _contentStart -
+              ShellMetrics.listWidth -
+              ShellMetrics.columnHairline -
+              ShellMetrics.searchFieldRoomBeside)
+          .clamp(
+            ShellMetrics.searchFieldNarrowWidth,
+            ShellMetrics.searchFieldWidth,
+          );
 
   /// Of the window and of no page, wherever there is a notes list: it stays
   /// where it is, with the keys and what is written in it, whatever page comes
@@ -528,7 +527,7 @@ class _AppShellState extends State<AppShell>
         child: ShellSearchField(
           key: ObjectKey(_search),
           search: _search,
-          isNarrow: !_hasWideSearch,
+          width: _searchWidth,
           // Of the sidebar over the content, under which the field lies.
           leavesEscape: () => _isOver,
           // To what it found. With no search on it is the window's last stop,

@@ -139,8 +139,8 @@ void main() {
       expect(tester.getRect(_field), place);
     });
 
-    testWidgets('is narrower where the detail has no room for all of it, with '
-        'the sidebar or without', (tester) async {
+    testWidgets('is as wide as the detail can spare, with the sidebar or '
+        'without', (tester) async {
       await pump(tester, surface: small);
       final place = tester.getRect(_field);
       expect(place.size, const Size(140, 28));
@@ -157,21 +157,43 @@ void main() {
       }
 
       // The list beside it is 300 and the sidebar's zone 240, each with a line.
-      expect(await widthAt(860), 140);
+      expect(await widthAt(801), 140);
+      expect(await widthAt(802), 141);
+      expect(await widthAt(831), 170);
+      expect(await widthAt(860), 199);
       expect(await widthAt(861), 200);
       expect(await widthAt(999), 200);
       expect(await widthAt(1000), 140);
       expect(await widthAt(1000, isFolded: true), 200);
-      expect(await widthAt(1101), 140);
+      expect(await widthAt(1042), 140);
+      expect(await widthAt(1043), 141);
+      expect(await widthAt(1101), 199);
       expect(await widthAt(1102), 200);
       expect(await widthAt(1280, isFolded: true), 200);
+    });
+
+    testWidgets('keeps the keys and what is typed while its width changes', (
+      tester,
+    ) async {
+      await pump(tester);
+      await search(tester, 'warm');
+      expect(hasKeys(tester), isTrue);
+      for (final width in [1102.0, 1070.0, 1000.0, 999.0, 830.0, 700.0]) {
+        tester.view.physicalSize = Size(width, 800);
+        await settle(tester);
+        expect(hasKeys(tester), isTrue, reason: '$width');
+        final field = tester.widget<EditableText>(
+          SeatedListHarness.searchField,
+        );
+        expect(field.controller.text, 'warm', reason: '$width');
+      }
     });
 
     for (final textScale in [1.0, 2.0]) {
       for (final surface in [wide, small]) {
         for (final locale in AppLocalizations.supportedLocales) {
-          testWidgets('says what it looks through, in one word where it is '
-              'narrow, uncut at ${surface.width.toInt()}, $textScale, '
+          testWidgets('says what it looks through, or one word where that has '
+              'no room, uncut at ${surface.width.toInt()}, $textScale, '
               '${locale.languageCode}', (tester) async {
             await pump(
               tester,
@@ -180,13 +202,20 @@ void main() {
               textScale: textScale,
             );
             final words = lookupAppLocalizations(locale);
-            final hint = find.text(
-              surface == wide ? words.searchNotes : words.search,
+            // At its narrowest it has 100 for a text, too little for any of
+            // these in the larger size.
+            final isWhole = surface == wide || textScale == 1;
+            final hint = find.descendant(
+              of: _field,
+              matching: find.text(isWhole ? words.searchNotes : words.search),
             );
             final text = tester.renderObject<RenderParagraph>(
               find.descendant(of: hint, matching: find.byType(RichText)),
             );
-            expect(text.didExceedMaxLines, isFalse);
+            expect(
+              text.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(text.constraints.maxWidth),
+            );
           });
         }
       }
@@ -1756,18 +1785,29 @@ void main() {
   });
 
   group('to a screen reader', () {
-    testWidgets('the field is a text field with the name its hint gives it, '
-        'with a query in it too', (tester) async {
+    testWidgets('the field is a text field with one name, whatever its hint '
+        'has room for and with a query in it too', (tester) async {
       final semantics = tester.ensureSemantics();
-      await pump(tester);
-      for (final query in ['', 'warm']) {
-        await search(tester, query);
-        final node = tester
-            .getSemantics(_id(SemanticsIds.searchField))
-            .getSemanticsData();
-        expect(node.label, l10n.searchNotes);
-        expect(node.value, query);
-        expect(node.flagsCollection.isTextField, isTrue);
+      await pump(tester, textScale: 2);
+      for (final (surface, hint) in [
+        (wide, l10n.searchNotes),
+        (small, l10n.search),
+      ]) {
+        tester.view.physicalSize = surface;
+        await settle(tester);
+        for (final query in ['', 'warm']) {
+          await search(tester, query);
+          expect(
+            find.descendant(of: _field, matching: find.text(hint)),
+            findsOneWidget,
+          );
+          final node = tester
+              .getSemantics(_id(SemanticsIds.searchField))
+              .getSemanticsData();
+          expect(node.label, l10n.searchNotes);
+          expect(node.value, query);
+          expect(node.flagsCollection.isTextField, isTrue);
+        }
       }
       semantics.dispose();
     });
