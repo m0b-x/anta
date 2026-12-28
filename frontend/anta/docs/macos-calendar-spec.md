@@ -19,12 +19,12 @@ One bar over both columns, not one per column: at 700 with the sidebar folded th
 | Filter | `filter_alt_outlined`; with a filter on `filter_alt_rounded` and `Badge.count` | the same; badge offset (8, −7), so that the glyph stays readable | **`ShellMetrics.toolbarBadgeOffset`** |
 | More | `more_vert` | the same; 4 between the three, 8 either side of the add button | `ShellMetrics.toolbarDetailGap`, **`toolbarActionGap`** 8 |
 | Add button | `FilledButton`, stadium, colours of `calendarAddFabColors`; `add_rounded` 16, label 12 / w600 | 28 high; padding 8 before, 12 after; glyph–label gap 4 | **`ShellMetrics.toolbarAddGlyph`** 16, **`toolbarAddPadding`** |
-| Its label and width | `AgendaListView.shortDayLabel`: "Today", "Tomorrow", "Dec 18" / "18. Dez." | the width is fixed for a locale and a zoom, the widest of Today, Tomorrow and the twelve months' 28th; content centred. Picking a day moves nothing | measured once per locale and scale |
-| Disabled (no day) | stock disabled colours, glyph alone | 28 × 28 | — |
+| Its label and width | `addEvent`; the day is in the tooltip (C38) | as wide as its words, or 28 × 28 with the glyph alone. Picking a day moves nothing | measured once per locale and scale |
+| Disabled (no day) | stock disabled colours | as it stands | — |
 | Day column's toggle | the sidebar's glyph mirrored (window with its trailing column), `onSurfaceVariant`, no ground | 28 × 28, glyph 18, 12 from the edge; the same glyph in both states | the painter of `SidebarToggleButton`, given a side |
 
-- **What gives way**, by one sum of measured widths, in this order: (1) the switch leaves the centre; (2) the title goes; (3) Saved filters moves into More, as its first entry with its glyph and its words; (4) the add button drops its date and keeps the glyph. Filter, More, the switch's words and the toggle never go.
-- At 700 × 480 with the sidebar folded and the system font: `en` and `de` keep everything at 1.0; `ro` drops the title; from 1.3 `en` and `de` drop it too, and `ro` reaches step 3. At 1000 and over nothing goes.
+- **What gives way**, by one sum of measured widths, in this order: (1) the switch leaves the centre; (2) the add button drops its words and keeps the glyph (C38); (3) the title goes; (4) Saved filters moves into More, as its first entry with its glyph and its words. Filter, More, the switch's words and the toggle never go.
+- At 700 × 480 with the sidebar folded: `en` keeps everything at 1.0, `de` and `ro` drop the words; from 1.3 `en` drops them too, and `ro` the title. At 1000 only `ro` drops the words, at the largest zooms; at 1280 nothing goes.
 - **Semantics.** Title: header, level 1. Switch: the ids `calendar-format-month`, `-two-weeks`, `-week` on the segments' labels (they leave the title menu, which the Mac does not draw). Add: label and tooltip `addEvent` with the spoken long date, id `calendar-add-event`. Toggle: tooltip `menuHideDayColumn` or `menuShowDayColumn` by state, `toggled` in the semantics, new id `calendar-day-column-toggle`. Kept: `calendar-saved-filters-open`, `calendar-filter-open`, `calendar-more`.
 - Buttons' hover, pressed and focus states are the toolbar's of the notes and editor specs. A filled button has no focus line from the theme yet: it takes a 2 px line in `onSurface`, 2 outside its edge.
 
@@ -127,7 +127,8 @@ Under §3's limits, the phone's cell and bars, whole: centred number, filled sel
 | Day column | `pageGround` | 320 with its line, `ShellMetrics.dayColumnWidth`; no gap |
 | Its edges | `rowDivider`, 1 | at its start from the toolbar down, and on top (in dark the two grounds are the same) |
 | Mode switch | the toolbar's switch: 28 high, 12 / w500 | insets 16, 8, 16, 0. No expand button and no room kept for it; its icons still take over when a label does not fit, also 28 high |
-| Header row, cards | the phone's | unchanged; the tail is 16 (`AppSpacing.lg`) in place of `AppSpacing.fabClearance` |
+| Header row, cards | the phone's; a card's text is the window's other rows' (C39) | title `RowMetrics.titleFontSize` / w500, the lines under it `secondLineFontSize`; the tail is 16 (`AppSpacing.lg`) in place of `AppSpacing.fabClearance` |
+| Nothing on the day, or ahead | `ColumnEmptyState`: glyph `outline`, text `onSurfaceVariant` | glyph 40, 12 under it the text at 13, 4 under that the hint at 11.5, where there is one; 32 kept on every side |
 
 Hidden, the grid takes the whole width; the toolbar does not move.
 
@@ -165,7 +166,7 @@ Each was taken as drawn by the lead on 2026-12-26 and can be reversed on its own
 | --- | --- | --- |
 | A | One toolbar over both columns | one per column: 241 at 700 holds the switch and one button |
 | B | The switch centred in the bar | centred over the grid: it would move with the day column |
-| C | The add button's width fixed per locale | as wide as its label: the group moves with each day picked |
+| C | The add button's width fixed per locale; since C38 its words are the same on every day | as wide as its label: the group moves with each day picked |
 | D | Saved filters is the first into More | Filter: its badge is the page's one sign that events are hidden |
 | E | Month's title 22 / w600 in one weight | bold month, regular year |
 | F | Titles from a cell of 60 | from 84: whole titles more often, but bars at 1000 × 800 |
