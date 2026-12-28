@@ -352,7 +352,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            semantics(tester, calendar.add).tooltip,
+            tester.widget<Tooltip>(inAdd(Tooltip)).message,
             '${en.addEvent}, ${DateFormat.yMMMMEEEEd('en').format(day)}',
           );
           expect(parts(), before);
@@ -363,18 +363,88 @@ void main() {
       });
     }
 
-    testWidgets('the add button says its day in full and opens a new event '
-        'on it', (tester) async {
+    testWidgets('the add button says its day in full, once to a screen reader, '
+        'and opens a new event on it', (tester) async {
       await calendar.pump(tester);
       final data = semantics(tester, calendar.add);
       const words = 'Add event, Wednesday, June 18, 2025';
-      expect((data.label, data.tooltip), (words, words));
+      expect((data.label, data.tooltip), (words, ''));
+      expect(tester.widget<Tooltip>(inAdd(Tooltip)).message, words);
       expect(data.flagsCollection.isButton, isTrue);
       await calendar.click(tester, calendar.add);
       expect(
         tester.widget<EventEditorSheet>(editor).defaultDate,
         SeatedCalendar.june,
       );
+    });
+
+    testWidgets('the add button says its day in the place of its words while '
+        'the grid does not show it, and nothing moves for that', (
+      tester,
+    ) async {
+      await calendar.pump(tester);
+      String said() => tester.widget<Text>(inAdd(Text)).data!;
+      List<Object> places() => [
+        tester.getRect(calendar.add),
+        tester.getCenter(formatSwitch),
+      ];
+      final before = places();
+      expect(said(), en.addEvent);
+
+      await calendar.click(tester, calendar.next);
+      expect(said(), 'Jun 18');
+      expect(places(), before);
+      expect(
+        semantics(tester, calendar.add).label,
+        'Add event, Wednesday, June 18, 2025',
+      );
+      await calendar.click(tester, calendar.previous);
+      expect(said(), en.addEvent);
+
+      // By the week too, where the month stays.
+      await calendar.dispatch(tester, ChangeCalendarFormat(format: week));
+      await calendar.click(tester, calendar.next);
+      expect(said(), 'Jun 18');
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(DateTime.utc(2025, 6, 26)),
+      );
+      expect(said(), en.addEvent);
+      expect(places(), before);
+
+      // July has a faded cell for it.
+      await calendar.dispatch(tester, ChangeCalendarFormat(format: month));
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(DateTime.utc(2025, 6, 30)),
+      );
+      await calendar.click(tester, calendar.next);
+      expect(calendar.state.focusedDay.month, 7);
+      expect(said(), en.addEvent);
+      await calendar.click(tester, calendar.next);
+      expect(said(), 'Jun 30');
+      expect(places(), before);
+    });
+
+    testWidgets('the add button keeps its words while the arrow keys turn the '
+        'page to the next day of theirs', (tester) async {
+      await calendar.pump(tester);
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(DateTime.utc(2025, 6, 30)),
+      );
+      await calendar.tabToGrid(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await calendar.answer(tester);
+      final seen = <String>{};
+      for (var i = 0; i < 40; i++) {
+        await calendar.frame(tester, const Duration(milliseconds: 16));
+        seen.add(tester.widget<Text>(inAdd(Text)).data!);
+      }
+      await calendar.settle(tester);
+      expect(calendar.selected, DateTime.utc(2025, 7, 7));
+      expect(calendar.state.focusedDay.month, 7);
+      expect(seen, {en.addEvent});
     });
 
     for (final (filters, count) in [
@@ -439,11 +509,13 @@ void main() {
       WidgetTester tester,
       AppBar appBar, {
       double width = 1000,
+      Locale? locale,
     }) {
       useMacLayout(tester, surface: Size(width, 480));
       return tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
+          locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(appBar: appBar),
@@ -455,11 +527,14 @@ void main() {
     Future<void> pumpBar(
       WidgetTester tester, {
       DateTime? day,
+      bool isDayShown = true,
       double width = 1000,
       Widget? more,
+      Locale? locale,
     }) => pumpAlone(
       tester,
       width: width,
+      locale: locale,
       AppBar(
         automaticallyImplyLeading: false,
         titleSpacing: 0,
@@ -467,6 +542,7 @@ void main() {
           format: month,
           onFormatSelected: day == null ? null : (_) {},
           selectedDay: day,
+          isDayShown: isDayShown,
           appearance: const CalendarAppearance(),
           onAdd: (_) {},
           savedFilters: const SizedBox.square(dimension: 28),
@@ -527,6 +603,34 @@ void main() {
         (false, false, false),
       ]);
     });
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('no day in the place of its words is wider than they are, '
+          'in ${locale.languageCode}', (tester) async {
+        await pumpBar(tester, day: SeatedCalendar.june, locale: locale);
+        final glyph = tester.getRect(inAdd(Icon));
+        for (var month = 1; month <= 12; month++) {
+          await pumpBar(
+            tester,
+            day: DateTime.utc(2025, month, 28),
+            isDayShown: false,
+            locale: locale,
+          );
+          final words = tester.getRect(inAdd(Text));
+          final button = tester.getRect(find.byType(FilledButton));
+          expect(
+            words.right,
+            lessThanOrEqualTo(button.right - 12),
+            reason: '$month',
+          );
+          expect(
+            tester.getRect(inAdd(Icon)).left,
+            greaterThanOrEqualTo(glyph.left),
+            reason: '$month',
+          );
+        }
+      });
+    }
 
     testWidgets('a part that goes leaves the others what they were, with the '
         'keys or an open menu', (tester) async {

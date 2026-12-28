@@ -79,7 +79,6 @@ abstract final class ShellMetrics {
   static const double toolbarFilledFocusAlign = 3;
 
   /// Where a count rides a toolbar's glyph, so that the glyph stays readable.
-  /// The notes' toolbar defines the same one: a merge keeps one.
   static const Offset toolbarBadgeOffset = Offset(8, -7);
 
   /// A segmented switch as high as a toolbar's button. By its density, 28 of
@@ -126,7 +125,6 @@ abstract final class ShellMetrics {
   static const double toolbarSubtitleSize = 11;
 
   /// What a column says that has nothing to show: a glyph over a line of text.
-  /// The notes' columns define the first three: a merge keeps one.
   static const double emptyGlyphSize = 40;
   static const double emptyGap = 12;
   static const double emptyPadding = 32;

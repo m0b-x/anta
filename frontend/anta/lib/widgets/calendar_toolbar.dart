@@ -135,6 +135,7 @@ class CalendarToolbar extends StatelessWidget {
     required this.format,
     required this.onFormatSelected,
     required this.selectedDay,
+    this.isDayShown = true,
     required this.appearance,
     required this.onAdd,
     this.onAddMenu,
@@ -151,6 +152,10 @@ class CalendarToolbar extends StatelessWidget {
 
   /// The day the add button adds to. Null disables it.
   final DateTime? selectedDay;
+
+  /// Whether the grid has a cell for [selectedDay]. While it has none the add
+  /// button says that day, or nothing on the screen would.
+  final bool isDayShown;
 
   /// For the accent the add button is filled with.
   final CalendarAppearance appearance;
@@ -318,6 +323,7 @@ class CalendarToolbar extends StatelessWidget {
           _CalendarAddButton(
             key: const ValueKey(_ToolbarPart.add),
             day: selectedDay,
+            isDayShown: isDayShown,
             appearance: appearance,
             width: fit.hasAddWords ? widths.add : null,
             onPressed: onAdd,
@@ -373,11 +379,13 @@ class CalendarToolbar extends StatelessWidget {
 /// The toolbar's one filled button, in the colours of the phone's floating one
 /// (`calendarAddFabColors`). That one names the day it adds to; this one stands
 /// over a button that goes to Today, and says what it does. The day is in its
-/// tooltip.
+/// tooltip, and in the place of its words where the grid does not show it: no
+/// date is as wide as they are in any of the app's languages.
 class _CalendarAddButton extends StatelessWidget {
   const _CalendarAddButton({
     super.key,
     required this.day,
+    required this.isDayShown,
     required this.appearance,
     required this.width,
     required this.onPressed,
@@ -387,6 +395,7 @@ class _CalendarAddButton extends StatelessWidget {
   /// Null disables the button: there is nothing to add to before the load.
   final DateTime? day;
 
+  final bool isDayShown;
   final CalendarAppearance appearance;
 
   /// With its words. Null draws the glyph alone.
@@ -396,6 +405,7 @@ class _CalendarAddButton extends StatelessWidget {
   final void Function(DateTime day, Offset at)? onMenu;
 
   static final Map<String, DateFormat> _spokenDayFormats = {};
+  static final Map<String, DateFormat> _shortDayFormats = {};
 
   static TextStyle labelStyle(BuildContext context) =>
       Theme.of(context).textTheme.labelLarge!.copyWith(
@@ -414,11 +424,18 @@ class _CalendarAddButton extends StatelessWidget {
         ? l10n.addEvent
         : '${l10n.addEvent}, '
               '${(_spokenDayFormats[l10n.localeName] ??= DateFormat.yMMMMEEEEd(l10n.localeName)).format(day)}';
+    final visible = day == null || isDayShown
+        ? l10n.addEvent
+        : (_shortDayFormats[l10n.localeName] ??= DateFormat.MMMd(
+            l10n.localeName,
+          )).format(day);
     const glyph = Icon(Icons.add_rounded, size: ShellMetrics.toolbarAddGlyph);
     return AutomationId(
       identifier: SemanticsIds.calendarAddEvent,
       child: Tooltip(
         message: words,
+        // The button's own name, which would be spoken twice.
+        excludeFromSemantics: true,
         child: SecondaryClickArea(
           onPressed: switch ((onMenu, day)) {
             (final onMenu?, final day?) => (at) => onMenu(day, at),
@@ -457,7 +474,7 @@ class _CalendarAddButton extends StatelessWidget {
                       children: [
                         glyph,
                         const SizedBox(width: ShellMetrics.toolbarAddGap),
-                        Text(l10n.addEvent, maxLines: 1, softWrap: false),
+                        Text(visible, maxLines: 1, softWrap: false),
                       ],
                     ),
             ),
