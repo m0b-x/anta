@@ -128,11 +128,7 @@ mixin _NoteEditorMount on _NoteEditorInputs {
     _headingAsked = null;
     if (askedFor is! OptimizedNoteEditorPage) return;
     if (askedFor.targetHeading == null) return;
-    try {
-      await _reread;
-    } catch (e) {
-      debugPrint('[NoteEditor] note not read again: $e');
-    }
+    await _reread;
     if (!mounted || ask != _headingAsks) return;
     _headingAsked = askedFor.targetHeading;
     if (!_isLoading) _showHeadingAsked();

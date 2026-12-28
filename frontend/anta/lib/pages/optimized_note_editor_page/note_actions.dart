@@ -224,7 +224,7 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     writer.awaitMerge(
       mergeInto(noteId, claimed: claimed),
       database: _database,
-      isPast: claimed && _isUnsettled,
+      isPast: claimed && _hasMissedChanges,
       until: until,
       overwritten: goneOver(claimed ? _claimLandings : _saves.bodyLandings),
       isKnown: isKnown,

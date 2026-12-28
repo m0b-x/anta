@@ -496,17 +496,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
     context.read<MarkdownBarBloc>().add(
       ResolveBarForNote(noteId: _saves.effectiveNoteId ?? widget.noteId),
     );
-    final reread = _reread = _reloadContentIfChanged();
-    unawaited(
-      reread.catchError((Object e) {
-        debugPrint('[NoteEditor] note not read on the way back: $e');
-        if (mounted) {
-          _isUnsettled = true;
-          unawaited(_settle());
-        }
-        return null;
-      }),
-    );
+    _reread = _catchUpWithPageAbove();
     // The page above may have been the Sharing page.
     unawaited(_refreshSharedSign(returning: true));
     _leaveIfDeletedWhileCovered();
@@ -962,6 +952,7 @@ class _Arrival {
     required this.claimed,
     required this.writes,
     required this.landings,
+    this.isFromHere = false,
   });
 
   final NoteChange change;
@@ -976,6 +967,10 @@ class _Arrival {
 
   /// [NoteSaveCoordinator.bodyLandings] then: one that landed later may be.
   final int landings;
+
+  /// Nobody announced it: a page that lay over this one stored the text, and
+  /// the row held it on the way back. What is said of it names no other device.
+  final bool isFromHere;
 }
 
 /// One thing a remote change left the editor to file (record §3.9): a

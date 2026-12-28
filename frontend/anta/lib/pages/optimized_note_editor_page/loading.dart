@@ -176,7 +176,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// row held what the page shows, and null when nothing was read, or the
   /// page turned dirty or wrote its text during the read, which is then older
   /// than the row — the sync rule (§3.9) files the arriving text as a copy
-  /// then.
+  /// then, and the way back the one it finds ([_settleByRow]).
   Future<bool?> _reloadContentIfChanged() async {
     if (!_contentLoaded) return null;
     if (_hasUnsavedText || !_isInItsDatabase()) return null;
