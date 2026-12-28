@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../utils/event_agenda.dart';
 import 'agenda_list_view.dart';
+import 'calendar_day_cell.dart';
 
 /// How far, in logical pixels, a list may sit below its top and still count
 /// as "at the top" for [fabExtendedFor].
@@ -139,8 +140,8 @@ const double _minGlyphContrast = 4.5;
 ///
 /// The two themes deliberately get different roles. In light the accent is a
 /// saturated tone on a pale ground, so the button keeps the **filled** look:
-/// the accent itself, with the glyph picked by the same brightness estimate
-/// `CalendarDayCell._onAccent` uses, because a user-picked accent makes
+/// the accent itself, with the glyph picked by the brightness estimate of
+/// [CalendarDayCell.onAccent], because a user-picked accent makes
 /// `onPrimary` wrong. In dark the theme's primary is a pale tint, and filled
 /// with it the button was the brightest object on the screen, brighter than
 /// the today ring it sits under. There the button takes the **container**
@@ -183,11 +184,7 @@ const double _minGlyphContrast = 4.5;
     return (background: background, foreground: foreground);
   }
   final accent = appearance.accentOr(scheme.primary);
-  final onAccent =
-      ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
-      ? Colors.white
-      : Colors.black87;
-  return (background: accent, foreground: onAccent);
+  return (background: accent, foreground: CalendarDayCell.onAccent(accent));
 }
 
 /// The calendar's add button: an extended FAB naming the day it will add to,

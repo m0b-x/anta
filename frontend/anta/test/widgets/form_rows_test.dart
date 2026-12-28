@@ -6228,6 +6228,36 @@ void main() {
       });
     }
 
+    testWidgets('the ✕ and its tints are onSurfaceVariant, and 38 % of '
+        'onSurface where it is disabled', (tester) async {
+      final close = find.byIcon(Icons.close_rounded);
+      Color ink() => IconTheme.of(tester.element(close)).color!;
+      final scheme = ThemeData().colorScheme;
+
+      await pumpHeader(tester, 1.0);
+      expect(ink(), scheme.onSurfaceVariant);
+      final overlay = tester
+          .widget<InkWell>(
+            find.ancestor(of: close, matching: find.byType(InkWell)),
+          )
+          .overlayColor!;
+      for (final (state, alpha) in [
+        (WidgetState.pressed, 0.1),
+        (WidgetState.hovered, 0.08),
+        (WidgetState.focused, 0.1),
+      ]) {
+        expect(
+          overlay.resolve({state}),
+          isSameColorAs(scheme.onSurfaceVariant.withValues(alpha: alpha)),
+          reason: state.name,
+        );
+      }
+
+      await pumpHeader(tester, 1.0, leadingEnabled: false);
+      await tester.pumpAndSettle();
+      expect(ink(), isSameColorAs(scheme.onSurface.withValues(alpha: 0.38)));
+    });
+
     testWidgets('a header that does not opt in stays one 48 dp row at 2.0', (
       tester,
     ) async {

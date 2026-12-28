@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/calendar_colors.dart';
@@ -52,17 +54,23 @@ class CalendarDayBars extends StatelessWidget {
   /// surface. Filled markers keep their hairline rule against the surface.
   final Color? ground;
 
+  /// Whether the markers past [maxBars] are counted in a "+N" that takes the
+  /// last place. Without it they are named in the label alone: in a cell with
+  /// titles, where a "+N" is a count of events.
+  final bool countsHidden;
+
   const CalendarDayBars({
     super.key,
     required this.bars,
     this.maxBars = 3,
     this.style = CalendarMarkerStyle.bars,
-    this.barHeight = 3,
-    this.spacing = 1.5,
+    this.barHeight = _defaultBarHeight,
+    this.spacing = _defaultSpacing,
     this.horizontalInset = defaultHorizontalInset,
     this.opacity = 1.0,
     this.railLabel,
     this.ground,
+    this.countsHidden = true,
   });
 
   /// Diameter of a single dot in [CalendarMarkerStyle.dots] mode.
@@ -103,6 +111,47 @@ class CalendarDayBars extends StatelessWidget {
     };
   }
 
+  /// The most the strip of [maxBars] markers takes as it is drawn, with "+N",
+  /// [overflowHeight] high, for the last of them: what a row of a given height
+  /// has to hold, where [stripHeight] is what a row is made from.
+  static double drawnHeight(
+    int maxBars,
+    CalendarMarkerStyle style, {
+    required double overflowHeight,
+  }) {
+    if (maxBars <= 0) return 0;
+    return switch (style) {
+      CalendarMarkerStyle.bars =>
+        (maxBars - 1) * (_defaultBarHeight + _defaultSpacing) + overflowHeight,
+      CalendarMarkerStyle.dots => overflowHeight,
+    };
+  }
+
+  /// How high a "+N" is drawn at [context]. Laid out rather than reckoned from
+  /// its size: a line takes whole pixels, and at a scaled size one more.
+  static double overflowHeightOf(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: '+9',
+        style: DefaultTextStyle.of(context).style.merge(_overflowStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  static const double _defaultBarHeight = 3;
+  static const double _defaultSpacing = 1.5;
+
+  static const TextStyle _overflowStyle = TextStyle(
+    fontSize: 9,
+    fontWeight: FontWeight.w600,
+    height: 1.0,
+  );
+
   Color _fade(Color color) =>
       opacity == 1.0 ? color : color.withValues(alpha: color.a * opacity);
 
@@ -118,9 +167,11 @@ class CalendarDayBars extends StatelessWidget {
     }
 
     final theme = Theme.of(context);
-    final hasOverflow = bars.length > maxBars;
+    final hasOverflow = countsHidden && bars.length > maxBars;
     // Reserve the last slot for the "+N" indicator when overflowing.
-    final visibleCount = hasOverflow ? maxBars - 1 : bars.length;
+    final visibleCount = hasOverflow
+        ? maxBars - 1
+        : math.min(bars.length, maxBars);
     final hiddenCount = hasOverflow ? bars.length - visibleCount : 0;
     // Reference luminance of the calendar cell background, resolved once per
     // cell and shared by every marker in it.
@@ -178,7 +229,8 @@ class CalendarDayBars extends StatelessWidget {
     // surfacing as a second node inside this one.
     final label = [
       ?railLabel,
-      for (var i = 0; i < visibleCount; i++) bars[i].semanticLabel,
+      for (final bar in countsHidden ? bars.take(visibleCount) : bars)
+        bar.semanticLabel,
       if (hasOverflow) '+$hiddenCount',
     ].join(', ');
 
@@ -262,12 +314,7 @@ class _OverflowChip extends StatelessWidget {
     return Text(
       '+$count',
       textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 9,
-        fontWeight: FontWeight.w600,
-        height: 1.0,
-        color: color,
-      ),
+      style: CalendarDayBars._overflowStyle.copyWith(color: color),
     );
   }
 }

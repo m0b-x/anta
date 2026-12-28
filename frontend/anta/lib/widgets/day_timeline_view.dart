@@ -19,6 +19,8 @@ import '../services/event_time_formatter.dart';
 import '../utils/day_timeline_layout.dart';
 import '../utils/marker_contrast.dart';
 import 'agenda_list_view.dart';
+import 'click_areas.dart';
+import 'event_anchor.dart';
 import 'user_avatar.dart';
 
 /// "Timeline" mode of the calendar's bottom panel: the selected day drawn as
@@ -40,6 +42,12 @@ class DayTimelineView extends StatefulWidget {
   /// guide's stages show the timeline without opening anything from it.
   final ValueChanged<CalendarEvent>? onEventTap;
 
+  /// As `DaySummaryPanel.onEventTapFrom`, with a block's or a chip's context.
+  final void Function(CalendarEvent event, BuildContext anchor)? onEventTapFrom;
+
+  /// As `DaySummaryPanel.onEventMenu`.
+  final void Function(CalendarEvent event, Offset at)? onEventMenu;
+
   /// Whether occurrences marked as missed are dimmed or dropped. Hidden mode
   /// filters [events] before the layout is computed, so a dropped event costs
   /// neither a block nor an all-day chip nor a column in the overlap solver.
@@ -54,14 +62,20 @@ class DayTimelineView extends StatefulWidget {
   /// words carry "From {name}" first in every look, the plain one included.
   final PartnerLook partnerLook;
 
+  /// As `DaySummaryPanel.tail`, under the last hour.
+  final double tail;
+
   const DayTimelineView({
     super.key,
     required this.day,
     required this.events,
     this.onEventTap,
+    this.onEventTapFrom,
+    this.onEventMenu,
     this.missedDisplay = CalendarMissedDisplay.faded,
     this.isMissed,
     this.partnerLook = const PartnerLook(),
+    this.tail = AppSpacing.fabClearance,
   });
 
   /// Vertical scale of the grid: logical pixels per hour.
@@ -206,15 +220,10 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                   for (final event in layout.allDayEvents)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: Opacity(
-                        opacity: _isMissed(event)
-                            ? CalendarColors.missedEventAlpha
-                            : 1.0,
-                        child: _allDayChip(
-                          event,
-                          event.fromPartner ? partnerLabel : null,
-                          event.fromPartner ? widget.partnerLook : null,
-                        ),
+                      child: _allDayChip(
+                        event,
+                        event.fromPartner ? partnerLabel : null,
+                        event.fromPartner ? widget.partnerLook : null,
                       ),
                     ),
                 ],
@@ -224,14 +233,11 @@ class _DayTimelineViewState extends State<DayTimelineView> {
         Expanded(
           child: Builder(
             builder: (context) => SingleChildScrollView(
-              // Clears the page's floating add button — see AppSpacing.
               padding: EdgeInsets.fromLTRB(
                 0,
                 8,
                 16,
-                24 +
-                    AppSpacing.fabClearance +
-                    MediaQuery.viewInsetsOf(context).bottom,
+                24 + widget.tail + MediaQuery.viewInsetsOf(context).bottom,
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -268,11 +274,12 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                                 (trackWidth / block.columnCount) -
                                 DayTimelineView.columnGap,
                             height: _blockHeight(block),
-                            child: Opacity(
-                              opacity: _isMissed(block.event)
-                                  ? CalendarColors.missedEventAlpha
-                                  : 1.0,
-                              child: _TimelineBlockCard(
+                            child: _anchored(
+                              block.event,
+                              radius: _TimelineBlockCard._radius,
+                              ground: _TimelineBlockCard._groundAlpha,
+                              outline: FormMetrics.shareOutlineWidth,
+                              (anchor) => _TimelineBlockCard(
                                 block: block,
                                 color: _colorFor(block.event),
                                 text: blockText,
@@ -282,10 +289,7 @@ class _DayTimelineViewState extends State<DayTimelineView> {
                                 look: block.event.fromPartner
                                     ? widget.partnerLook
                                     : null,
-                                onTap: switch (widget.onEventTap) {
-                                  final onTap? => () => onTap(block.event),
-                                  null => null,
-                                },
+                                onTap: _tapOf(block.event, anchor),
                               ),
                             ),
                           ),
@@ -357,29 +361,96 @@ class _DayTimelineViewState extends State<DayTimelineView> {
     );
     final background = outlined
         ? Colors.transparent
-        : _colorFor(event).withValues(alpha: 0.12);
+        : _colorFor(event).withValues(alpha: _chipGroundAlpha);
     final side = outlined
         ? BorderSide(color: MarkerContrast.atLeast(_colorFor(event), ground))
         : null;
-    final onTap = widget.onEventTap;
-    if (onTap == null) {
-      return Chip(
+    if (widget.onEventTap == null) {
+      return _faded(
+        event,
+        Chip(
+          avatar: avatar,
+          label: label,
+          visualDensity: VisualDensity.compact,
+          backgroundColor: background,
+          side: side,
+        ),
+      );
+    }
+    return _anchored(
+      event,
+      radius: _chipRadius,
+      ground: _chipGroundAlpha,
+      outline: const BorderSide().width,
+      (anchor) => ActionChip(
         avatar: avatar,
         label: label,
         visualDensity: VisualDensity.compact,
         backgroundColor: background,
         side: side,
-      );
-    }
-    return ActionChip(
-      avatar: avatar,
-      label: label,
-      visualDensity: VisualDensity.compact,
-      backgroundColor: background,
-      side: side,
-      onPressed: () => onTap(event),
+        onPressed: _tapOf(event, anchor),
+      ),
     );
   }
+
+  static const double _chipGroundAlpha = 0.12;
+
+  /// Material's own for a chip, said for the lines round one.
+  static const double _chipRadius = 8;
+
+  VoidCallback? _tapOf(CalendarEvent event, BuildContext anchor) =>
+      switch ((widget.onEventTapFrom, widget.onEventTap)) {
+        (final onTap?, _) => () => onTap(event, anchor),
+        (null, final onTap?) => () => onTap(event),
+        (null, null) => null,
+      };
+
+  /// What [drawn] builds, a block or a chip of [event], with its menu.
+  ///
+  /// Where the details open beside it, the context it is given is that event's
+  /// own, a key says whose, and it has [EventAnchor]'s lines, of [radius], over
+  /// its [ground] of the event's colour or, in the Outlined look, beside its
+  /// [outline]. Elsewhere it has no key: the next day's block takes over what
+  /// the one in its place was drawn as, and its line fades.
+  Widget _anchored(
+    CalendarEvent event,
+    WidgetBuilder drawn, {
+    required double radius,
+    required double ground,
+    required double outline,
+  }) {
+    Widget faded(BuildContext anchor) => _faded(event, drawn(anchor));
+    final color = _colorFor(event);
+    final page = Theme.of(context).colorScheme.pageGround;
+    final isOutlined = event.fromPartner && widget.partnerLook.outlined;
+    return SecondaryClickArea(
+      onPressed: switch (widget.onEventMenu) {
+        final onMenu? => (at) => onMenu(event, at),
+        null => null,
+      },
+      child: widget.onEventTapFrom == null
+          ? Builder(builder: faded)
+          : EventAnchor(
+              key: ValueKey(event.id),
+              color: color,
+              grounds: [
+                page,
+                if (!isOutlined)
+                  Color.alphaBlend(color.withValues(alpha: ground), page),
+              ],
+              radius: radius,
+              outline: isOutlined ? outline : 0,
+              builder: faded,
+            ),
+    );
+  }
+
+  /// [child] as [event] is drawn on a day it was missed. Never round
+  /// [EventAnchor]'s lines, which would fade with it.
+  Widget _faded(CalendarEvent event, Widget child) => Opacity(
+    opacity: _isMissed(event) ? CalendarColors.missedEventAlpha : 1.0,
+    child: child,
+  );
 
   /// Vertical offset of a minute-of-day inside the grid. The single source
   /// of truth for placement, so gridlines, blocks and the now-line can never
@@ -525,6 +596,7 @@ class _TimelineBlockCard extends StatelessWidget {
   });
 
   static const double _radius = 6;
+  static const double _groundAlpha = 0.16;
 
   /// The content width under which the partner's face is dropped.
   static double get _faceMinContentWidth =>
@@ -562,7 +634,9 @@ class _TimelineBlockCard extends StatelessWidget {
       // The ring is painted on the Material's foreground, so the text inside
       // keeps the place it has on my blocks.
       child: Material(
-        color: outlined ? Colors.transparent : color.withValues(alpha: 0.16),
+        color: outlined
+            ? Colors.transparent
+            : color.withValues(alpha: _groundAlpha),
         borderRadius: ring == null ? BorderRadius.circular(_radius) : null,
         shape: ring == null
             ? null

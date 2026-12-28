@@ -1233,6 +1233,9 @@ void main() {
           (CodeShortcutType.copy, AppCommandId.copy),
           (CodeShortcutType.paste, AppCommandId.paste),
           (CodeShortcutType.selectAll, AppCommandId.selectAll),
+          // Of the text it deletes to the start of the row. The menu's is the
+          // list's, and off while the keys are anywhere else.
+          (CodeShortcutType.lineDeleteBackward, AppCommandId.delete),
           (CodeShortcutType.find, AppCommandId.findInNote),
           // Of the text these are a row's ends. The menu's are the calendar's
           // and off with a note open.

@@ -85,11 +85,13 @@ class FormSheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    // Without a colour, for Material's own is the one it should have: a colour
+    // brings a tint for the focus, past the clear one that a popover's first
+    // control is given by its theme.
     Widget leading = IconButton(
       tooltip: leadingTooltip,
       iconSize: FormMetrics.headerGlyphSize,
       icon: Icon(leadingIcon),
-      color: colorScheme.onSurfaceVariant,
       onPressed: onLeading,
     );
     if (leadingIdentifier case final id?) {

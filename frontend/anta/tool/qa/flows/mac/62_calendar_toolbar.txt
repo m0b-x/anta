@@ -1,0 +1,44 @@
+# The Calendar's toolbar, its header and its menu commands: the arrows and
+# Today turn the month and return, the switch and View change the format, Go
+# turns a week, and the add button opens a form for the selected day.
+# - Today selects today, and the add button then says its date: a day of the
+#   grid is told from it by being another one. A week from today is on the
+#   next week's page and on no other, whatever the weekday, which a day of
+#   the month's page would not be.
+# - The form's date is the short one inside its row ("Sat, Jan 2, 2027").
+# - A menu's choice settles for nothing, and an Escape in a panel's first
+#   frames goes nowhere: the tap on the title stands between the two.
+tap id:sidebar-calendar --wait id:calendar-month-title
+expect id:calendar-previous id:calendar-today id:calendar-next id:calendar-add-event
+menu View --has "*✓Month ⌘1" --has "*2 Weeks ⌘2" --has "*Week ⌘3" --has "*Hide Day Column ⌥⌘I"
+expect id:calendar-month-title "{{monthyear}}"
+tap id:calendar-next --wait-gone "{{monthyear}}"
+shot 62_next_month
+tap id:calendar-today --wait "{{monthyear}}"
+tap id:calendar-previous --wait-gone "{{monthyear}}"
+tap id:calendar-today --wait "{{monthyear}}"
+
+tap id:calendar-format-two-weeks
+menu View --has "*Month ⌘1" --has "*✓2 Weeks ⌘2"
+menu View --choose "Week"
+menu View --has "*2 Weeks ⌘2" --has "*✓Week ⌘3"
+wait "{{longdate+7}}" --gone
+menu Go --choose "Next"
+wait "{{longdate+7}}"
+menu Go --choose "Previous"
+wait "{{longdate+7}}" --gone
+window key cmd+right --wait "{{longdate+7}}"
+tap "{{longdate+7}}" --settle 400
+shot 62_week
+tap id:calendar-add-event --wait id:event-date
+expect id:mac-panel "{{shortdate+7}}"
+menu Go --has "Today ⌘T"
+window key escape --wait-gone id:mac-panel
+menu Go --choose "Today"
+wait "{{longdate+7}}" --gone
+menu File --choose "New Event"
+wait id:event-date
+expect "{{shortdate}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+errors --strict

@@ -1,16 +1,12 @@
 # 00_sidebar again in the smallest window the app allows, 700 x 480. The
-# sidebar is away there and slides over for each pick: every row but
-# Calendar's still opens its page without a layout error, the lower ones
-# after a scroll of the sidebar, closes the sidebar over it, and a second
-# click changes as little as it does there, proven for the same three
-# sections.
-# - Calendar is left out: at this size the panel under its month grid
-#   overflows ("A RenderFlex overflowed by 35 pixels on the bottom"), and the
-#   closing `errors --strict` would be red for it. The Calendar workstream
-#   fixes that and puts the row back.
+# sidebar is away there and slides over for each pick: every row still opens
+# its page without a layout error, the lower ones after a scroll of the
+# sidebar, closes the sidebar over it, and a second click changes as little as
+# it does there, proven for the same three sections.
 # - The settle after each show is the slide: a row is tapped where it rests.
 # - Root's bar has New folder and More here, and the window its search field;
 #   of what is done to picked rows, Move and Delete are in the bar.
+# - Report steps to another month once it has loaded, as in 00_sidebar.
 window size 700x480
 wait id:shell-sidebar-show
 expect id:shell-list id:shell-detail id:create-folder id:search-field "Money" "Training" --absent id:sidebar-list --absent id:create-note
@@ -19,6 +15,13 @@ type "jan"
 wait "January"
 key escape --wait-gone id:search-clear
 expect id:create-folder "Money" --absent "January"
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:sidebar-list --gone
+tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
+tap id:sidebar-calendar --wait-gone id:sidebar-list
+expect id:calendar-month-title id:shell-content
+shot 07_calendar
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-overview --wait id:overview-search-open
 wait id:sidebar-list --gone
@@ -29,8 +32,10 @@ expect id:overview-search
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-report --wait id:report-nav-title
 wait id:sidebar-list --gone
+scroll-to id:report-show-list --in id:report-body --max 30
+text id:report-nav-title --match "^.+" --capture now
 tap id:report-nav-previous
-text id:report-nav-title --match "^.+" --capture month
+text id:report-nav-title --match "^(?!{{var:now}}).+" --capture month
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 tap id:sidebar-calendar-report --wait-gone id:sidebar-list
 expect id:report-nav-title "{{var:month}}"

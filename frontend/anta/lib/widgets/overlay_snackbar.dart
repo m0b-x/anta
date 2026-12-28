@@ -14,6 +14,7 @@ import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
 import '../services/page_seat.dart';
 import '../services/shell_controller.dart';
+import 'form_sheet_presenter.dart';
 
 /// What a message sits at the bottom of on the Mac (D20 of
 /// `docs/macos-seam.md`). A kind and never a place: it is settled when the
@@ -223,28 +224,76 @@ class OverlaySnackbarBody extends StatefulWidget {
 class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
   Timer? _timer;
 
-  /// Where [SnackbarArea.content] starts; null in the window, which starts
-  /// at its own edge.
+  /// Where the pages start, on the Mac.
   ValueListenable<double>? _contentStart;
+
+  /// Where the Mac's popover stands that is open while the message shows, or
+  /// was last: closing, it leaves the message where that is.
+  Rect? _popover;
+
+  /// The window [_popover] was placed in.
+  Size? _window;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer(widget.duration, widget.onDismiss);
-    if (widget.area == SnackbarArea.content) {
-      _contentStart = AppNavigator.shell?.contentStart
-        ?..addListener(_onContentMoved);
-    }
+    _contentStart = AppNavigator.shell?.contentStart?..addListener(_onMoved);
+    if (FormPopoverRoute.isAnyOpen) _popover = FormPopoverRoute.place.value;
+    FormPopoverRoute.place.addListener(_onPopover);
+  }
+
+  /// A popover that has closed is placed no more: in a window of another size
+  /// what it left would put the message anywhere, past the edge included.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final window = MediaQuery.sizeOf(context);
+    if (window != _window && !FormPopoverRoute.isAnyOpen) _popover = null;
+    _window = window;
   }
 
   @override
   void dispose() {
-    _contentStart?.removeListener(_onContentMoved);
+    _contentStart?.removeListener(_onMoved);
+    FormPopoverRoute.place.removeListener(_onPopover);
     _timer?.cancel();
     super.dispose();
   }
 
-  void _onContentMoved() => setState(() {});
+  void _onMoved() => setState(() {});
+
+  void _onPopover() {
+    final place = FormPopoverRoute.place.value;
+    if (place != null) setState(() => _popover = place);
+  }
+
+  /// How far from the window's two edges the room starts that the bar is
+  /// centred in: that of its area, and beside a popover that reaches down to
+  /// the bar the wider part of the pages. Over the popover the bar would hide
+  /// what has just changed there, the way back from it included.
+  ({double start, double end}) _room(BuildContext context) {
+    const edge = 16.0;
+    final popover = _popover;
+    final start =
+        edge +
+        (widget.area == SnackbarArea.content || popover != null
+            ? _contentStart?.value ?? 0
+            : 0);
+    if (popover == null) return (start: start, end: edge);
+    final window = MediaQuery.sizeOf(context);
+    final height = MediaQuery.textScalerOf(
+      context,
+    ).scale(ShellMetrics.snackbarRoom);
+    if (popover.bottom <= window.height - widget.bottomOffset - height) {
+      return (start: start, end: edge);
+    }
+    final before = popover.left - ShellMetrics.popoverGap;
+    final after = popover.right + ShellMetrics.popoverGap;
+    return before - start > window.width - edge - after
+        ? (start: start, end: window.width - before)
+        : (start: after, end: edge);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -276,10 +325,11 @@ class _OverlaySnackbarBodyState extends State<OverlaySnackbarBody> {
     // here, in build, the insets re-anchor the bar on every keyboard move.
     final insets = MediaQuery.viewInsetsOf(context).bottom;
     final padding = MediaQuery.viewPaddingOf(context).bottom;
+    final room = _room(context);
     return PositionedDirectional(
       bottom: math.max(insets, padding) + widget.bottomOffset,
-      start: 16 + (_contentStart?.value ?? 0),
-      end: 16,
+      start: room.start,
+      end: room.end,
       // A live region, as a `SnackBar` is: a screen reader announces the
       // message when it appears instead of needing to find it.
       child: _atItsWidth(

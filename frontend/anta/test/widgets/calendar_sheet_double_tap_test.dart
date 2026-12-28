@@ -113,6 +113,31 @@ void main() {
       expect(guard.isOpen, isFalse);
       expect(await guard.run<int>(() async => 3), 3);
     });
+
+    test('who waits for the slot is told once it is free, of a body that '
+        'throws as well, and at once while it is', () async {
+      final guard = SheetGuard();
+      await guard.freed;
+
+      for (final ends in <void Function(Completer<void>)>[
+        (gate) => gate.complete(),
+        (gate) => gate.completeError(StateError('boom')),
+      ]) {
+        final gate = Completer<void>();
+        final trip = guard.run<void>(() => gate.future).catchError((_) {});
+        var isTold = false;
+        final told = guard.freed.then((_) {
+          isTold = true;
+          expect(guard.isOpen, isFalse);
+        });
+        await pumpEventQueue();
+        expect((guard.isOpen, isTold), (true, false));
+
+        ends(gate);
+        await Future.wait([trip, told]);
+        expect(isTold, isTrue);
+      }
+    });
   });
 
   group('colour picker', () {

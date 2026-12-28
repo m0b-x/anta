@@ -1,6 +1,9 @@
 # A report's detail lies over the report in its column, a part of it over
 # that, and the sidebar stays: the bar's way back goes down one page at a
 # time, and the report under them is on the year it was left on.
+# - The report's title stands there while the report still loads, and opens
+#   its menu only once it has: the footer, which a loaded report alone has, is
+#   scrolled to before the title is clicked.
 # - This year is picked so the page has periods to list on any day: the
 #   seed's weekly Lifting session runs all of 2026 and on.
 # - The way back is clicked through AppKit with the sidebar away, where the
@@ -9,6 +12,8 @@
 # - The title alone cannot tell two detail pages apart: the category's is
 #   told from the whole report's by the part row that opened it going.
 tap id:sidebar-calendar-report --wait id:report-nav-title
+scroll-to id:report-show-list --in id:report-body --max 30
+scroll-to id:report-tile-events --in id:report-body --up --max 30
 tap id:report-nav-title --wait id:report-period-this-year
 tap id:report-period-this-year --wait-gone id:report-period-this-year
 scroll-to id:report-trend --in id:report-body --max 30

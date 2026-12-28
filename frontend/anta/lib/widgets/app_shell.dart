@@ -20,10 +20,12 @@ import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/mac_window.dart';
 import '../services/shell_controller.dart';
+import '../utils/second_click.dart';
 import 'app_sidebar.dart';
 import 'automation_id.dart';
 import 'column_empty_state.dart';
 import 'import_export_feedback.dart';
+import 'put_away.dart';
 import 'route_subscription.dart';
 import 'shell_search_field.dart';
 import 'toolbar_ends.dart';
@@ -558,7 +560,7 @@ class _AppShellState extends State<AppShell>
     child: AnimatedBuilder(
       animation: _slide,
       builder: (context, child) =>
-          _PutAway(isAway: _slide.isDismissed, child: child!),
+          PutAway(isAway: _slide.isDismissed, child: child!),
       child: SlideTransition(
         position: _slideOffset,
         textDirection: Directionality.of(context),
@@ -608,78 +610,6 @@ class _SidebarEdge extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
-}
-
-/// [child], kept as it is and while it [isAway] neither drawn nor animated.
-///
-/// A tooltip open on something in it would stay: it is drawn over the window
-/// and not with the button it belongs to, it goes only at the end of its fade,
-/// which needs the tickers that are stopped here, and as long as one is open
-/// it takes every Escape in the app. So the tooltips are dismissed as the
-/// child goes, and with one open the tickers run on until it has faded.
-///
-/// Not by a [TooltipVisibility] over the child: that builds whatever a tooltip
-/// is around anew, and a button that had the keys would come back without
-/// them.
-class _PutAway extends StatefulWidget {
-  const _PutAway({required this.isAway, required this.child});
-
-  final bool isAway;
-  final Widget child;
-
-  @override
-  State<_PutAway> createState() => _PutAwayState();
-}
-
-class _PutAwayState extends State<_PutAway>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fade;
-  bool _isFading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _fade = AnimationController(vsync: this, duration: ShellMetrics.tooltipFade)
-      ..addStatusListener((status) {
-        if (status.isCompleted) setState(() => _isFading = false);
-      });
-  }
-
-  @override
-  void didUpdateWidget(_PutAway oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isAway && !oldWidget.isAway) {
-      // Not in the build: a tooltip nothing has been seen of yet goes in the
-      // same call, and marks the overlay for another.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _dismissTooltips());
-    }
-  }
-
-  void _dismissTooltips() {
-    if (!mounted || !widget.isAway || !Tooltip.dismissAllToolTips()) return;
-    _fade.reset();
-    setState(() => _isFading = true);
-    // From the frame that starts the child's tickers again, so that it is not
-    // over before the tooltip's own fade.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _fade.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _fade.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Offstage(
-    offstage: widget.isAway,
-    child: TickerMode(
-      enabled: !widget.isAway || _isFading,
-      child: widget.child,
     ),
   );
 }
@@ -858,7 +788,7 @@ class _PickedRows extends StatelessWidget {
 /// `docs/macos-seam.md`), built when it first reads one: each serves one page,
 /// and here two are on screen. Two of a kind hear each other's writes through
 /// the storage services.
-class _Seated extends StatelessWidget {
+class _Seated extends StatefulWidget {
   const _Seated({
     super.key,
     required this.seat,
@@ -871,21 +801,43 @@ class _Seated extends StatelessWidget {
   final FocusScopeNode focus;
 
   @override
+  State<_Seated> createState() => _SeatedState();
+}
+
+class _SeatedState extends State<_Seated> {
+  /// A page that has come into the column its click was made in lies under the
+  /// pointer, and the rest of that run is not for it.
+  ///
+  /// Not so in the other column, where what was clicked is still there; nor
+  /// for a page that goes, whose way back leaves the pointer on that of the
+  /// page beneath: two quick clicks there are two steps; nor for one laid
+  /// beneath another, the new road of a folder that was moved.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isTop) return;
+      final page = context.findRenderObject()! as RenderBox;
+      SecondClick.instance.spendIn(page.localToGlobal(Offset.zero) & page.size);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return _PutAway(
-      isAway: !isTop,
+    return PutAway(
+      isAway: !widget.isTop,
       child: HeroMode(
-        enabled: isTop,
+        enabled: widget.isTop,
         child: FocusScope.withExternalFocusNode(
-          focusScopeNode: focus,
+          focusScopeNode: widget.focus,
           child: ShellSeat(
-            seat: seat,
+            seat: widget.seat,
             child: MultiBlocProvider(
               providers: [
                 BlocProvider(create: (_) => GetIt.I<OptimizedFolderBloc>()),
                 BlocProvider(create: (_) => GetIt.I<OptimizedNoteBloc>()),
               ],
-              child: seat.entry.page,
+              child: widget.seat.entry.page,
             ),
           ),
         ),

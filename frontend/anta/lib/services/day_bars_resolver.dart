@@ -161,21 +161,16 @@ class EventDayBarProvider implements DayBarProvider {
     // sorts once when a day's memo entry is built (3.3), so this trusts that
     // order instead of copying and re-sorting on every cell, every frame.
     final bars = <DayBar>[];
-    final readMissed = isMissed ?? EventPresence.isMissed;
     for (final event in events) {
       if (railActive && eventInDayRail(event)) continue;
-      final missed = EventPresence.appliesTo(event) && readMissed(event, day);
-      if (missed && missedDisplay == CalendarMissedDisplay.hidden) continue;
-      var color = event.colorValue != null
-          ? Color(event.colorValue!)
-          : CalendarCategories.resolve(event.categoryId).color;
-      if (missed) {
-        color = color.withValues(alpha: CalendarColors.missedEventAlpha);
-      }
+      final look = lookOf(event, day);
+      if (look == null) continue;
       bars.add(
         barOf(
           key: event.barKey,
-          color: color,
+          color: look.missed
+              ? look.color.withValues(alpha: CalendarColors.missedEventAlpha)
+              : look.color,
           priority: event.priority - kMinEventPriority,
           title: event.title,
           fromPartner: event.fromPartner,
@@ -183,6 +178,23 @@ class EventDayBarProvider implements DayBarProvider {
       );
     }
     return bars;
+  }
+
+  /// The colour [event] is drawn in on [day], at full strength, and whether
+  /// it was missed; null when it was and such a day draws nothing. Public for
+  /// `DayTitlesResolver`: a cell of the Mac's grid names an event by the rule
+  /// that gives it a bar in a narrower one.
+  ({Color color, bool missed})? lookOf(CalendarEvent event, DateTime day) {
+    final missed =
+        EventPresence.appliesTo(event) &&
+        (isMissed ?? EventPresence.isMissed)(event, day);
+    if (missed && missedDisplay == CalendarMissedDisplay.hidden) return null;
+    return (
+      color: event.colorValue != null
+          ? Color(event.colorValue!)
+          : CalendarCategories.resolve(event.categoryId).color,
+      missed: missed,
+    );
   }
 
   /// One occurrence's bar, a partner's labelled "{title}, From {name}" and

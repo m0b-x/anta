@@ -1,0 +1,79 @@
+# The pointer and the keys in the Calendar's grid, through AppKit: the arrows
+# walk the days, Return adds an event, Tab passes the grid in one step, and a
+# right click and a second click offer and do what they should.
+# - The selected day is told by the form's date (62_calendar_toolbar says
+#   how), which is there only when the grid had the keys: outside it Return
+#   opens no form.
+# - A week from a day is on another page of the week, whatever the weekday:
+#   one step down turns the page and one up turns it back.
+# - A click on a title is not one on its day, and the seed of this flow fills
+#   today's cell with titles. The first half stands on the suite's own seed,
+#   whose cells are empty in the middle.
+# - The pair of clicks is the agent's own `click`: what lies between two
+#   `window click` steps is the harness's time, not a hand's.
+# - The quick alarm is in no menu here, for a Mac cannot ring.
+# - The panel's own Escape goes nowhere in its first frames: the tap on the
+#   title stands between the two.
+tap id:sidebar-calendar --wait id:calendar-month-title
+click "{{longdate}}" --double --wait id:event-date
+expect id:mac-panel "{{shortdate}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+
+window click "{{longdate}}" --settle 1000
+expect --absent id:mac-panel
+window key down
+window key down
+window key left
+window key up --settle 1000
+window key return --wait id:event-date
+expect id:mac-panel "{{shortdate+6}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+
+tap id:calendar-format-week --settle 1000
+window click "{{longdate+6}}" --settle 1000
+window key right --settle 1000
+window key up --settle 1000
+wait "{{longdate}}"
+wait "{{longdate+7}}" --gone
+window key down
+window key down
+window key down --settle 1000
+wait "{{longdate+21}}"
+shot 64_walked
+window key return --wait id:event-date
+expect "{{shortdate+21}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+
+window key tab --settle 500
+window key return --settle 1000
+expect id:panel-mode-day --absent id:mac-panel
+window key shift+tab --settle 500
+window key return --wait id:event-date
+expect "{{shortdate+21}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+
+window click "{{longdate+21}}" --mod control --wait id:calendar-day-menu-new
+expect --absent id:calendar-day-menu-alarm --absent id:mac-panel
+shot 64_day_menu
+tap id:calendar-day-menu-new --wait id:event-date
+expect "{{shortdate+21}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+errors --strict
+
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-calendar
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:calendar-title-qa-titles-walk-{{day}}
+window click id:calendar-title-qa-titles-walk-{{day}} --mod control --wait id:calendar-event-menu-edit
+expect id:calendar-event-menu-skip --absent id:mac-panel
+shot 64_event_menu
+window key escape --wait-gone id:calendar-event-menu-edit
+expect id:calendar-title-qa-titles-walk-{{day}} --absent id:mac-panel
+errors --strict

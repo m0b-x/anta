@@ -12,6 +12,9 @@ $= 1000 opening balance
 # has the lines in view alone, so either says what the text has scrolled to.
 QA first line
 QA last line
+# The row of calendar_titles.json's one alert on the Alerts page, which has no
+# id.
+Dentist
 # Its folder with a folder in it, that folder and a note there, and the folders
 # 08_back, 14_message and 42_sidebar_folders make.
 Training

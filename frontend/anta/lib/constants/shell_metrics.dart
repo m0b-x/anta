@@ -61,6 +61,57 @@ abstract final class ShellMetrics {
   static const double dayColumnWidth = 320;
   static const double columnHairline = 1;
 
+  /// The month's name and its arrows over the Mac Calendar's grid. Fixed at
+  /// every zoom, for the grid's rows are computed from what it leaves.
+  static const double calendarHeaderHeight = 44;
+
+  /// The name's own padding brings its text under the page's title, 22 from
+  /// the edge ([toolbarDetailPadding]).
+  static const EdgeInsetsDirectional calendarHeaderPadding =
+      EdgeInsetsDirectional.only(start: 14, end: 12);
+  static const double calendarHeaderTitleSize = 22;
+  static const FontWeight calendarHeaderTitleWeight = FontWeight.w600;
+  static const double calendarHeaderTitleHeight = 36;
+  static const double calendarHeaderTitlePadding = 8;
+  static const double calendarHeaderTitleGap = 2;
+
+  /// Between the month's name, its net and the arrows.
+  static const double calendarHeaderGap = 8;
+  static const double calendarTodayPadding = 12;
+
+  /// Either side of the calendar bar's add button, and between its other
+  /// parts at the least.
+  static const double toolbarActionGap = 8;
+  static const double toolbarPartGap = 12;
+
+  static const double toolbarAddGlyph = 16;
+  static const double toolbarAddGap = 4;
+  static const EdgeInsetsDirectional toolbarAddPadding =
+      EdgeInsetsDirectional.only(start: 8, end: 12);
+  static const FontWeight toolbarAddLabelWeight = FontWeight.w600;
+
+  /// The focus line of a filled button stands clear of its fill, which no
+  /// line inside it can be told from: 2 wide, 2 outside the edge, as a
+  /// [BorderSide.strokeAlign].
+  static const double toolbarFilledFocusAlign = 3;
+
+  /// A segmented switch as high as a toolbar's button. By its density, 28 of
+  /// the stock 40: the widget ignores a minimum size.
+  static const VisualDensity toolbarSwitchDensity = VisualDensity(vertical: -3);
+  static const double toolbarSwitchLabelSize = 12;
+  static const FontWeight toolbarSwitchLabelWeight = FontWeight.w500;
+  static const EdgeInsets toolbarSwitchPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+  );
+
+  /// The day column's switch between its panels.
+  static const EdgeInsets dayColumnSwitchInsets = EdgeInsets.fromLTRB(
+    16,
+    8,
+    16,
+    0,
+  );
+
   /// The window width under which the shell shows one column fewer.
   static const double foldWidth = 1000;
   static const double windowMinWidth = 700;
@@ -284,6 +335,11 @@ abstract final class ShellMetrics {
   /// The widest a message grows, a panel's width.
   static const double snackbarMaxWidth = panelWidth;
 
+  /// What a message of three lines takes up from its bottom edge, a gap over
+  /// it included: a popover that ends higher is clear of it. At the zoom 1.0,
+  /// and scaled with it.
+  static const double snackbarRoom = 80;
+
   /// What a context menu that has to pass the pointer's height keeps beside
   /// it: with its edge on the pointer, or a pixel off it, a second click that
   /// drifts picks the row at that height.
@@ -295,7 +351,18 @@ abstract final class ShellMetrics {
 
   static const double popoverWidth = 320;
   static const double popoverRadius = 14;
-  static const double popoverHeaderHeight = 40;
+
+  /// Between a popover and what was clicked for it, and between it and the
+  /// window's edges.
+  static const double popoverGap = 8;
+  static const double popoverWindowMargin = 8;
+
+  /// How far from a popover's bottom its scrollbar ends.
+  static const double popoverScrollbarInset = 8;
+
+  /// How far a popover's top stands over its anchor's: its header then lies
+  /// beside a low anchor, and not all of it below.
+  static const double popoverAnchorLift = 20;
 
   /// The line around the sidebar over the content.
   static const double sidebarOverEdge = 1;
