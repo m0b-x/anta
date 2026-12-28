@@ -73,6 +73,10 @@ abstract final class ShellMetrics {
       EdgeInsetsDirectional.only(start: 22, end: 12);
   static const double toolbarListGap = 2;
   static const double toolbarDetailGap = 4;
+
+  /// From this width on a note's toolbar has all its buttons: the detail's
+  /// beside the list and the sidebar. In half a screen it is under it.
+  static const double toolbarRoomyFrom = 460;
   static const double toolbarSubtitleSize = 11;
 
   /// Between the window's own three buttons and the bar of a page over the
