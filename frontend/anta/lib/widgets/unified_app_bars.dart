@@ -389,7 +389,14 @@ class _MacNoteTitle extends StatelessWidget {
     );
     final onTap = bar.onTitleTap;
     if (onTap == null) {
-      return AppBarHeading(identifier: SemanticsIds.editorTitle, child: words);
+      return AppBarHeading(
+        identifier: SemanticsIds.editorTitle,
+        child: Tooltip(
+          message: bar.title,
+          excludeFromSemantics: true,
+          child: words,
+        ),
+      );
     }
     final rename = AppLocalizations.of(context)!.editTitle;
     final radius = BorderRadius.circular(ShellMetrics.toolbarButtonRadius);
@@ -401,7 +408,8 @@ class _MacNoteTitle extends StatelessWidget {
           label: bar.title,
           hint: rename,
           child: Tooltip(
-            message: rename,
+            // The bar cuts a name it has no room for, and says it whole here.
+            message: '${bar.title}\n$rename',
             excludeFromSemantics: true,
             child: FocusRing(
               borderRadius: radius,

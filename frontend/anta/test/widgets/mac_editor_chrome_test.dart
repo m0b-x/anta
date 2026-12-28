@@ -434,12 +434,14 @@ void main() {
           hasTapAction: true,
         ),
       );
-      expect(hint(l10n.editTitle), findsOneWidget);
+      final title = _longTitle.substring(0, 12);
+      expect(hint('$title\n${l10n.editTitle}'), findsOneWidget);
 
       await tester.pumpWidget(
         _barAlone(tester, width: 738, trailing: 0, isRenamable: false),
       );
       expect(titleTarget, findsNothing);
+      expect(hint(title), findsOneWidget);
       expect(
         tester.getSemantics(
           find.bySemanticsIdentifier(SemanticsIds.editorTitle),
