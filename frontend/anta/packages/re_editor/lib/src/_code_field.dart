@@ -1196,7 +1196,9 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   }
 
   /// Goes on with [position] once the next frame has laid out where the view
-  /// went, unless the view was moved elsewhere since or has gone.
+  /// went, unless a later call has moved the view since or it has gone. A wheel
+  /// or a finger that moves it in between does not end the tries: a frame
+  /// later the line that was asked for is there all the same.
   void _tryAgainAfterLayout(CodeLinePosition position, VoidCallback again) {
     _sought = position;
     SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
@@ -1620,12 +1622,25 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         from.index, from.inLine + (forward ? _pageHeight : -_pageHeight))));
   }
 
+  /// Whether the text goes on from [top] for as long as the view does.
+  bool _fillsView(_LinePlace top) {
+    double left = size.height - paddingBottom + top.inLine;
+    for (int index = top.index; left > 0 && index < _codes.length; index++) {
+      left -= _buildParagraph(index).height;
+    }
+    return left <= 0;
+  }
+
   /// [asked] as the top of the view, no further than the text's top and end.
   _ViewTop _withinText(_LinePlace asked) {
-    final int lastIndex = _codes.length - 1;
-    final _LinePlace end = _placeFrom(lastIndex,
-        _buildParagraph(lastIndex).height + paddingBottom - size.height);
-    final _LinePlace top = asked.isAfter(end) ? end : asked;
+    final _LinePlace top;
+    if (_fillsView(asked)) {
+      top = asked;
+    } else {
+      final int lastIndex = _codes.length - 1;
+      top = _placeFrom(lastIndex,
+          _buildParagraph(lastIndex).height + paddingBottom - size.height);
+    }
     final double inLine =
         top.index == 0 ? max(top.inLine, -paddingTop) : top.inLine;
     return _ViewTop(
