@@ -1217,6 +1217,27 @@ void main() {
             expect(app.shelf.createdBodies, ['theirs']);
           });
 
+          testInShell('its claim ends with the way back from a page above, '
+              'where its row could not be read before', (tester) async {
+            final editor = await openOwn(tester, 'a');
+            await editor.type(tester, ' typed');
+            expect(OpenNoteRegistry.claimsConflictFiling('a'), isTrue);
+            app.shell.cover(const StubPage('over'), from: ShellColumn.detail);
+            await settle(tester);
+            await leaveOwn(tester);
+            app.shelf.failsReads = true;
+            await app.switchTo(tester, 'mine');
+            expect(app.shelf.bodyOf('a'), 'alpha typed');
+
+            app.shelf.failsReads = false;
+            expect(await AppNavigator.goBack(), isTrue);
+            await settle(tester);
+            app.shelf.merge('a', 'theirs');
+            await settle(tester);
+            expect(editor.text, 'theirs');
+            expect(app.shelf.created, isEmpty);
+          });
+
           testInShell('writes nothing over a row it cannot read at first, where '
               'a merge left its text as the page went', (tester) async {
             final editor = await openOwn(tester, 'a');
@@ -4330,6 +4351,41 @@ void main() {
             await settle(tester);
             expect(contextNote(), next);
           }
+        });
+
+        testInShell('a text that one over the window stored is shown in '
+            'silence by the one beneath, which had not loaded its own yet', (
+          tester,
+        ) async {
+          await pump(tester);
+          final load = app.shelf.heldReads = Completer<void>();
+          final beneath = await app.openNote(tester, id: 'a', loaded: false);
+          app.shelf.heldReads = null;
+          unawaited(
+            app.shell.open(settingsPlace, page: const StubPage('over it all')),
+          );
+          await tester.pumpAndSettle();
+          final over = await app.openNote(
+            tester,
+            id: 'a',
+            from: find.text('page over it all'),
+          );
+          await over.type(tester, ' over');
+          for (var pages = 0; pages < 2; pages++) {
+            unawaited(app.shell.navigator.maybePop());
+            await settle(tester);
+            await tester.pump(const Duration(milliseconds: 500));
+            await settle(tester);
+          }
+          expect(over.isMounted, isFalse);
+          expect(app.shelf.bodyOf('a'), 'alpha over');
+          expect(beneath.isReady, isFalse);
+
+          load.complete();
+          await settle(tester);
+          expect(beneath.text, 'alpha over');
+          expect(app.shelf.created, isEmpty);
+          expect(find.text(l10n.syncNoteUpdatedElsewhere), findsNothing);
         });
 
         testInShell('the keys and the counters stay with the one that is shown '

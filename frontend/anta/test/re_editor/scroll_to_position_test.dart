@@ -422,6 +422,53 @@ void main() {
       });
     }
 
+    for (final (how, reveal) in [
+      (
+        'to be seen',
+        (ScrollEditor e, CodeLinePosition position) =>
+            e.controller.makePositionVisible(position),
+      ),
+      (
+        'to be centred',
+        (ScrollEditor e, CodeLinePosition position) =>
+            e.controller.makePositionCenterIfInvisible(position),
+      ),
+      (
+        'within the layout',
+        (ScrollEditor e, CodeLinePosition position) =>
+            e.scroll.makeCenterIfInvisibleOnLayout(position),
+      ),
+    ]) {
+      testWidgets('has none of the last lines laid out, asked $how', (
+        tester,
+      ) async {
+        final Set<int> built = {};
+        final ScrollEditor e = await pumpScrollEditor(
+          tester,
+          text: paragraphs(words: 60),
+          width: viewportWidth,
+          height: viewportHeight,
+          spanBuilder:
+              ({
+                required context,
+                required index,
+                required codeLine,
+                required textSpan,
+                required style,
+              }) {
+                built.add(index);
+                return textSpan;
+              },
+        );
+        reveal(e, const CodeLinePosition(index: 60, offset: 0));
+        await settle(tester);
+        expect(displayedParagraphAt(e.notifier, 60), isNotNull);
+        expect(built, contains(60));
+        expect(built.where((index) => index > last - 5), isEmpty);
+        await teardownEditor(tester);
+      });
+    }
+
     testWidgets('is the first or the last, with no blank before or after it', (
       tester,
     ) async {

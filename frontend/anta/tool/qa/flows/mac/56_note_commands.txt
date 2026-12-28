@@ -2,7 +2,8 @@
 # through AppKit: which are on with no note, with the keys in its list, with
 # the keys in its text and in its preview, and what each does.
 # - Edit's six are on where the keys are in the text, the others wherever they
-#   are: a note opened beside its list leaves the keys in the list.
+#   are: a note opened beside its list leaves the keys in the list, which has a
+#   Select All of its own.
 # - A line and its key are two roads into one thing: Bold and Checkbox go both.
 # - The word is selected before Bold: the marks then stand round it alone, and
 #   one cmd+z takes them both.
@@ -18,13 +19,13 @@
 # - A partner's note has a column of its own in the suite: no fixture has one.
 tap "Money" --nth 1 --wait "January"
 menu File --has "Save ⌘S" --has "Send a Copy…"
-menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "*Select All ⌘A"
 menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"
 menu View --has "Preview Note ⇧⌘P"
 
 tap "January" --wait id:editor-body
 menu File --has "*Save ⌘S" --has "*Send a Copy…"
-menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Select All ⌘A"
+menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "*Select All ⌘A"
 menu Format --is "*Bold ⌘B · *Italic ⌘I | *Checkbox ⇧⌘L · *Bulleted List ⇧⌘7 · *Numbered List ⇧⌘9 | Your Shortcuts"
 menu View --has "Preview Note ⇧⌘P"
 

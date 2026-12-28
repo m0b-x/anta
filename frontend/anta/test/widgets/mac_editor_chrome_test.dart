@@ -21,6 +21,7 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/checkbox_toggle_info.dart';
 import 'package:anta/models/dev_options.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
@@ -440,12 +441,14 @@ void main() {
           hasTapAction: true,
         ),
       );
-      expect(hint(l10n.editTitle), findsOneWidget);
+      final title = _longTitle.substring(0, 12);
+      expect(hint('$title\n${l10n.editTitle}'), findsOneWidget);
 
       await tester.pumpWidget(
         _barAlone(tester, width: 738, trailing: 0, isRenamable: false),
       );
       expect(titleTarget, findsNothing);
+      expect(hint(title), findsOneWidget);
       expect(
         tester.getSemantics(
           find.bySemanticsIdentifier(SemanticsIds.editorTitle),
@@ -694,6 +697,31 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
         }
 
+        /// Has a page come over the note and go again, and [meanwhile] run
+        /// beneath it.
+        Future<void> cover(
+          WidgetTester tester, {
+          void Function()? meanwhile,
+        }) async {
+          final navigator = AppNavigator.navigatorKey.currentState!;
+          const page = StubPage('over');
+          if (isMac) {
+            app.shell.cover(page, from: ShellColumn.detail);
+          } else {
+            unawaited(
+              navigator.push(MaterialPageRoute<void>(builder: (_) => page)),
+            );
+          }
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.text('page over'), findsOne);
+          meanwhile?.call();
+          isMac ? unawaited(AppNavigator.goBack()) : navigator.pop();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+        }
+
         testNote('has the text as it was left, whichever line the caret is '
             'on', (tester) async {
           app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
@@ -712,6 +740,183 @@ void main() {
             await toggle(tester, editor);
             expect((editor.caretLine, editor.caret), (line, offset));
             expect(editor.linesShown, contains(line));
+          }
+        });
+
+        testNote('the empty line behind the last line break counts as the one '
+            'before it', (tester) async {
+          app.shelf.put('long', '${app.shelf.bodyOf('long')}\n');
+          final editor = await mountLong(tester);
+          await editor.moveCaret(tester, 0, line: 80);
+          await toggle(tester, editor);
+          await readOn(tester, 100000);
+          await toggle(tester, editor);
+          expect((editor.caretLine, editor.caret), (80, 0));
+          expect(editor.linesShown, contains(80));
+
+          await toggle(tester, editor);
+          await readOn(tester, -100000);
+          await toggle(tester, editor);
+          expect(editor.caretLine, 0);
+          expect(editor.linesShown, contains(0));
+        });
+
+        testNote('has a selection longer than the view at the end it was left '
+            'at', (tester) async {
+          final editor = await mountLong(tester);
+          final text = tester
+              .widget<ModernEditorWrapper>(find.byType(ModernEditorWrapper))
+              .controller;
+          for (final (from, to) in const [(3, 60), (70, 12)]) {
+            final selection = text.selection = CodeLineSelection(
+              baseIndex: from,
+              baseOffset: 0,
+              extentIndex: to,
+              extentOffset: 5,
+            );
+            text.makeCursorCenterIfInvisible();
+            await settle(tester);
+            final shown = editor.linesShown.toList();
+            expect(shown, contains(to));
+            await toggle(tester, editor);
+            await toggle(tester, editor);
+            expect(text.selection, selection);
+            expect(editor.linesShown, shown);
+          }
+        });
+
+        testNote('has all of it though a box was ticked, which an undo takes '
+            'back alone', (tester) async {
+          app.shelf.put(
+            'long',
+            [
+              for (var i = 0; i < 80; i++)
+                i % 5 == 0 ? '- [ ] task $i' : _paragraph(i),
+            ].join('\n'),
+          );
+          final editor = await mountLong(tester);
+          await editor.type(tester, ' typed');
+          await editor.moveCaret(tester, 7, line: 42);
+          // Which brings the caret's line into the view.
+          await toggle(tester, editor);
+          await toggle(tester, editor);
+          final before = editor.text;
+          final shown = editor.linesShown.toList();
+
+          await toggle(tester, editor);
+          final box = before.indexOf('[ ] task 10');
+          tester.widget<SourceMappedMarkdownView>(view).onCheckboxToggle!(
+            CheckboxToggleInfo(start: box, end: box + 3, replacement: '[x]'),
+          );
+          await settle(tester);
+          await toggle(tester, editor);
+          expect(
+            editor.text,
+            before.replaceFirst('[ ] task 10', '[x] task 10'),
+          );
+          expect((editor.caretLine, editor.caret), (42, 7));
+          expect(editor.linesShown, shown);
+
+          await editor.undo(tester);
+          expect(editor.text, before);
+          expect((editor.caretLine, editor.caret), (42, 7));
+        });
+
+        testNote('has a box ticked where it stands in a note with another '
+            'system\'s line ends, once it was read again', (tester) async {
+          app.shelf.put('long', 'one\r\ntwo\r\n- [ ] three');
+          final editor = await mountLong(tester);
+          await toggle(tester, editor);
+          await cover(
+            tester,
+            meanwhile: () => app.shelf.put(
+              'long',
+              'one\r\ntwo\r\n- [ ] three\r\n- [ ] four',
+            ),
+          );
+          final box = find.descendant(
+            of: view,
+            matching: find.textContaining('☐'),
+          );
+          await tester.tap(box.last);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
+
+          // Drawn from a text of before, it is no box of this one.
+          final tick = tester
+              .widget<SourceMappedMarkdownView>(view)
+              .onCheckboxToggle!;
+          for (final (start, end) in const [(7, 10), (10, 12), (29, 32)]) {
+            tick(
+              CheckboxToggleInfo(start: start, end: end, replacement: '[x]'),
+            );
+          }
+          await settle(tester);
+          expect(editor.text, 'one\ntwo\n- [ ] three\n- [x] four');
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(
+            app.shelf.bodyOf('long')!.replaceAll('\r', ''),
+            'one\ntwo\n- [ ] three\n- [x] four',
+          );
+        });
+
+        testNote('has it by a second press while a long note still slides in', (
+          tester,
+        ) async {
+          app.shelf.put(
+            'long',
+            [for (var i = 0; i < 800; i++) _paragraph(i)].join('\n'),
+          );
+          final editor = await mountLong(tester);
+          await editor.moveCaret(tester, 7, line: 400);
+          for (final frames in const [0, 3, 6, 11]) {
+            editor.togglePreview();
+            await tester.pump();
+            for (var i = 0; i < frames; i++) {
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            expect(editor.isTextShown, isFalse);
+            await toggle(tester, editor);
+            expect(
+              (editor.caretLine, editor.caret),
+              (400, 7),
+              reason: 'after $frames frames',
+            );
+            expect(editor.linesShown, contains(400));
+          }
+
+          // Whoever goes on once it is there reads, and whoever puts a finger
+          // on it, or has it elsewhere, before it has begun.
+          for (final (how, stop) in [
+            ('there', null),
+            ('a finger', () => tester.tap(view)),
+            (
+              'a match',
+              () async => tester
+                  .state<SourceMappedMarkdownViewState>(view)
+                  .scrollToSourceOffset(0),
+            ),
+            (
+              'elsewhere',
+              () async => tester
+                  .state<SourceMappedMarkdownViewState>(view)
+                  .scrollToEnd(),
+            ),
+          ]) {
+            await editor.moveCaret(tester, 7, line: 400);
+            if (stop == null) {
+              await toggle(tester, editor);
+            } else {
+              editor.togglePreview();
+              await tester.pump();
+              await stop();
+              await settle(tester);
+            }
+            await readOn(tester, 6000);
+            await toggle(tester, editor);
+            expect(editor.caretLine, isNot(400), reason: how);
+            expect(editor.linesShown, contains(editor.caretLine));
           }
         });
 
@@ -1315,10 +1520,15 @@ void main() {
       await suggest(tester);
       expect(suggestions, findsOne);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
       await settle(tester);
       expect(text.controller.selection.isCollapsed, isTrue);
       await suggest(tester);
+      // Held down it ends the one thing it was pressed for.
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(suggestions, findsOne);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);

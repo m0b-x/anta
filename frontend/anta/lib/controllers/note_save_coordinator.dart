@@ -73,9 +73,9 @@ class NoteSaveCoordinator {
 
   /// The note's persisted title when the page opened (`null` for a new
   /// note), the one [rowReadAs] corrected that to, the one [retarget] created,
-  /// or the one [adoptRename] took over. A save whose title would collide falls
-  /// back to exactly this one, so a rename that cannot be applied never
-  /// rewrites what is stored.
+  /// or the one [adoptRename] or [adoptRowTitle] took over. A save whose title
+  /// would collide falls back to exactly this one, so a rename that cannot be
+  /// applied never rewrites what is stored.
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
 
@@ -87,7 +87,7 @@ class NoteSaveCoordinator {
   /// The title the write that is out carries, until its row is announced.
   String? _titleOut;
 
-  /// How often [adoptRename] took a title over: whether one read or handed on
+  /// How often [adoptRowTitle] took a title over: whether one read or handed on
   /// before an await is still the page's after it.
   int get renames => _renames;
   int _renames = 0;
@@ -181,6 +181,9 @@ class NoteSaveCoordinator {
   int _landedBodyWrite = 0;
   int _bodyLandings = 0;
 
+  /// Whether the write asked for last has gone out with a body.
+  bool _wentOutWithBody = false;
+
   /// The exact title and content the early create dispatched.
   ///
   /// Auto-save baselines on these when the id lands, never on whatever the
@@ -269,6 +272,10 @@ class NoteSaveCoordinator {
   /// How many of them have landed. One sent out before a merge can land after
   /// it: whether the page may have written over the merge is told by this.
   int get bodyLandings => _bodyLandings;
+
+  /// Whether a body is on its way to the note: that is what the note holds
+  /// next, whatever has been typed, or undone, since it went out.
+  bool get isWritingBody => _wentOutWithBody && _autoSave.inFlightSave != null;
 
   /// Starts auto-save tracking for a note that already exists. A
   /// brand-new note starts tracking later, from [noteCreated].
@@ -381,11 +388,17 @@ class NoteSaveCoordinator {
       return false;
     }
     if (title == _rowTitle) return false;
+    adoptRowTitle(title);
+    return true;
+  }
+
+  /// The row was read to hold [title], by a page whose own title is stored: it
+  /// is the page's from now on, as after [adoptRename], and the page shows it.
+  void adoptRowTitle(String title) {
     _rowTitle = title;
     _originalTitle = title;
     _renames++;
     _autoSave.adoptTitle(title, isStored: _titleOut == null);
-    return true;
   }
 
   /// The row holds [title] by a merge, which the page deals with elsewhere: a
@@ -711,6 +724,7 @@ class NoteSaveCoordinator {
   /// save.
   Future<void> _save(String? title, String? content) async {
     final write = ++_writes;
+    _wentOutWithBody = false;
     final renames = _renames;
     final leaving = _exiting || (_pauses > 0 && write >= _pauseFirstWrite);
     // Before the id is read: a write the page held while it moved the note
@@ -760,6 +774,7 @@ class NoteSaveCoordinator {
     // the page adopts is newer than the one this write carries (R1).
     _autoSave.writeIssued();
     final bodyWrite = content == null ? null : ++_bodyWrites;
+    _wentOutWithBody = content != null;
     _titleOut = titleToSave;
     _dispatch(
       UpdateOptimizedNote(
@@ -813,7 +828,13 @@ class NoteSaveCoordinator {
   void _startCreateNewNoteEarly() {
     if (_effectiveNoteId != null || _isCreatingNewNote) return;
     final pending = _createNewNoteEarly();
-    unawaited(pending);
+    // Whoever joins it hears of a failure. Nobody waits for it here, and the
+    // next keystroke or flush creates the note.
+    unawaited(
+      pending.catchError((Object e, StackTrace st) {
+        debugPrint('[NoteSaveCoordinator] create not dispatched: $e\n$st');
+      }),
+    );
     // `_createNewNoteEarly` raises the in-flight flag synchronously once it
     // commits; an empty note bails out before that, and remembering its
     // finished future would give `saveBeforeExit` nothing to join.

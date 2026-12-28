@@ -280,9 +280,13 @@ mixin _NoteEditorViews on _NoteEditorCommands {
 
   /// On the Mac Esc puts the suggestions away, as their ✕ does: heard once the
   /// text has declined it, which ends its own menu, find or selection first,
-  /// and never while an input method composes, whose key it is then.
+  /// and never while an input method composes, whose key it is then. Not by a
+  /// key held down, which has ended another thing already.
   KeyEventResult _onTextKey(FocusNode node, KeyEvent event) {
-    const escape = SingleActivator(LogicalKeyboardKey.escape);
+    const escape = SingleActivator(
+      LogicalKeyboardKey.escape,
+      includeRepeats: false,
+    );
     if (_vocabularySuggestions.value == null ||
         _contentController.isComposing ||
         !escape.accepts(event, HardwareKeyboard.instance)) {

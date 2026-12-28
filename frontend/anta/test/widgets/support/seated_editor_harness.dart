@@ -97,6 +97,9 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// While true every write to a stored note fails, as on a full disk.
   bool failsUpdates = false;
 
+  /// How many have failed so.
+  int failedUpdates = 0;
+
   /// While true every note that would be created fails.
   bool failsCreates = false;
 
@@ -387,7 +390,10 @@ class NoteShelf extends Fake implements NoteStorageService {
     await updateGate?.future;
     await _untilOver();
     _ensureOpen(sentOver);
-    if (failsUpdates) throw StateError('updateNote failed');
+    if (failsUpdates) {
+      failedUpdates++;
+      throw StateError('updateNote failed');
+    }
     final row = _rows[noteId];
     if (row == null || _deleted.contains(noteId)) return null;
     if (onlyOver != null && row.content != onlyOver) return null;
@@ -1177,12 +1183,17 @@ class Editor {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  static final Finder _titleField = find.descendant(
+    of: find.byType(Dialog),
+    matching: find.byType(EditableText),
+  );
+
   /// Presses the title in the bar. Whether its dialog comes: a page on its way
-  /// out opens nothing.
+  /// out, or one that something has come over, opens nothing.
   Future<bool> openTitle(WidgetTester tester) async {
     tester.widget<NoteAppBar>(_in(NoteAppBar)).onTitleTap!();
     await _slide(tester);
-    return find.byType(Dialog).evaluate().isNotEmpty;
+    return _titleField.evaluate().isNotEmpty;
   }
 
   /// Gives the note [title] through the bar's rename dialog.
@@ -1193,13 +1204,7 @@ class Editor {
 
   /// What [rename] does once the dialog is there.
   static Future<void> enterTitle(WidgetTester tester, String title) async {
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(Dialog),
-        matching: find.byType(EditableText),
-      ),
-      title,
-    );
+    await tester.enterText(_titleField, title);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await _slide(tester);
   }

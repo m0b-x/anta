@@ -15,8 +15,8 @@
 #   the bar.
 # - The first line is a heading: the note's own text alone has its mark, and
 #   the row shows the line without.
-# - The arrows, the options and All have no id, nor have the options' rows; All
-#   is spoken as what it does.
+# - The arrows and All have no id, nor have the options' rows; All is spoken as
+#   what it does.
 tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 menu Edit --has "*Find in Note… ⌘F" --has "*Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
@@ -73,7 +73,7 @@ window key cmd+z
 text "## QA first line" --match "QA first line Taken squats"
 
 window key cmd+f --wait id:editor-find-count
-tap "Options" --wait "Whole word"
+tap id:editor-find-options --wait "Whole word"
 tap "Whole word" --wait-gone "Whole word"
 text id:editor-find-count --match "of 3$"
 menu Edit --choose "Find & Replace…"

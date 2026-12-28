@@ -240,7 +240,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
     // against a populated list.
     if (switchingToPreview) {
       _pushPreviewContent(currentText!);
-      final lineIndex = _contentController.selection.baseIndex;
+      final lineIndex = _contentController.selection.extentIndex;
 
       // Save editor position so we can restore it when switching back.
       _position.savedEditorSelection = _contentController.selection;
@@ -332,7 +332,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
     final previewTopLine = _previewController.currentLineIndex;
     final saved = _position.savedEditorSelection;
     final userMovedPreview =
-        saved != null && !_previewController.isNearLine(saved.baseIndex);
+        saved != null && !_previewController.isNearLine(saved.extentIndex);
 
     // Just flip the mode
     setState(() {
@@ -427,10 +427,7 @@ mixin _NoteEditorPreview on _NoteEditorState {
     final selection = _position.savedEditorSelection;
     if (selection == null) return;
 
-    final position = CodeLinePosition(
-      index: selection.baseIndex,
-      offset: selection.baseOffset,
-    );
+    final position = selection.extent;
 
     // The keyboard may animate open when the editor regains focus.
     // Wait for that animation before scrolling, otherwise the cursor

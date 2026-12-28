@@ -30,7 +30,6 @@ Copy
 # The find bar's controls that take no id, a row of its options' menu, and
 # what All says it did: 55_find_in_note.
 Next
-Options
 Whole word
 Replace with
 Replace all

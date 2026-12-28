@@ -1288,14 +1288,11 @@ void main() {
       expect(opened(), 0);
     }
 
-    /// The door that opens in the turn it is pressed in does so again, once
-    /// the run before it has heard the end of what it read.
+    /// The door that opens in the turn it is pressed in does so again, at the
+    /// first press once the run before it has heard the end of what it read.
     Future<void> expectFree(WidgetTester tester, {String? reason}) async {
-      await SeatedEditorHarness.settleUntil(tester, () {
-        if (opened() > 0) return true;
-        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
-        return opened() > 0;
-      });
+      await settle(tester);
+      tester.widget<NoteAppBar>(find.byType(NoteAppBar)).onTitleTap!();
       await opens(tester);
       expect(opened(), 1, reason: reason);
       await tester.pump(const Duration(milliseconds: 500));
@@ -1823,6 +1820,42 @@ void main() {
       });
     }
 
+    testNote('Back asks a disk that refuses the text once, and leaves it to '
+        'who tries behind the page', (tester) async {
+      final editor = await mountOn(tester, isMac: false);
+      app.shelf.failsUpdates = true;
+      await editor.type(tester, '!');
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await goes(tester, editor);
+      expect(app.shelf.failedUpdates, 2);
+      app.shelf.failsUpdates = false;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+    });
+
+    testNote('a page that comes over the note while Back waits stays, and so '
+        'does the note', (tester) async {
+      final editor = await mountOn(tester, isMac: false);
+      final gate = app.shelf.updateGate = Completer<void>();
+      await editor.type(tester, '!');
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await settle(tester);
+      await cover(tester, isMac: false);
+      app.shelf.updateGate = null;
+      gate.complete();
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('page over'), findsOne);
+      expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!');
+
+      await uncover(tester, isMac: false);
+      expect(editor.isMounted, isTrue);
+      await expectFree(tester);
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await goes(tester, editor);
+    });
+
     testNote('a folder that nothing leads back to opens once on the phone, '
         'however often it is asked for', (tester) async {
       final editor = await mountOn(tester, isMac: false);
@@ -1871,6 +1904,50 @@ void main() {
       expect(app.shelf.createdBodies, ['theirs']);
       expect(app.shelf.bodyOf('a'), 'one two\nthree\nfour!?');
     });
+
+    for (final isMac in const [true, false]) {
+      final where = isMac ? 'over the Mac\'s window' : 'on the phone';
+      for (final (what, hold) in [
+        (
+          'the one above it',
+          (Completer<void>? gate) => app.folders.nearestGate = gate,
+        ),
+        (
+          'its own',
+          (Completer<void>? gate) => gate == null
+              ? app.folders.readGates.remove(editorFolder)
+              : app.folders.readGates[editorFolder] = gate,
+        ),
+      ]) {
+        testNote('a note whose folder cannot be read, $what, is an open one '
+            'again $where', (tester) async {
+          final Editor editor;
+          if (isMac) {
+            await app.pump(
+              tester,
+              surface: const Size(1280, 800),
+              seated: false,
+            );
+            editor = await app.openNote(tester, id: 'a');
+          } else {
+            editor = await mountOn(tester, isMac: false);
+          }
+          final gate = Completer<void>();
+          hold(gate);
+          final Function open = menu(tester).onOpenFolder;
+          final opening = expectLater(open() as Future<void>, throwsStateError);
+          await settle(tester);
+          gate.completeError(StateError('the database is closed'));
+          await settle(tester);
+          await opening;
+          hold(null);
+          await expectFree(tester);
+
+          unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+          await goes(tester, editor);
+        });
+      }
+    }
 
     for (final (over, isClosing) in const [
       ('under a dialog', false),

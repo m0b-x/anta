@@ -40,6 +40,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     if (_readOnly) return false;
     if (noteId != (_saves.effectiveNoteId ?? widget.noteId)) return false;
     if (!_bodyIsUnsaved || !_isInItsDatabase()) return false;
+    // The text it goes over may be of a page above, which this one knows
+    // nothing of: the engine files that.
+    if (_isUnsettled) return false;
     _takeClaim();
     return true;
   }
@@ -89,6 +92,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     final missed = _updatedWhileLoading;
     _updatedWhileLoading = null;
     if (missed != null) _queueArrival(missed);
+    if (_untoldMerge != null) _isUnsettled = true;
     if (_isUnsettled) unawaited(_settle());
   }
 
@@ -182,11 +186,16 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     }
   }
 
-  _Arrival _arrivalOf(NoteChange change, {required bool claimed}) => _Arrival(
+  _Arrival _arrivalOf(
+    NoteChange change, {
+    required bool claimed,
+    bool isFromHere = false,
+  }) => _Arrival(
     change,
     claimed: claimed,
     writes: _saves.bodyWrites,
     landings: _saves.bodyLandings,
+    isFromHere: isFromHere,
   );
 
   void _queueArrival(_Arrival arrival) {
@@ -239,11 +248,35 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   final List<Future<void> Function()> _untilBack = [];
 
   /// Whether the note may hold a text the page was never told of: from the
-  /// moment another database opens, or the read on the way back from a page
-  /// above has failed, until the row has been read ([_settleByRow]), however
-  /// often that has to be tried. No write goes out before: it could go over
-  /// such a text, and nobody would be told of that after it.
+  /// moment another database opens, or a page above has gone, which may have
+  /// written it, until the row has been read ([_catchUpWithPageAbove],
+  /// [_settleByRow]), however often that has to be tried. No write goes out
+  /// before: it could go over such a text, and nobody would be told of that
+  /// after it.
   bool _isUnsettled = false;
+
+  /// Whether that is for another database, under which nobody heard what was
+  /// announced of this one's note: that it is gone, or the merge of a claim.
+  bool _hasMissedChanges = false;
+
+  /// The way back from a page above. The note is read again, and where that
+  /// answered nothing (it failed, or was overtaken by what is typed here) the
+  /// row is looked at for what was stored above. Never throws.
+  Future<void> _catchUpWithPageAbove() async {
+    _returns++;
+    _isUnsettled = true;
+    bool? adopted;
+    try {
+      adopted = await _reloadContentIfChanged();
+    } catch (e) {
+      debugPrint('[NoteEditor] note not read on the way back: $e');
+    }
+    if (!mounted) return;
+    if (adopted == null || _hasMissedChanges || _untoldMerge != null) {
+      return _settle();
+    }
+    _isUnsettled = false;
+  }
 
   /// Has the row looked at now, once more where that has failed before, and
   /// waits for the answer. [_isUnsettled] says whether there was one.
@@ -255,7 +288,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   void _onDatabaseReplaced() {
     if (!_isInItsDatabase()) {
       _departures++;
-      _isUnsettled = true;
+      _isUnsettled = _hasMissedChanges = true;
       debugPrint('[NoteEditor] its database is not open, nothing is written');
       _saves.loseStore();
       return;
@@ -272,38 +305,58 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// was announced to nobody, so the row says what became of the note, and of
   /// the claim made for that merge. A text there that is neither the one the
   /// page knew nor its own arrived with it.
+  ///
+  /// Back from a page above, the text is that page's, and a claim goes on: its
+  /// merge is still to be announced. One that is stored by now is waited for,
+  /// and says itself what it brought.
   Future<void> _settleByRow() async {
     if (!_isUnsettled) return;
     final noteId = _saves.effectiveNoteId;
     if (noteId == null || _readOnly) {
       // Nothing of the page's could go over a row.
-      _isUnsettled = false;
+      _isUnsettled = _hasMissedChanges = false;
       return;
     }
     // Not before the first load has landed, which may have been read before the
     // merge, and asks again ([_catchUpWithMerges]).
     if (!_contentLoaded) return;
     final departures = _departures;
+    final returns = _returns;
+    final missed = _hasMissedChanges;
     final storage = GetIt.I<NoteStorageService>();
     final note = await storage.getNoteMetadata(noteId);
     final body = note == null
         ? null
         : (await storage.loadNoteWithContent(noteId))?.content ?? '';
     if (!mounted || departures != _departures) return;
-    if (body == null && _shows(noteId)) {
+    if (returns != _returns) return _settleByRow();
+    if (_untoldMerge case final told?) {
+      await told;
+      if (!mounted || departures != _departures) return;
+      return _settleByRow();
+    }
+    if (body == null && _shows(noteId) && (missed || _isGoneUntold(noteId))) {
       // A read that fails in it leaves the row to be looked at again.
       await _settleDeleted(noteId);
-      if (departures == _departures) _isUnsettled = false;
+      if (departures == _departures) _isUnsettled = _hasMissedChanges = false;
       return;
     }
-    _isUnsettled = false;
+    _isUnsettled = _hasMissedChanges = false;
     // Moved on meanwhile to the note that keeps its text.
-    if (!_shows(noteId)) return;
-    _saves.rowMergedAs(note!.title);
-    final claimed = _claim != null;
-    _endClaim();
-    if (isSameText(body!, _contentController.text) ||
+    if (body == null || !_shows(noteId)) return;
+    final title = note!.title;
+    if (!_saves.isSavedTitle(_titleController.text)) {
+      // The one typed here is the later word.
+      _saves.rowMergedAs(title);
+    } else if (title != _titleController.text) {
+      _saves.adoptRowTitle(title);
+      _showStoredTitle(title);
+    }
+    final claimed = missed && _claim != null;
+    if (claimed) _endClaim();
+    if (isSameText(body, _contentController.text) ||
         _isBaseline(body) ||
+        _arriving.any((a) => a.change.remoteContent == body) ||
         _unfiled.any((f) => f.arrival?.change.remoteContent == body)) {
       return;
     }
@@ -317,8 +370,23 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
           remoteContent: body,
         ),
         claimed: claimed,
+        isFromHere: !missed,
       ),
     );
+  }
+
+  /// Whether [noteId] was deleted on this device, of which a page on a route
+  /// hears nothing, with a text here that is stored nowhere: its row refuses
+  /// that from now on.
+  bool _isGoneUntold(String noteId) =>
+      _claim == null && _deletedElsewhere != noteId && _hasUnsavedText;
+
+  /// Shows [title], which the note was given by another hand than the page's and
+  /// has already: not the listener's to hear, which would save it as an edit.
+  void _showStoredTitle(String title) {
+    _titleController.removeListener(_onTextChanged);
+    setState(() => _titleController.text = title);
+    _titleController.addListener(_onTextChanged);
   }
 
   /// [_settleByRow] for a note that is gone. A text the merge left to the page
@@ -433,13 +501,18 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       _unfiled.any((filing) => !filing.keepsText) ||
       _announcing != null;
 
-  /// [OpenNoteRegistry.announcing] of the page's note, null as well for a page
-  /// that has stored no text, which can be over nobody's.
-  Future<void>? get _announcing => switch (_saves.effectiveNoteId) {
-    final noteId? when _saves.bodyLandings > 0 => OpenNoteRegistry.announcing(
-      noteId,
-    ),
-    _ => null,
+  /// [_untoldMerge], null as well for a page that has stored no text, which can
+  /// be over nobody's.
+  Future<void>? get _announcing =>
+      _saves.bodyLandings > 0 ? _untoldMerge : null;
+
+  /// [OpenNoteRegistry.announcing] of the page's note. A text the page reads
+  /// from its row meanwhile may be the merged one: it writes nothing until that
+  /// is told, or it would be taken for the other device's beside a text of its
+  /// own ([_isUnsettled]).
+  Future<void>? get _untoldMerge => switch (_saves.effectiveNoteId) {
+    final noteId? => OpenNoteRegistry.announcing(noteId),
+    null => null,
   };
 
   /// The updates this page has not dealt with, for whoever does once it is
@@ -458,6 +531,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// reads now: the merge was told so, or the page wrote its own over it.
   bool _isOwed(_Arrival arrival) =>
       arrival.claimed || _saves.bodyLandings > arrival.landings;
+
+  /// Whether the text shown went into the note by a write of this page's. One
+  /// it has only read there was written by another page of the note, open still
+  /// or gone, which files what it went over.
+  bool get _hasWrittenShown => _saves.bodyLandings > _landingsAtAdoption;
 
   /// The arriving text of [change] as a note of its own; null when there is
   /// nothing to keep. An unreadable body gives nothing to compare or to keep,
@@ -599,13 +677,17 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         overwritten = true;
       }
       if (!mounted) return;
+      if (reloaded != null && _untoldMerge != null) {
+        _isUnsettled = true;
+        unawaited(_settle());
+      }
       // One that brought a title alone and has its text filed below says the
       // latter.
       if (reloaded == true &&
           (_adoptions != adoptions || _conflictCopyOf(change) == null)) {
         // The partner's change simply shows: there is no edit of mine on
         // the page for it to have overtaken.
-        if (_isShown && !_readOnly) {
+        if (_isShown && !_readOnly && !arrival.isFromHere) {
           CustomSnackbar.show(
             _messageContext,
             AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
@@ -614,29 +696,36 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         }
       }
       if (reloaded != null) {
-        if (_readOnly || _adoptions != adoptions) return;
+        if (_readOnly || _adoptions != adoptions || !_hasWrittenShown) return;
         overwritten = true;
       } else if (!overwritten && !_isOwed(arrival) && !_hasUnsavedText) {
         // Nothing was read, and nothing typed or landed during the read.
         return;
       }
     }
+    // Not where a text undone since is still being written: that one may land
+    // over the arriving one, which nobody would have then.
     bool hasTitleAlone() =>
         !overwritten &&
         !_isOwed(arrival) &&
+        !_saves.isWritingBody &&
         _saves.isSavedContent(_contentController.text);
     // The same for a page with a title still to be written, which read nothing
     // above. A text that lands during the read makes the arrival owed.
     if (hasTitleAlone() && _conflictCopyOf(change) != null) {
-      overwritten = await _rowHoldsOwnText(change.noteId);
+      final isThere = await _isShownInRow(change.noteId);
       if (!mounted || !_isInItsDatabase()) return;
+      if (isThere == true && !_hasWrittenShown) return;
+      // Not known, the other device's is filed, a duplicate at worst, and
+      // never put in the place of a text stored nowhere else.
+      overwritten = isThere ?? true;
     }
     final copy = _conflictCopyOf(change);
     if (copy == null) return;
     final arriving = copy.content;
     if (hasTitleAlone()) {
       _adoptLoadedContent(arriving, keepCaret: true, titlePending: true);
-      if (_isShown) {
+      if (_isShown && !arrival.isFromHere) {
         CustomSnackbar.show(
           _messageContext,
           AppLocalizations.of(context)!.syncNoteUpdatedElsewhere,
@@ -669,17 +758,18 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       if (_isShown) {
         CustomSnackbar.show(
           _messageContext,
-          l10n.syncNoteConflictCopyFiled,
+          arrival.isFromHere
+              ? l10n.noteTextKeptAsNew
+              : l10n.syncNoteConflictCopyFiled,
           withToolbarOffset: _barIsDocked,
         );
       }
     });
   }
 
-  /// Whether the note holds the text on the screen. Yes too where it cannot be
-  /// read: the other device's is filed then, a duplicate at worst, and never
-  /// put in the place of a text stored nowhere else.
-  Future<bool> _rowHoldsOwnText(String noteId) async {
+  /// Whether the note holds the text on the screen; null where it cannot be
+  /// read.
+  Future<bool?> _isShownInRow(String noteId) async {
     try {
       final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
         noteId,
@@ -689,7 +779,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     } catch (e, st) {
       if (!_isInItsDatabase()) rethrow;
       debugPrint('[NoteEditor] merged note not read: $e\n$st');
-      return true;
+      return null;
     }
   }
 
