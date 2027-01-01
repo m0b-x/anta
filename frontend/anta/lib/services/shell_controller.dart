@@ -58,6 +58,17 @@ PagePlace _folder(ShellColumn? from) =>
 PagePlace _note(ShellColumn? from) =>
     from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail;
 
+/// A chart beside the Charts list, or beside the notes list one of whose rows
+/// asked for it, takes the place of what the detail shows; one that a page of
+/// the detail asks for, a note's chart, lies over that page (K8 and K22 of
+/// `docs/macos-counters-charts.md`).
+PagePlace _chart(ShellColumn? from) => _note(from);
+
+/// Counters are a section, and lie over the note that asked for them, which
+/// they then count in (K8 and K20 of `docs/macos-counters-charts.md`).
+PagePlace _counters(ShellColumn? from) =>
+    from == ShellColumn.detail ? PagePlace.deeper : PagePlace.section;
+
 /// Which pages the shell seats, by `NavDestinationKind` or [UnstampedPage].
 /// An absent one is a route over the window, as on the phone, so a surface
 /// moves into the columns with one entry here and no change to its `toX`.
@@ -72,11 +83,24 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.recentNotes: _sectionList,
   NavDestinationKind.folder: _folder,
   NavDestinationKind.note: _note,
-  NavDestinationKind.counterManagement: _section,
-  NavDestinationKind.charts: _section,
+  NavDestinationKind.counterManagement: _counters,
+  NavDestinationKind.counterPerNote: _deeper,
+  NavDestinationKind.charts: _sectionList,
+  NavDestinationKind.chart: _chart,
   UnstampedPage.newNote: _note,
   UnstampedPage.reportDetail: _deeper,
 };
+
+/// The sections whose list column lists something else than notes, where the
+/// window's search, which looks through notes, has no field and no list to put
+/// what it finds over. The one place to say so
+/// ([ShellController.listsNotes]).
+const Set<NavDestinationKind> _listsWithoutNotes = {NavDestinationKind.charts};
+
+/// The pages whose bar takes the whole of its line, so that the search field
+/// is away while one is on top of the detail (K21 of
+/// `docs/macos-counters-charts.md`).
+const Set<NavDestinationKind> _wholeBars = {NavDestinationKind.chart};
 
 /// One page in a column.
 class ColumnEntry {
@@ -307,6 +331,32 @@ class ShellController extends ChangeNotifier {
   /// nothing is opened.
   List<ColumnEntry> stackOf(ShellColumn column) =>
       List.unmodifiable(_stack(column));
+
+  /// Whether the list column shows notes: Root's browser, All notes, Recent, a
+  /// folder, and what a search found over one of them. False in a section
+  /// without a list, and in one that lists something else.
+  bool get listsNotes =>
+      _list.isNotEmpty && !_listsWithoutNotes.contains(section?.kind);
+
+  /// Whether the window's search has its field, over the end of the detail's
+  /// line: where the list [listsNotes], and the detail's top page leaves room
+  /// for it.
+  bool get hasSearchField => listsNotes && !_isBarWhole;
+
+  bool get _isBarWhole =>
+      _wholeBars.contains(_detail.lastOrNull?.destination?.kind);
+
+  /// Takes away the pages on top of the detail that the search field has no
+  /// room over, for the person asked for that field: the note under a chart is
+  /// there again. Nothing in a section that has no such field.
+  ///
+  /// They hold nothing that a guard would keep, so nobody is asked
+  /// ([ColumnSeat.leave]).
+  void makeRoomForSearch() {
+    while (listsNotes && _isBarWhole) {
+      ColumnSeat(this, ShellColumn.detail, _detail.last).leave();
+    }
+  }
 
   /// What the navigation history records beneath the root's routes: the list
   /// column's pages, then the detail's. A null is a page that cannot be
@@ -737,13 +787,13 @@ class ShellController extends ChangeNotifier {
   }
 
   /// Lays [page], what the window's search found, over the list that is shown,
-  /// and answers its entry; null where there is no list. The list beneath is
+  /// and answers its entry; null where no notes are listed. The list beneath is
   /// covered like one under a folder, and is as it was once the entry leaves.
   ///
   /// No pick, as [_leave] is none: it comes when the search has its answer,
   /// which may be under a dialog, and while a pick waits for a guard.
   ColumnEntry? showFound(Widget page) {
-    if (_list.isEmpty) return null;
+    if (!listsNotes) return null;
     final entry = ColumnEntry(
       page,
       openedFrom: ShellColumn.list,

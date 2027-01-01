@@ -30,6 +30,7 @@ class ListKeys {
     required this.onMenu,
     required this.onDelete,
     this.onAbove,
+    this.onCount,
     this.picks,
   }) {
     rings.onFocusAsked = (id) {
@@ -59,6 +60,11 @@ class ListKeys {
   /// Takes the keys over the first row, for a list with something above it
   /// that they came from; without it they stay on that row.
   final VoidCallback? onAbove;
+
+  /// Counts the row [id] up by + or =, [by] being 1, or down by −, -1, and once
+  /// more for each repeat of a key that is held; null for a list whose rows
+  /// count nothing, which leaves those keys to whoever is above it.
+  final void Function(String id, int by)? onCount;
 
   /// What the keys pick; null for a list whose rows are not picked.
   final ListPicks? picks;
@@ -452,6 +458,15 @@ class ListKeys {
         final on = _on;
         if (isRepeat || on == null) break;
         _press(on, () => onOpen(on));
+      // With Shift as without: where + and − lie is the keyboard's.
+      case LogicalKeyboardKey.add ||
+              LogicalKeyboardKey.equal ||
+              LogicalKeyboardKey.numpadAdd
+          when onCount != null && (held == none || held == shift):
+        _count(1);
+      case LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract
+          when onCount != null && (held == none || held == shift):
+        _count(-1);
       case LogicalKeyboardKey.backspace when held == command:
         if (isRepeat) break;
         _delete(wasRinged: _wasRinged);
@@ -464,6 +479,23 @@ class ListKeys {
     }
     _mark();
     return KeyEventResult.handled;
+  }
+
+  /// The row with the keys, and only while it can be seen: it changes what is
+  /// stored, without a question. One out of view is brought into it, and the
+  /// next press counts.
+  void _count(int by) {
+    final isPassing = isOnTheWay;
+    _goal = null;
+    final on = _on;
+    if (on == null) {
+      _begin();
+      _show();
+    } else if (isPassing || !_isInView(on)) {
+      _reveal();
+    } else {
+      onCount!(on, by);
+    }
   }
 
   /// Edit ▸ Delete as it is chosen. The key it shows is [_onKey]'s, for Flutter

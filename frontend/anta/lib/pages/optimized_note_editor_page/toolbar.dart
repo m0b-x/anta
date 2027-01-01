@@ -71,12 +71,20 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       return;
     }
 
+    var managesCounters = false;
     final selected = await AppDialogs.counterPicker(
       context,
       counters: counterState.counters,
       counterValues: counterState.counterValues,
       noteId: _saves.effectiveNoteId,
       onManageCounters: () async {
+        // In a column the counters lie over the note, where nothing is placed
+        // under a dialog: the picker goes first.
+        if (_isSeated) {
+          managesCounters = true;
+          Navigator.pop(context);
+          return null;
+        }
         await AppNavigator.toCounterManagement(
           context,
           noteId: _saves.effectiveNoteId,
@@ -96,6 +104,15 @@ mixin _NoteEditorToolbar on _NoteEditorTaps {
       },
     );
 
+    if (managesCounters && mounted) {
+      unawaited(
+        AppNavigator.toCounterManagement(
+          context,
+          noteId: _saves.effectiveNoteId,
+        ),
+      );
+      return;
+    }
     if (selected == null || !mounted) return;
 
     final currentValue = await _mutateShortcutCounter(

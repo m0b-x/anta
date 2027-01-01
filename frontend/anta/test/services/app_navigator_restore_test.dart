@@ -21,6 +21,7 @@ import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/pages/charts_page.dart';
+import 'package:anta/pages/counter_management_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/models/restore_location_mode.dart';
@@ -669,9 +670,8 @@ void main() {
       await teardownApp(tester);
     });
 
-    testWidgets('a place without a seat replays as a route over the shell', (
-      tester,
-    ) async {
+    testWidgets('a chart over All notes, as a phone leaves it, replays beside '
+        'that list', (tester) async {
       final chart = (await tester.runAsync(() async {
         final service = await ChartService.forTesting(db);
         return service.create(
@@ -697,8 +697,116 @@ void main() {
       await restore(tester);
 
       expect(shell.controller.section, allNotesPlace);
-      expect(pushedOver(shell), [place]);
+      expect(listOf(shell), [allNotesPlace]);
+      expect(detailOf(shell), [place]);
+      expect(pushedOver(shell), isEmpty);
 
+      await teardownApp(tester);
+    });
+
+    testWidgets('a chart returns beside the Charts list or over its note, with '
+        'a note it opened, as either device leaves them, and a deleted one '
+        'ends its road there', (tester) async {
+      final note = await notes.createNote(
+        folderId: (await folders.createFolder(name: 'Training')).id,
+        title: 'Weight',
+        content: '13.12.2026 92.5kg',
+      );
+      final folderPlace = NavDestination.folder(
+        folderId: note.folderId,
+        title: 'Training',
+      );
+      final notePlace = NavDestination.note(
+        noteId: note.id,
+        folderId: note.folderId,
+      );
+      final charts = (await tester.runAsync(() => ChartService.forTesting(db)))!;
+      final chart = (await tester.runAsync(
+        () => charts.create(
+          SavedChart(
+            id: '',
+            name: 'Weight',
+            source: NotesChartSource(noteIds: [note.id]),
+            series: const [ChartSeries(name: 'Weight', key: 'kg')],
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+        ),
+      ))!;
+      const chartsPlace = NavDestination(NavDestinationKind.charts);
+      final place = NavDestination.chart(chartId: chart.id);
+
+      Future<void> expectRoad(
+        List<NavDestination> saved,
+        List<NavDestination> inList,
+        List<NavDestination> inDetail,
+      ) async {
+        await tester.runAsync(() => settings.saveLastLocationStack(saved));
+        final shell = await launch(tester);
+        await restore(tester);
+        expect(listOf(shell), inList);
+        expect(detailOf(shell), inDetail);
+        expect(pushedOver(shell), isEmpty);
+        expect(history.stack, [...inList, ...inDetail]);
+        await tester.runAsync(history.flush);
+        await teardownApp(tester);
+
+        history.dispose();
+        history = NavigationHistoryService(
+          writeDebounce: const Duration(milliseconds: 10),
+        );
+        GetIt.I.unregister<NavigationHistoryService>();
+        GetIt.I.registerSingleton<NavigationHistoryService>(history);
+      }
+
+      await expectRoad([chartsPlace, place], [chartsPlace], [place]);
+      await expectRoad(
+        [chartsPlace, place, notePlace],
+        [chartsPlace],
+        [place, notePlace],
+      );
+      await expectRoad(
+        [folderPlace, notePlace, place],
+        [folderPlace],
+        [notePlace, place],
+      );
+
+      await tester.runAsync(() => charts.delete(chart.id));
+      await expectRoad([chartsPlace, place], [chartsPlace], const []);
+      await expectRoad(
+        [folderPlace, notePlace, place],
+        [folderPlace],
+        [notePlace],
+      );
+    });
+
+    testWidgets("a note's counters return over it, with the note, and those of "
+        'no note as their section', (tester) async {
+      final note = await notes.createNote(
+        folderId: (await folders.createFolder(name: 'Training')).id,
+        title: 'Wednesday',
+        content: 'squat',
+      );
+      final over = [
+        NavDestination.note(noteId: note.id, folderId: note.folderId),
+        NavDestination.counterManagement(noteId: note.id),
+      ];
+      await settings.saveLastLocationStack([allNotesPlace, ...over]);
+      final shell = await launch(tester);
+      await restore(tester);
+      expect(listOf(shell), [allNotesPlace]);
+      expect(detailOf(shell), over);
+      final page = shell.controller.stackOf(ShellColumn.detail).last.page;
+      expect((page as CounterManagementPage).noteId, note.id);
+      expect(pushedOver(shell), isEmpty);
+      await teardownApp(tester);
+
+      final section = NavDestination.counterManagement();
+      await tester.runAsync(() => settings.saveLastLocationStack([section]));
+      final after = await launch(tester);
+      await restore(tester);
+      expect(after.controller.section, section);
+      expect(listOf(after), isEmpty);
+      expect(detailOf(after), [section]);
       await teardownApp(tester);
     });
 

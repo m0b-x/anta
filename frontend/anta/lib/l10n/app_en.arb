@@ -5162,6 +5162,27 @@
   "@counterSetValue": {
     "description": "Dialog title / tooltip for manually setting a counter's current value"
   },
+  "counterAddStep": "Add {step}",
+  "@counterAddStep": {
+    "description": "Mac layout: tooltip of the + beside a counter's value, with the number it adds",
+    "placeholders": {
+      "step": { "type": "int" }
+    }
+  },
+  "counterSubtractStep": "Subtract {step}",
+  "@counterSubtractStep": {
+    "description": "Mac layout: tooltip of the − beside a counter's value, with the number it takes away",
+    "placeholders": {
+      "step": { "type": "int" }
+    }
+  },
+  "countersCount": "{count, plural, =0{No counters} =1{1 counter} other{{count} counters}}",
+  "@countersCount": {
+    "description": "Mac layout: how many counters there are, under the title of Counters",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "counterValuePerNote": "Value varies per note",
   "@counterValuePerNote": {
     "description": "Shown on per-note counter cards in the management page instead of a stepper"
@@ -5758,6 +5779,17 @@
   "chartsRowDesc": "Numbers from notes over time",
   "@chartsRowDesc": {
     "description": "Drawer: one-line subtitle of the Charts row"
+  },
+  "chartsCount": "{count, plural, =0{No charts} =1{1 chart} other{{count} charts}}",
+  "@chartsCount": {
+    "description": "Mac layout: how many charts there are, under the title of the Charts list",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "noChartOpen": "No chart open",
+  "@noChartOpen": {
+    "description": "Mac layout: shown in the detail column beside the Charts list while no chart is open"
   },
   "chart": "Chart",
   "@chart": {

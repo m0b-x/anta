@@ -25,6 +25,7 @@ import '../services/chart_data_service.dart';
 import '../services/chart_service.dart';
 import '../services/chart_view_memory.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/calendar_check_pattern.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
@@ -144,8 +145,12 @@ class _ChartPageState extends State<ChartPage>
   /// a finger on the plot rebuilds nothing else.
   final ValueNotifier<int?> _cursor = ValueNotifier<int?>(null);
 
-  /// The route the page sits in, from [RouteSubscription].
+  /// The route the page sits in, from [RouteSubscription]: in a column of the
+  /// Mac's shell the window's, and not the page's own ([_seat]).
   ModalRoute<dynamic>? _route;
+
+  /// The page's seat in a column of the Mac's shell; null on a route.
+  ColumnSeat? get _seat => ShellSeat.of(context)?.seat;
 
   /// The app is resumed, and no page covers this one; what the bloc was
   /// last told of the two together.
@@ -252,11 +257,12 @@ class _ChartPageState extends State<ChartPage>
 
   /// `didPushNext` reaches only a page already subscribed, and a page built
   /// under a route pushed in the same frame never hears it: whether it is
-  /// covered is read from the stack itself. The chart opens after the bloc
-  /// knows, so a covered one reads nothing until it comes to the front.
+  /// covered is read from the stack itself, or from its seat in a column. The
+  /// chart opens after the bloc knows, so a covered one reads nothing until it
+  /// comes to the front.
   void _onRoute(ModalRoute<dynamic> route) {
     _route = route;
-    _covered = !AppNavigator.isTopPageRoute(route);
+    _covered = !(_seat?.isShown ?? AppNavigator.isTopPageRoute(route));
     _tellInFront();
     if (_opened || _chart.isClosed) return;
     _opened = true;
@@ -289,10 +295,19 @@ class _ChartPageState extends State<ChartPage>
   /// page beneath, its Save would write a chart the store no longer holds.
   /// Under another page (a note opened from Values) it is removed from
   /// beneath it, and that page stays. The first route is never popped.
+  ///
+  /// In a column it goes from there alone ([ColumnSeat.leave]), from under
+  /// another page too, and the detail is empty where it was the only one.
+  /// Whatever is over the window is not known to be this page's, and stays: a
+  /// setup opened from it finds its list closed and writes nothing.
   void _leave() {
     final route = _route;
     if (_left || !mounted || route == null || !route.isActive) return;
     _left = true;
+    if (_seat case final seat?) {
+      seat.leave();
+      return;
+    }
     final navigator = Navigator.of(context);
     if (!AppNavigator.isTopPageRoute(route)) {
       navigator.removeRoute(route);

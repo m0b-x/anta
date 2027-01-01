@@ -525,6 +525,22 @@ abstract final class SemanticsIds {
   /// The Counters page's bar title.
   static const String settingsBarCounters = 'settings-bar-counters';
 
+  /// The Counters page on the Mac (`docs/macos-counters-charts-spec.md` §5):
+  /// its +, and by the counter's id a row, its value, the − and + beside that
+  /// and its ⋮.
+  static const String counterAdd = 'counter-add';
+  static String counterRow(String id) => 'counter-row-$id';
+  static String counterValue(String id) => 'counter-value-$id';
+  static String counterLess(String id) => 'counter-less-$id';
+  static String counterMore(String id) => 'counter-more-$id';
+  static String counterMenu(String id) => 'counter-menu-$id';
+
+  /// The counter picker of a note on the Mac (§6 there): its search, its
+  /// *Manage counters*, and a row by the counter's id.
+  static const String counterPickSearch = 'counter-pick-search';
+  static const String counterPickManage = 'counter-pick-manage';
+  static String counterPick(String id) => 'counter-pick-$id';
+
   /// The Sharing page's bar title.
   static const String settingsBarSharing = 'settings-bar-sharing';
 
@@ -1793,6 +1809,10 @@ abstract final class SemanticsIds {
   /// A category row's ⋮ item that moves the category to the top of the order.
   static const String categoryMenuMoveToTop = 'category-menu-move-to-top';
 
+  /// A category row's ⋮ items that move it one place, on the Mac.
+  static const String categoryMenuUp = 'category-menu-up';
+  static const String categoryMenuDown = 'category-menu-down';
+
   /// A category row's ⋮ item that opens the category editor.
   static const String categoryMenuEdit = 'category-menu-edit';
 
@@ -2397,12 +2417,22 @@ abstract final class SemanticsIds {
   static const String chartMenuDown = 'chart-menu-down';
   static const String chartMenuDelete = 'chart-menu-delete';
 
+  /// What the detail beside the list says on the Mac while no chart is open.
+  static const String chartsNoneOpen = 'charts-none-open';
+
   /// A chart's page (§5): its bar, its range chips, the plot's message
   /// button, the notice rows, and a Values row by its day number.
   static const String chartTitle = 'chart-title';
   static const String chartEdit = 'chart-edit';
   static const String chartMore = 'chart-more';
   static const String chartDelete = 'chart-delete';
+
+  /// What the ⋮ has beside Delete on the Mac, and the range switch its toolbar
+  /// has in place of the chips (`docs/macos-counters-charts-spec.md` §2).
+  static const String chartMoreRename = 'chart-more-rename';
+  static const String chartMoreUp = 'chart-more-up';
+  static const String chartMoreDown = 'chart-more-down';
+  static const String chartRangeSwitch = 'chart-range-switch';
   static const String chartBody = 'chart-body';
   static const String chartRange1M = 'chart-range-1m';
   static const String chartRange3M = 'chart-range-3m';

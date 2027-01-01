@@ -7069,6 +7069,24 @@ abstract class AppLocalizations {
   /// **'Set Value'**
   String get counterSetValue;
 
+  /// Mac layout: tooltip of the + beside a counter's value, with the number it adds
+  ///
+  /// In en, this message translates to:
+  /// **'Add {step}'**
+  String counterAddStep(int step);
+
+  /// Mac layout: tooltip of the − beside a counter's value, with the number it takes away
+  ///
+  /// In en, this message translates to:
+  /// **'Subtract {step}'**
+  String counterSubtractStep(int step);
+
+  /// Mac layout: how many counters there are, under the title of Counters
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No counters} =1{1 counter} other{{count} counters}}'**
+  String countersCount(int count);
+
   /// Shown on per-note counter cards in the management page instead of a stepper
   ///
   /// In en, this message translates to:
@@ -7866,6 +7884,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Numbers from notes over time'**
   String get chartsRowDesc;
+
+  /// Mac layout: how many charts there are, under the title of the Charts list
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No charts} =1{1 chart} other{{count} charts}}'**
+  String chartsCount(int count);
+
+  /// Mac layout: shown in the detail column beside the Charts list while no chart is open
+  ///
+  /// In en, this message translates to:
+  /// **'No chart open'**
+  String get noChartOpen;
 
   /// A chart; also the name of a chart whose stored name cannot be read
   ///
