@@ -2935,10 +2935,10 @@ abstract class AppLocalizations {
   /// **'You can open How to use ANTA from the menu at any time'**
   String get onboardingHowToHint;
 
-  /// Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, which has it on the Mac
+  /// Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, where that line is off until this page is left
   ///
   /// In en, this message translates to:
-  /// **'You can open How to use ANTA from the Help menu at any time'**
+  /// **'Later, you can open How to use ANTA from the Help menu.'**
   String get onboardingHowToHintMac;
 
   /// Shows when backup was exported

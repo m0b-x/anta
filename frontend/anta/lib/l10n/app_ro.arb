@@ -503,7 +503,7 @@
     }
   },
   "onboardingHowToHint": "Poți deschide „Cum folosești ANTA” oricând din meniu",
-  "onboardingHowToHintMac": "Poți deschide „Cum folosești ANTA” oricând din meniul Ajutor",
+  "onboardingHowToHintMac": "Mai târziu poți deschide „Cum folosești ANTA” din meniul Ajutor.",
   "exportedOn": "Exportat la: {date}",
   "import": "Importă",
   "importSuccess": "{folders} foldere și {notes} notițe importate cu succes",

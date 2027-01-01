@@ -2071,9 +2071,9 @@
   "@onboardingHowToHint": {
     "description": "Caption at the foot of the welcome screen; names the drawer row howToUseAnta"
   },
-  "onboardingHowToHintMac": "You can open How to use ANTA from the Help menu at any time",
+  "onboardingHowToHintMac": "Later, you can open How to use ANTA from the Help menu.",
   "@onboardingHowToHintMac": {
-    "description": "Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, which has it on the Mac"
+    "description": "Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, where that line is off until this page is left"
   },
   "exportedOn": "Exported on: {date}",
   "@exportedOn": {

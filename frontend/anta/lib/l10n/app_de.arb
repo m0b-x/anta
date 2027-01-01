@@ -506,7 +506,7 @@
     }
   },
   "onboardingHowToHint": "„So nutzt du ANTA“ findest du jederzeit im Menü",
-  "onboardingHowToHintMac": "„So nutzt du ANTA“ findest du jederzeit im Menü „Hilfe“",
+  "onboardingHowToHintMac": "Später findest du „So nutzt du ANTA“ im Menü „Hilfe“.",
   "exportedOn": "Exportiert am: {date}",
   "import": "Importieren",
   "importSuccess": "{folders} Ordner und {notes} Notizen erfolgreich importiert",

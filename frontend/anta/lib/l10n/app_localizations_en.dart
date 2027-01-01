@@ -1718,7 +1718,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingHowToHintMac =>
-      'You can open How to use ANTA from the Help menu at any time';
+      'Later, you can open How to use ANTA from the Help menu.';
 
   @override
   String exportedOn(String date) {

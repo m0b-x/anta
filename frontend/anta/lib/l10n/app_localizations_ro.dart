@@ -1745,7 +1745,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get onboardingHowToHintMac =>
-      'Poți deschide „Cum folosești ANTA” oricând din meniul Ajutor';
+      'Mai târziu poți deschide „Cum folosești ANTA” din meniul Ajutor.';
 
   @override
   String exportedOn(String date) {

@@ -309,7 +309,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 /// The page as the Mac has it: one narrow column in the middle of the window,
 /// where the phone's buttons would run from edge to edge (G10 of
 /// `docs/macos-settings.md`).
-class _MacWelcome extends StatelessWidget {
+class _MacWelcome extends StatefulWidget {
   const _MacWelcome({
     required this.isImporting,
     required this.onStartFresh,
@@ -320,6 +320,11 @@ class _MacWelcome extends StatelessWidget {
   final VoidCallback onStartFresh;
   final VoidCallback onRestore;
 
+  @override
+  State<_MacWelcome> createState() => _MacWelcomeState();
+}
+
+class _MacWelcomeState extends State<_MacWelcome> {
   static const double _margin = 24;
   static const double _glyphSize = 64;
   static const double _titleSize = 22;
@@ -333,11 +338,52 @@ class _MacWelcome extends StatelessWidget {
   static const double _buttonRadius = 8;
   static const double _buttonGap = 8;
 
+  /// What stays clear around a button that has the keys, for its focus line
+  /// is drawn outside it.
+  static const double _focusClearance = 8;
+
   /// The vertical part shows once a zoomed label takes two lines.
   static const EdgeInsets _buttonPadding = EdgeInsets.symmetric(
     horizontal: 16,
     vertical: 8,
   );
+
+  final ScrollController _scroll = ScrollController();
+  late final FocusNode _startFreshKeys = _buttonKeys();
+  late final FocusNode _restoreKeys = _buttonKeys();
+
+  /// Scrolls a button that takes the keys into sight with room for its line:
+  /// the traversal stops at the button's own edge.
+  FocusNode _buttonKeys() {
+    final node = FocusNode();
+    node.addListener(() {
+      final button = node.context?.findRenderObject();
+      if (!node.hasFocus || button is! RenderBox) return;
+      button.showOnScreen(
+        rect: (Offset.zero & button.size).inflate(_focusClearance),
+      );
+    });
+    return node;
+  }
+
+  /// The ring took the keys from the button that started the import. They go
+  /// back to it once the buttons are drawn again and may have them.
+  @override
+  void didUpdateWidget(_MacWelcome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isImporting || widget.isImporting) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _restoreKeys.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _startFreshKeys.dispose();
+    _restoreKeys.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -345,60 +391,80 @@ class _MacWelcome extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) => Semantics(
-          identifier: SemanticsIds.onboardingList,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(_margin),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: math.max(0, constraints.maxHeight - 2 * _margin),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: ShellMetrics.dialogMaxWidth,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.auto_stories,
-                        size: _glyphSize,
-                        color: colorScheme.primary,
+    return EnterAnswers(
+      onEnter: () {
+        if (!widget.isImporting) widget.onStartFresh();
+      },
+      child: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) => Semantics(
+            identifier: SemanticsIds.onboardingList,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              // At rest too: at a large zoom in a small window both buttons
+              // are below its edge, and nothing else says so.
+              child: Scrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(_margin),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math.max(
+                        0,
+                        constraints.maxHeight - 2 * _margin,
                       ),
-                      const SizedBox(height: _glyphGap),
-                      Text(
-                        l10n.welcomeToApp,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontSize: _titleSize,
-                          fontWeight: FontWeight.w600,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: ShellMetrics.dialogMaxWidth,
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: _titleGap),
-                      Text(
-                        l10n.onboardingDescription,
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontSize: _textSize,
-                          height: _textLineHeight,
-                          color: colorScheme.onSurfaceVariant,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_stories,
+                              size: _glyphSize,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(height: _glyphGap),
+                            Text(
+                              l10n.welcomeToApp,
+                              style: textTheme.titleLarge?.copyWith(
+                                fontSize: _titleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: _titleGap),
+                            Text(
+                              l10n.onboardingDescription,
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontSize: _textSize,
+                                height: _textLineHeight,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: _sectionGap),
+                            _choices(l10n, colorScheme, textTheme),
+                            const SizedBox(height: _sectionGap),
+                            Text(
+                              l10n.onboardingHowToHintMac,
+                              style: textTheme.bodySmall?.copyWith(
+                                fontSize: FormMetrics.captionSize,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
                         ),
-                        textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: _sectionGap),
-                      _choices(l10n, colorScheme, textTheme),
-                      const SizedBox(height: _sectionGap),
-                      Text(
-                        l10n.onboardingHowToHintMac,
-                        style: textTheme.bodySmall?.copyWith(
-                          fontSize: FormMetrics.captionSize,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -439,7 +505,7 @@ class _MacWelcome extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         Visibility(
-          visible: !isImporting,
+          visible: !widget.isImporting,
           maintainState: true,
           maintainAnimation: true,
           maintainSize: true,
@@ -451,7 +517,8 @@ class _MacWelcome extends StatelessWidget {
                 AutomationId(
                   identifier: SemanticsIds.onboardingStartFresh,
                   child: FilledButton(
-                    onPressed: onStartFresh,
+                    focusNode: _startFreshKeys,
+                    onPressed: widget.onStartFresh,
                     style: style.copyWith(
                       side: toolbarFocusLine(
                         colorScheme.onSurface,
@@ -465,7 +532,8 @@ class _MacWelcome extends StatelessWidget {
                 AutomationId(
                   identifier: SemanticsIds.onboardingRestore,
                   child: OutlinedButton(
-                    onPressed: onRestore,
+                    focusNode: _restoreKeys,
+                    onPressed: widget.onRestore,
                     style: style.copyWith(
                       side: toolbarFocusLine(colorScheme.primary),
                     ),
@@ -479,7 +547,7 @@ class _MacWelcome extends StatelessWidget {
             ),
           ),
         ),
-        if (isImporting) const CircularProgressIndicator(),
+        if (widget.isImporting) const CircularProgressIndicator(),
       ],
     );
   }
