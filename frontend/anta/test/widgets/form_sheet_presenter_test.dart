@@ -106,10 +106,14 @@ void main() {
   });
 
   // A call's kind is its phone flags: one that changes shows here, and a new
-  // sheet adds itself to its kind.
+  // sheet adds itself to its kind. One with a kind of its own on the Mac is
+  // counted by the phone's.
   test('how many calls open each kind', () {
     final kinds = {for (final kind in FormSheetKind.values) kind.name: 0};
-    final call = RegExp(r'\bkind:\s*FormSheetKind\.(\w+)');
+    final call = RegExp(
+      r'\bkind:\s*(?:MacLayout\.active\s*\?\s*FormSheetKind\.\w+\s*:\s*)?'
+      r'FormSheetKind\.(\w+)',
+    );
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       for (final match in call.allMatches(entity.readAsStringSync())) {

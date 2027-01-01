@@ -203,6 +203,20 @@ void main() {
     }
   });
 
+  testWidgets('on the phone it keeps the height of every form sheet, with the '
+      'On row and without it', (tester) async {
+    await open(tester);
+    final robot = DigestSheetRobot(tester);
+    final box = tester.getRect(find.byType(DigestEditorSheet));
+    expect(box.height, surface.height * FormMetrics.sheetHeightFactor);
+    expect(box.bottom, surface.height);
+
+    await robot.pickCadence(DigestCadence.daily);
+
+    expect(robot.hasAnchor, isFalse);
+    expect(tester.getRect(find.byType(DigestEditorSheet)), box);
+  });
+
   group('the On row', () {
     testWidgets('weekly: seven weekdays from the week start, the pick saved', (
       tester,

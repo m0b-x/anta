@@ -12,6 +12,7 @@ import '../constants/event_alerts.dart';
 import '../constants/event_digests.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_category.dart';
@@ -101,7 +102,10 @@ class DigestEditorSheet extends StatefulWidget {
   }) {
     return showFormSheet<DigestEditorResult>(
       context,
-      kind: FormSheetKind.form,
+      // As tall as its rows on the Mac, where a panel of the full height would
+      // stand half empty (`docs/macos-alerts.md`, A12). The phone's keeps the
+      // height of every form sheet.
+      kind: MacLayout.active ? FormSheetKind.contentForm : FormSheetKind.form,
       // The On row comes and goes on the Shows and Every menus' answers.
       builder: (_) => FormSheetSemanticsRefresh(
         child: DigestEditorSheet(
@@ -759,6 +763,7 @@ class _DigestEditorSheetState extends State<DigestEditorSheet> {
       MediaQuery.viewPaddingOf(context).bottom,
     );
     return FormSheetFrame(
+      mainAxisSize: MacLayout.active ? MainAxisSize.min : MainAxisSize.max,
       onLeave: _leave,
       isClean: () => !_isDirty,
       onDismiss: () => Navigator.of(context).pop(),
@@ -784,7 +789,8 @@ class _DigestEditorSheetState extends State<DigestEditorSheet> {
         ],
       ),
       body: [
-        Expanded(
+        Flexible(
+          fit: MacLayout.active ? FlexFit.loose : FlexFit.tight,
           child: _hairline.watch(
             child: Semantics(
               identifier: SemanticsIds.digestSheetBody,
