@@ -8,10 +8,12 @@ import '../constants/app_constants.dart';
 import '../constants/event_alerts.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/alert_sound.dart';
 import '../models/app_permission.dart';
 import '../models/calendar_event.dart';
+import '../models/calendar_guide_demo.dart';
 import '../models/event_alert.dart';
 import '../services/alert_gateway.dart';
 import '../services/event_time_formatter.dart';
@@ -76,6 +78,10 @@ class AlertEditorRemoved extends AlertEditorResult {
 /// A sub-sheet of the UI language, and one that never changes height: every
 /// row the caller offers is there on both tiers, switched off rather than
 /// taken away on the one that cannot use it.
+///
+/// On the Mac, which rings nothing, it says that the alert rings on the phone
+/// and leaves out the sound, a file the Mac can neither name nor play. What it
+/// does not show it hands back as it came (`docs/macos-alerts.md`, A5).
 class AlertEditorSheet extends StatefulWidget {
   /// The alert being edited. A brand-new one arrives seeded, so there is no
   /// "create" mode to tell apart.
@@ -96,7 +102,7 @@ class AlertEditorSheet extends StatefulWidget {
   /// False for the Alert settings defaults: `alert_default_timed` encodes a
   /// tier and an offset and nothing else, so a sound chosen there would be
   /// discarded on save — and the Alert settings page's own Sound row is the
-  /// control that actually means something.
+  /// control that actually means something. Never offered on the Mac.
   final bool showSound;
 
   /// Whether the **event-level** remove-after-it-rings switch is offered
@@ -259,6 +265,13 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
 
   bool get _allDay => widget.event.allDay;
 
+  /// Whether the alert rings on the user's phone and not here. Not for the
+  /// guide's card, known by its demo event: it is a picture of the phone and
+  /// keeps the phone's sheet on a Mac too (`docs/macos-alerts.md`, A20).
+  bool get _ringsOnPhone =>
+      MacLayout.active &&
+      !widget.event.id.startsWith(GuideDemoCalendar.idPrefix);
+
   /// [widget.event] read as a timed event, for the timed When row of a
   /// category alert: [EventAlert.describe] picks the offset set by the
   /// event's shape, and the stand-in a category passes may be all-day.
@@ -281,6 +294,7 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
     _dayMinute = alert.dayMinute;
     _sound = alert.sound;
     _removeAfter = widget.removeAfterAlert;
+    if (_ringsOnPhone) return;
     _resolvePermissions();
     _resolveSoundTitle();
   }
@@ -474,7 +488,7 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
           if (_allDay) _buildTimeOfDayRow(l10n),
         ],
       [
-        if (widget.showSound) _buildSoundRow(l10n),
+        if (widget.showSound && !_ringsOnPhone) _buildSoundRow(l10n),
         if (widget.showRemoveAfter && !widget.forCategory)
           _buildRemoveAfterRow(l10n),
       ],
@@ -531,8 +545,9 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
       onChanged: _setMode,
       reminderIdentifier: SemanticsIds.alertTypeReminder,
       alarmIdentifier: SemanticsIds.alertTypeAlarm,
-      alarmWarning: l10n.eventAlertFullScreenOff,
+      alarmWarning: _ringsOnPhone ? null : l10n.eventAlertFullScreenOff,
       showAlarmWarning: _fullScreenAllowed == false,
+      ringsOnPhone: _ringsOnPhone,
     );
   }
 
@@ -653,7 +668,9 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
     return FormSwitchRow(
       glyph: Icons.auto_delete_outlined,
       label: l10n.eventAlertRemoveAfter,
-      subtitle: l10n.eventAlertRemoveAfterHint,
+      subtitle: _ringsOnPhone
+          ? l10n.eventAlertRemoveAfterHintMac
+          : l10n.eventAlertRemoveAfterHint,
       identifier: SemanticsIds.alertRemoveAfter,
       value: isAlarm && _removeAfter,
       onChanged: isAlarm

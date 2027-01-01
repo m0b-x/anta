@@ -57,6 +57,7 @@ import 'package:anta/widgets/shared_event_sheet.dart';
 import '../database/support/db_test_support.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/permission_ask_probe.dart';
 
 /// The picker a scheduling surface opens must never inherit the grid's lens.
 ///
@@ -701,6 +702,51 @@ void main() {
       expect(held().title, 'Night shift', reason: "the partner's is untouched");
       await closeSheets(tester);
     });
+
+    for (final canDeliver in [true, false]) {
+      for (final byMenu in [true, false]) {
+        testWidgets('what an alert on their event, added '
+            "${byMenu ? "by the Mac's menu" : 'in the read sheet'}, asks for on "
+            '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+          tester,
+        ) async {
+          final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+          await open(
+            tester,
+            (flow, context) => byMenu
+                ? flow.openMenu(context, held(), day, at: const Offset(20, 80))
+                : flow.openDetail(context, held(), day),
+          );
+          final add = find.bySemanticsIdentifier(
+            byMenu
+                ? SemanticsIds.calendarEventMenu('addAlert')
+                : SemanticsIds.sharedEventAddAlert,
+          );
+          await tester.ensureVisible(add);
+          await tester.pumpAndSettle();
+          await tester.tap(add);
+          for (
+            var i = 0;
+            i < 100 && find.byType(AlertEditorSheet).evaluate().isEmpty;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.alertSheetSave),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertEditorSheet), findsNothing);
+
+          await probe.expectAnswer();
+          await closeSheets(tester);
+        });
+      }
+    }
 
     for (final leaves in [false, true]) {
       testWidgets(

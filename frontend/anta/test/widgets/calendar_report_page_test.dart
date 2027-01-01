@@ -76,6 +76,7 @@ import 'package:anta/widgets/report_trend_chart.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/digest_sheet_robot.dart';
 import 'support/report_robot.dart';
 
@@ -896,6 +897,21 @@ void main() {
       ]);
       expect(kDefaultAlertDayMinute, 9 * 60);
     });
+
+    for (final canDeliver in [true, false]) {
+      testWidgets('what Send asks for after its Save on '
+          '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+        tester,
+      ) async {
+        final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+        final robot = await open(tester);
+        await robot.send();
+        await DigestSheetRobot(tester).save();
+
+        expect((bloc as _RecordingCalendarBloc).savedDigests, hasLength(1));
+        await probe.expectAnswer();
+      });
+    }
 
     testWidgets("a Sunday week start fires the week report on Sunday", (
       tester,

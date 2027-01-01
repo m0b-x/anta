@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/app_permission.dart';
+import '../services/alert_scheduler.dart';
 import '../services/app_navigator.dart';
 import '../services/permission_service.dart';
 import '../services/settings_service.dart';
@@ -25,10 +26,15 @@ abstract final class AlertPermissionCheck {
   /// alert that silently never fires. Everything here is best-effort; a build
   /// with no permission service simply never asks.
   ///
+  /// Nothing at all on a device that cannot ring, the latch included: it is
+  /// kept in the database, and one that goes from a Mac to a phone would keep
+  /// that phone from its first prompt (`docs/macos-alerts.md`, A19).
+  ///
   /// [context] must outlive the surface that saved: the message and its
   /// Review action are raised on it after that surface has closed.
   static Future<bool> afterSave(BuildContext context) async {
     try {
+      if (!AlertScheduler.deviceCanDeliver) return false;
       if (!GetIt.I.isRegistered<PermissionService>()) return false;
       final permissions = GetIt.I<PermissionService>();
       final settings = await SettingsService.getInstance();

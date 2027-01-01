@@ -69,6 +69,7 @@ import 'package:anta/widgets/report_refold_dim.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/calendar_check_editor_robot.dart';
 import 'support/calendar_check_notice_robot.dart';
 import 'support/calendar_check_rule_robot.dart';
@@ -1758,6 +1759,28 @@ void main() {
       expect(made.asked, 1);
       expect(CalendarChecks.all.last.result, evening);
     });
+
+    for (final canDeliver in [true, false]) {
+      testWidgets('what the save asks for on '
+          '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+        tester,
+      ) async {
+        seed([check('loud').copyWith(result: evening)]);
+        await open(tester, checks: _PublishingStore());
+        final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+        unawaited(
+          CheckEditorFlow().open(
+            tester.element(byId(SemanticsIds.checksBody)),
+            editing: 'loud',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await rename(CheckEditorRobot(tester));
+
+        await probe.expectAnswer();
+        expect(CalendarChecks.byId('loud')!.name, 'Renamed');
+      });
+    }
 
     testWidgets('never asked after a save with both notices off, a paused '
         "check's save, a delete or a cancel", (tester) async {

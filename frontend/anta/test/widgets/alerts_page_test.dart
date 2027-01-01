@@ -14,6 +14,7 @@ import 'package:anta/constants/event_digests.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/controllers/alert_permission_check.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/alert_hub_entry.dart';
 import 'package:anta/models/app_permission.dart';
@@ -34,12 +35,15 @@ import 'package:anta/services/day_summary_resolver.dart';
 import 'package:anta/services/event_digest_service.dart';
 import 'package:anta/services/permission_gateway.dart';
 import 'package:anta/services/permission_service.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/user_avatar.dart';
 import 'package:intl/intl.dart';
 
+import '../database/support/db_test_support.dart';
 import '../services/permission_support.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/digest_sheet_robot.dart';
 
 class _RecordingObserver extends BlocObserver {
@@ -1241,6 +1245,33 @@ void main() {
       await settleBloc(tester);
       expect(digestWriter.calls, ['update']);
     });
+
+    for (final canDeliver in [true, false]) {
+      testWidgets('what a saved digest asks for on '
+          '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+        tester,
+      ) async {
+        SettingsService.reset();
+        final db = (await tester.runAsync(() => openTestDatabase()))!;
+        SettingsService.forTesting(db);
+        addTearDown(() async {
+          SettingsService.reset();
+          await db.close();
+        });
+        final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+        await pumpHub(
+          tester,
+          () => const [],
+          afterDigestSaved: AlertPermissionCheck.afterSave,
+        );
+
+        await tester.tap(byId(SemanticsIds.alertsDigestAdd));
+        await tester.pumpAndSettle();
+        await DigestSheetRobot(tester).save();
+
+        await probe.expectAnswer();
+      });
+    }
 
     testWidgets('saving a switched-off digest asks for no permission', (
       tester,

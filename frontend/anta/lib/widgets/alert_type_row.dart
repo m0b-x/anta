@@ -38,6 +38,11 @@ class AlertTypeRow extends FormDividedRow {
   /// Whether [alarmWarning] stands in for the Alarm tier's hint now.
   final bool showAlarmWarning;
 
+  /// Whether the alert rings on the user's phone and not on the device that
+  /// draws the row: the lines then name the phone, where the Mac has neither a
+  /// notification shade nor an alarm stream.
+  final bool ringsOnPhone;
+
   const AlertTypeRow({
     super.key,
     required this.mode,
@@ -46,6 +51,7 @@ class AlertTypeRow extends FormDividedRow {
     required this.alarmIdentifier,
     this.alarmWarning,
     this.showAlarmWarning = false,
+    this.ringsOnPhone = false,
   });
 
   @override
@@ -55,8 +61,14 @@ class AlertTypeRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final isAlarm = mode == AlertMode.ring;
-    final notifyHint = FormCaption(text: l10n.eventAlertNotifyHint);
-    final ringHint = FormCaption(text: l10n.eventAlertRingHint);
+    final notifyHint = FormCaption(
+      text: ringsOnPhone
+          ? l10n.eventAlertNotifyHintMac
+          : l10n.eventAlertNotifyHint,
+    );
+    final ringHint = FormCaption(
+      text: ringsOnPhone ? l10n.eventAlertRingHintMac : l10n.eventAlertRingHint,
+    );
     final warning = switch (alarmWarning) {
       final text? => FormCaption(text: text, error: true),
       null => null,

@@ -42,6 +42,7 @@ import 'package:anta/widgets/form_sheet_frame.dart'
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/alert_sheet_robot.dart';
 import 'support/category_editor_robot.dart';
 import 'support/category_goal_robot.dart';
@@ -1348,6 +1349,23 @@ void main() {
         expect(observer.events.whereType<CategoryAlertsChanged>(), isEmpty);
       });
     });
+
+    for (final canDeliver in [true, false]) {
+      testWidgets('what a saved alert asks for on '
+          '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+        tester,
+      ) async {
+        final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+        final robot = CategoryEditorRobot(tester);
+        await robot.show(initial: birthdays());
+        await robot.addAlert();
+        await AlertSheetRobot(tester).save();
+        await robot.save();
+
+        await probe.expectAnswer();
+        expect(robot.isOpen, isFalse);
+      });
+    }
 
     group('the permission check', () {
       late FakePermissionGateway gateway;

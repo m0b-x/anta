@@ -40,6 +40,7 @@ void main() {
     ValueChanged<AlertMode>? onChanged,
     String? alarmWarning,
     bool showAlarmWarning = false,
+    bool ringsOnPhone = false,
   }) {
     return tester.pumpWidget(
       MaterialApp(
@@ -60,6 +61,7 @@ void main() {
                     alarmIdentifier: alarmId,
                     alarmWarning: alarmWarning,
                     showAlarmWarning: showAlarmWarning,
+                    ringsOnPhone: ringsOnPhone,
                   ),
                   FormPickerRow(label: 'Below', onTap: () {}),
                 ],
@@ -228,6 +230,27 @@ void main() {
       tester.widget<FormCaptionSlot>(find.byType(FormCaptionSlot)).candidates,
       hasLength(2),
     );
+  });
+
+  testWidgets('where the alert rings on another device both lines name the '
+      'phone, in a slot that fits the two of them', (tester) async {
+    const notifyOnPhone =
+        'A notification on your phone, with Snooze and Done. Silent mode and '
+        'Focus apply.';
+    const ringOnPhone = 'Rings on your phone until you stop or snooze it.';
+    await pumpRow(tester, mode: AlertMode.notify, ringsOnPhone: true);
+    expect(shown(notifyOnPhone), findsOneWidget);
+    expect(find.text(notifyHint), findsNothing);
+    expect(
+      tester.getSize(find.byType(FormCaptionSlot)).height,
+      tester.getSize(shown(notifyOnPhone)).height,
+    );
+    final height = rowHeight(tester);
+
+    await pumpRow(tester, mode: AlertMode.ring, ringsOnPhone: true);
+    expect(shown(ringOnPhone), findsOneWidget);
+    expect(find.text(ringHint), findsNothing);
+    expect(rowHeight(tester), height);
   });
 
   group('on the two sheets', () {

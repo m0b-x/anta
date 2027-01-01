@@ -42,6 +42,7 @@ import 'package:anta/models/calendar_guide_coach.dart';
 import 'package:anta/models/calendar_guide_content.dart';
 import 'package:anta/models/calendar_panel_mode.dart';
 import 'package:anta/models/calendar_report.dart';
+import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/event_template.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/fasting_schedule.dart';
@@ -109,6 +110,8 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
 import '../support/fake_alert_delivery.dart';
+import '../support/mac_layout_variant.dart';
+import 'support/alert_sheet_robot.dart';
 import 'support/category_editor_robot.dart';
 import 'support/fasting_schedule_robot.dart';
 import 'support/fasting_style_robot.dart';
@@ -2429,6 +2432,27 @@ void main() {
       note(robot);
       expect(pushes.pushed, isEmpty);
       expectOneSlotHeight();
+      await expectNothingSaved();
+    });
+
+    testWidgets('on a Mac the sheet is still the phone\'s: its sound and its '
+        'words', (tester) async {
+      useMacLayout(tester);
+      final robot = await open(tester, CalendarGuideTopic.alerts);
+      final sheet = AlertSheetRobot(tester);
+
+      await robot.tap('add');
+      expect(sheet.soundRowVisible, isTrue);
+      expect(find.text(en.eventAlertNotifyHint).hitTestable(), findsOneWidget);
+      expect(find.text(en.eventAlertRemoveAfterHint), findsOneWidget);
+      await sheet.chooseTier(AlertMode.ring);
+      expect(find.text(en.eventAlertRingHint).hitTestable(), findsOneWidget);
+      await sheet.save();
+
+      await robot.tap('alert-0');
+      expect(sheet.soundRowEnabled, isTrue);
+      expect(find.text(en.eventAlertRingHint).hitTestable(), findsOneWidget);
+      await sheet.close();
       await expectNothingSaved();
     });
 

@@ -36,6 +36,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/alert_sheet_robot.dart';
 import 'support/layout_errors.dart';
 
@@ -513,6 +514,21 @@ void main() {
       expect(reconciles, 1);
     });
   });
+
+  for (final canDeliver in [true, false]) {
+    testWidgets('what an alert set here asks for on '
+        '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+      tester,
+    ) async {
+      final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+      await open(tester);
+      await tap(tester, addAlert);
+      await AlertSheetRobot(tester).save();
+
+      await probe.expectAnswer();
+      expect(stored(), hasLength(1));
+    });
+  }
 
   // Review RD2 2: what the follow-ups need is taken before the write waits.
   group('a write that ends after the sheet has closed', () {

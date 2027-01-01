@@ -50,6 +50,7 @@ import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/report_detail_scroll.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/permission_ask_probe.dart';
 import 'support/calendar_check_editor_robot.dart';
 
 /// A calendar bloc kept from the event store, which a widget test under
@@ -1370,6 +1371,22 @@ void main() {
         expect(await toggle(tester, paused, checks: _PublishingStore()), 1);
         expect(CalendarChecks.byId('named')!.enabled, isTrue);
       });
+
+      for (final canDeliver in [true, false]) {
+        testWidgets('what a resume asks for on '
+            '${PermissionAskProbe.deviceName(canDeliver: canDeliver)}', (
+          tester,
+        ) async {
+          seed([named.copyWith(enabled: false, result: evening), unnamed]);
+          await openChecks(tester, checks: _PublishingStore());
+          await openCheck(tester, 'named');
+          final probe = PermissionAskProbe.bind(tester, canDeliver: canDeliver);
+          await pick(tester, SemanticsIds.checkDetailPause);
+
+          await probe.expectAnswer();
+          expect(CalendarChecks.byId('named')!.enabled, isTrue);
+        });
+      }
 
       testWidgets('never asked for a pause', (tester) async {
         final loud = named.copyWith(result: evening);
