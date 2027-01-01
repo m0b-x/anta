@@ -107,11 +107,15 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
     }
   }
 
-  /// In the Mac's Settings a page of the column cannot leave, and the row of
-  /// this one has gone with the lock: General takes its place. False on a route
+  /// In the Mac's Settings a page of the column cannot leave, so General takes
+  /// its place. The row of this one goes with *Lock*; after *Reset* it stays
+  /// until the next launch, which finds the unlock forgotten. False on a route
   /// of its own.
   bool _leaveLocked(BuildContext context) {
     if (ShellSeat.of(context) == null) return false;
+    // Closed while the options were saved: still drawn as it fades, and
+    // General would open Settings anew.
+    if (!(ModalRoute.of(context)?.isActive ?? false)) return true;
     unawaited(AppNavigator.toSettings(context));
     return true;
   }

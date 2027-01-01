@@ -296,6 +296,37 @@ void main() {
       expect(pagesOf(route), ['calendarSettings'], reason: 'the field has it');
     });
 
+    testWidgets('a row that is clicked keeps the keys in the column, wherever '
+        'they were', (tester) async {
+      final route = await open(tester);
+      openFrom(tester, 'one', const _Page('below'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('field below')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(id('row-two'));
+      await tester.pumpAndSettle();
+      expect(pagesOf(route), ['fastingSettings']);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(pagesOf(route), ['calendarSettings']);
+    });
+
+    testWidgets('the arrows go on from the page that a row inside the pane '
+        'opened, and not from the row they were on', (tester) async {
+      final route = await open(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(pagesOf(route), ['calendarSettings'], reason: 'on the other row');
+
+      openFrom(tester, 'one', const _Page('two'), to: _two);
+      await tester.pumpAndSettle();
+      expect(pagesOf(route), ['fastingSettings']);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(pagesOf(route), ['fastingSettings'], reason: 'the other row');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(pagesOf(route), ['calendarSettings']);
+    });
+
     for (final (locale, name) in [
       (const Locale('en'), 'en'),
       (const Locale('de'), 'de'),
@@ -443,6 +474,19 @@ void main() {
       shell.navigator.pop();
       await tester.pumpAndSettle();
       expect(panel(), findsOneWidget);
+    });
+
+    testWidgets('a pop that asked no page is refused however many come in one '
+        'turn', (tester) async {
+      final asks = _Asks(() => true);
+      final route = await open(tester, first: _Page('one', asks: asks));
+      for (var i = 0; i < 3; i++) {
+        shell.navigator.pop();
+      }
+      await tester.pumpAndSettle();
+      expect(route.isCurrent, isTrue);
+      expect(find.text('page one'), findsOneWidget);
+      expect(asks.reasons, isEmpty);
     });
 
     testWidgets('a message of a page in the pane is the window\'s', (
@@ -722,6 +766,31 @@ void main() {
       expect(panel(), findsNothing);
     });
 
+    testWidgets('gives the ✕ back where it goes while it holds', (
+      tester,
+    ) async {
+      final isThere = ValueNotifier(true);
+      addTearDown(isThere.dispose);
+      final route = await open(
+        tester,
+        first: ValueListenableBuilder(
+          valueListenable: isThere,
+          builder: (_, isThere, child) => isThere
+              ? PaneHold(isHeld: true, child: child!)
+              : const _Page('after it'),
+          child: const _Page('one'),
+        ),
+      );
+      expect(route.pages.isHeld.value, isTrue);
+
+      isThere.value = false;
+      await tester.pumpAndSettle();
+      expect(route.pages.isHeld.value, isFalse);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(panel(), findsNothing);
+    });
+
     test('two holds end with the later one, each counted once', () {
       final pages = ShellController.panel(
         road: const [(page: SizedBox(), destination: _one)],
@@ -739,6 +808,47 @@ void main() {
   });
 
   group('what is beneath', () {
+    testWidgets('has the keys again as the panel closes, where they were', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      final field = find.byKey(const ValueKey('field root'));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      bool hasKeys() => tester
+          .state<EditableTextState>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .widget
+          .focusNode
+          .hasFocus;
+      expect(hasKeys(), isTrue);
+
+      unawaited(shell.open(_one, page: const _Page('one')));
+      await tester.pumpAndSettle();
+      expect(hasKeys(), isFalse);
+      await tester.tap(id(SemanticsIds.settingsHubRow('calendarSettings')));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(hasKeys(), isTrue);
+    });
+
+    testWidgets('is all that the next launch finds', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      await tester.pumpAndSettle();
+      expect(shell.history.stack, [allNotesPlace]);
+
+      unawaited(shell.open(_one, page: const _Page('one')));
+      await tester.pumpAndSettle();
+      expect(shell.history.stack, [allNotesPlace]);
+      openFrom(tester, 'one', const _Page('below'));
+      await tester.pumpAndSettle();
+      expect(find.text('page below'), findsOneWidget);
+      expect(shell.history.stack, [allNotesPlace]);
+    });
+
     testWidgets('a page of the window hears that the panel came and went; one '
         'in the pane of a page over it, and of a sheet nothing', (
       tester,
@@ -791,6 +901,15 @@ void main() {
     testWidgets('a quick second click outside, or on ✕, presses nothing under '
         'the panel', (tester) async {
       for (final inside in [false, true]) {
+        // Under the ✕ lies the page of the window, and outside the sidebar.
+        var presses = 0;
+        shell = ShellHarness(
+          root: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => presses++,
+            child: const SizedBox.expand(),
+          ),
+        );
         await open(tester);
         final closing = inside
             ? tester.getCenter(close)
@@ -803,8 +922,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(panel(), findsNothing);
         expect(shell.controller.revision, before);
+        expect(presses, 0);
+
+        // One that is no second click is heard there.
+        if (inside) {
+          await tester.pump(const Duration(seconds: 1));
+          await tester.tapAt(closing, kind: PointerDeviceKind.mouse);
+          expect(presses, 1);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
-        shell = ShellHarness(root: const _Page('root'));
       }
     });
   });

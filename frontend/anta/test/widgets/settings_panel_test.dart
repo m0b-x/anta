@@ -13,6 +13,7 @@ import 'package:anta/bloc/pairing/pairing_bloc.dart';
 import 'package:anta/bloc/share/share_bloc.dart';
 import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations_de.dart';
@@ -25,6 +26,7 @@ import 'package:anta/pages/developer_options_page.dart';
 import 'package:anta/pages/settings_page.dart';
 import 'package:anta/pages/sync_settings_page.dart';
 import 'package:anta/pages/vocabulary_editor_page.dart';
+import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/database_manager.dart';
 import 'package:anta/services/dev_options_service.dart';
@@ -34,7 +36,9 @@ import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/services/text_zoom.dart';
 import 'package:anta/services/vocabulary_service.dart';
+import 'package:anta/widgets/app_wide_commands.dart';
 import 'package:anta/widgets/settings_panel.dart';
 
 import '../database/support/db_test_support.dart';
@@ -138,7 +142,7 @@ void main() {
       'Esc': (
         true,
         (tester) async {
-          // From the column, as it opens; a field has an Esc of its own.
+          // From the column, as it opens; from the field it has its own case.
           FocusManager.instance.primaryFocus?.unfocus();
           await tester.pump();
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -173,6 +177,130 @@ void main() {
       ),
     };
 
+    /// The word list over a page of the column, with [name] typed in its name.
+    Future<Finder> openWith(WidgetTester tester, String? name) async {
+      await openAt(
+        tester,
+        const StubPage('editor settings'),
+        NavDestinationKind.markdownSettings,
+      );
+      unawaited(
+        AppNavigator.push<Vocabulary>(
+          tester.element(find.text('page editor settings')),
+          VocabularyEditorPage(initial: exercises),
+          kind: UnstampedPage.vocabularyEditor,
+        ),
+      );
+      await settle(tester);
+      final field = find.descendant(
+        of: id(SemanticsIds.vocabularyEditorName),
+        matching: find.byType(EditableText),
+        matchRoot: true,
+      );
+      if (name == null) {
+        await tester.tap(field);
+      } else {
+        await tester.enterText(field, name);
+      }
+      await settle(tester, rounds: 3);
+      return field;
+    }
+
+    testWidgets('Esc in its field asks at once, and a second Esc takes the '
+        'question back', (tester) async {
+      await shell.pump(tester);
+      final field = await openWith(tester, 'Gym');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(panel(), findsOneWidget);
+      expect(tester.widget<EditableText>(field).controller.text, 'Gym');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Esc while an input method composes in it is that method\'s', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      final field = await openWith(tester, null);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'Gym',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 0, end: 3),
+        ),
+      );
+      await settle(tester, rounds: 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(panel(), findsOneWidget);
+      expect(tester.widget<EditableText>(field).controller.text, 'Gym');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Esc in a field with nothing unsaved closes the panel', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      final field = await openWith(tester, null);
+      expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(panel(), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('⌘W hides the window and asks nothing: the word is still '
+        'there', (tester) async {
+      const channel = MethodChannel(MacWindow.channelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final log = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        log.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await shell.pump(tester);
+      addTearDown(
+        AppCommands.instance.publishBase(
+          appWideCommands(window: MacWindow.instance, zoom: TextZoom.instance),
+        ),
+      );
+      final field = await openWith(tester, 'Gym');
+      log.clear();
+
+      AppCommands.instance.read()[AppCommandId.closeWindow]!.invoke();
+      await settle(tester);
+      expect(log, [MacWindow.closeWindowMethod]);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(panel(), findsOneWidget);
+      expect(tester.widget<EditableText>(field).controller.text, 'Gym');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('its Save ends where the header does', (tester) async {
+      await shell.pump(tester);
+      await openWith(tester, 'Gym');
+      expect(
+        tester.getRect(panel()).right -
+            tester
+                .getRect(
+                  find.descendant(
+                    of: id(SemanticsIds.vocabularyEditorSave),
+                    matching: find.byType(FilledButton),
+                  ),
+                )
+                .right,
+        ShellMetrics.paneHeaderEnd,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     for (final MapEntry(key: name, value: (closes, leave)) in ways.entries) {
       testWidgets('$name asks once: keep holds the panel, the page and the '
           'word, discard lets them go', (tester) async {
@@ -183,26 +311,8 @@ void main() {
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
         await shell.pump(tester);
-        final route = await openAt(
-          tester,
-          const StubPage('editor settings'),
-          NavDestinationKind.markdownSettings,
-        );
-        unawaited(
-          AppNavigator.push<Vocabulary>(
-            tester.element(find.text('page editor settings')),
-            VocabularyEditorPage(initial: exercises),
-            kind: UnstampedPage.vocabularyEditor,
-          ),
-        );
-        await settle(tester);
-        final field = find.descendant(
-          of: id(SemanticsIds.vocabularyEditorName),
-          matching: find.byType(EditableText),
-          matchRoot: true,
-        );
-        await tester.enterText(field, 'Gym');
-        await settle(tester, rounds: 3);
+        final field = await openWith(tester, 'Gym');
+        final route = shell.routes.pushed.whereType<SettingsPanelRoute>().last;
 
         await leave(tester);
         await settle(tester);
@@ -414,6 +524,41 @@ void main() {
         await settle(tester, rounds: 3);
       });
     }
+
+    testWidgets('a panel that closes while the lock is stored is not opened '
+        'again', (tester) async {
+      await shell.pump(tester);
+      final route = await openAt(
+        tester,
+        const DeveloperOptionsPage(),
+        NavDestinationKind.developerOptions,
+      );
+      await tester.scrollUntilVisible(
+        id(SemanticsIds.developerOptionsLock),
+        200,
+        scrollable: _scrollOf(DeveloperOptionsPage),
+      );
+      await settle(tester, rounds: 2);
+      await tester.tap(id(SemanticsIds.developerOptionsLock));
+      route.close();
+      expect(route.isActive, isFalse);
+      // No time for the fade: the page is still drawn as the store answers.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(
+        find.byType(DeveloperOptionsPage, skipOffstage: false),
+        findsOneWidget,
+      );
+      await settle(tester);
+      expect(shell.routes.pushed.whereType<SettingsPanelRoute>(), hasLength(1));
+      expect(panel(), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester, rounds: 3);
+    });
   });
 
   group('Sync', () {

@@ -669,6 +669,39 @@ void main() {
       await teardownApp(tester);
     });
 
+    testWidgets('a place without a seat replays as a route over the shell', (
+      tester,
+    ) async {
+      final chart = (await tester.runAsync(() async {
+        final service = await ChartService.forTesting(db);
+        return service.create(
+          SavedChart(
+            id: '',
+            name: 'Weight',
+            source: const NotesChartSource(noteIds: ['n1']),
+            series: const [ChartSeries(name: 'Weight', key: 'kg')],
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+        );
+      }))!;
+      final place = NavDestination.chart(chartId: chart.id);
+      await tester.runAsync(
+        () => settings.saveLastLocationStack([
+          allNotesPlace,
+          const NavDestination(NavDestinationKind.calendarAppearance),
+          place,
+        ]),
+      );
+      final shell = await launch(tester);
+
+      await restore(tester);
+
+      expect(shell.controller.section, allNotesPlace);
+      expect(pushedOver(shell), [place]);
+
+      await teardownApp(tester);
+    });
+
     testWidgets('a deleted folder beneath a section is not reopened', (
       tester,
     ) async {

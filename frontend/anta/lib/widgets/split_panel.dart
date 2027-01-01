@@ -88,8 +88,6 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// Whether the pages have all said that they may go.
   bool _mayGo = false;
 
-  bool _hasRefused = false;
-
   /// Pushes the panel; completes once it has left.
   Future<void> open(NavigatorState navigator) {
     final closed = navigator.push<void>(this);
@@ -144,13 +142,12 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// (`ShellHomeRoute`): one too many, by a sheet on its way out, would take
   /// what is typed in the pane with it.
   ///
-  /// The second in one turn is let through. That is a `popUntil` on its way to
-  /// a route beneath, which would else ask for ever.
+  /// However many come, so a `popUntil` to a route beneath would loop for ever
+  /// here, as at the home: whoever makes one asks first whether a panel lies
+  /// over its target, as `AppNavigator` does.
   @override
   bool didPop(void result) {
-    if (!_mayGo && !_hasRefused) {
-      _hasRefused = true;
-      scheduleMicrotask(() => _hasRefused = false);
+    if (!_mayGo) {
       debugPrint('[SplitPanelRoute] refused a pop\n${StackTrace.current}');
       return false;
     }
@@ -273,6 +270,24 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
       }
     }
     setState(() {});
+  }
+
+  /// Esc with the keys in the pane, once its page has declined it: a page's
+  /// `Scaffold` keeps it from the route, for a drawer that it may not have. One
+  /// pressed while an input method composes is that method's.
+  KeyEventResult _onPaneKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    final composing = field?.textEditingValue.composing ?? TextRange.empty;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    widget.route.close();
+    return KeyEventResult.handled;
   }
 
   FocusScopeNode _scopeOf(ColumnEntry page) => _scopes[page] ??= FocusScopeNode(
@@ -444,6 +459,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   Widget _pane(List<ColumnEntry> pages) => FocusTraversalGroup(
     child: Focus(
       focusNode: _paneKeys,
+      onKeyEvent: _onPaneKey,
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,
@@ -607,8 +623,19 @@ class _PanelColumnState extends State<_PanelColumn> {
     }
   }
 
+  /// The mark goes with the selection, which a row inside the pane or a call
+  /// from elsewhere moves too.
+  @override
+  void didUpdateWidget(_PanelColumn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected?.kind != oldWidget.selected?.kind) _marked = null;
+  }
+
   void _click(SplitPanelRow row) {
     widget.node.requestFocus();
+    // Now, and not in a microtask: the pane would still have the keys as its
+    // page changes in this very call, and hand them to the next one.
+    FocusManager.instance.applyFocusChangesIfNeeded();
     setState(() {
       _isByKey = false;
       _marked = row.place == null ? row.identifier : null;

@@ -26,6 +26,7 @@ import '../widgets/automation_id.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/settings_reorder.dart';
+import '../widgets/split_panel.dart';
 import '../widgets/unified_app_bars.dart';
 import '../widgets/vocabulary_term_sheet.dart';
 
@@ -614,8 +615,11 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         actions: [
           Center(
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                end: FormMetrics.headerActionInset,
+              // The header of a pane has the room at its end itself.
+              padding: EdgeInsetsDirectional.only(
+                end: SplitPanel.isAround(context)
+                    ? 0
+                    : FormMetrics.headerActionInset,
               ),
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: AppBarMetrics.actionMaxTextScale,
