@@ -19,11 +19,11 @@ wait id:sidebar-alerts
 tap id:sidebar-alerts --wait id:settings-bar-alerts
 wait "1 upcoming"
 expect "Alerts ring on your phone once sync is on." id:alerts-digest-add "Dentist" --absent id:alerts-notice-sync
-shot 70_one_alert
+shot 71_one_alert
 tap "Dentist" --nth 1
 wait "0 upcoming"
 expect "Dentist" id:settings-bar-alerts
-shot 70_switched_off
+shot 71_switched_off
 tap "Dentist" --nth 1
 wait "1 upcoming"
 tap id:alerts-digest-add --wait id:digest-sheet-save
@@ -39,7 +39,7 @@ wait id:sidebar-alerts
 tap id:sidebar-alerts --wait id:settings-bar-alerts
 wait id:alerts-digest-fire-qa-alert-digest-soon-*
 expect id:alerts-digest-qa-alert-digest-birthdays "Leg day" "Tea timer" "Stretch" "Ana"
-shot 70_digests
+shot 71_digests
 tap id:alerts-digest-switch-qa-alert-digest-soon --wait-gone id:alerts-digest-fire-qa-alert-digest-soon-*
 expect id:alerts-digest-qa-alert-digest-soon
 tap id:alerts-digest-switch-qa-alert-digest-soon --wait id:alerts-digest-fire-qa-alert-digest-soon-*
@@ -49,5 +49,5 @@ window key escape --wait-gone id:mac-panel
 window size 700x480
 wait id:shell-sidebar-show
 expect id:settings-bar-alerts id:alerts-digest-add id:alerts-settings-open
-shot 70_small
+shot 71_small
 errors --strict

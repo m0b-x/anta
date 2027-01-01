@@ -68,7 +68,7 @@ Session 2
 Search tag: #food
 # 46_delete_held_and_unseen: what no note but Session 2 says.
 Deadlift
-# 70_alerts_page: what the line under the Alerts page's title counts, which has
+# 71_alerts_page: what the line under the Alerts page's title counts, which has
 # no id.
 1 upcoming
 0 upcoming
