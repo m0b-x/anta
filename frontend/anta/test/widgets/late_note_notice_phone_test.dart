@@ -1293,6 +1293,51 @@ void main() {
     }
   });
 
+  for (final opened in const ['a', 'b']) {
+    final isTwin = opened == 'a';
+    testWidgets('a merge under a page of ${isTwin ? 'the same' : 'another'} '
+        'note, over one whose text could not be stored, is claimed by '
+        '${isTwin ? 'neither, and what the upper stored is kept' : 'that '
+                  'one'}', (tester) async {
+      try {
+        await app.pumpPhone(tester);
+        final below = await app.openNote(tester, id: 'a');
+        await below.type(tester, ' one');
+        app.shelf.failsUpdates = true;
+        final above = await app.openNote(
+          tester,
+          id: opened,
+          from: find.byType(OptimizedNoteEditorPage),
+        );
+        // The tries of the page below run out while the disk fails.
+        await tester.pump(const Duration(seconds: 16));
+        await settle(tester);
+        app.shelf.failsUpdates = false;
+        await above.type(tester, ' two');
+        await tester.pump(const Duration(seconds: 6));
+        await settle(tester);
+        expect(app.shelf.bodyOf(opened), above.text);
+        expect(app.shelf.bodyOf('a'), isTwin ? 'alpha two' : 'alpha');
+
+        final isClaimed = OpenNoteRegistry.claimsConflictFiling('a');
+        // What the engine files where no page has claimed that.
+        final keptByEngine = isClaimed ? null : app.shelf.bodyOf('a');
+        await app.mergeUntold(tester, 'a', 'theirs')();
+        await tester.pump(const Duration(seconds: 6));
+        await settle(tester);
+        unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+        await SeatedEditorHarness.settleUntil(tester, () => !above.isMounted);
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(keptByEngine, isTwin ? 'alpha two' : isNull);
+        expect(app.shelf.createdBodies, ['theirs']);
+        expect(app.shelf.bodyOf('a'), 'alpha one');
+        expect(below.text, 'alpha one');
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+  }
+
   for (final (isNamed, isLarge) in const [
     (true, false),
     (false, false),
