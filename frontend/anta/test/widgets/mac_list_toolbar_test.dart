@@ -751,6 +751,36 @@ void main() {
       expect(edge, findsNothing);
     }, variant: const MacLayoutVariant());
 
+    testWidgets('is not there on the phone, and nor is the thin scrollbar', (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ScrollEdge(
+            controller: controller,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: const SizedBox(height: 2000),
+            ),
+          ),
+        ),
+      );
+      controller.jumpTo(100);
+      await tester.pump();
+      for (final drawn in [ColoredBox, ScrollbarTheme, Stack]) {
+        expect(
+          find.descendant(
+            of: find.byType(ScrollEdge),
+            matching: find.byType(drawn),
+          ),
+          findsNothing,
+          reason: '$drawn',
+        );
+      }
+    });
+
     testWidgets('stands 6 above the first row and 8 below the last', (
       tester,
     ) async {
