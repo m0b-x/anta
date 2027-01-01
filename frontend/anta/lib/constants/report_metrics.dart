@@ -1,8 +1,11 @@
+import '../core/mac_layout.dart';
+
 /// The calendar report's numbers — the caps, thresholds and cache sizes the
 /// builder, the service and the page share (`docs/calendar-report-roadmap.md`
 /// §4.3, §4.7, D29), and the page's own geometry (§4.8). Plain Dart values
-/// only: the builder imports this file and its import closure stays off
-/// Flutter, so a padding is two numbers here, never an `EdgeInsets`.
+/// only, since the builder imports this file: a padding is two numbers here,
+/// never an `EdgeInsets`. A size that follows [MacLayout] is the page's to
+/// read, never the builder's, which may run where no layout was settled.
 abstract final class ReportMetrics {
   /// Stat tiles per row of the Totals card: two keep a value and its delta
   /// on one line on a phone, and an odd last tile takes the full width.
@@ -64,8 +67,9 @@ abstract final class ReportMetrics {
   static const double tilePaddingVertical = 12;
 
   /// A tile value's figures (§4.8, D): large enough to read at a glance, the
-  /// units beside them stay at the label size.
-  static const double tileValueSize = 28;
+  /// units beside them stay at the label size. 22 on the Mac, where a page is
+  /// read from a desk and its rows are smaller too.
+  static double get tileValueSize => MacLayout.active ? 22 : 28;
 
   /// The value line's forced strut: a figure run and a 15 px unit run share
   /// one line box, so "21 of 24" is exactly as tall as "31".

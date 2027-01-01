@@ -228,7 +228,8 @@ void publishReportCategories() => CalendarCategories.updateCache([
 ]);
 
 /// The Report as its page draws it, over plain inputs: the period's band and
-/// the body, every control of both live, with no bar and no bloc.
+/// the body, every control of both live, with no bloc and no bar but the one
+/// handed over.
 class ReportScreen extends StatelessWidget {
   const ReportScreen({
     super.key,
@@ -238,6 +239,7 @@ class ReportScreen extends StatelessWidget {
     this.scroll,
     this.slack,
     this.onShrink,
+    this.bar,
   });
 
   /// Null is the page before its first report.
@@ -247,12 +249,14 @@ class ReportScreen extends StatelessWidget {
   final ScrollController? scroll;
   final ValueNotifier<({int arms, int releases})>? slack;
   final VoidCallback? onShrink;
+  final PreferredSizeWidget? bar;
 
   @override
   Widget build(BuildContext context) {
     final labels = ReportLabels(AppLocalizations.of(context)!);
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
+      appBar: bar,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

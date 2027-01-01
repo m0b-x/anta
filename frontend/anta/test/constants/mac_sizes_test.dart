@@ -5,6 +5,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/note_search_metrics.dart';
+import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/core/mac_layout.dart';
@@ -54,6 +55,12 @@ final List<_Size> _sizes = [
     () => AppBarMetrics.titleFontWeight,
     FontWeight.w500,
     FontWeight.w600,
+  ),
+  (
+    'ReportMetrics.tileValueSize',
+    () => ReportMetrics.tileValueSize,
+    28.0,
+    22.0,
   ),
   ('RowMetrics.groupRadius', () => RowMetrics.groupRadius, 14.0, 10.0),
   ('RowMetrics.groupGap', () => RowMetrics.groupGap, 18.0, 14.0),

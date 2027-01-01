@@ -19,6 +19,7 @@ import '../constants/event_digests.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list.dart';
 import '../models/calendar_appearance.dart';
@@ -33,6 +34,7 @@ import '../utils/date_span_label.dart';
 import '../utils/report_insight_filter.dart';
 import '../utils/report_labels.dart';
 import 'agenda_period_nav.dart';
+import 'card_columns.dart';
 import 'form_rows.dart';
 import 'report_analytics_cards.dart';
 import 'report_group_stack.dart';
@@ -238,6 +240,10 @@ class _ReportBandState extends State<ReportBand> {
 /// the [EndSlackSliver] — drawn by the report page and by the guide's screen
 /// stage over plain inputs, so the two never drift (D74, the owner's
 /// one-copy rule D59). It writes nothing and owns no data.
+///
+/// On the Mac the cards stand in two columns of the one scroll, each kind
+/// always on the same side, where the body has the width and both sides have
+/// a card ([SliverCardColumns]); elsewhere in one, in [cards]' order.
 ///
 /// Every callback is what leaves the body; null leaves its control inert —
 /// a row with no tap, a footer action disabled at 38 % — while the folds
@@ -476,6 +482,9 @@ class _ReportBodyState extends State<ReportBody> {
   /// rebuilds nothing. Dropped by every build of the body.
   ({bool sideBySide, Widget block})? _totalsBlock;
 
+  /// Whether the last layout put the cards in two columns.
+  bool _inColumns = false;
+
   /// Only a refold — a new report for the same period and allowlist, a
   /// compare pick's included — moves the anchor (§2.6). A step, a pick or a
   /// category change is another report altogether: it keeps the raw
@@ -499,6 +508,13 @@ class _ReportBodyState extends State<ReportBody> {
           ? _anchors.heldFor(
               scroll.position.pixels,
               among: _labelIds(report, widget.cards),
+              endColumn: _inColumns
+                  ? _labelIds(
+                      oldWidget.report!,
+                      oldWidget.cards,
+                      where: _inEndColumn,
+                    )
+                  : const {},
             )
           : null;
     }
@@ -508,9 +524,13 @@ class _ReportBodyState extends State<ReportBody> {
   /// draws, in its order and by the same conditions the build reads. A
   /// saved view's label is listed whenever one is folded: side by side it
   /// shares the Totals row and is never laid out on its own, so it can
-  /// never be picked.
-  static Set<Object> _labelIds(CalendarReport report, ReportCards cards) => {
-    for (final kind in cards.shown)
+  /// never be picked. [where] keeps the labels of some kinds alone.
+  static Set<Object> _labelIds(
+    CalendarReport report,
+    ReportCards cards, {
+    bool Function(ReportCardKind kind)? where,
+  }) => {
+    for (final kind in where == null ? cards.shown : cards.shown.where(where))
       ...switch (kind) {
         ReportCardKind.goals => [if (report.goals.isNotEmpty) #goals],
         ReportCardKind.insights => [
@@ -543,6 +563,26 @@ class _ReportBodyState extends State<ReportBody> {
         ],
         ReportCardKind.ahead => [if (report.ahead.isNotEmpty) ReportCard.ahead],
       },
+  };
+
+  /// Whether [kind] stands in the second of two columns: the charts and what
+  /// was missed or is to come, beside the goals, the figures and the groups.
+  /// By kind and never by height, or a card would change sides when the
+  /// period does (`docs/macos-overview.md` V4).
+  static bool _inEndColumn(ReportCardKind kind) => switch (kind) {
+    ReportCardKind.goals ||
+    ReportCardKind.insights ||
+    ReportCardKind.dueSoon ||
+    ReportCardKind.totals ||
+    ReportCardKind.records ||
+    ReportCardKind.months ||
+    ReportCardKind.categories ||
+    ReportCardKind.tags => false,
+    ReportCardKind.overTime ||
+    ReportCardKind.when ||
+    ReportCardKind.balance ||
+    ReportCardKind.missed ||
+    ReportCardKind.ahead => true,
   };
 
   /// Whether the owner's cards draw [kind].
@@ -693,46 +733,91 @@ class _ReportBodyState extends State<ReportBody> {
               ),
             ),
           ];
+    // Before the first report only the Totals frame with dashes, whatever the
+    // cards say: the loading look is not a card the owner turned off, and a
+    // page opening on dashes, then blank, then the report would flicker.
+    final cards = report == null
+        ? [
+            (inEnd: false, slivers: [totals]),
+          ]
+        : [
+            for (final kind in widget.cards.shown)
+              (
+                inEnd: _inEndColumn(kind),
+                slivers: _card(kind, l10n, labels, report, totals: totals),
+              ),
+          ];
+    Widget scrollView({required double side, required Widget cards}) =>
+        CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                side,
+                FormMetrics.bodyTop,
+                side,
+                FormMetrics.bodyBottom + clearance,
+              ),
+              sliver: cards,
+            ),
+            if (slack == null)
+              EndSlackSliver(arms: 0, clearance: clearance)
+            else
+              ValueListenableBuilder(
+                valueListenable: slack,
+                builder: (_, slack, _) => EndSlackSliver(
+                  arms: slack.arms,
+                  releases: slack.releases,
+                  clearance: clearance,
+                ),
+              ),
+          ],
+        );
+    final oneColumn = SliverMainAxisGroup(
+      slivers: _spaced([for (final card in cards) card.slivers, footer]),
+    );
     return Semantics(
       container: true,
       identifier: SemanticsIds.reportBody,
-      child: CustomScrollView(
-        controller: _scroll,
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              RowMetrics.groupInset,
-              FormMetrics.bodyTop,
-              RowMetrics.groupInset,
-              FormMetrics.bodyBottom + clearance,
-            ),
-            // Before the first report only the Totals frame with dashes,
-            // whatever the cards say: the loading look is not a card the
-            // owner turned off, and a page opening on dashes, then blank,
-            // then the report would flicker.
-            sliver: SliverMainAxisGroup(
-              slivers: report == null
-                  ? [totals]
-                  : _spaced([
-                      for (final kind in widget.cards.shown)
-                        _card(kind, l10n, labels, report, totals: totals),
-                      footer,
-                    ]),
-            ),
-          ),
-          if (slack == null)
-            EndSlackSliver(arms: 0, clearance: clearance)
-          else
-            ValueListenableBuilder(
-              valueListenable: slack,
-              builder: (_, slack, _) => EndSlackSliver(
-                arms: slack.arms,
-                releases: slack.releases,
-                clearance: clearance,
+      child: MacLayout.active
+          ? LayoutBuilder(
+              builder: (_, constraints) => scrollView(
+                side: SliverCardColumns.sideInset,
+                cards: _cardColumns(
+                  constraints.maxWidth,
+                  cards,
+                  oneColumn: oneColumn,
+                  footer: footer,
+                ),
               ),
-            ),
-        ],
-      ),
+            )
+          : scrollView(side: RowMetrics.groupInset, cards: oneColumn),
+    );
+  }
+
+  /// The Mac's [cards] for a body [width] wide: two columns, the page's last
+  /// group ending the second, where there is room and a card on either side;
+  /// else [oneColumn]. The dashes before the first report stand in the first
+  /// of two already, so they keep their place and their width when it lands.
+  Widget _cardColumns(
+    double width,
+    List<({bool inEnd, List<Widget> slivers})> cards, {
+    required Widget oneColumn,
+    required List<Widget> footer,
+  }) {
+    List<List<Widget>> side({required bool inEnd}) => [
+      for (final card in cards)
+        if (card.inEnd == inEnd && card.slivers.isNotEmpty) card.slivers,
+    ];
+    final start = side(inEnd: false);
+    final end = side(inEnd: true);
+    _inColumns =
+        SliverCardColumns.fitsTwo(width) &&
+        (widget.report == null || start.isNotEmpty && end.isNotEmpty);
+    if (!_inColumns) return SliverCardColumns(start: oneColumn);
+    return SliverCardColumns(
+      start: SliverMainAxisGroup(slivers: _spaced(start)),
+      end: SliverMainAxisGroup(slivers: _spaced([...end, footer])),
     );
   }
 
@@ -1535,7 +1620,15 @@ class _LabelAnchors {
   /// report, the first label of [among] after it, where the reading goes
   /// on, so nothing below the leaving card moves; with none after it, the
   /// nearest of [among] above it.
-  Object? heldFor(double top, {required Set<Object> among}) {
+  ///
+  /// [endColumn] are the labels of the second of two columns, empty in one:
+  /// what follows a leaving card is read down its own column, and across to
+  /// the other only where its own keeps no label.
+  Object? heldFor(
+    double top, {
+    required Set<Object> among,
+    Set<Object> endColumn = const {},
+  }) {
     final starts = [
       for (final MapEntry(key: id, value: label) in _labels.entries)
         if (label._preceding case final start?) (id: id, start: start),
@@ -1544,14 +1637,14 @@ class _LabelAnchors {
       (label) => label.start <= top + precisionErrorTolerance,
     );
     if (at < 0) return null;
-    if (among.contains(starts[at].id)) return starts[at].id;
-    for (final label in starts.skip(at + 1)) {
-      if (among.contains(label.id)) return label.id;
-    }
-    for (final label in starts.take(at).toList().reversed) {
-      if (among.contains(label.id)) return label.id;
-    }
-    return null;
+    final leaving = starts[at].id;
+    if (among.contains(leaving)) return leaving;
+    final inEnd = endColumn.contains(leaving);
+    final next = [...starts.skip(at + 1), ...starts.take(at).toList().reversed];
+    return [
+      ...next.where((label) => endColumn.contains(label.id) == inEnd),
+      ...next.where((label) => endColumn.contains(label.id) != inEnd),
+    ].where((label) => among.contains(label.id)).firstOrNull?.id;
   }
 }
 

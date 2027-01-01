@@ -4,6 +4,7 @@ import '../constants/app_colors.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../models/calendar_report.dart';
 import '../utils/report_labels.dart';
 import 'form_rows.dart';
@@ -153,10 +154,12 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
         : _TileFit.ofInDetail;
   }
 
-  static const TextStyle _figureStyle = TextStyle(
+  /// Bold on the Mac, where the smaller figure would else read as one more
+  /// label.
+  static TextStyle get _figureStyle => TextStyle(
     fontSize: ReportMetrics.tileValueSize,
-    fontWeight: FontWeight.w500,
-    fontFeatures: [FontFeature.proportionalFigures()],
+    fontWeight: MacLayout.active ? FontWeight.w700 : FontWeight.w500,
+    fontFeatures: const [FontFeature.proportionalFigures()],
   );
 
   static TextStyle get _unitStyle => TextStyle(
@@ -295,7 +298,7 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
                 unit: _unitStyle.copyWith(color: colorScheme.onSurfaceVariant),
               ),
             ),
-            strutStyle: const StrutStyle(
+            strutStyle: StrutStyle(
               fontSize: ReportMetrics.tileValueSize,
               height:
                   ReportMetrics.tileValueLineHeight /
