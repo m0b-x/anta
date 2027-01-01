@@ -220,6 +220,35 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(robot.cardRect, loading);
     });
+
+    testWidgets('at 2.0 in ${locale.languageCode}, a preset keeps the '
+        'card\'s rect when data read today lands', (tester) async {
+      final robot = ChartPageRobot(tester);
+      final noGoal = weightChart(
+        series: const [ChartSeries(name: 'Weight', key: 'kg')],
+      );
+      await open(
+        tester,
+        state: ChartLoading(chart: noGoal, range: noGoal.range),
+        shown: noGoal,
+        locale: locale,
+        scale: 2.0,
+      );
+      final loading = robot.cardRect;
+
+      final today = chartDayOfDate(DateTime.now());
+      final walk = weightYear();
+      final read = chartDataOf([
+        chartSeriesOf([
+          for (final day in walk.days) day - chartToday + today,
+        ], walk.values),
+      ], today: today);
+      chartBloc.show(readyOf(noGoal, read));
+      await flush(tester);
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(robot.cardRect, loading);
+    });
   }
 
   testWidgets('reference lines are drawn and said from the chart, and the '
