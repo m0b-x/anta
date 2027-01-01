@@ -95,7 +95,8 @@ abstract final class ReportFixture {
   );
 
   /// The report. The analytics are laid on by hand, each card's content a
-  /// parameter a case can change or empty; the rest is folded.
+  /// parameter a case can change or empty; the rest is folded. [besideView]
+  /// reads it beside a saved view of the same numbers.
   static CalendarReport report({
     List<String> insights = const ['work'],
     bool goals = true,
@@ -110,6 +111,7 @@ abstract final class ReportFixture {
     List<ReportCategoryGroup>? missed,
     List<ReportCategoryGroup>? ahead,
     List<String> tags = const ['ana', 'bob', 'evening', 'morning', 'trip'],
+    bool besideView = false,
   }) {
     final folded = CalendarReportBuilder.fold(
       CalendarReportService.sampleInput(
@@ -174,6 +176,8 @@ abstract final class ReportFixture {
           ),
       ],
       tags: [for (final key in tags) _tag(key)],
+      compare: besideView ? ReportCompare.view : ReportCompare.previous,
+      compared: besideView ? folded : null,
       when: when
           ? ReportWhen(
               cells: [
@@ -239,6 +243,7 @@ class ReportScreen extends StatelessWidget {
     this.scroll,
     this.slack,
     this.onShrink,
+    this.onCompare,
     this.bar,
   });
 
@@ -249,65 +254,70 @@ class ReportScreen extends StatelessWidget {
   final ScrollController? scroll;
   final ValueNotifier<({int arms, int releases})>? slack;
   final VoidCallback? onShrink;
+  final ValueChanged<ReportCompare>? onCompare;
   final PreferredSizeWidget? bar;
 
   @override
   Widget build(BuildContext context) {
     final labels = ReportLabels(AppLocalizations.of(context)!);
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.pageGround,
-      appBar: bar,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ReportBand(
-            period: ReportFixture.period,
-            home: ReportFixture.period,
-            report: report,
-            today: ReportFixture.today,
-            years: ReportFixture.years,
-            labels: labels,
-            onTitleTap: (_) {},
-            onStep: (_) {},
-            onHome: () {},
-          ),
-          Expanded(
-            child: ReportBody(
+    // The rows are told the clock and the charts ask for it: one answer.
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+      child: Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.pageGround,
+        appBar: bar,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ReportBand(
+              period: ReportFixture.period,
+              home: ReportFixture.period,
               report: report,
-              period: report == null ? null : ReportFixture.period,
               today: ReportFixture.today,
               years: ReportFixture.years,
-              weekStart: CalendarWeekStart.monday,
               labels: labels,
-              folds: folds,
-              scroll: scroll,
-              slack: slack,
-              bottomClearance: 0,
-              use24Hour: true,
-              onDatedTap: (_) {},
-              onRoutineTap: (_) {},
-              onDueTap: (_) {},
-              onReveal: () {},
-              onPresence: (_, _) {},
-              onShowAsList:
-                  ({required start, required end, required categoryIds}) {},
-              onMoreCategories:
-                  (_, {required largest, required spansMonths}) {},
-              onShare:
-                  (
-                    _, {
-                    required periodName,
-                    required against,
-                    required beside,
-                  }) {},
-              onSend: (_, _) {},
-              onShrink: onShrink,
-              onCompare: (_, _) {},
-              onDetail: (ReportDetailSubject _) {},
-              cards: cards,
+              onTitleTap: (_) {},
+              onStep: (_) {},
+              onHome: () {},
             ),
-          ),
-        ],
+            Expanded(
+              child: ReportBody(
+                report: report,
+                period: report == null ? null : ReportFixture.period,
+                today: ReportFixture.today,
+                years: ReportFixture.years,
+                weekStart: CalendarWeekStart.monday,
+                labels: labels,
+                folds: folds,
+                scroll: scroll,
+                slack: slack,
+                bottomClearance: 0,
+                use24Hour: true,
+                onDatedTap: (_) {},
+                onRoutineTap: (_) {},
+                onDueTap: (_) {},
+                onReveal: () {},
+                onPresence: (_, _) {},
+                onShowAsList:
+                    ({required start, required end, required categoryIds}) {},
+                onMoreCategories:
+                    (_, {required largest, required spansMonths}) {},
+                onShare:
+                    (
+                      _, {
+                      required periodName,
+                      required against,
+                      required beside,
+                    }) {},
+                onSend: (_, _) {},
+                onShrink: onShrink,
+                onCompare: (compare, _) => onCompare?.call(compare),
+                onDetail: (ReportDetailSubject _) {},
+                cards: cards,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

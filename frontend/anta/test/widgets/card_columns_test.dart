@@ -79,6 +79,21 @@ void main() {
     );
   }
 
+  testWidgets('an odd width gives whole pixels, the one left over between '
+      'them', (tester) async {
+    await pump(
+      tester,
+      start: side([box('a', 100)]),
+      end: side([box('b', 200)]),
+      width: 1041,
+    );
+    expect(rectOf(tester, 'a'), const Rect.fromLTWH(22, 0, 486, 100));
+    expect(
+      rectOf(tester, 'b'),
+      const Rect.fromLTWH(22 + 486 + 25, 0, 486, 200),
+    );
+  });
+
   for (final (width, column) in [
     (600.0, 556.0),
     (700.0, 640.0),

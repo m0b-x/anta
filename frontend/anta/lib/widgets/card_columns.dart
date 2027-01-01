@@ -4,20 +4,27 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// Cards in two equal columns of one scroll, from the start, or in one column
-/// where the page is too narrow for two or one side would stand empty: how a
-/// page of cards uses the Mac's width.
+/// where the page is too narrow for two: how a page of cards uses the Mac's
+/// width.
 ///
 /// The page asks [fitsTwo] with its own width and hands the cards over as it
 /// answers: two slivers, or [start] alone, for the order of one column is the
 /// page's and not the two sides one after the other. Each side is one sliver,
 /// a `SliverMainAxisGroup` of cards as a rule, laid out as if it were alone in
-/// the scroll at its column's width; the scroll ends with the longer one.
+/// the scroll at its column's width; the scroll ends with the longer one. A
+/// side with no card is handed over empty and keeps its column, so that no
+/// card changes its width because another came or went.
 ///
 /// Flutter's own `SliverCrossAxisGroup` is not used, for it drops a child's
 /// scroll offset correction: see [RenderSliverCardColumns].
-class SliverCardColumns extends MultiChildRenderObjectWidget {
-  SliverCardColumns({super.key, required Widget start, Widget? end})
-    : super(children: [start, ?end]);
+class SliverCardColumns extends StatelessWidget {
+  const SliverCardColumns({super.key, required this.start, this.end});
+
+  /// The start column, or the only one.
+  final Widget start;
+
+  /// The end column; null for one column alone.
+  final Widget? end;
 
   /// A column under this would wrap a card's two facts beside each other.
   static const double minColumnWidth = 320;
@@ -40,12 +47,23 @@ class SliverCardColumns extends MultiChildRenderObjectWidget {
       width >= 2 * sideInset + 2 * minColumnWidth + columnGap;
 
   @override
+  Widget build(BuildContext context) => _CardColumns(children: [start, ?end]);
+}
+
+class _CardColumns extends MultiChildRenderObjectWidget {
+  const _CardColumns({required super.children});
+
+  @override
   RenderSliverCardColumns createRenderObject(BuildContext context) =>
       RenderSliverCardColumns();
 }
 
 /// Lays its one or two slivers side by side, each with the constraints this
 /// one was given but for the width.
+///
+/// A column is a whole number of pixels wide and starts on one, or the end
+/// column's text and hairlines would blur on a screen of one pixel to the
+/// point; what an odd width leaves over goes into the gap.
 ///
 /// A child that answers a scroll offset correction — a section label holding
 /// the reader's place on a new report, a list whose rows above turned out
@@ -78,11 +96,14 @@ class RenderSliverCardColumns extends RenderSliver
     assert(childCount <= 2);
     final width = constraints.crossAxisExtent;
     final columnWidth = childCount < 2
-        ? math.min(width, SliverCardColumns.maxSingleWidth)
+        ? math.min(width.floorToDouble(), SliverCardColumns.maxSingleWidth)
         : math.min(
-            (width - SliverCardColumns.columnGap) / 2,
+            ((width - SliverCardColumns.columnGap) / 2).floorToDouble(),
             SliverCardColumns.maxColumnWidth,
           );
+    final gap = columnWidth < SliverCardColumns.maxColumnWidth
+        ? (width - 2 * columnWidth).floorToDouble()
+        : SliverCardColumns.columnGap;
     final childConstraints = constraints.copyWith(crossAxisExtent: columnWidth);
 
     var scrollExtent = 0.0;
@@ -102,7 +123,7 @@ class RenderSliverCardColumns extends RenderSliver
         left,
         0,
       );
-      left += columnWidth + SliverCardColumns.columnGap;
+      left += columnWidth + gap;
       scrollExtent = math.max(scrollExtent, laid.scrollExtent);
       paintExtent = math.max(paintExtent, laid.paintExtent);
       maxPaintExtent = math.max(maxPaintExtent, laid.maxPaintExtent);

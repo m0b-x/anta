@@ -1,10 +1,11 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
-import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_report.dart';
@@ -16,12 +17,13 @@ import 'package:anta/widgets/report_totals_card.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/layout_errors.dart';
 import 'support/report_fixture.dart';
 
 /// The Report's cards on the Mac (`docs/macos-overview.md` V4, V19, V24, V25):
-/// each kind on its side of one scroll, one column where there is no room or
-/// no card for a second, and what the phone keeps under the finger kept under
-/// the pointer in either column.
+/// each kind on its side of one scroll, one column where there is no room for a
+/// second, and what the phone keeps under the finger kept under the pointer in
+/// either column.
 void main() {
   setUpAll(loadGoldenFonts);
 
@@ -46,16 +48,20 @@ void main() {
     WidgetTester tester,
     CalendarReport? report, {
     ReportCards cards = ReportCards.defaults,
+    Locale locale = const Locale('en'),
+    ValueChanged<ReportCompare>? onCompare,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
+        locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: ReportScreen(
           report: report,
           folds: folds,
           cards: cards,
+          onCompare: onCompare,
           scroll: scroll,
           slack: slack,
           onShrink: () =>
@@ -127,6 +133,27 @@ void main() {
       if ((scroll.position.maxScrollExtent - end).abs() < 0.01) return;
     }
     fail('the scroll never held still at its end');
+  }
+
+  /// The styles of the Events tile's figure, which is larger than any word.
+  Set<TextStyle> figuresOf(WidgetTester tester) {
+    final figures = <TextStyle>{};
+    for (final text in tester.widgetList<RichText>(
+      find.descendant(
+        of: byId(SemanticsIds.reportTile('events')),
+        matching: find.byType(RichText),
+      ),
+    )) {
+      if (text.text.toPlainText().contains(RegExp(r'^\d+$'))) {
+        text.text.visitChildren((span) {
+          if (span.style case final style? when (style.fontSize ?? 0) > 20) {
+            figures.add(style);
+          }
+          return true;
+        });
+      }
+    }
+    return figures;
   }
 
   const start = [
@@ -224,7 +251,8 @@ void main() {
       expect(labelsAt(tester, startLeft), [...start, ...end]);
     }, variant: const MacLayoutVariant(surface: Size(707, 5000)));
 
-    testWidgets('with no card on a side there is one', (tester) async {
+    testWidgets('a side with no card keeps its column, the page\'s last group '
+        'alone in the end one', (tester) async {
       await pumpReport(
         tester,
         ReportFixture.report(
@@ -235,16 +263,85 @@ void main() {
           ahead: const [],
         ),
       );
-      expectOneColumn(tester, width: 640);
+      expect(labelsAt(tester, startLeft), start);
+      expect(labelsAt(tester, endLeft), isEmpty);
+      final footer = tester.getRect(byId(SemanticsIds.reportShowList));
+      expect((footer.left, footer.width), (endLeft, 486));
 
       var cards = ReportCards.defaults;
       for (final kind in cards.order.take(start.length)) {
         cards = cards.toggled(kind, false);
       }
       await pumpReport(tester, ReportFixture.report(), cards: cards);
-      expectOneColumn(tester, width: 640);
-      expect(labelsAt(tester, startLeft), end);
+      expect(labelsAt(tester, startLeft), isEmpty);
+      expect(labelsAt(tester, endLeft), end);
+      expect(tester.takeException(), isNull);
     }, variant: whole);
+
+    testWidgets('the last end card marked away leaves every width and side as '
+        'it was', (tester) async {
+      CalendarReport only({List<ReportCategoryGroup>? missed}) =>
+          ReportFixture.report(
+            trend: false,
+            when: false,
+            balance: const {},
+            missed: missed,
+            ahead: const [],
+          );
+      await pumpReport(tester, only());
+      expect(labelsAt(tester, endLeft), ['Missed']);
+      final totals = tester.getRect(find.byType(ReportTotalsCard));
+
+      await pumpReport(tester, only(missed: const []));
+      expect(labelsAt(tester, endLeft), isEmpty);
+      expect(tester.getRect(find.byType(ReportTotalsCard)), totals);
+      expect(tester.getTopLeft(byId(SemanticsIds.reportShowList)).dx, endLeft);
+    }, variant: whole);
+
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      testWidgets('columns of 320 hold every card in ${locale.languageCode}', (
+        tester,
+      ) async {
+        final errors = await layoutErrorsDuring(
+          () => pumpReport(tester, ReportFixture.report(), locale: locale),
+        );
+        expect(errors, isEmpty);
+        final cards = find.byType(ReportTotalsCard);
+        expect(tester.getSize(cards).width, 320);
+        expect(scroll.position.maxScrollExtent, 0, reason: 'all is drawn');
+        expect(labelsAt(tester, startLeft), hasLength(start.length));
+        expect(labelsAt(tester, 22 + 320 + 24), hasLength(end.length));
+      }, variant: const MacLayoutVariant(surface: Size(708, 5000)));
+    }
+
+    testWidgets('a saved view\'s Totals stand under the page\'s in columns', (
+      tester,
+    ) async {
+      await pumpReport(tester, ReportFixture.report(besideView: true));
+      final cards = find.byType(ReportTotalsCard);
+      final (own, view) = (
+        tester.getRect(cards.first),
+        tester.getRect(cards.last),
+      );
+      expect((own.left, own.width), (startLeft, 486));
+      expect((view.left, view.width), (startLeft, 486));
+      expect(view.top, greaterThan(own.bottom));
+      expect(tester.takeException(), isNull);
+    }, variant: whole);
+
+    for (final (width, sideBySide) in [(599.0, false), (600.0, true)]) {
+      testWidgets('in one column of a body of $width they stand '
+          '${sideBySide ? 'side by side' : 'one under the other'}', (
+        tester,
+      ) async {
+        await pumpReport(tester, ReportFixture.report(besideView: true));
+        final cards = find.byType(ReportTotalsCard);
+        expect(
+          tester.getTopLeft(cards.last).dy == tester.getTopLeft(cards.first).dy,
+          sideBySide,
+        );
+      }, variant: MacLayoutVariant(surface: Size(width, 5000)));
+    }
 
     testWidgets('the dashes before the first report have the place and the '
         'width the figures take', (tester) async {
@@ -320,7 +417,8 @@ void main() {
     testWidgets('a label whose card leaves hands over to the next one down '
         'its own column, not to a nearer one across', (tester) async {
       await pumpReport(tester, ReportFixture.report());
-      await scrollPast(tester, labelOf('When'), past: 4);
+      // Further in than When is high, so the scroll has the room to follow.
+      await scrollPast(tester, labelOf('When'), past: 60);
       final balance = topOf(tester, labelOf('Balance'));
       final when = topOf(tester, labelOf('When'));
       expect(
@@ -352,12 +450,20 @@ void main() {
       SemanticsIds.reportGroupMore(card.name, ReportFixture.dailyCategory),
     );
 
+    /// How much of the scroll the group of [row] takes.
+    double extentOf(WidgetTester tester, Finder row) => tester
+        .renderObject<RenderSliver>(
+          find.ancestor(of: row, matching: find.byType(SliverList)).first,
+        )
+        .geometry!
+        .scrollExtent;
+
     for (final (card, here, across) in [
       (ReportCard.categories, 'Categories', 'Balance'),
       (ReportCard.missed, 'Missed', 'Categories'),
     ]) {
-      testWidgets('a header\'s close in ${card.name} keeps both columns where '
-          'they were', (tester) async {
+      testWidgets('a header\'s close in ${card.name} takes no jump back, as '
+          '"Show less" does', (tester) async {
         await pumpReport(tester, ReportFixture.report());
         await scrollPast(tester, labelOf(here), past: -200);
         final offset = scroll.offset;
@@ -365,9 +471,11 @@ void main() {
           topOf(tester, header(card)),
           topOf(tester, labelOf(across)),
         );
+        final rows = extentOf(tester, header(card));
         await tester.tap(header(card));
         await tester.pump();
         expect(folds.isOpen(card, ReportFixture.dailyCategory), isFalse);
+        expect(extentOf(tester, header(card)), lessThan(rows - 100));
         expect(scroll.offset, offset);
         expect((
           topOf(tester, header(card)),
@@ -376,7 +484,7 @@ void main() {
       }, variant: window);
 
       testWidgets('"Show less" in ${card.name} holds the clicked row; the '
-          'other column moves by what left', (tester) async {
+          'scroll moves by the rows that left', (tester) async {
         await pumpReport(tester, ReportFixture.report());
         await scrollPast(tester, labelOf(here), past: -200);
         await tester.tap(more(card));
@@ -394,15 +502,15 @@ void main() {
         final clicked = topOf(tester, more(card));
         final offset = scroll.offset;
         final other = topOf(tester, labelOf(across));
+        final extent = extentOf(tester, more(card));
 
         await tester.tap(more(card));
         await tester.pump();
         expect(topOf(tester, more(card)), closeTo(clicked, 1));
-        expect(scroll.offset, lessThan(offset - 400));
-        expect(
-          topOf(tester, labelOf(across)),
-          closeTo(other + offset - scroll.offset, 0.01),
-        );
+        final left = extent - extentOf(tester, more(card));
+        expect(left, greaterThan(400));
+        expect(offset - scroll.offset, closeTo(left, 1));
+        expect(topOf(tester, labelOf(across)), closeTo(other + left, 1));
         await tester.pump();
         expect(topOf(tester, more(card)), closeTo(clicked, 1));
         expect(tester.takeException(), isNull);
@@ -489,24 +597,212 @@ void main() {
     }, variant: window);
   });
 
-  testWidgets('a total\'s figure is 22 and bold on the Mac', (tester) async {
-    expect(ReportMetrics.tileValueSize, 22);
-    await pumpReport(tester, ReportFixture.report());
-    final figures = <TextStyle>{};
-    for (final text in tester.widgetList<RichText>(
-      find.descendant(
-        of: byId(SemanticsIds.reportTile('events')),
-        matching: find.byType(RichText),
-      ),
-    )) {
-      text.text.visitChildren((span) {
-        final style = span.style;
-        if (style?.fontSize == ReportMetrics.tileValueSize) {
-          figures.add(style!);
-        }
-        return true;
-      });
+  group('the card last acted in', () {
+    /// The button that marks [day]'s routine, in Missed.
+    Finder mark(int day) => byId(
+      SemanticsIds.reportRowPresence('e-daily', DateTime.utc(2026, 1, day)),
+    );
+
+    /// Months read at the top, Missed's rows in sight across from it.
+    Future<void> readMonths(WidgetTester tester) async {
+      await pumpReport(tester, ReportFixture.report());
+      await scrollPast(tester, labelOf('Months'), past: 2);
+      expect(topOf(tester, labelOf('Missed')), greaterThan(bodyTop(tester)));
+      expect(mark(1).hitTestable(), findsOneWidget);
     }
+
+    CalendarReport more() =>
+        ReportFixture.report(insights: const ['work', 'other']);
+
+    testWidgets('a click in the column that is not held holds its own card: a '
+        'run of marks never moves under the pointer', (tester) async {
+      await readMonths(tester);
+      final row = topOf(tester, mark(1));
+      final months = topOf(tester, labelOf('Months'));
+      // The second mark is made before the first one's report is there.
+      await tester.tap(mark(1));
+      await tester.tap(mark(2));
+      await pumpReport(tester, more());
+      expect(topOf(tester, mark(1)), closeTo(row, 0.01));
+      expect(topOf(tester, labelOf('Months')), greaterThan(months + 10));
+      await pumpReport(tester, ReportFixture.report());
+      expect(topOf(tester, mark(1)), closeTo(row, 0.01));
+
+      // Nothing was done since: what comes from elsewhere holds the reader.
+      await pumpReport(tester, more());
+      expect(topOf(tester, labelOf('Months')), closeTo(months, 0.01));
+      expect(topOf(tester, mark(1)), lessThan(row - 10));
+    }, variant: window);
+
+    testWidgets('a fold holds its card, by the pointer and by the keys', (
+      tester,
+    ) async {
+      final header = byId(
+        SemanticsIds.reportGroup(
+          ReportCard.missed.name,
+          ReportFixture.dailyCategory,
+        ),
+      );
+      await pumpReport(tester, ReportFixture.report());
+      await scrollPast(tester, labelOf('Records'));
+      final at = topOf(tester, header);
+      await tester.tap(header);
+      await tester.pump();
+      await pumpReport(tester, more());
+      expect(topOf(tester, header), closeTo(at, 0.01));
+
+      await scrollPast(tester, labelOf('Records'));
+      final back = topOf(tester, header);
+      Focus.of(
+        tester.element(
+          find.descendant(of: header, matching: find.byType(Text)).first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(
+        folds.isOpen(ReportCard.missed, ReportFixture.dailyCategory),
+        isTrue,
+      );
+      final offset = scroll.offset;
+      await pumpReport(tester, ReportFixture.report());
+      expect(scroll.offset, offset);
+      expect(topOf(tester, header), closeTo(back, 0.01));
+    }, variant: window);
+
+    testWidgets('where its column keeps no label, one across is held', (
+      tester,
+    ) async {
+      CalendarReport ending({bool cards = true}) => ReportFixture.report(
+        insights: cards ? const ['work'] : const ['work', 'other'],
+        trend: cards,
+        when: false,
+        balance: const {},
+        missed: cards ? null : const [],
+        ahead: const [],
+      );
+      await pumpReport(tester, ending());
+      await scrollPast(tester, labelOf('Missed'));
+      final missed = topOf(tester, labelOf('Missed'));
+      final (:text, :top) = [
+        for (final text in start)
+          (text: text, top: topOf(tester, labelOf(text))),
+      ].firstWhere((label) => label.top > missed);
+
+      await pumpReport(tester, ending(cards: false));
+      expect(labelsAt(tester, endLeft), isEmpty);
+      expect(topOf(tester, labelOf(text)), closeTo(top, 0.01));
+      expect(scroll.offset, greaterThan(0));
+    }, variant: window);
+  });
+
+  group('a body that crosses the width of two columns', () {
+    Future<void> resize(WidgetTester tester, double width) async {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pump();
+    }
+
+    for (final text in ['Months', 'Balance', 'Missed', 'Categories']) {
+      testWidgets('keeps $text in place, to one column and back', (
+        tester,
+      ) async {
+        await pumpReport(tester, ReportFixture.report());
+        await scrollPast(tester, labelOf(text), past: 4);
+        final top = topOf(tester, labelOf(text));
+        for (final width in [707.0, 1040.0, 600.0, 760.0]) {
+          await resize(tester, width);
+          expect(
+            topOf(tester, labelOf(text)),
+            closeTo(top, 0.5),
+            reason: 'at $width',
+          );
+          expect(
+            labelsAt(tester, startLeft),
+            width < 708 ? contains('Missed') : isNot(contains('Missed')),
+          );
+        }
+        await tester.pump();
+        expect(topOf(tester, labelOf(text)), closeTo(top, 0.5));
+        expect(tester.takeException(), isNull);
+      }, variant: window);
+    }
+
+    testWidgets('opens on the first card still, from the top', (tester) async {
+      await pumpReport(tester, ReportFixture.report());
+      for (final width in [700.0, 1040.0]) {
+        await resize(tester, width);
+        expect(scroll.offset, 0);
+      }
+    }, variant: window);
+
+    testWidgets('holds the next label where a saved view\'s goes beside the '
+        'page\'s', (tester) async {
+      await pumpReport(tester, ReportFixture.report(besideView: true));
+      final cards = find.byType(ReportTotalsCard);
+      scroll.jumpTo(topOf(tester, cards.last) - bodyTop(tester));
+      await tester.pump();
+      final records = topOf(tester, labelOf('Records'));
+      await resize(tester, 707);
+      expect(topOf(tester, labelOf('Records')), closeTo(records, 0.5));
+      expect(tester.takeException(), isNull);
+    }, variant: window);
+
+    testWidgets('keeps the focus in an end card and the menu of the last '
+        'group', (tester) async {
+      ReportCompare? picked;
+      Future<void> pump() => pumpReport(
+        tester,
+        ReportFixture.report(missed: const [], ahead: const []),
+        onCompare: (compare) => picked = compare,
+      );
+      await pump();
+      final row = byId(SemanticsIds.reportCompare);
+      await tester.ensureVisible(row);
+      await tester.pump();
+      final node = Focus.of(
+        tester.element(
+          find.descendant(of: row, matching: find.byType(Text)).first,
+        ),
+      )..requestFocus();
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isTrue);
+      await resize(tester, 700);
+      expect(node.hasPrimaryFocus, isTrue);
+      await resize(tester, 1040);
+      expect(node.hasPrimaryFocus, isTrue);
+
+      await tester.ensureVisible(row);
+      await tester.pump();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await resize(tester, 700);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.reportCompareLastYear),
+      );
+      await tester.pumpAndSettle();
+      expect(picked, ReportCompare.lastYear);
+    }, variant: window);
+  });
+
+  testWidgets('an insight\'s click brings its group to the top of the start '
+      'column', (tester) async {
+    final category = CalendarCategories.builtInSeeds[3].id;
+    await pumpReport(tester, ReportFixture.report(insights: [category]));
+    await tester.tap(byId(SemanticsIds.reportInsight(0)));
+    await tester.pumpAndSettle();
+    final header = byId(
+      SemanticsIds.reportGroup(ReportCard.categories.name, category),
+    );
+    expect(tester.getTopLeft(header).dx, startLeft);
+    expect(topOf(tester, header), closeTo(bodyTop(tester), 1));
+  }, variant: window);
+
+  testWidgets('a total\'s figure is 22 and bold on the Mac', (tester) async {
+    await pumpReport(tester, ReportFixture.report());
+    final figures = figuresOf(tester);
+    expect(figures.single.fontSize, 22);
     expect(figures.single.fontWeight, FontWeight.w700);
   }, variant: window);
 }
