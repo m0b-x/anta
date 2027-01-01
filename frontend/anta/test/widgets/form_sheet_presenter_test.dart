@@ -426,6 +426,21 @@ void main() {
         expect(at(anchor, height: 700).top, 537);
       });
 
+      test('moves up over one that leaves no room for a header and a row', () {
+        final least = FormMetrics.headerHeight + FormMetrics.rowMinHeight;
+        double topAt(double room) => at(
+          Rect.fromLTRB(300, 700, 328, 800 - 8 - 8 - room),
+          height: 300,
+        ).top;
+        expect(topAt(least), 800 - 8 - least);
+        expect(topAt(least - 1), 492);
+        // One that fits all the same is left under it.
+        expect(
+          at(const Rect.fromLTRB(300, 700, 328, 724), height: 60).top,
+          732,
+        );
+      });
+
       test('hangs under the title bar\'s own button beside the window\'s', () {
         expect(at(const Rect.fromLTWH(60, 12, 28, 28), buttonsEnd: 79).top, 48);
       });

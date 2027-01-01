@@ -143,24 +143,15 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   /// question is read as well, off the navigator that it has just opened on.
   Future<bool> _askBeforeQuit() async {
     final navigator = Navigator.of(context, rootNavigator: true);
-    final before = _topOf(navigator);
+    final before = topRouteOf(navigator);
     final leaving = _leave();
     // Already gone, it had nothing to ask, and what is on top now lay below.
-    final question = _isGone ? before : _topOf(navigator);
+    final question = _isGone ? before : topRouteOf(navigator);
     await leaving;
     if (!identical(question, before) && await question?.popped != true) {
       return false;
     }
     return _isGone;
-  }
-
-  static Route<dynamic>? _topOf(NavigatorState navigator) {
-    Route<dynamic>? top;
-    navigator.popUntil((route) {
-      top = route;
-      return true;
-    });
-    return top;
   }
 
   void _onDragStart(DragStartDetails details) {

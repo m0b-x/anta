@@ -58,8 +58,11 @@ enum FormSheetKind {
   bool get _fills => this == filler || this == form;
 
   /// Whether the Mac gives the sheet a height whatever it holds. A [form] is
-  /// as tall as its rows there and grows downwards; one whose body is an
-  /// `Expanded` takes the whole panel by that.
+  /// as tall as its rows there and grows downwards.
+  ///
+  /// One whose body holds an `Expanded` still fills the panel, and every form
+  /// does until its own slice makes that a `Flexible`: a description and a
+  /// linked view, which are one field, keep it.
   bool get _fillsCard => this == filler;
 
   /// Whether the sheet can stand beside what was clicked. One with typed text
@@ -92,6 +95,11 @@ enum FormPopoverSide {
 ///
 /// [tallest] is the height a popover is placed for where its content can grow
 /// to it, so that a switch in it moves nothing under the pointer.
+///
+/// An opener applies the answer in the turn in which its `await` returns,
+/// before any other wait. A click outside two steps confirms the second and
+/// then, one turn later, the first with what its opener made of that: an answer
+/// applied after a service, a setting or a frame comes too late, and is lost.
 Future<T?> showFormSheet<T>(
   BuildContext context, {
   required FormSheetKind kind,
@@ -330,8 +338,22 @@ class _Card extends InheritedWidget {
 
   final PopupRoute<dynamic> route;
 
-  static PopupRoute<dynamic>? routeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_Card>()?.route;
+  static PopupRoute<dynamic>? routeOf(BuildContext context) {
+    final card = elementOf(context);
+    return card == null ? null : (card.widget as _Card).route;
+  }
+
+  /// The card [context] is in, or was while it was there: a row can go while
+  /// what it opened is open. Null once the card has gone too.
+  static InheritedElement? elementOf(BuildContext context) {
+    if (context.mounted) {
+      _last[context] = context.getElementForInheritedWidgetOfExactType<_Card>();
+    }
+    final card = _last[context];
+    return card != null && card.mounted ? card : null;
+  }
+
+  static final Expando<InheritedElement> _last = Expando('sheet cards');
 
   @override
   bool updateShouldNotify(_Card oldWidget) => false;
@@ -350,13 +372,13 @@ Future<T?>? _showPopover<T>(
 ) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final open = FormPopoverRoute._open;
-  final below = open != null && identical(_AnchorPlace.cardOf(anchor), open)
+  final below = open != null && identical(_Card.routeOf(anchor), open)
       ? open
       : null;
   if (open != null && below == null) return null;
   final place = below?._anchor ?? _AnchorPlace.of(anchor, navigator, side);
   if (place == null) return null;
-  if (below != null) _giveKeysTo(anchor);
+  _giveKeysTo(anchor);
   return navigator.push(
     FormPopoverRoute<T>._(
       builder: builder,
@@ -378,7 +400,9 @@ Future<T?>? _showPopover<T>(
 }
 
 /// Gives the keys to the control at [anchor], which a click does not: they come
-/// back to it with the step back.
+/// back to it as what it opens closes (F23 of `docs/macos-calendar-forms.md`).
+/// A node round the anchor that holds other controls is no control, but a sheet
+/// or a page that listens for keys.
 void _giveKeysTo(BuildContext anchor) {
   if (!anchor.mounted) return;
   bool isInAnchor(FocusNode node) {
@@ -390,12 +414,14 @@ void _giveKeysTo(BuildContext anchor) {
     return isFound;
   }
 
-  final controls = FocusScope.of(
+  final inside = FocusScope.of(
     anchor,
     createDependency: false,
-  ).traversalDescendants.where(isInAnchor);
+  ).traversalDescendants.where(isInAnchor).firstOrNull;
+  final around = Focus.maybeOf(anchor, createDependency: false);
   final control =
-      controls.firstOrNull ?? Focus.maybeOf(anchor, createDependency: false);
+      inside ??
+      (around != null && around.traversalDescendants.isEmpty ? around : null);
   if (control == null || control.hasFocus) return;
   control.requestFocus();
 }
@@ -410,7 +436,8 @@ void _giveKeysTo(BuildContext anchor) {
 /// what has to cover a part of it covers the end: the labels are at the start.
 ///
 /// [FormPopoverSide.below] it, the two start at one edge, or end at one where
-/// the popover would else pass the window.
+/// the popover would else pass the window. Under an anchor too near the
+/// window's end for a header and a row it moves up over that, as beside one.
 ///
 /// [top] is where the open popover already stands: a content that grows leaves
 /// the header under the pointer and moves the bottom, until that is at the
@@ -427,12 +454,12 @@ Rect placeFormPopover({
 }) {
   final at = _movedInto(anchor, window);
   final left = _leftAt(at, window, size.width, side, isInPanel: isInPanel);
-  final highest = _highestAt(at, left, side, buttonsEnd);
+  final highest = _highestAt(at, window, left, side, buttonsEnd);
   final high = math.min(
     top ??
         switch (side) {
           FormPopoverSide.beside => at.top - ShellMetrics.popoverAnchorLift,
-          FormPopoverSide.below => highest,
+          FormPopoverSide.below => _under(at),
         },
     window.height - ShellMetrics.popoverWindowMargin - size.height,
   );
@@ -442,7 +469,7 @@ Rect placeFormPopover({
 /// The highest a popover at [anchor] may stand: the window's margin, and
 /// under the title bar where it reaches in under the window's own buttons,
 /// which end at [buttonsEnd] and are drawn over whatever the app has there.
-/// One below its anchor never covers it.
+/// One below its anchor does not cover it while a header and a row fit there.
 @visibleForTesting
 double highestFormPopover({
   required Size window,
@@ -454,6 +481,7 @@ double highestFormPopover({
   final at = _movedInto(anchor, window);
   return _highestAt(
     at,
+    window,
     _leftAt(at, window, ShellMetrics.popoverWidth, side, isInPanel: isInPanel),
     side,
     buttonsEnd,
@@ -462,15 +490,21 @@ double highestFormPopover({
 
 double _highestAt(
   Rect at,
+  Size window,
   double left,
   FormPopoverSide side,
   double buttonsEnd,
-) => switch (side) {
-  FormPopoverSide.beside =>
-    ShellMetrics.popoverWindowMargin +
-        (left < buttonsEnd ? AppBarMetrics.toolbarHeight : 0),
-  FormPopoverSide.below => (at.bottom + ShellMetrics.popoverGap).ceilToDouble(),
-};
+) {
+  final room = window.height - ShellMetrics.popoverWindowMargin - _under(at);
+  if (side == FormPopoverSide.below &&
+      room >= FormMetrics.headerHeight + FormMetrics.rowMinHeight) {
+    return _under(at);
+  }
+  return ShellMetrics.popoverWindowMargin +
+      (left < buttonsEnd ? AppBarMetrics.toolbarHeight : 0);
+}
+
+double _under(Rect at) => (at.bottom + ShellMetrics.popoverGap).ceilToDouble();
 
 double _leftAt(
   Rect at,
@@ -573,13 +607,12 @@ class _AnchorPlace {
   ) {
     final window = navigator.overlay!.context.findRenderObject()!;
     final isInPanel =
-        side == FormPopoverSide.beside && cardOf(anchor) is FormPanelRoute;
+        side == FormPopoverSide.beside &&
+        _Card.routeOf(anchor) is FormPanelRoute;
     final place = _AnchorPlace._(
       anchor,
       _boxOf(anchor),
-      isInPanel && anchor.mounted
-          ? _boxOf(anchor.getElementForInheritedWidgetOfExactType<_Card>()!)
-          : null,
+      isInPanel ? _boxOf(_Card.elementOf(anchor)!) : null,
       window,
       side,
       _seen[anchor],
@@ -592,12 +625,6 @@ class _AnchorPlace {
     final found = context.mounted ? context.findRenderObject() : null;
     return found is RenderBox ? found : null;
   }
-
-  /// The panel or the popover that [anchor] is in, or was while it was there.
-  static PopupRoute<dynamic>? cardOf(BuildContext anchor) =>
-      anchor.mounted ? _cards[anchor] = _Card.routeOf(anchor) : _cards[anchor];
-
-  static final Expando<PopupRoute<dynamic>> _cards = Expando('popover cards');
 
   /// A sheet's trip closes its popover and comes back to it, and by then the
   /// anchor can have gone: another day's event has another chip.
@@ -615,7 +642,8 @@ class _AnchorPlace {
   Rect? rect;
 
   void look() {
-    final row = _rectOf(_box);
+    // A row that has gone leaves its height; the panel it was in moves on.
+    final row = _rectOf(_box) ?? rect;
     if (row == null) return;
     final across = _rectOf(_panel) ?? row;
     rect = _seen[_anchor] = Rect.fromLTRB(
@@ -663,11 +691,14 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
        _tallest = tallest,
        _below = below;
 
-  /// The one that is open, the last step of it, null once it has begun to
-  /// close.
-  static FormPopoverRoute<dynamic>? _open;
+  /// Those that are open and have not begun to close, each step over the one
+  /// before it.
+  static final List<FormPopoverRoute<dynamic>> _stack = [];
 
-  static bool get isAnyOpen => _open != null;
+  /// The one that is seen.
+  static FormPopoverRoute<dynamic>? get _open => _stack.lastOrNull;
+
+  static bool get isAnyOpen => _stack.isNotEmpty;
 
   /// Where in the window the open one stands, null before it has been laid out.
   /// With none open it is where the last one stood, so that each that opens is
@@ -696,8 +727,19 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// The step before this one, null for the first.
   final FormPopoverRoute<dynamic>? _below;
 
-  /// What the sheet has told it holds.
-  _FormPopoverDraftState? _draft;
+  FormPopoverRoute<dynamic> get _first => _below?._first ?? this;
+
+  /// The last step of this one's.
+  FormPopoverRoute<dynamic>? get _last =>
+      _stack.where((route) => identical(route._first, _first)).lastOrNull;
+
+  /// What the sheet has told it holds, the innermost where one of its parts
+  /// tells for itself.
+  final List<_FormPopoverDraftState> _drafts = [];
+  _FormPopoverDraftState? get _draft => _drafts.lastOrNull;
+
+  /// What it was opened over.
+  Route<dynamic>? _previous;
 
   /// Where the card was last laid out.
   Rect? _card;
@@ -726,10 +768,30 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   @override
   bool get barrierDismissible => true;
 
+  /// A touched draft is one to whoever asks whether this may go unasked, such
+  /// as a notice that would close it on its way, as a `PopScope`'s form is.
+  @override
+  RoutePopDisposition get popDisposition =>
+      _holdsDraft ? RoutePopDisposition.doNotPop : super.popDisposition;
+
+  bool get _holdsDraft => _draft?.isTouched ?? false;
+
+  /// Its own ways out ask nothing all the same: Esc drops the draft.
+  @override
+  void onPopInvokedWithResult(bool didPop, T? result) {
+    if (!didPop &&
+        _holdsDraft &&
+        super.popDisposition != RoutePopDisposition.doNotPop) {
+      navigator!.pop(result);
+      return;
+    }
+    super.onPopInvokedWithResult(didPop, result);
+  }
+
   @override
   void install() {
     super.install();
-    _open = this;
+    _stack.add(this);
     _place.value = null;
     if (_below case final below?) {
       below._isCovered.value = true;
@@ -740,29 +802,27 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   }
 
   @override
+  void didChangePrevious(Route<dynamic>? previousRoute) {
+    _previous = previousRoute;
+    super.didChangePrevious(previousRoute);
+  }
+
+  @override
   void didComplete(T? result) {
-    if (identical(_open, this)) _giveBack();
+    final wasSeen = identical(_open, this);
+    _stack.remove(this);
+    if (wasSeen && _open != null) _place.value = _open!._card;
+    if (_leaving == null) _last?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
     super.didComplete(result);
-  }
-
-  void _giveBack() {
-    final below = _below;
-    if (below == null || !below.isActive) {
-      _open = null;
-      return;
-    }
-    _open = below;
-    _place.value = below._card;
-    if (_leaving == null) below._isCovered.value = false;
   }
 
   /// Its navigator can go with it open; what it stood beside goes too, and is
   /// not told.
   @override
   void dispose() {
-    if (identical(_open, this)) _open = null;
+    _stack.remove(this);
     _releaseQuit?.call();
     _isCovered.dispose();
     super.dispose();
@@ -775,15 +835,17 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// keeps what it holds, by doing what its Done would. One that holds nothing,
   /// is untouched or has its Done off closes with null. Answers whether all of
   /// them have gone.
-  static Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
+  Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
     _leaving = null;
     // One that stayed is seen again.
-    _open?._isCovered.value = false;
+    _last?._isCovered.value = false;
   });
 
-  static Future<bool> _leaveEach() async {
-    for (var step = _open; step != null; step = step._below) {
-      // The opener of the one before may have put something over it.
+  Future<bool> _leaveEach() async {
+    for (var step = _last; step != null; step = step._below) {
+      // The opener of the one before may have closed its own sheet with the
+      // answer, or put something over it.
+      if (!step.isActive) continue;
       if (!step.isCurrent) return false;
       if (step._draft?.toKeep case final keep?) {
         keep();
@@ -791,21 +853,34 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
         await step.navigator!.maybePop();
       }
       if (step.isActive) return false;
-      // An opener applies its answer after its await, and the Done of the step
-      // before carries that on: so not in this turn, nor in its microtasks.
-      await Future<void>.delayed(Duration.zero);
+      await _openersTurn();
     }
     return true;
   }
 
+  /// An opener applies its answer after its await, and the Done of the step
+  /// before carries that on: so not in this turn, nor in its microtasks.
+  static Future<void> _openersTurn() => Future<void>.delayed(Duration.zero);
+
   /// A quit is a click outside. Under a menu or a dialog the steps cannot be
   /// reached by one; then it waits for a draft, as it does for a form.
-  static Future<bool> _leaveForQuit() async {
-    final open = _open;
-    if (open == null || open.isCurrent || _leaving != null) return _leaveAll();
-    for (FormPopoverRoute<dynamic>? step = open; step != null;) {
-      if (step._draft?.toKeep != null) return false;
-      step = step._below;
+  ///
+  /// It waits for its user too where the opener answers what was kept with a
+  /// question of its own.
+  Future<bool> _leaveForQuit() async {
+    if (_leaving == null && !(_last?.isCurrent ?? true)) {
+      return !_stack.any(
+        (step) => identical(step._first, this) && step._draft?.toKeep != null,
+      );
+    }
+    final navigator = this.navigator!;
+    if (!await _leaveAll()) return false;
+    while (_previous?.isActive ?? false) {
+      final top = topRouteOf(navigator);
+      if (top is! PopupRoute || identical(top, _previous)) break;
+      await MacWindow.instance.show();
+      await top.popped;
+      await _openersTurn();
     }
     return true;
   }
@@ -899,6 +974,12 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
 ///
 /// Both are asked for at the key or the click, as
 /// `FormSheetFrame.primaryAction` is: a choice need not build this again.
+///
+/// A draft is kept through two promises. Done closes the sheet before it
+/// returns, which is checked in debug; and whoever opened the sheet applies the
+/// answer in the turn in which its `await` returns, before any other wait,
+/// which nothing can check. Where either waits, a click outside loses what was
+/// chosen without a word.
 class FormPopoverDraft extends StatefulWidget {
   const FormPopoverDraft({
     super.key,
@@ -907,8 +988,9 @@ class FormPopoverDraft extends StatefulWidget {
     required this.child,
   });
 
-  /// What Done calls, null while it is off. It closes the sheet in its own
-  /// turn: at one that does not, a click outside stops, and the sheet stays.
+  /// What Done calls, null while it is off, and where it would have to ask or
+  /// to wait first. At one that does not close the sheet before it returns a
+  /// click outside stops, and the sheet stays.
   final ValueGetter<VoidCallback?> primaryAction;
 
   /// Whether nothing was touched, and a click outside has nothing to keep.
@@ -929,23 +1011,56 @@ class _FormPopoverDraftState extends State<FormPopoverDraft> {
     super.initState();
     final card = _Card.routeOf(context);
     if (card is! FormPopoverRoute) return;
-    _popover = card.._draft = this;
+    _popover = card.._drafts.add(this);
     _keys = FormPrimaryKeys(
       route: () => card,
-      action: () => widget.primaryAction(),
+      action: () => identical(card._draft, this) ? _action : null,
     )..listen();
   }
 
   @override
   void dispose() {
     _keys?.dispose();
-    if (_popover case final popover? when identical(popover._draft, this)) {
-      popover._draft = null;
-    }
+    _popover?._drafts.remove(this);
     super.dispose();
   }
 
-  VoidCallback? get toKeep => widget.isClean() ? null : widget.primaryAction();
+  bool get isTouched => !widget.isClean();
+
+  VoidCallback? get toKeep => isTouched ? _action : null;
+
+  VoidCallback? get _action {
+    final done = widget.primaryAction();
+    if (done == null) return null;
+    return () {
+      done();
+      assert(_hasClosed());
+    };
+  }
+
+  /// Reported and not thrown, so that what follows goes as it does in release.
+  bool _hasClosed() {
+    if (_popover!.isActive) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: FlutterError.fromParts([
+            ErrorSummary('A FormPopoverDraft did not close with its Done.'),
+            ErrorDescription(
+              'Its primaryAction returned with the sheet still open, so a '
+              'click outside cannot keep what was chosen and a quit is refused.',
+            ),
+            ErrorHint(
+              'Pop the sheet with its answer before primaryAction returns, and '
+              'do what has to wait in the opener. While Done would ask for '
+              'more, primaryAction is null.',
+            ),
+          ]),
+          library: 'anta sheets',
+        ),
+      );
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) => widget.child;
@@ -976,22 +1091,31 @@ class FormPrimaryKeys {
     SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
   ];
 
-  void listen() => FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  /// Those that listen. Every one hears each press, the oldest first, and the
+  /// sheet under one that plays out is in front again.
+  static final List<FormPrimaryKeys> _listening = [];
 
-  void dispose() =>
-      FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
+  bool get _isPlayingOut => _route()?.isActive == false;
+
+  void listen() {
+    _listening.add(this);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  }
+
+  void dispose() {
+    _listening.remove(this);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
+  }
 
   KeyEventResult _onKeyEvent(KeyEvent event) {
     final pressed = _keys.any(
       (key) => key.accepts(event, HardwareKeyboard.instance),
     );
     if (!pressed) return KeyEventResult.ignored;
-    final route = _route();
-    if (!(route?.isCurrent ?? false)) {
-      return route?.isActive == false
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
+    if (_listening.any((sheet) => sheet._isPlayingOut)) {
+      return KeyEventResult.handled;
     }
+    if (!(_route()?.isCurrent ?? false)) return KeyEventResult.ignored;
     if (event is KeyDownEvent) {
       if (_action() case final action?) {
         _keepRepeatsOf(event.physicalKey);
@@ -1015,6 +1139,16 @@ class FormPrimaryKeys {
 
     focus.addEarlyKeyEventHandler(keep);
   }
+}
+
+/// What lies on top in [navigator], which does not say it itself.
+Route<dynamic>? topRouteOf(NavigatorState navigator) {
+  Route<dynamic>? top;
+  navigator.popUntil((route) {
+    top = route;
+    return true;
+  });
+  return top;
 }
 
 /// Names the popover [child] stands in by [title], for a screen reader that

@@ -13,6 +13,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/second_click_area.dart';
 
 import '../support/mac_layout_variant.dart';
@@ -46,7 +47,7 @@ void main() {
   /// click [outside].
   Future<_Page> open(
     WidgetTester tester, {
-    _Stub first = const _Stub('one'),
+    Widget first = const _Stub('one'),
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool isStill = false,
@@ -57,6 +58,7 @@ void main() {
   }) async {
     final page = _Page();
     addTearDown(page.rebuild.dispose);
+    addTearDown(page.isHere.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -75,32 +77,41 @@ void main() {
           ),
         ),
         home: Scaffold(
-          body: ValueListenableBuilder<int>(
-            valueListenable: page.rebuild,
-            builder: (context, count, _) => Stack(
+          body: ListenableBuilder(
+            listenable: Listenable.merge([page.rebuild, page.isHere]),
+            builder: (context, _) => Stack(
               children: [
-                Positioned(
-                  left: at.dx + count,
-                  top: at.dy + count,
-                  width: 100,
-                  height: 20,
-                  child: FormSheetAnchor(
-                    builder: (anchor, _) => InkWell(
-                      onTap: () async {
-                        page.result = await showFormSheet<String>(
-                          context,
-                          kind: kind,
-                          anchor: anchor,
-                          side: side,
-                          tallest: tallest,
-                          builder: (_) => first,
-                        );
-                        page.returned++;
+                if (page.isHere.value)
+                  Positioned(
+                    left: at.dx + page.rebuild.value,
+                    top: at.dy + page.rebuild.value,
+                    width: 100,
+                    height: 20,
+                    child: Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: (_, event) {
+                        page.heard.add(event);
+                        return KeyEventResult.ignored;
                       },
-                      child: const Text('open'),
+                      child: FormSheetAnchor(
+                        builder: (anchor, _) => InkWell(
+                          onTap: () async {
+                            page.result = await showFormSheet<String>(
+                              context,
+                              kind: kind,
+                              anchor: anchor,
+                              side: side,
+                              tallest: tallest,
+                              builder: (_) => first,
+                            );
+                            page.returned++;
+                            if (context.mounted) page.reply?.call(context);
+                          },
+                          child: const Text('open'),
+                        ),
+                      ),
                     ),
                   ),
-                ),
                 Positioned.fromRect(
                   rect: Rect.fromCenter(center: outside, width: 80, height: 40),
                   child: InkWell(
@@ -280,6 +291,14 @@ void main() {
       await tapOn(tester, 'next');
       await tapOn(tester, 'choose two');
       await clickOutside(tester);
+      expect(
+        tester.takeException(),
+        isFlutterError.having(
+          (error) => '$error',
+          'its words',
+          contains('before primaryAction returns'),
+        ),
+      );
       expect(find.text('two: [two]'), findsOneWidget);
       await press(tester, LogicalKeyboardKey.escape);
       expectBack('[]');
@@ -301,6 +320,86 @@ void main() {
       await tester.pump();
       expect(find.text('two: []', skipOffstage: false), findsNothing);
       expect(find.text('one: [one]'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isFlutterError);
+      expectBack('[one]');
+      expect(page.returned, 0);
+    }, variant: mac);
+
+    testWidgets('a step that its own opener closes with the answer is passed '
+        'over by a click outside', (tester) async {
+      final page = await open(
+        tester,
+        first: _Stub(
+          'one',
+          next: _Stub(
+            'two',
+            next: const _Stub('three'),
+            then: (context) => Navigator.of(context).pop('jump'),
+          ),
+        ),
+      );
+      await tapOn(tester, 'next');
+      await tapOn(tester, 'next');
+      await tapOn(tester, 'choose three');
+      await clickOutside(tester);
+      expect(popover, findsNothing);
+      expect((page.returned, page.result), (1, '[jump]'));
+    }, variant: mac);
+
+    testWidgets('a step that its opener has put a question over stays', (
+      tester,
+    ) async {
+      final page = await open(
+        tester,
+        first: const _Stub('one', next: second, then: _askOver),
+      );
+      await tapOn(tester, 'next');
+      await tapOn(tester, 'choose two');
+      await clickOutside(tester);
+      expect(find.text('question'), findsOneWidget);
+      expect(page.returned, 0);
+      await press(tester, LogicalKeyboardKey.escape);
+      expectBack('[[two]]');
+    }, variant: mac);
+
+    testWidgets('touched, it answers as one that may not go unasked, covered '
+        'too', (tester) async {
+      await open(tester, first: first);
+      RoutePopDisposition of(String text) => ModalRoute.of(
+        tester.element(find.textContaining(text, skipOffstage: false)),
+      )!.popDisposition;
+      expect(of('one:'), RoutePopDisposition.pop);
+      await tapOn(tester, 'choose one');
+      expect(of('one:'), RoutePopDisposition.doNotPop);
+      await tapOn(tester, 'next');
+      expect(of('one:'), RoutePopDisposition.doNotPop);
+      expect(of('two:'), RoutePopDisposition.pop);
+    }, variant: mac);
+
+    testWidgets('of two in one sheet the inner counts while it is there', (
+      tester,
+    ) async {
+      final hasInner = ValueNotifier(true);
+      addTearDown(hasInner.dispose);
+      final page = await open(tester, first: _TwoDrafts(hasInner: hasInner));
+      await commandEnter(tester);
+      expect(page.result, 'inner');
+      await tapOn(tester, 'open');
+      hasInner.value = false;
+      await tester.pumpAndSettle();
+      await clickOutside(tester);
+      expect((page.returned, page.result), (2, 'outer'));
+    }, variant: mac);
+
+    testWidgets('⌘W, which hides the window, leaves it as it is', (
+      tester,
+    ) async {
+      final page = await open(tester);
+      await tapOn(tester, 'choose one');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pumpAndSettle();
       expectBack('[one]');
       expect(page.returned, 0);
@@ -364,7 +463,27 @@ void main() {
       expect(page.returned, 0);
     }, variant: mac);
 
-    testWidgets('held down it takes the second step alone', (tester) async {
+    testWidgets('held down it is no key of the page under it', (tester) async {
+      final page = await open(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(page.result, '[]');
+      expect(
+        Focus.of(tester.element(find.text('open'))).hasPrimaryFocus,
+        isTrue,
+      );
+      page.heard.clear();
+      for (var repeat = 0; repeat < 3; repeat++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      }
+      expect(page.heard, isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      expect(page.heard, isNotEmpty);
+    }, variant: mac);
+
+    testWidgets('its repeats are no press of the first step', (tester) async {
       final page = await open(tester, first: first);
       await tapOn(tester, 'next');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
@@ -492,6 +611,56 @@ void main() {
       );
     }, variant: mac);
 
+    testWidgets('the keys come back from the first to the control that was '
+        'clicked', (tester) async {
+      final page = await open(tester);
+      await press(tester, LogicalKeyboardKey.escape);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await clickOutside(tester);
+      expect(page.returned, 2);
+      expect(
+        Focus.of(tester.element(find.text('open'))).hasPrimaryFocus,
+        isTrue,
+      );
+    }, variant: mac);
+
+    testWidgets('the keys do not go to a page that listens round a control '
+        'without any', (tester) async {
+      final page = FocusNode();
+      addTearDown(page.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            focusNode: page,
+            child: Scaffold(
+              body: Column(
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('button')),
+                  const Text('label'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final label = tester.element(find.text('label'));
+      unawaited(
+        showFormSheet<void>(
+          label,
+          kind: FormSheetKind.subSheet,
+          anchor: label,
+          builder: (_) => const SizedBox(height: 60),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(popover, findsNothing);
+      expect(page.hasPrimaryFocus, isFalse);
+    }, variant: mac);
+
     testWidgets('what it opens without an anchor, and a dialog, lies over it', (
       tester,
     ) async {
@@ -587,29 +756,173 @@ void main() {
       expect(popover, findsOneWidget);
     }, variant: mac);
 
-    testWidgets('under reduced motion the two come and go the same', (
-      tester,
-    ) async {
+    testWidgets('under reduced motion both are gone at once with a click '
+        'outside', (tester) async {
       final page = await open(tester, first: first, isStill: true);
       await tapOn(tester, 'next');
       await tapOn(tester, 'choose two');
-      await tapOn(tester, 'Done');
-      expectBack('[[two]]');
-      await tapOn(tester, 'next');
-      await clickOutside(tester);
+      await tester.tapAt(outside);
+      // The second's turn, the first's, and the frame without them.
+      for (var turn = 0; turn < 3; turn++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(find.byType(_Stub, skipOffstage: false), findsNothing);
       expect((page.returned, page.result), (1, '[[two]]'));
     }, variant: mac);
 
-    testWidgets('in German at the zoom 2.0 both fit their width', (
+    testWidgets('its anchor gone with a step open, both stay and go back where '
+        'they were', (tester) async {
+      final page = await open(tester, first: first);
+      final one = tester.getRect(popover);
+      await tapOn(tester, 'next');
+      page.isHere.value = false;
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1200, 760);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(popover).topLeft, one.topLeft);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(tester.getRect(popover), one);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(page.returned, 1);
+    }, variant: mac);
+
+    testWidgets('under a menu and under a tooltip Esc is theirs', (
       tester,
     ) async {
-      await open(tester, first: first, locale: const Locale('de'), zoom: 2);
-      expect(tester.getSize(popover).width, 320);
+      await open(tester, first: first);
       await tapOn(tester, 'next');
-      expect(tester.getSize(popover).width, 320);
+      unawaited(
+        showMenu<void>(
+          context: tester.element(find.text('two: []')),
+          position: const RelativeRect.fromLTRB(300, 300, 300, 300),
+          items: const [PopupMenuItem(child: Text('entry'))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('entry'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.text('entry'), findsNothing);
+      expect(find.text('two: []'), findsOneWidget);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: outside);
+      await mouse.moveTo(
+        tester.getCenter(find.byIcon(Icons.arrow_back_rounded)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final tooltip = find.text(AppLocalizationsEn().back);
+      expect(tooltip, findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(tooltip, findsNothing);
+      expect(find.text('two: []'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expectBack('[]');
+    }, variant: mac);
+
+    testWidgets('a message stands beside it where it reaches down to that, and '
+        'in the middle again with the first', (tester) async {
+      await open(
+        tester,
+        first: const _Stub('one', next: _Stub('two', rows: 30)),
+      );
+      await tapOn(tester, 'next');
+      OverlaySnackbar.show(tester.element(find.text('two: []')), 'said');
+      await tester.pumpAndSettle();
+      Rect bar() => tester.getRect(
+        find.descendant(
+          of: find.byType(OverlaySnackbarBody),
+          matching: find.byType(PhysicalModel),
+        ),
+      );
+      expect(bar().left, greaterThanOrEqualTo(tester.getRect(popover).right));
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(bar().center.dx, 640);
+    }, variant: mac);
+
+    testWidgets('in German at the zoom 2.0 nothing overflows, and ← has its '
+        'name', (tester) async {
+      await open(tester, first: first, locale: const Locale('de'), zoom: 2);
+      await tapOn(tester, 'next');
       expect(find.byTooltip(AppLocalizationsDe().back), findsOneWidget);
       expect(tester.takeException(), isNull);
     }, variant: const MacLayoutVariant(surface: Size(700, 480)));
+  });
+
+  /// Has the window's calls answered, and gives their names.
+  List<String> answerWindow(WidgetTester tester) {
+    final calls = <String>[];
+    const channel = MethodChannel(MacWindow.channelName);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    return calls;
+  }
+
+  Future<List<bool>> quit(WidgetTester tester) async {
+    final answers = <bool>[];
+    unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+    await tester.pumpAndSettle();
+    return answers;
+  }
+
+  group('a quit over a page', () {
+    testWidgets('keeps what two steps hold, one of them closed by its own '
+        'opener, and goes on', (tester) async {
+      final page = await open(
+        tester,
+        first: _Stub(
+          'one',
+          next: second,
+          then: (context) => Navigator.of(context).pop('jump'),
+        ),
+      );
+      await tapOn(tester, 'next');
+      await tapOn(tester, 'choose two');
+      expect(await quit(tester), [true]);
+      expect((page.returned, page.result), (1, 'jump'));
+    }, variant: mac);
+
+    testWidgets('waits for what the opener asks in reply, with the window in '
+        'front', (tester) async {
+      final calls = answerWindow(tester);
+      final page = await open(tester);
+      page.reply = _askOver;
+      await tapOn(tester, 'choose one');
+      final answers = await quit(tester);
+      expect(page.result, '[one]');
+      expect(find.text('question'), findsOneWidget);
+      expect(answers, isEmpty);
+      expect(calls, [MacWindow.showMethod]);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(answers, [true]);
+    }, variant: mac);
+
+    testWidgets('has nothing to wait for once the window has closed or its '
+        'navigator gone', (tester) async {
+      await open(tester, first: first);
+      await tapOn(tester, 'next');
+      expect(QuitGuard.instance.isEmpty, isFalse);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(QuitGuard.instance.isEmpty, isFalse);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(QuitGuard.instance.isEmpty, isTrue);
+
+      // As it begins to close, and not only once it has faded out.
+      await tapOn(tester, 'open');
+      navigatorKey.currentState!.pop();
+      expect(QuitGuard.instance.isEmpty, isTrue);
+      await tester.pumpAndSettle();
+
+      await tapOn(tester, 'open');
+      await tapOn(tester, 'next');
+      await tester.pumpWidget(const SizedBox());
+      expect(QuitGuard.instance.isEmpty, isTrue);
+      expect(FormPopoverRoute.isAnyOpen, isFalse);
+    }, variant: mac);
   });
 
   group('over a form', () {
@@ -621,10 +934,7 @@ void main() {
       bool isHugging = true,
     }) async {
       final form = _Form();
-      const channel = MethodChannel(MacWindow.channelName);
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (_) async => null);
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      answerWindow(tester);
       await open(tester);
       await press(tester, LogicalKeyboardKey.escape);
       unawaited(
@@ -678,12 +988,85 @@ void main() {
       expect((form.value, form.asked), ('[[two]]', 0));
     }, variant: mac);
 
-    Future<List<bool>> quit(WidgetTester tester) async {
-      final answers = <bool>[];
-      unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+    testWidgets('the row gone, a wider window puts it beside the panel again', (
+      tester,
+    ) async {
+      final form = await openForm(tester);
+      await tapOn(tester, 'pick');
+      tester.view.physicalSize = const Size(700, 480);
       await tester.pumpAndSettle();
-      return answers;
+      form.hasRow.value = false;
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(popover).left, 888);
+    }, variant: mac);
+
+    for (final gap in const [20, 100]) {
+      testWidgets('a second ⌘↩ after $gap ms, as it fades, does not save the '
+          'form', (tester) async {
+        final form = await openForm(tester);
+        await tapOn(tester, 'pick');
+        await tapOn(tester, 'choose one');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump(Duration(milliseconds: gap));
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isTrue);
+        await tester.pumpAndSettle();
+        expect((form.value, form.saved), ('[one]', 0));
+        // Gone, it holds nothing back.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        expect(form.saved, 1);
+      }, variant: mac);
     }
+
+    /// A form of its own over a window that holds `[one]`, over the first form.
+    Future<({_Form under, _Form over})> openFormOver(
+      WidgetTester tester,
+    ) async {
+      final under = await openForm(tester);
+      await tapOn(tester, 'pick');
+      await tapOn(tester, 'choose one');
+      final over = _Form();
+      unawaited(
+        showFormSheet<void>(
+          tester.element(find.text('one: [one]')),
+          kind: FormSheetKind.contentForm,
+          builder: (_) => _FormStub(form: over, step: first, isHugging: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(panel, findsNWidgets(2));
+      return (under: under, over: over);
+    }
+
+    testWidgets('a quit closes a clean form that lies over a draft, and keeps '
+        'that into the form under it', (tester) async {
+      final forms = await openFormOver(tester);
+      expect(await quit(tester), [false]);
+      expect(panel, findsOneWidget);
+      expect(popover, findsNothing);
+      expect(forms.over.asked, 0);
+      expect((forms.under.value, forms.under.asked), ('[one]', 1));
+    }, variant: mac);
+
+    testWidgets('a quit asks a touched form that lies over a draft first, and '
+        'keeps the draft once that has gone', (tester) async {
+      final forms = await openFormOver(tester);
+      forms.over.value = 'touched';
+      expect(await quit(tester), [false]);
+      expect((forms.over.asked, forms.under.asked), (1, 0));
+      expect(panel, findsNWidgets(2));
+      expect(popover, findsOneWidget);
+
+      forms.over.isLeft = true;
+      expect(await quit(tester), [false]);
+      expect((forms.over.asked, forms.under.asked), (2, 1));
+      expect(forms.under.value, '[one]');
+      expect(popover, findsNothing);
+    }, variant: mac);
 
     testWidgets('a quit keeps the draft into the form, which then asks', (
       tester,
@@ -715,6 +1098,7 @@ void main() {
       await tapOn(tester, 'pick');
       await tapOn(tester, 'choose one');
       expect(await quit(tester), [false]);
+      expect(tester.takeException(), isFlutterError);
       expect(find.text('one: [one]'), findsOneWidget);
     }, variant: mac);
 
@@ -793,6 +1177,17 @@ void main() {
       expect(tester.getRect(popover), const Rect.fromLTRB(100, 528, 420, 792));
     }, variant: mac);
 
+    testWidgets('below an anchor at the window\'s end it stands over that, '
+        'whole', (tester) async {
+      await open(
+        tester,
+        kind: FormSheetKind.filler,
+        side: FormPopoverSide.below,
+        at: const Offset(100, 750),
+      );
+      expect(tester.getRect(popover), const Rect.fromLTWH(100, 328, 320, 464));
+    }, variant: mac);
+
     testWidgets('it is placed for its tallest, and a switch in it leaves its '
         'top', (tester) async {
       await open(
@@ -833,6 +1228,47 @@ class _Page {
   /// How often what lies under the click outside was pressed.
   int pressed = 0;
   final ValueNotifier<int> rebuild = ValueNotifier(0);
+
+  /// Whether the button that opens the sheet is there.
+  final ValueNotifier<bool> isHere = ValueNotifier(true);
+
+  /// The keys that came to the button.
+  final List<KeyEvent> heard = [];
+
+  /// What the opener does once it has its answer.
+  void Function(BuildContext context)? reply;
+}
+
+void _askOver(BuildContext context) => unawaited(
+  showDialog<void>(context: context, builder: (_) => const Text('question')),
+);
+
+/// A sheet with a draft and a part of it that has one of its own.
+class _TwoDrafts extends StatelessWidget {
+  const _TwoDrafts({required this.hasInner});
+
+  final ValueNotifier<bool> hasInner;
+
+  Widget _draft(BuildContext context, String answer, Widget child) =>
+      FormPopoverDraft(
+        primaryAction: () =>
+            () => Navigator.of(context).pop(answer),
+        isClean: () => false,
+        child: child,
+      );
+
+  @override
+  Widget build(BuildContext context) => _draft(
+    context,
+    'outer',
+    ValueListenableBuilder(
+      valueListenable: hasInner,
+      builder: (context, hasInner, _) {
+        const body = SizedBox(height: 120);
+        return hasInner ? _draft(context, 'inner', body) : body;
+      },
+    ),
+  );
 }
 
 /// A sheet with a draft, the list of what was chosen in it, and a row that
@@ -846,6 +1282,7 @@ class _Stub extends StatefulWidget {
     this.grown = 0,
     this.isLive = false,
     this.isAsking = false,
+    this.then,
   });
 
   final String name;
@@ -860,6 +1297,9 @@ class _Stub extends StatefulWidget {
 
   /// Whether Done asks for more and does not close it.
   final bool isAsking;
+
+  /// What it does once it has the answer of [next].
+  final void Function(BuildContext context)? then;
 
   @override
   State<_Stub> createState() => _StubState();
@@ -891,7 +1331,9 @@ class _StubState extends State<_Stub> {
       anchor: anchor,
       builder: (_) => widget.next!,
     );
-    if (answer != null && mounted) setState(() => _draft.add(answer));
+    if (answer == null || !mounted) return;
+    setState(() => _draft.add(answer));
+    widget.then?.call(context);
   }
 
   @override
@@ -945,7 +1387,12 @@ class _StubState extends State<_Stub> {
 class _Form {
   String? value;
   int asked = 0;
+  int saved = 0;
+
+  /// Whether its question is answered by leaving it.
+  bool isLeft = false;
   final ValueNotifier<int> rows = ValueNotifier(1);
+  final ValueNotifier<bool> hasRow = ValueNotifier(true);
 }
 
 /// A guarded form of one row that opens [step].
@@ -981,14 +1428,18 @@ class _FormStubState extends State<_FormStub> {
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          Builder(
-            key: _rowKey,
-            builder: (anchor) => InkWell(
-              onTap: () => _pick(anchor),
-              child: const SizedBox(
-                height: 40,
-                width: double.infinity,
-                child: Text('pick'),
+          ValueListenableBuilder(
+            valueListenable: widget.form.hasRow,
+            builder: (_, hasRow, row) => hasRow ? row! : const SizedBox(),
+            child: Builder(
+              key: _rowKey,
+              builder: (anchor) => InkWell(
+                onTap: () => _pick(anchor),
+                child: const SizedBox(
+                  height: 40,
+                  width: double.infinity,
+                  child: Text('pick'),
+                ),
               ),
             ),
           ),
@@ -1001,7 +1452,12 @@ class _FormStubState extends State<_FormStub> {
     );
     return FormSheetFrame(
       chrome: const FormSheetHandle(),
-      onLeave: () async => widget.form.asked++,
+      onLeave: () async {
+        widget.form.asked++;
+        if (widget.form.isLeft) Navigator.of(context).pop();
+      },
+      primaryAction: () =>
+          () => widget.form.saved++,
       isClean: () => widget.form.value == null,
       onDismiss: () => Navigator.of(context).pop(),
       body: [
