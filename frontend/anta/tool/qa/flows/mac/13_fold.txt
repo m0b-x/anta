@@ -4,14 +4,16 @@
 # the row and put it back.
 # - The click on the page lands on a note's row and must open nothing: it
 #   closes the sidebar and goes no further. The page is out of the tree while
-#   the sidebar lies over it, so it is a point: 700,300 is 350,150 where a dp
-#   is two pixels, and a row of All notes either way.
+#   the sidebar lies over it, so it is a point: 540,300 is 270,150 where a dp
+#   is two pixels, on the end of the note's row that the sidebar leaves free.
+#   Where it is one the point is in the empty column after the list, and shows
+#   the closing alone.
 # - Escape and that click go through AppKit, as a real key and click do.
 # - Hide Sidebar comes to lie under the pointer that pressed Show Sidebar, and
 #   Flutter's first Escape would go to its tooltip: the pointer moves off it.
 window size 900x700
 wait id:shell-sidebar-show
-expect id:shell-content --absent id:sidebar-list
+expect id:shell-list --absent id:sidebar-list
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 expect id:sidebar-list id:sidebar-root
 shot 13_over
@@ -21,7 +23,7 @@ tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
 hover id:sidebar-calendar --settle 400
 window key escape --wait-gone id:sidebar-list
 tap id:shell-sidebar-show --wait id:sidebar-hide --settle 400
-window click 700,300 --wait-gone id:sidebar-list
+window click 540,300 --wait-gone id:sidebar-list
 expect "January" id:shell-sidebar-show --absent id:editor-body
 window size 1280x800
 wait id:sidebar-hide

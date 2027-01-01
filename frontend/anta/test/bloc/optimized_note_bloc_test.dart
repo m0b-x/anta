@@ -252,6 +252,34 @@ void main() {
       expect(idsIn(bloc.state).last, 'n039');
       await bloc.close();
     });
+
+    test('follows the list, which a refresh answered after a page that came '
+        'meanwhile puts back to fewer', () async {
+      final bloc = await openedOnPageOne();
+      final page = storage.loadGate = Completer<void>();
+      bloc.add(const LoadMoreNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      final refresh = storage.loadGate = Completer<void>();
+      bloc.add(const RefreshNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      storage.loadGate = null;
+
+      page.complete();
+      await pumpEventQueue();
+      expect(idsIn(bloc.state), hasLength(40));
+      refresh.complete();
+      await pumpEventQueue();
+      expect(idsIn(bloc.state), hasLength(20));
+
+      storage.loads.clear();
+      bloc.add(const LoadMoreNotes(folderId: 'f1'));
+      await pumpEventQueue();
+      expect(storage.loads, [(page: 2, pageSize: 20)]);
+      expect(idsIn(bloc.state), [
+        for (final note in storage.all.take(40)) note.id,
+      ]);
+      await bloc.close();
+    });
   });
 
   group('reloading a list that has grown', () {
@@ -316,6 +344,135 @@ void main() {
 
       expect(storage.loads, [(page: 1, pageSize: 40)]);
       await bloc.close();
+    });
+  });
+
+  group('another order, asked for while the list is read in the one before', () {
+    for (final (what, event) in [
+      ('refresh', const RefreshNotes(folderId: 'f1')),
+      (
+        'load',
+        const LoadNotesPaginated(
+          folderId: 'f1',
+          pageSize: 20,
+          sortOrder: NotesSortOrder.createdAsc,
+        ),
+      ),
+    ]) {
+      for (final (how, asked) in [
+        (
+          'asked for anew',
+          const LoadNotesPaginated(
+            folderId: 'f1',
+            pageSize: 20,
+            sortOrder: NotesSortOrder.titleAsc,
+          ),
+        ),
+        (
+          'come back to',
+          const ReturnToNotes(
+            folderId: 'f1',
+            sortOrder: NotesSortOrder.titleAsc,
+            pages: 1,
+          ),
+        ),
+      ]) {
+        for (final isFirst in [true, false]) {
+          test('is not answered by that $what, which comes '
+              '${isFirst ? 'before' : 'after'} its own, $how', () async {
+            final bloc = await openedOnPageOne();
+            final before = storage.loadGate = Completer<void>();
+            bloc.add(event);
+            await pumpEventQueue();
+            final own = storage.loadGate = Completer<void>();
+            bloc.add(asked);
+            await pumpEventQueue();
+            storage.loadGate = null;
+
+            final answers = <OptimizedNoteState>[];
+            final states = bloc.stream.listen(answers.add);
+            // A read answers with what is stored as it is let go. Neither
+            // brings the rows on hand, which would be no answer to hear.
+            final rows = storage.all.reversed.toList();
+            final otherRows = [...storage.all.skip(1), storage.all.first];
+            storage.all = isFirst ? otherRows : rows;
+            (isFirst ? before : own).complete();
+            await pumpEventQueue();
+            storage.all = isFirst ? rows : otherRows;
+            (isFirst ? own : before).complete();
+            await pumpEventQueue();
+            expect(answers, hasLength(1));
+            expect(idsIn(bloc.state).first, rows.first.id);
+            await states.cancel();
+            await bloc.close();
+          });
+        }
+      }
+    }
+
+    test('keeps its rows though that load fails after them, and shows the '
+        'failure of its own', () async {
+      final bloc = await openedOnPageOne();
+      final before = storage.loadGate = Completer<void>();
+      bloc.add(
+        const LoadNotesPaginated(
+          folderId: 'f1',
+          pageSize: 20,
+          sortOrder: NotesSortOrder.createdAsc,
+        ),
+      );
+      await pumpEventQueue();
+      storage.loadGate = null;
+      const asked = LoadNotesPaginated(
+        folderId: 'f1',
+        pageSize: 20,
+        sortOrder: NotesSortOrder.titleAsc,
+      );
+      bloc.add(asked);
+      await pumpEventQueue();
+      final rows = bloc.state;
+      expect(rows, isA<OptimizedNoteLoaded>());
+      before.completeError(StateError('storage unavailable'));
+      await pumpEventQueue();
+      expect(bloc.state, same(rows));
+
+      storage.failNextLoads = 1;
+      bloc.add(asked);
+      await pumpEventQueue();
+      expect(bloc.state, isA<OptimizedNoteError>());
+      await bloc.close();
+    });
+
+    test('shows the failure where neither that load nor its own brings rows, '
+        'whichever fails first', () async {
+      for (final isFirst in [true, false]) {
+        final bloc = await openedOnPageOne();
+        final before = storage.loadGate = Completer<void>();
+        bloc.add(
+          const LoadNotesPaginated(
+            folderId: 'f1',
+            pageSize: 20,
+            sortOrder: NotesSortOrder.createdAsc,
+          ),
+        );
+        await pumpEventQueue();
+        final own = storage.loadGate = Completer<void>();
+        bloc.add(
+          const ReturnToNotes(
+            folderId: 'f1',
+            sortOrder: NotesSortOrder.titleAsc,
+            pages: 1,
+          ),
+        );
+        await pumpEventQueue();
+        storage.loadGate = null;
+        for (final load in isFirst ? [before, own] : [own, before]) {
+          load.completeError(StateError('storage unavailable'));
+          await pumpEventQueue();
+        }
+        expect(bloc.state, isA<OptimizedNoteError>(), reason: '$isFirst');
+        await bloc.close();
+      }
     });
   });
 
@@ -627,6 +784,42 @@ void main() {
         await bloc.close();
       },
     );
+
+    // On a phone one bloc serves every page. A subfolder's was left while its
+    // notes were still being read, and the page beneath has its rows; or
+    // another page lay over this one during its own first load, whose answer
+    // is still to come.
+    for (final (whose, loading) in [('another list\'s', 'f2'), ('its', 'f1')]) {
+      test('a return that fails over $whose load says nothing', () async {
+        final bloc = await openedOnPageOne();
+        final gate = Completer<void>();
+        storage.loadGate = gate;
+        bloc.add(LoadNotesPaginated(folderId: loading, pageSize: 20));
+        await pumpEventQueue();
+        expect(bloc.state, OptimizedNoteLoading(folderId: loading));
+        final seen = <OptimizedNoteState>[];
+        final sub = bloc.stream.listen(seen.add);
+
+        storage.failNextLoads = 1;
+        bloc.add(
+          const ReturnToNotes(
+            folderId: 'f1',
+            sortOrder: NotesSortOrder.updatedDesc,
+            pages: 1,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(storage.failNextLoads, 0, reason: 'the return read, and failed');
+        expect(seen, isEmpty);
+
+        gate.complete();
+        await pumpEventQueue();
+        expect(bloc.state, isA<OptimizedNoteLoaded>());
+        await sub.cancel();
+        await bloc.close();
+      });
+    }
 
     test(
       'a peek answers the notes and neither emits nor moves the aim',

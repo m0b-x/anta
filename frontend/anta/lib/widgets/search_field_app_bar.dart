@@ -13,7 +13,8 @@ import 'toolbar_ends.dart';
 
 /// The bar a page wears while it is searching in place: a field where its
 /// title was, the scope chips under it, and a back arrow that leaves search
-/// rather than the page.
+/// rather than the page. Not for a list in a column of the Mac's shell, which
+/// is searched from the window's own field.
 ///
 /// It replaces the host's whole first sliver instead of dressing up a large
 /// title bar: `SliverAppBar.large` builds its `title` twice, so a [TextField]
@@ -55,11 +56,18 @@ class SearchFieldAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final chips = SearchScopeChips(
+      folderScope: folderScope,
+      selected: selectedScope,
+      labelsInUse: labelsInUse,
+      selectedLabels: selectedLabels,
+    );
     final showsChips = SearchScopeChips.shows(
       folderScope: folderScope,
       labelsInUse: labelsInUse,
     );
 
+    // Over the Mac's whole window a page searches by this bar too.
     return ToolbarEndsInset(
       child: SliverAppBar(
         pinned: true,
@@ -94,12 +102,7 @@ class SearchFieldAppBar extends StatelessWidget {
                 preferredSize: const Size.fromHeight(
                   SearchScopeChips.preferredHeight,
                 ),
-                child: SearchScopeChips(
-                  folderScope: folderScope,
-                  selected: selectedScope,
-                  labelsInUse: labelsInUse,
-                  selectedLabels: selectedLabels,
-                ),
+                child: chips,
               ),
       ),
     );

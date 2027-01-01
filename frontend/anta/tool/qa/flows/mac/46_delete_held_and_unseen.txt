@@ -1,0 +1,45 @@
+# One press of ⌘⌫ takes one row however long it is held, and none that nobody
+# has seen to be the one.
+# - The setting that asks first is off here: a question would end a held key by
+#   itself.
+# - `window key` goes through AppKit, as the keyboard's does. Flutter has it
+#   before the menu bar, and with `--hold` it repeats.
+# - Notes stand here as January, Session 2, Session 1. The last names Session 2
+#   in its text, so that one is asked for by a word of its own, Deadlift.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/basic.json --setting confirm_delete=false
+window show
+window size 1280x800
+wait id:sidebar-list
+tap id:sidebar-all-notes --wait id:all-notes-more
+wait "January"
+
+# A menu opened with the pointer takes the ring away and leaves the keys where
+# they were. The press shows the row then, and only the next one deletes it.
+key down
+menu Edit --has "*Delete ⌘⌫"
+tap id:all-notes-more --wait id:list-menu-refresh
+window key escape --wait-gone id:list-menu-refresh
+menu Edit --has "Delete ⌘⌫"
+window key cmd+backspace --hold 1000
+menu Edit --has "*Delete ⌘⌫"
+expect "January" "Deadlift" "Session 1"
+shot 46_shown
+window key cmd+backspace --hold 1000
+wait "January" --gone
+expect "Deadlift" "Session 1"
+
+# Chosen in the menu bar it does the same, but for a closed window: that comes
+# back first, and the note is still in it. The app hears of the close a quarter
+# of a second after it, and the list has its keys again a moment after the
+# window is back.
+menu Edit --has "*Delete ⌘⌫"
+window close --settle 800
+menu Edit --choose "Delete"
+window --expect visible --settle 800
+expect "Deadlift" "Session 1"
+menu Edit --has "*Delete ⌘⌫"
+menu Edit --choose "Delete"
+wait "Deadlift" --gone
+expect "Session 1"
+errors --strict

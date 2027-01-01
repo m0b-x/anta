@@ -20,6 +20,7 @@ import 'package:anta/widgets/folder_sliver_app_bar.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
 import 'package:anta/widgets/search_field_app_bar.dart';
+import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/selection_app_bar.dart';
 import 'package:anta/widgets/shell_back_button.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
@@ -103,20 +104,6 @@ void main() {
       ),
       first: find.byType(TextField),
       last: find.byIcon(Icons.clear),
-    ),
-    'SearchFieldAppBar': (
-      page: Builder(
-        builder: (_) => sliver(
-          SearchFieldAppBar(
-            search: search,
-            hintText: 'Search',
-            selectedScope: const SearchScope.everywhere(),
-            onLeave: () {},
-          ),
-        ),
-      ),
-      first: find.byType(BackButtonIcon),
-      last: find.byType(TextField),
     ),
     'a raw bar in the wrapper': (
       page: bar(
@@ -581,6 +568,7 @@ void main() {
     testWidgets("asks the page's PopScopes", (tester) async {
       var asked = 0;
       await shell.pump(tester);
+      unawaited(shell.open(alertsPlace));
       shell.cover(
         PopScope(
           canPop: false,
@@ -666,7 +654,7 @@ void main() {
         expectNoPhoneControl();
         expect(find.byType(ShellBackButton), findsNothing);
 
-        unawaited(shell.open(recentPlace, page: settings('Beneath')));
+        unawaited(shell.open(calendarPlace, page: settings('Beneath')));
         shell.cover(KeyedSubtree(key: UniqueKey(), child: page));
         await tester.pumpAndSettle();
         expectNoPhoneControl();
@@ -740,11 +728,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(backId, findsOneWidget);
-      final field = tester.element(find.byType(TextField));
+      final typed = find.descendant(
+        of: find.byType(SearchAppBar),
+        matching: find.byType(TextField),
+      );
+      final field = tester.element(typed);
       ColumnSeat(shell.controller, ShellColumn.detail, beneath).leave();
       await tester.pumpAndSettle();
       expect(backId, findsNothing);
-      expect(tester.element(find.byType(TextField)), same(field));
+      expect(tester.element(typed), same(field));
     });
 
     testWidgets("stays beside a folder bar's large title", (tester) async {
@@ -865,7 +857,8 @@ void main() {
             SemanticsIds.shellDetail,
             count: count,
             start: 22,
-            end: 12,
+            // Before the window's search field.
+            end: leading == null ? 220 : 160,
             gap: 4,
           );
           await tester.pumpWidget(const SizedBox());
@@ -971,6 +964,78 @@ void main() {
       expect(
         tester.getSize(find.byIcon(Icons.search)),
         Size.square(AppBarMetrics.glyphSize),
+      );
+    });
+  });
+
+  group('the text zoom', () {
+    Widget doubled(BuildContext context, Widget? child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: const TextScaler.linear(2)),
+      child: child!,
+    );
+    const ten = TextStyle(fontSize: 10);
+    // An action's: an `AppBar` clamps no more than its title.
+    const page = Scaffold(
+      appBar: SettingsAppBar(
+        title: 'Title',
+        actions: [Text('Action', style: ten)],
+      ),
+      body: Text('Body', style: ten),
+    );
+
+    testWidgets('of a seated bar ends at 1.34 in all of it, and the page under '
+        'it has the whole', (tester) async {
+      final shell = ShellHarness();
+      await shell.pump(tester, builder: doubled);
+      unawaited(shell.open(alertsPlace, page: page));
+      await tester.pumpAndSettle();
+      expect(
+        drawnSize(tester, find.text('Title')),
+        closeTo(AppBarMetrics.titleFontSize * 1.34, 0.01),
+      );
+      expect(drawnSize(tester, find.text('Action')), closeTo(13.4, 0.01));
+      expect(drawnSize(tester, find.text('Body')), 20);
+    });
+
+    testWidgets('of a bar on the phone ends nowhere but in its title', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: doubled,
+          home: page,
+        ),
+      );
+      expect(drawnSize(tester, find.text('Action')), 20);
+    });
+
+    testWidgets('of the chips on the phone is the bar\'s, with nothing around '
+        'them that follows the keyboard', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: sliver(
+            SearchFieldAppBar(
+              search: search,
+              hintText: 'Search',
+              selectedScope: const SearchScope.everywhere(),
+              folderScope: const FolderScope(folderId: 'f', name: 'Chip'),
+              onLeave: () {},
+            ),
+          ),
+        ),
+      );
+      InheritedElement? media(Finder finder) => tester
+          .element(finder)
+          .getElementForInheritedWidgetOfExactType<MediaQuery>();
+      expect(
+        media(find.byType(SearchScopeChips)),
+        same(media(find.byType(BackButtonIcon))),
       );
     });
   });

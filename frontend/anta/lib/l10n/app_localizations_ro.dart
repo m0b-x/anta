@@ -2414,6 +2414,18 @@ class AppLocalizationsRo extends AppLocalizations {
   String get createFromBarBelow => 'Folosește bara de jos pentru a adăuga';
 
   @override
+  String get noNoteOpen => 'Nicio notiță deschisă';
+
+  @override
+  String get refreshList => 'Reîmprospătează';
+
+  @override
+  String get showSubfolders => 'Afișează subdosarele';
+
+  @override
+  String get hideSubfolders => 'Ascunde subdosarele';
+
+  @override
   String get newFolder => 'Folder nou';
 
   @override
@@ -2441,6 +2453,34 @@ class AppLocalizationsRo extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String noteCountOrMore(int count) {
+    return '$count+ de notițe';
+  }
+
+  @override
+  String notesInAllFolders(String notes) {
+    return '$notes în toate folderele';
+  }
+
+  @override
+  String selectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selectate',
+      few: '$count selectate',
+      one: '1 selectat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clickRowsToSelect => 'Fă clic pe rânduri pentru a le selecta';
+
+  @override
+  String get clearSelection => 'Anulează selecția';
 
   @override
   String folderAndNoteCount(String folders, String notes) {
@@ -15478,6 +15518,15 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuSave => 'Salvați';
 
   @override
+  String get menuRename => 'Redenumiți…';
+
+  @override
+  String get menuMoveToFolder => 'Mutați în folder…';
+
+  @override
+  String get menuLabel => 'Etichetă';
+
+  @override
   String get menuImport => 'Importați…';
 
   @override
@@ -15500,6 +15549,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get menuPaste => 'Lipiți';
+
+  @override
+  String get menuDelete => 'Ștergeți';
 
   @override
   String get menuSelectAll => 'Selectați tot';
@@ -15551,6 +15603,15 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get menuTwoWeeks => '2 săptămâni';
+
+  @override
+  String get menuSortNotesBy => 'Sortați notițele după';
+
+  @override
+  String get menuSortFoldersBy => 'Sortați folderele după';
+
+  @override
+  String get menuRefresh => 'Reîmprospătați';
 
   @override
   String get menuPreviewNote => 'Previzualizați notița';

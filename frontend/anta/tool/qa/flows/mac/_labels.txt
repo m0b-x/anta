@@ -3,16 +3,42 @@
 # import gives both a fresh id, so they are named by their titles.
 Money
 January
-# Its folder with a folder in it.
+# Its folder with a folder in it, that folder and a note there, and the folders
+# 08_back, 14_message and 42_sidebar_folders make.
 Training
+Week 1
+Session 1
+Day 1
+Week 9
 # Flutter's own menu over a text field, whose rows take no id.
 Copy
-# A row of the root's own menu, which has no id.
-Settings
-# All notes' search button, which has no id: 09_pointer says why it is the
-# one to hover over.
-Search all notes
-# The titles of the two note lists, which have no id of their own: each is
-# read as the second match (--nth 1), after the sidebar row of that name.
+# The part of All notes' count that its sidebar row, its line and its title's
+# tooltip all have: 09_pointer.
+3 note
+# The titles of the two note lists, which have no id of their own. The sidebar's
+# row of the first says its count as well, so the name alone is the title;
+# Recent's is the second match (--nth 1), after its row.
 All notes
 Recent
+# What 41_row_menu gives its note: a label, which the row speaks, and a name.
+Red label
+February
+# 42_sidebar_folders: the empty folder and the name it gets, what the sidebar's
+# row of the moved one says, which its list's title does not, and what has no id:
+# the entry of an open folder's own menu that moves it, and the message's button
+# that takes that back.
+Inbox
+Errands
+Day 1, No notes
+Move to folder
+Undo
+# 43_picking_and_keys: how many rows are picked, which the list's title and the
+# column beside it say.
+1 selected
+2 selected
+3 selected
+# 44_search: a second note, and the tag in January as the open note says it.
+Session 2
+Search tag: #food
+# 46_delete_held_and_unseen: what no note but Session 2 says.
+Deadlift

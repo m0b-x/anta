@@ -384,8 +384,11 @@ class QaAgent {
               throw QaAgentException(message, kind: AgentErrorKinds.usage),
         );
         await _onNativeTextInput(
-          () =>
-              _probe(channel, 'probeKey', {'key': key, 'modifiers': modifiers}),
+          () => _probe(channel, 'probeKey', {
+            'key': key,
+            'modifiers': modifiers,
+            'seconds': _int(request, AgentKeys.holdMs, 0) / 1000,
+          }),
         );
         await _settle();
       case AgentWindowActions.size:

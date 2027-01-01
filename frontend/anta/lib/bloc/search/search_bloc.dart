@@ -34,6 +34,10 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   final NoteStorageService _noteService;
   final FolderStorageService _folderService;
 
+  /// How many hits either pass lists at most, for a surface that has room for
+  /// more than the service's own two numbers.
+  final int? _hitLimit;
+
   /// Bumped by every handler that changes what should be on screen, and
   /// re-checked immediately before each `emit` that follows an await.
   ///
@@ -72,9 +76,11 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     required FolderSearchService searchService,
     required NoteStorageService noteService,
     required FolderStorageService folderService,
+    int? hitLimit,
   }) : _searchService = searchService,
        _noteService = noteService,
        _folderService = folderService,
+       _hitLimit = hitLimit,
        super(const SearchState()) {
     on<SearchOpened>(_onOpened);
     on<SearchLabelsPrimed>(_onLabelsPrimed);
@@ -429,7 +435,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     } catch (e, stackTrace) {
       _logError('Listing labelled notes failed', e, stackTrace);
       if (generation != _generation) return;
-      emit(state.copyWith(isSearching: false));
+      emit(state.copyWith(isSearching: false, hasFailed: true));
     }
   }
 
@@ -450,7 +456,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           query,
           folderIds: folderIds,
           labels: state.labels,
-          limit: FolderSearchService.quickHitLimit,
+          limit: _hitLimit ?? FolderSearchService.quickHitLimit,
         ),
         _labelsInUseIf(reloadLabels, folderIds),
       ).wait;
@@ -474,7 +480,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     } catch (e, stackTrace) {
       _logError('Quick search failed', e, stackTrace);
       if (generation != _generation) return;
-      emit(state.copyWith(isSearching: false));
+      emit(state.copyWith(isSearching: false, hasFailed: true));
     }
   }
 
@@ -494,6 +500,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           filter: folderIds == null && labels.isEmpty
               ? null
               : SearchFilter(folderIds: folderIds, labels: labels),
+          limit: _hitLimit ?? FolderSearchService.fullHitLimit,
         ),
         _labelsInUseIf(reloadLabels, folderIds),
       ).wait;
@@ -518,7 +525,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     } catch (e, stackTrace) {
       _logError('Search failed', e, stackTrace);
       if (generation != _generation) return;
-      emit(state.copyWith(isSearching: false));
+      emit(state.copyWith(isSearching: false, hasFailed: true));
     }
   }
 
@@ -559,6 +566,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
           labelledTotal: 0,
           isSearching: false,
           stillIndexing: false,
+          hasFailed: false,
         ),
       );
       _dropColoursNoLongerOffered(offered);
@@ -657,6 +665,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         labelledTotal: labelledTotal,
         isSearching: false,
         stillIndexing: stillIndexing,
+        hasFailed: false,
       ),
     );
     _dropColoursNoLongerOffered(offered);

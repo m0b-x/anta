@@ -11,7 +11,9 @@ used (~3 s on an M-series Mac, ~30 s on the Windows PC) and runs the binary
 after that: a verb costs about 30 ms of startup instead of ~2 s of JIT. When a
 file under `tool/qa/` changes, the next verb rebuilds itself first
 (`qa: sources changed since qa.exe was built — rebuilding…`) and then serves
-the verb. `qa build-exe` forces it; `QA_NO_SELF_REBUILD=1` turns it off;
+the verb — that one still with the old code, the new build from the next verb
+on, so force it with `qa build-exe` before a pass that is to prove a change of
+the tool. `QA_NO_SELF_REBUILD=1` turns it off;
 `dart run tool/qa/qa.dart <verb>` still works everywhere and never
 self-rebuilds.
 

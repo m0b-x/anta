@@ -1,0 +1,29 @@
+# A right-click on a note's row opens its actions and not the note: its Label
+# is a second menu, whose colour the row then wears, and its Rename asks for a
+# name the list then has.
+# - The menu is open once its last entry is there, and the second one once a
+#   swatch is, which the first has none of.
+# - The row speaks its label after its name, and none is red before the pick.
+# - The note's own text begins with its old name, which the row's second line
+#   goes on showing: that the new one is there is what the rename comes to.
+# - The folder is opened by its row in the list, its name's second match after
+#   the sidebar's.
+tap id:sidebar-root --wait id:create-folder
+tap "Money" --nth 1 --wait "January"
+expect "January" --absent "Red label"
+click "January" --secondary --wait id:row-action-delete
+expect id:row-action-select id:row-action-rename id:row-action-label id:row-action-move id:row-action-send-copy id:note-row-chart --absent id:row-action-share --absent id:editor-body
+shot 41_menu
+tap id:row-action-label --wait id:label-swatch-red
+expect id:label-swatch-none id:label-swatch-pink --absent id:row-action-delete
+shot 41_label
+tap id:label-swatch-red --wait-gone id:label-swatch-red
+expect "Red label" "January" --timeout 10
+click "January" --secondary --wait id:row-action-rename
+tap id:row-action-rename --wait id:sheet-confirm
+clear
+type "February"
+tap id:sheet-confirm --wait "February"
+expect "Red label" id:create-note id:sidebar-list --absent id:sheet-confirm --absent id:editor-body
+shot 41_renamed
+errors --strict

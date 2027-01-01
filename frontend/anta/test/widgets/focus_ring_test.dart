@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
@@ -422,6 +423,7 @@ void main() {
     }
 
     await shell.pump(tester);
+    unawaited(shell.open(calendarPlace));
     await cover();
     await tabTo(tester, back);
     final (rect, corners) = lines(tester).single;

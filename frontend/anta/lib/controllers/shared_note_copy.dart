@@ -22,12 +22,15 @@ import '../widgets/overlay_snackbar.dart';
 /// the partner's note — and one line says it no longer follows the source.
 /// A title the folder already holds says so and copies nothing.
 ///
-/// [partnerName] is the name the caller already holds; null reads it.
+/// [partnerName] is the name the caller already holds; null reads it. Where
+/// [context] outlives the row that asked, [isThere] says whether the note is
+/// still in its list once the folder is picked; without it nothing is copied.
 /// Returns the copy, or null when nothing was copied.
 Future<NoteMetadata?> copySharedNoteToMine(
   BuildContext context,
   NoteMetadata note, {
   String? partnerName,
+  ValueGetter<bool>? isThere,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   // The picker lists none of the partner's folders.
@@ -38,6 +41,7 @@ Future<NoteMetadata?> copySharedNoteToMine(
     purpose: FolderPickPurpose.copy,
   );
   if (target == null || target.isEmpty || !context.mounted) return null;
+  if (!(isThere?.call() ?? true)) return null;
 
   // The app's own, which outlive the page that asked: a copy made after it
   // left — the partner's note un-shared under the open picker, a Back mid
