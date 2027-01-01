@@ -1617,8 +1617,15 @@ void main() {
       testWidgets('back closes it onto the row, the list where it was', (
         tester,
       ) async {
+        emitEvents([recentDaily]);
         final robot = OverviewRobot(tester);
-        await openList(robot, surface: const Size(412, 915));
+        await openList(
+          robot,
+          surface: const Size(412, 915),
+          period: const OverviewRollingPeriod(
+            OverviewRollingPreset.last12Months,
+          ),
+        );
         // Mid-list, a daily row mid-view: the list opens landed on today
         // (D7), so a step up leaves rows above and below.
         await robot.scrollListTo(robot.listOffset - 200);
@@ -1631,7 +1638,7 @@ void main() {
                 w.properties.identifier == SemanticsIds.overviewList,
           ),
         );
-        final rows = find.text('Leg day').hitTestable();
+        final rows = find.text('Recent').hitTestable();
         final tapped = rows.evaluate().reduce(
           (a, b) =>
               (tester.getCenter(find.byWidget(a.widget)).dy -
@@ -1654,8 +1661,8 @@ void main() {
         expect(robot.isOpen, isTrue);
         expect(robot.listOffset, offset);
         final row = find.descendant(
-          of: find.bySemanticsIdentifier(SemanticsIds.overviewRow('e1', day)),
-          matching: find.text('Leg day'),
+          of: find.bySemanticsIdentifier(SemanticsIds.overviewRow('r1', day)),
+          matching: find.text('Recent'),
         );
         expect(tester.getTopLeft(row).dy, top);
       });
