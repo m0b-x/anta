@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart'
     show FilteringTextInputFormatter, LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
@@ -8171,6 +8172,25 @@ void main() {
       }
     });
 
+    testWidgets('is the phone\'s on the Mac too where its button stands in no '
+        'header', (tester) async {
+      useMacLayout(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Center(
+            child: FormHeaderTextButton(label: 'Keep', onPressed: () {}),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(TextButton)).height, 48);
+      expect(drawn(tester, 'Keep').text.style!.fontWeight, FontWeight.w500);
+
+      await pump(tester, header());
+      expect(tester.getSize(find.byType(TextButton)).height, 28);
+      expect(drawn(tester, 'Done').text.style!.fontWeight, FontWeight.w600);
+    });
+
     testWidgets('has an action of 48 on the phone', (tester) async {
       await pump(tester, header());
       expect(tester.getSize(find.byType(TextButton)).height, 48);
@@ -8213,6 +8233,26 @@ void main() {
         }
       });
     }
+
+    testWidgets('cuts a title too long for a popover\'s line on the Mac, and '
+        'neither its ✕ nor its action', (tester) async {
+      useMacLayout(tester);
+      const title = 'Every second Wednesday and the last Friday of the month';
+      for (final zoom in [1.0, 2.0]) {
+        await pump(tester, header(), zoom: zoom);
+        final close = tester.getRect(find.byType(IconButton));
+        final action = tester.getRect(find.byType(TextButton));
+
+        await pump(tester, header(title: title), zoom: zoom);
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(find.byType(FormSheetHeader)).height, 52);
+        expect(drawn(tester, title).didExceedMaxLines, isTrue);
+        expect(tester.getRect(find.text(title)).right, action.left);
+        expect(tester.getRect(find.byType(IconButton)), close);
+        expect(tester.getRect(find.byType(TextButton)), action);
+        expect(drawn(tester, 'Done').didExceedMaxLines, isFalse);
+      }
+    });
 
     for (final stack in [false, true]) {
       testWidgets('gives the title\'s place to a bar, and keeps the title as '
@@ -8345,6 +8385,41 @@ void main() {
       );
     });
 
+    testWidgets('gives its whole self as the anchor at 2.0 too, on the Mac', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final row = FormPickerRow(
+        glyph: Icons.repeat,
+        label: 'Opens',
+        value: 'Every second Wednesday and the last Friday of the month',
+        onOpen: open,
+      );
+      Future<Size> pumpAt(double zoom) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery.withClampedTextScaling(
+              minScaleFactor: zoom,
+              maxScaleFactor: zoom,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(width: 288, child: row),
+                ),
+              ),
+            ),
+          ),
+        );
+        return tester.getSize(find.byWidget(row));
+      }
+
+      final size = await pumpAt(1);
+      expect((await pumpAt(2)).height, greaterThan(size.height));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Opens'));
+      expect(rectOf(given!), tester.getRect(find.byWidget(row)));
+    });
+
     testWidgets('opens nothing while it is off', (tester) async {
       await tester.pumpWidget(
         host(FormPickerRow(label: 'Opens', enabled: false, onOpen: open)),
@@ -8451,6 +8526,200 @@ void main() {
       await tester.pump();
       expect(hasKeys(tester, 'After'), isTrue);
     });
+
+    /// A row that is built anew by [change] and then pressed: on its own, and
+    /// with a small window beside it that is left again.
+    Future<void> expectKeysOnRow(
+      WidgetTester tester, {
+      required Widget Function(FormRowOpener onOpen, {required bool isBefore})
+      row,
+      Future<void> Function()? change,
+    }) async {
+      useMacLayout(tester);
+      FormRowOpener onOpen = open;
+      var isBefore = true;
+      late StateSetter set;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                set = setState;
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 360,
+                    child: row(onOpen, isBefore: isBefore),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      set(() => isBefore = false);
+      await tester.pump();
+      set(() => isBefore = true);
+      await tester.pump();
+      await change?.call();
+
+      await tester.tap(find.text('Opens'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(given, isNotNull);
+      expect(hasKeys(tester, 'Opens'), isTrue);
+
+      FocusManager.instance.primaryFocus!.unfocus();
+      set(
+        () => onOpen = (anchor) => showFormSheet<void>(
+          anchor,
+          kind: FormSheetKind.subSheet,
+          anchor: anchor,
+          builder: (_) => const SizedBox(height: 120, child: Text('window')),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Opens'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.text('window'), findsOneWidget);
+      expect(hasKeys(tester, 'Opens'), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('window'), findsNothing);
+      expect(hasKeys(tester, 'Opens'), isTrue);
+    }
+
+    testWidgets('has the keys on the Mac and not its switch, which was there '
+        'before it', (tester) async {
+      var isOn = true;
+      await expectKeysOnRow(
+        tester,
+        row: (onOpen, {required isBefore}) => StatefulBuilder(
+          builder: (context, setState) => FormPickerSwitchRow(
+            glyph: Icons.summarize_rounded,
+            label: 'Opens',
+            caption: '09:00',
+            value: isOn,
+            dimOff: true,
+            onOpen: onOpen,
+            onChanged: (value) => setState(() => isOn = value),
+          ),
+        ),
+        change: () async {
+          await tester.tap(find.byType(Switch), kind: PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+        },
+      );
+      expect(isOn, isFalse);
+    });
+
+    testWidgets('has the keys on the Mac and not its Clear, which was there '
+        'before it', (tester) async {
+      await expectKeysOnRow(
+        tester,
+        row: (onOpen, {required isBefore}) => FormPickerRow(
+          label: 'Opens',
+          value: 'Never',
+          enabled: isBefore,
+          onOpen: onOpen,
+          trailingButton: FormTrailingButton(
+            icon: Icons.close_rounded,
+            tooltip: 'Clear',
+            onPressed: () {},
+          ),
+        ),
+      );
+    });
+
+    testWidgets('has the keys on the Mac as an action too', (tester) async {
+      await expectKeysOnRow(
+        tester,
+        row: (onOpen, {required isBefore}) =>
+            FormActionRow(glyph: Icons.add, label: 'Opens', onOpen: onOpen),
+      );
+    });
+
+    group('settleFormFocus on the Mac', () {
+      /// A field that has the keys, over [control].
+      Future<void> pumpUnderField(WidgetTester tester, Widget control) async {
+        useMacLayout(tester);
+        field = FocusNode();
+        addTearDown(field.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  TextField(focusNode: field),
+                  control,
+                ],
+              ),
+            ),
+          ),
+        );
+        field.requestFocus();
+        await tester.pump();
+      }
+
+      testWidgets('finds the control round a context inside it', (
+        tester,
+      ) async {
+        late BuildContext inside;
+        await pumpUnderField(
+          tester,
+          TextButton(
+            onPressed: () {},
+            child: Builder(
+              builder: (context) {
+                inside = context;
+                return const Text('Opens');
+              },
+            ),
+          ),
+        );
+        settleFormFocus(inside);
+        await tester.pump();
+        expect(hasKeys(tester, 'Opens'), isTrue);
+      });
+
+      testWidgets('finds the control that is all there is at a context round '
+          'it', (tester) async {
+        late BuildContext round;
+        await pumpUnderField(
+          tester,
+          Builder(
+            builder: (context) {
+              round = context;
+              return TextButton(onPressed: () {}, child: const Text('Opens'));
+            },
+          ),
+        );
+        settleFormFocus(round);
+        await tester.pump();
+        expect(hasKeys(tester, 'Opens'), isTrue);
+      });
+
+      testWidgets('leaves them where they are for a row with a button and no '
+          'well of its own', (tester) async {
+        late BuildContext row;
+        await pumpUnderField(
+          tester,
+          Builder(
+            builder: (context) {
+              row = context;
+              return Row(
+                children: [
+                  const Expanded(child: Text('Opens')),
+                  TextButton(onPressed: () {}, child: const Text('Clear')),
+                ],
+              );
+            },
+          ),
+        );
+        settleFormFocus(row);
+        await tester.pump();
+        expect(field.hasFocus, isTrue);
+      });
+    });
   });
 
   group('a weekday\'s circle', () {
@@ -8460,6 +8729,7 @@ void main() {
       double zoom = 1,
       double width = 288,
       bool enabled = true,
+      String localeName = 'en',
     }) => tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -8476,7 +8746,7 @@ void main() {
               width: width,
               child: FormWeekdayRow(
                 weekdays: const {DateTime.monday},
-                localeName: 'en',
+                localeName: localeName,
                 enabled: enabled,
                 identifierOf: (weekday) => 'day-$weekday',
                 onToggle: (_) {},
@@ -8507,16 +8777,28 @@ void main() {
       expect(mark(tester, 1), isNull);
     });
 
-    testWidgets('is 28 in a cell of 40 on the Mac, and its letter of 12 stops '
-        'growing at 1.34', (tester) async {
-      useMacLayout(tester);
-      await pump(tester, zoom: 2);
-      expect(tester.getSize(cell(1)).height, 40);
-      expect(tester.getSize(cell(1)).width, closeTo(38.9, 0.1));
-      expect(tester.getSize(inCell(1, Container)), const Size.square(28));
-      expect(letter(tester, 1).text.style!.fontSize, 12);
-      expect(letter(tester, 1).textScaler.scale(1), 1.34);
-    });
+    for (final localeName in ['en', 'de', 'ro']) {
+      testWidgets('is 28 in a cell of 40 on the Mac, and its letter of 12 '
+          'stops growing at 1.34 ($localeName)', (tester) async {
+        useMacLayout(tester);
+        await initializeDateFormatting(localeName);
+        await pump(tester, zoom: 2, localeName: localeName);
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(cell(1)).height, 40);
+        expect(tester.getSize(cell(1)).width, closeTo(38.9, 0.1));
+        expect(tester.getSize(inCell(1, Container)), const Size.square(28));
+        expect(letter(tester, 1).text.style!.fontSize, 12);
+        expect(letter(tester, 1).textScaler.scale(1), 1.34);
+        for (var weekday = 1; weekday <= 7; weekday++) {
+          final drawn = letter(tester, weekday);
+          expect(
+            drawn.getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(28),
+          );
+          expect(drawn.getMaxIntrinsicHeight(28), lessThanOrEqualTo(28));
+        }
+      });
+    }
 
     testWidgets('has the pointer\'s tint on the Mac, and the cell has none', (
       tester,

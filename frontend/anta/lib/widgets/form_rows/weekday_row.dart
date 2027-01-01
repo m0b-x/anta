@@ -115,17 +115,6 @@ class _WeekdayCellState extends State<_WeekdayCell> {
   }
 
   @override
-  void didUpdateWidget(_WeekdayCell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Ahead of the ink well's own, which would be heard while this builds.
-    if (!MacLayout.active) return;
-    _states.removeListener(_onStates);
-    _states.update(WidgetState.disabled, widget.onTap == null);
-    if (widget.onTap == null) _states.update(WidgetState.pressed, false);
-    _states.addListener(_onStates);
-  }
-
-  @override
   void dispose() {
     _states.dispose();
     super.dispose();

@@ -538,6 +538,10 @@ class FormHeaderHairline {
 /// sheet's Edit. One widget rather than three hand-rolled `TextButton`s so
 /// the sheets in the detail loop share one size, one weight and one inset;
 /// the filled button stays the editor's alone, because it is the commit.
+///
+/// The Mac's height and weight are a [FormSheetHeader]'s to give. One that
+/// stands in a body (the ring screen's Keep) has the phone's there too, for no
+/// bar holds it to a toolbar's height.
 class FormHeaderTextButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -570,15 +574,20 @@ class FormHeaderTextButton extends StatelessWidget {
     this.color,
   });
 
-  static TextStyle? _textStyle(ThemeData theme) =>
+  static TextStyle? _textStyle(ThemeData theme, {bool isInHeader = true}) =>
       theme.textTheme.labelLarge?.copyWith(
         fontSize: FormMetrics.headerActionFontSize,
-        fontWeight: FormMetrics.headerActionFontWeight,
+        fontWeight: isInHeader
+            ? FormMetrics.headerActionFontWeight
+            : FontWeight.w500,
       );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Asked once a build: a button does not move between a header and a body.
+    final isInHeader =
+        context.findAncestorWidgetOfExactType<FormSheetHeader>() != null;
     final Widget text = Text(
       label,
       maxLines: 1,
@@ -590,11 +599,16 @@ class FormHeaderTextButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color ?? theme.colorScheme.primary,
-        minimumSize: Size(0, FormMetrics.headerActionHeight),
+        minimumSize: Size(
+          0,
+          isInHeader
+              ? FormMetrics.headerActionHeight
+              : kMinInteractiveDimension,
+        ),
         padding: FormMetrics.headerActionPadding,
         // macOS's own is compact, which would take 8 off the height.
         visualDensity: MacLayout.active ? VisualDensity.standard : null,
-        textStyle: _textStyle(theme),
+        textStyle: _textStyle(theme, isInHeader: isInHeader),
       ),
       child: name == null && hint == null
           ? text

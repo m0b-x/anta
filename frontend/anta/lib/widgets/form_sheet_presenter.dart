@@ -16,6 +16,7 @@ import '../core/mac_layout.dart';
 import '../services/mac_window.dart';
 import '../services/quit_guard.dart';
 import '../utils/second_click.dart';
+import 'focus_ring.dart';
 
 /// What a sheet is on the phone: which route flags it opens with, and who
 /// bounds its height. On the Mac every kind is the same panel, and the kind
@@ -379,7 +380,7 @@ Future<T?>? _showPopover<T>(
   if (open != null && below == null && !isInFront) return null;
   final place = below?._anchor ?? _AnchorPlace.of(anchor, navigator, side);
   if (place == null) return null;
-  _giveKeysTo(anchor);
+  giveKeysTo(anchor);
   return navigator.push(
     FormPopoverRoute<T>._(
       builder: builder,
@@ -401,30 +402,64 @@ Future<T?>? _showPopover<T>(
 }
 
 /// Gives the keys to the control at [anchor], which a click does not: they come
-/// back to it as what it opens closes (F23 of `docs/macos-calendar-forms.md`).
-/// A node round the anchor that holds other controls is no control, but a sheet
-/// or a page that listens for keys.
-void _giveKeysTo(BuildContext anchor) {
+/// back to it as what it opens closes (F23 and F26 of
+/// `docs/macos-calendar-forms.md`). For an opener `settleFormFocus` calls it,
+/// and this file for whatever is given as an anchor.
+///
+/// It is the anchor's own control and never one that stands in it beside others:
+/// a row whose Clear or whose switch had the keys would lose its value at ↩ or
+/// flip at Space. So it is the well that [FocusRing] marks in the anchor, or the
+/// control round it, or the only one there is. A node round it that holds other
+/// controls is no control, but a sheet or a page that listens for keys.
+void giveKeysTo(BuildContext anchor) {
   if (!anchor.mounted) return;
-  bool isInAnchor(FocusNode node) {
-    var isFound = false;
-    node.context?.visitAncestorElements((element) {
-      isFound = identical(element, anchor);
-      return !isFound;
-    });
-    return isFound;
-  }
-
-  final inside = FocusScope.of(
-    anchor,
-    createDependency: false,
-  ).traversalDescendants.where(isInAnchor).firstOrNull;
+  final inside = [
+    for (final node in FocusScope.of(
+      anchor,
+      createDependency: false,
+    ).traversalDescendants)
+      if (_standsIn(anchor, node) case final isAlone?)
+        (node: node, isAlone: isAlone),
+  ];
   final around = Focus.maybeOf(anchor, createDependency: false);
+  final isAroundControl =
+      around != null &&
+      (_isWell(around) || around.traversalDescendants.isEmpty);
   final control =
-      inside ??
-      (around != null && around.traversalDescendants.isEmpty ? around : null);
+      inside.where((found) => _isWell(found.node)).firstOrNull?.node ??
+      (isAroundControl ? around : null) ??
+      inside.where((found) => found.isAlone).firstOrNull?.node;
   if (control == null || control.hasFocus) return;
   control.requestFocus();
+}
+
+/// Whether [node] is the only thing at its place in [anchor], null where it is
+/// not in it at all.
+bool? _standsIn(BuildContext anchor, FocusNode node) {
+  var isIn = false;
+  var isAlone = true;
+  node.context?.visitAncestorElements((element) {
+    isIn = identical(element, anchor);
+    if (element.widget case MultiChildRenderObjectWidget(:final children)) {
+      isAlone = isAlone && children.length < 2;
+    }
+    return !isIn;
+  });
+  return isIn ? isAlone : null;
+}
+
+/// Whether [node] is the one a [FocusRing] marks: not a button beside it, nor a
+/// control within it.
+bool _isWell(FocusNode node) {
+  var isWell = false;
+  node.context?.visitAncestorElements((element) {
+    final widget = element.widget;
+    isWell = widget is FocusRing;
+    return !isWell &&
+        widget is! ButtonStyleButton &&
+        !(widget is Focus && widget.canRequestFocus);
+  });
+  return isWell;
 }
 
 /// Where a popover of [size] stands in a [window], for what was clicked at
