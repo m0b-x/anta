@@ -37,13 +37,13 @@ class GuideDemoPanel extends StatelessWidget {
     required this.onModeChanged,
     this.onEventTap,
     this.onToggleMissed,
-    this.bottomClearance = FormMetrics.bodyBottom,
+    this.bottomClearance,
   });
 
   /// The air under the Upcoming list's last row: the add button's clearance
   /// on the practice page, where the button floats over the panel; a list's
   /// usual end on a card, which has no button.
-  final double bottomClearance;
+  final double? bottomClearance;
 
   final GuideDemoCalendar demo;
   final CalendarAppearance appearance;
@@ -199,7 +199,7 @@ class GuideDemoPanel extends StatelessWidget {
       RowMetrics.groupInset,
       FormMetrics.bodyTop,
       RowMetrics.groupInset,
-      bottomClearance,
+      bottomClearance ?? FormMetrics.bodyBottom,
     );
     if (rows.isEmpty) {
       return ListView(
