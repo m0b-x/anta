@@ -18,7 +18,7 @@ On the Mac the Charts list and a chart lie one over the other across the whole w
 
 ## 3. Decisions
 
-K1 to K19 are the `designer`'s recommended options (2026-12-26), taken by the lead under P26 and reversible: the owner's letter for each stands in brackets, as they were asked. K20 on settle what the audit of 2026-12-28 found open. Append-only.
+K1 to K19 are the `designer`'s recommended options (2026-12-26), taken by the lead under P26 and reversible, but for K8, which is not the recommended one and says so in its row: the owner's letter for each stands in brackets, as they were asked. K20 on settle what the audit of 2026-12-28 found open. Append-only.
 
 | | Decision | Why |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ K1 to K19 are the `designer`'s recommended options (2026-12-26), taken by the le
 
 ## 4. The spec
 
-`docs/macos-counters-charts-spec.md`: §1 where the pages sit, §2 the chart's toolbar and period, §3 its card, §4 the charts list, §5 Counters, §6 the picker, §7 Categories, §8 templates and vocabularies, §9 identifiers and strings. Where it and §3 above differ, §3 holds. Out of date in it: §1 and §6 on where a chart and Counters go from a note (K8, K20); `chart-more-delete`, for the id `chart-delete` stands; ✕ 18 and the card's 16 above and below (K26).
+`docs/macos-counters-charts-spec.md`: §1 where the pages sit, §2 the chart's toolbar and period, §3 its card, §4 the charts list, §5 Counters, §6 the picker, §7 Categories, §8 templates and vocabularies, §9 identifiers and strings. Where it and §3 above differ, §3 holds. Out of date in it: §1 and §6 on where a chart and Counters go from a note (K8, K20); `chart-more-delete`, for the id `chart-delete` stands; ✕ 18 and the card's 16 above and below (K26); the colour of a flat row's handle (K25).
 
 ## 5. Behaviour
 
