@@ -4879,8 +4879,10 @@ void main() {
       );
       // Paging sets the shown year as the period without writing it. Until
       // April the preset opens year mode on last year, one page further back.
+      final opened = int.parse(robot.navTitle);
       await robot.previous();
-      for (var shown = int.parse(robot.navTitle); shown < year; shown++) {
+      expect(robot.navTitle, '${opened - 1}');
+      for (var shown = opened - 1; shown < year; shown++) {
         await robot.next();
       }
       expect(robot.navTitle, '$year');
