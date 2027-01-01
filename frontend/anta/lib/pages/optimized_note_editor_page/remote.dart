@@ -817,19 +817,22 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
 
   /// Where the text of the note that [change] deleted goes, and under which
   /// label: that note's, in its folder while that is live, else the nearest
-  /// live ancestor, else the root.
-  Future<({String folderId, ItemLabel label})> _placeAfter(
+  /// live ancestor, else the root. With the text it held, for a page that has
+  /// not loaded it.
+  Future<({String folderId, ItemLabel label, String held})> _placeAfter(
     NoteChange change,
   ) async {
     // The tombstone, read past the cache the merge announcement dropped.
-    final deleted = (await GetIt.I<NoteStorageService>().loadNoteWithContent(
+    final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       change.noteId,
-    ))?.metadata;
+    );
+    final deleted = lazy?.metadata;
     return (
       folderId: await GetIt.I<FolderStorageService>().nearestLiveFolderId(
         deleted?.folderId ?? change.folderId ?? _folderId,
       ),
       label: deleted?.label ?? ItemLabel.none,
+      held: lazy?.content ?? '',
     );
   }
 
@@ -847,7 +850,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // make the retry create a second note (S4b-1 review L11).
     NoteMetadata? created;
     late String content;
-    ({String folderId, ItemLabel label})? place;
+    ({String folderId, ItemLabel label, String held})? place;
     await _fileOrHold(() async {
       if (created == null) {
         // Here and not ahead of the filing: where the note cannot be read, the
@@ -865,6 +868,14 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         // A page gone meanwhile has handed its text on, and a delete of this
         // device's own user, heard of meanwhile, wants it gone.
         if (!mounted || !_shows(change.noteId) || _saves.isOff) return;
+        if (!_contentLoaded) {
+          // A title given before the first load has landed would be kept over
+          // an empty text. The one just read is that load's answer, and its own
+          // is no longer waited for: it may be older, and is of the note that
+          // is gone.
+          _awaitingContentLoad = false;
+          _adoptLoadedContent(place!.held, titlePending: true);
+        }
         final title = _titleController.text;
         content = _contentController.text;
         final note = created = await createNoteWithFreeTitle(

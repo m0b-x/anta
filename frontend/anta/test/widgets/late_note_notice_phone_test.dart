@@ -1293,6 +1293,38 @@ void main() {
     }
   });
 
+  for (final isMerged in const [false, true]) {
+    testWidgets('a note deleted on another device before it has loaded is kept '
+        'whole under a title given by then${isMerged ? ', with the text merged '
+                  'into it since the load was read' : ''}', (tester) async {
+      final body = isMerged ? 'alpha theirs' : 'alpha';
+      try {
+        await app.pumpPhone(tester);
+        final load = app.shelf.heldReads = Completer<void>();
+        final editor = await app.openNote(tester, id: 'a', loaded: false);
+        await settle(tester, rounds: 3);
+        app.shelf.heldReads = null;
+        await editor.rename(tester, 'Mine');
+        if (isMerged) app.shelf.merge('a', body);
+        app.shelf.mergeDelete('a');
+        await settle(tester);
+        expect(app.shelf.createdBodies, [body]);
+        expect(app.shelf.titleOf('new-1'), 'Mine');
+
+        load.complete();
+        await settle(tester);
+        expect(editor.text, body);
+        await editor.type(tester, ' mine');
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(app.shelf.live, {'b': 'beta', 'new-1': '$body mine'});
+        expect(app.shelf.titleOf('new-1'), 'Mine');
+        expect(editor.title, 'Mine');
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+  }
+
   for (final opened in const ['a', 'b']) {
     final isTwin = opened == 'a';
     testWidgets('a merge under a page of ${isTwin ? 'the same' : 'another'} '
