@@ -4,6 +4,7 @@ import '../core/mac_layout.dart';
 import '../utils/second_click.dart';
 import 'click_areas.dart';
 import 'form_sheet_presenter.dart';
+import 'split_panel.dart';
 
 /// The Mac's one rule for a click that comes right after another: where the
 /// first has opened or closed something, the second presses nothing.
@@ -65,6 +66,7 @@ class _SpendingRoutes extends NavigatorObserver {
   static void _spendOn(Route<dynamic> route) {
     if (route is FormPanelRoute ||
         route is FormPopoverRoute ||
+        route is SplitPanelRoute ||
         route is RawDialogRoute) {
       SecondClick.instance.spend();
     }

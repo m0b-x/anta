@@ -1453,11 +1453,23 @@ abstract class AppLocalizations {
   /// **'Date wheel sets the date'**
   String get calendarWheelSetsDate;
 
+  /// Mac layout: calendarWheelSetsDate; its month-and-year window has no wheel and is named by monthYearPickerTitle
+  ///
+  /// In en, this message translates to:
+  /// **'“Pick a date” sets the date'**
+  String get calendarWheelSetsDateMac;
+
   /// Subtitle of the date wheel switch in calendar settings
   ///
   /// In en, this message translates to:
   /// **'A date picked on the wheel is set at once, without returning to the month'**
   String get calendarWheelSetsDateDesc;
+
+  /// Mac layout: calendarWheelSetsDateDesc, the window named by monthYearPickerTitle
+  ///
+  /// In en, this message translates to:
+  /// **'A date picked in “Pick a date” is set at once, without returning to the month'**
+  String get calendarWheelSetsDateDescMac;
 
   /// Character counter shown above the event description field
   ///
@@ -2923,6 +2935,12 @@ abstract class AppLocalizations {
   /// **'You can open How to use ANTA from the menu at any time'**
   String get onboardingHowToHint;
 
+  /// Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, where that line is off until this page is left
+  ///
+  /// In en, this message translates to:
+  /// **'Later, you can open How to use ANTA from the Help menu.'**
+  String get onboardingHowToHintMac;
+
   /// Shows when backup was exported
   ///
   /// In en, this message translates to:
@@ -3139,6 +3157,12 @@ abstract class AppLocalizations {
   /// **'New Note'**
   String get newNote;
 
+  /// Mac layout: tooltip of the button in the notes list's toolbar that opens a new note; the menu bar capitalizes the same words, a button does not
+  ///
+  /// In en, this message translates to:
+  /// **'New note'**
+  String get toolbarNewNote;
+
   /// Tooltip for switching to edit mode
   ///
   /// In en, this message translates to:
@@ -3253,6 +3277,12 @@ abstract class AppLocalizations {
   /// **'Tap the + button to add one'**
   String get tapToAddShortcut;
 
+  /// Mac layout: tapToAddShortcut for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Click + to add one'**
+  String get tapToAddShortcutMac;
+
   /// Delete shortcut dialog title
   ///
   /// In en, this message translates to:
@@ -3349,6 +3379,12 @@ abstract class AppLocalizations {
   /// **'New Shortcut'**
   String get newShortcut;
 
+  /// Mac layout: tooltip of the button in the header of the editor's buttons and shortcuts that adds a shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'New shortcut'**
+  String get toolbarNewShortcut;
+
   /// Edit shortcut dialog title
   ///
   /// In en, this message translates to:
@@ -3366,6 +3402,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap to change icon'**
   String get tapToChangeIcon;
+
+  /// Mac layout: tapToChangeIcon for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Click to change icon'**
+  String get tapToChangeIconMac;
 
   /// Select icon dialog title
   ///
@@ -6841,6 +6883,12 @@ abstract class AppLocalizations {
   /// **'Tap a token to insert it where the cursor is.'**
   String get counterTokensHint;
 
+  /// Mac layout: counterTokensHint for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Click a token to insert it where the cursor is.'**
+  String get counterTokensHintMac;
+
   /// Label for the increment/decrement segmented control
   ///
   /// In en, this message translates to:
@@ -6997,6 +7045,12 @@ abstract class AppLocalizations {
   /// **'No counters yet. Tap + to create one.'**
   String get counterEmptyState;
 
+  /// Mac layout: counterEmptyState for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'No counters yet. Click + to create one.'**
+  String get counterEmptyStateMac;
+
   /// Snackbar message after resetting a counter
   ///
   /// In en, this message translates to:
@@ -7104,6 +7158,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap to manage note values'**
   String get counterSelectNoteToView;
+
+  /// Mac layout: counterSelectNoteToView for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Click to manage note values'**
+  String get counterSelectNoteToViewMac;
 
   /// Error message shown when counter loading fails
   ///
@@ -8608,6 +8668,12 @@ abstract class AppLocalizations {
   /// **'No custom colors yet. Tap + to add one.'**
   String get markdownColorsEmpty;
 
+  /// Mac layout: markdownColorsEmpty for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'No custom colors yet. Click + to add one.'**
+  String get markdownColorsEmptyMac;
+
   /// Title of the dialog asking for a color name
   ///
   /// In en, this message translates to:
@@ -9424,6 +9490,12 @@ abstract class AppLocalizations {
   /// **'Syncs when you tap “Sync now”'**
   String get syncManualIdle;
 
+  /// Mac layout: syncManualIdle for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Syncs when you click “Sync now”'**
+  String get syncManualIdleMac;
+
   /// Sync status: the account's daily cloud quota ran out and its reset has passed; sync tries again by itself
   ///
   /// In en, this message translates to:
@@ -9657,6 +9729,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only when you tap “Sync now”'**
   String get syncAutomaticOffDesc;
+
+  /// Mac layout: syncAutomaticOffDesc for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Only when you click “Sync now”'**
+  String get syncAutomaticOffDescMac;
 
   /// Row in the Sync section that stops syncing the open database; the cloud copy stays. Short: the section already says Sync, the confirm names the database
   ///
@@ -10377,6 +10455,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Current color, tap to restore'**
   String get colorPickerCurrent;
+
+  /// Mac layout: colorPickerCurrent for a mouse
+  ///
+  /// In en, this message translates to:
+  /// **'Current color, click to restore'**
+  String get colorPickerCurrentMac;
 
   /// Tooltip on the after swatch, showing what Select would return
   ///
@@ -12261,6 +12345,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How to use ANTA'**
   String get howToUseAnta;
+
+  /// Mac layout: one line under the list of guides; the guides' words and pictures are the phone's
+  ///
+  /// In en, this message translates to:
+  /// **'The guides show ANTA on the phone.'**
+  String get guidePhoneNote;
 
   /// Subtitle of the drawer's Report row, which opens the calendar's report page
   ///
@@ -21382,6 +21472,12 @@ abstract class AppLocalizations {
   /// **'Only {name} can change this event. Your alerts follow what this phone last received.'**
   String sharedEventCaption(String name);
 
+  /// Mac layout: sharedEventCaption, naming the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'Only {name} can change this event. Your alerts follow what this Mac last received.'**
+  String sharedEventCaptionMac(String name);
+
   /// Caption at the end of the partner's event sheet on Android, where the phone keeps what the partner shares fresh while the app is closed; sharedEventCaption is the sentence everywhere else
   ///
   /// In en, this message translates to:
@@ -21441,6 +21537,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What {name} shares with you leaves this phone.'**
   String syncStopReceivedLine(String name);
+
+  /// Mac layout: syncStopReceivedLine, naming the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'What {name} shares with you leaves this Mac.'**
+  String syncStopReceivedLineMac(String name);
 
   /// Screen-reader words for a row of something this person shares
   ///

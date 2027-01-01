@@ -18,7 +18,9 @@ import 'leading_nav_pair.dart';
 import 'note_search_bar.dart' show NoteFindTapRegion;
 import 'search_field_app_bar.dart';
 import 'shell_back_button.dart';
+import 'split_panel.dart';
 import 'toolbar_ends.dart';
+import 'toolbar_title.dart';
 
 enum AppBarStyle { main, settings }
 
@@ -678,6 +680,11 @@ class _SpinningIconState extends State<_SpinningIcon>
 
 class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
+
+  /// What the page holds, under its name on the Mac ([ToolbarTitle]), where a
+  /// pane of Settings leaves it out: its header has one line. Empty while it
+  /// is not known yet. The phone never draws it.
+  final String? subtitle;
   final List<Widget>? actions;
 
   /// The page's own ground, for a page that paints one; null puts the bar
@@ -691,6 +698,7 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   const SettingsAppBar({
     super.key,
     required this.title,
+    this.subtitle,
     this.actions,
     this.backgroundColor,
     this.identifier,
@@ -699,9 +707,18 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
+  /// In a pane of the Mac's Settings the bar is the pane's own.
   @override
   Widget build(BuildContext context) {
+    if (SplitPanel.isAround(context)) {
+      return PaneHeader(
+        title: title,
+        identifier: identifier,
+        actions: actions,
+      );
+    }
     final scaffold = Scaffold.maybeOf(context);
+    final subtitle = MacLayout.active ? this.subtitle : null;
     final Widget titleText = Text(
       title,
       maxLines: 1,
@@ -721,7 +738,13 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
       // the heading instead, with or without an id — a page without one (the
       // categories page, the guide) would otherwise hold its level-2 section
       // headers under a heading of no level.
-      title: AppBarHeading(identifier: identifier, child: titleText),
+      title: subtitle == null
+          ? AppBarHeading(identifier: identifier, child: titleText)
+          : ToolbarTitle(
+              title: title,
+              subtitle: subtitle,
+              identifier: identifier,
+            ),
       excludeHeaderSemantics: true,
       actions: actions,
     );

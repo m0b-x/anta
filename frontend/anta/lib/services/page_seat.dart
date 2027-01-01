@@ -14,6 +14,9 @@ enum LeaveReason {
 
   /// The way back to the page below it, or to its column's first.
   back,
+
+  /// The panel it is in closes, and every page of it goes.
+  closed,
 }
 
 /// Answers true once what the page holds is written or given up, so that it

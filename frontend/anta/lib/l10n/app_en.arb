@@ -1025,9 +1025,17 @@
   "@calendarWheelSetsDate": {
     "description": "Title of the calendar settings switch that makes a date picked on the date picker's wheel answer at once instead of returning to the month grid"
   },
+  "calendarWheelSetsDateMac": "“Pick a date” sets the date",
+  "@calendarWheelSetsDateMac": {
+    "description": "Mac layout: calendarWheelSetsDate; its month-and-year window has no wheel and is named by monthYearPickerTitle"
+  },
   "calendarWheelSetsDateDesc": "A date picked on the wheel is set at once, without returning to the month",
   "@calendarWheelSetsDateDesc": {
     "description": "Subtitle of the date wheel switch in calendar settings"
+  },
+  "calendarWheelSetsDateDescMac": "A date picked in “Pick a date” is set at once, without returning to the month",
+  "@calendarWheelSetsDateDescMac": {
+    "description": "Mac layout: calendarWheelSetsDateDesc, the window named by monthYearPickerTitle"
   },
   "eventDescriptionCount": "{count} / {limit}",
   "@eventDescriptionCount": {
@@ -2063,6 +2071,10 @@
   "@onboardingHowToHint": {
     "description": "Caption at the foot of the welcome screen; names the drawer row howToUseAnta"
   },
+  "onboardingHowToHintMac": "Later, you can open How to use ANTA from the Help menu.",
+  "@onboardingHowToHintMac": {
+    "description": "Mac layout: onboardingHowToHint; names howToUseAnta and the Help menu, where that line is off until this page is left"
+  },
   "exportedOn": "Exported on: {date}",
   "@exportedOn": {
     "description": "Shows when backup was exported",
@@ -2263,6 +2275,10 @@
   "@newNote": {
     "description": "Title for new note"
   },
+  "toolbarNewNote": "New note",
+  "@toolbarNewNote": {
+    "description": "Mac layout: tooltip of the button in the notes list's toolbar that opens a new note; the menu bar capitalizes the same words, a button does not"
+  },
   "switchToEditMode": "Switch to Edit mode",
   "@switchToEditMode": {
     "description": "Tooltip for switching to edit mode"
@@ -2339,6 +2355,10 @@
   "@tapToAddShortcut": {
     "description": "Hint to add shortcuts"
   },
+  "tapToAddShortcutMac": "Click + to add one",
+  "@tapToAddShortcutMac": {
+    "description": "Mac layout: tapToAddShortcut for a mouse"
+  },
   "deleteShortcut": "Delete Shortcut",
   "@deleteShortcut": {
     "description": "Delete shortcut dialog title"
@@ -2411,6 +2431,10 @@
   "@newShortcut": {
     "description": "New shortcut dialog title"
   },
+  "toolbarNewShortcut": "New shortcut",
+  "@toolbarNewShortcut": {
+    "description": "Mac layout: tooltip of the button in the header of the editor's buttons and shortcuts that adds a shortcut"
+  },
   "editShortcut": "Edit Shortcut",
   "@editShortcut": {
     "description": "Edit shortcut dialog title"
@@ -2422,6 +2446,10 @@
   "tapToChangeIcon": "Tap to change icon",
   "@tapToChangeIcon": {
     "description": "Hint to change icon"
+  },
+  "tapToChangeIconMac": "Click to change icon",
+  "@tapToChangeIconMac": {
+    "description": "Mac layout: tapToChangeIcon for a mouse"
   },
   "selectIcon": "Select Icon",
   "@selectIcon": {
@@ -4997,6 +5025,10 @@
   "@counterTokensHint": {
     "description": "Hint above the {c1}/{c2} insert chips"
   },
+  "counterTokensHintMac": "Click a token to insert it where the cursor is.",
+  "@counterTokensHintMac": {
+    "description": "Mac layout: counterTokensHint for a mouse"
+  },
   "counterOperation": "Operation",
   "@counterOperation": {
     "description": "Label for the increment/decrement segmented control"
@@ -5114,6 +5146,10 @@
   "@counterEmptyState": {
     "description": "Empty state message on the counter management page"
   },
+  "counterEmptyStateMac": "No counters yet. Click + to create one.",
+  "@counterEmptyStateMac": {
+    "description": "Mac layout: counterEmptyState for a mouse"
+  },
   "counterResetSuccess": "Counter reset to start value",
   "@counterResetSuccess": {
     "description": "Snackbar message after resetting a counter"
@@ -5189,6 +5225,10 @@
   "counterSelectNoteToView": "Tap to manage note values",
   "@counterSelectNoteToView": {
     "description": "Prompt shown on per-note counter cards to open the per-note values page"
+  },
+  "counterSelectNoteToViewMac": "Click to manage note values",
+  "@counterSelectNoteToViewMac": {
+    "description": "Mac layout: counterSelectNoteToView for a mouse"
   },
   "counterLoadError": "Failed to load counters",
   "@counterLoadError": {
@@ -6477,6 +6517,10 @@
   "@markdownColorsEmpty": {
     "description": "Empty state for the custom colors list"
   },
+  "markdownColorsEmptyMac": "No custom colors yet. Click + to add one.",
+  "@markdownColorsEmptyMac": {
+    "description": "Mac layout: markdownColorsEmpty for a mouse"
+  },
   "markdownColorsNameTitle": "Color name",
   "@markdownColorsNameTitle": {
     "description": "Title of the dialog asking for a color name"
@@ -7125,6 +7169,10 @@
   "@syncManualIdle": {
     "description": "Sync status while Sync automatically is off and nothing waits or failed: says how syncing happens, since nothing runs by itself"
   },
+  "syncManualIdleMac": "Syncs when you click “Sync now”",
+  "@syncManualIdleMac": {
+    "description": "Mac layout: syncManualIdle for a mouse"
+  },
   "syncPausedQuota": "Paused — daily limit reached",
   "@syncPausedQuota": {
     "description": "Sync status: the account's daily cloud quota ran out and its reset has passed; sync tries again by itself"
@@ -7355,6 +7403,10 @@
   "syncAutomaticOffDesc": "Only when you tap “Sync now”",
   "@syncAutomaticOffDesc": {
     "description": "Subtitle of the Sync automatically switch while it is off"
+  },
+  "syncAutomaticOffDescMac": "Only when you click “Sync now”",
+  "@syncAutomaticOffDescMac": {
+    "description": "Mac layout: syncAutomaticOffDesc for a mouse"
   },
   "syncStop": "Stop syncing",
   "@syncStop": {
@@ -7932,6 +7984,10 @@
   "colorPickerCurrent": "Current color, tap to restore",
   "@colorPickerCurrent": {
     "description": "Tooltip on the before swatch, which reverts the picker to the colour being replaced"
+  },
+  "colorPickerCurrentMac": "Current color, click to restore",
+  "@colorPickerCurrentMac": {
+    "description": "Mac layout: colorPickerCurrent for a mouse"
   },
   "colorPickerNew": "New color",
   "@colorPickerNew": {
@@ -9653,6 +9709,10 @@
   "howToUseAnta": "How to use ANTA",
   "@howToUseAnta": {
     "description": "Title of the drawer's row that opens the app's guide"
+  },
+  "guidePhoneNote": "The guides show ANTA on the phone.",
+  "@guidePhoneNote": {
+    "description": "Mac layout: one line under the list of guides; the guides' words and pictures are the phone's"
   },
   "calendarReportRowDesc": "How a week or a month went",
   "@calendarReportRowDesc": {
@@ -18020,6 +18080,13 @@
       "name": { "type": "String", "example": "Maria" }
     }
   },
+  "sharedEventCaptionMac": "Only {name} can change this event. Your alerts follow what this Mac last received.",
+  "@sharedEventCaptionMac": {
+    "description": "Mac layout: sharedEventCaption, naming the Mac",
+    "placeholders": {
+      "name": { "type": "String", "example": "Maria" }
+    }
+  },
   "sharedEventCaptionFresh": "Only {name} can change this event. Your alerts follow its changes, even while ANTA is closed.",
   "@sharedEventCaptionFresh": {
     "description": "Caption at the end of the partner's event sheet on Android, where the phone keeps what the partner shares fresh while the app is closed; sharedEventCaption is the sentence everywhere else",
@@ -18087,6 +18154,13 @@
   "syncStopReceivedLine": "What {name} shares with you leaves this phone.",
   "@syncStopReceivedLine": {
     "description": "Sentence added to the stop-syncing confirmation while this phone holds something the partner shares",
+    "placeholders": {
+      "name": { "type": "String", "example": "Maria" }
+    }
+  },
+  "syncStopReceivedLineMac": "What {name} shares with you leaves this Mac.",
+  "@syncStopReceivedLineMac": {
+    "description": "Mac layout: syncStopReceivedLine, naming the Mac",
     "placeholders": {
       "name": { "type": "String", "example": "Maria" }
     }

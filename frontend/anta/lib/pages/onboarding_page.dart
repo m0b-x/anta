@@ -1,11 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
+import '../constants/form_metrics.dart';
 import '../constants/public_holidays.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/calendar_toolbar.dart' show toolbarFocusLine;
 import '../widgets/database_import_dialog.dart';
 import '../services/app_exit_flush.dart';
 import '../services/backup_service.dart';
@@ -28,6 +34,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) {
+      return _MacWelcome(
+        isImporting: _isImporting,
+        onStartFresh: _startFresh,
+        onRestore: _importBackup,
+      );
+    }
+
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -288,6 +302,247 @@ class _OnboardingPageState extends State<OnboardingPage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The page as the Mac has it: one narrow column in the middle of the window,
+/// where the phone's buttons would run from edge to edge (G10 of
+/// `docs/macos-settings.md`).
+class _MacWelcome extends StatefulWidget {
+  const _MacWelcome({
+    required this.isImporting,
+    required this.onStartFresh,
+    required this.onRestore,
+  });
+
+  final bool isImporting;
+  final VoidCallback onStartFresh;
+  final VoidCallback onRestore;
+
+  @override
+  State<_MacWelcome> createState() => _MacWelcomeState();
+}
+
+class _MacWelcomeState extends State<_MacWelcome> {
+  final ScrollController _scroll = ScrollController();
+  late final FocusNode _startFreshKeys = _buttonKeys();
+  late final FocusNode _restoreKeys = _buttonKeys();
+
+  /// Scrolls a button that takes the keys into sight with room for its line:
+  /// the traversal stops at the button's own edge.
+  FocusNode _buttonKeys() {
+    final node = FocusNode();
+    node.addListener(() {
+      final button = node.context?.findRenderObject();
+      if (!node.hasFocus || button is! RenderBox) return;
+      button.showOnScreen(
+        rect: (Offset.zero & button.size).inflate(
+          ShellMetrics.onboardingFocusClearance,
+        ),
+      );
+    });
+    return node;
+  }
+
+  /// The ring took the keys from the button that started the import. They go
+  /// back to it once the buttons are drawn again and may have them.
+  @override
+  void didUpdateWidget(_MacWelcome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isImporting || widget.isImporting) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _restoreKeys.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _startFreshKeys.dispose();
+    _restoreKeys.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return EnterAnswers(
+      onEnter: () {
+        if (!widget.isImporting) widget.onStartFresh();
+      },
+      child: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) => Semantics(
+            identifier: SemanticsIds.onboardingList,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              // At rest too: at a large zoom in a small window both buttons
+              // are below its edge, and nothing else says so.
+              child: Scrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(ShellMetrics.onboardingMargin),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math.max(
+                        0,
+                        constraints.maxHeight -
+                            2 * ShellMetrics.onboardingMargin,
+                      ),
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: ShellMetrics.dialogMaxWidth,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_stories,
+                              size: ShellMetrics.onboardingGlyphSize,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingGlyphGap,
+                            ),
+                            Text(
+                              l10n.welcomeToApp,
+                              style: textTheme.titleLarge?.copyWith(
+                                fontSize: ShellMetrics.onboardingTitleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingTitleGap,
+                            ),
+                            Text(
+                              l10n.onboardingDescription,
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontSize: ShellMetrics.onboardingTextSize,
+                                height: ShellMetrics.onboardingTextLineHeight,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingSectionGap,
+                            ),
+                            _choices(l10n, colorScheme, textTheme),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingSectionGap,
+                            ),
+                            Text(
+                              l10n.onboardingHowToHintMac,
+                              style: textTheme.bodySmall?.copyWith(
+                                fontSize: FormMetrics.captionSize,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The two buttons, or the ring in the room they keep: nothing moves while
+  /// a backup is read.
+  Widget _choices(
+    AppLocalizations l10n,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+  ) {
+    // The density is named because macOS's default is compact, which takes 8
+    // off a button's height.
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(
+        Size(0, ShellMetrics.onboardingButtonHeight),
+      ),
+      padding: const WidgetStatePropertyAll(
+        ShellMetrics.onboardingButtonPadding,
+      ),
+      shape: const WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(ShellMetrics.onboardingButtonRadius),
+          ),
+        ),
+      ),
+      textStyle: WidgetStatePropertyAll(
+        textTheme.labelLarge?.copyWith(
+          fontSize: FormMetrics.labelSize,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+    );
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Visibility(
+          visible: !widget.isImporting,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: SizedBox(
+            width: ShellMetrics.onboardingButtonWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AutomationId(
+                  identifier: SemanticsIds.onboardingStartFresh,
+                  child: FilledButton(
+                    focusNode: _startFreshKeys,
+                    onPressed: widget.onStartFresh,
+                    style: style.copyWith(
+                      side: toolbarFocusLine(
+                        colorScheme.onSurface,
+                        align: ShellMetrics.toolbarFilledFocusAlign,
+                      ),
+                    ),
+                    child: Text(l10n.startFresh, textAlign: TextAlign.center),
+                  ),
+                ),
+                const SizedBox(height: ShellMetrics.onboardingButtonGap),
+                AutomationId(
+                  identifier: SemanticsIds.onboardingRestore,
+                  child: OutlinedButton(
+                    focusNode: _restoreKeys,
+                    onPressed: widget.onRestore,
+                    style: style.copyWith(
+                      side: toolbarFocusLine(colorScheme.primary),
+                    ),
+                    child: Text(
+                      l10n.restoreFromBackup,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.isImporting) const CircularProgressIndicator(),
+      ],
     );
   }
 }

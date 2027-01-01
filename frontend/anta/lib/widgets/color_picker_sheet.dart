@@ -8,6 +8,7 @@ import '../constants/app_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/color_picker_mode.dart';
 import '../services/settings_service.dart';
@@ -545,7 +546,10 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
             if (initial != null) ...[
               _PreviewDot(
                 color: Color(initial),
-                tooltip: l10n.colorPickerCurrent,
+                tooltip: MacLayout.words(
+                  phone: l10n.colorPickerCurrent,
+                  mac: l10n.colorPickerCurrentMac,
+                ),
                 onTap: _revertToInitial,
               ),
               // The dots' 48 dp targets leave the arrow its own air on

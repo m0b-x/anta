@@ -468,7 +468,7 @@ class FormPickerSwitchRow extends FormDividedRow {
     } else if (dimOff && !value) {
       row = Opacity(opacity: FormMetrics.switchedOffOpacity, child: row);
     }
-    final Widget toggle = _RowSwitch(
+    final Widget toggle = FormSwitch(
       value: value,
       onChanged: changed,
       // A target of its own beside the row's, so the full 48 dp.
