@@ -109,6 +109,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   bool _leaving = false;
 
   late final VoidCallback _releaseQuit;
+  VoidCallback? _releaseSeat;
 
   bool get _isEditing => widget.initial != null;
 
@@ -122,6 +123,12 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
       close: _leave,
       ask: _askBeforeQuit,
     );
+    // The same question to what disposes the page in the Mac's Settings and
+    // passes no `PopScope`: another row, or the panel that closes.
+    _releaseSeat = PageSeat.of(context)?.guard(
+      isClean: () => _leaving || (!_draft.isDirty.value && !_saving),
+      ask: (_) => _askBeforeQuit(),
+    );
     _scroll.addListener(_onScroll);
     unawaited(_loadMode());
   }
@@ -129,6 +136,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   @override
   void dispose() {
     _releaseQuit();
+    _releaseSeat?.call();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _name.dispose();

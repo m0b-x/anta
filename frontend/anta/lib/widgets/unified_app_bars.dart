@@ -18,6 +18,7 @@ import 'leading_nav_pair.dart';
 import 'note_search_bar.dart' show NoteFindTapRegion;
 import 'search_field_app_bar.dart';
 import 'shell_back_button.dart';
+import 'split_panel.dart';
 import 'toolbar_ends.dart';
 
 enum AppBarStyle { main, settings }
@@ -699,8 +700,16 @@ class SettingsAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => Size.fromHeight(AppBarMetrics.toolbarHeight);
 
+  /// In a pane of the Mac's Settings the bar is the pane's own.
   @override
   Widget build(BuildContext context) {
+    if (SplitPanel.isAround(context)) {
+      return PaneHeader(
+        title: title,
+        identifier: identifier,
+        actions: actions,
+      );
+    }
     final scaffold = Scaffold.maybeOf(context);
     final Widget titleText = Text(
       title,

@@ -183,11 +183,16 @@ class _Question {
   final Set<Route<dynamic>> raised = {};
 
   /// Whether what lies over [home] is of the ask's own raising, all of it.
-  bool isAllOver(Route<dynamic> home) {
+  /// [beneath] is what lies under it.
+  bool isAllOver(
+    Route<dynamic> home, {
+    required Set<Route<dynamic>> beneath,
+  }) {
     final over = AppNavigator.routeObserver.mountedRoutes.where(
       (route) =>
           route.isActive &&
           !identical(route, home) &&
+          !beneath.contains(route) &&
           identical(route.navigator, home.navigator),
     );
     return over.isNotEmpty && over.every(raised.contains);
@@ -224,8 +229,38 @@ class ShellController extends ChangeNotifier {
        _places = places,
        _list = [ColumnEntry(root)];
 
+  /// The pages of a panel over the window (`SplitPanelRoute`, G20 of
+  /// `docs/macos-settings.md`): one column, the detail, and what stands for
+  /// the sidebar's rows beside it. There is no Root to go back to, so a
+  /// section is always selected, [road]'s first page to begin with, with the
+  /// others over it.
+  ShellController.panel({
+    required List<({Widget page, NavDestination destination})> road,
+    required Map<Enum, PlaceRule> places,
+  }) : isSidebarHidden = ValueNotifier<bool>(false),
+       _ownsSidebarHidden = true,
+       _isPanel = true,
+       _root = const SizedBox.shrink(),
+       _places = places,
+       _list = const [],
+       _detail = _entriesOf(road, ShellColumn.detail);
+
+  /// The pages of [road], each opened from [column] but for the first.
+  static List<ColumnEntry> _entriesOf(
+    List<({Widget page, NavDestination destination})> road,
+    ShellColumn column,
+  ) => [
+    for (final (index, (:page, :destination)) in road.indexed)
+      ColumnEntry(
+        page,
+        destination: destination,
+        openedFrom: index == 0 ? null : column,
+      ),
+  ];
+
   final Widget _root;
   final Map<Enum, PlaceRule> _places;
+  bool _isPanel = false;
 
   /// Never both empty: the section's page is at the bottom of [_list], or of
   /// [_detail] where there is no list.
@@ -234,6 +269,13 @@ class ShellController extends ChangeNotifier {
   final Map<RouteAware, _Heard> _listeners = {};
   Object? _shell;
   ModalRoute<dynamic>? _home;
+
+  /// What lay under a panel's route when it came: it is over the shell, and
+  /// only what is over the panel itself keeps its pages waiting.
+  Set<Route<dynamic>> _beneath = const {};
+
+  /// Whether the pages have gone with their panel ([end]).
+  bool _hasEnded = false;
   int _revision = 0;
 
   /// Whether a page route covers the pages, as the shell was told of it.
@@ -299,6 +341,28 @@ class ShellController extends ChangeNotifier {
   /// The shell's to call, after the frame that laid it out.
   void contentStartsAt(double start) => _contentStart.value = start;
 
+  int _holds = 0;
+  final ValueNotifier<bool> _isHeld = ValueNotifier<bool>(false);
+
+  /// Whether a page is in the middle of a step that it has to see the end of,
+  /// so that nothing closes the panel its pane is in (G24 of
+  /// `docs/macos-settings.md`). Set by that page through [hold]; read by the
+  /// panel, whose ✕ is off for as long. Never set in the shell's columns.
+  ValueListenable<bool> get isHeld => _isHeld;
+
+  /// Sets [isHeld] until the returned call, which counts once. Not in a build,
+  /// where who reads it is already built.
+  VoidCallback hold() {
+    var isOver = _hasEnded;
+    if (!isOver) _isHeld.value = ++_holds > 0;
+    return () {
+      if (isOver) return;
+      isOver = true;
+      _holds--;
+      if (!_hasEnded) _isHeld.value = _holds > 0;
+    };
+  }
+
   final _Signal _listAskedAgain = _Signal();
 
   /// Tells that the list asked for the page the detail shows already. No page
@@ -341,8 +405,11 @@ class ShellController extends ChangeNotifier {
   bool get takesSections {
     if (isInFront) return true;
     final (home, asked) = (_home, _asked);
-    return home != null && asked != null && asked.isAllOver(home);
+    return home != null && asked != null && _isAllOver(asked, home);
   }
+
+  bool _isAllOver(_Question asked, Route<dynamic> home) =>
+      asked.isAllOver(home, beneath: _beneath);
 
   /// Whether the home route has something of its own to close before anything
   /// in a column is left — an open drawer.
@@ -360,6 +427,12 @@ class ShellController extends ChangeNotifier {
     // it goes on hearing.
     if (!identical(home, _home)) _covered = !RouteSeat(home).isShown;
     if (!identical(shell, _shell)) _dropFound();
+    if (_isPanel && !identical(home, _home)) {
+      _beneath = {
+        for (final route in AppNavigator.routeObserver.mountedRoutes)
+          if (!identical(route, home)) route,
+      };
+    }
     _shell = shell;
     _home = home;
   }
@@ -397,6 +470,7 @@ class ShellController extends ChangeNotifier {
     _endRound();
     if (_ownsSidebarHidden) isSidebarHidden.dispose();
     _contentStart.dispose();
+    _isHeld.dispose();
     _listAskedAgain.dispose();
     _listPicked.dispose();
     super.dispose();
@@ -418,7 +492,7 @@ class ShellController extends ChangeNotifier {
     if (identical(_listeners[page]?.seat.entry, seat.entry)) return;
     // Gone already: a page may be built once more after its `didPop`, and
     // asks again then.
-    if (!stackOf(seat.column).contains(seat.entry)) return;
+    if (_hasEnded || !stackOf(seat.column).contains(seat.entry)) return;
     _listeners[page] = _Heard(seat, covered: _isCovered(seat));
     page.didPush();
   }
@@ -648,22 +722,17 @@ class ShellController extends ChangeNotifier {
   /// One move, so that a guard is asked once and a no leaves none of them: a
   /// [place] each would seat the first, and drop the next while that waits.
   /// Null under the conditions [place] answers null, and the future is the
-  /// top page's.
+  /// top page's. In a panel the one [column] is the detail, and its road comes
+  /// from under a question too, as a section does.
   Future<Object?>? placeRoad(
-    List<({Widget page, NavDestination destination})> road,
-  ) {
+    List<({Widget page, NavDestination destination})> road, {
+    ShellColumn column = ShellColumn.list,
+  }) {
     _landed = null;
-    if (!isInFront) return null;
+    if (!(_isPanel ? takesSections : isInFront)) return null;
     _revision++;
-    final entries = [
-      for (final (index, (:page, :destination)) in road.indexed)
-        ColumnEntry(
-          page,
-          destination: destination,
-          openedFrom: index == 0 ? null : ShellColumn.list,
-        ),
-    ];
-    _select(entries, ShellColumn.list);
+    final entries = _entriesOf(road, column);
+    _select(entries, column);
     return entries.last.left;
   }
 
@@ -715,6 +784,38 @@ class ShellController extends ChangeNotifier {
         drop: () {},
       ),
     );
+  }
+
+  /// Has every page asked whether it may go, and calls [onLeft] in the turn
+  /// the last of them may: a panel closes by it, and takes them all with it
+  /// ([end]). A page that refuses keeps the panel, and every page in it.
+  /// Nothing while something lies over the panel that is no question of a
+  /// page's own.
+  void leaveAll(VoidCallback onLeft) {
+    if (!takesSections) return;
+    _revision++;
+    _move(
+      _Move(
+        LeaveReason.closed,
+        going: () => _pages,
+        carryOut: onLeft,
+        drop: () {},
+      ),
+    );
+  }
+
+  /// The panel has left the window, whatever took it, and its pages with it:
+  /// each is told that it goes, and whoever opened one hears that it went.
+  /// They are drawn until the panel has faded, and nothing moves any more.
+  void end() {
+    if (_hasEnded) return;
+    _hasEnded = true;
+    _endRound();
+    final gone = _pages.reversed.toList();
+    gone.forEach(_tellGone);
+    for (final entry in gone) {
+      entry._left.complete();
+    }
   }
 
   void _stamp(ColumnEntry page, NavDestination destination) {
@@ -837,6 +938,7 @@ class ShellController extends ChangeNotifier {
   void _leave(ColumnSeat seat, Object? result) {
     final ColumnSeat(:column, :entry) = seat;
     final pages = _stack(column);
+    if (_hasEnded) return;
     if (identical(entry, _sectionPage) || !pages.contains(entry)) return;
     _revision++;
     _takeAway(column, [
@@ -916,7 +1018,7 @@ class ShellController extends ChangeNotifier {
     _showIn(column, pages, result: result);
     wayBack?.complete(true);
     if (!isAskedGoing) return;
-    if (_home case final home? when asked.isAllOver(home)) {
+    if (_home case final home? when _isAllOver(asked, home)) {
       _pending?.waitsForFront = true;
     } else {
       _advance();
@@ -1206,6 +1308,10 @@ class ColumnSeat implements PageSeat {
   const ColumnSeat(this._controller, this.column, this.entry);
 
   final ShellController _controller;
+
+  /// Whose column it is: the shell's, or that of a panel over the window.
+  ShellController get controller => _controller;
+
   final ShellColumn column;
   final ColumnEntry entry;
 

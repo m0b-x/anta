@@ -115,7 +115,7 @@ void main() {
     await back(tester);
     expect(answering(), 'calendar');
 
-    await open(tester, settingsPlace);
+    await open(tester, overWindowPlace);
     expect(answering(), isNull);
     await back(tester);
     expect(answering(), 'calendar');
@@ -129,7 +129,7 @@ void main() {
   testWidgets('on a route: the page on top answers, and hands back to the one '
       'below as it goes', (tester) async {
     await shell.pump(tester);
-    await open(tester, settingsPlace, page('settings'));
+    await open(tester, overWindowPlace, page('settings'));
     expect(answering(), 'settings');
     await open(
       tester,
@@ -152,7 +152,7 @@ void main() {
     await shell.pump(tester);
     await open(tester, calendarPlace, page('calendar'));
     await openSheet(tester);
-    await open(tester, settingsPlace);
+    await open(tester, overWindowPlace);
     expect(answering(), isNull);
     await back(tester);
     expect(answering(), isNull, reason: 'the sheet is still over it');
@@ -175,7 +175,7 @@ void main() {
         },
       ),
     );
-    await open(tester, settingsPlace);
+    await open(tester, overWindowPlace);
     rebuild(() => ready = true);
     await tester.pumpAndSettle();
     expect(answering(), isNull);

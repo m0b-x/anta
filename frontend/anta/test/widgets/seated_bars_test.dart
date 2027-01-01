@@ -219,7 +219,7 @@ void main() {
           'and of nothing in full screen', (tester) async {
         final shell = ShellHarness();
         await shell.pump(tester);
-        unawaited(shell.open(settingsPlace, page: page));
+        unawaited(shell.open(overWindowPlace, page: page));
         await tester.pumpAndSettle();
         final back = find.byType(BackButton);
         final arrow = tester.element(back);

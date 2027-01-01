@@ -685,6 +685,11 @@ const Map<String, (Object, Object)> _shell = {
   'settingsPanelWidth': (ShellMetrics.settingsPanelWidth, 760.0),
   'settingsPanelHeight': (ShellMetrics.settingsPanelHeight, 560.0),
   'settingsColumnWidth': (ShellMetrics.settingsColumnWidth, 220.0),
+  'panelSideMargin': (ShellMetrics.panelSideMargin, 24.0),
+  'settingsRowVerticalInset': (ShellMetrics.settingsRowVerticalInset, 4.0),
+  'paneHeaderHeight': (ShellMetrics.paneHeaderHeight, 44.0),
+  'paneTitleInset': (ShellMetrics.paneTitleInset, 20.0),
+  'paneHeaderEnd': (ShellMetrics.paneHeaderEnd, 12.0),
   'popoverWidth': (ShellMetrics.popoverWidth, 320.0),
   'popoverRadius': (ShellMetrics.popoverRadius, 14.0),
 };

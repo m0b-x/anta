@@ -27,8 +27,11 @@ const NavDestination allNotesPlace = NavDestination(
 const NavDestination recentPlace = NavDestination(
   NavDestinationKind.recentNotes,
 );
-const NavDestination settingsPlace = NavDestination(
-  NavDestinationKind.settings,
+
+/// A page that the Mac seats nowhere, neither in a column nor in a panel: it
+/// covers the whole window, as on the phone.
+const NavDestination overWindowPlace = NavDestination(
+  NavDestinationKind.permissions,
 );
 
 /// The Mac's home as `main.dart` mounts it — the shell on the app's own

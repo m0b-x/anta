@@ -647,11 +647,15 @@ void main() {
     });
 
     testWidgets("a phone's calendar views replay as the last one, what stood "
-        'over it as a route', (tester) async {
+        'between and over them of Settings and the guides left out', (
+      tester,
+    ) async {
       const overview = NavDestination(NavDestinationKind.calendarOverview);
       const appearance = NavDestination(NavDestinationKind.calendarAppearance);
       await settings.saveLastLocationStack(const [
         calendarPlace,
+        NavDestination(NavDestinationKind.settingsHub),
+        NavDestination(NavDestinationKind.guideHub),
         overview,
         appearance,
       ]);
@@ -660,7 +664,7 @@ void main() {
       await restore(tester);
 
       expect(shell.controller.section, overview);
-      expect(pushedOver(shell), [appearance]);
+      expect(pushedOver(shell), isEmpty);
 
       await teardownApp(tester);
     });
