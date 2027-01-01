@@ -790,6 +790,60 @@ void main() {
     }, variant: window);
   });
 
+  group('the order', () {
+    /// Where the focus is, after each Tab from the page's start until it comes
+    /// round or has gone [most] steps.
+    Future<List<Rect>> tabbed(WidgetTester tester, {int most = 400}) async {
+      final seen = <FocusNode>{};
+      final rects = <Rect>[];
+      for (var i = 0; i < most; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final node = FocusManager.instance.primaryFocus!;
+        if (!seen.add(node)) break;
+        final inBody =
+            node.context!.findAncestorWidgetOfExactType<CustomScrollView>() !=
+            null;
+        if (inBody) rects.add(node.rect);
+      }
+      return rects;
+    }
+
+    testWidgets('of Tab is down the start column, then down the end one', (
+      tester,
+    ) async {
+      await pumpReport(tester, ReportFixture.report());
+      final rects = await tabbed(tester);
+      final inEnd = [for (final rect in rects) rect.left >= endLeft];
+      final turn = inEnd.indexOf(true);
+      expect(turn, greaterThan(10));
+      expect(inEnd.skip(turn), everyElement(isTrue));
+      expect(inEnd.skip(turn).length, greaterThan(10));
+      for (final column in [rects.take(turn), rects.skip(turn)]) {
+        final tops = [for (final rect in column) rect.center.dy];
+        // Two tiles and a row's button share a line.
+        for (var i = 1; i < tops.length; i++) {
+          expect(tops[i], greaterThan(tops[i - 1] - 20));
+        }
+      }
+    }, variant: whole);
+
+    testWidgets('of a screen reader is the same', (tester) async {
+      await pumpReport(tester, ReportFixture.report());
+      final titles = [
+        for (final label in [...start, ...end]) label.toUpperCase(),
+      ];
+      final read = [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal())
+          node.label,
+      ];
+      expect([
+        for (final label in read)
+          if (titles.contains(label)) label,
+      ], titles);
+    }, variant: whole);
+  });
+
   testWidgets('an insight\'s click brings its group to the top of the start '
       'column', (tester) async {
     final category = CalendarCategories.builtInSeeds[3].id;

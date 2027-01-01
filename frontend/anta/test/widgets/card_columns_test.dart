@@ -94,6 +94,58 @@ void main() {
     );
   });
 
+  testWidgets('Tab and a screen reader go down one column, then the other', (
+    tester,
+  ) async {
+    Widget stop(String name, double height) => SliverToBoxAdapter(
+      child: Semantics(
+        container: true,
+        label: name,
+        child: Focus(
+          debugLabel: name,
+          child: SizedBox(key: ValueKey(name), height: height),
+        ),
+      ),
+    );
+    // Their gaps meet at 100, where a reader of places would cross over.
+    await pump(
+      tester,
+      start: side([stop('a', 100), stop('a2', 100), stop('a3', 90)]),
+      end: side([stop('b', 100), stop('b2', 60), stop('b3', 90)]),
+    );
+    const order = ['a', 'a2', 'a3', 'b', 'b2', 'b3'];
+    final nodes = [
+      for (final name in order)
+        Focus.of(tester.element(find.byKey(ValueKey(name)))),
+    ];
+    nodes.first.requestFocus();
+    await tester.pump();
+    for (final next in nodes.skip(1)) {
+      FocusManager.instance.primaryFocus!.nextFocus();
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus, next);
+    }
+    // Nor from a start column that is scrolled out of sight.
+    await pump(
+      tester,
+      start: side([stop('a', 100), stop('a2', 100), stop('a3', 90)]),
+      end: side([stop('b', 100), stop('b2', 60), stop('b3', 2000)]),
+    );
+    scroll.jumpTo(400);
+    await tester.pump();
+    nodes[2].requestFocus();
+    await tester.pump();
+    nodes[2].nextFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, nodes[3]);
+    scroll.jumpTo(0);
+    await tester.pump();
+    expect([
+      for (final node in tester.semantics.simulatedAccessibilityTraversal())
+        if (node.label.isNotEmpty) node.label,
+    ], order);
+  });
+
   for (final (width, column) in [
     (600.0, 556.0),
     (700.0, 640.0),

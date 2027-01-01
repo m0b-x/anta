@@ -15,6 +15,10 @@ import 'package:flutter/widgets.dart';
 /// side with no card is handed over empty and keeps its column, so that no
 /// card changes its width because another came or went.
 ///
+/// Tab and a screen reader go down the start column and then down the end one:
+/// each column is one group to both. Left to themselves both go by where
+/// things stand, and would cross between the columns wherever two gaps meet.
+///
 /// Flutter's own `SliverCrossAxisGroup` is not used, for it drops a child's
 /// scroll offset correction: see [RenderSliverCardColumns].
 class SliverCardColumns extends StatelessWidget {
@@ -47,7 +51,18 @@ class SliverCardColumns extends StatelessWidget {
       width >= 2 * sideInset + 2 * minColumnWidth + columnGap;
 
   @override
-  Widget build(BuildContext context) => _CardColumns(children: [start, ?end]);
+  Widget build(BuildContext context) => _CardColumns(
+    children: [
+      for (final column in [start, ?end])
+        FocusTraversalGroup(
+          child: SliverSemantics(
+            container: true,
+            explicitChildNodes: true,
+            sliver: column,
+          ),
+        ),
+    ],
+  );
 }
 
 class _CardColumns extends MultiChildRenderObjectWidget {
