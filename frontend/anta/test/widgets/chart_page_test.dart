@@ -198,16 +198,23 @@ void main() {
       final noGoal = weightChart(
         series: const [ChartSeries(name: 'Weight', key: 'kg')],
       );
+      // The data's own year as a window: loading, a preset would end on the
+      // clock's day, whose name may take a line fewer than the data's.
+      final span = readyOf(noGoal, year).window;
       await open(
         tester,
-        state: ChartLoading(chart: noGoal, range: noGoal.range),
+        state: ChartLoading(
+          chart: noGoal,
+          range: ChartRange.custom,
+          span: span,
+        ),
         shown: noGoal,
         locale: locale,
         scale: 2.0,
       );
       final loading = robot.cardRect;
 
-      chartBloc.show(readyOf(noGoal, year));
+      chartBloc.show(readyOf(noGoal, year, span: span));
       await flush(tester);
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
