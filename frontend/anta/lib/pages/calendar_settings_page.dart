@@ -7,6 +7,7 @@ import '../constants/fasting_calendar.dart';
 import '../constants/form_metrics.dart';
 import '../constants/public_holidays.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/event_alert.dart';
@@ -612,8 +613,14 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           ),
         ),
         SettingsEntry(
-          title: l10n.calendarWheelSetsDate,
-          description: l10n.calendarWheelSetsDateDesc,
+          title: MacLayout.words(
+            phone: l10n.calendarWheelSetsDate,
+            mac: l10n.calendarWheelSetsDateMac,
+          ),
+          description: MacLayout.words(
+            phone: l10n.calendarWheelSetsDateDesc,
+            mac: l10n.calendarWheelSetsDateDescMac,
+          ),
           identifier: SemanticsIds.calendarWheelSetsDate,
           builder: (context, title, description) => SwitchListTile(
             value: _wheelSetsDate,

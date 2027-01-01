@@ -782,7 +782,14 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarWheelSetsDate => '„Alege data” setează ziua';
 
   @override
+  String get calendarWheelSetsDateMac => '„Alege data” setează ziua';
+
+  @override
   String get calendarWheelSetsDateDesc =>
+      'Ziua aleasă în „Alege data” se setează imediat, fără revenire la lună';
+
+  @override
+  String get calendarWheelSetsDateDescMac =>
       'Ziua aleasă în „Alege data” se setează imediat, fără revenire la lună';
 
   @override
@@ -1737,6 +1744,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Poți deschide „Cum folosești ANTA” oricând din meniu';
 
   @override
+  String get onboardingHowToHintMac =>
+      'Poți deschide „Cum folosești ANTA” oricând din meniul Ajutor';
+
+  @override
   String exportedOn(String date) {
     return 'Exportat la: $date';
   }
@@ -1886,6 +1897,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get newNote => 'Notiță Nouă';
 
   @override
+  String get toolbarNewNote => 'Notiță nouă';
+
+  @override
   String get switchToEditMode => 'Comută la modul Editare';
 
   @override
@@ -1944,6 +1958,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get tapToAddShortcut => 'Apasă butonul + pentru a adăuga una';
 
   @override
+  String get tapToAddShortcutMac => 'Fă clic pe + pentru a adăuga una';
+
+  @override
   String get deleteShortcut => 'Șterge Comanda Rapidă';
 
   @override
@@ -1999,6 +2016,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get newShortcut => 'Comandă Rapidă Nouă';
 
   @override
+  String get toolbarNewShortcut => 'Comandă rapidă nouă';
+
+  @override
   String get editShortcut => 'Editează Comanda Rapidă';
 
   @override
@@ -2006,6 +2026,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get tapToChangeIcon => 'Apasă pentru a schimba pictograma';
+
+  @override
+  String get tapToChangeIconMac => 'Fă clic pentru a schimba pictograma';
 
   @override
   String get selectIcon => 'Selectează Pictograma';
@@ -4101,6 +4124,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Apasă un token pentru a-l insera la poziția cursorului.';
 
   @override
+  String get counterTokensHintMac =>
+      'Fă clic pe un token pentru a-l insera la poziția cursorului.';
+
+  @override
   String get counterOperation => 'Operație';
 
   @override
@@ -4187,6 +4214,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Niciun contor încă. Apasă + pentru a crea unul.';
 
   @override
+  String get counterEmptyStateMac =>
+      'Niciun contor încă. Fă clic pe + pentru a crea unul.';
+
+  @override
   String get counterResetSuccess => 'Contor resetat la valoarea inițială';
 
   @override
@@ -4242,6 +4273,10 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String get counterSelectNoteToView =>
       'Apasă pentru a gestiona valorile per notițe';
+
+  @override
+  String get counterSelectNoteToViewMac =>
+      'Fă clic pentru a gestiona valorile per notițe';
 
   @override
   String get counterLoadError => 'Nu s-au putut încărca contoarele';
@@ -5274,6 +5309,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Nicio culoare personalizată. Apasă + pentru a adăuga.';
 
   @override
+  String get markdownColorsEmptyMac =>
+      'Nicio culoare personalizată. Fă clic pe + pentru a adăuga.';
+
+  @override
   String get markdownColorsNameTitle => 'Nume culoare';
 
   @override
@@ -5827,6 +5866,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Se sincronizează când atingi „Sincronizează acum”';
 
   @override
+  String get syncManualIdleMac =>
+      'Se sincronizează când faci clic pe „Sincronizează acum”';
+
+  @override
   String get syncPausedQuota => 'În pauză — limita zilnică atinsă';
 
   @override
@@ -6065,6 +6108,10 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get syncAutomaticOffDesc => 'Doar când atingi „Sincronizează acum”';
+
+  @override
+  String get syncAutomaticOffDescMac =>
+      'Doar când faci clic pe „Sincronizează acum”';
 
   @override
   String get syncStop => 'Oprește sincronizarea';
@@ -6535,6 +6582,10 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get colorPickerCurrent => 'Culoarea actuală, atinge pentru a reveni';
+
+  @override
+  String get colorPickerCurrentMac =>
+      'Culoarea actuală, fă clic pentru a reveni';
 
   @override
   String get colorPickerNew => 'Culoare nouă';
@@ -7757,6 +7808,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get howToUseAnta => 'Cum folosești ANTA';
+
+  @override
+  String get guidePhoneNote => 'Ghidurile arată ANTA pe telefon.';
 
   @override
   String get calendarReportRowDesc => 'Cum a mers o săptămână sau o lună';
@@ -15097,6 +15151,11 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String sharedEventCaptionMac(String name) {
+    return 'Doar $name poate modifica acest eveniment. Alertele tale urmează ce a primit ultima dată acest Mac.';
+  }
+
+  @override
   String sharedEventCaptionFresh(String name) {
     return 'Doar $name poate modifica acest eveniment. Alertele tale îi urmează modificările, chiar și când ANTA este închisă.';
   }
@@ -15159,6 +15218,11 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String syncStopReceivedLine(String name) {
     return 'Ce partajează $name cu tine dispare de pe acest telefon.';
+  }
+
+  @override
+  String syncStopReceivedLineMac(String name) {
+    return 'Ce partajează $name cu tine dispare de pe acest Mac.';
   }
 
   @override

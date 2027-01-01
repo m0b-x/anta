@@ -90,9 +90,13 @@ void main() {
           ..addNote('h1', 'Her note', folderId: 'hers'),
       );
       await seated.openRoot(tester);
-      expect(buttons(tester), [l10n.newFolder, '(${l10n.newNote})', more]);
+      expect(buttons(tester), [
+        l10n.newFolder,
+        '(${l10n.toolbarNewNote})',
+        more,
+      ]);
       await seated.openFolder(tester, 'training');
-      expect(buttons(tester), [l10n.newFolder, l10n.newNote, more]);
+      expect(buttons(tester), [l10n.newFolder, l10n.toolbarNewNote, more]);
       for (final open in [seated.openAllNotes, seated.openRecent]) {
         await open(tester);
         expect(buttons(tester), [more]);
@@ -103,7 +107,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(buttons(tester), [
         '(${l10n.newFolder})',
-        '(${l10n.newNote})',
+        '(${l10n.toolbarNewNote})',
         more,
       ]);
       final line = tester.getRect(_id(SemanticsIds.browserPartnerLine));
@@ -291,7 +295,7 @@ void main() {
       await settle(tester);
 
       await seated.openFolder(tester, 'training');
-      expect(buttons(tester), [l10n.newNote, more]);
+      expect(buttons(tester), [l10n.toolbarNewNote, more]);
       expect(tester.getRect(_title).left, 79 + ShellMetrics.sidebarShowExtent);
       await tester.tap(find.byType(FolderOverflowMenu));
       await settle(tester);
@@ -375,7 +379,7 @@ void main() {
           );
           await seated.openFolder(tester, 'long');
           for (final (spot, said) in [
-            (_id(SemanticsIds.createNote), l10n.newNote),
+            (_id(SemanticsIds.createNote), l10n.toolbarNewNote),
             (_title, '$_long\nNo notes'),
           ]) {
             final mouse = await _hover(tester, tester.getCenter(spot));

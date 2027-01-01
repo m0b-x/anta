@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/settings_service.dart';
 import '../utils/markdown_color_syntax.dart';
@@ -177,7 +178,10 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
                         vertical: AppSpacing.sm,
                       ),
                       child: Text(
-                        l10n.markdownColorsEmpty,
+                        MacLayout.words(
+                          phone: l10n.markdownColorsEmpty,
+                          mac: l10n.markdownColorsEmptyMac,
+                        ),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
