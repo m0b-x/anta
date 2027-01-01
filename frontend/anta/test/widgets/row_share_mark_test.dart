@@ -15,12 +15,18 @@ import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/user_avatar.dart';
 
+import '../goldens/support/golden_fonts.dart';
+
 /// Whose a browser row is (`docs/cloud-share-surfaces-roadmap.md` §6.7,
 /// §16.8): the sign before the count on a folder I share, the partner's face
 /// before the count on their folder and at the start of the second line on
 /// their note and search result, the words read first in every look — and,
 /// for an account with no look, the tree every row has always built.
 void main() {
+  // The phone's own glyphs: the test font's square ones are near twice as
+  // wide, and a date with its year outgrows the row at 2.0 in them alone.
+  setUpAll(loadGoldenFonts);
+
   const maria = AppUser(uid: 'maria', displayName: 'Maria');
   const avatar = PartnerLook(partner: maria, name: 'Maria');
   const plain = PartnerLook(
@@ -29,7 +35,9 @@ void main() {
     noteLook: ShareNoteLook.plain,
   );
 
-  final created = DateTime(2026, 11, 1);
+  /// In a year gone by, so the rows write it with its year — their widest date
+  /// — whatever day the suite runs on.
+  final created = DateTime(2020, 11, 1);
 
   Folder folder({
     String id = 'f1',
@@ -43,30 +51,37 @@ void main() {
     share: share,
   );
 
-  NoteMetadata note({bool fromPartner = false}) => NoteMetadata(
-    id: 'n1',
-    folderId: 'f1',
-    title: 'Soup',
-    preview: 'Leek, potato',
-    contentLength: 12,
-    chunkCount: 1,
-    isCompressed: false,
-    createdAt: created,
-    updatedAt: created,
-    fromPartner: fromPartner,
-  );
+  NoteMetadata note({bool fromPartner = false, DateTime? updated}) =>
+      NoteMetadata(
+        id: 'n1',
+        folderId: 'f1',
+        title: 'Soup',
+        preview: 'Leek, potato',
+        contentLength: 12,
+        chunkCount: 1,
+        isCompressed: false,
+        createdAt: created,
+        updatedAt: updated ?? created,
+        fromPartner: fromPartner,
+      );
 
   Future<void> pump(
     WidgetTester tester,
     Widget row, {
     double scale = 1.0,
+    Locale? locale,
+    bool bold = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          data: MediaQueryData(
+            textScaler: TextScaler.linear(scale),
+            boldText: bold,
+          ),
           child: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,
@@ -268,37 +283,45 @@ void main() {
 
   // Review 14: on a search result the face may cost the path, never the
   // date — the path gives way first.
-  testWidgets('a partner\'s result at 2.0 keeps its whole date; the path '
-      'gives way', (tester) async {
-    await pump(
-      tester,
-      SearchResultRow(
-        metadata: note(fromPartner: true),
-        groupPosition: RowGroupPosition.single,
-        path: const ['Kitchen', 'Recipes', 'Soups and stews of the winter'],
-        showDate: true,
-        partnerLook: avatar,
-      ),
-      scale: 2.0,
-    );
+  // German in bold writes the widest one.
+  for (final (locale, bold, updated, date) in [
+    (const Locale('en'), false, created, 'Nov 1, 2020'),
+    (const Locale('de'), true, DateTime(2020, 9, 10), '10. Sept. 2020'),
+  ]) {
+    testWidgets('a partner\'s result at 2.0 keeps its whole date; the path '
+        'gives way, in ${locale.languageCode}', (tester) async {
+      await pump(
+        tester,
+        SearchResultRow(
+          metadata: note(fromPartner: true, updated: updated),
+          groupPosition: RowGroupPosition.single,
+          path: const ['Kitchen', 'Recipes', 'Soups and stews of the winter'],
+          showDate: true,
+          partnerLook: avatar,
+        ),
+        scale: 2.0,
+        locale: locale,
+        bold: bold,
+      );
 
-    expect(tester.takeException(), isNull);
-    final dated = find.byWidgetPredicate(
-      (w) => w is RichText && w.text.toPlainText().endsWith('Nov 1'),
-    );
-    expect(dated, findsOneWidget);
-    expect(
-      tester.renderObject<RenderParagraph>(dated).didExceedMaxLines,
-      isFalse,
-    );
-    final path = find.byWidgetPredicate(
-      (w) => w is RichText && w.text.toPlainText().contains('Kitchen'),
-    );
-    expect(
-      tester.renderObject<RenderParagraph>(path).didExceedMaxLines,
-      isTrue,
-    );
-  });
+      expect(tester.takeException(), isNull);
+      final dated = find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().endsWith(date),
+      );
+      expect(dated, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(dated).didExceedMaxLines,
+        isFalse,
+      );
+      final path = find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains('Kitchen'),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(path).didExceedMaxLines,
+        isTrue,
+      );
+    });
+  }
 
   group('heights equal an unmarked row', () {
     for (final scale in const [1.0, 1.3, 2.0]) {

@@ -198,6 +198,35 @@ void main() {
       final noGoal = weightChart(
         series: const [ChartSeries(name: 'Weight', key: 'kg')],
       );
+      // The data's own year as a window: loading, a preset would end on the
+      // clock's day, whose name may take a line fewer than the data's.
+      final span = readyOf(noGoal, year).window;
+      await open(
+        tester,
+        state: ChartLoading(
+          chart: noGoal,
+          range: ChartRange.custom,
+          span: span,
+        ),
+        shown: noGoal,
+        locale: locale,
+        scale: 2.0,
+      );
+      final loading = robot.cardRect;
+
+      chartBloc.show(readyOf(noGoal, year, span: span));
+      await flush(tester);
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(robot.cardRect, loading);
+    });
+
+    testWidgets('at 2.0 in ${locale.languageCode}, a preset keeps the '
+        'card\'s rect when data read today lands', (tester) async {
+      final robot = ChartPageRobot(tester);
+      final noGoal = weightChart(
+        series: const [ChartSeries(name: 'Weight', key: 'kg')],
+      );
       await open(
         tester,
         state: ChartLoading(chart: noGoal, range: noGoal.range),
@@ -207,7 +236,14 @@ void main() {
       );
       final loading = robot.cardRect;
 
-      chartBloc.show(readyOf(noGoal, year));
+      final today = chartDayOfDate(DateTime.now());
+      final walk = weightYear();
+      final read = chartDataOf([
+        chartSeriesOf([
+          for (final day in walk.days) day - chartToday + today,
+        ], walk.values),
+      ], today: today);
+      chartBloc.show(readyOf(noGoal, read));
       await flush(tester);
 
       expect(find.byType(CircularProgressIndicator), findsNothing);

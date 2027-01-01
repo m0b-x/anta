@@ -1426,14 +1426,25 @@ void main() {
       return missed == 0 ? label : '$label · ${en.dayListMissedCount(missed)}';
     }
 
-    String dayLabel(DateTime day, {AppLocalizations? l10n}) =>
-        AgendaListView.dayHeaderLabel(l10n ?? en, day, today);
+    /// [on] is the page's day, for a case on a clock of its own.
+    String dayLabel(
+      DateTime day, {
+      AppLocalizations? l10n,
+      DateTime? on,
+      bool withYear = false,
+    }) => AgendaListView.dayHeaderLabel(
+      l10n ?? en,
+      day,
+      on ?? today,
+      withYear: withYear,
+    );
 
     /// D7 · A: the list landed on [day] — its read row at the list's top
     /// edge to the pixel, or the list at its end with the row in view.
-    void expectLandedOn(OverviewRobot robot, DateTime day) {
-      final top = robot.rowTopInView(dayLabel(day));
-      expect(top, isNotNull, reason: '${dayLabel(day)} is in view');
+    void expectLandedOn(OverviewRobot robot, DateTime day, {DateTime? on}) {
+      final label = dayLabel(day, on: on);
+      final top = robot.rowTopInView(label);
+      expect(top, isNotNull, reason: '$label is in view');
       if (robot.listOffset < robot.listMaxOffset) {
         expect(top, moreOrLessEquals(0, epsilon: 0.01));
       }
@@ -1461,6 +1472,7 @@ void main() {
       Size? surface,
       OverviewPeriod? period,
       OverviewListOptions? options,
+      DateTime Function() clock = DateTime.now,
     }) => robot.open(
       bloc: bloc,
       importExport: importExport,
@@ -1470,6 +1482,7 @@ void main() {
       locale: locale,
       textScale: textScale,
       surface: surface,
+      clock: clock,
     );
 
     /// Three days of a tracked series, the middle one marked missed, beside
@@ -1617,8 +1630,15 @@ void main() {
       testWidgets('back closes it onto the row, the list where it was', (
         tester,
       ) async {
+        emitEvents([recentDaily]);
         final robot = OverviewRobot(tester);
-        await openList(robot, surface: const Size(412, 915));
+        await openList(
+          robot,
+          surface: const Size(412, 915),
+          period: const OverviewRollingPeriod(
+            OverviewRollingPreset.last12Months,
+          ),
+        );
         // Mid-list, a daily row mid-view: the list opens landed on today
         // (D7), so a step up leaves rows above and below.
         await robot.scrollListTo(robot.listOffset - 200);
@@ -1631,7 +1651,7 @@ void main() {
                 w.properties.identifier == SemanticsIds.overviewList,
           ),
         );
-        final rows = find.text('Leg day').hitTestable();
+        final rows = find.text('Recent').hitTestable();
         final tapped = rows.evaluate().reduce(
           (a, b) =>
               (tester.getCenter(find.byWidget(a.widget)).dy -
@@ -1654,8 +1674,8 @@ void main() {
         expect(robot.isOpen, isTrue);
         expect(robot.listOffset, offset);
         final row = find.descendant(
-          of: find.bySemanticsIdentifier(SemanticsIds.overviewRow('e1', day)),
-          matching: find.text('Leg day'),
+          of: find.bySemanticsIdentifier(SemanticsIds.overviewRow('r1', day)),
+          matching: find.text('Recent'),
         );
         expect(tester.getTopLeft(row).dy, top);
       });
@@ -2630,52 +2650,76 @@ void main() {
         expect(robot.navTodayTooltip, 'Back to $year');
       });
 
-      testWidgets('◄ on Last 90 days lists the ninety days before as a span, '
-          'nothing persisted; ► back onto the preset is the preset (review '
-          '5); Today back to the preset (D15a–c)', (tester) async {
-        emitEvents([longDaily]);
-        final settings = await SettingsService.getInstance();
-        final robot = OverviewRobot(tester);
-        await openList(robot, period: last90Days, surface: phone);
-        final start = today.subtract(const Duration(days: 89));
-        final backStart = start.subtract(const Duration(days: 90));
-        final backEnd = start.subtract(const Duration(days: 1));
-        expect(robot.navTodayTooltip, 'Back to Last 90 days');
+      // On a clock of its own: the ninety days before lie in one year or
+      // cross New Year, and only then do the day headers name the year.
+      for (final (now, crossesYear) in [
+        (DateTime.utc(2027, 7, 14), false),
+        (DateTime.utc(2027, 4, 15), true),
+      ]) {
+        testWidgets('◄ on Last 90 days lists the ninety days before as a span, '
+            'nothing persisted; ► back onto the preset is the preset (review '
+            '5); Today back to the preset (D15a–c)'
+            '${crossesYear ? ', across New Year' : ''}', (tester) async {
+          emitEvents([
+            longDaily.copyWith(
+              startDate: now.subtract(const Duration(days: 800)),
+            ),
+          ]);
+          final settings = await SettingsService.getInstance();
+          final robot = OverviewRobot(tester);
+          await openList(
+            robot,
+            period: last90Days,
+            surface: phone,
+            clock: () => now,
+          );
+          final start = now.subtract(const Duration(days: 89));
+          final backStart = start.subtract(const Duration(days: 90));
+          final backEnd = start.subtract(const Duration(days: 1));
+          expect(robot.navTodayTooltip, 'Back to Last 90 days');
 
-        await robot.previous();
-        final back = dateSpanLabel(en, backStart, backEnd);
-        expect(robot.navTitle, back);
-        expect(robot.periodValue, back);
-        expect(await robot.periodChoice(), OverviewPeriodChoice.custom);
-        expect(robot.navCount, count(90));
-        // Today lies outside the span: the list lands at its top (D7).
-        expect(robot.listOffset, 0);
-        expect(robot.shows(dayLabel(backStart)), isTrue);
-        expect(robot.canJumpToToday, isTrue);
-        expect(
-          (await settings.getCalendarOverviewSettings()).period,
-          last90Days,
-          reason: 'a step never persists (D15c)',
-        );
+          await robot.previous();
+          final back = dateSpanLabel(en, backStart, backEnd);
+          expect(robot.navTitle, back);
+          expect(robot.periodValue, back);
+          expect(await robot.periodChoice(), OverviewPeriodChoice.custom);
+          expect(robot.navCount, count(90));
+          // Today lies outside the span: the list lands at its top (D7).
+          expect(robot.listOffset, 0);
+          expect(
+            robot.shows(dayLabel(backStart, on: now, withYear: crossesYear)),
+            isTrue,
+          );
+          expect(robot.canJumpToToday, isTrue);
+          expect(
+            (await settings.getCalendarOverviewSettings()).period,
+            last90Days,
+            reason: 'a step never persists (D15c)',
+          );
 
-        await robot.next();
-        expect(robot.navTitle, 'Last 90 days');
-        expect(robot.periodValue, 'Last 90 days');
-        expect(await robot.periodChoice(), OverviewPeriodChoice.last90Days);
-        expect(robot.canJumpToToday, isFalse, reason: 'the preset, not a span');
+          await robot.next();
+          expect(robot.navTitle, 'Last 90 days');
+          expect(robot.periodValue, 'Last 90 days');
+          expect(await robot.periodChoice(), OverviewPeriodChoice.last90Days);
+          expect(
+            robot.canJumpToToday,
+            isFalse,
+            reason: 'the preset, not a span',
+          );
 
-        await robot.previous();
-        expect(robot.navTitle, back);
-        await robot.today();
-        expect(robot.navTitle, 'Last 90 days');
-        expect(await robot.periodChoice(), OverviewPeriodChoice.last90Days);
-        expect(robot.canJumpToToday, isFalse);
-        expectLandedOn(robot, today);
-        expect(
-          (await settings.getCalendarOverviewSettings()).period,
-          last90Days,
-        );
-      });
+          await robot.previous();
+          expect(robot.navTitle, back);
+          await robot.today();
+          expect(robot.navTitle, 'Last 90 days');
+          expect(await robot.periodChoice(), OverviewPeriodChoice.last90Days);
+          expect(robot.canJumpToToday, isFalse);
+          expectLandedOn(robot, now, on: now);
+          expect(
+            (await settings.getCalendarOverviewSettings()).period,
+            last90Days,
+          );
+        });
+      }
 
       testWidgets('This year ◄ lists last year, the year persisted stays this '
           'year; a pick moves the home', (tester) async {
@@ -4828,6 +4872,11 @@ void main() {
     testWidgets('a preset period persists; a custom span clears it', (
       tester,
     ) async {
+      // From last year, so that no other period shown here counts 32.
+      emitEvents([
+        gymDaily.copyWith(startDate: DateTime.utc(year - 1)),
+        mobilityOnce.copyWith(startDate: DateTime.utc(year, 1, 9)),
+      ]);
       final settings = await SettingsService.getInstance();
       final robot = OverviewRobot(tester);
       await openList(robot);
@@ -4839,10 +4888,12 @@ void main() {
         const OverviewRollingPeriod(OverviewRollingPreset.last12Months),
       );
 
-      await robot.pickCustomMonth(DateTime.utc(year, 3, 1));
+      // January, which the span shown always reaches: a month after its end
+      // would extend it instead of taking its place.
+      await robot.pickCustomMonth(january);
       await tester.pumpAndSettle();
       expect(await robot.periodChoice(), OverviewPeriodChoice.custom);
-      // March: the daily series' 31 days and the class.
+      // January: the daily series' 31 days and the class.
       expect(robot.navCount, count(32));
       expect(
         (await settings.getCalendarOverviewSettings()).period,
@@ -4864,9 +4915,14 @@ void main() {
         mode: AgendaDayListMode.year,
         period: last90Days,
       );
-      // Paging sets the shown year as the period without writing it.
+      // Paging sets the shown year as the period without writing it. Until
+      // April the preset opens year mode on last year, one page further back.
+      final opened = int.parse(robot.navTitle);
       await robot.previous();
-      await robot.next();
+      expect(robot.navTitle, '${opened - 1}');
+      for (var shown = opened - 1; shown < year; shown++) {
+        await robot.next();
+      }
       expect(robot.navTitle, '$year');
       expect((await settings.getCalendarOverviewSettings()).period, last90Days);
 
@@ -5658,15 +5714,18 @@ void main() {
         const locale = Locale('de');
         final de = lookupAppLocalizations(locale);
         addTearDown(EventPresence.resetCache);
-        final tomorrow = today.add(const Duration(days: 1));
+        // On a clock of its own: tomorrow lies in this year, and the header
+        // after it is among the widest, "Donnerstag, 16. September".
+        final now = DateTime.utc(2027, 9, 14);
+        final tomorrow = now.add(const Duration(days: 1));
         // Tomorrow reads "1 Termin · 1 verpasst", as on the device.
         emitEvents([
-          gymDaily,
+          gymDaily.copyWith(startDate: DateTime.utc(now.year)),
           CalendarEvent(
             id: 't1',
             title: 'Tracked',
             categoryId: 'gym',
-            startDate: january,
+            startDate: DateTime.utc(now.year),
             rule: const DailyRecurrence(),
             tracksPresence: true,
           ),
@@ -5683,11 +5742,12 @@ void main() {
             locale: locale,
             textScale: 2.0,
             surface: smallPhone,
+            clock: () => now,
           ),
         );
         expect(errors, isEmpty);
 
-        final label = AgendaListView.dayHeaderLabel(de, tomorrow, today);
+        final label = AgendaListView.dayHeaderLabel(de, tomorrow, now);
         expect(label, de.upcomingTomorrow);
         // The page's chrome leaves the list a short view at this scale: bring
         // tomorrow's read row to its top.
