@@ -4872,8 +4872,9 @@ void main() {
     testWidgets('a preset period persists; a custom span clears it', (
       tester,
     ) async {
+      // From last year, so that no other period shown here counts 32.
       emitEvents([
-        gymDaily,
+        gymDaily.copyWith(startDate: DateTime.utc(year - 1)),
         mobilityOnce.copyWith(startDate: DateTime.utc(year, 1, 9)),
       ]);
       final settings = await SettingsService.getInstance();
