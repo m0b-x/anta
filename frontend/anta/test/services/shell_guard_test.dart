@@ -12,7 +12,7 @@ import 'package:anta/services/shell_controller.dart';
 void main() {
   const calendar = NavDestination(NavDestinationKind.calendar);
   const alerts = NavDestination(NavDestinationKind.alerts);
-  const charts = NavDestination(NavDestinationKind.charts);
+  const report = NavDestination(NavDestinationKind.calendarReport);
 
   /// The one with a list column.
   const allNotes = NavDestination(NavDestinationKind.allNotes);
@@ -287,8 +287,8 @@ void main() {
 
       // Its write is done, and its future is not told yet.
       guard.isClean = true;
-      pick(charts);
-      expect(shell.section, charts);
+      pick(report);
+      expect(shell.section, report);
 
       final next = _Guard(topSeat());
       pick(alerts);
@@ -296,7 +296,7 @@ void main() {
       guard.answer(false);
       await tester.pump();
       expect(overtaken, [null]);
-      expect(shell.section, charts);
+      expect(shell.section, report);
 
       next.answer(true);
       await tester.pump();
@@ -430,13 +430,13 @@ void main() {
       expect(shell.section, alerts);
 
       final next = _Guard(topSeat());
-      pick(charts);
+      pick(report);
       other.answer(false);
       await tester.pump();
       expect(next.asked, hasLength(1));
       next.answer(true);
       await tester.pump();
-      expect(shell.section, charts);
+      expect(shell.section, report);
     });
 
     testWidgets('does not outlive its shell: the next one starts clean, and a '
@@ -453,7 +453,7 @@ void main() {
         ..attach('mounted anew', home);
       await tester.pump();
       expect(answers, [null]);
-      final newest = pick(charts);
+      final newest = pick(report);
       expect(guard.asked, hasLength(2), reason: 'behind no old ask');
 
       late.complete(false);
@@ -461,7 +461,7 @@ void main() {
       expect(newest, isEmpty);
       guard.answer(true);
       await tester.pump();
-      expect(shell.section, charts);
+      expect(shell.section, report);
     });
 
     testWidgets('goes with its shell while a pick waits over two columns', (
@@ -1292,7 +1292,7 @@ void main() {
       final guard = _Guard(topSeat());
 
       final overtaken = pick(alerts);
-      final newest = pick(charts);
+      final newest = pick(report);
       await tester.pump();
       expect(guard.asked, hasLength(1));
       expect(overtaken, [null]);
@@ -1301,7 +1301,7 @@ void main() {
       guard.answer(true);
       await tester.pump();
       expect(guard.asked, hasLength(1));
-      expect(shell.section, charts);
+      expect(shell.section, report);
       expect(newest, isEmpty, reason: 'it is shown now');
     });
 
@@ -1313,7 +1313,7 @@ void main() {
       final guard = _Guard(topSeat());
 
       pick(alerts);
-      final newest = pick(charts);
+      final newest = pick(report);
       guard.answer(false);
       await tester.pump();
 
@@ -1441,14 +1441,14 @@ void main() {
       shell.addListener(() {
         if (redirected) return;
         redirected = true;
-        pick(charts);
+        pick(report);
       });
 
       pick(alerts);
       guard.answer(true);
       await tester.pump();
 
-      expect(shell.section, charts);
+      expect(shell.section, report);
     });
   });
 

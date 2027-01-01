@@ -4227,6 +4227,29 @@ class AppLocalizationsRo extends AppLocalizations {
   String get counterSetValue => 'Setează Valoare';
 
   @override
+  String counterAddStep(int step) {
+    return 'Adaugă $step';
+  }
+
+  @override
+  String counterSubtractStep(int step) {
+    return 'Scade $step';
+  }
+
+  @override
+  String countersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de contoare',
+      few: '$count contoare',
+      one: '1 contor',
+      zero: 'Niciun contor',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get counterValuePerNote => 'Valoare variabilă per notiță';
 
   @override
@@ -4725,6 +4748,22 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get chartsRowDesc => 'Numere din notițe, în timp';
+
+  @override
+  String chartsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de grafice',
+      few: '$count grafice',
+      one: '1 grafic',
+      zero: 'Niciun grafic',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noChartOpen => 'Niciun grafic deschis';
 
   @override
   String get chart => 'Grafic';

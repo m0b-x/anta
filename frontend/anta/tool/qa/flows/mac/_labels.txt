@@ -68,3 +68,7 @@ Session 2
 Search tag: #food
 # 46_delete_held_and_unseen: what no note but Session 2 says.
 Deadlift
+# 70_charts_beside: the folder of charts.json and the note of its one chart that
+# is left.
+Body log
+Measurements

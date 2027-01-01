@@ -15,6 +15,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/shell_search.dart';
 import '../l10n/app_localizations.dart';
+import '../models/nav_destination.dart';
 import '../pages/search_results_page.dart';
 import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
@@ -398,7 +399,8 @@ class _AppShellState extends State<AppShell>
                   _focus.takeFrom(_showKeys, controller, home);
                 }
                 final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
-                if (!hasList) _focus.takeFrom(_searchKeys, controller, home);
+                final hasField = controller.hasSearchField;
+                if (!hasField) _focus.takeFrom(_searchKeys, controller, home);
                 // A traversal group each, or Tab would go from side to side
                 // wherever two controls stand on one line.
                 final columns = Stack(
@@ -443,7 +445,7 @@ class _AppShellState extends State<AppShell>
                                           ? SemanticsIds.shellDetail
                                           : SemanticsIds.shellContent,
                                       hasList ? others : leading,
-                                      trailing: hasList
+                                      trailing: hasField
                                           ? ShellMetrics.searchFieldGap +
                                                 _searchWidth +
                                                 ShellMetrics.searchFieldEnd
@@ -457,7 +459,7 @@ class _AppShellState extends State<AppShell>
                         ),
                       ],
                     ),
-                    if (hasList) _searchField(),
+                    if (hasField) _searchField(),
                     if (!_isInline) ...[_showButton(context), _barrier()],
                     _sidebar(context),
                   ],
@@ -511,8 +513,9 @@ class _AppShellState extends State<AppShell>
 
   /// Of the window and of no page, wherever there is a notes list: it stays
   /// where it is, with the keys and what is written in it, whatever page comes
-  /// beneath it. What the bar there keeps for it is the detail's
-  /// [ToolbarEnds.trailing].
+  /// beneath it, but for one that leaves it no room
+  /// ([ShellController.hasSearchField]). What the bar there keeps for it is the
+  /// detail's [ToolbarEnds.trailing].
   Widget _searchField() => PositionedDirectional(
     key: _fieldKey,
     end: ShellMetrics.searchFieldEnd,
@@ -676,8 +679,8 @@ class _FrontWatchState extends State<_FrontWatch> {
 }
 
 /// One column showing the top page of [column], the others alive beneath it;
-/// with none, which only the detail beside a list can be, that no note is
-/// open, on the shell's own ground.
+/// with none, which only the detail beside a list can be, that nothing of that
+/// list is open, on the shell's own ground.
 class _Column extends StatelessWidget {
   const _Column({
     required this.controller,
@@ -723,10 +726,7 @@ class _Column extends StatelessWidget {
                 else if (entries.isEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: AppBarMetrics.toolbarHeight),
-                    child: ColumnEmptyState(
-                      icon: Icons.description_outlined,
-                      text: AppLocalizations.of(context)!.noNoteOpen,
-                    ),
+                    child: _NothingOpen(section: controller.section?.kind),
                   ),
                 for (final entry in entries)
                   _Seated(
@@ -743,6 +743,33 @@ class _Column extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The detail beside a list of [section] from which nothing is open: in the
+/// words of what is listed there.
+class _NothingOpen extends StatelessWidget {
+  const _NothingOpen({required this.section});
+
+  /// Null for Root.
+  final NavDestinationKind? section;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return switch (section) {
+      NavDestinationKind.charts => AutomationId(
+        identifier: SemanticsIds.chartsNoneOpen,
+        child: ColumnEmptyState(
+          icon: Icons.show_chart_rounded,
+          text: l10n.noChartOpen,
+        ),
+      ),
+      _ => ColumnEmptyState(
+        icon: Icons.description_outlined,
+        text: l10n.noNoteOpen,
+      ),
+    };
   }
 }
 

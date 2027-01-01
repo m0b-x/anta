@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,10 +45,11 @@ void main() {
     for (final column in ShellColumn.values) ...shell.stackOf(column),
   ].single.page;
 
-  test('the ten places of the sidebar are sections, the notes with a list of '
-      'their own, a folder is one or goes deeper, a note takes the detail or '
-      'goes deeper there, a report detail lies over what opened it, and '
-      'nothing else is placed yet', () {
+  test('the ten places of the sidebar are sections, the notes and the charts '
+      'with a list of their own, a folder is one or goes deeper, a note and a '
+      'chart take the detail or go deeper there, as the counters do, a report '
+      'detail and a counter\'s notes lie over what opened them, and nothing '
+      'else is placed yet', () {
     expect(shellPlaces.keys, {
       UnstampedPage.reportDetail,
       UnstampedPage.newNote,
@@ -61,16 +64,24 @@ void main() {
       NavDestinationKind.allNotes,
       NavDestinationKind.recentNotes,
       NavDestinationKind.counterManagement,
+      NavDestinationKind.counterPerNote,
       NavDestinationKind.charts,
+      NavDestinationKind.chart,
     });
     for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
       for (final from in [null, ...ShellColumn.values]) {
         expect(rule(from), switch (page) {
-          UnstampedPage.reportDetail => PagePlace.deeper,
-          UnstampedPage.newNote || NavDestinationKind.note =>
+          UnstampedPage.reportDetail ||
+          NavDestinationKind.counterPerNote => PagePlace.deeper,
+          UnstampedPage.newNote ||
+          NavDestinationKind.note ||
+          NavDestinationKind.chart =>
             from == ShellColumn.detail ? PagePlace.deeper : PagePlace.detail,
+          NavDestinationKind.counterManagement =>
+            from == ShellColumn.detail ? PagePlace.deeper : PagePlace.section,
           NavDestinationKind.allNotes ||
-          NavDestinationKind.recentNotes => PagePlace.sectionList,
+          NavDestinationKind.recentNotes ||
+          NavDestinationKind.charts => PagePlace.sectionList,
           NavDestinationKind.folder =>
             from == null ? PagePlace.sectionList : PagePlace.deeper,
           _ => PagePlace.section,
@@ -828,6 +839,96 @@ void main() {
 
       open(calendar);
       expect(shell.path, [calendar]);
+    });
+  });
+
+  group('a section whose list lists no notes', () {
+    const allNotes = NavDestination(NavDestinationKind.allNotes);
+    const charts = NavDestination(NavDestinationKind.charts);
+    final chart = NavDestination.chart(chartId: 'c1');
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+    const list = ShellColumn.list;
+    const detail = ShellColumn.detail;
+
+    void open(NavDestination to, {ShellColumn? from}) => unawaited(
+      shell.place<Object?>(null, page, to, null, fromColumn: from),
+    );
+
+    List<NavDestination?> inColumn(ShellColumn column) => [
+      for (final entry in shell.stackOf(column)) entry.destination,
+    ];
+
+    testWidgets('is Charts, and a section without a list is as little of '
+        'notes', (tester) async {
+      await mount(tester);
+      expect(shell.listsNotes, isTrue, reason: 'Root');
+      for (final (place, lists) in [
+        (allNotes, true),
+        (charts, false),
+        (const NavDestination(NavDestinationKind.recentNotes), true),
+        (calendar, false),
+        (NavDestination.folder(folderId: 'f1', title: 'Training'), true),
+      ]) {
+        open(place);
+        expect(shell.listsNotes, lists, reason: '$place');
+        expect(shell.hasSearchField, lists, reason: '$place');
+      }
+    });
+
+    testWidgets('has nothing laid over it that a search of the notes found', (
+      tester,
+    ) async {
+      await mount(tester);
+      open(charts);
+      expect(shell.showFound(page), isNull);
+      expect(inColumn(list), [charts]);
+      open(allNotes);
+      expect(shell.showFound(page), isNotNull);
+      expect(shell.listsNotes, isTrue);
+    });
+
+    testWidgets('a chart on top of the detail is without the field, which is '
+        'there again with the note under it, or one over it', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(note);
+      expect(shell.hasSearchField, isTrue);
+      open(chart, from: detail);
+      expect(inColumn(detail), [note, chart]);
+      expect(shell.listsNotes, isTrue);
+      expect(shell.hasSearchField, isFalse);
+      open(NavDestination.note(noteId: 'n2', folderId: 'f1'), from: detail);
+      expect(shell.hasSearchField, isTrue);
+      await shell.leaveTop(detail);
+      expect(shell.hasSearchField, isFalse);
+      await shell.leaveTop(detail);
+      expect(shell.hasSearchField, isTrue);
+
+      open(chart, from: list);
+      expect(inColumn(detail), [chart], reason: "a row's takes its place");
+      expect(shell.hasSearchField, isFalse);
+    });
+
+    testWidgets('room for the field is made of the charts on top of the '
+        'detail, and of nothing in Charts', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(note);
+      shell.makeRoomForSearch();
+      expect(inColumn(detail), [note]);
+      open(chart, from: detail);
+      open(NavDestination.chart(chartId: 'c2'), from: detail);
+      shell.makeRoomForSearch();
+      expect(inColumn(detail), [note]);
+
+      open(chart, from: list);
+      shell.makeRoomForSearch();
+      expect(inColumn(detail), isEmpty);
+
+      open(charts);
+      open(chart, from: list);
+      shell.makeRoomForSearch();
+      expect(inColumn(detail), [chart]);
     });
   });
 

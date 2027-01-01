@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/counter/counter_bloc.dart';
 import '../constants/app_colors.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../widgets/app_dialogs.dart';
@@ -16,8 +17,11 @@ import '../widgets/info_chip.dart';
 import '../widgets/unified_app_bars.dart';
 import '../utils/custom_snackbar.dart';
 import '../services/app_navigator.dart';
+import '../services/page_seat.dart';
 
 class CounterManagementPage extends StatefulWidget {
+  /// The note the page was opened from, whose values its per-note counters
+  /// show and count; null for none, as from the drawer and the sidebar.
   final String? noteId;
 
   const CounterManagementPage({super.key, this.noteId});
@@ -28,6 +32,29 @@ class CounterManagementPage extends StatefulWidget {
 
 class _CounterManagementPageState extends State<CounterManagementPage>
     with RouteAware {
+  @override
+  void initState() {
+    super.initState();
+    _nameNoteToCounters(context.read<CounterBloc>().state);
+  }
+
+  /// On the Mac, points the app's one counter bloc at the note this page was
+  /// opened from, or at none, while the page is shown and [state] is another's.
+  ///
+  /// On the phone the editor beneath has done so. Here that one names its note
+  /// only while it is shown itself, which after a relaunch under this page it
+  /// has never been; and another note, opened from over this page, leaves the
+  /// counters with none as it goes.
+  void _nameNoteToCounters(CounterState state) {
+    if (!MacLayout.active ||
+        state is! CounterLoaded ||
+        state.loadedNoteId == widget.noteId ||
+        !(PageSeat.of(context)?.isShown ?? true)) {
+      return;
+    }
+    context.read<CounterBloc>().add(SetNoteContext(noteId: widget.noteId));
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -66,7 +93,8 @@ class _CounterManagementPageState extends State<CounterManagementPage>
         onPressed: () => _showAddCounterDialog(context),
         child: const Icon(Icons.add),
       ),
-      body: BlocBuilder<CounterBloc, CounterState>(
+      body: BlocConsumer<CounterBloc, CounterState>(
+        listener: (_, state) => _nameNoteToCounters(state),
         builder: (context, state) {
           if (state is CounterError) {
             return _buildErrorState(context, l10n);

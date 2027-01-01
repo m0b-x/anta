@@ -12,6 +12,7 @@ class ColumnEmptyState extends StatelessWidget {
     required this.icon,
     required this.text,
     this.hint,
+    this.action,
   });
 
   final IconData icon;
@@ -19,6 +20,10 @@ class ColumnEmptyState extends StatelessWidget {
 
   /// What there is to do about it, in a line under [text].
   final String? hint;
+
+  /// A way out of it, a `TextButton` under the words: Retry where a list could
+  /// not be read.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +57,10 @@ class ColumnEmptyState extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: style(RowMetrics.secondLineFontSize),
               ),
+            ],
+            if (action case final action?) ...[
+              const SizedBox(height: ShellMetrics.emptyGap),
+              action,
             ],
           ],
         ),

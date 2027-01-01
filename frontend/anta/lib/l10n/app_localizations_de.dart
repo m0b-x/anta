@@ -4190,6 +4190,28 @@ class AppLocalizationsDe extends AppLocalizations {
   String get counterSetValue => 'Wert setzen';
 
   @override
+  String counterAddStep(int step) {
+    return 'Um $step erhöhen';
+  }
+
+  @override
+  String counterSubtractStep(int step) {
+    return 'Um $step verringern';
+  }
+
+  @override
+  String countersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zähler',
+      one: '1 Zähler',
+      zero: 'Keine Zähler',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get counterValuePerNote => 'Wert variiert pro Notiz';
 
   @override
@@ -4673,6 +4695,21 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get chartsRowDesc => 'Zahlen aus Notizen im Verlauf';
+
+  @override
+  String chartsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Diagramme',
+      one: '1 Diagramm',
+      zero: 'Keine Diagramme',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noChartOpen => 'Kein Diagramm geöffnet';
 
   @override
   String get chart => 'Diagramm';

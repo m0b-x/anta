@@ -58,7 +58,7 @@ class ShellSearch extends ChangeNotifier {
   /// The page of what was found, for the list column.
   final Widget Function(ShellSearch search) resultsPage;
 
-  /// Picks All notes, for a section that has no list. Completes when the page
+  /// Picks All notes, for a section that lists no notes. Completes when the page
   /// is gone again, or once it is clear that it will not come.
   final Future<void> Function() openAllNotes;
 
@@ -138,8 +138,6 @@ class ShellSearch extends ChangeNotifier {
   static SearchMarks marksOf(SearchState found) =>
       SearchMarks(found.query, isFull: found.phase == SearchPhase.full);
 
-  bool get _hasList => _shell.stackOf(ShellColumn.list).isNotEmpty;
-
   /// The person changed what is in the field.
   void onChanged(String query) {
     if (QuickQuery.parse(query).isEmpty) {
@@ -177,7 +175,7 @@ class ShellSearch extends ChangeNotifier {
 
   /// Has the field take the keys with all that is written in it selected, for
   /// the next letter to begin another query. With All notes as the section
-  /// where there is no list.
+  /// where no notes are listed.
   void open() => _whereAListIs(() {
     text.selection = TextSelection(
       baseOffset: 0,
@@ -187,7 +185,8 @@ class ShellSearch extends ChangeNotifier {
   });
 
   /// Searches all notes for [query] in full and at once, as a tag that is
-  /// tapped asks for it, with All notes as the section where there is no list.
+  /// tapped asks for it, with All notes as the section where no notes are
+  /// listed.
   /// In place of the search that is on, if one is.
   ///
   /// The field has the keys then with [takesKeys], and where All notes took
@@ -195,7 +194,7 @@ class ShellSearch extends ChangeNotifier {
   /// that was read, beside what is found. With nothing to look for the field
   /// has the keys and no more.
   void find(String query, {required bool takesKeys}) {
-    final hadList = _hasList;
+    final hadNotes = _shell.listsNotes;
     _whereAListIs(() {
       final isAsked = query.trim().isNotEmpty;
       if (isAsked) {
@@ -206,7 +205,7 @@ class ShellSearch extends ChangeNotifier {
         _begin();
         _ask(query, inFull: true);
       }
-      if (takesKeys || !hadList || !isAsked) _takeKeys();
+      if (takesKeys || !hadNotes || !isAsked) _takeKeys();
     });
   }
 
@@ -223,8 +222,11 @@ class ShellSearch extends ChangeNotifier {
       ..scheduleFrame();
   }
 
+  /// Calls [then] where the field is, or comes with the next frame: what
+  /// keeps it away goes first ([ShellController.makeRoomForSearch]).
   void _whereAListIs(VoidCallback then) {
-    if (_hasList) {
+    if (_shell.listsNotes) {
+      _shell.makeRoomForSearch();
       then();
       return;
     }
@@ -539,7 +541,7 @@ class ShellSearch extends ChangeNotifier {
 
   void _onShell() {
     if (!isOn) {
-      if (_owed case final owed? when _hasList) {
+      if (_owed case final owed? when _shell.listsNotes) {
         _owed = null;
         owed();
       }
