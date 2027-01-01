@@ -1,6 +1,6 @@
 # ANTA for macOS — W8, Counters, Charts and Categories (2026-12-28)
 
-**Status: PLAN, nothing built yet — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); slice 1 follows the first slice of Settings, which writes the same shell file, and the stream goes into `main` after the three (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
+**Status: BUILD, slice 1 landed (`0cfe350f`) and reviewed, its answers go with slices 2 and 4 — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); the stream goes into `main` after the editor's (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -44,6 +44,10 @@ K1 to K19 are the `designer`'s recommended options (2026-12-26), taken by the le
 | K26 | The values under the plot stop at the 664 its numbers stop at. ✕ keeps the kit's glyph, 16, and the card its paddings | In a window of 1800 a value would stand some 1,140 from its date |
 | K27 | A chart made by a newer version of the app has its text at 38 % on the Mac; on the phone only its glyph is | It opens nothing and drags nothing here; the comment that forbids it on the phone names this |
 | K28 | Two faults of the phone are cured on `main` before slices 4 and 5: the picker in a note that has never been saved writes to a value no note shows; *Reset* of a per-note counter without a note does the same. With them Save of a counter's form is off while the name is empty | The Mac's new picker and page must not copy them |
+| K29 | K28's cures are built on this branch, not on `main` first: each a commit of its own with its case first, before slice 4 (Reset without a note, Save with an empty name) and before slice 5 (the picker in a note never saved; *Manage counters* from such a note carries it once it is stored). Supersedes K28's "on `main`" | A fix on `main` would be merged into a slice that rewrites the same lines; one commit can be taken onto `main` alone at any time |
+| K30 | + and − count only a row that shows its ring and stands in view, as Delete does: otherwise the first press shows the ring or brings the row into view, and neither that press nor its repeats count | A value must not change on a row the person cannot see is the one |
+| K31 | A chart deleted on another device takes with it the sheet or dialog it opened itself, and nothing else that lies over the window, as the phone does. Slice 3 builds it | Slice 1 left the sheet standing: Save then closed it without a word and the edits were gone |
+| K32 | Charts lists no notes, and every road asks that one notion (`listsNotes`): a folder opened from a note over a chart comes with its own section, never onto the Charts list. Slice 1's defaults stand: ⌥⌘F over a chart in a notes section takes the chart away; *Manage counters* closes the picker and does not reopen it; the search field is away while a chart stands alone in a notes section's detail | The first build asked only the field, and a folder two levels down landed on the Charts list with Charts still selected |
 
 ## 4. The spec
 
@@ -106,3 +110,6 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 1. **A value's row opens its note on its line**: the editor lands on a line only from a search. Until it can without one, the note opens at its top, as on the phone.
 2. **New chart, New counter, New category in the menu bar** (program §5.5): none here; *Rename* and *Delete* act on the row with the keys, as in the notes list.
 3. **What ⌘[ does after a chart that opened by itself** (K2): slice 3 finds out and says.
+4. **A note deleted on another device while Counters lies over it** stays until it is in front, as the editor's rule has it: + then writes a value for a deleted note. The phone does the same. Found, not cured.
+5. **With a search on, a chart from a result's ⋮ takes the field away and leaves the results** (K21): for the design review, at 700 wide.
+6. **Counters after a relaunch show no note's values for a moment**, until the note is read: slice 4 keeps *Set value* and the stepper off for that moment.
