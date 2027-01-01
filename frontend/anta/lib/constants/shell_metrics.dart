@@ -120,6 +120,9 @@ abstract final class ShellMetrics {
   /// The widest a page of rows grows in a wide detail column.
   static const double contentMaxWidth = 640;
 
+  /// What the groups of such a page keep from its edges.
+  static const double pageColumnInset = 18;
+
   /// The list column's rows are flat, with no card around them: the
   /// selection's fill is [listInset] from the column's edge and the row's
   /// content [listRowInset] inside that.
@@ -416,4 +419,29 @@ abstract final class ShellMetrics {
   /// as one row more; and what a row that is brought into view keeps from the
   /// list's edges.
   static const double sidebarListClearance = 8;
+
+  /// The welcome page: a column of [dialogMaxWidth] in the middle of the
+  /// window, [onboardingMargin] from its edges at the least.
+  static const double onboardingMargin = 24;
+  static const double onboardingGlyphSize = 64;
+  static const double onboardingTitleSize = 22;
+  static const double onboardingTextSize = 14;
+  static const double onboardingTextLineHeight = 1.4;
+  static const double onboardingGlyphGap = 16;
+  static const double onboardingTitleGap = 8;
+  static const double onboardingSectionGap = 24;
+  static const double onboardingButtonWidth = 280;
+  static const double onboardingButtonHeight = 36;
+  static const double onboardingButtonRadius = 8;
+  static const double onboardingButtonGap = 8;
+
+  /// The vertical part shows once a zoomed label takes two lines.
+  static const EdgeInsets onboardingButtonPadding = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 8,
+  );
+
+  /// What stays clear around a button that has the keys, for its focus line
+  /// is drawn outside it.
+  static const double onboardingFocusClearance = 8;
 }

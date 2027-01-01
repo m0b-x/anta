@@ -325,29 +325,6 @@ class _MacWelcome extends StatefulWidget {
 }
 
 class _MacWelcomeState extends State<_MacWelcome> {
-  static const double _margin = 24;
-  static const double _glyphSize = 64;
-  static const double _titleSize = 22;
-  static const double _textSize = 14;
-  static const double _textLineHeight = 1.4;
-  static const double _glyphGap = 16;
-  static const double _titleGap = 8;
-  static const double _sectionGap = 24;
-  static const double _buttonWidth = 280;
-  static const double _buttonHeight = 36;
-  static const double _buttonRadius = 8;
-  static const double _buttonGap = 8;
-
-  /// What stays clear around a button that has the keys, for its focus line
-  /// is drawn outside it.
-  static const double _focusClearance = 8;
-
-  /// The vertical part shows once a zoomed label takes two lines.
-  static const EdgeInsets _buttonPadding = EdgeInsets.symmetric(
-    horizontal: 16,
-    vertical: 8,
-  );
-
   final ScrollController _scroll = ScrollController();
   late final FocusNode _startFreshKeys = _buttonKeys();
   late final FocusNode _restoreKeys = _buttonKeys();
@@ -360,7 +337,9 @@ class _MacWelcomeState extends State<_MacWelcome> {
       final button = node.context?.findRenderObject();
       if (!node.hasFocus || button is! RenderBox) return;
       button.showOnScreen(
-        rect: (Offset.zero & button.size).inflate(_focusClearance),
+        rect: (Offset.zero & button.size).inflate(
+          ShellMetrics.onboardingFocusClearance,
+        ),
       );
     });
     return node;
@@ -410,12 +389,13 @@ class _MacWelcomeState extends State<_MacWelcome> {
                 thumbVisibility: true,
                 child: SingleChildScrollView(
                   controller: _scroll,
-                  padding: const EdgeInsets.all(_margin),
+                  padding: const EdgeInsets.all(ShellMetrics.onboardingMargin),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: math.max(
                         0,
-                        constraints.maxHeight - 2 * _margin,
+                        constraints.maxHeight -
+                            2 * ShellMetrics.onboardingMargin,
                       ),
                     ),
                     child: Center(
@@ -428,31 +408,39 @@ class _MacWelcomeState extends State<_MacWelcome> {
                           children: [
                             Icon(
                               Icons.auto_stories,
-                              size: _glyphSize,
+                              size: ShellMetrics.onboardingGlyphSize,
                               color: colorScheme.primary,
                             ),
-                            const SizedBox(height: _glyphGap),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingGlyphGap,
+                            ),
                             Text(
                               l10n.welcomeToApp,
                               style: textTheme.titleLarge?.copyWith(
-                                fontSize: _titleSize,
+                                fontSize: ShellMetrics.onboardingTitleSize,
                                 fontWeight: FontWeight.w600,
                               ),
                               textAlign: TextAlign.center,
                             ),
-                            const SizedBox(height: _titleGap),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingTitleGap,
+                            ),
                             Text(
                               l10n.onboardingDescription,
                               style: textTheme.bodyMedium?.copyWith(
-                                fontSize: _textSize,
-                                height: _textLineHeight,
+                                fontSize: ShellMetrics.onboardingTextSize,
+                                height: ShellMetrics.onboardingTextLineHeight,
                                 color: colorScheme.onSurfaceVariant,
                               ),
                               textAlign: TextAlign.center,
                             ),
-                            const SizedBox(height: _sectionGap),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingSectionGap,
+                            ),
                             _choices(l10n, colorScheme, textTheme),
-                            const SizedBox(height: _sectionGap),
+                            const SizedBox(
+                              height: ShellMetrics.onboardingSectionGap,
+                            ),
                             Text(
                               l10n.onboardingHowToHintMac,
                               style: textTheme.bodySmall?.copyWith(
@@ -485,11 +473,17 @@ class _MacWelcomeState extends State<_MacWelcome> {
     // The density is named because macOS's default is compact, which takes 8
     // off a button's height.
     final style = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, _buttonHeight)),
-      padding: const WidgetStatePropertyAll(_buttonPadding),
+      minimumSize: const WidgetStatePropertyAll(
+        Size(0, ShellMetrics.onboardingButtonHeight),
+      ),
+      padding: const WidgetStatePropertyAll(
+        ShellMetrics.onboardingButtonPadding,
+      ),
       shape: const WidgetStatePropertyAll(
         RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(_buttonRadius)),
+          borderRadius: BorderRadius.all(
+            Radius.circular(ShellMetrics.onboardingButtonRadius),
+          ),
         ),
       ),
       textStyle: WidgetStatePropertyAll(
@@ -510,7 +504,7 @@ class _MacWelcomeState extends State<_MacWelcome> {
           maintainAnimation: true,
           maintainSize: true,
           child: SizedBox(
-            width: _buttonWidth,
+            width: ShellMetrics.onboardingButtonWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -528,7 +522,7 @@ class _MacWelcomeState extends State<_MacWelcome> {
                     child: Text(l10n.startFresh, textAlign: TextAlign.center),
                   ),
                 ),
-                const SizedBox(height: _buttonGap),
+                const SizedBox(height: ShellMetrics.onboardingButtonGap),
                 AutomationId(
                   identifier: SemanticsIds.onboardingRestore,
                   child: OutlinedButton(

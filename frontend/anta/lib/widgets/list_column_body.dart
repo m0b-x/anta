@@ -39,7 +39,7 @@ class ListColumnBody extends StatelessWidget {
         children: pinned,
       ),
       Expanded(
-        child: _ScrollEdge(
+        child: ScrollEdge(
           controller: keys.scroll,
           onLaidOut: keys.laidOut,
           child: Focus.withExternalFocusNode(
@@ -55,25 +55,27 @@ class ListColumnBody extends StatelessWidget {
 }
 
 /// The line over [child] while it is scrolled, taking no room of it, so that
-/// nothing moves as it comes and goes.
-class _ScrollEdge extends StatefulWidget {
-  const _ScrollEdge({
+/// nothing moves as it comes and goes: for any page of the Mac under a toolbar,
+/// whose [child] scrolls by [controller] and takes all the room there is.
+class ScrollEdge extends StatefulWidget {
+  const ScrollEdge({
+    super.key,
     required this.controller,
-    required this.onLaidOut,
+    this.onLaidOut,
     required this.child,
   });
 
   final ScrollController controller;
 
   /// What [child] shows of its rows may be another part of them now.
-  final VoidCallback onLaidOut;
+  final VoidCallback? onLaidOut;
   final Widget child;
 
   @override
-  State<_ScrollEdge> createState() => _ScrollEdgeState();
+  State<ScrollEdge> createState() => _ScrollEdgeState();
 }
 
-class _ScrollEdgeState extends State<_ScrollEdge> {
+class _ScrollEdgeState extends State<ScrollEdge> {
   bool _isScrolled = false;
 
   @override
@@ -83,7 +85,7 @@ class _ScrollEdgeState extends State<_ScrollEdge> {
   }
 
   @override
-  void didUpdateWidget(_ScrollEdge oldWidget) {
+  void didUpdateWidget(ScrollEdge oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.controller, widget.controller)) return;
     oldWidget.controller.removeListener(_look);
@@ -109,7 +111,7 @@ class _ScrollEdgeState extends State<_ScrollEdge> {
   /// goes back to its top without its [ScrollController] telling anyone.
   bool _onMetrics(ScrollMetricsNotification notification) {
     _look();
-    widget.onLaidOut();
+    widget.onLaidOut?.call();
     return false;
   }
 

@@ -29,6 +29,7 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_list_harness.dart';
 import 'support/shell_harness.dart';
@@ -717,6 +718,38 @@ void main() {
         expect(_edge(tester), findsNothing);
       });
     }
+
+    testWidgets('is there for a page that is no list of notes', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: ScrollEdge(
+              controller: controller,
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(height: 2000),
+              ),
+            ),
+          ),
+        ),
+      );
+      final edge = find.descendant(
+        of: find.byType(ScrollEdge),
+        matching: find.byType(ColoredBox),
+      );
+      expect(edge, findsNothing);
+
+      controller.jumpTo(100);
+      await tester.pump();
+      expect(tester.getRect(edge), const Rect.fromLTWH(0, 0, 1280, 1));
+
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(edge, findsNothing);
+    }, variant: const MacLayoutVariant());
 
     testWidgets('stands 6 above the first row and 8 below the last', (
       tester,
