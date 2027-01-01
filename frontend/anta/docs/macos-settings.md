@@ -1,0 +1,115 @@
+# ANTA for macOS — W9, Settings, the guides and the wording (2026-12-28)
+
+**Status: PLAN, slice 1 (the panel) building — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
+
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
+
+## 1. How to run this
+
+- Load `program`, `delegation`, `ui-revamp`, `ui-language`, `anta-context`, `flutter-principles`; `l10n` for slice 3, `markdown-engine` for slice 6; `verify` and `qa-emulator` for a build or a pass. Switch to the branch the status line names.
+- Before a brief is written, read `.claude/skills/anta-context/references/mac-shell.md`; for slices 1 and 2 also `docs/macos-seam.md` (P22's side of it) and the head comments of `shell_controller.dart` and `page_seat.dart`; for slice 7 `references/guides.md`.
+- Slices 1 and 2 change the seam's files and are one after the other in one worktree; 3 and 4 share none with them and are one after the other in a second. 6 and 7 can run side by side.
+- Each slice of §7 goes to one `implementer` and to one `reviewer` from its commit. One `design-reviewer` after slice 5 and one after slice 7. The device pass by a `qa-runner`.
+- Three streams wait for slice 1: W7's pane, W8's last slice, W10's panes.
+
+## 2. Why
+
+Every settings page is a page over the whole window: a title at one end of a row of 1,250, its switch at the other, and the list it was opened from gone. A change in Appearance hides the Calendar it changes. The guides draw a phone's calendar 1,280 wide, and the words tell somebody with a mouse to tap, to swipe and to look in a menu the Mac does not have.
+
+## 3. Decisions
+
+G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26 and reversible: the owner's letter for each stands in brackets, as they were asked. G20 on settle what the audit of 2026-12-28 found open. Append-only.
+
+| | Decision | Why |
+| --- | --- | --- |
+| G1 (A) | Settings opens at General, after that at the page last left, while the app runs. Nothing is stored | |
+| G2 (B) | The guides open from Help in the same kind of panel, the four guides at the left | One look for both |
+| G3 (C) | Leaving a shortcut unsaved asks, by every way out, as the word list does. Not what was shown as taken: the owner was told that this one changes. So a click outside asks as well, and is not dead | One click at the left is enough to leave here |
+| G4 (D) | One search field, the column's; it finds pages and narrows the open one | |
+| G5 (E) | "More settings" of Calendar settings stays, with Report cards and Linked views alone. **An open decision of the owner's** (§9, 1): P14 had it go | No other row leads to the two |
+| G6 (F) | + and Save stand at the pane's top right | |
+| G7 (G) | Outside the guides the Mac says "click" and "this Mac" | P18 |
+| G8 (H) | A guide's stage is at most 380 wide | A picture of a phone |
+| G9 (I) | Five clicks on the icon in About unlock the developer options | |
+| G10 (J) | The welcome page is one column of 400, its buttons 280 wide | |
+| G11 (K) | The panel's top is at 56, as every panel's | One that opens over it would stand higher |
+| G12 (L, M) | At 700 wide list and page stay side by side; the way back and the title stand together at the start | |
+| G13 (N) | Three groups, the hub's; names without their captions | |
+| G14 (O) | A smaller switch; a slider and a short choice at the row's end | Rows of 40 and not of 68 |
+| G15 (P) | One value opens beside its row, several fields as a panel. Fasting schedule and style, removed holidays and shared categories pass no anchor, whatever W5's table says | They would cover what they set |
+| G16 (Q) | The page of the editor's buttons and shortcuts keeps its build and takes the Mac's sizes | Its move to the kit is the adoption roadmap's |
+| G17 (R, S) | A guide opened from Settings lies over it, and closing it leads back; a guide page's heading stands once, in the header | |
+| G18 (T) | Capitals in every word in the English menu bar alone | |
+| G19 (U, V) | A page the search found without a matching row shows all its rows; the numbers of Appearance's preview stop at a zoom of 1.34 | |
+| G20 | **The pane has no navigator.** The panel holds a second `ShellController`: the rows of its left column are the sections, the pane its one column. Takes back the last point of the spec's §1; keeps P10 | The pages close their loading rings, notices and sheets by the navigator they are in. In one of the pane's own that is the page itself: after a new database a ring nobody can close would stay over the window. A seat, its guards, the futures and "covered / shown again" are there and tested |
+| G21 | The panel is a page route over the window that is not opaque and carries no stamp | P22 without a new signal: the observer hears page routes alone. And nothing stores it for the next launch |
+| G22 | On the Mac the launch's replay leaves settings and guides out, whoever stored them | A database restored from a phone, or a launch in the phone's layout, has them |
+| G23 | ✕, Esc, a click outside, another row, the way back, ⌘[, ⌘Q and a road from elsewhere ask the pane's page. One no keeps panel and page. A road that waits for the answer goes as the Calendar's do (C32, C36 of `docs/macos-calendar.md`): the newest counts | The word list is lost otherwise; the phone's `PopScope` hears none of them |
+| G24 | While Sync brings a database in, nothing closes the pane | It ends in the question to start again |
+| G25 | Locking the developer options, and *Reset* that locks them, lead to General | Their row is gone |
+| G26 | The formatting buttons of the shortcut editor stand in the page over *Before*, always there, off while neither field has the keys. **Not drawn by the designer** | On the phone they come in at the bottom edge with the keyboard; coming and going they would push the page here |
+| G27 | The pages of word lists, of one list and of templates are W8's slice 7; W9 gives them the header, Save and the guard. Text colours and shortcuts are W9's | Two specs had them |
+| G28 | A Mac form of a string is a key of its own, the phone's with `Mac` at its end, chosen where it is read | |
+
+## 4. The spec
+
+`docs/macos-settings-spec.md`: §1 the panel, §2 the left column, §3 the pane's header, §4 the kit's rows, §5 the panes, §6 the guides, §7 developer mode, About, onboarding, §8 semantics, §11 the wording. Where it and §3 above differ, §3 holds. Out of date in it: the navigator (G20); C, and the click outside that does nothing (G3); `settingsSearchPadding`, which `FormMetrics` has already: `ShellMetrics.settingsColumnSearchInsets`; the chevron, which is the glyph of 16 the pages draw today and not `FormChevron` (12); the alarm's sound and its two strings (W7's A5); "nothing docked at its bottom edge" (G26); the pages of G27, where W8's spec holds.
+
+## 5. Behaviour
+
+**Must not change**
+
+- The phone at every size: the hub, every settings and guide page as a route with its bar, its floating button, its strings and ids; `settings/00–20` and every suite of the pages green and unedited, the two pictures byte for byte.
+- What a setting does and what is stored. *Reset* writes the keys of rows the Mac leaves out too: the database may go to a phone.
+- What the commands on a database do, their questions, the start again after them. What Sync and Sharing do and ask; a pairing code on screen outlives a guide opened over it.
+- The guides' contents, their stages and coaches (P18).
+- A caller that opens a settings page and reads its settings again on its return does so when the panel closes, once.
+- `SemanticsIds`; no table; no setting. The launch's replay on the phone.
+
+**Deliberately changes, on the Mac only:** G1 to G28.
+
+## 6. Facts from the tree
+
+Read on the merged tree of W2 to W4 (2026-12-28), nothing run. Symbols, not lines.
+
+- **A second controller is close at hand** (`shell_controller.dart`, `page_seat.dart`): a `ColumnSeat` knows its own controller and `ShellSeat.of` finds the nearest, so `leave`, `guard`, `isShown` work in a panel as they are. What takes the one shell for granted is `AppNavigator.shell`: `listen`, `unlisten`, `place` in the pushes, `pop`, `maybePop`, `canPop`, `backSeat`; and `app_wide_commands.dart` (⌘[, ⌘,), `overlay_snackbar.dart`. They have to ask the seat's own controller where there is a context, and the one in front where there is none.
+- **Closing the panel is a move the controller does not know**: every page of the pane goes, each guard asked, then the route. `_Move` has the parts.
+- **None of the kinds has a place** (`shellPlaces`): `calendarSettings`, `calendarAppearance`, `fastingSettings`, `alertSettings`, `markdownSettings`, `settings`, `databaseSettings`, `syncSettings`, `developerOptions` are first levels; `markdownColors`, `noteBarAssignment`, `noteMoneyCurrency`, `autocompleteSettings`, `reportSettings`, `linkedViews`, `vocabularies`, `eventTemplates` and the pages without a kind lie one deeper. `permissions` has none on the Mac.
+- **Esc** reaches only a route that `barrierDismissible` lets go: the panel answers it itself, after the search field and before a page's own `PopScope`.
+- **⌘[** is a `maybePop` of the root today and would close the whole panel; **⌘,** asks whether a `PopupRoute` is on top and would stay on.
+- **`second_click_area.dart`** names the routes a click opens or closes (`_spendOn`): the panel's joins them, or the second click of a double click outside reaches the page beneath.
+- **Roads that look for a page among the routes** (`app_navigator.dart`): `toSyncSettings`, `servesSharingRequest`, `_onlyGuideAbove`, `_toSharing`, `_clearAbove` would find nothing and open a second Sync page; `toCalendarOccurrence`, `_uncoverShell`, `_mayUncover` and `share_notice_listener.dart` would take the panel away without asking the pane.
+- **Raw ways out in the pages:** Sync's page pushes Sharing by hand and closes its two notices by `Navigator.of(context)`; Sharing follows its own sheets by the same. Right as long as the pane has no navigator (G20).
+- **`PopScope(canPop: !busy)`** of Sync's page holds the phone's way back alone: on the Mac it needs `PageSeat.guard` beside it (G24). The word list's page has a guard and registers with `QuitGuard`; the shortcut editor has neither, on the phone either.
+- **The hub's rows, labels, icons, ids and keywords** are private to `settings_hub_page.dart`: one catalogue that both layouts read.
+- **Every page has a search field and a query of its own** (seven of them): on the Mac they read the column's. "All rows where none match" (G19) is against the kit's "No matches" and holds in a pane alone.
+- **Two sliders**: `settingsSliderRow` of the kit and `SliderSettingRow`, seven times in alerts, appearance and calendar settings. The choice's measuring (`settingsChoiceWordsFit`) is written for the phone's 14 and its padding. No page has a helper for a switch: nine files draw a `SwitchListTile`.
+- **"Preview when the keyboard is hidden"** is read as off on the Mac already (`_previewWhenKeyboardHidden` of the editor's `state.dart`), so its row can go; the row that switches the preview on stays.
+- **The drawer holds the five taps** (`app_drawer.dart`): a counter of its own both can use. The icon in About is out of the semantics today.
+- **The guides' heights are proved on the phone's sizes alone** (`guide_sync_heights_test`): a stage draws the app's own rows, and those follow `MacLayout` and not the stage. The practice page is pushed without a kind.
+- **Nothing on the phone would notice** a changed look of Fasting, Autocomplete, Developer options, Sync or Permissions (no pictures), a question on leaving the shortcut editor, or another drag of the button list. And no settings suite runs in the Mac's layout today.
+
+## 7. Slices
+
+| | Goal | Owns | Needs | Proofs of its own |
+| --- | --- | --- | --- | --- |
+| 1 | The panel: its frame (`SplitPanel`), its route, the second controller, every way out, ⌘[ and ⌘, , the replay; the pages in it as they are, with a plain column of rows | new panel files, `shell_controller.dart`, `app_navigator.dart`, `page_seat.dart`, `app_wide_commands.dart`, `app_commands.dart`, `second_click_area.dart`, `overlay_snackbar.dart`, `unified_app_bars.dart` (the pane's header), `shell_metrics.dart`, `semantics_ids.dart` | — | The open note is stored as the panel opens and read again as it closes, with the real editor; a caller's future ends once; a word list left by each of eight ways; a replay of stored settings; a new database, a rename, a switch and *Delete all* from the pane, by hand on the QA database; the flows `mac/03, 22, 23, 53, 54` as they turn, and one new |
+| 2 | Roads from elsewhere: a guide over Settings and Settings over a guide, a share's notice, an alert's click, the pairing sheet's help | the roads in `app_navigator.dart`, `share_notice_listener.dart` | 1 | Each road with a clean pane, with an unsaved list, with a sheet open over the panel; a pairing code that survives |
+| 3 | The words and the welcome page: every key of W9 at once, their readers but for W5's and W8's | the ARBs, `onboarding_page.dart`, the readers of the spec's §11 | — | `untranslated.txt` empty; the welcome page in three languages; the phone's strings read as before |
+| 4 | The kit's rows: switch, choice, both sliders, the ring | `settings_section_list.dart`, `slider_setting_row.dart`, `focus_ring.dart`, `form_metrics.dart`, `row_metrics.dart`, the switch lines of nine pages | 3 | The phone's pictures unchanged; the Mac's at zoom 1.0 and 2.0; the longest German and Romanian words |
+| 5 | The column, the search, the panes: the catalogue, General, Language, Theme, Calendar settings, Appearance, Fasting, Developer, About | `settings_hub_page.dart`, the catalogue (new), `settings_search_field.dart`, the pages named, `app_settings_dialogs.dart`, `app_drawer.dart`, `about_anta.dart` | 1, 4 | The column's keys; a search with and without a row in the pane; pictures in light and dark at 1280 and 700; the five clicks |
+| 6 | The editor's pages: buttons, shortcuts, one shortcut, colours | `markdown_settings_page.dart`, `shortcut_editor_page.dart`, `markdown_colors_page.dart` | 5 | A shortcut changed and left by every way out; a drag by the one handle; the buttons over *Before* with and without the keys (G26), looked at |
+| 7 | The guides' panel | the guide pages, `guide_metrics.dart`, `calendar_guide_try_card.dart`, the practice page | 2, 5 | Every card's height at 380 in the Mac's layout, all steps, three languages; a guide → Settings → back; the practice page at 700 × 480 |
+
+Slice 1 is the largest of the four new streams and has the riskiest file of the app in it. If its builder comes near the cap, the pane's header and the messages go to slice 2.
+
+## 8. Definition of done
+
+Each slice: the gate (`verify` §0), its proofs, its review answered. At the close: the `mac` suite whole on a build; the phone's `settings` suite and the guides' suites; a `design-reviewer` over the matrix (en, de, ro; light, dark; zoom 1.0, 1.3, 2.0; 1280 × 800 and 700 × 480); the references (`mac-shell.md`, `feature-areas.md`, `guides.md`, `navigation.md`); a pull request.
+
+## 9. Open and deferred
+
+1. **"More settings"** (G5): the group with two rows, two rows of the column in its place, or none and the two unreachable. The owner's.
+2. **German and Romanian**: the Mac forms are the designer's and no native speaker has read them.
+3. **Which commands on a database move to the File menu** is W10's.
+4. **A page on the kit** for the editor's buttons and shortcuts (G16): `docs/ui-language-adoption-roadmap.md`.
