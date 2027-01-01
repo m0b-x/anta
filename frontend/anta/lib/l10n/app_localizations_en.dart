@@ -7253,6 +7253,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The event is deleted once you stop the alarm. Undo is offered right after.';
 
   @override
+  String get eventAlertRemoveAfterHintMac =>
+      'The event is deleted once you stop the alarm on your phone.';
+
+  @override
   String get eventAlert => 'Alert';
 
   @override
@@ -7269,8 +7273,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sits in the shade with Snooze and Done. Silent mode and Focus apply.';
 
   @override
+  String get eventAlertNotifyHintMac =>
+      'A notification on your phone, with Snooze and Done. Silent mode and Focus apply.';
+
+  @override
   String get eventAlertRingHint =>
       'Plays on the alarm stream until you stop or snooze it.';
+
+  @override
+  String get eventAlertRingHintMac =>
+      'Rings on your phone until you stop or snooze it.';
 
   @override
   String get eventAlertFullScreenOff =>
@@ -7542,6 +7554,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get alertsEmptyDesc =>
       'Add a reminder or an alarm to an event and it shows up here.';
+
+  @override
+  String alertsUpcomingCount(int count) {
+    return '$count upcoming';
+  }
+
+  @override
+  String get alertsMacNotice =>
+      'Alerts ring on your phone. This Mac shows and edits them.';
+
+  @override
+  String get alertsMacNoticeNoSync =>
+      'Alerts ring on your phone once sync is on.';
+
+  @override
+  String get alertsRemovedAfter => 'removed after it rings';
 
   @override
   String get alertsNotificationsOffBanner =>

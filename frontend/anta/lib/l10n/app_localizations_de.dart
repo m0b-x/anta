@@ -7307,6 +7307,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der Termin wird gelöscht, sobald du den Alarm stoppst. Rückgängig geht direkt danach.';
 
   @override
+  String get eventAlertRemoveAfterHintMac =>
+      'Der Termin wird gelöscht, sobald du den Alarm auf dem Telefon stoppst.';
+
+  @override
   String get eventAlert => 'Erinnerung';
 
   @override
@@ -7323,8 +7327,16 @@ class AppLocalizationsDe extends AppLocalizations {
       'Liegt in der Leiste, mit Schlummern und Erledigt. Lautlos und Fokus gelten.';
 
   @override
+  String get eventAlertNotifyHintMac =>
+      'Eine Mitteilung auf deinem Telefon, mit Schlummern und Erledigt. Lautlos und Fokus gelten.';
+
+  @override
   String get eventAlertRingHint =>
       'Spielt über den Weckton, bis du stoppst oder schlummerst.';
+
+  @override
+  String get eventAlertRingHintMac =>
+      'Klingelt auf deinem Telefon, bis du stoppst oder schlummerst.';
 
   @override
   String get eventAlertFullScreenOff =>
@@ -7598,6 +7610,22 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get alertsEmptyDesc =>
       'Füge einem Termin eine Mitteilung oder einen Alarm hinzu, dann erscheint er hier.';
+
+  @override
+  String alertsUpcomingCount(int count) {
+    return '$count anstehend';
+  }
+
+  @override
+  String get alertsMacNotice =>
+      'Erinnerungen klingeln auf deinem Telefon. Dieser Mac zeigt und bearbeitet sie.';
+
+  @override
+  String get alertsMacNoticeNoSync =>
+      'Erinnerungen klingeln auf deinem Telefon, sobald die Synchronisierung an ist.';
+
+  @override
+  String get alertsRemovedAfter => 'wird nach dem Klingeln entfernt';
 
   @override
   String get alertsNotificationsOffBanner =>

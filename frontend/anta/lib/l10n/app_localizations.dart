@@ -11680,6 +11680,12 @@ abstract class AppLocalizations {
   /// **'The event is deleted once you stop the alarm. Undo is offered right after.'**
   String get eventAlertRemoveAfterHint;
 
+  /// The Mac's form of eventAlertRemoveAfterHint: the alarm is stopped on the phone, which is where Undo is offered
+  ///
+  /// In en, this message translates to:
+  /// **'The event is deleted once you stop the alarm on your phone.'**
+  String get eventAlertRemoveAfterHintMac;
+
   /// Title of the sheet that edits one alert
   ///
   /// In en, this message translates to:
@@ -11710,11 +11716,23 @@ abstract class AppLocalizations {
   /// **'Sits in the shade with Snooze and Done. Silent mode and Focus apply.'**
   String get eventAlertNotifyHint;
 
+  /// The Mac's form of eventAlertNotifyHint: the alert rings on the phone, not here
+  ///
+  /// In en, this message translates to:
+  /// **'A notification on your phone, with Snooze and Done. Silent mode and Focus apply.'**
+  String get eventAlertNotifyHintMac;
+
   /// Hint under the type control while Alarm is picked
   ///
   /// In en, this message translates to:
   /// **'Plays on the alarm stream until you stop or snooze it.'**
   String get eventAlertRingHint;
+
+  /// The Mac's form of eventAlertRingHint: the alert rings on the phone, not here
+  ///
+  /// In en, this message translates to:
+  /// **'Rings on your phone until you stop or snooze it.'**
+  String get eventAlertRingHintMac;
 
   /// Warning shown for an alarm when the full-screen intent permission is missing
   ///
@@ -12147,6 +12165,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a reminder or an alarm to an event and it shows up here.'**
   String get alertsEmptyDesc;
+
+  /// Under the Alerts page's title on the Mac: how many of the alerts listed are on
+  ///
+  /// In en, this message translates to:
+  /// **'{count} upcoming'**
+  String alertsUpcomingCount(int count);
+
+  /// Above the Mac's list of alerts, while this Mac syncs with a phone
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts ring on your phone. This Mac shows and edits them.'**
+  String get alertsMacNotice;
+
+  /// The same line while sync is off; a button to Sync & sharing stands beside it
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts ring on your phone once sync is on.'**
+  String get alertsMacNoticeNoSync;
+
+  /// On the Mac, the second line of an alarm whose event is deleted once it has rung
+  ///
+  /// In en, this message translates to:
+  /// **'removed after it rings'**
+  String get alertsRemovedAfter;
 
   /// Hub banner shown while the notification permission is denied
   ///

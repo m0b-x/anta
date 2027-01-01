@@ -7407,6 +7407,10 @@ class AppLocalizationsRo extends AppLocalizations {
       'Evenimentul se șterge când oprești alarma. Poți anula imediat după.';
 
   @override
+  String get eventAlertRemoveAfterHintMac =>
+      'Evenimentul se șterge când oprești alarma pe telefon.';
+
+  @override
   String get eventAlert => 'Alertă';
 
   @override
@@ -7423,8 +7427,16 @@ class AppLocalizationsRo extends AppLocalizations {
       'Stă în bara de notificări, cu Amână și Gata. Modul silențios și Focus se aplică.';
 
   @override
+  String get eventAlertNotifyHintMac =>
+      'O notificare pe telefon, cu Amână și Gata. Modul silențios și Focus se aplică.';
+
+  @override
   String get eventAlertRingHint =>
       'Sună pe canalul de alarmă până o oprești sau o amâni.';
+
+  @override
+  String get eventAlertRingHintMac =>
+      'Sună pe telefon până o oprești sau o amâni.';
 
   @override
   String get eventAlertFullScreenOff =>
@@ -7701,6 +7713,22 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String get alertsEmptyDesc =>
       'Adaugă o notificare sau o alarmă unui eveniment și apare aici.';
+
+  @override
+  String alertsUpcomingCount(int count) {
+    return '$count viitoare';
+  }
+
+  @override
+  String get alertsMacNotice =>
+      'Alertele sună pe telefon. Acest Mac le arată și le editează.';
+
+  @override
+  String get alertsMacNoticeNoSync =>
+      'Alertele sună pe telefon după ce activezi sincronizarea.';
+
+  @override
+  String get alertsRemovedAfter => 'se elimină după ce sună';
 
   @override
   String get alertsNotificationsOffBanner =>

@@ -9189,6 +9189,10 @@
   "@eventAlertRemoveAfterHint": {
     "description": "Hint under the remove-after-it-rings switch"
   },
+  "eventAlertRemoveAfterHintMac": "The event is deleted once you stop the alarm on your phone.",
+  "@eventAlertRemoveAfterHintMac": {
+    "description": "The Mac's form of eventAlertRemoveAfterHint: the alarm is stopped on the phone, which is where Undo is offered"
+  },
   "eventAlert": "Alert",
   "@eventAlert": {
     "description": "Title of the sheet that edits one alert"
@@ -9209,9 +9213,17 @@
   "@eventAlertNotifyHint": {
     "description": "Hint under the type control while Reminder is picked"
   },
+  "eventAlertNotifyHintMac": "A notification on your phone, with Snooze and Done. Silent mode and Focus apply.",
+  "@eventAlertNotifyHintMac": {
+    "description": "The Mac's form of eventAlertNotifyHint: the alert rings on the phone, not here"
+  },
   "eventAlertRingHint": "Plays on the alarm stream until you stop or snooze it.",
   "@eventAlertRingHint": {
     "description": "Hint under the type control while Alarm is picked"
+  },
+  "eventAlertRingHintMac": "Rings on your phone until you stop or snooze it.",
+  "@eventAlertRingHintMac": {
+    "description": "The Mac's form of eventAlertRingHint: the alert rings on the phone, not here"
   },
   "eventAlertFullScreenOff": "Full-screen alarms are off, so this rings as a banner instead of taking over the screen.",
   "@eventAlertFullScreenOff": {
@@ -9552,6 +9564,27 @@
   "alertsEmptyDesc": "Add a reminder or an alarm to an event and it shows up here.",
   "@alertsEmptyDesc": {
     "description": "Empty state body of the Alerts hub"
+  },
+  "alertsUpcomingCount": "{count} upcoming",
+  "@alertsUpcomingCount": {
+    "description": "Under the Alerts page's title on the Mac: how many of the alerts listed are on",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "alertsMacNotice": "Alerts ring on your phone. This Mac shows and edits them.",
+  "@alertsMacNotice": {
+    "description": "Above the Mac's list of alerts, while this Mac syncs with a phone"
+  },
+  "alertsMacNoticeNoSync": "Alerts ring on your phone once sync is on.",
+  "@alertsMacNoticeNoSync": {
+    "description": "The same line while sync is off; a button to Sync & sharing stands beside it"
+  },
+  "alertsRemovedAfter": "removed after it rings",
+  "@alertsRemovedAfter": {
+    "description": "On the Mac, the second line of an alarm whose event is deleted once it has rung"
   },
   "alertsNotificationsOffBanner": "Notifications are off. Reminders stay hidden, and an alarm rings without waking the screen.",
   "@alertsNotificationsOffBanner": {
