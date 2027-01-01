@@ -4835,6 +4835,10 @@ void main() {
     testWidgets('a preset period persists; a custom span clears it', (
       tester,
     ) async {
+      emitEvents([
+        gymDaily,
+        mobilityOnce.copyWith(startDate: DateTime.utc(year, 1, 9)),
+      ]);
       final settings = await SettingsService.getInstance();
       final robot = OverviewRobot(tester);
       await openList(robot);
@@ -4846,10 +4850,12 @@ void main() {
         const OverviewRollingPeriod(OverviewRollingPreset.last12Months),
       );
 
-      await robot.pickCustomMonth(DateTime.utc(year, 3, 1));
+      // January, which the span shown always reaches: a month after its end
+      // would extend it instead of taking its place.
+      await robot.pickCustomMonth(january);
       await tester.pumpAndSettle();
       expect(await robot.periodChoice(), OverviewPeriodChoice.custom);
-      // March: the daily series' 31 days and the class.
+      // January: the daily series' 31 days and the class.
       expect(robot.navCount, count(32));
       expect(
         (await settings.getCalendarOverviewSettings()).period,
