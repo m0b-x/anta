@@ -11,13 +11,21 @@ import 'app_bar_heading.dart';
 /// A heading of its own, so its bar sets `excludeHeaderSemantics`: the
 /// [subtitle] is read after the page's name and is no part of it.
 class ToolbarTitle extends StatelessWidget {
-  const ToolbarTitle({super.key, required this.title, required this.subtitle});
+  const ToolbarTitle({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.identifier,
+  });
 
   final String title;
 
   /// Empty while it is not known yet: its line is kept, so the title does not
   /// move when it comes.
   final String subtitle;
+
+  /// [AppBarHeading.identifier], on the name alone.
+  final String? identifier;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +38,7 @@ class ToolbarTitle extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AppBarHeading(
+            identifier: identifier,
             child: Text(
               title,
               maxLines: 1,

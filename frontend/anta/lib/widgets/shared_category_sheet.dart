@@ -22,6 +22,7 @@ import '../models/recurrence_rule.dart';
 import '../models/share_overview.dart';
 import '../models/share_settings.dart';
 import '../services/alert_scheduler.dart';
+import '../services/app_navigator.dart';
 import '../services/event_alert_service.dart';
 import '../services/event_time_formatter.dart';
 import '../utils/share_copy.dart';
@@ -188,6 +189,11 @@ class _SharedCategorySheetState extends State<SharedCategorySheet> {
     final route = ModalRoute.of(context);
     if (route == null || !route.isActive) return;
     final navigator = Navigator.of(context);
+    if (AppNavigator.isUnderPage(route)) {
+      _popped = true;
+      navigator.removeRoute(route);
+      return;
+    }
     if (!route.isCurrent) navigator.popUntil((above) => above == route);
     _popped = true;
     navigator.pop();

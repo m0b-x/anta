@@ -810,7 +810,7 @@ class SeatedEditorHarness {
     await tester.pump();
     _asking = 'page list';
     if (seated) return;
-    unawaited(shell.open(settingsPlace, page: const StubPage('over it all')));
+    unawaited(shell.open(overWindowPlace, page: const StubPage('over it all')));
     await tester.pumpAndSettle();
     _asking = 'page over it all';
   }

@@ -11,10 +11,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/constants/json_keys.dart';
 import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/pages/onboarding_page.dart';
 import 'package:anta/services/backup_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/database_manager.dart';
@@ -24,9 +26,11 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/sync/sync_binding_service.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/onboarding_robot.dart';
 import 'support/settings_platform_fakes.dart';
+import 'support/text_cuts.dart';
 
 /// The first-launch page's paths, pinned against today's behaviour before S3
 /// (it scrolls) and S9 (its confirmation pluralizes) of the settings rework
@@ -608,6 +612,288 @@ void main() {
         findsOneWidget,
       );
 
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  // The Mac's own page (`docs/macos-settings-spec.md` §7): the same two
+  // choices, in one narrow column.
+  group('on the Mac', () {
+    setUpAll(() async {
+      await loadGoldenFonts();
+      await loadMacFontStandIn();
+    });
+
+    Finder startFresh() =>
+        find.bySemanticsIdentifier(SemanticsIds.onboardingStartFresh);
+    Finder restore() =>
+        find.bySemanticsIdentifier(SemanticsIds.onboardingRestore);
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final words = lookupAppLocalizations(locale);
+      for (final size in const [Size(1280, 800), Size(700, 480)]) {
+        for (final zoom in const [1.0, 1.3, 2.0]) {
+          testWidgets('${locale.languageCode} $zoom at ${size.width.toInt()} × '
+              '${size.height.toInt()} is one column with nothing cut', (
+            tester,
+          ) async {
+            useMacLayout(tester);
+            final robot = OnboardingRobot(tester);
+            final errors = await layoutErrorsDuring(
+              () => robot.pump(size: size, locale: locale, textScale: zoom),
+            );
+
+            expect(errors.map((e) => e.exceptionAsString()), isEmpty);
+            expect(textCuts(tester, find.byType(OnboardingPage)), isEmpty);
+            expect(find.text(words.onboardingHowToHint), findsNothing);
+            final column = [
+              tester.getRect(find.byIcon(Icons.auto_stories)),
+              tester.getRect(find.text(words.welcomeToApp)),
+              tester.getRect(find.text(words.onboardingDescription)),
+              tester.getRect(startFresh()),
+              tester.getRect(restore()),
+              tester.getRect(find.text(words.onboardingHowToHintMac)),
+            ];
+            for (final (index, rect) in column.indexed) {
+              expect(rect.center.dx, closeTo(size.width / 2, 0.5));
+              expect(rect.width, lessThanOrEqualTo(400));
+              if (index > 0) {
+                expect(rect.top, greaterThan(column[index - 1].bottom));
+              }
+            }
+            for (final button in [startFresh(), restore()]) {
+              expect(tester.getSize(button).width, 280);
+              expect(tester.getSize(button).height, greaterThanOrEqualTo(36));
+            }
+            if (robot.scrollPosition.maxScrollExtent == 0) {
+              expect(
+                (column.first.top + column.last.bottom) / 2,
+                closeTo(size.height / 2, 0.5),
+              );
+            } else {
+              await robot.revealRestore();
+              expect(
+                tester.getRect(restore()).bottom,
+                lessThanOrEqualTo(size.height),
+              );
+            }
+
+            await tester.pumpWidget(const SizedBox.shrink());
+          });
+        }
+      }
+    }
+
+    testWidgets('a backup being read puts a ring in the buttons\' place and '
+        'moves nothing', (tester) async {
+      picker.nextPath = await writeBackup(tester);
+      useMacLayout(tester);
+      final robot = OnboardingRobot(tester);
+      await robot.pump(size: const Size(1280, 800));
+      final title = tester.getRect(find.text(l10n.welcomeToApp));
+      final hint = tester.getRect(find.text(l10n.onboardingHowToHintMac));
+      final buttons = tester
+          .getRect(startFresh())
+          .expandToInclude(tester.getRect(restore()));
+      expect(find.text(l10n.startFresh).hitTestable(), findsOneWidget);
+
+      // Frames without real time: the file is not read yet, so no question
+      // and no barrier is over the page.
+      await tester.tap(restore());
+      await tester.pump();
+      await tester.pump();
+
+      expect(robot.importing, isTrue);
+      expect(robot.showsDialog, isFalse);
+      for (final label in [l10n.startFresh, l10n.restoreFromBackup]) {
+        expect(find.text(label).hitTestable(), findsNothing);
+      }
+      expect(
+        tester.getCenter(find.byType(CircularProgressIndicator)),
+        buttons.center,
+      );
+      expect(tester.getRect(find.text(l10n.welcomeToApp)), title);
+      expect(tester.getRect(find.text(l10n.onboardingHowToHintMac)), hint);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await robot.settleUntil(() => robot.showsDialog);
+      await robot.settle();
+      expect(robot.completions, 0);
+
+      await robot.cancelDialog();
+      expect(robot.importing, isFalse);
+      expect(
+        tester.getRect(startFresh()).expandToInclude(tester.getRect(restore())),
+        buttons,
+      );
+      await robot.startFresh();
+      expect(robot.completions, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    /// The line around [button], as it is drawn now.
+    BorderSide lineOf(WidgetTester tester, Finder button) {
+      final material = tester.widget<Material>(
+        find.descendant(of: button, matching: find.byType(Material)).first,
+      );
+      return (material.shape! as OutlinedBorder).side;
+    }
+
+    final startFreshButton = find.widgetWithText(FilledButton, l10n.startFresh);
+    final restoreButton = find.widgetWithText(
+      OutlinedButton,
+      l10n.restoreFromBackup,
+    );
+
+    /// Which of the two buttons has the keys, by its focus line.
+    (bool, bool) lines(WidgetTester tester) => (
+      lineOf(tester, startFreshButton).width == ShellMetrics.focusRingWidth &&
+          lineOf(tester, startFreshButton).style != BorderStyle.none,
+      lineOf(tester, restoreButton).width == ShellMetrics.focusRingWidth,
+    );
+
+    Future<void> press(
+      WidgetTester tester,
+      OnboardingRobot robot,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.sendKeyEvent(key);
+      await robot.settle();
+    }
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) {
+      testWidgets('${key.keyLabel} at opening starts fresh, with no line '
+          'drawn', (tester) async {
+        useMacLayout(tester);
+        final robot = OnboardingRobot(tester);
+        await robot.pump(size: const Size(1280, 800));
+        expect(lines(tester), (false, false));
+
+        await press(tester, robot, key);
+
+        expect(robot.completions, 1);
+        expect(picker.picks, 0);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('Tab goes to Start Fresh, then to Restore, and draws the line '
+        'of the one that has the keys', (tester) async {
+      useMacLayout(tester);
+      final robot = OnboardingRobot(tester);
+      await robot.pump(size: const Size(1280, 800));
+
+      await press(tester, robot, LogicalKeyboardKey.tab);
+      expect(lines(tester), (true, false));
+      await press(tester, robot, LogicalKeyboardKey.tab);
+      expect(lines(tester), (false, true));
+
+      expect(robot.completions, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      testWidgets('${key.debugName} presses the button that has the keys', (
+        tester,
+      ) async {
+        picker.nextPath = null;
+        useMacLayout(tester);
+        final robot = OnboardingRobot(tester);
+        await robot.pump(size: const Size(1280, 800));
+
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        await press(tester, robot, key);
+        expect((picker.picks, robot.completions), (1, 0));
+
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        expect(lines(tester), (true, false));
+        await press(tester, robot, key);
+        expect((picker.picks, robot.completions), (1, 1));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final (how, isCancelled) in [('cancelled', true), ('failed', false)]) {
+      testWidgets('a restore that was $how gives the keys back to its button', (
+        tester,
+      ) async {
+        picker.nextPath = isCancelled
+            ? await writeBackup(tester)
+            : p.join(tempDir.path, 'picked', 'gone.json');
+        useMacLayout(tester);
+        final robot = OnboardingRobot(tester);
+        await robot.pump(size: const Size(1280, 800));
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        await press(tester, robot, LogicalKeyboardKey.space);
+        if (isCancelled) {
+          await robot.settleUntil(() => robot.showsDialog);
+          await press(tester, robot, LogicalKeyboardKey.escape);
+          expect(robot.showsDialog, isFalse);
+        } else {
+          await robot.settleUntil(() => robot.shows(l10n.importFailed));
+        }
+        await robot.settleUntil(() => !robot.importing);
+        await robot.settle();
+
+        expect(lines(tester), (false, true));
+        picker.nextPath = null;
+        await press(tester, robot, LogicalKeyboardKey.enter);
+        expect((picker.picks, robot.completions), (2, 0));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('a column taller than the window shows its scrollbar at rest, '
+        'and one that fits shows none', (tester) async {
+      useMacLayout(tester);
+      final robot = OnboardingRobot(tester);
+      await robot.pump(
+        size: const Size(700, 480),
+        locale: const Locale('de'),
+        textScale: 2.0,
+      );
+      await robot.settle();
+      expect(robot.scrollPosition.pixels, 0);
+      expect(robot.scrollPosition.maxScrollExtent, greaterThan(0));
+      // The one `CustomPaint` of the bar paints its thumb, and only then.
+      final bar = find.descendant(
+        of: find.byType(Scrollbar),
+        matching: find.byType(CustomPaint),
+      );
+      expect(find.byType(Scrollbar), findsOneWidget);
+      expect(bar.first, paints..rrect());
+
+      await robot.pump(size: const Size(700, 480));
+      await robot.settle();
+      expect(robot.scrollPosition.maxScrollExtent, 0);
+      expect(bar.first, isNot(paints..rrect()));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a button reached by Tab is in sight with its line', (
+      tester,
+    ) async {
+      const window = Size(700, 480);
+      useMacLayout(tester);
+      final robot = OnboardingRobot(tester);
+      await robot.pump(
+        size: window,
+        locale: const Locale('de'),
+        textScale: 2.0,
+      );
+      // The filled button's line: 2 wide, its middle 2 outside the button.
+      const line = 4.0;
+      for (final button in [startFresh(), restore(), startFresh()]) {
+        await press(tester, robot, LogicalKeyboardKey.tab);
+        final rect = tester.getRect(button).inflate(line);
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(window.height));
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });

@@ -780,8 +780,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarWheelSetsDate => 'Datumsrad setzt das Datum';
 
   @override
+  String get calendarWheelSetsDateMac => '„Datum wählen“ setzt das Datum';
+
+  @override
   String get calendarWheelSetsDateDesc =>
       'Ein am Rad gewähltes Datum wird sofort gesetzt, ohne Rückkehr zum Monat';
+
+  @override
+  String get calendarWheelSetsDateDescMac =>
+      'Ein in „Datum wählen“ gewähltes Datum wird sofort gesetzt, ohne Rückkehr zum Monat';
 
   @override
   String eventDescriptionCount(int count, int limit) {
@@ -1717,6 +1724,10 @@ class AppLocalizationsDe extends AppLocalizations {
       '„So nutzt du ANTA“ findest du jederzeit im Menü';
 
   @override
+  String get onboardingHowToHintMac =>
+      'Später findest du „So nutzt du ANTA“ im Menü „Hilfe“.';
+
+  @override
   String exportedOn(String date) {
     return 'Exportiert am: $date';
   }
@@ -1863,6 +1874,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get newNote => 'Neue Notiz';
 
   @override
+  String get toolbarNewNote => 'Neue Notiz';
+
+  @override
   String get switchToEditMode => 'Zum Bearbeitungsmodus wechseln';
 
   @override
@@ -1923,6 +1937,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Tippen Sie auf die Schaltfläche +, um eine hinzuzufügen';
 
   @override
+  String get tapToAddShortcutMac => 'Klicke auf +, um eine hinzuzufügen';
+
+  @override
   String get deleteShortcut => 'Verknüpfung löschen';
 
   @override
@@ -1978,6 +1995,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get newShortcut => 'Neue Verknüpfung';
 
   @override
+  String get toolbarNewShortcut => 'Neue Verknüpfung';
+
+  @override
   String get editShortcut => 'Verknüpfung bearbeiten';
 
   @override
@@ -1985,6 +2005,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tapToChangeIcon => 'Tippen Sie, um das Symbol zu ändern';
+
+  @override
+  String get tapToChangeIconMac => 'Klicke, um das Symbol zu ändern';
 
   @override
   String get selectIcon => 'Symbol auswählen';
@@ -4064,6 +4087,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Tippe ein Token, um es an der Cursor-Position einzufügen.';
 
   @override
+  String get counterTokensHintMac =>
+      'Klicke auf ein Token, um es an der Cursor-Position einzufügen.';
+
+  @override
   String get counterOperation => 'Operation';
 
   @override
@@ -4150,6 +4177,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Noch keine Zähler. Tippe +, um einen zu erstellen.';
 
   @override
+  String get counterEmptyStateMac =>
+      'Noch keine Zähler. Klicke auf +, um einen zu erstellen.';
+
+  @override
   String get counterResetSuccess => 'Zähler auf Startwert zurückgesetzt';
 
   @override
@@ -4204,6 +4235,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get counterSelectNoteToView => 'Tippen, um Notizwerte zu verwalten';
+
+  @override
+  String get counterSelectNoteToViewMac =>
+      'Klicken, um Notizwerte zu verwalten';
 
   @override
   String get counterLoadError => 'Zähler konnten nicht geladen werden';
@@ -5212,6 +5247,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Noch keine eigenen Farben. Zum Hinzufügen auf + tippen.';
 
   @override
+  String get markdownColorsEmptyMac =>
+      'Noch keine eigenen Farben. Klicke auf +, um eine hinzuzufügen.';
+
+  @override
   String get markdownColorsNameTitle => 'Farbname';
 
   @override
@@ -5758,6 +5797,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Synchronisierung nur über „Jetzt synchronisieren“';
 
   @override
+  String get syncManualIdleMac =>
+      'Synchronisierung nur über „Jetzt synchronisieren“';
+
+  @override
   String get syncPausedQuota => 'Pausiert – Tageslimit erreicht';
 
   @override
@@ -5980,6 +6023,10 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get syncAutomaticOffDesc =>
       'Nur wenn du auf „Jetzt synchronisieren“ tippst';
+
+  @override
+  String get syncAutomaticOffDescMac =>
+      'Nur wenn du auf „Jetzt synchronisieren“ klickst';
 
   @override
   String get syncStop => 'Synchronisierung beenden';
@@ -6445,6 +6492,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get colorPickerCurrent => 'Aktuelle Farbe, tippen zum Zurücksetzen';
+
+  @override
+  String get colorPickerCurrentMac =>
+      'Aktuelle Farbe, klicken zum Zurücksetzen';
 
   @override
   String get colorPickerNew => 'Neue Farbe';
@@ -7653,6 +7704,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get howToUseAnta => 'So nutzt du ANTA';
+
+  @override
+  String get guidePhoneNote => 'Die Leitfäden zeigen ANTA auf dem Telefon.';
 
   @override
   String get calendarReportRowDesc => 'Wie eine Woche oder ein Monat lief';
@@ -14753,6 +14807,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String sharedEventCaptionMac(String name) {
+    return 'Nur $name kann dieses Ereignis ändern. Deine Erinnerungen folgen dem Stand, den dieser Mac zuletzt empfangen hat.';
+  }
+
+  @override
   String sharedEventCaptionFresh(String name) {
     return 'Nur $name kann dieses Ereignis ändern. Deine Erinnerungen folgen seinen Änderungen, auch wenn ANTA geschlossen ist.';
   }
@@ -14811,6 +14870,11 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String syncStopReceivedLine(String name) {
     return 'Was $name mit dir teilt, verschwindet von diesem Telefon.';
+  }
+
+  @override
+  String syncStopReceivedLineMac(String name) {
+    return 'Was $name mit dir teilt, verschwindet von diesem Mac.';
   }
 
   @override

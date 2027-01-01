@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
@@ -6,6 +8,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/dev_options.dart';
 import '../services/dev_options_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
@@ -80,6 +83,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
     await _service?.resetOptions();
     if (context.mounted) {
       CustomSnackbar.showSuccess(context, l10n.developerOptionsReset);
+      _leaveLocked(context);
     }
   }
 
@@ -96,11 +100,24 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
         CustomSnackbar.showSuccess(context, l10n.developerModeLocked);
         // `true` tells an awaiting opener the mode was locked; the hub
         // needs no answer, it hides its row through `DevOptions`.
-        AppNavigator.pop(context, true);
+        if (!_leaveLocked(context)) AppNavigator.pop(context, true);
       }
     } finally {
       _locking = false;
     }
+  }
+
+  /// In the Mac's Settings a page of the column cannot leave, so General takes
+  /// its place. The row of this one goes with *Lock*; after *Reset* it stays
+  /// until the next launch, which finds the unlock forgotten. False on a route
+  /// of its own.
+  bool _leaveLocked(BuildContext context) {
+    if (ShellSeat.of(context) == null) return false;
+    // Closed while the options were saved: still drawn as it fades, and
+    // General would open Settings anew.
+    if (!(ModalRoute.of(context)?.isActive ?? false)) return true;
+    unawaited(AppNavigator.toSettings(context));
+    return true;
   }
 
   @override

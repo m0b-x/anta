@@ -504,16 +504,21 @@ class FormTrailingButton extends StatelessWidget {
 }
 
 /// A row's switch, laid out as well as drawn at [FormMetrics.switchScale]: a
-/// paint-only scale would leave Material's box to set the row's height.
-class _RowSwitch extends StatelessWidget {
+/// paint-only scale would leave Material's box to set the row's height. For a
+/// row of another kit too: on the Mac it is smaller than Material's.
+class FormSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
+
+  /// Padded for a switch that is a target of its own beside its row's, and
+  /// shrunk for one whose whole row toggles it.
   final MaterialTapTargetSize tapTargetSize;
 
-  const _RowSwitch({
+  const FormSwitch({
+    super.key,
     required this.value,
     required this.onChanged,
-    required this.tapTargetSize,
+    this.tapTargetSize = MaterialTapTargetSize.padded,
   });
 
   /// The height of Material's switch at each of its target sizes, which has

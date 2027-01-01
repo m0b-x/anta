@@ -2162,7 +2162,7 @@ void main() {
           await calendar.pumpShell(tester);
           unawaited(calendar.shell.open(alertsPlace));
         }
-        unawaited(calendar.shell.open(settingsPlace, page: page));
+        unawaited(calendar.shell.open(overWindowPlace, page: page));
         await calendar.settle(tester);
         calendar.shell.routes.pushed.clear();
       }

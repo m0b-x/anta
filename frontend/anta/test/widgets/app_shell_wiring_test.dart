@@ -165,7 +165,7 @@ void main() {
     expect(
       calls,
       {
-        'lib/services/app_navigator.dart': 5,
+        'lib/services/app_navigator.dart': 6,
         'lib/pages/sharing_page.dart': 1,
         'lib/pages/optimized_folder_content_page.dart': 1,
         'lib/pages/chart_page.dart': 1,

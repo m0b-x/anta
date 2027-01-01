@@ -45,7 +45,8 @@ enum SnackbarArea {
       return window;
     }
     return switch (PageSeat.of(context)) {
-      ColumnSeat() => content,
+      ColumnSeat(:final controller) when identical(controller, shell) =>
+        content,
       RouteSeat(:final route) when shell.isHome(route) => content,
       null when shell.isInFront => content,
       _ => window,

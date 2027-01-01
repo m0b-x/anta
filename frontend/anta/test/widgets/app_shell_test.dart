@@ -23,6 +23,7 @@ import 'package:anta/services/sync/sync_status.dart';
 import 'package:anta/widgets/app_places.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/app_sidebar.dart';
+import 'package:anta/widgets/settings_panel.dart';
 
 import '../services/pairing_support.dart';
 import '../support/fake_sync_engine.dart';
@@ -400,7 +401,7 @@ void main() {
       await tester.tap(row(SemanticsIds.sidebarSync));
 
       expect(
-        shell.routes.pushed.last.settings.arguments,
+        (shell.routes.pushed.last as SettingsPanelRoute).pages.section,
         const NavDestination(NavDestinationKind.syncSettings),
       );
       await tester.pumpWidget(const SizedBox.shrink());
@@ -636,7 +637,7 @@ void main() {
       expect(find.text('dialog'), findsNothing, reason: 'the barrier took it');
       expect(shell.controller.revision, 0);
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       expect(find.byType(AppSidebar), findsNothing);
       expect(tester.getSize(find.byType(StubPage)), const Size(1280, 800));
@@ -682,7 +683,7 @@ void main() {
         expect(shell.controller.section, calendarPlace, reason: name);
         expect(shell.routes.pushed, hasLength(before), reason: name);
 
-        unawaited(open(settingsPlace));
+        unawaited(open(overWindowPlace));
         await tester.pumpAndSettle();
         expect(shell.controller.section, calendarPlace, reason: name);
         expect(shell.routes.pushed, hasLength(before + 1), reason: name);
@@ -701,9 +702,9 @@ void main() {
       expect(
         () => AppNavigator.pushReplacement<void, bool>(
           tester.element(find.text('page root')),
-          const StubPage('settings'),
+          const StubPage('permissions'),
           result: true,
-          destination: settingsPlace,
+          destination: overWindowPlace,
         ),
         throwsAssertionError,
       );
@@ -712,7 +713,7 @@ void main() {
     testWidgets('with a route over the shell a sidebar page is pushed over it '
         '(D4)', (tester) async {
       await shell.pump(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
 
       unawaited(shell.open(calendarPlace));
@@ -720,7 +721,7 @@ void main() {
 
       expect(shell.controller.section, isNull);
       expect(shell.routes.pushed.last.settings.arguments, calendarPlace);
-      expect(shell.history.stack, [settingsPlace, calendarPlace]);
+      expect(shell.history.stack, [overWindowPlace, calendarPlace]);
     });
   });
 
@@ -874,10 +875,10 @@ void main() {
       ) async {
         await shell.pump(tester);
         unawaited(shell.open(allNotesPlace));
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
 
-        go(tester.element(find.text('page settings')));
+        go(tester.element(find.text('page permissions')));
         await tester.pumpAndSettle();
 
         expect(shell.controller.section, isNull);
@@ -937,7 +938,7 @@ void main() {
       );
       if (covered) {
         shell.cover(const StubPage('above'));
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
       }
       await tester.pumpAndSettle();
       shell.routes.pushed.clear();
@@ -1096,7 +1097,7 @@ void main() {
       const alerts = NavDestination(NavDestinationKind.alerts);
       const checks = NavDestination(NavDestinationKind.calendarChecks);
       await shell.pump(tester);
-      BuildContext over() => tester.element(find.text('page settings'));
+      BuildContext over() => tester.element(find.text('page permissions'));
       Future<void> neverPush() async => fail('stacked a second one');
 
       for (final (place, go) in <(NavDestination, Future<void> Function())>[
@@ -1123,7 +1124,7 @@ void main() {
       ]) {
         unawaited(shell.open(place));
         shell.cover(const StubPage('above'));
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         shell.routes.pushed.clear();
 
@@ -1191,7 +1192,7 @@ void main() {
         );
         unawaited(
           shell.open(
-            settingsPlace,
+            overWindowPlace,
             page: const PopScope(canPop: false, child: StubPage('asks')),
           ),
         );
@@ -1234,7 +1235,7 @@ void main() {
         unawaited(
           shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')),
         );
-        unawaited(shell.open(settingsPlace, page: page));
+        unawaited(shell.open(overWindowPlace, page: page));
         await tester.pumpAndSettle();
         if (hasSheet) {
           unawaited(
@@ -1271,7 +1272,7 @@ void main() {
         );
         unawaited(
           shell.open(
-            settingsPlace,
+            overWindowPlace,
             page: PopScope(canPop: !asks, child: const StubPage('above')),
           ),
         );
@@ -1305,7 +1306,7 @@ void main() {
           kind: UnstampedPage.search,
         ),
       );
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
 
       expect(shell.history.stack, [allNotesPlace]);
       await tester.pumpAndSettle();
@@ -1320,8 +1321,8 @@ void main() {
       unawaited(shell.open(allNotesPlace));
       expect(shell.history.stack, [allNotesPlace]);
 
-      unawaited(shell.open(settingsPlace));
-      expect(shell.history.stack, [allNotesPlace, settingsPlace]);
+      unawaited(shell.open(overWindowPlace));
+      expect(shell.history.stack, [allNotesPlace, overWindowPlace]);
       await tester.pumpAndSettle();
 
       shell.navigator.pop();
