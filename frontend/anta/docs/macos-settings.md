@@ -1,6 +1,6 @@
 # ANTA for macOS — W9, Settings, the guides and the wording (2026-12-28)
 
-**Status: BUILD, slice 3 (the Mac's words and the welcome page) built and reviewed (`887ddb69`), slice 1 (the panel) building — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
+**Status: BUILD, slices 3, 1 and 2 landed and reviewed (`ec35e63c`), slice 2's answers and slice 4 building, slice 5 next — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -53,6 +53,12 @@ G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26
 | G29 | *Databases and backup* goes onto the kit's rows after all, in the stream of sync, sharing and files (W10, its decision on that pane). It replaces the spec's §5, "stays off the kit" | That stream's designer drew the pane itself, later and closer: every database, its size and the first buttons fit without scrolling |
 | G30 | On the welcome page Return presses the filled button, *Start Fresh*, with no focus line drawn at opening, and does nothing while a backup is read; a button that has the keys answers Return and Space itself. The page's hint says the guide can be opened from the Help menu "later" | The filled button reads as a Mac's default button; and the Help menu's line is off while this page shows, so "at any time" was untrue there (the review of slice 3, 2027-01-01) |
 | G31 | "How to use ANTA" keeps its form in the Help menu: it is the guide's name. Four tooltips that are the menu's own strings (Hide Sidebar, Show Sidebar, Hide Day Column, Show Day Column) and three menu lines (Last updated, Date created, No label) still break G18 and get keys of their own in a later slice | The spec's §6 and two saved flows write the guide's name so |
+| G32 | Slice 1's choices stand: ⌘, is off while Settings are open; Language and Theme open their dialogs until slice 5 builds their panes; a settings page asked for while something lies over the panel opens over that; Permissions is a page over the panel and is not replayed; ⌘Q does not ask Sync's busy page. A pane answers Esc itself, and in a field Esc first leaves the field. In a pane the bar's subtitle is not drawn | |
+| G33 | The panel refuses a pop that asked no page. A second such pop in one turn is let through and reported as an error, in debug as in release. One case lists every call in `lib/` that takes routes away, by name and count | A `popUntil` to a route beneath the panel would spin for ever on refusals, and a thrown assert left the navigator locked |
+| G34 | A road that cannot go says so with the Mac's alert sound, and a menu command that cannot apply is off; none stays silent: a pane held by Sync, a sheet of the pane in the way, the guide hub already in front | G23 gave the roads their question; slice 2's review found three states that still answered a click with nothing |
+| G35 | Slice 2's choices stand: a partner's event clicked in Sharing's list closes Settings and seats the Calendar when none lies beneath, and the way back does not lead to Sharing; an alert's click closes the panel when its page is not beneath; only a guide, and Sharing directly over the panel, close for a settings page; Esc held down asks once; a partner's sheet takes only itself away, on the Mac alone | |
+| G36 | A share's notice is said at once, also while a sheet lies over the panel; there it has no *View* | Held back until the sheet had gone it lived in memory alone, and a quit or another database lost it |
+| G37 | A check's click reaches the Checks page only after the pane has answered | Published first, the page beneath served it a frame later and the check lay over the question |
 
 ## 4. The spec
 
@@ -116,3 +122,7 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 2. **German and Romanian**: the Mac forms are the designer's and no native speaker has read them.
 3. **Which commands on a database move to the File menu** is W10's.
 4. **A page on the kit** for the editor's buttons and shortcuts (G16): `docs/ui-language-adoption-roadmap.md`.
+5. **"One turn"** for the second pop of G33 lasts until the waiting microtasks reach its reset: two unrelated pops already waiting count as one. No caller does so today.
+6. **A page that takes itself away while it is asked from under another page** drops the road; the person asks again.
+7. **A partner's sheet on the Mac takes only itself away** (G35): an alert's editor it opened would stay beneath the panel. No road leads there today; the Alerts stream's last slice looks again.
+8. **The phone: a draft lost unasked.** An event's or a category's editor with a draft, its row to Sync & sharing, Sharing, a partner's event: `toCalendarOccurrenceFromList` goes down to the calendar and asks no page. Found 2027-01-02, older than the port, not cured; on the Mac the draft survives.

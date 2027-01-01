@@ -15,6 +15,7 @@ import '../services/share_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'form_sheet_presenter.dart';
+import 'split_panel.dart';
 
 /// The one place the app says a [ShareNotice] (`docs/cloud-share-surfaces-
 /// roadmap.md` §6.14, D23): a bar inside the app, never a system
@@ -451,9 +452,18 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
   /// unless one is held by a `PopScope`: a form sheet may hold a draft,
   /// which a notice must never discard, so it waits, as it waits under a
   /// dialog or a menu and while an alert is in front.
+  ///
+  /// Under any sheet over one of the Mac's panels it waits too: View leads
+  /// into the Settings panel, which is not to be moved from beneath a sheet
+  /// that a page of it opened.
   _Road? _road() {
     if (widget.alertInFront()) return null;
     final routes = ShareNoticeListener.routes.live;
+    final panel = routes.lastIndexWhere((route) => route is SplitPanelRoute);
+    if (panel >= 0 &&
+        routes.skip(panel + 1).any((route) => route is! PageRoute)) {
+      return null;
+    }
     final page = routes.lastIndexWhere((route) => route is PageRoute);
     final above = routes.skip(page + 1);
     if (above.isEmpty) return _Road.page;

@@ -5,6 +5,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/note_search_metrics.dart';
+import 'package:anta/constants/picker_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/core/mac_layout.dart';
@@ -565,7 +566,100 @@ final List<_Size> _sizes = [
     1.4,
     1.5,
   ),
+  // The small windows' (`docs/macos-calendar-forms-spec.md` §2, §6, §7). The
+  // time pad's phone values are the numbers `time_pad_sheet.dart` has in place.
+  ('FormMetrics.bodyBottom', () => FormMetrics.bodyBottom, 24.0, 16.0),
+  (
+    'FormMetrics.headerActionHeight',
+    () => FormMetrics.headerActionHeight,
+    48.0,
+    28.0,
+  ),
+  (
+    'FormMetrics.headerActionFontWeight',
+    () => FormMetrics.headerActionFontWeight,
+    FontWeight.w500,
+    FontWeight.w600,
+  ),
+  (
+    'FormMetrics.weekdayCellHeight',
+    () => FormMetrics.weekdayCellHeight,
+    64.0,
+    40.0,
+  ),
+  (
+    'FormMetrics.weekdayCircleSize',
+    () => FormMetrics.weekdayCircleSize,
+    40.0,
+    28.0,
+  ),
+  (
+    'FormMetrics.weekdayLetterSize',
+    () => FormMetrics.weekdayLetterSize,
+    15.0,
+    12.0,
+  ),
+  (
+    'PickerMetrics.timePartSize',
+    () => PickerMetrics.timePartSize,
+    const Size(100, 84),
+    const Size(72, 52),
+  ),
+  ('PickerMetrics.timePartRadius', () => PickerMetrics.timePartRadius, 16, 10),
+  ('PickerMetrics.timeDigitSize', () => PickerMetrics.timeDigitSize, 45, 30),
+  (
+    'PickerMetrics.timeCaretSize',
+    () => PickerMetrics.timeCaretSize,
+    const Size(3, 44),
+    const Size(2, 28),
+  ),
+  ('PickerMetrics.timeKeyGap', () => PickerMetrics.timeKeyGap, 8, 6),
+  ('PickerMetrics.timeKeyRadius', () => PickerMetrics.timeKeyRadius, 16, 10),
+  (
+    'PickerMetrics.timeKeyMaxTextScale',
+    () => PickerMetrics.timeKeyMaxTextScale,
+    1.4,
+    1.34,
+  ),
 ];
+
+/// The pickers' numbers that only the Mac draws
+/// (`docs/macos-calendar-forms-spec.md` §6).
+const Map<String, (Object, Object)> _pickers = {
+  'maxTextScale': (PickerMetrics.maxTextScale, 1.34),
+  'rowHeight': (PickerMetrics.rowHeight, 36),
+  'cellHeight': (PickerMetrics.cellHeight, 28),
+  'cellRadius': (PickerMetrics.cellRadius, 14),
+  'cellTextSize': (PickerMetrics.cellTextSize, 13),
+  'cellTextWeight': (PickerMetrics.cellTextWeight, FontWeight.w500),
+  'cellMarkedTextWeight': (PickerMetrics.cellMarkedTextWeight, FontWeight.w700),
+  'todayWash': (PickerMetrics.todayWash, 0.16),
+  'rangeWash': (PickerMetrics.rangeWash, 0.16),
+  'outsideTextAlpha': (PickerMetrics.outsideTextAlpha, 0.65),
+  'hoverWash': (PickerMetrics.hoverWash, 0.08),
+  'pressedWash': (PickerMetrics.pressedWash, 0.1),
+  'focusLineWidth': (PickerMetrics.focusLineWidth, 2),
+  'selectedFocusAlign': (PickerMetrics.selectedFocusAlign, 3),
+  'busyBarSize': (PickerMetrics.busyBarSize, Size(14, 3)),
+  'busyBarTop': (PickerMetrics.busyBarTop, 30),
+  'gridWeeks': (PickerMetrics.gridWeeks, 6),
+  'gridHeight': (PickerMetrics.gridHeight, 216),
+  'monthColumns': (PickerMetrics.monthColumns, 3),
+  'monthRows': (PickerMetrics.monthRows, 4),
+  'monthCellWidth': (PickerMetrics.monthCellWidth, 92),
+  'monthsHeight': (PickerMetrics.monthsHeight, 144),
+  'pagingRowHeight': (PickerMetrics.pagingRowHeight, 36),
+  'pagingTitleSize': (PickerMetrics.pagingTitleSize, 15),
+  'pagingTitleWeight': (PickerMetrics.pagingTitleWeight, FontWeight.w600),
+  'controlHeight': (PickerMetrics.controlHeight, 28),
+  'switchGap': (PickerMetrics.switchGap, 8),
+  'summaryLines': (PickerMetrics.summaryLines, 2),
+  'timePartLineWidth': (PickerMetrics.timePartLineWidth, 2),
+  'timeStaleAlpha': (PickerMetrics.timeStaleAlpha, 0.4),
+  'timeKeyHeight': (PickerMetrics.timeKeyHeight, 36),
+  'timeKeyTextSize': (PickerMetrics.timeKeyTextSize, 17),
+  'timeKeyTextWeight': (PickerMetrics.timeKeyTextWeight, FontWeight.w500),
+};
 
 /// The shell's own numbers (§3), which no layout but the Mac's reads.
 const Map<String, (Object, Object)> _shell = {
@@ -710,6 +804,7 @@ const Map<String, (Object, Object)> _shell = {
     EdgeInsets.symmetric(horizontal: 16, vertical: 8),
   ),
   'onboardingFocusClearance': (ShellMetrics.onboardingFocusClearance, 8.0),
+  'popoverFillHeight': (ShellMetrics.popoverFillHeight, 464.0),
 };
 
 void main() {
@@ -814,6 +909,13 @@ void main() {
   test('the shell\'s numbers', () {
     for (final MapEntry(key: name, value: (actual, expected))
         in _shell.entries) {
+      expect(actual, expected, reason: name);
+    }
+  });
+
+  test('the pickers\' numbers', () {
+    for (final MapEntry(key: name, value: (actual, expected))
+        in _pickers.entries) {
       expect(actual, expected, reason: name);
     }
   });

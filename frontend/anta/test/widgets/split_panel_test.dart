@@ -476,16 +476,37 @@ void main() {
       expect(panel(), findsOneWidget);
     });
 
-    testWidgets('a pop that asked no page is refused however many come in one '
-        'turn', (tester) async {
+    testWidgets('a pop that asked no page is refused, once a turn', (
+      tester,
+    ) async {
       final asks = _Asks(() => true);
       final route = await open(tester, first: _Page('one', asks: asks));
       for (var i = 0; i < 3; i++) {
         shell.navigator.pop();
+        await tester.pumpAndSettle();
       }
-      await tester.pumpAndSettle();
       expect(route.isCurrent, isTrue);
       expect(find.text('page one'), findsOneWidget);
+      expect(asks.reasons, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a popUntil to a route beneath that asked no page ends: the '
+        'panel goes with it, and the rule is named', (tester) async {
+      final asks = _Asks(() => true);
+      final route = await open(tester, first: _Page('one', asks: asks));
+      shell.navigator.popUntil((route) => route.isFirst);
+      expect(
+        tester.takeException(),
+        isA<AssertionError>().having(
+          (error) => '${error.message}',
+          'message',
+          contains('ShellController.leaveAll'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(route.isActive, isFalse);
+      expect(find.text('page root'), findsOneWidget);
       expect(asks.reasons, isEmpty);
     });
 
@@ -597,29 +618,84 @@ void main() {
   });
 
   group('a road to a page under the panel', () {
-    testWidgets('leaves the panel where it is, and its page with it', (
-      tester,
-    ) async {
+    testWidgets('a notice\'s View, with the Sync & sharing page beneath: that '
+        'is asked for its Sharing page once the panel may go', (tester) async {
+      addTearDown(() => AppNavigator.sharingRequested.value = false);
       await shell.pump(tester);
-      unawaited(shell.open(allNotesPlace));
+      unawaited(
+        shell.navigator.push(
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(
+              arguments: NavDestination(NavDestinationKind.syncSettings),
+            ),
+            builder: (_) => const StubPage('sync'),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      unawaited(shell.open(_one, page: const _Page('one')));
+      final asks = _Asks(() => false);
+      final route = _Panel(first: _Page('one', asks: asks));
+      unawaited(route.open(shell.navigator));
       await tester.pumpAndSettle();
       unawaited(
         shell.open(overWindowPlace, page: const StubPage('over the panel')),
       );
       await tester.pumpAndSettle();
+      Future<void> view() async {
+        unawaited(
+          AppNavigator.toSyncSettings(
+            at(tester, 'over the panel'),
+            openSharing: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await view();
+      expect(asks.reasons, hasLength(1));
+      expect(AppNavigator.sharingRequested.value, isFalse);
+      expect(find.text('page over the panel'), findsOneWidget);
+      expect(route.isActive, isTrue);
+
+      asks.answer = () => true;
+      await view();
+      expect(AppNavigator.sharingRequested.value, isTrue);
+      expect(find.text('page sync'), findsOneWidget);
+      expect(route.isActive, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('leaves the panel where it is, and its page with it, until '
+        'that page has said yes', (tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(allNotesPlace));
+      await tester.pumpAndSettle();
+      final asks = _Asks(() => false);
+      unawaited(shell.open(_one, page: _Page('one', asks: asks)));
+      await tester.pumpAndSettle();
+      unawaited(
+        shell.open(overWindowPlace, page: const StubPage('over the panel')),
+      );
+      await tester.pumpAndSettle();
+      final route = shell.routes.pushed.whereType<SettingsPanelRoute>().single;
 
       BuildContext over() => at(tester, 'over the panel');
       AppNavigator.popUntilFirst(over());
+      await tester.pumpAndSettle();
       unawaited(AppNavigator.popToAncestor(over()));
       await tester.pumpAndSettle();
       expect(find.text('page over the panel'), findsOneWidget);
       expect(shell.controller.section, allNotesPlace);
-      expect(
-        shell.routes.pushed.whereType<SettingsPanelRoute>().single.isActive,
-        isTrue,
-      );
+      expect(route.isActive, isTrue);
+      expect(asks.reasons, [LeaveReason.closed, LeaveReason.closed]);
+
+      asks.answer = () => true;
+      AppNavigator.popUntilFirst(over());
+      await tester.pumpAndSettle();
+      expect(route.isActive, isFalse);
+      expect(shell.controller.section, isNull);
+      expect(find.text('page root'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

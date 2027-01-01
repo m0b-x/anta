@@ -24,6 +24,10 @@ class FormPickerRow extends FormDividedRow {
   final int? headingLevel;
   final Color? valueColor;
   final VoidCallback? onTap;
+
+  /// In place of [onTap] for a row that opens something: it is given the row
+  /// to stand beside, and the focus is settled first ([settleFormFocus]).
+  final FormRowOpener? onOpen;
   final FormTrailingButton? trailingButton;
   final bool showChevron;
   final String? semanticsLabel;
@@ -133,7 +137,8 @@ class FormPickerRow extends FormDividedRow {
     this.labelWeight = FontWeight.w400,
     this.headingLevel,
     this.valueColor,
-    required this.onTap,
+    this.onTap,
+    this.onOpen,
     this.trailingButton,
     this.showChevron = true,
     this.semanticsLabel,
@@ -154,7 +159,8 @@ class FormPickerRow extends FormDividedRow {
     this.enabled = true,
     this.handle,
     double? dividerIndent,
-  }) : assert(
+  }) : assert(onTap == null || onOpen == null, 'a row has one tap'),
+       assert(
          !checkRowShape || (leading == null && value == null),
          'the check row shape is for a glyph row without a value',
        ),
@@ -184,7 +190,7 @@ class FormPickerRow extends FormDividedRow {
     final avatar = leading;
     final styledCaption = captionSpan;
     final captionText = caption ?? styledCaption?.toPlainText();
-    final tap = enabled ? onTap : null;
+    final tap = enabled ? _tapOf(context, onTap, onOpen) : null;
     // A disabled row dims what it offers — the glyph, the label, the value,
     // the chevron — and keeps its caption whole: the caption is what says
     // why the row is off, and at 38 % it read at under 2:1.
@@ -376,10 +382,10 @@ class FormPickerRow extends FormDividedRow {
 /// [FormMetrics.switchedOffOpacity] — off, not disabled, so the switch stays
 /// full; a null [onChanged] disables the switch alone, in place.
 ///
-/// With a null [onTap] there is nothing to open: the row's tap flips the
-/// switch and the row is one node, read as a [FormSwitchRow] is (a shared
-/// built-in category in the received list). [enabled] false dims the whole
-/// text part, caption included — the reason a row is off is its group's
+/// With neither [onTap] nor [onOpen] there is nothing to open: the row's tap
+/// flips the switch and the row is one node, read as a [FormSwitchRow] is (a
+/// shared built-in category in the received list). [enabled] false dims the
+/// whole text part, caption included — the reason a row is off is its group's
 /// caption, never the row's.
 class FormPickerSwitchRow extends FormDividedRow {
   /// The field's glyph, or [leading] in its place; exactly one of the two.
@@ -394,10 +400,13 @@ class FormPickerSwitchRow extends FormDividedRow {
   final int? captionMaxLines;
   final bool value;
   final VoidCallback? onTap;
+
+  /// [FormPickerRow.onOpen], given the whole row, the switch included.
+  final FormRowOpener? onOpen;
   final ValueChanged<bool>? onChanged;
   final bool dimOff;
 
-  /// The row's id; with a null [onTap] the one node takes [switchIdentifier]
+  /// The row's id; with nothing to open the one node takes [switchIdentifier]
   /// and this only when that is null.
   final String? identifier;
   final String? switchIdentifier;
@@ -420,7 +429,8 @@ class FormPickerSwitchRow extends FormDividedRow {
     required this.caption,
     this.captionMaxLines,
     required this.value,
-    required this.onTap,
+    this.onTap,
+    this.onOpen,
     required this.onChanged,
     this.dimOff = false,
     this.identifier,
@@ -430,7 +440,8 @@ class FormPickerSwitchRow extends FormDividedRow {
   }) : assert(
          (glyph == null) != (leading == null),
          'a picker switch row leads with a glyph or a widget, never both',
-       );
+       ),
+       assert(onTap == null || onOpen == null, 'a row has one tap');
 
   @override
   double get dividerIndent => leading != null
@@ -440,12 +451,13 @@ class FormPickerSwitchRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final changed = enabled ? onChanged : null;
-    final oneNode = onTap == null;
+    final open = _tapOf(context, onTap, onOpen);
+    final oneNode = open == null;
     final VoidCallback? tap = !enabled
         ? null
         : oneNode
         ? (changed == null ? null : () => changed(!value))
-        : onTap;
+        : open;
     Widget row = FormPickerRow(
       glyph: glyph,
       leading: leading,
@@ -510,8 +522,7 @@ class FormPickerSwitchRow extends FormDividedRow {
 /// A popup route in the header menus' anatomy ([FormMenuChoiceItem]), never a
 /// `MenuAnchor`, whose items expose no semantics nodes on iOS. The menu is
 /// right-aligned with the group and opens under the row, or above it when
-/// there is no room below; focus is dropped before it opens, or the route's
-/// return would hand focus back to a field and raise the keyboard.
+/// there is no room below; [settleFormFocus] says where the focus goes.
 class FormMenuRow<T> extends FormDividedRow {
   final IconData glyph;
   final String label;
@@ -569,28 +580,24 @@ class FormMenuRow<T> extends FormDividedRow {
 
   @override
   Widget build(BuildContext context) {
-    // A `Builder` so the tap has the row's own render box to anchor to.
-    return Builder(
-      builder: (rowContext) => FormPickerRow(
-        glyph: glyph,
-        label: label,
-        value: value,
-        identifier: identifier,
-        caption: caption,
-        captionMaxLines: captionMaxLines,
-        valueTemplates: valueTemplates,
-        semanticsHint: semanticsHint,
-        semanticsLabel: semanticsLabel,
-        enabled: onSelected != null,
-        onTap: () => _open(rowContext),
-      ),
+    return FormPickerRow(
+      glyph: glyph,
+      label: label,
+      value: value,
+      identifier: identifier,
+      caption: caption,
+      captionMaxLines: captionMaxLines,
+      valueTemplates: valueTemplates,
+      semanticsHint: semanticsHint,
+      semanticsLabel: semanticsLabel,
+      enabled: onSelected != null,
+      onOpen: _open,
     );
   }
 
   Future<void> _open(BuildContext context) async {
     final select = onSelected;
     if (select == null) return;
-    FocusManager.instance.primaryFocus?.unfocus();
     final picked = await showFormMenu<T>(
       context,
       items: items,

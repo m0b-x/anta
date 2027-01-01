@@ -10,6 +10,7 @@ import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/second_click_area.dart';
+import 'package:anta/widgets/share_notice_listener.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,7 @@ class ShellHarness {
     AppNavigator.routeObserver,
     NavigationHistoryObserver(history, shell: controller),
     SecondClickArea.routes,
+    ShareNoticeListener.routes,
     routes,
   ];
 

@@ -223,7 +223,7 @@ class _MacMatchPanelState extends State<_MacMatchPanel> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final lineWidth = _widthOf('${lastLine + 1}', lineStyle, context);
-    const padding = EdgeInsets.fromLTRB(
+    final padding = EdgeInsets.fromLTRB(
       RowMetrics.groupInset,
       0,
       RowMetrics.groupInset,
