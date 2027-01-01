@@ -652,7 +652,7 @@ class GuideOverviewView extends ChangeNotifier {
 
   /// The shown year's rows, grouped by day under their months.
   Widget _listBody(AppLocalizations l10n) {
-    const padding = EdgeInsets.fromLTRB(
+    final padding = EdgeInsets.fromLTRB(
       RowMetrics.groupInset,
       FormMetrics.bodyTop,
       RowMetrics.groupInset,

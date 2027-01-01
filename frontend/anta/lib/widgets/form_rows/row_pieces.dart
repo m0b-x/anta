@@ -1,5 +1,48 @@
 part of '../form_rows.dart';
 
+/// What a row does that opens a picker, a menu or a sheet of its own: [anchor]
+/// is the row's context, for what opens to stand beside.
+typedef FormRowOpener = void Function(BuildContext anchor);
+
+/// Settles who has the keys before [control], or a row around it, opens
+/// something over its form. Called by every row with an `onOpen`; a control of
+/// another kind calls it itself.
+///
+/// The phone drops the focus, or a field would have it again as that closes and
+/// raise the keyboard. The Mac hands it to [control], which a click alone does
+/// not: with none, Tab would start over at the sheet's ✕ after each pick.
+void settleFormFocus(BuildContext control) {
+  if (!MacLayout.active) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    return;
+  }
+  bool isInControl(FocusNode node) {
+    var isFound = false;
+    node.context?.visitAncestorElements((element) {
+      isFound = identical(element, control);
+      return !isFound;
+    });
+    return isFound;
+  }
+
+  FocusScope.of(
+    control,
+    createDependency: false,
+  ).traversalDescendants.where(isInControl).firstOrNull?.requestFocus();
+}
+
+/// The tap of a row in [context]: its [onOpen] where it has one, else [onTap].
+VoidCallback? _tapOf(
+  BuildContext context,
+  VoidCallback? onTap,
+  FormRowOpener? onOpen,
+) => onOpen == null
+    ? onTap
+    : () {
+        settleFormFocus(context);
+        onOpen(context);
+      };
+
 /// The width a one-line row leaves its trailing text: all of it but the gap
 /// before it, so the text never overflows and the label takes what is left.
 double _besideGap(double width) =>
