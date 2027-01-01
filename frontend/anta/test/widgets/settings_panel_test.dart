@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/vocabulary.dart';
 import 'package:anta/pages/database_settings_page.dart';
 import 'package:anta/pages/developer_options_page.dart';
+import 'package:anta/pages/guide_topic_page.dart';
 import 'package:anta/pages/settings_page.dart';
 import 'package:anta/pages/sync_settings_page.dart';
 import 'package:anta/pages/vocabulary_editor_page.dart';
@@ -39,6 +41,7 @@ import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/services/vocabulary_service.dart';
 import 'package:anta/widgets/app_wide_commands.dart';
+import 'package:anta/widgets/pairing_sheet.dart';
 import 'package:anta/widgets/settings_panel.dart';
 
 import '../database/support/db_test_support.dart';
@@ -221,6 +224,74 @@ void main() {
       expect(tester.widget<EditableText>(field).controller.text, 'Gym');
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets('Esc held down asks once, and the question stands', (
+      tester,
+    ) async {
+      await shell.pump(tester);
+      final field = await openWith(tester, 'Gym');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await settle(tester, rounds: 3);
+        expect(id(SemanticsIds.unsavedDialog), findsOneWidget);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      await tester.tap(id(SemanticsIds.unsavedKeepEditing));
+      await settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(tester.widget<EditableText>(field).controller.text, 'Gym');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final (name, go) in <(String, Future<void> Function(BuildContext))>[
+      ('Root, from a page over the panel', AppNavigator.popToAncestor),
+      (
+        'an alert\'s click under that page',
+        (_) => AppNavigator.toCalendarOccurrence(
+          day: DateTime.utc(2027, 1, 4),
+          eventId: 'e1',
+        ),
+      ),
+    ]) {
+      testWidgets('$name asks once, over that page: keep leaves both and the '
+          'word, discard lets them go', (tester) async {
+        addTearDown(() => AppNavigator.pendingCalendarOccurrence.value = null);
+        await shell.pump(tester);
+        unawaited(shell.open(calendarPlace));
+        await tester.pumpAndSettle();
+        final field = await openWith(tester, 'Gym');
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
+
+        unawaited(go(tester.element(find.text('page over'))));
+        await settle(tester);
+        expect(id(SemanticsIds.unsavedDialog), findsOneWidget);
+        await tester.tap(id(SemanticsIds.unsavedKeepEditing));
+        await settle(tester);
+        expect(id(SemanticsIds.unsavedDialog), findsNothing, reason: 'once');
+        expect(find.text('page over').hitTestable(), findsOneWidget);
+        expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
+        shell.navigator.pop();
+        await settle(tester);
+        expect(tester.widget<EditableText>(field).controller.text, 'Gym');
+
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
+        unawaited(go(tester.element(find.text('page over'))));
+        await settle(tester);
+        await tester.tap(id(SemanticsIds.unsavedDiscard));
+        await settle(tester);
+        expect(find.text('page over', skipOffstage: false), findsNothing);
+        expect(panel(), findsNothing);
+        expect(shell.controller.isInFront, isTrue);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
 
     testWidgets('Esc while an input method composes in it is that method\'s', (
       tester,
@@ -631,6 +702,76 @@ void main() {
       await tester.tap(close);
       await settle(tester);
       expect(panel(), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the pairing sheet\'s help and back: the code shown and the '
+        'code typed are there as they were', (tester) async {
+      await shell.pump(tester);
+      final route = await openAt(
+        tester,
+        const SyncSettingsPage(),
+        NavDestinationKind.syncSettings,
+      );
+      unawaited(
+        showPairingSheet(
+          tester.element(find.byType(SyncSettingsPage)),
+          BlocProvider.of<PairingBloc>(
+            tester.element(
+              find.descendant(
+                of: find.byType(SyncSettingsPage),
+                matching: find.byType(Scaffold),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(id(SemanticsIds.pairingGenerate));
+      await settle(tester);
+      final shown = PairingService.formatCode(gateway.invites.keys.single);
+      expect(find.text(shown), findsWidgets);
+      final field = find.descendant(
+        of: id(SemanticsIds.pairingCodeField),
+        matching: find.byType(EditableText),
+        matchRoot: true,
+      );
+      await tester.enterText(field, 'AB3');
+      await settle(tester, rounds: 3);
+      final typed = tester.widget<EditableText>(field).controller.text;
+      expect(typed, contains('AB3'));
+
+      await tester.tap(id(SemanticsIds.pairingHow));
+      await settle(tester);
+      expect(find.byType(GuideTopicPage), findsOneWidget);
+      shell.navigator.pop();
+      await settle(tester);
+      expect(find.byType(GuideTopicPage), findsNothing);
+      expect(tester.widget<EditableText>(field).controller.text, typed);
+      expect(find.text(shown), findsWidgets);
+      expect(route.isActive, isTrue);
+
+      // Settings asked for from that page open over it: the sheet is not torn
+      // away with the code.
+      await tester.tap(id(SemanticsIds.pairingHow));
+      await settle(tester);
+      unawaited(
+        AppNavigator.push<void>(
+          tester.element(find.byType(GuideTopicPage)),
+          const StubPage('settings asked for'),
+          destination: const NavDestination(
+            NavDestinationKind.calendarSettings,
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.text('page settings asked for'), findsOneWidget);
+      shell.navigator
+        ..pop()
+        ..pop();
+      await settle(tester);
+      expect(tester.widget<EditableText>(field).controller.text, typed);
+      expect(sectionOf(route), NavDestinationKind.syncSettings);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
