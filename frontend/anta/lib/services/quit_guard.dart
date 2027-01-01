@@ -31,15 +31,21 @@ class QuitGuard {
 
   final MacWindow _window;
 
-  /// Oldest first, each under an identity of its own.
-  final Map<Object, _Form> _forms = {};
+  /// By number, the older the lower.
+  final Map<int, _Form> _forms = {};
+
+  /// What [registerDraft] was given, by numbers out of the forms' row: a form
+  /// can lie over a small window as well as under it.
+  final Map<int, AsyncValueGetter<bool>> _drafts = {};
+  int _last = 0;
   bool _asking = false;
   final Completer<bool> _forced = Completer<bool>();
 
   @visibleForTesting
-  bool get isEmpty => _forms.isEmpty;
+  bool get isEmpty => _forms.isEmpty && _drafts.isEmpty;
 
-  Iterable<Object> get _newestFirst => _forms.keys.toList().reversed;
+  List<int> get _newestFirst =>
+      [..._forms.keys, ..._drafts.keys]..sort((a, b) => b.compareTo(a));
 
   /// Has a quit wait for the form until the returned function is called —
   /// from its `dispose`, and safe to call twice.
@@ -60,7 +66,7 @@ class QuitGuard {
     required AsyncValueGetter<bool> ask,
   }) {
     if (!MacLayout.active) return () {};
-    final key = Object();
+    final key = ++_last;
     _forms[key] = (
       isGone: isGone,
       isClean: isClean,
@@ -71,6 +77,17 @@ class QuitGuard {
     return () => _forms.remove(key);
   }
 
+  /// Has a quit [settle] a small window before the forms under it are asked,
+  /// until the returned function is called, as with [register]. What such a
+  /// window holds belongs to the form under it, which then asks; a no holds the
+  /// quit. A form over it is asked first, and a clean one in its way closes.
+  VoidCallback registerDraft(AsyncValueGetter<bool> settle) {
+    if (!MacLayout.active) return () {};
+    final key = ++_last;
+    _drafts[key] = settle;
+    return () => _drafts.remove(key);
+  }
+
   /// Lets every quit from here on pass unasked, one whose question is up
   /// included: for an exit the app itself demands, over a database that is
   /// closed already, where there is nothing left to stay for.
@@ -78,8 +95,8 @@ class QuitGuard {
     if (!_forced.isCompleted) _forced.complete(true);
   }
 
-  /// Asks the forms, the newest first since it lies over the others, and
-  /// stops at the first that stays.
+  /// Asks the forms and settles the small windows, the newest first since it
+  /// lies over the others, and stops at the first that stays.
   ///
   /// Without a limit, for a question waits for its user. A second quit
   /// meanwhile is refused and shows the question again.
@@ -117,23 +134,38 @@ class QuitGuard {
   /// there. The next quit passes it by, since a form that cannot be asked
   /// would leave only Force Quit, which asks nobody.
   Future<bool> _askForms() async {
-    late Object asked;
+    late int asked;
+    // Whether any form was in the way of [key] and closed, for it was clean.
+    Future<bool> clearOver(int key) async {
+      var hasClosed = false;
+      for (final above in _newestFirst.takeWhile((above) => above != key)) {
+        asked = above;
+        await _drafts[above]?.call();
+        final cover = _forms[above];
+        if (cover != null && cover.isFrontmost() && cover.isClean()) {
+          cover.close();
+          hasClosed = true;
+        }
+      }
+      asked = key;
+      return hasClosed;
+    }
+
     try {
       for (final key in _newestFirst) {
         asked = key;
+        if (_drafts[key] case final settle?) {
+          if (await settle()) continue;
+          await _window.show();
+          if (await clearOver(key) && await settle()) continue;
+          return _refuse();
+        }
         final form = _forms[key];
         if (form == null || form.isGone() || form.isClean()) continue;
         // Closing the window only hides it, and a question nobody sees would
         // hold the quit for ever.
         await _window.show();
-        for (final above in _newestFirst.takeWhile((above) => above != key)) {
-          asked = above;
-          final cover = _forms[above];
-          if (cover != null && cover.isFrontmost() && cover.isClean()) {
-            cover.close();
-          }
-        }
-        asked = key;
+        await clearOver(key);
         if (form.isGone()) continue;
         if (!form.isFrontmost()) return _refuse();
         if (!await form.ask()) return false;
@@ -141,6 +173,7 @@ class QuitGuard {
       return true;
     } catch (e, st) {
       _forms.remove(asked);
+      _drafts.remove(asked);
       _report(e, st, 'while asking a form whether to quit');
       return false;
     }

@@ -4,6 +4,9 @@ class FormActionRow extends FormDividedRow {
   final IconData glyph;
   final String label;
   final VoidCallback? onTap;
+
+  /// [FormPickerRow.onOpen], for an action that opens something ("Add alert").
+  final FormRowOpener? onOpen;
   final bool destructive;
   final String? identifier;
 
@@ -29,12 +32,14 @@ class FormActionRow extends FormDividedRow {
     super.key,
     required this.glyph,
     required this.label,
-    required this.onTap,
+    this.onTap,
+    this.onOpen,
     this.destructive = false,
     this.identifier,
     double? dividerIndent,
     this.singleLine = false,
-  }) : _dividerIndent = dividerIndent,
+  }) : assert(onTap == null || onOpen == null, 'a row has one tap'),
+       _dividerIndent = dividerIndent,
        expanded = null,
        semanticsLabel = null,
        _trailingGlyph = false;
@@ -57,6 +62,7 @@ class FormActionRow extends FormDividedRow {
     this.identifier,
     double? labelIndent,
   }) : destructive = false,
+       onOpen = null,
        _dividerIndent = labelIndent,
        singleLine = false,
        _trailingGlyph = true;
@@ -72,7 +78,8 @@ class FormActionRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final color = destructive ? colorScheme.error : colorScheme.primary;
-    final enabled = onTap != null;
+    final tap = _tapOf(context, onTap, onOpen);
+    final enabled = tap != null;
     final text = Expanded(
       child: FormLabelValue(
         label: label,
@@ -118,12 +125,12 @@ class FormActionRow extends FormDividedRow {
         expanded: expanded,
         label: semanticsLabel ?? label,
         identifier: identifier,
-        onTap: onTap,
+        onTap: tap,
         child: ExcludeSemantics(
           child: Opacity(
             opacity: enabled ? 1 : FormMetrics.disabledOpacity,
             child: FocusRing(
-              child: InkWell(onTap: onTap, child: row),
+              child: InkWell(onTap: tap, child: row),
             ),
           ),
         ),
@@ -139,7 +146,7 @@ class FormActionRow extends FormDividedRow {
       child: Opacity(
         opacity: enabled ? 1 : FormMetrics.disabledOpacity,
         child: FocusRing(
-          child: InkWell(onTap: onTap, child: row),
+          child: InkWell(onTap: tap, child: row),
         ),
       ),
     );

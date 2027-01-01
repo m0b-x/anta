@@ -70,7 +70,7 @@ import 'package:anta/widgets/category_picker_sheet.dart';
 import 'package:anta/widgets/content_rows.dart'
     show RowAction, showRowActionSheet;
 import 'package:anta/widgets/form_rows.dart'
-    show FormCaptionSlot, FormStepperRow;
+    show FormCaptionSlot, FormRowGroup, FormStepperRow;
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/filter_check_list_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
@@ -2520,6 +2520,23 @@ void main() {
       expect(box.height, greaterThan(0));
       expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
     });
+
+    // Of every body that ends on `FormMetrics.bodyBottom`, which the Mac has
+    // a value of its own for.
+    testWidgets('ends 24 under its last row', (tester) async {
+      await openRemovedHolidays(tester);
+      expect(scrollBottomPadding(tester), 24);
+    });
+
+    testWidgets('ends 16 under it on the Mac', (tester) async {
+      await openRemovedHolidays(tester);
+      expect(scrollBottomPadding(tester), 16);
+      expect(
+        tester.getRect(find.bySemanticsIdentifier(SemanticsIds.panel)).bottom -
+            tester.getRect(find.byType(FormRowGroup)).bottom,
+        16,
+      );
+    }, variant: const MacLayoutVariant());
   });
 
   testWidgets('the bar switcher clears the navigation bar', (tester) async {

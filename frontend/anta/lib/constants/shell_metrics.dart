@@ -374,6 +374,9 @@ abstract final class ShellMetrics {
   static const double popoverWidth = 320;
   static const double popoverRadius = 14;
 
+  /// How tall a popover is whose body fills it and has no height of its own.
+  static const double popoverFillHeight = 464;
+
   /// Between a popover and what was clicked for it, and between it and the
   /// window's edges.
   static const double popoverGap = 8;
