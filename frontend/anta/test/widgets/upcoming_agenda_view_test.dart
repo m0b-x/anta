@@ -1444,7 +1444,9 @@ void main() {
   /// reads its time on every row of the path, never "All day".
   group('a partner\'s category card', () {
     const maria = PartnerLook(name: 'Maria');
-    final anchor = DateTime.utc(2026, 8, 10);
+    // Same anchoring rule as the resolver group above: This year's tiles are
+    // the current calendar year's.
+    final anchor = DateTime.utc(DateTime.now().year, 8, 10);
     const summary = UpcomingAgendaFilters(
       rangeDays: 30,
       eventDisplay: AgendaEventDisplay.summary,
