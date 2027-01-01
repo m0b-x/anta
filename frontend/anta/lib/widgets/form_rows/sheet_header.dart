@@ -29,6 +29,8 @@ class FormSheetHandle extends StatelessWidget {
 }
 
 class FormSheetHeader extends StatelessWidget {
+  /// ✕ for most sheets. A step of the Mac's popover shows ← instead, by
+  /// itself: it is left for the one before it.
   final IconData leadingIcon;
   final String leadingTooltip;
 
@@ -85,13 +87,14 @@ class FormSheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isStep = FormPopoverRoute.isStepOf(context);
     // Without a colour, for Material's own is the one it should have: a colour
     // brings a tint for the focus, past the clear one that a popover's first
     // control is given by its theme.
     Widget leading = IconButton(
-      tooltip: leadingTooltip,
+      tooltip: isStep ? AppLocalizations.of(context)!.back : leadingTooltip,
       iconSize: FormMetrics.headerGlyphSize,
-      icon: Icon(leadingIcon),
+      icon: Icon(isStep ? Icons.arrow_back_rounded : leadingIcon),
       onPressed: onLeading,
     );
     if (leadingIdentifier case final id?) {

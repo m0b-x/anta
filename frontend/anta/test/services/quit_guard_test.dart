@@ -88,6 +88,43 @@ void main() {
     expect(log.where((call) => call != 'show'), ['newest', 'older', 'oldest']);
   });
 
+  test('a small window is settled before any form is asked, and not once it '
+      'has gone', () async {
+    final quit = QuitGuard();
+    final release = quit.registerDraft(() async {
+      log.add('draft');
+      return true;
+    });
+    form(quit, 'form');
+
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['draft', 'show', 'form']);
+
+    log.clear();
+    release();
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['show', 'form']);
+  });
+
+  test('one that stays holds the quit, and one that throws holds only the '
+      'first', () async {
+    final quit = QuitGuard();
+    final release = quit.registerDraft(() async => false);
+    form(quit, 'form');
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', alert]);
+
+    release();
+    quit.registerDraft(() async => throw StateError('broken'));
+    final reported = <Object>[];
+    final onError = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    addTearDown(() => FlutterError.onError = onError);
+    expect(await quit.mayQuit(), isFalse);
+    expect(reported, [isA<StateError>()]);
+    expect(await quit.mayQuit(), isTrue);
+  });
+
   test('a form that goes while another is asked is not asked', () async {
     final quit = QuitGuard();
     final leave = form(quit, 'gone');

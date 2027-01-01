@@ -687,6 +687,7 @@ const Map<String, (Object, Object)> _shell = {
   'settingsColumnWidth': (ShellMetrics.settingsColumnWidth, 220.0),
   'popoverWidth': (ShellMetrics.popoverWidth, 320.0),
   'popoverRadius': (ShellMetrics.popoverRadius, 14.0),
+  'popoverFillHeight': (ShellMetrics.popoverFillHeight, 464.0),
 };
 
 void main() {

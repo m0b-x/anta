@@ -14,11 +14,13 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../services/mac_window.dart';
+import '../services/quit_guard.dart';
 import '../utils/second_click.dart';
 
 /// What a sheet is on the phone: which route flags it opens with, and who
 /// bounds its height. On the Mac every kind is the same panel, and the kind
-/// only says whether the body fills it and whether it can be a popover.
+/// only says whether it has a height of its own and whether it can be a
+/// popover.
 ///
 /// The four `older` kinds are the chromes from before the UI language, kept
 /// flag for flag: a sheet leaves them when its chrome moves to the language,
@@ -55,9 +57,23 @@ enum FormSheetKind {
 
   bool get _fills => this == filler || this == form;
 
+  /// Whether the Mac gives the sheet a height whatever it holds. A [form] is
+  /// as tall as its rows there and grows downwards; one whose body is an
+  /// `Expanded` takes the whole panel by that.
+  bool get _fillsCard => this == filler;
+
   /// Whether the sheet can stand beside what was clicked. One with typed text
   /// or a guard cannot: a click outside closes a popover without asking.
   bool get _takesAnchor => this == subSheet || this == filler;
+}
+
+/// Where a popover stands to what was clicked for it.
+enum FormPopoverSide {
+  /// Beside a row, a card or a cell, which stays in sight.
+  beside,
+
+  /// Below a toolbar's button or a title that is a control, as a menu hangs.
+  below,
 }
 
 /// Opens [builder]'s sheet the way the layout shows one: a bottom sheet with
@@ -70,18 +86,24 @@ enum FormSheetKind {
 ///
 /// [anchor] is the context of the control that was clicked for the sheet. On
 /// the Mac a [FormSheetKind.subSheet] or a [FormSheetKind.filler] with one
-/// stands beside it, as a [FormPopoverRoute]; nothing else makes a popover,
-/// and the phone knows no anchor.
+/// stands at it, on [side], as a [FormPopoverRoute]; nothing else makes a
+/// popover, and the phone knows no anchor. An anchor inside the open popover
+/// makes its sheet a step of that one, which takes its place.
+///
+/// [tallest] is the height a popover is placed for where its content can grow
+/// to it, so that a switch in it moves nothing under the pointer.
 Future<T?> showFormSheet<T>(
   BuildContext context, {
   required FormSheetKind kind,
   required WidgetBuilder builder,
   BuildContext? anchor,
+  FormPopoverSide side = FormPopoverSide.beside,
+  double? tallest,
 }) {
   if (MacLayout.active) {
     final popover = anchor == null || !kind._takesAnchor
         ? null
-        : _showPopover<T>(context, kind, anchor, builder);
+        : _showPopover<T>(context, kind, anchor, side, tallest, builder);
     return popover ?? _showPanel<T>(context, kind, builder);
   }
   final ground = Theme.of(context).colorScheme.pageGround;
@@ -167,7 +189,7 @@ Future<T?> _showPanel<T>(
   return navigator.push(
     FormPanelRoute<T>(
       builder: builder,
-      fills: kind._fills,
+      fills: kind._fillsCard,
       barrierColor: Theme.of(
         context,
       ).colorScheme.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
@@ -246,30 +268,33 @@ class FormPanelRoute<T> extends PopupRoute<T> {
             minHeight: fills ? maxHeight : 0,
             maxHeight: maxHeight,
           ),
-          child: Semantics(
-            identifier: SemanticsIds.panel,
-            scopesRoute: true,
-            explicitChildNodes: true,
-            // The ground is the opener's theme's, as the content is, and this
-            // method's context sits above the captured themes.
-            child: Builder(
-              builder: (context) {
-                final colors = Theme.of(context).colorScheme;
-                return Material(
-                  color: colors.pageGround,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      ShellMetrics.panelRadius,
+          child: _Card(
+            route: this,
+            child: Semantics(
+              identifier: SemanticsIds.panel,
+              scopesRoute: true,
+              explicitChildNodes: true,
+              // The ground is the opener's theme's, as the content is, and this
+              // method's context sits above the captured themes.
+              child: Builder(
+                builder: (context) {
+                  final colors = Theme.of(context).colorScheme;
+                  return Material(
+                    color: colors.pageGround,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        ShellMetrics.panelRadius,
+                      ),
+                      side: BorderSide(
+                        color: colors.outlineVariant,
+                        width: ShellMetrics.panelEdge,
+                      ),
                     ),
-                    side: BorderSide(
-                      color: colors.outlineVariant,
-                      width: ShellMetrics.panelEdge,
-                    ),
-                  ),
-                  child: Builder(builder: builder),
-                );
-              },
+                    child: Builder(builder: builder),
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -295,24 +320,52 @@ class FormPanelRoute<T> extends PopupRoute<T> {
   ) => FadeTransition(opacity: animation, child: child);
 }
 
-/// Null where the sheet has to be a panel after all: one popover is open at a
-/// time, and an anchor that is gone, and was never stood beside, has no place.
+/// Tells what is inside a panel or a popover which of the two it is in, and
+/// where that one's card is.
+///
+/// Read without a dependency, for the answer never changes; a `ModalRoute`
+/// would build the reader again with every menu that opens over it.
+class _Card extends InheritedWidget {
+  const _Card({required this.route, required super.child});
+
+  final PopupRoute<dynamic> route;
+
+  static PopupRoute<dynamic>? routeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Card>()?.route;
+
+  @override
+  bool updateShouldNotify(_Card oldWidget) => false;
+}
+
+/// Null where the sheet has to be a panel after all: while a popover is open,
+/// for what is asked for from elsewhere, and for an anchor that is gone and
+/// was never stood at, which has no place.
 Future<T?>? _showPopover<T>(
   BuildContext context,
   FormSheetKind kind,
   BuildContext anchor,
+  FormPopoverSide side,
+  double? tallest,
   WidgetBuilder builder,
 ) {
-  if (FormPopoverRoute.isAnyOpen) return null;
   final navigator = Navigator.of(context, rootNavigator: true);
-  final place = _AnchorPlace.of(anchor, navigator);
+  final open = FormPopoverRoute._open;
+  final below = open != null && identical(_AnchorPlace.cardOf(anchor), open)
+      ? open
+      : null;
+  if (open != null && below == null) return null;
+  final place = below?._anchor ?? _AnchorPlace.of(anchor, navigator, side);
   if (place == null) return null;
+  if (below != null) _giveKeysTo(anchor);
   return navigator.push(
     FormPopoverRoute<T>._(
       builder: builder,
-      fills: kind._fills,
+      fills: kind._fillsCard,
       anchor: place,
-      transitionDuration: MediaQuery.disableAnimationsOf(context)
+      tallest: tallest ?? 0,
+      below: below,
+      transitionDuration:
+          below != null || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : ShellMetrics.panelFade,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
@@ -324,11 +377,40 @@ Future<T?>? _showPopover<T>(
   );
 }
 
+/// Gives the keys to the control at [anchor], which a click does not: they come
+/// back to it with the step back.
+void _giveKeysTo(BuildContext anchor) {
+  if (!anchor.mounted) return;
+  bool isInAnchor(FocusNode node) {
+    var isFound = false;
+    node.context?.visitAncestorElements((element) {
+      isFound = identical(element, anchor);
+      return !isFound;
+    });
+    return isFound;
+  }
+
+  final controls = FocusScope.of(
+    anchor,
+    createDependency: false,
+  ).traversalDescendants.where(isInAnchor);
+  final control =
+      controls.firstOrNull ?? Focus.maybeOf(anchor, createDependency: false);
+  if (control == null || control.hasFocus) return;
+  control.requestFocus();
+}
+
 /// Where a popover of [size] stands in a [window], for what was clicked at
 /// [anchor]: after it, before it where that side has no room, and where
 /// neither has, on the side with more of it, the start one for a tie, over a
 /// part of the anchor. An anchor that lies outside the window counts as moved
 /// into it.
+///
+/// For a row of a panel, [isInPanel], the anchor is as wide as the panel, and
+/// what has to cover a part of it covers the end: the labels are at the start.
+///
+/// [FormPopoverSide.below] it, the two start at one edge, or end at one where
+/// the popover would else pass the window.
 ///
 /// [top] is where the open popover already stands: a content that grows leaves
 /// the header under the pointer and moves the bottom, until that is at the
@@ -338,40 +420,87 @@ Rect placeFormPopover({
   required Size window,
   required Rect anchor,
   required Size size,
+  FormPopoverSide side = FormPopoverSide.beside,
+  bool isInPanel = false,
   double? top,
   double buttonsEnd = 0,
 }) {
-  final beside = _movedInto(anchor, window);
-  final left = _leftBeside(beside, window, size.width);
+  final at = _movedInto(anchor, window);
+  final left = _leftAt(at, window, size.width, side, isInPanel: isInPanel);
+  final highest = _highestAt(at, left, side, buttonsEnd);
   final high = math.min(
-    top ?? beside.top - ShellMetrics.popoverAnchorLift,
+    top ??
+        switch (side) {
+          FormPopoverSide.beside => at.top - ShellMetrics.popoverAnchorLift,
+          FormPopoverSide.below => highest,
+        },
     window.height - ShellMetrics.popoverWindowMargin - size.height,
   );
-  return Offset(
-        left,
-        math.max(_highestAt(left, buttonsEnd), high).roundToDouble(),
-      ) &
-      size;
+  return Offset(left, math.max(highest, high).roundToDouble()) & size;
 }
 
-/// The highest a popover beside [anchor] may stand: the window's margin, and
+/// The highest a popover at [anchor] may stand: the window's margin, and
 /// under the title bar where it reaches in under the window's own buttons,
 /// which end at [buttonsEnd] and are drawn over whatever the app has there.
+/// One below its anchor never covers it.
 @visibleForTesting
 double highestFormPopover({
   required Size window,
   required Rect anchor,
   required double buttonsEnd,
-}) => _highestAt(
-  _leftBeside(_movedInto(anchor, window), window, ShellMetrics.popoverWidth),
-  buttonsEnd,
-);
+  FormPopoverSide side = FormPopoverSide.beside,
+  bool isInPanel = false,
+}) {
+  final at = _movedInto(anchor, window);
+  return _highestAt(
+    at,
+    _leftAt(at, window, ShellMetrics.popoverWidth, side, isInPanel: isInPanel),
+    side,
+    buttonsEnd,
+  );
+}
 
-double _highestAt(double left, double buttonsEnd) =>
+double _highestAt(
+  Rect at,
+  double left,
+  FormPopoverSide side,
+  double buttonsEnd,
+) => switch (side) {
+  FormPopoverSide.beside =>
     ShellMetrics.popoverWindowMargin +
-    (left < buttonsEnd ? AppBarMetrics.toolbarHeight : 0);
+        (left < buttonsEnd ? AppBarMetrics.toolbarHeight : 0),
+  FormPopoverSide.below => (at.bottom + ShellMetrics.popoverGap).ceilToDouble(),
+};
 
-double _leftBeside(Rect beside, Size window, double width) {
+double _leftAt(
+  Rect at,
+  Size window,
+  double width,
+  FormPopoverSide side, {
+  required bool isInPanel,
+}) => switch (side) {
+  FormPopoverSide.beside => _leftBeside(
+    at,
+    window,
+    width,
+    isInPanel: isInPanel,
+  ),
+  FormPopoverSide.below => _leftBelow(at, window, width),
+};
+
+double _leftBelow(Rect at, Size window, double width) {
+  const margin = ShellMetrics.popoverWindowMargin;
+  final last = window.width - margin - width;
+  final left = at.left <= last ? at.left : math.min(at.right - width, last);
+  return math.max(margin, left).roundToDouble();
+}
+
+double _leftBeside(
+  Rect beside,
+  Size window,
+  double width, {
+  required bool isInPanel,
+}) {
   const gap = ShellMetrics.popoverGap;
   const margin = ShellMetrics.popoverWindowMargin;
   final after = beside.right + gap;
@@ -384,7 +513,9 @@ double _leftBeside(Rect beside, Size window, double width) {
   } else if (before >= margin) {
     left = before;
   } else {
-    left = window.width - beside.right > beside.left ? last : margin;
+    left = isInPanel || window.width - beside.right > beside.left
+        ? last
+        : margin;
   }
   // On a whole pixel, as the top is, which a cell of the grid is not: the line
   // round the card would be drawn over two.
@@ -421,21 +552,52 @@ class _FormSheetAnchorState extends State<FormSheetAnchor> {
   Widget build(BuildContext context) => widget.builder(context, _isOpen);
 }
 
-/// An anchor's rectangle in the window, as last seen.
+/// An anchor's rectangle in the window, as last seen, and the side of it that
+/// is stood at. Beside a row of a panel it is as wide as the panel: the rows
+/// stand further in from its edge than a popover does from them.
 class _AnchorPlace {
-  _AnchorPlace._(this._anchor, this._box, this._window, this.rect);
+  _AnchorPlace._(
+    this._anchor,
+    this._box,
+    this._panel,
+    this._window,
+    this.side,
+    this.rect, {
+    required this.isInPanel,
+  });
 
-  static _AnchorPlace? of(BuildContext anchor, NavigatorState navigator) {
+  static _AnchorPlace? of(
+    BuildContext anchor,
+    NavigatorState navigator,
+    FormPopoverSide side,
+  ) {
     final window = navigator.overlay!.context.findRenderObject()!;
-    final found = anchor.mounted ? anchor.findRenderObject() : null;
+    final isInPanel =
+        side == FormPopoverSide.beside && cardOf(anchor) is FormPanelRoute;
     final place = _AnchorPlace._(
       anchor,
-      found is RenderBox ? found : null,
+      _boxOf(anchor),
+      isInPanel && anchor.mounted
+          ? _boxOf(anchor.getElementForInheritedWidgetOfExactType<_Card>()!)
+          : null,
       window,
+      side,
       _seen[anchor],
+      isInPanel: isInPanel,
     )..look();
     return place.rect == null ? null : place;
   }
+
+  static RenderBox? _boxOf(BuildContext context) {
+    final found = context.mounted ? context.findRenderObject() : null;
+    return found is RenderBox ? found : null;
+  }
+
+  /// The panel or the popover that [anchor] is in, or was while it was there.
+  static PopupRoute<dynamic>? cardOf(BuildContext anchor) =>
+      anchor.mounted ? _cards[anchor] = _Card.routeOf(anchor) : _cards[anchor];
+
+  static final Expando<PopupRoute<dynamic>> _cards = Expando('popover cards');
 
   /// A sheet's trip closes its popover and comes back to it, and by then the
   /// anchor can have gone: another day's event has another chip.
@@ -446,15 +608,27 @@ class _AnchorPlace {
   /// And not asked of the context each time: while the window is laid out, a
   /// context on its way out of the tree answers with an error.
   final RenderBox? _box;
+  final RenderBox? _panel;
   final RenderObject _window;
+  final FormPopoverSide side;
+  final bool isInPanel;
   Rect? rect;
 
   void look() {
-    final box = _box;
-    if (box == null || !box.attached || !box.hasSize) return;
-    rect = _seen[_anchor] =
-        box.localToGlobal(Offset.zero, ancestor: _window) & box.size;
+    final row = _rectOf(_box);
+    if (row == null) return;
+    final across = _rectOf(_panel) ?? row;
+    rect = _seen[_anchor] = Rect.fromLTRB(
+      across.left,
+      row.top,
+      across.right,
+      row.bottom,
+    );
   }
+
+  Rect? _rectOf(RenderBox? box) => box == null || !box.attached || !box.hasSize
+      ? null
+      : box.localToGlobal(Offset.zero, ancestor: _window) & box.size;
 
   void show({required bool isOpen}) {
     final anchor = _anchor;
@@ -465,23 +639,32 @@ class _AnchorPlace {
   }
 }
 
-/// The Mac's small stand-in for a bottom sheet: a card beside what was clicked,
+/// The Mac's small stand-in for a bottom sheet: a card at what was clicked,
 /// over the window as it is.
 ///
 /// Its ground is clear and takes every click, so that one beside the card
 /// closes it and does nothing else. It is placed as it opens and again as the
 /// window is resized, never for what moves on the page beneath.
+///
+/// One is on the screen at a time. What is opened from inside it is a route of
+/// its own over it, a step: it has the place of the first, which stays mounted
+/// under it, unseen, with its scroll and its draft.
 class FormPopoverRoute<T> extends PopupRoute<T> {
   FormPopoverRoute._({
     required this.builder,
     required this.fills,
     required _AnchorPlace anchor,
+    required double tallest,
+    required FormPopoverRoute<dynamic>? below,
     required this.transitionDuration,
     required this.barrierLabel,
     required this.capturedThemes,
-  }) : _anchor = anchor;
+  }) : _anchor = anchor,
+       _tallest = tallest,
+       _below = below;
 
-  /// The one that is open, null once it has begun to close.
+  /// The one that is open, the last step of it, null once it has begun to
+  /// close.
   static FormPopoverRoute<dynamic>? _open;
 
   static bool get isAnyOpen => _open != null;
@@ -492,12 +675,41 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   static ValueListenable<Rect?> get place => _place;
   static final ValueNotifier<Rect?> _place = ValueNotifier(null);
 
+  /// Whether [context] is in a step, which is left for the one before it.
+  static bool isStepOf(BuildContext context) =>
+      switch (_Card.routeOf(context)) {
+        FormPopoverRoute(:final _below) => _below != null,
+        _ => false,
+      };
+
   final WidgetBuilder builder;
 
-  /// As [FormPanelRoute.fills].
+  /// Whether the card is [ShellMetrics.popoverFillHeight] tall whatever
+  /// [builder] returns.
   final bool fills;
 
+  /// A step's is that of the first.
   final _AnchorPlace _anchor;
+
+  final double _tallest;
+
+  /// The step before this one, null for the first.
+  final FormPopoverRoute<dynamic>? _below;
+
+  /// What the sheet has told it holds.
+  _FormPopoverDraftState? _draft;
+
+  /// Where the card was last laid out.
+  Rect? _card;
+
+  /// Whether a step lies over this one, or one that has just gone with a click
+  /// that takes this one too.
+  final ValueNotifier<bool> _isCovered = ValueNotifier(false);
+
+  /// Whether it was last built unseen.
+  bool _isHidden = false;
+
+  VoidCallback? _releaseQuit;
 
   /// As [FormPanelRoute.capturedThemes].
   final CapturedThemes capturedThemes;
@@ -519,26 +731,83 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     super.install();
     _open = this;
     _place.value = null;
-    _anchor.show(isOpen: true);
+    if (_below case final below?) {
+      below._isCovered.value = true;
+    } else {
+      _anchor.show(isOpen: true);
+      _releaseQuit = QuitGuard.instance.registerDraft(_leaveForQuit);
+    }
   }
 
   @override
   void didComplete(T? result) {
-    _close();
-    _anchor.show(isOpen: false);
+    if (identical(_open, this)) _giveBack();
+    _releaseQuit?.call();
+    if (_below == null) _anchor.show(isOpen: false);
     super.didComplete(result);
+  }
+
+  void _giveBack() {
+    final below = _below;
+    if (below == null || !below.isActive) {
+      _open = null;
+      return;
+    }
+    _open = below;
+    _place.value = below._card;
+    if (_leaving == null) below._isCovered.value = false;
   }
 
   /// Its navigator can go with it open; what it stood beside goes too, and is
   /// not told.
   @override
   void dispose() {
-    _close();
+    if (identical(_open, this)) _open = null;
+    _releaseQuit?.call();
+    _isCovered.dispose();
     super.dispose();
   }
 
-  void _close() {
-    if (identical(_open, this)) _open = null;
+  /// The click outside that is under way, over every step.
+  static Future<bool>? _leaving;
+
+  /// What a click outside does: it closes every step, the last first, and each
+  /// keeps what it holds, by doing what its Done would. One that holds nothing,
+  /// is untouched or has its Done off closes with null. Answers whether all of
+  /// them have gone.
+  static Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
+    _leaving = null;
+    // One that stayed is seen again.
+    _open?._isCovered.value = false;
+  });
+
+  static Future<bool> _leaveEach() async {
+    for (var step = _open; step != null; step = step._below) {
+      // The opener of the one before may have put something over it.
+      if (!step.isCurrent) return false;
+      if (step._draft?.toKeep case final keep?) {
+        keep();
+      } else {
+        await step.navigator!.maybePop();
+      }
+      if (step.isActive) return false;
+      // An opener applies its answer after its await, and the Done of the step
+      // before carries that on: so not in this turn, nor in its microtasks.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return true;
+  }
+
+  /// A quit is a click outside. Under a menu or a dialog the steps cannot be
+  /// reached by one; then it waits for a draft, as it does for a form.
+  static Future<bool> _leaveForQuit() async {
+    final open = _open;
+    if (open == null || open.isCurrent || _leaving != null) return _leaveAll();
+    for (FormPopoverRoute<dynamic>? step = open; step != null;) {
+      if (step._draft?.toKeep != null) return false;
+      step = step._below;
+    }
+    return true;
   }
 
   /// As [FormPanelRoute.buildModalBarrier].
@@ -546,7 +815,11 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   Widget buildModalBarrier() => BlockSemantics(
     child: Semantics(
       identifier: SemanticsIds.popoverBarrier,
-      child: super.buildModalBarrier(),
+      child: ModalBarrier(
+        semanticsLabel: barrierLabel,
+        barrierSemanticsDismissible: semanticsDismissible,
+        onDismiss: () => unawaited(_leaveAll()),
+      ),
     ),
   );
 
@@ -557,8 +830,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final popover = _PopoverPlace(
-      anchor: _anchor,
-      fills: fills,
+      route: this,
       child: Semantics(
         identifier: SemanticsIds.popover,
         scopesRoute: true,
@@ -597,7 +869,16 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
       MediaQuery.removeViewPadding(
         context: context,
         removeTop: true,
-        child: popover,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _isCovered,
+          builder: (context, isCovered, child) {
+            // One that goes in the turn in which it is uncovered would be seen
+            // once more, fading out.
+            _isHidden = isCovered || _isHidden && !isActive;
+            return Offstage(offstage: _isHidden, child: child);
+          },
+          child: _Card(route: this, child: popover),
+        ),
       ),
     );
   }
@@ -611,6 +892,131 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   ) => FadeTransition(opacity: animation, child: child);
 }
 
+/// Tells the popover [child] stands in what it holds, so that ⌘↩ does what
+/// Done does and a click outside keeps what was chosen. A sheet with a Done
+/// stands in one; without, it is closed by a click outside and ⌘↩ is not its
+/// key. In a bottom sheet and in a panel it is [child] alone.
+///
+/// Both are asked for at the key or the click, as
+/// `FormSheetFrame.primaryAction` is: a choice need not build this again.
+class FormPopoverDraft extends StatefulWidget {
+  const FormPopoverDraft({
+    super.key,
+    required this.primaryAction,
+    required this.isClean,
+    required this.child,
+  });
+
+  /// What Done calls, null while it is off. It closes the sheet in its own
+  /// turn: at one that does not, a click outside stops, and the sheet stays.
+  final ValueGetter<VoidCallback?> primaryAction;
+
+  /// Whether nothing was touched, and a click outside has nothing to keep.
+  final ValueGetter<bool> isClean;
+
+  final Widget child;
+
+  @override
+  State<FormPopoverDraft> createState() => _FormPopoverDraftState();
+}
+
+class _FormPopoverDraftState extends State<FormPopoverDraft> {
+  FormPopoverRoute<dynamic>? _popover;
+  FormPrimaryKeys? _keys;
+
+  @override
+  void initState() {
+    super.initState();
+    final card = _Card.routeOf(context);
+    if (card is! FormPopoverRoute) return;
+    _popover = card.._draft = this;
+    _keys = FormPrimaryKeys(
+      route: () => card,
+      action: () => widget.primaryAction(),
+    )..listen();
+  }
+
+  @override
+  void dispose() {
+    _keys?.dispose();
+    if (_popover case final popover? when identical(popover._draft, this)) {
+      popover._draft = null;
+    }
+    super.dispose();
+  }
+
+  VoidCallback? get toKeep => widget.isClean() ? null : widget.primaryAction();
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// ⌘↩ of a sheet, which calls what its header's Done or Save does.
+///
+/// A handler of the focus manager and not a `Shortcuts` in the sheet: with no
+/// field focused the keyboard belongs to the route, which sits above everything
+/// the sheet could wrap.
+///
+/// An early one, ahead of the focused field: the markdown editor binds ⌘↩ to a
+/// new line and would keep it. For the same reason the key is taken also while
+/// the action is held, and so are its repeats, which never act, and a second
+/// press while the sheet plays out.
+class FormPrimaryKeys {
+  FormPrimaryKeys({
+    required ValueGetter<ModalRoute<dynamic>?> route,
+    required ValueGetter<VoidCallback?> action,
+  }) : _route = route,
+       _action = action;
+
+  final ValueGetter<ModalRoute<dynamic>?> _route;
+  final ValueGetter<VoidCallback?> _action;
+
+  static const List<SingleActivator> _keys = [
+    SingleActivator(LogicalKeyboardKey.enter, meta: true),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
+  ];
+
+  void listen() => FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+
+  void dispose() =>
+      FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
+
+  KeyEventResult _onKeyEvent(KeyEvent event) {
+    final pressed = _keys.any(
+      (key) => key.accepts(event, HardwareKeyboard.instance),
+    );
+    if (!pressed) return KeyEventResult.ignored;
+    final route = _route();
+    if (!(route?.isCurrent ?? false)) {
+      return route?.isActive == false
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      if (_action() case final action?) {
+        _keepRepeatsOf(event.physicalKey);
+        action();
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Takes the repeats of the [key] that called the action until it is up, by a
+  /// handler of its own: the sheet is gone before the first of them comes, and
+  /// a note under it that has the keys again would take each for a new line.
+  static void _keepRepeatsOf(PhysicalKeyboardKey key) {
+    final focus = FocusManager.instance;
+    KeyEventResult keep(KeyEvent event) {
+      if (event.physicalKey != key) return KeyEventResult.ignored;
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      focus.removeEarlyKeyEventHandler(keep);
+      return KeyEventResult.ignored;
+    }
+
+    focus.addEarlyKeyEventHandler(keep);
+  }
+}
+
 /// Names the popover [child] stands in by [title], for a screen reader that
 /// says where the keys have gone. In a bottom sheet and in a panel it is
 /// [child] alone, whose names are what they were.
@@ -621,8 +1027,8 @@ class FormPopoverName extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ModalRoute.of(context)
-          is FormPopoverRoute
+  Widget build(BuildContext context) =>
+      ModalRoute.of(context) is FormPopoverRoute
       ? Semantics(
           container: true,
           explicitChildNodes: true,
@@ -719,28 +1125,21 @@ class _FirstControlFocusState extends State<_FirstControlFocus> {
 }
 
 class _PopoverPlace extends SingleChildRenderObjectWidget {
-  const _PopoverPlace({
-    required this.anchor,
-    required this.fills,
-    required super.child,
-  });
+  const _PopoverPlace({required this.route, required super.child});
 
-  final _AnchorPlace anchor;
-  final bool fills;
+  final FormPopoverRoute<dynamic> route;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderPopoverPlace(anchor: anchor, fills: fills);
+      _RenderPopoverPlace(route);
 }
 
 /// Lays the card out at its content's height and only then knows its place, in
 /// the one frame.
 class _RenderPopoverPlace extends RenderShiftedBox {
-  _RenderPopoverPlace({required this.anchor, required this.fills})
-    : super(null);
+  _RenderPopoverPlace(this.route) : super(null);
 
-  final _AnchorPlace anchor;
-  final bool fills;
+  final FormPopoverRoute<dynamic> route;
 
   /// What the place was computed for, and the top it gave.
   Size? _window;
@@ -754,50 +1153,64 @@ class _RenderPopoverPlace extends RenderShiftedBox {
 
   @override
   void performLayout() {
+    final anchor = route._anchor;
+    final below = route._below;
     if (_window != size) {
       // The page lies under this one in the navigator's overlay and has been
-      // laid out for the new window by now. A callback, for a box may ask the
-      // size of another only outside its own layout.
-      if (_window != null) {
+      // laid out for the new window by now, and so has the step before, which
+      // has looked. A callback, for a box may ask the size of another only
+      // outside its own layout.
+      if (_window != null && below == null) {
         invokeLayoutCallback<BoxConstraints>((_) => anchor.look());
       }
       _window = size;
-      _top = null;
+      _top = below?._card?.top;
     }
-    final beside = anchor.rect!;
+    final at = anchor.rect!;
     final buttonsEnd = MacWindow.instance.leadingInset.value;
     final highest = highestFormPopover(
       window: size,
-      anchor: beside,
+      anchor: at,
       buttonsEnd: buttonsEnd,
+      side: anchor.side,
+      isInPanel: anchor.isInPanel,
     );
-    final maxHeight = math.max(
+    final room = math.max(
       0.0,
       size.height - ShellMetrics.popoverWindowMargin - highest,
     );
+    final maxHeight = route.fills
+        ? math.min(room, ShellMetrics.popoverFillHeight)
+        : room;
     final card = child!
       ..layout(
         BoxConstraints(
           minWidth: ShellMetrics.popoverWidth,
           maxWidth: ShellMetrics.popoverWidth,
-          minHeight: fills ? maxHeight : 0,
+          minHeight: route.fills ? maxHeight : 0,
           maxHeight: maxHeight,
         ),
         parentUsesSize: true,
       );
-    final place = placeFormPopover(
+    final topLeft = placeFormPopover(
       window: size,
-      anchor: beside,
-      size: card.size,
+      anchor: at,
+      size: Size(
+        card.size.width,
+        math.max(card.size.height, math.min(route._tallest, room)),
+      ),
+      side: anchor.side,
+      isInPanel: anchor.isInPanel,
       top: _top,
       buttonsEnd: buttonsEnd,
-    );
-    _top = place.top;
-    (card.parentData! as BoxParentData).offset = place.topLeft;
+    ).topLeft;
+    _top = topLeft.dy;
+    (card.parentData! as BoxParentData).offset = topLeft;
+    final place = route._card = topLeft & card.size;
     if (place == FormPopoverRoute._place.value) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Not for one that fades out behind the next.
-      if (!identical(FormPopoverRoute._open?._anchor, anchor)) return;
+      // Not for one that fades out behind the next, or lies under a step.
+      if (!identical(FormPopoverRoute._open, route)) return;
       FormPopoverRoute._place.value = place;
     });
   }

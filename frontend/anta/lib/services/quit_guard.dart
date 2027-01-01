@@ -33,11 +33,14 @@ class QuitGuard {
 
   /// Oldest first, each under an identity of its own.
   final Map<Object, _Form> _forms = {};
+
+  /// What [registerDraft] was given, under identities as the forms'.
+  final Map<Object, AsyncValueGetter<bool>> _drafts = {};
   bool _asking = false;
   final Completer<bool> _forced = Completer<bool>();
 
   @visibleForTesting
-  bool get isEmpty => _forms.isEmpty;
+  bool get isEmpty => _forms.isEmpty && _drafts.isEmpty;
 
   Iterable<Object> get _newestFirst => _forms.keys.toList().reversed;
 
@@ -71,6 +74,16 @@ class QuitGuard {
     return () => _forms.remove(key);
   }
 
+  /// Has a quit [settle] a small window before the forms are asked, until the
+  /// returned function is called, as with [register]. What such a window holds
+  /// belongs to the form under it, which then asks; a no holds the quit.
+  VoidCallback registerDraft(AsyncValueGetter<bool> settle) {
+    if (!MacLayout.active) return () {};
+    final key = Object();
+    _drafts[key] = settle;
+    return () => _drafts.remove(key);
+  }
+
   /// Lets every quit from here on pass unasked, one whose question is up
   /// included: for an exit the app itself demands, over a database that is
   /// closed already, where there is nothing left to stay for.
@@ -78,8 +91,8 @@ class QuitGuard {
     if (!_forced.isCompleted) _forced.complete(true);
   }
 
-  /// Asks the forms, the newest first since it lies over the others, and
-  /// stops at the first that stays.
+  /// Settles the small windows and asks the forms, the newest first since it
+  /// lies over the others, and stops at the first that stays.
   ///
   /// Without a limit, for a question waits for its user. A second quit
   /// meanwhile is refused and shows the question again.
@@ -119,6 +132,12 @@ class QuitGuard {
   Future<bool> _askForms() async {
     late Object asked;
     try {
+      for (final MapEntry(:key, value: settle) in _drafts.entries.toList()) {
+        asked = key;
+        if (await settle()) continue;
+        await _window.show();
+        return _refuse();
+      }
       for (final key in _newestFirst) {
         asked = key;
         final form = _forms[key];
@@ -141,6 +160,7 @@ class QuitGuard {
       return true;
     } catch (e, st) {
       _forms.remove(asked);
+      _drafts.remove(asked);
       _report(e, st, 'while asking a form whether to quit');
       return false;
     }
