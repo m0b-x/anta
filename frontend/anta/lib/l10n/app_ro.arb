@@ -2278,7 +2278,6 @@
   "alertsUpcomingCount": "{count} viitoare",
   "alertsMacNotice": "Alertele sună pe telefon. Acest Mac le arată și le editează.",
   "alertsMacNoticeNoSync": "Alertele sună pe telefon după ce activezi sincronizarea.",
-  "alertsRemovedAfter": "se elimină după ce sună",
   "alertsNotificationsOffBanner": "Notificările sunt oprite. Notificările evenimentelor nu apar, iar o alarmă sună fără să aprindă ecranul.",
   "alertsFullScreenOffBanner": "Alarmele pe tot ecranul sunt oprite. Pe telefonul blocat, alarmele apar ca banner.",
   "alertsSnoozedRow": "Amânată · {alert}",

@@ -7308,7 +7308,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get eventAlertRemoveAfterHintMac =>
-      'Der Termin wird gelöscht, sobald du den Alarm auf dem Telefon stoppst.';
+      'Der Termin wird gelöscht, sobald du den Alarm auf deinem Telefon stoppst.';
 
   @override
   String get eventAlert => 'Erinnerung';
@@ -7623,9 +7623,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get alertsMacNoticeNoSync =>
       'Erinnerungen klingeln auf deinem Telefon, sobald die Synchronisierung an ist.';
-
-  @override
-  String get alertsRemovedAfter => 'wird nach dem Klingeln entfernt';
 
   @override
   String get alertsNotificationsOffBanner =>

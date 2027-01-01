@@ -9582,10 +9582,6 @@
   "@alertsMacNoticeNoSync": {
     "description": "The same line while sync is off; a button to Sync & sharing stands beside it"
   },
-  "alertsRemovedAfter": "removed after it rings",
-  "@alertsRemovedAfter": {
-    "description": "On the Mac, the second line of an alarm whose event is deleted once it has rung"
-  },
   "alertsNotificationsOffBanner": "Notifications are off. Reminders stay hidden, and an alarm rings without waking the screen.",
   "@alertsNotificationsOffBanner": {
     "description": "Hub banner shown while the notification permission is denied"

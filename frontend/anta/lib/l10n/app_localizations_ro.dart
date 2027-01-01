@@ -7728,9 +7728,6 @@ class AppLocalizationsRo extends AppLocalizations {
       'Alertele sună pe telefon după ce activezi sincronizarea.';
 
   @override
-  String get alertsRemovedAfter => 'se elimină după ce sună';
-
-  @override
   String get alertsNotificationsOffBanner =>
       'Notificările sunt oprite. Notificările evenimentelor nu apar, iar o alarmă sună fără să aprindă ecranul.';
 

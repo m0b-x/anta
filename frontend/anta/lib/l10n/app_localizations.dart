@@ -12184,12 +12184,6 @@ abstract class AppLocalizations {
   /// **'Alerts ring on your phone once sync is on.'**
   String get alertsMacNoticeNoSync;
 
-  /// On the Mac, the second line of an alarm whose event is deleted once it has rung
-  ///
-  /// In en, this message translates to:
-  /// **'removed after it rings'**
-  String get alertsRemovedAfter;
-
   /// Hub banner shown while the notification permission is denied
   ///
   /// In en, this message translates to:

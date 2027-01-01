@@ -7569,9 +7569,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Alerts ring on your phone once sync is on.';
 
   @override
-  String get alertsRemovedAfter => 'removed after it rings';
-
-  @override
   String get alertsNotificationsOffBanner =>
       'Notifications are off. Reminders stay hidden, and an alarm rings without waking the screen.';
 
