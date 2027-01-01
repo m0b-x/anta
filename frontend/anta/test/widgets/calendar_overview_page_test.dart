@@ -4877,9 +4877,12 @@ void main() {
         mode: AgendaDayListMode.year,
         period: last90Days,
       );
-      // Paging sets the shown year as the period without writing it.
+      // Paging sets the shown year as the period without writing it. Until
+      // April the preset opens year mode on last year, one page further back.
       await robot.previous();
-      await robot.next();
+      for (var shown = int.parse(robot.navTitle); shown < year; shown++) {
+        await robot.next();
+      }
       expect(robot.navTitle, '$year');
       expect((await settings.getCalendarOverviewSettings()).period, last90Days);
 
