@@ -13,7 +13,6 @@ import '../l10n/app_localizations.dart';
 import '../models/alert_sound.dart';
 import '../models/app_permission.dart';
 import '../models/calendar_event.dart';
-import '../models/calendar_guide_demo.dart';
 import '../models/event_alert.dart';
 import '../services/alert_gateway.dart';
 import '../services/event_time_formatter.dart';
@@ -102,7 +101,8 @@ class AlertEditorSheet extends StatefulWidget {
   /// False for the Alert settings defaults: `alert_default_timed` encodes a
   /// tier and an offset and nothing else, so a sound chosen there would be
   /// discarded on save — and the Alert settings page's own Sound row is the
-  /// control that actually means something. Never offered on the Mac.
+  /// control that actually means something. On the Mac only the guide's stage
+  /// ([sandbox]) offers it: what rings is a file on the phone.
   final bool showSound;
 
   /// Whether the **event-level** remove-after-it-rings switch is offered
@@ -125,6 +125,13 @@ class AlertEditorSheet extends StatefulWidget {
   /// with none (N148). Null reads the stock "Remove alert".
   final String? removeLabel;
 
+  /// Whether the sheet stands on the guide's stage: its own card, or a form
+  /// opened in its sandbox mode. The guide is a picture of the phone, so there
+  /// the sheet is the phone's on a Mac too, before the event is saved as after
+  /// (`docs/macos-alerts.md`, A20). Nothing else follows it: the sheet writes
+  /// nothing anywhere.
+  final bool sandbox;
+
   const AlertEditorSheet({
     super.key,
     required this.alert,
@@ -135,6 +142,7 @@ class AlertEditorSheet extends StatefulWidget {
     this.removeAfterAlert = false,
     this.forCategory = false,
     this.removeLabel,
+    this.sandbox = false,
   });
 
   static Future<AlertEditorResult?> show(
@@ -147,6 +155,7 @@ class AlertEditorSheet extends StatefulWidget {
     bool removeAfterAlert = false,
     bool forCategory = false,
     String? removeLabel,
+    bool sandbox = false,
   }) {
     return showFormSheet<AlertEditorResult>(
       context,
@@ -160,6 +169,7 @@ class AlertEditorSheet extends StatefulWidget {
         removeAfterAlert: removeAfterAlert,
         forCategory: forCategory,
         removeLabel: removeLabel,
+        sandbox: sandbox,
       ),
     );
   }
@@ -265,12 +275,9 @@ class _AlertEditorSheetState extends State<AlertEditorSheet> {
 
   bool get _allDay => widget.event.allDay;
 
-  /// Whether the alert rings on the user's phone and not here. Not for the
-  /// guide's card, known by its demo event: it is a picture of the phone and
-  /// keeps the phone's sheet on a Mac too (`docs/macos-alerts.md`, A20).
-  bool get _ringsOnPhone =>
-      MacLayout.active &&
-      !widget.event.id.startsWith(GuideDemoCalendar.idPrefix);
+  /// Whether the alert rings on the user's phone and not here: every sheet on
+  /// the Mac but the guide's.
+  bool get _ringsOnPhone => MacLayout.active && !widget.sandbox;
 
   /// [widget.event] read as a timed event, for the timed When row of a
   /// category alert: [EventAlert.describe] picks the offset set by the

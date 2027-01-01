@@ -324,6 +324,22 @@ class PracticeCalendarRobot {
 
   Future<void> saveEditor() => _tap(_byId(SemanticsIds.eventSave));
 
+  /// Add alert on the editor: the alert sheet is up after it.
+  Future<void> addAlertInEditor() async {
+    final add = _byId(SemanticsIds.eventAlertAdd);
+    await scrollEditorTo(add);
+    await _tap(add);
+  }
+
+  /// The editor's own alert at [index], opened in the alert sheet.
+  Future<void> openAlertInEditor(int index) async {
+    final remove = _byId(SemanticsIds.eventAlertRemove(index));
+    await scrollEditorTo(remove);
+    await _tap(
+      find.ancestor(of: remove, matching: find.byType(FormPickerRow)).first,
+    );
+  }
+
   /// The editor's Delete, confirmed.
   Future<void> deleteInEditor(String confirm) async {
     await _tap(_byId(SemanticsIds.eventDelete));

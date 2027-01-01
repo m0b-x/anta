@@ -107,17 +107,24 @@ void main() {
 
   // A call's kind is its phone flags: one that changes shows here, and a new
   // sheet adds itself to its kind. One with a kind of its own on the Mac is
-  // counted by the phone's.
+  // counted by the phone's, and named with the Mac's below.
   test('how many calls open each kind', () {
     final kinds = {for (final kind in FormSheetKind.values) kind.name: 0};
+    final onTheMac = <String, List<String>>{};
     final call = RegExp(
-      r'\bkind:\s*(?:MacLayout\.active\s*\?\s*FormSheetKind\.\w+\s*:\s*)?'
+      r'\bkind:\s*'
+      r'(?:MacLayout\.active\s*\?\s*FormSheetKind\.(\w+)\s*:\s*)?'
       r'FormSheetKind\.(\w+)',
     );
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       for (final match in call.allMatches(entity.readAsStringSync())) {
-        kinds.update(match.group(1)!, (count) => count + 1);
+        kinds.update(match.group(2)!, (count) => count + 1);
+        if (match.group(1) case final macs?) {
+          onTheMac
+              .putIfAbsent(entity.path.replaceAll(r'\', '/'), () => [])
+              .add(macs);
+        }
       }
     }
     expect(kinds, {
@@ -129,6 +136,9 @@ void main() {
       'olderSafe': 1,
       'olderTall': 2,
       'olderPlain': 4,
+    });
+    expect(onTheMac, {
+      'lib/widgets/digest_editor_sheet.dart': ['contentForm'],
     });
   });
 

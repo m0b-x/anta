@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/utils/alert_offset.dart';
 import 'package:anta/widgets/alert_editor_sheet.dart';
@@ -159,6 +160,21 @@ class AlertSheetRobot {
       (up ? _stepper.onIncrement : _stepper.onDecrement) != null;
 
   bool get soundRowVisible => _shown(_soundRow);
+
+  /// Whether this is the phone's sheet whole, its sound row and its words:
+  /// what the guide's stage shows on a Mac too, where every other alert sheet
+  /// has neither.
+  bool get isThePhones {
+    final l10n = AppLocalizations.of(tester.element(_sheet))!;
+    bool says(String text) =>
+        _in(_sheet, find.text(text)).evaluate().isNotEmpty;
+    return soundRowVisible &&
+        says(l10n.eventAlertNotifyHint) &&
+        says(l10n.eventAlertRingHint) &&
+        !says(l10n.eventAlertNotifyHintMac) &&
+        !says(l10n.eventAlertRingHintMac) &&
+        !says(l10n.eventAlertRemoveAfterHintMac);
+  }
 
   /// Whether the Sound row can be opened, or stands dimmed in its place.
   bool get soundRowEnabled => tester.widget<FormPickerRow>(_soundRow).enabled;

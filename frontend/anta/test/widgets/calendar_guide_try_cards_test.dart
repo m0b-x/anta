@@ -2225,6 +2225,51 @@ void main() {
       await expectNothingSaved();
     });
 
+    testWidgets('on a Mac the alert sheet is the phone\'s, for a new event '
+        'and for the same one saved; its picker makes no category', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final robot = await open(tester, CalendarGuideTopic.events);
+      final sheets = PracticeCalendarRobot(tester);
+      final sheet = AlertSheetRobot(tester);
+
+      await robot.tap('add');
+      await sheets.typeTitle('Swim');
+      // No road from here to a category's form, and so to its alerts.
+      await sheets.tapId(SemanticsIds.eventCategory);
+      expect(
+        find.bySemanticsIdentifier(
+          SemanticsIds.categoryPickRow(CalendarCategories.fallback.id),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.categoryPickCreate),
+        findsNothing,
+      );
+      await sheets.tapId(
+        SemanticsIds.categoryPickRow(CalendarCategories.fallback.id),
+      );
+      await sheets.addAlertInEditor();
+      expect(sheet.isThePhones, isTrue);
+      await sheet.save();
+      await sheets.openAlertInEditor(0);
+      expect(sheet.isThePhones, isTrue);
+      await sheet.close();
+      await sheets.saveEditor();
+
+      await tester.ensureVisible(find.text('Swim'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Swim'));
+      await tester.pumpAndSettle();
+      await sheets.detailEdit();
+      await sheets.addAlertInEditor();
+      expect(sheet.isThePhones, isTrue);
+      await sheet.close();
+      await expectNothingSaved();
+    });
+
     testWidgets('the detail sheet\'s Add date, Dates and description change '
         'the demo, here only', (tester) async {
       final robot = await open(tester, CalendarGuideTopic.events);
@@ -2452,6 +2497,7 @@ void main() {
       await robot.tap('alert-0');
       expect(sheet.soundRowEnabled, isTrue);
       expect(find.text(en.eventAlertRingHint).hitTestable(), findsOneWidget);
+      expect(sheet.isThePhones, isTrue);
       await sheet.close();
       await expectNothingSaved();
     });
@@ -3253,6 +3299,30 @@ void main() {
       expect([
         for (var row = 0; row < 4; row++) flashing(row),
       ], everyElement(isFalse));
+      await expectNothingSaved();
+    });
+
+    testWidgets('on a Mac the alert sheet is the phone\'s, for a new category '
+        'and for the same one saved', (tester) async {
+      useMacLayout(tester);
+      final robot = await open(tester, CalendarGuideTopic.categories);
+      final form = CategoryEditorRobot(tester);
+      final sheet = AlertSheetRobot(tester);
+
+      await robot.tap('add');
+      await form.typeName('Chess');
+      await form.addAlert();
+      expect(sheet.isThePhones, isTrue);
+      await sheet.save();
+      await form.editAlert(0);
+      expect(sheet.isThePhones, isTrue);
+      await sheet.close();
+      await form.save();
+
+      await robot.tap('row-3');
+      await form.addAlert();
+      expect(sheet.isThePhones, isTrue);
+      await sheet.close();
       await expectNothingSaved();
     });
 

@@ -34,6 +34,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/permission_support.dart';
 import '../support/fake_alert_delivery.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/alert_settings_robot.dart';
 import 'support/alert_sheet_robot.dart';
 import 'support/page_route_recorder.dart';
@@ -334,6 +335,62 @@ void main() {
 
       await teardownApp(tester);
     });
+
+    for (final allDay in [false, true]) {
+      testWidgets('on a Mac ${allDay ? 'the all-day' : 'the timed'} default '
+          'opens in the Mac\'s words, and a changed type is written with the '
+          'rest as it was', (tester) async {
+        useMacLayout(tester);
+        final robot = AlertSettingsRobot(tester);
+        final sheet = AlertSheetRobot(tester);
+        const timed = (mode: AlertMode.notify, offsetMinutes: 10);
+        const wholeDay = (
+          mode: AlertMode.notify,
+          daysBefore: 1,
+          dayMinute: 8 * 60,
+        );
+        await tester.runAsync(() async {
+          await settings.setAlertDefaultTimed(timed);
+          await settings.setAlertDefaultAllDay(wholeDay);
+        });
+        await pumpPage(tester);
+
+        await robot.tapRow(
+          allDay
+              ? SemanticsIds.alertsDefaultAllDay
+              : SemanticsIds.alertsDefaultTimed,
+        );
+        expect(sheet.soundRowVisible, isFalse);
+        expect(sheet.removeAfterVisible, isFalse);
+        expect(sheet.timeOfDayVisible, allDay);
+        expect(sheet.removeAlertLabel, l10n.alertsDefaultRemove);
+        expect(
+          find.text(l10n.eventAlertNotifyHintMac).hitTestable(),
+          findsOneWidget,
+        );
+        await sheet.chooseTier(AlertMode.ring);
+        expect(
+          find.text(l10n.eventAlertRingHintMac).hitTestable(),
+          findsOneWidget,
+        );
+        await sheet.save();
+        await robot.settle();
+
+        final alerts = await stored(tester);
+        expect(
+          alerts.timedDefault,
+          allDay ? timed : (mode: AlertMode.ring, offsetMinutes: 10),
+        );
+        expect(
+          alerts.allDayDefault,
+          allDay
+              ? (mode: AlertMode.ring, daysBefore: 1, dayMinute: 8 * 60)
+              : wholeDay,
+        );
+
+        await teardownApp(tester);
+      });
+    }
 
     testWidgets('with no default set, an untouched Done writes nothing: '
         'alerts stay opt-in', (tester) async {

@@ -134,7 +134,8 @@ void main() {
     });
 
     testWidgets('in a window of 480 it ends above the edge and scrolls to its '
-        'last row: $language at $zoom', (tester) async {
+        'last row, and as the window grows it ends at that row again: '
+        '$language at $zoom', (tester) async {
       await open(
         tester,
         language: language,
@@ -159,10 +160,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(delete).bottom, lessThanOrEqualTo(rect.bottom));
+
+      tester.view.physicalSize = const Size(700, 800);
+      await tester.pumpAndSettle();
+      whole(tester);
     });
   }
 
-  testWidgets('leaving asks and ⌘↩ saves, as in a panel of the full height', (
+  testWidgets('pin: leaving asks and ⌘↩ saves, as before the form hugged', (
     tester,
   ) async {
     final results = await open(tester);

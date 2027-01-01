@@ -1367,6 +1367,23 @@ void main() {
       });
     }
 
+    testWidgets('a first alert saved on a device that rings with everything '
+        'granted notes that it was asked, and says nothing', (tester) async {
+      final probe = PermissionAskProbe.bind(
+        tester,
+        canDeliver: true,
+        allGranted: true,
+      );
+      final robot = CategoryEditorRobot(tester);
+      await robot.show(initial: birthdays());
+      await robot.addAlert();
+      await AlertSheetRobot(tester).save();
+      await robot.save();
+
+      await probe.expectAnswer();
+      expect(robot.isOpen, isFalse);
+    });
+
     group('the permission check', () {
       late FakePermissionGateway gateway;
 

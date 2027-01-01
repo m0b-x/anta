@@ -48,6 +48,7 @@ mixin _EventEditorAlertsAndLinks on _EventEditorSaving {
       canRemove: false,
       showRemoveAfter: _isOneTimeEvent,
       removeAfterAlert: _removeAfterAlert,
+      sandbox: widget.sandbox,
     );
     if (!mounted) return;
     switch (result) {
@@ -71,6 +72,7 @@ mixin _EventEditorAlertsAndLinks on _EventEditorSaving {
       event: _alertPreviewEvent,
       showRemoveAfter: _isOneTimeEvent,
       removeAfterAlert: _removeAfterAlert,
+      sandbox: widget.sandbox,
     );
     if (!mounted || result == null) return;
     setState(() {

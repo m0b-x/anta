@@ -132,6 +132,7 @@ class GuideAlertsDemo extends GuideCardDemo {
       canRemove: false,
       showRemoveAfter: true,
       removeAfterAlert: event.removeAfterAlert,
+      sandbox: true,
     );
     if (result is! AlertEditorSaved) return;
     final alert = result.alert;
@@ -152,6 +153,7 @@ class GuideAlertsDemo extends GuideCardDemo {
       canRemove: true,
       showRemoveAfter: true,
       removeAfterAlert: event.removeAfterAlert,
+      sandbox: true,
     );
     switch (result) {
       case null:

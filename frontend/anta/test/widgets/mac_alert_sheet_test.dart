@@ -59,6 +59,7 @@ void main() {
     EventAlert alert = alarm,
     bool forCategory = false,
     bool showRemoveAfter = false,
+    bool removeAfterAlert = false,
     Locale locale = const Locale('en'),
     double textScale = 1,
   }) async {
@@ -84,6 +85,7 @@ void main() {
                 event: event,
                 forCategory: forCategory,
                 showRemoveAfter: showRemoveAfter,
+                removeAfterAlert: removeAfterAlert,
               ),
               child: const Text('open'),
             ),
@@ -190,7 +192,9 @@ void main() {
     });
   }
 
-  group('what it does not show it does not change', () {
+  // Pins: the sheet handed all of this back before it left the sound out, and
+  // has to go on doing so now that nothing on the screen would show a loss.
+  group('pins: what it does not show it does not change', () {
     for (final forCategory in [false, true]) {
       final whose = forCategory ? "a category's" : "an event's";
       final stored = CategoryAlert.fromEventAlert(alarm, categoryId: 'gym');
@@ -245,6 +249,38 @@ void main() {
         await sheet.save();
         expect(written(answer), forCategory ? stored : alarm);
       });
+    }
+
+    for (final forCategory in [false, true]) {
+      for (final mode in AlertMode.values) {
+        testWidgets("${forCategory ? "a category's" : "an event's"} "
+            '${mode.name} alert that is switched off and has no time of day '
+            'comes back whole, with the removal', (tester) async {
+          useMacLayout(tester);
+          final paused = EventAlert(
+            id: 'a1',
+            eventId: forCategory ? '' : 'e1',
+            mode: mode,
+            offsetMinutes: 10,
+            daysBefore: 2,
+            sound: sound,
+            enabled: false,
+          );
+          final answer = await openSheet(
+            tester,
+            alert: paused,
+            forCategory: forCategory,
+            showRemoveAfter: !forCategory,
+            removeAfterAlert: !forCategory,
+          );
+          await AlertSheetRobot(tester).save();
+
+          final saved = answer.value! as AlertEditorSaved;
+          expect(saved.alert, paused);
+          expect(saved.removeAfterAlert, !forCategory);
+          expect(saved.touched, isFalse);
+        });
+      }
     }
 
     testWidgets('a new alarm names no sound, so the phone rings with its own', (

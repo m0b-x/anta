@@ -59,6 +59,8 @@ import 'package:anta/widgets/event_editor_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
+import 'support/alert_sheet_robot.dart';
 import 'support/guide_guidelines.dart';
 import 'support/layout_errors.dart';
 import 'support/practice_calendar_robot.dart';
@@ -1214,6 +1216,39 @@ void main() {
       find.bySemanticsIdentifier(SemanticsIds.eventAlertRemove(0)),
       findsOneWidget,
     );
+    await expectNothingSaved();
+  });
+
+  testWidgets("on a Mac the alert sheet is the phone's, for a new event, for "
+      'the same one saved and for a seeded one', (tester) async {
+    useMacLayout(tester);
+    final robot = await open(tester);
+    final sheet = AlertSheetRobot(tester);
+    await robot.pickDay(day(2));
+
+    await robot.add();
+    await robot.typeTitle('Swim');
+    await robot.addAlertInEditor();
+    expect(sheet.isThePhones, isTrue);
+    await sheet.save();
+    await robot.openAlertInEditor(0);
+    expect(sheet.isThePhones, isTrue);
+    await sheet.close();
+    await robot.saveEditor();
+
+    await robot.openRow(robot.rowIdOf('Swim'));
+    await robot.detailEdit();
+    await robot.openAlertInEditor(0);
+    expect(sheet.isThePhones, isTrue);
+    await sheet.close();
+    await robot.saveEditor();
+    await robot.detailClose();
+
+    await robot.openRow('guide-demo-dentist');
+    await robot.detailEdit();
+    await robot.addAlertInEditor();
+    expect(sheet.isThePhones, isTrue);
+    await sheet.close();
     await expectNothingSaved();
   });
 

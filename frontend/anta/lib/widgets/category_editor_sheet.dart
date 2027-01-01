@@ -552,6 +552,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         event: _previewEvent(allDay: true),
         canRemove: false,
         forCategory: true,
+        sandbox: widget.sandbox,
       );
     } finally {
       _alertSheetOpen = false;
@@ -579,6 +580,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         alert: alert.toEventAlert(''),
         event: _previewEvent(allDay: true),
         forCategory: true,
+        sandbox: widget.sandbox,
       );
     } finally {
       _alertSheetOpen = false;
