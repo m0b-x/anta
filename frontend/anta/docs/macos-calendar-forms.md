@@ -1,6 +1,6 @@
 # ANTA for macOS — W5, the calendar's forms and small windows (2026-12-28)
 
-**Status: PLAN, slice 1 (the container) building — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
+**Status: BUILD, slices 1 and 2 landed and reviewed (`c585dabe`), slice 5 building, slices 3 and 4 next — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -39,10 +39,15 @@ F1 to F18 are the `designer`'s recommended options (2026-12-26), taken by the le
 | F21 | ⌘Q over a small window treats it as a click outside does: kept into its form, and then the form asks | A draft in a small window is otherwise lost unasked over a clean form |
 | F22 | A filled Save only where the phone's is filled: the event form, a chart's setup, the Generator. A description, a linked view and a digest keep their text button | Program §5.2 |
 | F23 | The form's focus is not dropped before a picker opens (`_blur`): the keys come back to the row that was pressed. The phone keeps the drop | With it, Tab starts over at ✕ after each pick |
+| F24 | Slice 1's choices stand: ⌘↩ presses Done in a small window only; ⌘Q over a touched small window with a menu or a dialog above it is refused; a Done that cannot close stops a click outside; a click outside a second step closes both at once; a row of a panel with no free side gets its small window over the panel's end. The container alone makes a `form` hug: each `form` sheet hugs in the slice that owns it | |
+| F25 | A row clicked inside a panel opens its small window beside that row also when the panel lies over an open small window, as the spec has it | The first build made it a second panel; reversed in `df6f3942` |
+| F26 | The keys go to the row that was pressed by one rule, the rows' and the container's alike: it takes the row's own well, never the first control found inside it. A header's action is 28 and w600 inside a `FormSheetHeader` alone: the same button elsewhere (the alarm page's Keep, the guide's alarm preview) keeps the phone's | The first control attached got the keys: Space flipped a row's switch and ↩ cleared its value |
+| F27 | F23 is built sheet by sheet, by the slice that owns each: slice 5 for its openers, the Generator with slice 6; outside this stream Categories and a chart's setup (Counters and Charts), the check's editor and its rule (the Overview), the digest and the quick alarm (Alerts) | A sheet's own `_blur()` drops the keys on the Mac until its pick moves to the row's `onOpen` |
+| F28 | Slice 2's choices stand: only the title and the action stop at 1.34, a tooltip follows the zoom; a filled Save takes its 28 and 14 from the header; `onTap` is optional beside `onOpen`, never both. The event form's heading does not come and go with the description's keys: slice 6 makes it always or never | |
 
 ## 4. The spec
 
-`docs/macos-calendar-forms-spec.md` is the look, by sections: §1 which container, §2 the small window, §3 steps and leaving, §4 the 18 sheets, §5 the event form, §6 the pickers, §7 rows and weekdays, §8 motion, focus and semantics. Where it and §3 above differ, §3 holds. Three lines of it are out of date: the fade at the bar's end is 28 as in a note (`MarkdownBarMetrics.edgeFadeExtent`), no word suggestions exist in a description, and the popover's edge in dark is `outline` as built and reviewed.
+`docs/macos-calendar-forms-spec.md` is the look, by sections: §1 which container, §2 the small window, §3 steps and leaving, §4 the 18 sheets, §5 the event form, §6 the pickers, §7 rows and weekdays, §8 motion, focus and semantics. Where it and §3 above differ, §3 holds. Its §4 still anchors the four sheets F19 makes panels. Three lines of it are out of date: the fade at the bar's end is 28 as in a note (`MarkdownBarMetrics.edgeFadeExtent`), no word suggestions exist in a description, and the popover's edge in dark is `outline` as built and reviewed.
 
 ## 5. Behaviour
 
@@ -98,3 +103,6 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 - **After a save that moved the event**, the details stand where the old chip was; to follow it needs the new chip's context.
 - **Vertical scrolling through the weeks** and a grid of hours: not in the program (P8).
 - **To be measured on a build:** whether one trackpad swipe turns one page of the date window; whether the hidden first step keeps its scroll without a frame that shows both.
+- **After a pick by mouse the row keeps its focus line**: the Mac shows the line for a pointer too, while ✕ hides it after a click. For the stream's design review.
+- **Romanian titles near the end of their line** at 320 and zoom 2.0 ("Pictogramă și culoare" has about 12 to spare in the test's font; "Culoare personalizată" beside "Selectează" once it is a step): looked at on a build.
+- **The guide's panels end at 16 on a Mac**, with the Mac's rows above them: the guides' slice of Settings decides whether they keep the phone's 24 (P18).
