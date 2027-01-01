@@ -1,6 +1,6 @@
 # ANTA for macOS — W6, the Overview, the Report, Checks and Linked views (2027-01-01)
 
-**Status: PLAN, slices 2 and 3 first — issue #40, branch `feature/40-macos-overview`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it takes in Settings (W9), Counters and Charts (W8) and the calendar's forms (W5) by merges as their slices are reviewed, and goes into `main` after them (program §6).** Program: `docs/macos-program.md`, row W6, P15, P19, §5.8. Visual spec: `docs/macos-overview-spec.md`.
+**Status: BUILD, slice 2 landed, reviewed and mended (`5dba290c`), slice 3 next — issue #40, branch `feature/40-macos-overview`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it takes in Settings (W9), Counters and Charts (W8) and the calendar's forms (W5) by merges as their slices are reviewed, and goes into `main` after them (program §6).** Program: `docs/macos-program.md`, row W6, P15, P19, §5.8. Visual spec: `docs/macos-overview-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -56,6 +56,10 @@ V1 to V20 are the designer's recommended options (2027-01-01), taken by the lead
 | V34 | Checks opens on the check shown last, or on the first that needs no repair. ↑ and ↓ only put the ring on a check that must be repaired; Return and a click open its editor | A panel must not open by itself, from a page's opening or from an arrow key |
 | V35 | After *Duplicate* the open check stays, and the copy's row is shown in the list | The list stands beside it; the phone leaves for the list only to show that row |
 | V36 | For a screen reader the strip is one adjustable node, and the mark being read is the one node under it, with its id | A node for each mark would be up to 53 stops |
+| V37 | The label held when the report folds anew is the acted card's, in its own column: a press, Enter or Space in it, a mark by any means. If that card leaves, the next label of its column; only with nothing acted on since the last report, the nearest label at or above the top | The first build held the nearest label over both columns, so a change above it in the other column moved the rows under the pointer in a run of marks, and the next click could mark another day (the review of slice 2) |
+| V38 | The guide's Report is the phone's on a Mac: `ReportBody` and the totals card take `layout:`, the phone's by default, and the Report page passes the Mac's. `report_metrics.dart` imports no Flutter | The guides are pictures of the phone (program P18); the first build read a global gate |
+| V39 **(differs)** | Two columns whenever the body fits two, whatever the cards: a side with no card keeps its column, empty. Sets aside the spec's one column where a side has no card | No card changes its width because a row came or went: marking the last Missed row away, or stepping to an empty period, changed every card under the pointer |
+| V40 | Tab and a screen reader go down the start column, then down the end column: each column is one focus group and one semantics container | By position alone both crossed between the columns, and a reader cut the page into bands |
 
 ## 4. The spec
 
