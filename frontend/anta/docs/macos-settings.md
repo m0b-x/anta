@@ -1,6 +1,6 @@
 # ANTA for macOS — W9, Settings, the guides and the wording (2026-12-28)
 
-**Status: PLAN, slice 1 (the panel) building — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
+**Status: BUILD, slice 3 (the Mac's words and the welcome page) built and reviewed (`887ddb69`), slice 1 (the panel) building — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -18,7 +18,7 @@ Every settings page is a page over the whole window: a title at one end of a row
 
 ## 3. Decisions
 
-G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26 and reversible: the owner's letter for each stands in brackets, as they were asked. G20 on settle what the audit of 2026-12-28 found open. Append-only.
+G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26 and reversible: the owner's letter for each stands in brackets, as they were asked. G3 is the one that is not the designer's first option; its row says why. G20 on settle what the audit of 2026-12-28 found open, G29 on what the build and the later streams' plans brought. Append-only.
 
 | | Decision | Why |
 | --- | --- | --- |
@@ -50,10 +50,13 @@ G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26
 | G26 | The formatting buttons of the shortcut editor stand in the page over *Before*, always there, off while neither field has the keys. **Not drawn by the designer** | On the phone they come in at the bottom edge with the keyboard; coming and going they would push the page here |
 | G27 | The pages of word lists, of one list and of templates are W8's slice 7; W9 gives them the header, Save and the guard. Text colours and shortcuts are W9's | Two specs had them |
 | G28 | A Mac form of a string is a key of its own, the phone's with `Mac` at its end, chosen where it is read | |
+| G29 | *Databases and backup* goes onto the kit's rows after all, in the stream of sync, sharing and files (W10, its decision on that pane). It replaces the spec's §5, "stays off the kit" | That stream's designer drew the pane itself, later and closer: every database, its size and the first buttons fit without scrolling |
+| G30 | On the welcome page Return presses the filled button, *Start Fresh*, with no focus line drawn at opening, and does nothing while a backup is read; a button that has the keys answers Return and Space itself. The page's hint says the guide can be opened from the Help menu "later" | The filled button reads as a Mac's default button; and the Help menu's line is off while this page shows, so "at any time" was untrue there (the review of slice 3, 2027-01-01) |
+| G31 | "How to use ANTA" keeps its form in the Help menu: it is the guide's name. Four tooltips that are the menu's own strings (Hide Sidebar, Show Sidebar, Hide Day Column, Show Day Column) and three menu lines (Last updated, Date created, No label) still break G18 and get keys of their own in a later slice | The spec's §6 and two saved flows write the guide's name so |
 
 ## 4. The spec
 
-`docs/macos-settings-spec.md`: §1 the panel, §2 the left column, §3 the pane's header, §4 the kit's rows, §5 the panes, §6 the guides, §7 developer mode, About, onboarding, §8 semantics, §11 the wording. Where it and §3 above differ, §3 holds. Out of date in it: the navigator (G20); C, and the click outside that does nothing (G3); `settingsSearchPadding`, which `FormMetrics` has already: `ShellMetrics.settingsColumnSearchInsets`; the chevron, which is the glyph of 16 the pages draw today and not `FormChevron` (12); the alarm's sound and its two strings (W7's A5); "nothing docked at its bottom edge" (G26); the pages of G27, where W8's spec holds.
+`docs/macos-settings-spec.md`: §1 the panel, §2 the left column, §3 the pane's header, §4 the kit's rows, §5 the panes, §6 the guides, §7 developer mode, About, onboarding, §8 semantics, §11 the wording. Where it and §3 above differ, §3 holds. Out of date in it: the navigator (G20); C, and the click outside that does nothing (G3); `settingsSearchPadding`, which `FormMetrics` has already: `ShellMetrics.settingsColumnSearchInsets`; the chevron, which is the glyph of 16 the pages draw today and not `FormChevron` (12); the alarm's sound and its two strings (W7's A5); "nothing docked at its bottom edge" (G26); the pages of G27, where W8's spec holds; §5 "*Databases and backup* stays off the kit" (G29); §11's text of `onboardingHowToHintMac`, and §7, which says nothing of Return (G30).
 
 ## 5. Behaviour
 
