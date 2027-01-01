@@ -171,7 +171,7 @@ void main() {
         'lib/pages/chart_page.dart': 1,
         'lib/widgets/shared_event_sheet.dart': 1,
         'lib/widgets/shared_category_sheet.dart': 1,
-        'lib/widgets/form_sheet_frame.dart': 1,
+        'lib/widgets/form_sheet_presenter.dart': 1,
       },
       reason:
           "On the Mac the home refuses to be popped, so a popUntil whose "

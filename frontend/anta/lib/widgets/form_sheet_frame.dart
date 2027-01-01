@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../core/mac_layout.dart';
 import '../services/quit_guard.dart';
+import 'form_sheet_presenter.dart';
 
 export 'form_sheet_presenter.dart';
 
@@ -62,7 +62,8 @@ class FormSheetFrame extends StatefulWidget {
   /// form of a handful of rows (the category editor) still needs the drag
   /// that asks before a draft is lost, but the fixed form-sheet height would
   /// leave most of it empty. The default fills the box, which a sheet with a
-  /// docked bar needs to keep the bar on the bottom edge.
+  /// docked bar needs to keep the bar on the bottom edge. In the Mac's panel
+  /// every form is as tall as its [body], and one with an `Expanded` fills it.
   final MainAxisSize mainAxisSize;
 
   const FormSheetFrame({
@@ -90,6 +91,7 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   double _snapFrom = 0;
   bool _leaving = false;
   late final VoidCallback _releaseQuit;
+  late final FormPrimaryKeys _primaryKeys;
 
   @override
   void initState() {
@@ -105,64 +107,20 @@ class _FormSheetFrameState extends State<FormSheetFrame>
       vsync: this,
       duration: FormMetrics.sheetSnapBackDuration,
     )..addListener(_onSnapBackTick);
-    if (MacLayout.active) {
-      FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
-    }
+    _primaryKeys = FormPrimaryKeys(
+      route: () => ModalRoute.of(context),
+      action: () => widget.primaryAction?.call(),
+    );
+    if (MacLayout.active) _primaryKeys.listen();
   }
 
   @override
   void dispose() {
     _releaseQuit();
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
+    _primaryKeys.dispose();
     _snapBack.dispose();
     _dragOffset.dispose();
     super.dispose();
-  }
-
-  static const List<SingleActivator> _primaryKeys = [
-    SingleActivator(LogicalKeyboardKey.enter, meta: true),
-    SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
-  ];
-
-  /// A handler of the focus manager and not a `Shortcuts` in the frame: with
-  /// no field focused the keyboard belongs to the route, which sits above
-  /// everything the frame could wrap.
-  ///
-  /// An early one, ahead of the focused field: the markdown editor binds ⌘↩
-  /// to a new line and would keep it. For the same reason the key is taken
-  /// also while Save is held, and so are its repeats, which never save, and a
-  /// second press while the form plays out.
-  KeyEventResult _onKeyEvent(KeyEvent event) {
-    final pressed = _primaryKeys.any(
-      (key) => key.accepts(event, HardwareKeyboard.instance),
-    );
-    if (!pressed) return KeyEventResult.ignored;
-    if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return _isGone ? KeyEventResult.handled : KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent) {
-      if (widget.primaryAction?.call() case final action?) {
-        _keepRepeatsOf(event.physicalKey);
-        action();
-      }
-    }
-    return KeyEventResult.handled;
-  }
-
-  /// Takes the repeats of the [key] that called the primary action until it is
-  /// up, by a handler of its own: the form is gone before the first of them
-  /// comes, and a note under it that has the keys again would take each for a
-  /// new line.
-  static void _keepRepeatsOf(PhysicalKeyboardKey key) {
-    final focus = FocusManager.instance;
-    KeyEventResult keep(KeyEvent event) {
-      if (event.physicalKey != key) return KeyEventResult.ignored;
-      if (event is KeyRepeatEvent) return KeyEventResult.handled;
-      focus.removeEarlyKeyEventHandler(keep);
-      return KeyEventResult.ignored;
-    }
-
-    focus.addEarlyKeyEventHandler(keep);
   }
 
   Future<void> _leave() async {
@@ -185,24 +143,15 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   /// question is read as well, off the navigator that it has just opened on.
   Future<bool> _askBeforeQuit() async {
     final navigator = Navigator.of(context, rootNavigator: true);
-    final before = _topOf(navigator);
+    final before = topRouteOf(navigator);
     final leaving = _leave();
     // Already gone, it had nothing to ask, and what is on top now lay below.
-    final question = _isGone ? before : _topOf(navigator);
+    final question = _isGone ? before : topRouteOf(navigator);
     await leaving;
     if (!identical(question, before) && await question?.popped != true) {
       return false;
     }
     return _isGone;
-  }
-
-  static Route<dynamic>? _topOf(NavigatorState navigator) {
-    Route<dynamic>? top;
-    navigator.popUntil((route) {
-      top = route;
-      return true;
-    });
-    return top;
   }
 
   void _onDragStart(DragStartDetails details) {
@@ -283,7 +232,11 @@ class _FormSheetFrameState extends State<FormSheetFrame>
             ),
           ),
           child: Column(
-            mainAxisSize: widget.mainAxisSize,
+            // The Mac's panel is as tall as the form: an `Expanded` in the
+            // body fills it all the same.
+            mainAxisSize: MacLayout.active
+                ? MainAxisSize.min
+                : widget.mainAxisSize,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Excluded from semantics: a gesture detector with vertical

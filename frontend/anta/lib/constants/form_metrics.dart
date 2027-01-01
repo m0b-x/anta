@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/mac_layout.dart';
+import 'app_bar_metrics.dart';
 import 'app_theme.dart';
 import 'row_metrics.dart';
 
@@ -62,6 +63,23 @@ abstract final class FormMetrics {
   /// title that only just fitted ended a point from Save.
   static const double headerTitleActionGap = 8;
 
+  /// How far the header's text follows the text zoom on the Mac, where a bar's
+  /// title stops too: past it a title and its action do not stand on one line
+  /// of a popover in every language.
+  static const double headerMaxTextScale = AppBarMetrics.titleMaxTextScale;
+
+  /// How high the header's action is, a text or a filled one: the phone's
+  /// touch target, a toolbar button's height on the Mac.
+  static double get headerActionHeight => MacLayout.active ? 28 : 48;
+  static FontWeight get headerActionFontWeight =>
+      MacLayout.active ? FontWeight.w600 : FontWeight.w500;
+
+  /// Beside the word of a filled action on the Mac, a form's Save; the phone's
+  /// has Material's own.
+  static const EdgeInsets headerFilledActionPadding = EdgeInsets.symmetric(
+    horizontal: 14,
+  );
+
   /// The header's text action — a sub-sheet's Done, the detail sheet's Edit.
   /// The trailing inset is tighter than the editor's 12 because a text
   /// button carries its own horizontal padding where a filled one does not.
@@ -81,7 +99,9 @@ abstract final class FormMetrics {
   /// list's card line — so the chip row after it starts clear of the text.
   static const double headerCaptionBottomPadding = 8;
   static const double bodyTop = 8;
-  static const double bodyBottom = 24;
+
+  /// Under a body's last group.
+  static double get bodyBottom => MacLayout.active ? 16 : 24;
 
   /// A form row's floor. The browser's one-line row on the phone; the Mac's
   /// form rows stand taller than its list rows, since each holds a control.
@@ -476,9 +496,11 @@ abstract final class FormMetrics {
 
   /// The seven days of `FormWeekdayRow`: circles under the 48 dp target in
   /// cells that share the row's width, since seven full targets do not fit a
-  /// 360 dp phone — so a cell is taller than the target instead.
-  static const double weekdayCellHeight = 64;
-  static const double weekdayCircleSize = 40;
+  /// 360 dp phone — so a cell is taller than the target instead. The Mac's
+  /// cell is as high as a row, its circle a button's size.
+  static double get weekdayCellHeight => MacLayout.active ? 40 : 64;
+  static double get weekdayCircleSize => MacLayout.active ? 28 : 40;
+  static double get weekdayLetterSize => MacLayout.active ? 12 : labelSize;
   static const EdgeInsets weekdayRowPadding = EdgeInsets.symmetric(
     horizontal: 8,
   );
