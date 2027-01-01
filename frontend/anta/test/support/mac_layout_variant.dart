@@ -1,6 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:anta/core/mac_layout.dart';
+import 'package:anta/utils/second_click.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,8 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 const Size _defaultSurface = Size(1280, 800);
 
 /// Makes the rest of this test the Mac app: the macOS platform override,
-/// [MacLayout] on, and a [surface] of logical pixels. Call it before the
-/// first pump; a test that already has a variant can be a Mac test this way.
+/// [MacLayout] on, a [surface] of logical pixels, and pairs of clicks told by
+/// the test's own clock. Call it before the first pump; a test that already
+/// has a variant can be a Mac test this way.
 ///
 /// The reset is a tear-down, which also runs when the body never returns,
 /// and only after the tree is unmounted, so a `dispose` still sees the Mac.
@@ -26,12 +28,14 @@ void _becomeMac(TestFlutterView view, Size surface) {
   addTearDown(() {
     debugDefaultTargetPlatformOverride = null;
     MacLayout.debugActive = null;
+    SecondClick.now = DateTime.now;
     view
       ..resetPhysicalSize()
       ..resetDevicePixelRatio();
   });
   debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
   MacLayout.debugActive = true;
+  SecondClick.now = () => TestWidgetsFlutterBinding.instance.clock.now();
   view
     ..physicalSize = surface
     ..devicePixelRatio = 1;

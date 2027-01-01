@@ -55,6 +55,10 @@ class MarkerContrast {
   /// what a non-text graphic needs on its own.
   static const double hollowMinContrastRatio = 3.0;
 
+  /// The WCAG floor for small text, for a word or a number written in a colour
+  /// of its own.
+  static const double textMinContrastRatio = 4.5;
+
   /// Above this ground luminance the walk darkens, below it lightens — the
   /// point where black and white text read equally well on a ground.
   static const double _darkenAboveLuminance = 0.18;
@@ -65,16 +69,17 @@ class MarkerContrast {
   /// so the grid's rebuilds never evict what the next frame asks again.
   static const int atLeastCacheCap = 256;
 
-  static final LruCache<(int, int), Color> _atLeastCache = LruCache(
+  static final LruCache<(int, int, double), Color> _atLeastCache = LruCache(
     maxSize: atLeastCacheCap,
   );
 
   @visibleForTesting
   static int get atLeastCacheLength => _atLeastCache.length;
 
-  /// [color] where it reaches [hollowMinContrastRatio] against [ground],
-  /// else the first colour on a walk of its HSL lightness that does — the
-  /// walk `MarkdownColorPalette._ensureContrast` takes.
+  /// [color] where it reaches [ratio] against [ground], else the first colour
+  /// on a walk of its HSL lightness that does — the walk
+  /// `MarkdownColorPalette._ensureContrast` takes. [ratio] is the floor of a
+  /// graphic unless a text is asked for.
   ///
   /// One rule for every colour, built-in or custom: the category colours are
   /// one value for both themes, so a per-colour light/dark pair would leave
@@ -88,20 +93,28 @@ class MarkerContrast {
   /// Measured on the pair as painted, 8 bits a channel — the key's own
   /// colours: a blended ground carries fractions the screen rounds away, and
   /// a walk stopped on them drew 2.99:1.
-  static Color atLeast(Color color, Color ground) {
-    final key = (color.toARGB32(), ground.toARGB32());
+  static Color atLeast(
+    Color color,
+    Color ground, {
+    double ratio = hollowMinContrastRatio,
+  }) {
+    final key = (color.toARGB32(), ground.toARGB32(), ratio);
     final cached = _atLeastCache.get(key);
     if (cached != null) return cached;
-    final drawn = _walk(Color(key.$1), Color(key.$2));
+    final drawn = _walk(Color(key.$1), Color(key.$2), ratio);
     _atLeastCache.put(key, drawn);
     return drawn;
   }
 
-  static Color _walk(Color color, Color ground) {
+  /// [atLeast] for a line between [grounds], all light or all dark: the walk
+  /// for one then never takes back what it has for another.
+  static Color atLeastOnAll(Color color, Iterable<Color> grounds) =>
+      grounds.fold(color, atLeast);
+
+  static Color _walk(Color color, Color ground, double ratio) {
     final groundLum = luminanceOf(ground);
     bool reaches(Color c) =>
-        contrastRatio(c.computeLuminance(), groundLum) >=
-        hollowMinContrastRatio;
+        contrastRatio(c.computeLuminance(), groundLum) >= ratio;
     if (reaches(color)) return color;
     final darken = groundLum > _darkenAboveLuminance;
     var hsl = HSLColor.fromColor(color);

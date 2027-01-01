@@ -5139,6 +5139,7 @@
   "menuShowSidebar": "Seitenleiste einblenden",
   "menuHideDayColumn": "Tagesspalte ausblenden",
   "menuShowDayColumn": "Tagesspalte einblenden",
+  "calendarMoreEvents": "+{count} weitere",
   "menuTwoWeeks": "2 Wochen",
   "menuSortNotesBy": "Notizen sortieren nach",
   "menuSortFoldersBy": "Ordner sortieren nach",

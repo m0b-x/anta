@@ -4,17 +4,30 @@ import '../constants/row_metrics.dart';
 import '../constants/shell_metrics.dart';
 
 /// What a column of the Mac's shell shows in place of a page's content where
-/// there is none: one form for an empty list and for a detail with nothing
-/// open, since the two can stand side by side.
+/// there is none: one form for an empty list, for a detail with nothing open
+/// and for a day without events, since they can stand side by side.
 class ColumnEmptyState extends StatelessWidget {
-  const ColumnEmptyState({super.key, required this.icon, required this.text});
+  const ColumnEmptyState({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.hint,
+  });
 
   final IconData icon;
   final String text;
 
+  /// What there is to do about it, in a line under [text].
+  final String? hint;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    TextStyle style(double size) => TextStyle(
+      fontSize: size,
+      fontWeight: FontWeight.w400,
+      color: colorScheme.onSurfaceVariant,
+    );
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(ShellMetrics.emptyPadding),
@@ -30,12 +43,16 @@ class ColumnEmptyState extends StatelessWidget {
             Text(
               text,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: RowMetrics.titleFontSize,
-                fontWeight: FontWeight.w400,
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: style(RowMetrics.titleFontSize),
             ),
+            if (hint case final hint?) ...[
+              const SizedBox(height: ShellMetrics.emptyHintGap),
+              Text(
+                hint,
+                textAlign: TextAlign.center,
+                style: style(RowMetrics.secondLineFontSize),
+              ),
+            ],
           ],
         ),
       ),

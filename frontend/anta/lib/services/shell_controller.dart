@@ -321,6 +321,15 @@ class ShellController extends ChangeNotifier {
   /// sheet, dialog or menu over it.
   bool get isInFront => _home?.isCurrent ?? false;
 
+  /// Whether a section can be picked: [isInFront], or with nothing over the
+  /// shell but the question of a page that is to go. The pick then takes the
+  /// place of the one that question was asked for, and has its answer.
+  bool get takesSections {
+    if (isInFront) return true;
+    final (home, asked) = (_home, _asked);
+    return home != null && asked != null && asked.isAllOver(home);
+  }
+
   /// Whether the home route has something of its own to close before anything
   /// in a column is left — an open drawer.
   bool get hasLocalHistory => _home?.willHandlePopInternally ?? false;
@@ -513,7 +522,8 @@ class ShellController extends ChangeNotifier {
   /// on the root.
   ///
   /// Null while anything is over the shell (D4 of `docs/macos-seam.md`), or a
-  /// page asked for from a dialog or a full-window page would open behind it.
+  /// page asked for from a dialog or a full-window page would open behind it;
+  /// a section alone is seated from under a question too ([takesSections]).
   /// The future completes with null when the page is replaced, and when it is
   /// never shown: a guard kept what is there ([PageSeat.guard]), or while it
   /// was asked a newer pick overtook this one or something was opened over
@@ -533,9 +543,14 @@ class ShellController extends ChangeNotifier {
   }) {
     _landed = null;
     final rule = _places[to?.kind ?? kind];
-    if (rule == null || !isInFront) return null;
+    if (rule == null) return null;
     final asking = from == null ? fromColumn : ShellSeat.of(from)?.seat.column;
     final place = rule(asking);
+    final mayBeSeated = switch (place) {
+      PagePlace.section || PagePlace.sectionList => takesSections,
+      _ => isInFront,
+    };
+    if (!mayBeSeated) return null;
     final ShellColumn column;
     final NavDestination? there;
     switch (place) {
@@ -984,6 +999,13 @@ class ShellController extends ChangeNotifier {
     }
     final dirty = _firstDirty(going);
     if (dirty == null) {
+      // Picked from under a question ([takesSections]) whose page has saved
+      // itself since, or stays where it is. The answer comes first: given
+      // later, it would be about a page nobody sees any more.
+      if (_asked != null && !isInFront) {
+        move.hasWaited = true;
+        return;
+      }
       // Before the move: its listeners may ask for another.
       _pending = null;
       move.carryOut();

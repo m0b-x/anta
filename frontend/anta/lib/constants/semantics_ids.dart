@@ -22,6 +22,11 @@ abstract final class SemanticsIds {
   static const String panel = 'mac-panel';
   static const String panelBarrier = 'mac-panel-barrier';
 
+  /// The same two where the sheet stands beside what was clicked; the window
+  /// behind it is not dimmed.
+  static const String popover = 'mac-popover';
+  static const String popoverBarrier = 'mac-popover-barrier';
+
   /// The browser's create bar. `createNote` only exists below the root — a
   /// note cannot live at the database root, where that half is the importer.
   static const String createNote = 'create-note';
@@ -714,6 +719,30 @@ abstract final class SemanticsIds {
   static const String calendarToday = 'calendar-today';
   static const String calendarAddEvent = 'calendar-add-event';
   static const String calendarMonthTitle = 'calendar-month-title';
+
+  /// The Mac toolbar's button that puts the day column away and brings it
+  /// back, one id for both.
+  static const String calendarDayColumnToggle = 'calendar-day-column-toggle';
+
+  /// The arrows of the Mac's own header over the grid; the phone's are the
+  /// calendar package's and carry none.
+  static const String calendarPrevious = 'calendar-previous';
+  static const String calendarNext = 'calendar-next';
+
+  /// An event named in a day of the Mac's grid, and the "+N more" under them.
+  /// Both carry the day: an event that repeats has a title in each of its own.
+  static String calendarTitle(String eventId, DateTime day) =>
+      'calendar-title-$eventId-${_isoDate(day)}';
+  static String calendarMoreEvents(DateTime day) =>
+      'calendar-more-events-${_isoDate(day)}';
+
+  /// The lines of a right click's menu on the Mac: on a day, `new`, `alarm`
+  /// and a template by its id; on an event, what is done to it.
+  static const String calendarDayMenuNew = 'calendar-day-menu-new';
+  static const String calendarDayMenuAlarm = 'calendar-day-menu-alarm';
+  static String calendarDayMenuTemplate(String templateId) =>
+      'calendar-day-menu-template-$templateId';
+  static String calendarEventMenu(String name) => 'calendar-event-menu-$name';
 
   /// The bottom panel's mode segments (`day`, `timeline`, `upcoming`), keyed
   /// by `CalendarPanelMode.name`.

@@ -7,12 +7,14 @@ import 'package:get_it/get_it.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
 import '../constants/app_constants.dart';
+import '../constants/app_theme.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/event_alerts.dart';
 import '../constants/event_presence.dart';
 import '../constants/occurrence_descriptions.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_event.dart';
@@ -33,15 +35,19 @@ import '../services/settings_service.dart';
 import '../services/share_service.dart';
 import '../utils/alert_countdown.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/mark_verb_labels.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/markdown_link_patterns.dart';
 import '../utils/share_copy.dart';
 import '../utils/sheet_guard.dart';
 import '../utils/wiki_link_title.dart';
+import '../widgets/alert_editor_sheet.dart';
 import '../widgets/calendar_date_picker_sheet.dart';
 import '../widgets/event_description_sheet.dart';
 import '../widgets/event_detail_sheet.dart';
 import '../widgets/event_editor_sheet.dart';
+import '../widgets/form_menu_item.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../widgets/shared_event_sheet.dart';
 import 'alert_permission_check.dart';
@@ -157,15 +163,294 @@ class EventSheetsFlow {
   /// A partner's event opens its read sheet instead, from every list, the
   /// grid, a search result and an alert tap alike — this door and
   /// [openEditor] are the only ways into an event's sheets (§6.9).
+  ///
+  /// [anchor] is the context of the title or the card that was clicked: on the
+  /// Mac the details stand beside it, each time the trip comes back to them.
+  /// An event that was asked for from elsewhere has none.
   Future<void> openDetail(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) => _guard.run<void>(
+    DateTime day, {
+    BuildContext? anchor,
+  }) => _guard.run<void>(
     () => event.fromPartner
-        ? _sharedSheetTrip(context, event, day)
-        : _detailSheetLoop(context, event, day),
+        ? _sharedSheetTrip(context, event, day, anchor: anchor)
+        : _detailSheetLoop(context, event, day, anchor: anchor),
   );
+
+  /// The slot of a trip that has shown nothing yet: a partner's event is read
+  /// up on first.
+  Future<void>? _reading;
+
+  /// Whether that trip is to end where it would show something.
+  bool _isCalledOff = false;
+
+  /// The route the trip stands at that holds nothing to lose, its details or a
+  /// menu; known on the Mac alone.
+  ModalRoute<dynamic>? _resting;
+
+  void _startReading() {
+    _reading = _guard.freed;
+    _isCalledOff = false;
+  }
+
+  /// Waits for [answer], that of a route which has just been shown over
+  /// [context] and holds nothing to lose.
+  Future<T?> _restAt<T>(BuildContext context, Future<T?> answer) {
+    _reading = null;
+    return MacLayout.active ? _whileAt(context, answer) : answer;
+  }
+
+  Future<T?> _whileAt<T>(BuildContext context, Future<T?> answer) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // A push is heard of in the call that makes it.
+    for (final route in AppNavigator.routeObserver.mountedRoutes) {
+      if (route.isCurrent && identical(route.navigator, navigator)) {
+        _resting = route;
+      }
+    }
+    try {
+      return await answer;
+    } finally {
+      _resting = null;
+    }
+  }
+
+  /// Ends the trip under way on the Mac where nothing can be lost by it, so
+  /// that another event's details can take the place of its own: at them, at the
+  /// menu of an event or a day, or before any. What lies over the details may be
+  /// a form, and then they stay. Completes with the trip.
+  Future<void> leaveDetails() async {
+    final freed = _guard.freed;
+    if (identical(_reading, freed)) {
+      _isCalledOff = true;
+    } else if (_resting case final route? when route.isCurrent) {
+      route.navigator!.pop();
+    } else {
+      return;
+    }
+    await freed;
+  }
+
+  /// The Mac's context menu of [event] on [day], at the global point [at]:
+  /// what its details offer, done without opening them first.
+  Future<void> openMenu(
+    BuildContext context,
+    CalendarEvent event,
+    DateTime day, {
+    required Offset at,
+  }) => _guard.run<void>(
+    () => event.fromPartner
+        ? _sharedMenuTrip(context, event, day, at)
+        : _menuTrip(context, event, day, at),
+  );
+
+  Future<void> _menuTrip(
+    BuildContext context,
+    CalendarEvent event,
+    DateTime day,
+    Offset at,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final bloc = context.read<CalendarBloc>();
+    final isMissed = EventPresence.isMissed(event, day);
+    final hasDescription =
+        OccurrenceDescriptions.descriptionFor(event, day)?.trim().isNotEmpty ??
+        false;
+    final offer = await showMenuAt(context, at, [
+      for (final offer in eventOffersOn(event, day))
+        _menuItem(offer, switch (offer) {
+          EventOffer.edit => l10n.edit,
+          EventOffer.editDescription =>
+            hasDescription
+                ? l10n.eventDescriptionEdit
+                : l10n.eventDescriptionAdd,
+          EventOffer.showDates => l10n.eventDatesLabel,
+          EventOffer.addDate => l10n.eventAddDate,
+          // The sheet's pair shows both states; a menu, the one to go to.
+          EventOffer.mark =>
+            isMissed
+                ? markVerbLabel(l10n, effectiveFor(event))
+                : l10n.eventPresenceMissed,
+          EventOffer.cancel => l10n.eventCancelEvent,
+          EventOffer.restore => l10n.eventRestoreEvent,
+          EventOffer.skip => l10n.eventSkipOccurrence,
+          EventOffer.openNote => l10n.eventLinkedNote,
+        }),
+    ]);
+    if (offer == null || !context.mounted) return;
+    // The menu can have stood open over a pull or a Keep.
+    final current = _heldBy(bloc, event);
+    if (current == null) {
+      CustomSnackbar.showError(context, l10n.eventNoLongerExists);
+      return;
+    }
+    switch (offer) {
+      case EventOffer.edit:
+        await editorSheet(context, initialEvent: current, occurrenceDay: day);
+      case EventOffer.editDescription:
+        await _quickEditDescription(context, bloc, current, day, null);
+      case EventOffer.showDates:
+      case EventOffer.addDate:
+        final updated = await _editExplicitDates(
+          context,
+          current,
+          view: _datesViewOf(isWholeSet: offer == EventOffer.showDates),
+        );
+        if (updated != null) _saveDates(bloc, current, updated);
+      case EventOffer.mark:
+        setOccurrencePresence(bloc, current.id, day, !isMissed);
+      case EventOffer.cancel:
+        // The mark the cancel clears, which its undo writes back.
+        final mark = EventPresence.marksFor(current.id)[day];
+        _setCancelled(bloc, current.id, day, true);
+        CustomSnackbar.showWithAction(
+          context,
+          message: l10n.eventCancelled,
+          actionLabel: l10n.undo,
+          onAction: () =>
+              _setCancelled(bloc, current.id, day, false, restore: mark),
+        );
+      case EventOffer.restore:
+        _setCancelled(bloc, current.id, day, false);
+      case EventOffer.skip:
+        _skipOccurrence(context, bloc, current.id, day);
+      case EventOffer.openNote:
+        await openLinkedNote(context, current);
+    }
+  }
+
+  /// A partner's event offers what [SharedEventSheet] does.
+  Future<void> _sharedMenuTrip(
+    BuildContext context,
+    CalendarEvent event,
+    DateTime day,
+    Offset at,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final bloc = context.read<CalendarBloc>();
+    final name = ShareCopy.partnerName(l10n, _partnerLook().name);
+    _startReading();
+    final note = await _readPartnersNote(event.noteId);
+    if (!context.mounted || _isCalledOff) return;
+    final offers = sharedEventOffersOn(
+      ownAlerts: EventAlerts.alertsFor(event.id).length,
+      shareAlerts: EventAlerts.shareAlerts,
+      note: note,
+    );
+    final offer = await showMenuAt(context, at, [
+      for (final MapEntry(key: offer, value: isEnabled) in offers.entries)
+        _menuItem(offer, switch (offer) {
+          SharedEventOffer.addAlert => l10n.eventAlertAdd,
+          SharedEventOffer.openNote => l10n.eventLinkedNote,
+          SharedEventOffer.copy => l10n.sharedEventCopy,
+        }, isEnabled: isEnabled),
+    ]);
+    if (offer == null || !context.mounted) return;
+    final current = _heldBy(bloc, event);
+    if (current == null || !current.fromPartner) {
+      _sayGone(context, name);
+      return;
+    }
+    switch (offer) {
+      case SharedEventOffer.addAlert:
+        await _addAlertToShared(context, bloc, current, name);
+      case SharedEventOffer.openNote:
+        // Asked again: the note can have left under the open menu.
+        final note = await _readPartnersNote(current.noteId);
+        if (note == null || !context.mounted) return;
+        await _openPartnersNote(context, note);
+      case SharedEventOffer.copy:
+        final copy = await _copyToMine(context, bloc, current, day);
+        if (copy == null || !context.mounted) return;
+        await _openCopy(context, copy, day, name);
+    }
+  }
+
+  static FormMenuItem<T> _menuItem<T extends Enum>(
+    T offer,
+    String label, {
+    bool isEnabled = true,
+  }) => FormMenuItem(
+    value: offer,
+    label: label,
+    enabled: isEnabled,
+    identifier: SemanticsIds.calendarEventMenu(offer.name),
+  );
+
+  /// The menu of [items] at the global point [at], inside the slot its caller
+  /// holds: an event's, and the page's own of a day. [leaveDetails] closes it.
+  Future<T?> showMenuAt<T>(
+    BuildContext context,
+    Offset at,
+    List<FormMenuItem<T>> items,
+  ) => _restAt(
+    context,
+    showFormMenu<T>(
+      context,
+      at: at,
+      isChoice: false,
+      selected: null,
+      menuWidth: AppTheme.menuWidth,
+      items: items,
+    ),
+  );
+
+  /// [event] as [bloc] holds it now, null once it does not. Before it has
+  /// loaded it knows of none, which is not the same as knowing this one is
+  /// gone.
+  static CalendarEvent? _heldBy(CalendarBloc bloc, CalendarEvent event) {
+    final state = bloc.state;
+    if (state is! CalendarPageLoaded) return event;
+    for (final held in state.allEvents) {
+      if (held.id == event.id) return held;
+    }
+    return null;
+  }
+
+  /// One more alert of mine on a partner's [event], drafted from the defaults
+  /// and written as its read sheet does both. The event can leave under the
+  /// open form, and an alert on it would then be kept where nothing shows it.
+  Future<void> _addAlertToShared(
+    BuildContext context,
+    CalendarBloc bloc,
+    CalendarEvent event,
+    String name,
+  ) async {
+    AlertSettings? defaults;
+    try {
+      defaults = await (await SettingsService.getInstance()).getAlertSettings();
+    } catch (e, st) {
+      debugPrint('[EventSheetsFlow] alert defaults not read: $e\n$st');
+    }
+    if (!context.mounted) return;
+    final result = await AlertEditorSheet.show(
+      context,
+      alert: AlertEditorSheet.draft(
+        eventId: event.id,
+        allDay: event.allDay,
+        timedDefault: defaults?.timedDefault,
+        allDayDefault: defaults?.allDayDefault,
+      ),
+      event: event,
+      canRemove: false,
+    );
+    if (result is! AlertEditorSaved || !context.mounted) return;
+    final held = _heldBy(bloc, event);
+    if (held == null || !held.fromPartner) {
+      _sayGone(context, name);
+      return;
+    }
+    final own = EventAlerts.alertsFor(event.id);
+    bloc.add(
+      SetEventAlerts(
+        eventId: event.id,
+        alerts: [...own, result.alert],
+        knownIds: {for (final alert in own) alert.id},
+      ),
+    );
+    unawaited(AlertPermissionCheck.afterSave(context));
+  }
 
   /// A partner's event, read (§6.9): its sheet, writing my own alerts on it
   /// as they are made, then — after Copy to my calendar — the copy in the
@@ -174,14 +459,16 @@ class EventSheetsFlow {
   Future<void> _sharedSheetTrip(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) async {
+    DateTime day, {
+    BuildContext? anchor,
+  }) async {
     final bloc = context.read<CalendarBloc>();
     final l10n = AppLocalizations.of(context)!;
     final look = _partnerLook();
     final name = ShareCopy.partnerName(l10n, look.name);
     AlertSettings? alertSettings;
     ShareAlerts? shareAlerts;
+    _startReading();
     try {
       final settings = await SettingsService.getInstance();
       alertSettings = await settings.getAlertSettings();
@@ -191,60 +478,109 @@ class EventSheetsFlow {
       // and the published setting answers what may ring.
       debugPrint('[EventSheetsFlow] shared sheet settings: $e\n$st');
     }
-    if (!context.mounted) return;
-    final exit = await SharedEventSheet.show(
+    if (!context.mounted || _isCalledOff) return;
+    final exit = await _restAt(
       context,
-      event: event,
-      day: day,
-      partner: look,
-      colorPalette: _palette(),
-      changes: _followed(bloc, event.id),
-      shareAlerts: shareAlerts,
-      alertSettings: alertSettings,
-      onAlertsChanged: (alerts, {required knownIds, required added}) {
-        bloc.add(
-          SetEventAlerts(eventId: event.id, alerts: alerts, knownIds: knownIds),
-        );
-        if (added) unawaited(AlertPermissionCheck.afterSave(context));
-      },
-      onCopy: () => _copyToMine(context, bloc, event, day),
-      onOpenWikiLink: (title) =>
-          _openWikiLink(context, title, fromPartner: true),
-      resolveNote: _partnersNote,
+      SharedEventSheet.show(
+        context,
+        anchor: anchor,
+        event: event,
+        day: day,
+        partner: look,
+        colorPalette: _palette(),
+        changes: _followed(bloc, event.id),
+        shareAlerts: shareAlerts,
+        alertSettings: alertSettings,
+        onAlertsChanged: (alerts, {required knownIds, required added}) {
+          bloc.add(
+            SetEventAlerts(
+              eventId: event.id,
+              alerts: alerts,
+              knownIds: knownIds,
+            ),
+          );
+          if (added) unawaited(AlertPermissionCheck.afterSave(context));
+        },
+        onCopy: () => _copyToMine(context, bloc, event, day),
+        onOpenWikiLink: (title) =>
+            _openWikiLink(context, title, fromPartner: true),
+        resolveNote: _partnersNote,
+      ),
     );
     if (!context.mounted) return;
     switch (exit) {
       case null:
         return;
       case SharedEventOpenNote(:final note):
-        await AppNavigator.toNoteEditor(
-          context,
-          folderId: note.folderId,
-          noteId: note.id,
-          metadata: note,
-        );
+        await _openPartnersNote(context, note);
       case SharedEventGone():
-        OverlaySnackbar.show(
-          context,
-          ShareCopy.sentence(l10n.shareGoneEvent(name)),
-          duration: AppConstants.snackbarDuration,
-        );
+        _sayGone(context, name);
       case SharedEventCopied(:final copy):
-        final editor = editorSheet(
-          context,
-          initialEvent: copy,
-          occurrenceDay: day,
-        );
-        // Raised once the editor's route is in, on the overlay above it:
-        // the copy is what the editor shows, and the line says it no longer
-        // follows the partner's event.
-        OverlaySnackbar.show(
-          context,
-          l10n.sharedEventCopied(name),
-          duration: AppConstants.snackbarDuration,
-        );
-        await editor;
+        await _openCopy(context, copy, day, name);
     }
+  }
+
+  static Future<void> _openPartnersNote(
+    BuildContext context,
+    NoteMetadata note,
+  ) => AppNavigator.toNoteEditor(
+    context,
+    folderId: note.folderId,
+    noteId: note.id,
+    metadata: note,
+  );
+
+  /// A partner's event left while its sheet or its menu was open: [name] is
+  /// the partner's as it opened, for the pair can have ended with it.
+  static void _sayGone(BuildContext context, String name) => _say(
+    context,
+    ShareCopy.sentence(AppLocalizations.of(context)!.shareGoneEvent(name)),
+  );
+
+  /// A message of the trip, over whichever of its sheets is open.
+  ///
+  /// It is raised with the page's context, and on the Mac a message sits in
+  /// what raised it: while a panel lies over the window that is the window,
+  /// and over the bare page and beside a popover the page's column.
+  static void _say(
+    BuildContext context,
+    String message, {
+    Duration duration = AppConstants.snackbarDuration,
+  }) => OverlaySnackbar.showContent(
+    context,
+    content: Text(message),
+    duration: duration,
+    area: _isPanelOpen ? SnackbarArea.window : null,
+  );
+
+  /// Whether one of the Mac's panels lies over the window. Told by the routes:
+  /// the slot is held for a popover and between two sheets as well.
+  static bool get _isPanelOpen => AppNavigator.routeObserver.mountedRoutes.any(
+    (route) => route is FormPanelRoute && route.isActive,
+  );
+
+  /// [copy] of an event of [name]'s, just made, in the editor.
+  Future<void> _openCopy(
+    BuildContext context,
+    CalendarEvent copy,
+    DateTime day,
+    String name,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    void say() => _say(context, l10n.sharedEventCopied(name));
+    final isMac = MacLayout.active;
+    final editor = editorSheet(
+      context,
+      initialEvent: copy,
+      occurrenceDay: day,
+      onOpen: isMac ? say : null,
+    );
+    // Raised once the editor's route is in, on the overlay above it:
+    // the copy is what the editor shows, and the line says it no longer
+    // follows the partner's event. The Mac waits for the route itself, which
+    // is not in yet where the share service has to be asked first.
+    if (!isMac) say();
+    await editor;
   }
 
   /// The note a partner's event links, flagged, when it lies here as the
@@ -253,6 +589,18 @@ class EventSheetsFlow {
   static Future<NoteMetadata?> _partnersNote(String noteId) async {
     final note = await GetIt.I<NoteStorageService>().getNoteMetadata(noteId);
     return note != null && note.fromPartner ? note : null;
+  }
+
+  /// [_partnersNote] for a menu: no link and a lookup that throws offer no
+  /// note, as the read sheet shows no row for either.
+  static Future<NoteMetadata?> _readPartnersNote(String? noteId) async {
+    if (noteId == null) return null;
+    try {
+      return await _partnersNote(noteId);
+    } catch (e) {
+      debugPrint('[EventSheetsFlow] linked note not read: $e');
+      return null;
+    }
   }
 
   /// The event [id] as [bloc] holds it after each change, or null once it
@@ -282,11 +630,7 @@ class EventSheetsFlow {
     } catch (e, st) {
       debugPrint('[EventSheetsFlow] copy to my calendar failed: $e\n$st');
       if (context.mounted) {
-        OverlaySnackbar.show(
-          context,
-          AppLocalizations.of(context)!.error('$e'),
-          duration: AppConstants.snackbarDuration,
-        );
+        _say(context, AppLocalizations.of(context)!.error('$e'));
       }
       return null;
     }
@@ -298,8 +642,9 @@ class EventSheetsFlow {
   Future<void> _detailSheetLoop(
     BuildContext context,
     CalendarEvent event,
-    DateTime day,
-  ) async {
+    DateTime day, {
+    BuildContext? anchor,
+  }) async {
     final bloc = context.read<CalendarBloc>();
     var current = event;
     // The occurrence write is dispatched, not awaited, and the sheet pops in
@@ -335,55 +680,45 @@ class EventSheetsFlow {
       // Every path back to the top of the loop already checks, but the check
       // has to be here for the analyzer to see it across the back edge.
       if (!context.mounted) return;
-      final action = await EventDetailSheet.show(
+      final action = await _restAt(
         context,
-        event: current,
-        day: day,
-        colorPalette: _palette(),
-        pendingOccurrenceDescription: pendingOccurrence,
-        onEventChanged: (updated) {
-          // On every call, not once: the sheet that is open builds each of
-          // its writes from the event it was opened on.
-          current = afterKeep(updated);
-          bloc.add(UpdateCalendarEvent(event: current));
-        },
-        onOccurrenceChanged: (occurrenceDay, description) {
-          pendingOccurrence = description;
-          bloc.add(
-            SetOccurrenceDescription(
-              eventId: current.id,
-              day: occurrenceDay,
-              description: description,
-            ),
-          );
-        },
-        onPresenceChanged: (occurrenceDay, missed) =>
-            setOccurrencePresence(bloc, current.id, occurrenceDay, missed),
-        // A one-off's cancel writes in place: the same events the series'
-        // Skip this day and its undo dispatch, without closing the sheet. A
-        // restore writes back the mark the cancel cleared.
-        onCancelChanged: (occurrenceDay, cancelled, {restore}) {
-          if (cancelled) {
+        EventDetailSheet.show(
+          context,
+          anchor: anchor,
+          event: current,
+          day: day,
+          colorPalette: _palette(),
+          pendingOccurrenceDescription: pendingOccurrence,
+          onEventChanged: (updated) {
+            // On every call, not once: the sheet that is open builds each of
+            // its writes from the event it was opened on.
+            current = afterKeep(updated);
+            bloc.add(UpdateCalendarEvent(event: current));
+          },
+          onOccurrenceChanged: (occurrenceDay, description) {
+            pendingOccurrence = description;
             bloc.add(
-              SetOccurrenceSkipped(eventId: current.id, day: occurrenceDay),
-            );
-            return;
-          }
-          bloc.add(
-            ClearOccurrenceSkipped(eventId: current.id, day: occurrenceDay),
-          );
-          if (restore != null) {
-            bloc.add(
-              SetOccurrencePresence(
+              SetOccurrenceDescription(
                 eventId: current.id,
                 day: occurrenceDay,
-                status: restore,
+                description: description,
               ),
             );
-          }
-        },
-        onOpenWikiLink: (title) => _openWikiLink(context, title),
-        resolveNoteTitle: _resolveNoteTitle,
+          },
+          onPresenceChanged: (occurrenceDay, missed) =>
+              setOccurrencePresence(bloc, current.id, occurrenceDay, missed),
+          // A one-off's cancel writes in place, without closing the sheet.
+          onCancelChanged: (occurrenceDay, cancelled, {restore}) =>
+              _setCancelled(
+                bloc,
+                current.id,
+                occurrenceDay,
+                cancelled,
+                restore: restore,
+              ),
+          onOpenWikiLink: (title) => _openWikiLink(context, title),
+          resolveNoteTitle: _resolveNoteTitle,
+        ),
       );
       if (action == null || !context.mounted) return;
       // What is handed on from here — to the quick edit, the dates picker,
@@ -412,21 +747,16 @@ class EventSheetsFlow {
           final updated = await _editExplicitDates(
             context,
             current,
-            view: action == EventDetailAction.showDates
-                ? CalendarDatePickerView.list
-                : CalendarDatePickerView.month,
+            view: _datesViewOf(
+              isWholeSet: action == EventDetailAction.showDates,
+            ),
           );
           if (!context.mounted) return;
           if (updated != null) {
-            // The editor's rule (`strandsSkipsOf`): a set picked down to one
-            // date clears the skips a series left, and the facade is not told
-            // in time, so the survival check skips it too.
-            final stranded = updated.strandsSkipsOf(current);
+            // The facade is not told of cleared skips in time, so the survival
+            // check skips it too.
+            final stranded = _saveDates(bloc, current, updated);
             current = updated;
-            bloc.add(UpdateCalendarEvent(event: updated));
-            if (stranded) {
-              bloc.add(SetOccurrenceSkips(eventId: updated.id, days: const {}));
-            }
             final survives = stranded
                 ? updated.wouldOccurOnUtcDay(_utcDay(day))
                 : updated.occursOn(day);
@@ -572,6 +902,47 @@ class EventSheetsFlow {
     return (event: updated, pending: pending);
   }
 
+  static CalendarDatePickerView _datesViewOf({required bool isWholeSet}) =>
+      isWholeSet ? CalendarDatePickerView.list : CalendarDatePickerView.month;
+
+  /// Writes [updated], [current] with other dates, and answers whether that
+  /// cleared its skips — the editor's rule (`strandsSkipsOf`): a set picked
+  /// down to one date clears the skips a series left.
+  static bool _saveDates(
+    CalendarBloc bloc,
+    CalendarEvent current,
+    CalendarEvent updated,
+  ) {
+    final stranded = updated.strandsSkipsOf(current);
+    bloc.add(UpdateCalendarEvent(event: updated));
+    if (stranded) {
+      bloc.add(SetOccurrenceSkips(eventId: updated.id, days: const {}));
+    }
+    return stranded;
+  }
+
+  /// Cancels a one-off or restores it: the same events the series' Skip this
+  /// day and its undo dispatch. A restore writes back [restore], the mark the
+  /// cancel cleared.
+  static void _setCancelled(
+    CalendarBloc bloc,
+    String eventId,
+    DateTime day,
+    bool cancelled, {
+    PresenceStatus? restore,
+  }) {
+    if (cancelled) {
+      bloc.add(SetOccurrenceSkipped(eventId: eventId, day: day));
+      return;
+    }
+    bloc.add(ClearOccurrenceSkipped(eventId: eventId, day: day));
+    if (restore != null) {
+      bloc.add(
+        SetOccurrencePresence(eventId: eventId, day: day, status: restore),
+      );
+    }
+  }
+
   /// Cancels one occurrence, with an undo. Routed through the flow rather
   /// than written from the sheet so every skip — this one and the editor's
   /// bulk picker — lands on the same path.
@@ -669,6 +1040,7 @@ class EventSheetsFlow {
     DateTime? occurrenceDay,
     String? pendingOccurrenceDescription,
     bool showBack = false,
+    VoidCallback? onOpen,
   }) async {
     // A pull can tombstone the event between the tap that opened the trip and
     // this one: the form would then save an event that no longer exists, and
@@ -705,7 +1077,7 @@ class EventSheetsFlow {
     // The mark the switch starts from and a Save is a flip against: Sync &
     // sharing, opened from the form, can clear it, and the form is told.
     var storedMark = initialEvent?.markedShared ?? false;
-    final result = await EventEditorSheet.show(
+    final editor = EventEditorSheet.show(
       context,
       defaultDate: initialEvent?.startDate ?? day ?? DateTime.now(),
       initialEvent: initialEvent,
@@ -734,6 +1106,8 @@ class EventSheetsFlow {
               );
             },
     );
+    onOpen?.call();
+    final result = await editor;
     if (result == null || !context.mounted) return result;
     final bloc = context.read<CalendarBloc>();
     switch (result) {
@@ -857,11 +1231,7 @@ class EventSheetsFlow {
         AppLocalizations.of(context)!,
       );
       if (_guard.isOpen) {
-        OverlaySnackbar.show(
-          context,
-          message,
-          duration: AppConstants.snackbarDuration,
-        );
+        _say(context, message);
       } else {
         CustomSnackbar.show(context, message);
       }
@@ -897,11 +1267,7 @@ class EventSheetsFlow {
           ? l10n.shareNeedsSync
           : l10n.shareChangeFailed;
       if (_guard.isOpen) {
-        OverlaySnackbar.show(
-          context,
-          message,
-          duration: AppConstants.snackbarErrorDuration,
-        );
+        _say(context, message, duration: AppConstants.snackbarErrorDuration);
       } else {
         CustomSnackbar.showError(context, message);
       }
@@ -931,7 +1297,8 @@ class EventSheetsFlow {
       actionIdentifier: SemanticsIds.snackbarUndo,
       onAction: () =>
           bloc.add(SetEventShared(eventId: event.id, shared: !shared)),
-      overSheet: _guard.isOpen,
+      // As in [_say]: on the Mac it says whose bottom the bar sits at.
+      overSheet: MacLayout.active ? _isPanelOpen : _guard.isOpen,
     );
   }
 

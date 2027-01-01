@@ -796,33 +796,41 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    for (final guarded in [false, true]) {
-      testWidgets('on the Mac ${guarded ? 'a panel that may hold a draft makes '
-                    'it wait' : 'it is said over a panel'}', (tester) async {
-        await pumpApp(tester);
-        unawaited(
-          showFormSheet<void>(
-            AppNavigator.navigatorKey.currentContext!,
-            kind: FormSheetKind.subSheet,
-            builder: (_) => PopScope(
-              canPop: !guarded,
-              child: const SizedBox(height: 600, child: Text('sheet')),
+    for (final (name, id, hasAnchor) in const [
+      ('a panel', SemanticsIds.panel, false),
+      ('a popover', SemanticsIds.popover, true),
+    ]) {
+      for (final guarded in [false, true]) {
+        final said = guarded
+            ? '$name that may hold a draft makes it wait'
+            : 'it is said over $name';
+        testWidgets('on the Mac $said', (tester) async {
+          await pumpApp(tester);
+          unawaited(
+            showFormSheet<void>(
+              AppNavigator.navigatorKey.currentContext!,
+              kind: FormSheetKind.subSheet,
+              anchor: hasAnchor ? tester.element(find.byType(Scaffold)) : null,
+              builder: (_) => PopScope(
+                canPop: !guarded,
+                child: const SizedBox(height: 600, child: Text('sheet')),
+              ),
             ),
-          ),
-        );
-        await settleBar(tester);
-        expect(find.bySemanticsIdentifier(SemanticsIds.panel), findsOneWidget);
-        await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
-        if (guarded) {
-          expect(arrived, findsNothing);
-          AppNavigator.navigatorKey.currentState!.pop();
+          );
           await settleBar(tester);
-          expect(find.text('sheet'), findsNothing);
-        }
-        expect(arrived.hitTestable(), findsOneWidget);
+          expect(find.bySemanticsIdentifier(id), findsOneWidget);
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          if (guarded) {
+            expect(arrived, findsNothing);
+            AppNavigator.navigatorKey.currentState!.pop();
+            await settleBar(tester);
+            expect(find.text('sheet'), findsNothing);
+          }
+          expect(arrived.hitTestable(), findsOneWidget);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-      }, variant: const MacLayoutVariant());
+          await tester.pumpWidget(const SizedBox.shrink());
+        }, variant: const MacLayoutVariant());
+      }
     }
 
     testWidgets('under a dialog it waits, and is said when the dialog has '

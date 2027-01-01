@@ -15602,6 +15602,11 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuShowDayColumn => 'Afișați coloana zilei';
 
   @override
+  String calendarMoreEvents(int count) {
+    return '+încă $count';
+  }
+
+  @override
   String get menuTwoWeeks => '2 săptămâni';
 
   @override

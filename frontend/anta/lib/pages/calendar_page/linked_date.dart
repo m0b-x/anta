@@ -192,21 +192,49 @@ mixin _CalendarLinkedDate on _CalendarNotices {
         last: DateTime.utc(first.year, first.month, first.day + 6),
       );
     case CalendarFormat.twoWeeks:
-      final earliest = CalendarBounds.earliest;
-      final anchor = DateTime.utc(
-        earliest.year,
-        earliest.month,
-        earliest.day - weekdayColumnOf(earliest, weekStart),
-      );
-      final pairs = day.difference(anchor).inDays ~/ 14;
+      final start = _gridStart(weekStart);
       final first = DateTime.utc(
-        anchor.year,
-        anchor.month,
-        anchor.day + pairs * 14,
+        start.year,
+        start.month,
+        start.day + _gridPageOf(day, format, weekStart) * 14,
       );
       return (
         first: first,
         last: DateTime.utc(first.year, first.month, first.day + 13),
       );
   }
+}
+
+/// The number `table_calendar` gives the page that holds [focused] in
+/// [format]: months are counted from that of [CalendarBounds.earliest], weeks
+/// and pairs of them from [_gridStart].
+int _gridPageOf(
+  DateTime focused,
+  CalendarFormat format,
+  CalendarWeekStart weekStart,
+) {
+  final earliest = CalendarBounds.earliest;
+  int daysIn() => DateTime.utc(
+    focused.year,
+    focused.month,
+    focused.day,
+  ).difference(_gridStart(weekStart)).inDays;
+  return switch (format) {
+    CalendarFormat.month =>
+      (focused.year - earliest.year) * DateTime.monthsPerYear +
+          focused.month -
+          earliest.month,
+    CalendarFormat.twoWeeks => daysIn() ~/ 14,
+    CalendarFormat.week => daysIn() ~/ DateTime.daysPerWeek,
+  };
+}
+
+/// The first day of the first week the grid shows.
+DateTime _gridStart(CalendarWeekStart weekStart) {
+  final earliest = CalendarBounds.earliest;
+  return DateTime.utc(
+    earliest.year,
+    earliest.month,
+    earliest.day - weekdayColumnOf(earliest, weekStart),
+  );
 }

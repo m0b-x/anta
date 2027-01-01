@@ -10,6 +10,7 @@ import '../constants/fasting_calendar.dart';
 import '../constants/public_holidays.dart';
 import '../constants/event_priorities.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list.dart';
 import '../models/calendar_appearance.dart';
@@ -21,8 +22,11 @@ import '../models/partner_look.dart';
 import '../models/upcoming_agenda_filters.dart';
 import '../utils/markdown_color_syntax.dart';
 import 'automation_id.dart';
+import 'click_areas.dart';
+import 'column_empty_state.dart';
 import 'event_alert_badge.dart';
 import 'event_avatar.dart';
+import 'event_card_text.dart';
 import 'markdown_inline_text.dart';
 import '../services/day_summary_resolver.dart';
 import '../utils/event_agenda.dart';
@@ -497,6 +501,10 @@ class AgendaListView extends StatelessWidget {
   final void Function(String eventId, DateTime day) onEditEvent;
   final ValueChanged<CalendarEvent> onOpenNote;
 
+  /// As `DaySummaryPanel.onEventMenu`, with the row's own day.
+  final void Function(CalendarEvent event, DateTime day, Offset at)?
+  onEventMenu;
+
   /// Opens a summary card's drill-down. The list is built here, where the
   /// localized entries already are, and shown by the owner, which owns
   /// navigation — and which routes a picked day back through [onDaySelected].
@@ -545,6 +553,7 @@ class AgendaListView extends StatelessWidget {
     required this.onDaySelected,
     required this.onEditEvent,
     required this.onOpenNote,
+    this.onEventMenu,
     this.onShowDayList,
     required this.emptyTitle,
     required this.emptyHint,
@@ -1041,33 +1050,39 @@ class AgendaListView extends StatelessWidget {
         AgendaEntryRow(:final day, :final entry, :final occurrenceCount) =>
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _AgendaCard(
-              entry: entry,
-              missed: entry.missed,
-              priorityBadge: AgendaListView.priorityBadge(
-                l10n,
-                entry.event?.priority ?? kDefaultEventPriority,
+            child: SecondaryClickArea(
+              onPressed: switch ((onEventMenu, entry.event)) {
+                (final onMenu?, final event?) => (at) => onMenu(event, day, at),
+                _ => null,
+              },
+              child: _AgendaCard(
+                entry: entry,
+                missed: entry.missed,
+                priorityBadge: AgendaListView.priorityBadge(
+                  l10n,
+                  entry.event?.priority ?? kDefaultEventPriority,
+                ),
+                collapsedBadge: occurrenceCount > 1
+                    ? l10n.upcomingCollapsedTimes(occurrenceCount)
+                    : null,
+                onTap: () => onDaySelected(day),
+                colorPalette: colorPalette,
+                partner: entry.event?.fromPartner ?? false ? partnerLook : null,
+                mine:
+                    entry.event != null &&
+                        CalendarCategories.shareOf(entry.event!) != null
+                    ? partnerLook
+                    : null,
+                onEdit: entry.event == null
+                    ? null
+                    : () => onEditEvent(entry.event!.id, day),
+                // A partner's note is not reachable in this build (slice F):
+                // no button, never one that opens my editor on theirs.
+                onOpenNote:
+                    entry.event?.noteId == null || entry.event!.fromPartner
+                    ? null
+                    : () => onOpenNote(entry.event!),
               ),
-              collapsedBadge: occurrenceCount > 1
-                  ? l10n.upcomingCollapsedTimes(occurrenceCount)
-                  : null,
-              onTap: () => onDaySelected(day),
-              colorPalette: colorPalette,
-              partner: entry.event?.fromPartner ?? false ? partnerLook : null,
-              mine:
-                  entry.event != null &&
-                      CalendarCategories.shareOf(entry.event!) != null
-                  ? partnerLook
-                  : null,
-              onEdit: entry.event == null
-                  ? null
-                  : () => onEditEvent(entry.event!.id, day),
-              // A partner's note is not reachable in this build (slice F):
-              // no button, never one that opens my editor on theirs.
-              onOpenNote:
-                  entry.event?.noteId == null || entry.event!.fromPartner
-                  ? null
-                  : () => onOpenNote(entry.event!),
             ),
           ),
       };
@@ -1272,6 +1287,8 @@ class _AgendaCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(left: 4),
           child: ListTile(
+            titleTextStyle: EventCardText.title(theme),
+            subtitleTextStyle: EventCardText.secondLine(theme),
             leading: EventAvatar.ofRow(
               icon: entry.icon,
               color: entry.color,
@@ -1325,9 +1342,7 @@ class _AgendaCard extends StatelessWidget {
                           child: MarkdownInlineText(
                             data: description,
                             colorPalette: colorPalette,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                            style: EventCardText.description(theme),
                           ),
                         ),
                     ],
@@ -1410,38 +1425,44 @@ class AgendaEmptyState extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.event_available_rounded,
-                      size: 48,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      title,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+              child: MacLayout.active
+                  ? ColumnEmptyState(
+                      icon: Icons.event_available_rounded,
+                      text: title,
+                      hint: hint,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 16,
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      hint,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.event_available_rounded,
+                            size: 48,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            title,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            hint,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
-                      textAlign: TextAlign.center,
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         );

@@ -1,5 +1,16 @@
 part of '../calendar_page.dart';
 
+/// Whether the grid has the keys, whether the day that has them shows it, and
+/// whether the page turns meanwhile: a day at a month's end then stands on two
+/// pages, and has the keys on its own.
+typedef _GridFocus = ({bool hasKeys, bool showsLine, bool isTurning});
+
+const _GridFocus _noGridFocus = (
+  hasKeys: false,
+  showsLine: false,
+  isTurning: false,
+);
+
 /// What the calendar page holds between builds. The page's State is this
 /// class with the mixins of the sibling files applied in the order
 /// [_CalendarViewState] lists them, and each of them sees only the ones
@@ -81,6 +92,38 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
 
   final KeyboardInsetTracker _insetTracker = KeyboardInsetTracker();
 
+  /// The grid's pages, which the Mac's arrows turn; the package owns them.
+  PageController? _gridPages;
+
+  /// The page a turn of this page's own is on its way to, null while the grid
+  /// stands or moves for another reason.
+  int? _turningTo;
+
+  /// How many such turns there were: the end of one the next has taken over
+  /// must not end that one.
+  int _turns = 0;
+
+  /// Whether the last of them took the selected day to its page for the keys.
+  bool _turnFollowsKeys = false;
+
+  /// The width of the grid's pages when they were last laid out.
+  double? _gridWidth;
+
+  /// The last click the Mac's grid has answered, by its run and its place in
+  /// that ([SecondClick]), with the day on which the next of them adds an
+  /// event, null where it does nothing.
+  ({int run, int count, DateTime? addsOn})? _gridClick;
+
+  /// The Mac's grid as the one stop of its days for the keys.
+  final FocusNode _gridKeys = FocusNode(debugLabel: 'CalendarGrid');
+
+  /// Whether a click gave the grid the keys, or used it since: the line is for
+  /// a person at the keyboard.
+  bool _keysByClick = false;
+
+  /// What the grid's cells draw and say of the keys.
+  final ValueNotifier<_GridFocus> _gridFocus = ValueNotifier(_noGridFocus);
+
   bool _routeCovered = false;
 
   /// Memoized day-bar resolver. Its providers are stateless and depend only
@@ -89,6 +132,10 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   DayBarsResolver? _barsResolver;
   AppLocalizations? _barsL10n;
   CalendarMissedDisplay? _barsMissedDisplay;
+
+  /// What a cell names where the Mac's grid has room for titles, built with
+  /// [_barsResolver] and of the same inputs. The phone has none.
+  DayTitlesResolver? _titlesResolver;
 
   bool? _barsRailActive;
 
@@ -147,7 +194,16 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   final Map<DateTime, DayCellTint> _tintOutputCache = {};
   final Map<DateTime, List<DayRailMark>> _railOutputCache = {};
 
-  /// Generation the three output caches above were last built against, or
+  /// The same for [_titlesResolver], filled only while the cells have titles,
+  /// as the bars' is only while they have bars.
+  final Map<DateTime, DayTitles> _titlesOutputCache = {};
+
+  /// The cells themselves, where they have titles. The grid is built again in
+  /// the middle of every turn, for the month in focus, with the cells of both
+  /// pages in it; the framework passes over one that is the very same widget.
+  final _TitleCells _titleCells = {};
+
+  /// Generation the five caches above were last built against, or
   /// `null` before the first grid build.
   ///
   /// One int folding every input a cell's bars/tint can depend on —
@@ -205,6 +261,11 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// Whether the `initialDay` / `initialEventId` request has been served.
   bool _initialTargetDone = false;
 
+  /// How many times the Mac's page was asked for a day or an event. Details
+  /// that open a frame after they were asked for, and find another number, are
+  /// not the newest any more.
+  int _occurrencesAsked = 0;
+
   /// This page's side of the date its period links share
   /// (`docs/calendar-linked-views-roadmap.md` §4.3). Here, not in its
   /// mixin, because an occurrence served by [_CalendarNotices] reports its
@@ -230,6 +291,10 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// What an arrival answered before the bloc had loaded, served by the
   /// first loaded state.
   LinkedDateArrival? _pendingArrival;
+
+  /// Defined by `_CalendarKeys`; a click in the grid, an earlier mixin's, asks
+  /// for it where the grid has the keys already.
+  void _handleGridFocus();
 
   /// Defined by `_CalendarLinkedDate`; the settings read, an earlier mixin,
   /// calls it once it has configured the links and taken the appearance.

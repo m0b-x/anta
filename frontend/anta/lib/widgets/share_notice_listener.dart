@@ -459,7 +459,9 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
     if (above.isEmpty) return _Road.page;
     final closable = above.every(
       (route) =>
-          (route is ModalBottomSheetRoute || route is FormPanelRoute) &&
+          (route is ModalBottomSheetRoute ||
+              route is FormPanelRoute ||
+              route is FormPopoverRoute) &&
           route.popDisposition != RoutePopDisposition.doNotPop,
     );
     return closable ? _Road.overSheet : null;

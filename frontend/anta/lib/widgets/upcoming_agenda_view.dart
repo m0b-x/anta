@@ -81,6 +81,10 @@ class UpcomingAgendaView extends StatefulWidget {
   final void Function(String eventId, DateTime day) onEditEvent;
   final ValueChanged<CalendarEvent> onOpenNote;
 
+  /// As `DaySummaryPanel.onEventMenu`, with the row's own day.
+  final void Function(CalendarEvent event, DateTime day, Offset at)?
+  onEventMenu;
+
   /// Forwarded to the agenda rows so event descriptions render with the
   /// user's custom markdown colours.
   final MarkdownColorPalette colorPalette;
@@ -123,6 +127,10 @@ class UpcomingAgendaView extends StatefulWidget {
   /// The app's haptic setting, handed on to the drill-down's jumps.
   final bool hapticFeedback;
 
+  /// As `DaySummaryPanel.tail`: an add button over this list would else cover
+  /// the last row's edit and open-note buttons.
+  final double tail;
+
   const UpcomingAgendaView({
     super.key,
     required this.events,
@@ -133,6 +141,7 @@ class UpcomingAgendaView extends StatefulWidget {
     required this.onDaySelected,
     required this.onEditEvent,
     required this.onOpenNote,
+    this.onEventMenu,
     required this.appearance,
     this.partnerLook = const PartnerLook(),
     this.onResetAnchor,
@@ -144,6 +153,7 @@ class UpcomingAgendaView extends StatefulWidget {
     this.membershipRevision = 0,
     this.missedDisplay = CalendarMissedDisplay.faded,
     this.hapticFeedback = false,
+    this.tail = AppSpacing.fabClearance,
   });
 
   @override
@@ -1329,19 +1339,12 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
                 onDaySelected: widget.onDaySelected,
                 onEditEvent: widget.onEditEvent,
                 onOpenNote: widget.onOpenNote,
+                onEventMenu: widget.onEventMenu,
                 onShowDayList: _showDayList,
                 emptyTitle: l10n.upcomingNoEvents,
                 emptyHint: l10n.upcomingNoEventsHint,
-                // The page's FAB floats over this list, so the last row's
-                // edit and open-note buttons would sit under it without the
-                // reserved clearance. Short content just leaves the space
-                // empty.
-                padding: const EdgeInsets.fromLTRB(
-                  16,
-                  4,
-                  16,
-                  16 + AppSpacing.fabClearance,
-                ),
+                // Short content just leaves the tail empty.
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + widget.tail),
                 colorPalette: widget.colorPalette,
                 showRecurrenceLabels: widget.showRecurrenceLabels,
                 missedDisplay: widget.missedDisplay,

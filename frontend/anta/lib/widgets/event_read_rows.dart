@@ -5,6 +5,7 @@ import '../constants/calendar_categories.dart';
 import '../constants/event_priorities.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../models/partner_look.dart';
@@ -18,6 +19,7 @@ import '../utils/money_display_config.dart';
 import 'automation_id.dart';
 import 'calendar_date_picker_sheet.dart';
 import 'event_avatar.dart';
+import 'focus_ring.dart';
 import 'form_rows.dart';
 import 'simple_markdown_preview.dart';
 
@@ -144,10 +146,38 @@ class EventReadFacts {
 
   String? _thenCaption(AppLocalizations l10n, DateFormat format) {
     if (upcoming.length < 2) return null;
+    final dates = upcoming.skip(1).map(format.format);
     return l10n.eventDetailsThen(
-      upcoming.skip(1).map(format.format).join(' · '),
+      // In the Mac's narrow popover the line breaks, and would do so within a
+      // date ("Wed, Dec / 30").
+      (MacLayout.active
+              ? dates.map((date) => date.replaceAll(' ', '\u00a0'))
+              : dates)
+          .join(' · '),
     );
   }
+
+  /// The lines a value of [whenRows] may take: on the Mac what it needs. It has
+  /// no second place to be read whole, and a set of dates runs past four in the
+  /// popover of 320 at a zoom of 1.5, where the count of those ahead went
+  /// without a sign.
+  int? get _valueLines => MacLayout.active ? null : FormMetrics.valueMaxLines;
+
+  /// One row of the WHEN group: what is read, with nothing to press.
+  FormPickerRow _whenRow(
+    IconData glyph,
+    String label,
+    String value, {
+    String? caption,
+  }) => FormPickerRow(
+    glyph: glyph,
+    label: label,
+    value: value,
+    valueMaxLines: _valueLines,
+    caption: caption,
+    onTap: null,
+    showChevron: false,
+  );
 
   /// The WHEN group's rows. [onShowDates] makes the pinned set's bundled
   /// row a way into its list, null leaves it a read row; [onAddDate] adds
@@ -169,12 +199,10 @@ class EventReadFacts {
       // The occurrence the sheet was opened for, not the series start — it is
       // the day the presence chips below mark and the day whose description
       // renders above. A one-time event's occurrence *is* its date.
-      FormPickerRow(
-        glyph: Icons.calendar_today_outlined,
-        label: l10n.eventDateLabel,
-        value: _dayLabel(day, dayFormat, l10n),
-        onTap: null,
-        showChevron: false,
+      _whenRow(
+        Icons.calendar_today_outlined,
+        l10n.eventDateLabel,
+        _dayLabel(day, dayFormat, l10n),
       ),
       // A pinned set never gets per-date rows here: the editor's exist for
       // their ✕, and a reader has nothing to do per date. One bundled row
@@ -185,6 +213,7 @@ class EventReadFacts {
           identifier: SemanticsIds.eventDetailDates,
           label: l10n.eventDatesLabel,
           value: CalendarDatePickerSheet.datesValue(l10n, dates, today),
+          valueMaxLines: _valueLines,
           onTap: onShowDates,
           showChevron: onShowDates != null,
         ),
@@ -195,39 +224,31 @@ class EventReadFacts {
           label: l10n.eventAddDate,
           onTap: onAddDate,
         ),
-      FormPickerRow(
-        glyph: Icons.schedule_outlined,
-        label: l10n.eventTime,
-        value: _timeValue(context, l10n),
-        onTap: null,
-        showChevron: false,
+      _whenRow(
+        Icons.schedule_outlined,
+        l10n.eventTime,
+        _timeValue(context, l10n),
       ),
       if (periodic) ...[
-        FormPickerRow(
-          glyph: Icons.repeat_rounded,
-          label: l10n.eventRepeat,
-          value: _repeatValue(l10n, localeName),
-          onTap: null,
-          showChevron: false,
+        _whenRow(
+          Icons.repeat_rounded,
+          l10n.eventRepeat,
+          _repeatValue(l10n, localeName),
         ),
         // The anchor the pattern is measured from, only when it is not the
         // day already at the top of the group. Both dates are date-only UTC,
         // so plain equality is exact.
         if (day != event.startDate)
-          FormPickerRow(
-            glyph: Icons.event_repeat_outlined,
-            label: l10n.eventDate,
-            value: dayFormat.format(event.startDate),
-            onTap: null,
-            showChevron: false,
+          _whenRow(
+            Icons.event_repeat_outlined,
+            l10n.eventDate,
+            dayFormat.format(event.startDate),
           ),
-        FormPickerRow(
-          glyph: Icons.next_plan_outlined,
-          label: l10n.eventDetailsNext,
-          value: _nextValue(l10n, shortFormat),
+        _whenRow(
+          Icons.next_plan_outlined,
+          l10n.eventDetailsNext,
+          _nextValue(l10n, shortFormat),
           caption: _thenCaption(l10n, shortFormat),
-          onTap: null,
-          showChevron: false,
         ),
       ],
     ];
@@ -297,14 +318,19 @@ class EventDescriptionCell extends FormDividedRow {
         padding: EdgeInsets.fromLTRB(
           RowMetrics.groupInset,
           FormMetrics.descriptionCellPadding,
-          edit == null ? RowMetrics.groupInset : FormMetrics.trailingButtonSize,
+          edit == null
+              ? RowMetrics.groupInset
+              : FormMetrics.trailingButtonSize +
+                    FormMetrics.trailingButtonInset,
           FormMetrics.descriptionCellPadding,
         ),
         child: empty
             ? Text(
                 placeholder ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                // The row's one name, which German has not the room for on a
+                // line of the Mac's popover at a zoom of 2.0.
+                maxLines: MacLayout.active ? null : 1,
+                overflow: MacLayout.active ? null : TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: FormMetrics.descriptionFontSize,
                   height:
@@ -342,14 +368,20 @@ class EventDescriptionCell extends FormDividedRow {
               MergeSemantics(
                 child: Semantics(
                   button: true,
-                  child: InkWell(onTap: edit, child: content),
+                  child: FocusRing(
+                    child: InkWell(onTap: edit, child: content),
+                  ),
                 ),
               )
             else
               content,
             Positioned(
-              top: 0,
-              right: 0,
+              // On the first line, and under the values' end: nothing on the
+              // phone, whose button is as high as the row.
+              top:
+                  (FormMetrics.rowMinHeight - FormMetrics.trailingButtonSize) /
+                  2,
+              right: FormMetrics.trailingButtonInset,
               child: AutomationId(
                 identifier: identifier!,
                 child: FormTrailingButton(

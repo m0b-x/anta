@@ -1,0 +1,60 @@
+# An event's details in the popover beside what was clicked, through AppKit:
+# Escape and a click beside it close it, the form is a panel and comes back to
+# it, and an event asked for on another page opens as a panel on its day.
+# - The clicks beside it are points, for what lies under it has no names. The
+#   first is on a row of the sidebar, Overview's where a dp is two pixels and
+#   Alerts' where it is one, and would leave the Calendar. The second is on a
+#   day, a Monday or a Wednesday, and would select it: under the day's titles,
+#   and clear of the popover, which stands before the day column.
+# - No day but today is on the month's page on every date, so the day is
+#   clicked on the page of the next week, with a card of today's open: the
+#   selection stays when a page turns. Which day is selected after it is read
+#   from the form's date (62_calendar_toolbar says how).
+# - The alert is the seed's only one, on the event of a week from today: its
+#   row comes before the row's switch, which bears the name too. The event is
+#   no other day's, so its card names the day.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-calendar
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:calendar-title-qa-titles-walk-{{day}}
+window click id:calendar-title-qa-titles-walk-{{day}} --wait id:mac-popover
+expect id:event-detail-edit id:event-detail-close --absent id:mac-panel
+shot 65_title
+window key escape --wait-gone id:mac-popover
+
+window click id:calendar-title-qa-titles-walk-{{day}} --wait id:mac-popover
+window click 200,240 --wait-gone id:mac-popover --settle 1000
+expect id:calendar-month-title id:calendar-title-qa-titles-walk-{{day}} --absent id:mac-popover
+
+window click id:calendar-title-qa-titles-walk-{{day}} --wait id:event-detail-edit
+tap id:event-detail-edit --wait id:event-date
+expect id:mac-panel --absent id:mac-popover
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+wait id:mac-popover
+expect id:event-detail-edit --absent id:mac-panel
+window key escape --wait-gone id:mac-popover
+
+tap id:calendar-format-week --settle 400
+tap id:calendar-next --wait "{{longdate+7}}"
+window click id:event-row-qa-titles-standup --wait id:mac-popover
+expect id:event-detail-edit --absent id:mac-panel
+shot 65_card
+window click 500,700 --wait-gone id:mac-popover --settle 1000
+expect --absent id:mac-popover --absent id:mac-panel
+tap id:calendar-add-event --wait id:event-date
+expect id:mac-panel "{{shortdate}}"
+tap id:event-title --settle 500
+window key escape --wait-gone id:mac-panel
+errors --strict
+
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+tap "Dentist" --nth 0 --wait id:event-detail-edit
+expect id:mac-panel --absent id:mac-popover
+shot 65_from_alerts
+window key escape --wait-gone id:mac-panel
+expect id:event-row-qa-titles-next-week "{{longdate+7}}" --absent id:settings-bar-alerts
+errors --strict
