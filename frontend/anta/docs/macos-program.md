@@ -1,6 +1,6 @@
 # ANTA for macOS — program record (2026-12-25)
 
-**Status: BUILD — M0 and W1, the seam, are on `main` (#29, pull request #30, merged at `e83283a2` by the lead under P20); W2, notes (#31), W3, the editor (#32), and W4, the Calendar page (#33), are building, two builders at a time.** **Paused on 2026-12-26 at the owner's word, until 2027-01-01, for the Fable lead; the Opus leg of part 1 runs before that (§6):** W2's list toolbar and W3's "no text lost" are each in the fix round their review asked for, W4's arrangement is committed and under review, and no stream is ready for its pull request; each stream's record keeps its slice. It resumes in three parts (P24; §6 lists them under the table). The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
+**Status: BUILD — M0, W1 (the seam, pull request #30), W2 (notes, pull request #35, `25c927d9`) and W4 (the Calendar page, pull request #34, `95741939`) are on `main`. W3, the editor (#32), is built and merges once the review of its save path that the owner named is answered. W5 (#36), W7 (#38), W8 (#39) and W9 (#37) are building from the rehearsal of the three (`deb0a569`), up to five builders at a time, and merge after W3; W6 and W10 are with their designers. The second leg of part 1 runs from 2027-01-01 to 2027-01-04 with the owner away: the lead takes the design decisions and merges every stream (P27).** The owner's word to build came on 2026-12-25 — "let's port this baby to macOS" — as a session in which the lead briefs the roster's agents. The design stands as it was finished that day: the owner's eight UI decisions (P1–P8), the survey (§4; its tables are `docs/macos-program-survey.md`) and the lead's eleven on the owner's word (P9–P19), over a mock of thirteen boards. The tracking issue is #28 and §6 is the split.
 
 Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · §4 Survey · §5 Shared contracts (§5.1 the shell, §5.2 how a phone pattern arrives on the Mac, §5.3 sizes, §5.4 the calendar, §5.5 commands, §5.6 must not change, §5.7 hot files, §5.8 the other pages) · §6 Workstreams · §7 Open decisions · §8 Deferred
 
@@ -8,7 +8,7 @@ Contents: §1 How to run this · §2 Goal, non-goals, done · §3 Decisions · �
 
 Load `program` and `delegation`, and `ui-language` for anything visual. This record is edited on `main` only, by the session that leads the program; that session builds nothing.
 
-- **Now: part 1 of three** (§6, under the table; P24), on the owner's word for each part. Its first step is the two fix rounds that wait in agent worktrees. M0 and W1 are on `main`.
+- **Now: the second leg of part 1** (§6, under the table; P24, P27): W3's review and its merge, then the whole gate on `main`; W5, W7, W8 and W9 building; W6 and W10 designed, then built after W4 and W9. M0, W1, W2 and W4 are on `main`.
 - The lead keeps §6 after every merge, and starts each workstream's record: its decisions, its must-not-change list and its slices, from its area's table in `docs/macos-program-survey.md` (read one area at a time, by its `## Area` heading), its row of §5.8 and its board. The `designer`'s spec and the area's table are placed as returned, and a slice's facts come in its `implementer`'s diff (P25).
 - A workstream session finds its row in §6, switches to its branch and reads its own record. Here it reads §5 only.
 
@@ -52,6 +52,7 @@ The mock is https://claude.ai/artifact/JNEfvM2h13KqQGgzrNWZ5w — thirteen board
 | P24 | How the rest is cut over the plan's usage | Three parts, each started on the owner's word (§6): the first carries the most work side by side, while the plan's doubled usage lasts; the second and third run at the usual two writers | Two halves — the open streams, then everything else; or one run | The doubled usage ends, so the work that can run in parallel is bought while it is cheap; W6, W10 and W11 wait on other streams and run one after another whatever the allowance. The owner's, 2026-12-26 |
 | P25 | Who writes, and how many build at once | The Fable lead orchestrates and writes little (`delegation`, "The split"); Opus agents build, review, audit and design. Up to five writers at once in part 1, each in its own worktree — the higher ceiling `program` §3 leaves to the owner — and two after it | The lead writing each record and a `docs:` commit per slice, two writers throughout | Fable costs twice Opus and each model has its own allowance; the limit past five is the Mac (every worktree is a full build and a whole suite) and the lead's merges into the hot files. The owner's, 2026-12-26 |
 | P26 | Design decisions while the owner is away (part 1's second leg, 2027-01-01 to 01-04) | The lead takes each `designer`'s recommended option for W5, W7, W8 and W9, writes it into that stream's record as the lead's and reversible, and leaves those streams' pull requests open for the owner; up to five writers until the doubling ends | Those four wait for the owner, and three writers build W2–W4 | The doubled usage is the cheap time for work side by side and the owner is away for it; an open pull request keeps every decision taken for them reversible before it reaches `main`. The owner's, 2026-12-26 |
+| P27 | Who merges the later streams, with the owner away (2027-01-01 to 01-04) | The lead merges W5 to W11 itself, each once its review is answered and its gate and Mac pass are green, and takes each `designer`'s recommended option, for W6 and W10 as well; every decision taken for the owner is listed for them with what undoing it costs. Replaces "leaves those streams' pull requests open" in P26 | Those pull requests wait for the owner | The owner is away for the whole leg and asked for the port to be led to its end; a decision taken for them stays reversible by its listed cost. The owner's, 2027-01-01 |
 
 ## 4. Survey
 
@@ -211,14 +212,14 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | M0 | P17: the write on quit; the files entitlement and the import's message; the editor's right-click; no alert confirmed that cannot ring | — | #28 | `main` | this one | done, both reviews answered; not yet seen on a Mac build (§8) | `346d4cf4` |
 | W1 | The seam: §5.7's second paragraph, `macos/Runner`, the menu's strings, `injection.dart` | M0 | #29 | merged, pull request #30 | `docs/macos-seam.md` | done; what ran on no device is its §9 | `e83283a2` |
-| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | `feature/31-macos-notes` | `docs/macos-notes.md` | building; its own record keeps the slice | |
-| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1; W2's places (P23) | #32 | `feature/32-macos-editor` | `docs/macos-editor.md` | building; its own record keeps the slice | |
-| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | `feature/33-macos-calendar` | `docs/macos-calendar.md` | building; its own record keeps the slice | |
-| W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | | | | | |
+| W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | merged, pull request #35 | `docs/macos-notes.md` | done | `25c927d9` |
+| W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1; W2's places (P23) | #32 | `feature/32-macos-editor` | `docs/macos-editor.md` | built; merges once the review of its save path is answered | |
+| W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | merged, pull request #34 | `docs/macos-calendar.md` | done; the Windows golden set of its Mac page is owed on that machine | `95741939` |
+| W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | #36 | `feature/36-macos-calendar-forms` | `docs/macos-calendar-forms.md` | building, its container first: W7, W8 and W9 take it in by a merge | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode | | | | | |
-| W7 | Alerts (area 8; P11) | W1 | | | | | |
-| W8 | Counters, Charts, Categories, templates, vocabularies (area 9) | W1 | | | | | |
-| W9 | Settings as a panel, the guides under Help, the wording (area 10; P14, P18) | W1 | | | | | |
+| W7 | Alerts (area 8; P11) | W1; W5's container for an alert beside its row | #38 | `feature/38-macos-alerts` | `docs/macos-alerts.md` | building | |
+| W8 | Counters, Charts, Categories, templates, vocabularies (area 9) | W1; W5's container; W9's first slice, which writes the same shell file | #39 | `feature/39-macos-counters-charts` | `docs/macos-counters-charts.md` | planned | |
+| W9 | Settings as a panel, the guides under Help, the wording (area 10; P14, P18) | W1; W5's container for what a row opens | #37 | `feature/37-macos-settings` | `docs/macos-settings.md` | building | |
 | W10 | Sync, sharing and files: Send a Copy and the save panel, Import as a command, the panes (area 11) | W1; W9 for the panes | | | | | |
 | W11 | Close: the Mac's QA suite, a wide golden per surface, the device pass, the review the owner names (area 12) | W2–W10 | | | | | |
 
@@ -233,6 +234,8 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 - reads the decisions each stream's record took after `d263f07e` (2026-12-26) — the decisions, not the code — and overrules what it would not have taken, before that stream's merge;
 - once W2, W3 and W4 are in `main`, has the whole suite, the `mac` pass and the phone's suites run on the merged tree: the three meet in the shell and were never green together;
 - holds the editor's save path (E22–E37, and the length of `docs/macos-editor.md` §9) for the likeliest place of a loss nobody found. A `fable-max` review of it before W3 merges is the owner's to name.
+
+**Taken up on 2027-01-01.** The decisions of W2 (to N51) and of W4 (to C40) were read and none was overruled before their merges; `main` then had the tree rehearsed for the two. W3's are read to E72, and its save path is with the `fable-max` review, which the owner named that day: W3 merges once its findings are answered, and the whole suite, the `mac` pass and the phone's suites on `main` follow it.
 
 ## 7. Open decisions
 
