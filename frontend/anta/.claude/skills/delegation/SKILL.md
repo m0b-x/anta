@@ -9,10 +9,12 @@ The owner pays for every token, and a long context is re-sent on every turn. The
 
 ## The split (owner, 2026-11-11)
 
-- **Fable at `high` leads**: plans, design decisions, records, briefs, the synthesis of agent reports, and the edits too small to brief.
+- **Fable at `high` leads**: plans, design decisions, what a record decides, briefs, the synthesis of agent reports, and the edits too small to brief.
 - **Opus agents build, review and audit**: `implementer`, `reviewer`, `designer`, `design-reviewer`, `auditor`.
 - **Sonnet runs only the jobs whose judgment lives in a procedure**: `qa-runner` (the harness's report decides) and `docs-writer` (the lead wrote the text).
 - **Haiku explores**: `explorer` returns `file:line` facts; the lead judges them.
+
+**The lead orchestrates and writes little (owner, 2026-12-26).** Output at Fable's rate is the dearest thing a session makes, and on 2026-12-25 the lead wrote three workstream records and a `docs:` commit per slice. Of a record the lead writes what only it can: the decisions, the must-not-change list, the slices, the status line. The rest arrives from Opus: a slice's facts for its record and its `references/` file are part of the `implementer`'s diff, asked for in its brief; a `designer`'s spec and an `auditor`'s table go into a record as returned, placed by `docs-writer`, never retold. And the lead starts a fresh session at each slice boundary, because its whole history is re-sent at Fable's rate on every turn.
 
 ## The roster (`.claude/agents/`)
 
@@ -38,7 +40,7 @@ A visual slice runs `designer` → the owner's yes on the lettered decisions →
 
 Pick the model at the start of a session, not in the middle — a model switch invalidates the prompt cache and re-bills the whole context (an effort change no longer does on the four tiers above).
 
-- **Planning, design decisions, a record's first draft, the owner-named review** → Fable at `high`. Claude Code's own default is `medium` on every tier; the owner's user settings pin `high` per model id (`modelSettings`), so a new release starts at `medium` until its id is added there, while an agent keeps the effort its file names. `xhigh` only where a gain was seen on that kind of task, never `max`: above `high` the gains are uneven and long documents are drafted twice, once in thinking.
+- **Planning, design decisions, what a record decides, the owner-named review** → Fable at `high`. Claude Code's own default is `medium` on every tier; the owner's user settings pin `high` per model id (`modelSettings`), so a new release starts at `medium` until its id is added there, while an agent keeps the effort its file names. `xhigh` only where a gain was seen on that kind of task, never `max`: above `high` the gains are uneven and long documents are drafted twice, once in thinking.
 - **Implementation with decisions still open** → the same Fable session leads and briefs one `implementer` per slice. The lead stays thin: it writes briefs, reads reports, makes the small edits itself and commits each slice; the gate ran in the implementer and is not run again on the same tree (`verify` §0); it never re-reads what an agent already read.
 - **Implementation of an approved plan with nothing left to decide** → an Opus session at `high` builds it directly; the same work at half the lead's price. The plan's "How to run this" section names which of the two shapes it expects, and which agents.
 - **Mechanical sessions** (doc placement, a device pass, a dependency bump) → Sonnet.
