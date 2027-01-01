@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/report_metrics.dart';
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
@@ -245,6 +247,7 @@ class ReportScreen extends StatelessWidget {
     this.onShrink,
     this.onCompare,
     this.bar,
+    this.layout,
   });
 
   /// Null is the page before its first report.
@@ -256,6 +259,9 @@ class ReportScreen extends StatelessWidget {
   final VoidCallback? onShrink;
   final ValueChanged<ReportCompare>? onCompare;
   final PreferredSizeWidget? bar;
+
+  /// Null is the page's own choice, by the app it runs in.
+  final ReportLayout? layout;
 
   @override
   Widget build(BuildContext context) {
@@ -314,6 +320,9 @@ class ReportScreen extends StatelessWidget {
                 onCompare: (compare, _) => onCompare?.call(compare),
                 onDetail: (ReportDetailSubject _) {},
                 cards: cards,
+                layout:
+                    layout ??
+                    (MacLayout.active ? ReportLayout.mac : ReportLayout.phone),
               ),
             ),
           ],

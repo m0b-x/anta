@@ -4,7 +4,6 @@ import '../constants/app_colors.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
-import '../core/mac_layout.dart';
 import '../models/calendar_report.dart';
 import '../utils/report_labels.dart';
 import 'form_rows.dart';
@@ -32,6 +31,7 @@ class ReportTotalsCard extends StatefulWidget {
     this.tileIdentifier = SemanticsIds.reportTile,
     this.onTileTap,
     this.opensTile,
+    this.layout = ReportLayout.phone,
   });
 
   /// The tiles in display order.
@@ -67,6 +67,9 @@ class ReportTotalsCard extends StatefulWidget {
   /// open a page of empty rows.
   final bool Function(ReportTile tile)? opensTile;
 
+  /// Whose figure the values are written in.
+  final ReportLayout layout;
+
   @override
   State<ReportTotalsCard> createState() => _ReportTotalsCardState();
 }
@@ -93,6 +96,7 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
     String locale,
     TextStyle style,
     TextDirection direction,
+    double valueSize,
   })?
   _columnsKey;
   _TileFit _fit = _TileFit.full;
@@ -111,6 +115,7 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
       locale: labels.l10n.localeName,
       style: style,
       direction: direction,
+      valueSize: _valueSize,
     );
     if (key == _columnsKey) return _fit;
     _columnsKey = key;
@@ -154,18 +159,24 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
         : _TileFit.ofInDetail;
   }
 
+  double get _valueSize => switch (widget.layout) {
+    ReportLayout.phone => ReportMetrics.tileValueSize,
+    ReportLayout.mac => ReportMetrics.macTileValueSize,
+  };
+
   /// Bold on the Mac, where the smaller figure would else read as one more
   /// label.
-  static TextStyle get _figureStyle => TextStyle(
-    fontSize: ReportMetrics.tileValueSize,
-    fontWeight: MacLayout.active ? FontWeight.w700 : FontWeight.w500,
+  TextStyle get _figureStyle => TextStyle(
+    fontSize: _valueSize,
+    fontWeight: switch (widget.layout) {
+      ReportLayout.phone => FontWeight.w500,
+      ReportLayout.mac => FontWeight.w700,
+    },
     fontFeatures: const [FontFeature.proportionalFigures()],
   );
 
-  static TextStyle get _unitStyle => TextStyle(
-    fontSize: FormMetrics.labelSize,
-    fontWeight: FontWeight.w400,
-  );
+  static TextStyle get _unitStyle =>
+      TextStyle(fontSize: FormMetrics.labelSize, fontWeight: FontWeight.w400);
 
   static List<TextSpan> _runs(
     String text, {
@@ -299,10 +310,8 @@ class _ReportTotalsCardState extends State<ReportTotalsCard> {
               ),
             ),
             strutStyle: StrutStyle(
-              fontSize: ReportMetrics.tileValueSize,
-              height:
-                  ReportMetrics.tileValueLineHeight /
-                  ReportMetrics.tileValueSize,
+              fontSize: _valueSize,
+              height: ReportMetrics.tileValueLineHeight / _valueSize,
               forceStrutHeight: true,
             ),
             maxLines: 1,

@@ -6,11 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/report_cards.dart';
 import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/calendar_guide_try_report.dart';
+import 'package:anta/widgets/calendar_guide_try_screen.dart';
+import 'package:anta/widgets/card_columns.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/report_group_stack.dart';
 import 'package:anta/widgets/report_totals_card.dart';
@@ -798,6 +802,33 @@ void main() {
     expect(tester.getTopLeft(header).dx, startLeft);
     expect(topOf(tester, header), closeTo(bodyTop(tester), 1));
   }, variant: window);
+
+  testWidgets('the guide\'s Report is the phone\'s on the Mac too', (
+    tester,
+  ) async {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final world = GuideScreenWorld(now: () => DateTime(2026, 10, 14, 10))
+      ..ensureCalendar(l10n);
+    final view = GuideReportView(world, control: (name) => 'guide-$name')
+      ..enter();
+    addTearDown(world.dispose);
+    addTearDown(view.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: Builder(builder: view.build)),
+      ),
+    );
+    expect(find.byType(SliverCardColumns), findsNothing);
+    final totals = tester.getRect(find.byType(ReportTotalsCard));
+    expect(totals.left, RowMetrics.groupInset);
+    expect(totals.width, 1040 - 2 * RowMetrics.groupInset);
+    final figures = figuresOf(tester);
+    expect(figures.single.fontSize, 28);
+    expect(figures.single.fontWeight, FontWeight.w500);
+  }, variant: whole);
 
   testWidgets('a total\'s figure is 22 and bold on the Mac', (tester) async {
     await pumpReport(tester, ReportFixture.report());

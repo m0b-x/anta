@@ -21,6 +21,7 @@ import '../constants/semantics_ids.dart';
 import '../controllers/alert_permission_check.dart';
 import '../controllers/calendar_export_controller.dart';
 import '../controllers/event_sheets_flow.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_event.dart';
@@ -835,6 +836,7 @@ class _ReportViewState extends State<_ReportView>
               ReportComparePicked(compare, view: view),
             ),
       cards: shown?.cards ?? ReportCards.defaults,
+      layout: MacLayout.active ? ReportLayout.mac : ReportLayout.phone,
       onDetail: shown == null ? null : _openDetail,
     );
   }

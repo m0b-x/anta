@@ -22,7 +22,6 @@ import '../constants/event_digests.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
-import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list.dart';
 import '../models/calendar_appearance.dart';
@@ -244,7 +243,7 @@ class _ReportBandState extends State<ReportBand> {
 /// stage over plain inputs, so the two never drift (D74, the owner's
 /// one-copy rule D59). It writes nothing and owns no data.
 ///
-/// On the Mac the cards stand in two columns of the one scroll,
+/// Under [ReportLayout.mac] the cards stand in two columns of the one scroll,
 /// each kind always on the same side, where the body has the width for two
 /// ([SliverCardColumns]); elsewhere in one, in [cards]' order.
 ///
@@ -285,7 +284,13 @@ class ReportBody extends StatefulWidget {
     this.onCompare,
     this.onDetail,
     this.cards = ReportCards.defaults,
+    this.layout = ReportLayout.phone,
   });
+
+  /// Whose measures the body is drawn at: the sides, the columns, the Totals'
+  /// figure. The phone's unless the surface asks for the Mac's, so the guide's
+  /// stage draws the phone's Report on either.
+  final ReportLayout layout;
 
   /// The cards drawn, in their order, as Settings → Calendar → Report cards
   /// holds them (W): an off card is absent with its label and its gap,
@@ -750,7 +755,7 @@ class _ReportBodyState extends State<ReportBody> {
           );
     final clearance = widget.bottomClearance;
     final slack = widget.slack;
-    final mac = MacLayout.active;
+    final mac = widget.layout == ReportLayout.mac;
     final side = mac ? SliverCardColumns.sideInset : RowMetrics.groupInset;
     // The body's own width, not the screen's, decides how a saved view's
     // card stands (S5 §2.5); read around the Totals block alone, so a
@@ -962,6 +967,7 @@ class _ReportBodyState extends State<ReportBody> {
     final card = ReportTotalsCard(
       tiles: bare?.shown ?? report?.tiles ?? _placeholderTiles,
       labels: labels,
+      layout: widget.layout,
       against: against,
       muted: report?.isEmpty ?? false,
       nominalMinutes: report?.nominalMinutes ?? 0,
@@ -1004,6 +1010,7 @@ class _ReportBodyState extends State<ReportBody> {
     final viewCard = ReportTotalsCard(
       tiles: bare!.compared,
       labels: labels,
+      layout: widget.layout,
       nominalMinutes: compared.nominalMinutes,
       tileIdentifier: SemanticsIds.reportViewTile,
     );
@@ -1549,7 +1556,7 @@ class _ReportBodyState extends State<ReportBody> {
   /// act in it whatever pressed the button, and has a report to come.
   void Function(ReportDatedRow row, bool missed)? get _onPresence {
     final onPresence = widget.onPresence;
-    if (onPresence == null || !MacLayout.active) {
+    if (onPresence == null || widget.layout == ReportLayout.phone) {
       return onPresence;
     }
     return (row, missed) {
