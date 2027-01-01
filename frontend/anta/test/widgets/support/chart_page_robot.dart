@@ -206,9 +206,9 @@ ChartData measurementsYear() => chartDataOf([
 ]);
 
 /// [series]' values as the chart's notes source would hand them: each day
-/// read from line i of note `n<series>`, as of [chartToday], and folded as
-/// [later] and [bucket] say, a week starting on [weekStart], the trend over
-/// the [averageDays] of the chart it is read for.
+/// read from line i of note `n<series>`, as of [today], or
+/// [chartToday], and folded as [later] and [bucket] say, a week starting on
+/// [weekStart], the trend over the [averageDays] of the chart it is read for.
 ChartData chartDataOf(
   List<ChartSeriesData> series, {
   int averageDays = ChartLimits.averageDaysDefault,
@@ -219,6 +219,7 @@ ChartData chartDataOf(
   ChartLater later = ChartLater.apart,
   ChartBucket bucket = ChartBucket.day,
   int weekStart = DateTime.monday,
+  int? today,
 }) => ChartData(
   series: [
     for (var at = 0; at < series.length; at++)
@@ -239,12 +240,16 @@ ChartData chartDataOf(
                   i < (at < afterToday.length ? afterToday[at] : 0);
                   i++
                 )
-                  (day: chartToday + i + 1, value: 1.0, line: 10000 + i),
+                  (
+                    day: (today ?? chartToday) + i + 1,
+                    value: 1.0,
+                    line: 10000 + i,
+                  ),
               ],
             ),
           ],
           fold: ChartFold.last,
-          today: chartToday,
+          today: today ?? chartToday,
           later: later,
           bucket: bucket,
           weekStart: weekStart,
@@ -256,7 +261,7 @@ ChartData chartDataOf(
   ],
   notesLeftOut: notesLeftOut,
   notesRead: notesRead,
-  today: chartToday,
+  today: today ?? chartToday,
   weekStart: weekStart,
 );
 
