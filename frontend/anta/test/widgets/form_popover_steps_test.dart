@@ -678,20 +678,6 @@ void main() {
       expect(panel, findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       expect(find.text('two: []'), findsOneWidget);
-      // And what that one opens at a control of its own is a panel as well:
-      // one popover is on the screen at a time.
-      final over = tester.element(find.text('over: []'));
-      unawaited(
-        showFormSheet<void>(
-          over,
-          kind: FormSheetKind.subSheet,
-          anchor: over,
-          builder: (_) => const _Stub('again'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(panel, findsNWidgets(2));
-      await press(tester, LogicalKeyboardKey.escape);
       await press(tester, LogicalKeyboardKey.escape);
       expect(panel, findsNothing);
       expect(find.text('two: []'), findsOneWidget);
@@ -1041,6 +1027,61 @@ void main() {
       expect(panel, findsNWidgets(2));
       return (under: under, over: over);
     }
+
+    testWidgets('a row of a form over an open window has one of its own beside '
+        'it, and a click outside is that one\'s alone', (tester) async {
+      final forms = await openFormOver(tester);
+      final under = tester.getRect(popover);
+      await tester.tap(find.text('pick').last);
+      await tester.pumpAndSettle();
+      expect(panel, findsNWidgets(2));
+      expect(popover, findsNWidgets(2));
+      expect(tester.getRect(popover.first), under);
+      expect(tester.getRect(popover.last).left, 888);
+      // Not a step of the one under it, which stays as it is.
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+      await tester.tap(find.text('next').last);
+      await tester.pumpAndSettle();
+      await tapOn(tester, 'choose two');
+      await clickOutside(tester);
+      expect(panel, findsNWidgets(2));
+      expect(popover, findsOneWidget);
+      expect(find.text('one: [one]'), findsOneWidget);
+      expect((forms.over.value, forms.under.value), ('[[two]]', null));
+      expect(FormPopoverRoute.place.value, under);
+    }, variant: mac);
+
+    testWidgets('what the form under an open window asks for is a panel, for '
+        'nobody clicked there', (tester) async {
+      await openForm(tester);
+      await tapOn(tester, 'pick');
+      final row = tester.element(find.text('pick'));
+      unawaited(
+        showFormSheet<void>(
+          row,
+          kind: FormSheetKind.subSheet,
+          anchor: row,
+          builder: (_) => const SizedBox(height: 60),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(panel, findsNWidgets(2));
+      expect(popover, findsOneWidget);
+    }, variant: mac);
+
+    testWidgets('a quit goes down through such a pair, the form between them '
+        'included', (tester) async {
+      final forms = await openFormOver(tester);
+      forms.over.isLeft = true;
+      await tester.tap(find.text('pick').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('choose one').last);
+      await tester.pumpAndSettle();
+      expect(await quit(tester), [false]);
+      expect((forms.over.value, forms.over.asked), ('[one]', 1));
+      expect((forms.under.value, forms.under.asked), ('[one]', 1));
+      expect(popover, findsNothing);
+    }, variant: mac);
 
     testWidgets('a quit closes a clean form that lies over a draft, and keeps '
         'that into the form under it', (tester) async {

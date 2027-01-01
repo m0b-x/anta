@@ -361,7 +361,8 @@ class _Card extends InheritedWidget {
 
 /// Null where the sheet has to be a panel after all: while a popover is open,
 /// for what is asked for from elsewhere, and for an anchor that is gone and
-/// was never stood at, which has no place.
+/// was never stood at, which has no place. A row of a panel in front is not
+/// elsewhere, though the panel lie over an open popover.
 Future<T?>? _showPopover<T>(
   BuildContext context,
   FormSheetKind kind,
@@ -372,10 +373,10 @@ Future<T?>? _showPopover<T>(
 ) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final open = FormPopoverRoute._open;
-  final below = open != null && identical(_Card.routeOf(anchor), open)
-      ? open
-      : null;
-  if (open != null && below == null) return null;
+  final card = _Card.routeOf(anchor);
+  final below = open != null && identical(card, open) ? open : null;
+  final isInFront = card is FormPanelRoute && card.isCurrent;
+  if (open != null && below == null && !isInFront) return null;
   final place = below?._anchor ?? _AnchorPlace.of(anchor, navigator, side);
   if (place == null) return null;
   _giveKeysTo(anchor);
@@ -674,9 +675,10 @@ class _AnchorPlace {
 /// closes it and does nothing else. It is placed as it opens and again as the
 /// window is resized, never for what moves on the page beneath.
 ///
-/// One is on the screen at a time. What is opened from inside it is a route of
-/// its own over it, a step: it has the place of the first, which stays mounted
-/// under it, unseen, with its scroll and its draft.
+/// One is in front at a time; a panel opened from it can have one of its own
+/// over it, and this one waits under that. What is opened from inside it is a
+/// route of its own over it, a step: it has the place of the first, which stays
+/// mounted under it, unseen, with its scroll and its draft.
 class FormPopoverRoute<T> extends PopupRoute<T> {
   FormPopoverRoute._({
     required this.builder,
@@ -692,10 +694,10 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
        _below = below;
 
   /// Those that are open and have not begun to close, each step over the one
-  /// before it.
+  /// before it, and one beside a panel over the one under that.
   static final List<FormPopoverRoute<dynamic>> _stack = [];
 
-  /// The one that is seen.
+  /// The one in front.
   static FormPopoverRoute<dynamic>? get _open => _stack.lastOrNull;
 
   static bool get isAnyOpen => _stack.isNotEmpty;
@@ -728,10 +730,6 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   final FormPopoverRoute<dynamic>? _below;
 
   FormPopoverRoute<dynamic> get _first => _below?._first ?? this;
-
-  /// The last step of this one's.
-  FormPopoverRoute<dynamic>? get _last =>
-      _stack.where((route) => identical(route._first, _first)).lastOrNull;
 
   /// What the sheet has told it holds, the innermost where one of its parts
   /// tells for itself.
@@ -812,7 +810,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     final wasSeen = identical(_open, this);
     _stack.remove(this);
     if (wasSeen && _open != null) _place.value = _open!._card;
-    if (_leaving == null) _last?._isCovered.value = false;
+    if (_leaving == null) _open?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
     super.didComplete(result);
@@ -835,14 +833,14 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// keeps what it holds, by doing what its Done would. One that holds nothing,
   /// is untouched or has its Done off closes with null. Answers whether all of
   /// them have gone.
-  Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
+  static Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
     _leaving = null;
     // One that stayed is seen again.
-    _last?._isCovered.value = false;
+    _open?._isCovered.value = false;
   });
 
-  Future<bool> _leaveEach() async {
-    for (var step = _last; step != null; step = step._below) {
+  static Future<bool> _leaveEach() async {
+    for (var step = _open; step != null; step = step._below) {
       // The opener of the one before may have closed its own sheet with the
       // answer, or put something over it.
       if (!step.isActive) continue;
@@ -868,7 +866,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// It waits for its user too where the opener answers what was kept with a
   /// question of its own.
   Future<bool> _leaveForQuit() async {
-    if (_leaving == null && !(_last?.isCurrent ?? true)) {
+    if (_leaving == null && !(_open?.isCurrent ?? true)) {
       return !_stack.any(
         (step) => identical(step._first, this) && step._draft?.toKeep != null,
       );
