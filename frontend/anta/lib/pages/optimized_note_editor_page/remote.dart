@@ -664,6 +664,11 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // The page has moved on to the note that keeps its text.
     if (!_shows(change.noteId)) return;
     if (change.note?.folderId case final folderId?) _takeFolder(folderId);
+    // There is no text to compare with before the first load has landed, and a
+    // title given by then reads as the page's only edit. Shown now, the load
+    // could put an older text in its place, and it would be no news after that.
+    // It comes again with the load ([_catchUpWithMerges]).
+    if (!_contentLoaded) return;
     // Whether the page's own text is not to be written over the arriving one
     // any more: one was already, by a write that was under way as the merge was
     // stored and left the page clean, or what the row holds is not known.

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -1291,4 +1292,46 @@ void main() {
       await SeatedEditorHarness.unmount(tester);
     }
   });
+
+  for (final (isNamed, isLarge) in const [
+    (true, false),
+    (false, false),
+    (true, true),
+    (false, true),
+  ]) {
+    testWidgets('a merge told of before the ${isLarge ? 'large ' : ''}note has '
+        'loaded is what is written on in, though the load was read before '
+        'it${isNamed ? ' and a title is given meanwhile' : ''}', (
+      tester,
+    ) async {
+      final held = isLarge
+          ? 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5)
+          : 'alpha';
+      try {
+        app.shelf.put('a', held, title: 'Title of a');
+        await app.pumpPhone(tester);
+        final load = app.shelf.heldReads = Completer<void>();
+        final editor = await app.openNote(tester, id: 'a', loaded: false);
+        await settle(tester, rounds: 3);
+        app.shelf.heldReads = null;
+        if (isNamed) await editor.rename(tester, 'Mine');
+        final tell = app.mergeUntold(tester, 'a', '$held theirs');
+        expect(app.shelf.hasOldRead('a'), isTrue);
+        await tell();
+
+        load.complete();
+        await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+        await settle(tester);
+        // By `==`: a matcher would print the large text.
+        expect(editor.text == '$held theirs', isTrue);
+        await editor.type(tester, ' mine');
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(app.shelf.bodyOf('a') == '$held theirs mine', isTrue);
+        expect(app.shelf.titleOf('a'), isNamed ? 'Mine' : 'Title of a');
+        expect(app.shelf.created, isEmpty);
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+  }
 }
