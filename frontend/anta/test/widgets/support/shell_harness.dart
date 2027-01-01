@@ -9,6 +9,7 @@ import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
+import 'package:anta/widgets/second_click_area.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,7 @@ class ShellHarness {
   late final List<NavigatorObserver> _observers = [
     AppNavigator.routeObserver,
     NavigationHistoryObserver(history, shell: controller),
+    SecondClickArea.routes,
     routes,
   ];
 
@@ -120,7 +122,9 @@ class ShellHarness {
       // which is the nearer.
       builder: (context, child) => BlocProvider<ImportExportBloc>(
         create: (_) => ImportExportBloc(service: NoImportExport()),
-        child: builder?.call(context, child) ?? child,
+        child: SecondClickArea(
+          child: builder == null ? child! : builder(context, child),
+        ),
       ),
       // The route keeps its first builder, so a remount reaches it here.
       onGenerateRoute: (settings) =>

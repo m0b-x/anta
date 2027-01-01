@@ -106,6 +106,7 @@ Contents: 1. Constants that differ · 2. The sums · 3. New constants · 4. Floo
 | menuRowHeight | 44 | 28 | §5.3 |
 | menuIconSize | 20 | 16 | mock `.mi` |
 | menuRowGap | 12 | 10 | mock `.mi` |
+| menuRowPadding, above and below | 0 | 4 | `macos-notes-spec.md` §8 |
 | menuCaptionRowVerticalPadding | 10 | 6 | (H) |
 | menuCaptionRowHeight | 66 | 50 | (H), ~ |
 
@@ -146,7 +147,7 @@ Contents: 1. Constants that differ · 2. The sums · 3. New constants · 4. Floo
 | Toolbar search | searchFieldWidth 200 · searchFieldHeight 28 · searchFieldGlyph 14 |
 | Panel | panelWidth 480 · panelRadius 16 · panelTop 56 · panelWindowMargin 80 (max height = window − 80) |
 | Settings panel | settingsPanelWidth 760 · settingsPanelHeight 560 · settingsColumnWidth 220 |
-| Popover (extra, from the mock) | popoverWidth 320 · popoverRadius 14 · popoverHeaderHeight 40 |
+| Popover (extra, from the mock) | popoverWidth 320 · popoverRadius 14 |
 
 **`FormMetrics`**: three new getters that existing primitives read. The phone value is today's look.
 

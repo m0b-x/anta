@@ -143,6 +143,14 @@ final List<AppMenu> appMenus = [
       ),
     ],
     [
+      AppMenuCommand(AppCommandId.rename, (l10n) => l10n.menuRename),
+      AppMenuCommand(
+        AppCommandId.moveToFolder,
+        (l10n) => l10n.menuMoveToFolder,
+      ),
+      AppMenuSubmenu(AppCommandId.setLabel, (l10n) => l10n.menuLabel),
+    ],
+    [
       AppMenuCommand(AppCommandId.importFile, (l10n) => l10n.menuImport),
       AppMenuCommand(AppCommandId.sendCopy, (l10n) => l10n.menuSendCopy),
       AppMenuCommand(
@@ -179,6 +187,11 @@ final List<AppMenu> appMenus = [
         AppCommandId.paste,
         (l10n) => l10n.menuPaste,
         shortcut: _command(LogicalKeyboardKey.keyV),
+      ),
+      AppMenuCommand(
+        AppCommandId.delete,
+        (l10n) => l10n.menuDelete,
+        shortcut: _command(LogicalKeyboardKey.backspace),
       ),
       AppMenuCommand(
         AppCommandId.selectAll,
@@ -280,6 +293,18 @@ final List<AppMenu> appMenus = [
         AppCommandId.showWeek,
         (l10n) => l10n.calendarFormatWeek,
         shortcut: _command(LogicalKeyboardKey.digit3),
+      ),
+    ],
+    [
+      AppMenuSubmenu(AppCommandId.sortNotes, (l10n) => l10n.menuSortNotesBy),
+      AppMenuSubmenu(
+        AppCommandId.sortFolders,
+        (l10n) => l10n.menuSortFoldersBy,
+      ),
+      AppMenuCommand(
+        AppCommandId.refreshList,
+        (l10n) => l10n.menuRefresh,
+        shortcut: _command(LogicalKeyboardKey.keyR),
       ),
     ],
     [

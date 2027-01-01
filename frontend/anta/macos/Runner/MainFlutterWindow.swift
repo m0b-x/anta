@@ -492,7 +492,7 @@ extension MainFlutterWindow {
           "the window is not key, so no keyboard types into it: it is hidden, or another "
             + "window or app has the focus")
       }
-      press(stroke, holding: modifiers) { result(nil) }
+      press(stroke, holding: modifiers, for: arguments["seconds"] as? Double ?? 0) { result(nil) }
     case "probeSize":
       guard let width = arguments["width"] as? Double, width > 0,
         let height = arguments["height"] as? Double, height > 0
@@ -651,24 +651,35 @@ extension MainFlutterWindow {
 
   /// Presses and lets go of `key` with `modifiers` held, all through the event
   /// queue, and is `done` once Flutter has had its say: it answers a key late,
-  /// and only then does AppKit hand it on to text input.
+  /// and only then does AppKit hand it on to text input. Held down for `seconds`
+  /// it repeats, at one pace whatever this Mac's keyboard is set to.
   private func press(
     _ key: (characters: String, code: UInt16), holding modifiers: [String],
-    then done: @escaping () -> Void
+    for seconds: TimeInterval, then done: @escaping () -> Void
   ) {
-    hold(modifiers) { flags in
+    hold(modifiers, for: seconds) { flags in
       // A capital, and the one other shifted character a menu asks for.
       let shifted = key.characters == "=" ? "+" : key.characters.uppercased()
       let characters = flags.contains(.shift) ? shifted : key.characters
-      post(.keyDown, flags: flags, characters: characters, code: key.code)
-      post(.keyUp, flags: flags, characters: characters, code: key.code)
+      func post(_ type: NSEvent.EventType, isRepeat: Bool = false) {
+        self.post(
+          type, flags: flags, characters: characters, code: key.code, isRepeat: isRepeat)
+      }
+      post(.keyDown)
+      for wait in stride(from: 0.4, to: seconds, by: 0.08) {
+        after(wait) { post(.keyDown, isRepeat: true) }
+      }
+      after(seconds) { post(.keyUp) }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
+    after(seconds + 0.4, done)
   }
 
   /// Posts `modifiers` going down, what `act` posts under their flags, and
-  /// their way up.
-  private func hold(_ modifiers: [String], while act: (NSEvent.ModifierFlags) -> Void) {
+  /// their way up, `seconds` later.
+  private func hold(
+    _ modifiers: [String], for seconds: TimeInterval = 0,
+    while act: (NSEvent.ModifierFlags) -> Void
+  ) {
     let held = modifiers.compactMap { Self.modifierKeys[$0] }
     var flags: NSEvent.ModifierFlags = []
     for modifier in held {
@@ -676,10 +687,19 @@ extension MainFlutterWindow {
       post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
     }
     act(flags)
-    for modifier in held.reversed() {
-      flags.remove(modifier.flags)
-      post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
+    after(seconds) { [self] in
+      for modifier in held.reversed() {
+        flags.remove(modifier.flags)
+        post(.flagsChanged, flags: flags, characters: "", code: modifier.code)
+      }
     }
+  }
+
+  /// Runs `act` once `seconds` have passed, and with none in this very turn, so
+  /// that nothing gets between the events of one press.
+  private func after(_ seconds: TimeInterval, _ act: @escaping () -> Void) {
+    guard seconds > 0 else { return act() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: act)
   }
 
   /// What AppKit puts in the event of `key`, or nil for one neither table
@@ -691,13 +711,14 @@ extension MainFlutterWindow {
   }
 
   private func post(
-    _ type: NSEvent.EventType, flags: NSEvent.ModifierFlags, characters: String, code: UInt16
+    _ type: NSEvent.EventType, flags: NSEvent.ModifierFlags, characters: String, code: UInt16,
+    isRepeat: Bool = false
   ) {
     guard
       let event = NSEvent.keyEvent(
         with: type, location: .zero, modifierFlags: flags,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
-        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat,
         keyCode: code)
     else { return }
     NSApp.postEvent(event, atStart: false)

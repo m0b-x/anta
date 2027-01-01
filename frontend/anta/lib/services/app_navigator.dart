@@ -33,6 +33,7 @@ import '../services/page_seat.dart';
 import '../services/quick_alarm_request.dart';
 import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
+import '../services/unsaved_work_registry.dart';
 import '../pages/settings_hub_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
@@ -500,21 +501,34 @@ abstract final class AppNavigator {
       return null;
     }
     return shell.placeRoad([
-      for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
-        (
-          page: OptimizedFolderContentPage(
-            folderId: folder.id,
-            title: folder.name,
-            fromPartner: folder.fromPartner,
-          ),
-          destination: NavDestination.folder(
-            folderId: folder.id,
-            title: folder.name,
-          ),
-        ),
+      ..._roadIn(above),
       (page: page, destination: place),
     ]);
   }
+
+  /// The pages a folder that lies in [above] stands on in the list column, the
+  /// section it is in first; none for one the sidebar lists.
+  static List<({Widget page, NavDestination destination})> _roadIn(
+    List<Folder> above,
+  ) => [
+    for (final folder in above.skip(ShellMetrics.sidebarFolderLevels - 1))
+      (
+        page: OptimizedFolderContentPage(
+          folderId: folder.id,
+          title: folder.name,
+          fromPartner: folder.fromPartner,
+        ),
+        destination: NavDestination.folder(
+          folderId: folder.id,
+          title: folder.name,
+        ),
+      ),
+  ];
+
+  /// Has the list column take the road to the folder in [seat], which was
+  /// moved and lies in [above] now ([ShellController.takeRoad]).
+  static void takeMovedRoad(ColumnSeat seat, {required List<Folder> above}) =>
+      shell?.takeRoad(seat, _roadIn(above));
 
   /// Returns to the page showing [folderId], playing exactly one transition.
   ///
@@ -722,17 +736,70 @@ abstract final class AppNavigator {
   ///
   /// Not from under a sheet or a dialog the collapse left standing: it may be
   /// the form of a page that would go.
+  ///
+  /// [onBack] is what the page is to be asked there. It runs in this call,
+  /// after the collapse, except over a page of the section that asks before it
+  /// goes ([_onceShown]): asked at once, the page would open a sheet over that
+  /// question, and the question's answer would then lead nowhere. So it is for
+  /// a request that comes while the question stands, which has its answer in
+  /// place of the one before it ([ShellController.takesSections]).
   static void _goBackOnto(
     NavigatorState navigator,
     List<Route<dynamic>> routes,
-    int index,
-  ) {
+    int index, {
+    VoidCallback? onBack,
+  }) {
+    // The newest request is the one that is served.
+    if (onBack != null) _stopWaiting?.call();
     _collapseOnto(navigator, routes, index);
     // After the pop, as in [popUntilFirst].
     final shell = AppNavigator.shell;
-    if (shell != null && shell.isInFront && shell.isHome(routes[index])) {
+    if (shell != null && shell.takesSections && shell.isHome(routes[index])) {
       shell.showSection();
+      if (onBack == null) return;
+      _onceShown(
+        shell,
+        () => shell.stackOf(ShellColumn.detail).length == 1,
+        onBack,
+      );
+      return;
     }
+    onBack?.call();
+  }
+
+  /// Ends what [_onceShown] still waits with; null while nothing waits.
+  static VoidCallback? _stopWaiting;
+
+  /// Runs [act] once [isShown] of what [shell] was just asked to show: in this
+  /// call, or when the page that asks before it goes has let itself be taken.
+  ///
+  /// Where that page is kept, [act] is dropped for good. The shell says
+  /// nothing of a refusal, but whatever leads to the page later is a pick or
+  /// a way back of its own, and moves [ShellController.revision], which an
+  /// answered question does not.
+  static void _onceShown(
+    ShellController shell,
+    bool Function() isShown,
+    VoidCallback act,
+  ) {
+    _stopWaiting?.call();
+    if (isShown()) {
+      act();
+      return;
+    }
+    final asked = shell.revision;
+    late final VoidCallback stop;
+    void onMove() {
+      stop();
+      if (shell.revision == asked && isShown()) act();
+    }
+
+    stop = () {
+      shell.removeListener(onMove);
+      _stopWaiting = null;
+    };
+    _stopWaiting = stop;
+    shell.addListener(onMove);
   }
 
   /// The root browser's "All notes" row. Stamped: it holds no query and no
@@ -819,12 +886,19 @@ abstract final class AppNavigator {
   /// Deliberately unstamped: search is a query surface, not a place, so
   /// launch restore never puts the user back into someone else's half-typed
   /// search.
+  ///
+  /// On the Mac the window has one search field and no page for it: [query]
+  /// goes there, and searches all notes ([_searchInWindow]).
   static Future<void> toSearch(
     BuildContext context, {
     String? folderId,
     String? folderName,
     String? query,
   }) {
+    final shell = AppNavigator.shell;
+    if (shell?.onSearchAsked != null) {
+      return _searchInWindow(context, shell!, query ?? '');
+    }
     return push(
       context,
       SearchPage(
@@ -834,6 +908,32 @@ abstract final class AppNavigator {
       ),
       kind: UnstampedPage.search,
     );
+  }
+
+  /// Asks the window's field for [query] ([ShellController.onSearchAsked]),
+  /// which takes the keys where the page that had them goes.
+  ///
+  /// The pages over the window do, for what is found is beneath them, and by
+  /// no way back of their own: a note among them would not write what was
+  /// typed last. So that is written first, and nothing goes should another
+  /// page or a dialog have come over the one that asked meanwhile.
+  static Future<void> _searchInWindow(
+    BuildContext context,
+    ShellController shell,
+    String query,
+  ) async {
+    final navigator = Navigator.of(context);
+    final asking = _livePageRoutes(navigator).lastOrNull;
+    final leavesPages = asking != null && !shell.isHome(asking);
+    if (leavesPages) {
+      await GetIt.I<UnsavedWorkRegistry>().flushAll();
+      if (!navigator.mounted || !asking.isCurrent) return;
+      final routes = _livePageRoutes(navigator);
+      final home = routes.indexWhere(shell.isHome);
+      if (home < 0) return;
+      _collapseOnto(navigator, routes, home);
+    }
+    shell.onSearchAsked?.call(query, takesKeys: leavesPages);
   }
 
   /// Whether the top live page route on [context]'s navigator is the [kind]
@@ -1092,7 +1192,10 @@ abstract final class AppNavigator {
   /// serve it in place instead of stacking a third.
   ///
   /// Such a view as the Mac's section is not above anything: the calendar
-  /// takes its place in the content column, as its sidebar row would.
+  /// takes its place in the content column, as its sidebar row would — where
+  /// that means a page with input to lose goes, once that page has let itself
+  /// be taken, and not at all if it stays. A page over the whole window that a
+  /// collapse would take unasked ([_mayUncover]) is kept as a view is.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -1109,7 +1212,7 @@ abstract final class AppNavigator {
                 _isStamped(route, NavDestinationKind.calendarReport) ||
                 _isStamped(route, NavDestinationKind.calendarChecks),
           );
-      if (viewAbove) {
+      if (viewAbove || index >= 0 && !_mayUncover(routes, index)) {
         return navigator.push<void>(
           MaterialPageRoute(
             builder: (_) =>
@@ -1119,16 +1222,55 @@ abstract final class AppNavigator {
         );
       }
       if (index >= 0) {
-        pendingCalendarOccurrence.value = (day: day, eventId: eventId);
-        _goBackOnto(navigator, routes, index);
+        void ask() =>
+            pendingCalendarOccurrence.value = (day: day, eventId: eventId);
+        // The phone's page is asked while what goes still lies over it; the
+        // Mac's once it is back, for what lies over it may stay.
+        final isMac = shell != null;
+        if (!isMac) ask();
+        _goBackOnto(navigator, routes, index, onBack: isMac ? ask : null);
         return Future<void>.value();
       }
+      _uncoverShell(navigator, routes);
     }
     return rootPush<void>(
       CalendarPage(initialDay: day, initialEventId: eventId),
       destination: const NavDestination(NavDestinationKind.calendar),
     );
   }
+
+  /// Takes the pages off that lie over the Mac's whole window, so that what
+  /// opens next is seated beside the sidebar as it is with none of them there:
+  /// the shell seats nothing while it is covered. Where they may not go
+  /// ([_mayUncover]) the next page opens over them, as on the phone.
+  static void _uncoverShell(
+    NavigatorState navigator,
+    List<Route<dynamic>> routes,
+  ) {
+    final shell = AppNavigator.shell;
+    if (shell == null) return;
+    final home = routes.indexWhere(shell.isHome);
+    if (home >= 0 && _mayUncover(routes, home)) {
+      _collapseOnto(navigator, routes, home);
+    }
+  }
+
+  /// Whether the pages over `routes[index]` may be taken off by a
+  /// [_collapseOnto], which asks nobody: on the Mac not where one of them asks
+  /// before it goes, and not under a sheet or a dialog, which may be a form of
+  /// theirs. The phone takes them as they are.
+  ///
+  /// For what comes from elsewhere, the platform or another section: a page
+  /// that is left by its own control has been asked by that.
+  static bool _mayUncover(List<Route<dynamic>> routes, int index) =>
+      shell == null ||
+      index == routes.length - 1 ||
+      routes.last.isCurrent &&
+          routes
+              .skip(index + 1)
+              .every(
+                (route) => route.popDisposition != RoutePopDisposition.doNotPop,
+              );
 
   /// [toCalendarOccurrence] for a tap on a list inside the app — a
   /// partner's event on the Sharing page (share surfaces D33) — which
@@ -1138,6 +1280,9 @@ abstract final class AppNavigator {
   /// it goes, the pages the tap came from with it, and the occurrence is
   /// served there, so no second calendar is stacked; with none, only the
   /// sheets go and the calendar opens over the page, which Back returns to.
+  ///
+  /// Nothing that goes is asked: the page of such a list holds no text of the
+  /// person's. A caller on a page that does has to ask it first.
   static Future<void> toCalendarOccurrenceFromList({
     required DateTime day,
     required String? eventId,
@@ -1164,6 +1309,12 @@ abstract final class AppNavigator {
   /// root-pushed under the same `calendar` stamp. Published **after** the
   /// navigation, so a live page's listener runs once the collapse is under
   /// way and a pushed page finds the request waiting at mount.
+  ///
+  /// On the Mac the page may first have to wait for one that asks before it
+  /// goes, and is published to when it takes the content column: a request
+  /// that page's refusal left standing would open the sheet on the next visit.
+  /// Under a page over the window that may not go ([_mayUncover]) it stays, and
+  /// opens the sheet over that.
   static Future<void> toCalendarQuickAlarm() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1172,16 +1323,34 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendar),
       );
       if (index >= 0) {
-        _goBackOnto(navigator, routes, index);
-        QuickAlarmRequest.instance.publish();
+        if (!_mayUncover(routes, index)) {
+          QuickAlarmRequest.instance.publish();
+          return Future<void>.value();
+        }
+        _goBackOnto(
+          navigator,
+          routes,
+          index,
+          onBack: QuickAlarmRequest.instance.publish,
+        );
         return Future<void>.value();
       }
     }
+    final shell = AppNavigator.shell;
+    final isSeated = shell != null && shell.takesSections;
     final pushed = rootPush<void>(
       const CalendarPage(),
       destination: const NavDestination(NavDestinationKind.calendar),
     );
-    QuickAlarmRequest.instance.publish();
+    if (isSeated) {
+      _onceShown(
+        shell,
+        () => shell.section?.kind == NavDestinationKind.calendar,
+        QuickAlarmRequest.instance.publish,
+      );
+    } else {
+      QuickAlarmRequest.instance.publish();
+    }
     return pushed;
   }
 
@@ -1542,6 +1711,7 @@ abstract final class AppNavigator {
   /// onto a live calendar, so a second tap on the line never stacks two hubs;
   /// otherwise a root push under the same `alerts` stamp [toAlerts] uses, so
   /// the hub reached this way restores like the hub reached from the drawer.
+  /// So too over a page that may not go ([_mayUncover]).
   static Future<void> toAlertsFromPlatform() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1549,7 +1719,7 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.alerts),
       );
-      if (index >= 0) {
+      if (index >= 0 && _mayUncover(routes, index)) {
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
@@ -1575,7 +1745,8 @@ abstract final class AppNavigator {
   /// so the collapse's one pop would take the sheet and its typed text. The
   /// check opens over what is there instead, and Back returns to the sheet.
   /// Not [_clearAbove], which closes the draft unasked, and not opening
-  /// nothing, which would be a tap that does nothing.
+  /// nothing, which would be a tap that does nothing. The same over a page
+  /// that may not go ([_mayUncover]).
   static Future<void> toCalendarChecksFromPlatform() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1584,7 +1755,9 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
-        if (routes.last.isCurrent) _goBackOnto(navigator, routes, index);
+        if (routes.last.isCurrent && _mayUncover(routes, index)) {
+          _goBackOnto(navigator, routes, index);
+        }
         return Future<void>.value();
       }
     }
@@ -1632,10 +1805,14 @@ abstract final class AppNavigator {
     required DateTime end,
     required Set<String> categoryIds,
   }) {
-    pendingOverviewLook.value = (
+    void publish() => pendingOverviewLook.value = (
       start: start,
       end: end,
       categoryIds: categoryIds,
+    );
+    Future<void> pushOne() => rootPush<void>(
+      const CalendarOverviewPage(),
+      destination: const NavDestination(NavDestinationKind.calendarOverview),
     );
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1644,14 +1821,19 @@ abstract final class AppNavigator {
         (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
       if (index >= 0) {
+        if (!_mayUncover(routes, index)) {
+          // Not published first here: the page beneath would serve it.
+          final pushed = pushOne();
+          publish();
+          return pushed;
+        }
+        publish();
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
-    return rootPush<void>(
-      const CalendarOverviewPage(),
-      destination: const NavDestination(NavDestinationKind.calendarOverview),
-    );
+    publish();
+    return pushOne();
   }
 
   /// Whether the overview on [route] is the one a published
@@ -1717,7 +1899,7 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendarReport),
       );
-      if (index >= 0) {
+      if (index >= 0 && _mayUncover(routes, index)) {
         pendingReportLook.value = look;
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
@@ -1767,11 +1949,19 @@ abstract final class AppNavigator {
   /// would otherwise stack two editors of it — and otherwise root-pushes
   /// under the same stamp [toNoteEditor] uses, so the restore stack records
   /// it like any other note; [metadata] seeds the editor's title bar.
+  ///
+  /// Under a page or a sheet that may not go ([_mayUncover]) the live editor
+  /// stays as it is, for what a push would open over them is a second one.
+  ///
+  /// So too for one in a column of the Mac's shell, which [rootPush] finds
+  /// again there. A note the shell does not have is seated in it, where what
+  /// lies over the window may go, and opens over that otherwise.
   static Future<void> toNoteFromPlatform({
     required String folderId,
     required String noteId,
     NoteMetadata? metadata,
   }) {
+    final place = NavDestination.note(noteId: noteId, folderId: folderId);
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
@@ -1782,8 +1972,19 @@ abstract final class AppNavigator {
             destination.noteId == noteId;
       });
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        if (_mayUncover(routes, index)) {
+          _collapseOnto(navigator, routes, index);
+        }
         return Future<void>.value();
+      }
+      if (shell case final shell?) {
+        final isSeated = ShellColumn.values
+            .expand(shell.stackOf)
+            .any((entry) => place.isSamePlaceAs(entry.destination));
+        if (isSeated && !_mayUncover(routes, routes.indexWhere(shell.isHome))) {
+          return Future<void>.value();
+        }
+        _uncoverShell(navigator, routes);
       }
     }
     return rootPush<void>(
@@ -1792,7 +1993,7 @@ abstract final class AppNavigator {
         noteId: noteId,
         metadata: metadata,
       ),
-      destination: NavDestination.note(noteId: noteId, folderId: folderId),
+      destination: place,
     );
   }
 

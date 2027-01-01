@@ -17,7 +17,7 @@
 #   the row shows the line without.
 # - The arrows and All have no id, nor have the options' rows; All is spoken as
 #   what it does.
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 menu Edit --has "*Find in Note… ⌘F" --has "*Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
 tap id:editor-body

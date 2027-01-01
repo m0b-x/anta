@@ -49,6 +49,29 @@ final class SharedEventOpenNote extends SharedEventExit {
   const SharedEventOpenNote(this.note);
 }
 
+/// What can be done with a partner's event, wherever it is offered.
+enum SharedEventOffer { addAlert, openNote, copy }
+
+/// What a partner's event offers, in the order of the read sheet's rows, each
+/// with whether it answers yet. The sheet draws a row for each and the Mac's
+/// context menu a line, so neither can offer what the other does not.
+///
+/// [ownAlerts] is how many alerts of mine the event has and [shareAlerts] what
+/// may ring for it: under Off the offer stands and is dimmed. [note] is the
+/// linked note while it lies here as the partner's, and [isNoteLoading]
+/// whether that is still being asked.
+Map<SharedEventOffer, bool> sharedEventOffersOn({
+  required int ownAlerts,
+  required ShareAlerts shareAlerts,
+  required NoteMetadata? note,
+  bool isNoteLoading = false,
+}) => {
+  if (ownAlerts < kMaxAlertsPerEvent)
+    SharedEventOffer.addAlert: shareAlerts != ShareAlerts.off,
+  if (note != null || isNoteLoading) SharedEventOffer.openNote: note != null,
+  SharedEventOffer.copy: true,
+};
+
 /// A partner's event, read (share surfaces §6.9, the spec's §8): the sibling
 /// of `EventDetailSheet`, with the same chrome, groups and read rows, every
 /// action that would write the partner's event left out, and my own alerts
@@ -139,8 +162,11 @@ class SharedEventSheet extends StatefulWidget {
   /// The detail sheet's sub-sheet shape: content-tall, clamped at the
   /// editor's height, the route's own drag, no guard — nothing here can be
   /// lost, since every alert is written as it is made.
+  ///
+  /// [anchor] is [showFormSheet]'s: the title or the card that was clicked.
   static Future<SharedEventExit?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required CalendarEvent event,
     required DateTime day,
     required PartnerLook partner,
@@ -163,28 +189,37 @@ class SharedEventSheet extends StatefulWidget {
     return showFormSheet<SharedEventExit>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       // The sheet resizes while open — an alert added through the alert
       // sheet, a change by the partner — so its semantics geometry is
       // re-read once the route above has left.
       builder: (_) => FormSheetSemanticsRefresh(
-        child: SharedEventSheet(
-          event: event,
-          day: day,
-          partner: partner,
-          colorPalette: colorPalette,
-          changes: changes,
-          shareAlerts: shareAlerts,
-          alertSettings: alertSettings,
-          onAlertsChanged: onAlertsChanged,
-          onCopy: onCopy,
-          onOpenWikiLink: onOpenWikiLink,
-          resolveNote: resolveNote,
-          ownAlerts: ownAlerts,
-          caption: caption,
+        child: Builder(
+          builder: (context) => FormPopoverName(
+            title: _titleOf(AppLocalizations.of(context)!, partner),
+            child: SharedEventSheet(
+              event: event,
+              day: day,
+              partner: partner,
+              colorPalette: colorPalette,
+              changes: changes,
+              shareAlerts: shareAlerts,
+              alertSettings: alertSettings,
+              onAlertsChanged: onAlertsChanged,
+              onCopy: onCopy,
+              onOpenWikiLink: onOpenWikiLink,
+              resolveNote: resolveNote,
+              ownAlerts: ownAlerts,
+              caption: caption,
+            ),
+          ),
         ),
       ),
     );
   }
+
+  static String _titleOf(AppLocalizations l10n, PartnerLook partner) =>
+      l10n.shareFromPartner(ShareCopy.partnerName(l10n, partner.name));
 
   @override
   State<SharedEventSheet> createState() => _SharedEventSheetState();
@@ -464,6 +499,13 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
     );
     final priority = _facts.priorityRow(l10n);
     final note = _note;
+    final offers = sharedEventOffersOn(
+      ownAlerts: _alerts.length,
+      shareAlerts: _shareAlerts,
+      note: note,
+      isNoteLoading: _noteLoading,
+    );
+    final offersNote = offers.containsKey(SharedEventOffer.openNote);
     return Semantics(
       container: true,
       identifier: SemanticsIds.sharedEventSheet,
@@ -478,7 +520,7 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
             leadingIcon: Icons.close_rounded,
             leadingTooltip: l10n.close,
             onLeading: () => _close(null),
-            title: l10n.shareFromPartner(name),
+            title: SharedEventSheet._titleOf(l10n, widget.partner),
             scrolled: _headerScrolled,
             trailing: const SizedBox.shrink(),
             stackTitleAtLargeText: true,
@@ -537,12 +579,12 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
                   // partner shares, opened read-only; any other link shows
                   // no row at all, never "Not found". While the lookup is
                   // out it stands empty and inert.
-                  if (priority != null || note != null || _noteLoading) ...[
+                  if (priority != null || offersNote) ...[
                     FormSectionLabel(text: l10n.eventSectionDetails),
                     FormRowGroup(
                       children: [
                         ?priority,
-                        if (note != null || _noteLoading)
+                        if (offersNote)
                           FormPickerRow(
                             glyph: Icons.sticky_note_2_outlined,
                             identifier: SemanticsIds.sharedEventNote,

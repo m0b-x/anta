@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -35,6 +36,7 @@ import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/markdown_preview_bloc_view.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
 import 'package:anta/widgets/note_editor_chrome.dart';
+import 'package:anta/widgets/note_overflow_menu.dart';
 import 'package:anta/widgets/note_search_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
@@ -262,6 +264,11 @@ void main() {
     expect(editor.focusNode.hasFocus, isTrue);
   }
 
+  /// What the note's bar keeps free at its end: the window's search field's
+  /// place beside a notes list, its own room elsewhere.
+  double actionsEnd(WidgetTester tester) =>
+      math.max(12, ToolbarEnds.of(tester.element(bar)).trailing);
+
   group('the toolbar', () {
     testNote('has the numbers of the spec', (tester) async {
       await allowPreview(tester);
@@ -300,7 +307,7 @@ void main() {
         Icons.share_outlined,
         Icons.more_vert,
       ].map(barButton).toList();
-      var end = column.right - 12;
+      var end = column.right - actionsEnd(tester);
       for (final button in buttons.reversed) {
         final rect = tester.getRect(button);
         expect(rect.size, const Size.square(28));
@@ -1636,6 +1643,37 @@ void main() {
       expect(find.byType(VocabularySuggestionBar), findsOne);
     });
 
+    /// Whether each entry of the open menu can be told from the next: what
+    /// it draws ends short of its edges.
+    void expectAir(WidgetTester tester) {
+      final entries = find.byWidgetPredicate((each) => each is PopupMenuItem);
+      expect(entries, findsAtLeast(2));
+      for (final entry in entries.evaluate()) {
+        final box = tester.getRect(find.byWidget(entry.widget));
+        final words = find.descendant(
+          of: find.byWidget(entry.widget),
+          matching: find.byType(RichText),
+        );
+        for (var i = 0; i < words.evaluate().length; i++) {
+          final drawn = tester.getRect(words.at(i));
+          expect(drawn.top - box.top, greaterThanOrEqualTo(4));
+          expect(box.bottom - drawn.bottom, greaterThanOrEqualTo(4));
+        }
+      }
+    }
+
+    testNote('has air round every entry of its ⋮ menu at a zoom of 2.0', (
+      tester,
+    ) async {
+      await mount(tester);
+      zoom.value = 2;
+      await tester.pump();
+      await click(tester, find.byType(NoteOverflowMenu));
+      expectAir(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
     testNote('opens its heading menu under the button at every size', (
       tester,
     ) async {
@@ -1662,6 +1700,7 @@ void main() {
           greaterThanOrEqualTo(tester.getRect(heading).bottom),
         );
         expect(surface.bottom, lessThanOrEqualTo(_narrow.height));
+        expectAir(tester);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
       }
@@ -2627,7 +2666,7 @@ void main() {
                 expect(tester.getSize(bar), Size(column.width, 52));
                 expect(
                   tester.getRect(barButton(Icons.more_vert)).right,
-                  column.right - 12,
+                  column.right - actionsEnd(tester),
                 );
               }
               await SeatedEditorHarness.unmount(tester);

@@ -36,6 +36,16 @@ mixin _CalendarResolvers on _CalendarViewBase {
         showMoney: layers.money,
         partner: _partnerLook,
       );
+      _titlesResolver = MacLayout.active
+          ? DayTitlesResolver.defaults(
+              l10n,
+              missedDisplay: missed,
+              showHolidays: layers.holidays,
+              showFasting: layers.fasting,
+              showMoney: layers.money,
+              partner: _partnerLook,
+            )
+          : null;
       _barsL10n = l10n;
       _barsMissedDisplay = missed;
       _barsRailActive = railActive;
@@ -96,6 +106,8 @@ mixin _CalendarResolvers on _CalendarViewBase {
     _barsOutputCache.clear();
     _tintOutputCache.clear();
     _railOutputCache.clear();
+    _titlesOutputCache.clear();
+    _titleCells.clear();
   }
 
   void _evictColdResolverOutputs(DateTime focusedDay) {
@@ -105,5 +117,7 @@ mixin _CalendarResolvers on _CalendarViewBase {
     _barsOutputCache.removeWhere(cold);
     _tintOutputCache.removeWhere(cold);
     _railOutputCache.removeWhere(cold);
+    _titlesOutputCache.removeWhere(cold);
+    _titleCells.removeWhere((at, _) => cold(at.day, null));
   }
 }

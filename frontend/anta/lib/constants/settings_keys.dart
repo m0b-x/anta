@@ -468,6 +468,10 @@ class SettingsKeys {
   /// [macTextZoom] is, for the same reason, and read by no phone either.
   static const String macSidebarHidden = 'mac_sidebar_hidden';
 
+  /// Whether the user put the Mac Calendar's day column away
+  /// (`DayColumnHidden`), kept as [macSidebarHidden] is.
+  static const String macDayColumnHidden = 'mac_day_column_hidden';
+
   /// Retired in favour of [lastLocationStack], which can express a chain of
   /// any depth instead of one folder plus one note. Kept only so
   /// `SettingsService` can migrate an existing install's value on first read

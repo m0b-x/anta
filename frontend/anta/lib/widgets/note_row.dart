@@ -9,13 +9,17 @@ import '../bloc/import_export/import_export_bloc.dart';
 import '../bloc/import_export/import_export_event.dart';
 import '../bloc/optimized_note/optimized_note_bloc.dart';
 import '../bloc/optimized_note/optimized_note_event.dart';
+import '../constants/app_colors.dart';
 import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../controllers/list_commands.dart';
 import '../controllers/note_chart_door.dart';
 import '../controllers/selection_controller.dart';
 import '../controllers/shared_note_copy.dart';
 import '../l10n/app_localizations.dart';
+import '../models/item_label.dart';
 import '../models/label_style.dart';
 import '../models/movable_item.dart';
 import '../models/note_metadata.dart';
@@ -28,6 +32,8 @@ import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
 import 'app_dialogs.dart';
 import 'content_rows.dart';
+import 'cut_text_tooltip.dart';
+import 'flat_row.dart';
 import 'label_dot.dart';
 import 'label_swatch_strip.dart';
 import 'note_export_dialog.dart';
@@ -61,7 +67,7 @@ String formatRowDate({
 /// [showPreview] is on. The preview text is used as the note service produced
 /// it — a money-ledger line keeps whatever figures it was stored with, and
 /// nothing here re-parses it.
-class NoteRow extends StatelessWidget {
+class NoteRow extends StatelessWidget implements ListRow {
   final NoteMetadata metadata;
   final String folderId;
   final RowGroupPosition groupPosition;
@@ -89,6 +95,20 @@ class NoteRow extends StatelessWidget {
   /// a shared folder is not, its folder is.
   final PartnerLook? partnerLook;
 
+  /// Draws the row flat, for a list in a column of the Mac's shell; null is
+  /// the card.
+  final FlatRow? flat;
+
+  /// Opens the menu of a flat row, which takes no long press.
+  final RowMenuOpener? onMenu;
+
+  /// Handed a click on a flat row and what it opens, for the page to say what
+  /// it means: a key can be held with it. Null opens the note.
+  final RowClick? onClick;
+
+  /// Told as what is picked is lifted by this flat row and let go.
+  final ValueChanged<bool>? onDrag;
+
   const NoteRow({
     super.key,
     required this.metadata,
@@ -104,7 +124,33 @@ class NoteRow extends StatelessWidget {
     this.onLongPressItem,
     this.onTapInSelection,
     this.partnerLook,
+    this.flat,
+    this.onMenu,
+    this.onClick,
+    this.onDrag,
   });
+
+  @override
+  String get id => metadata.id;
+
+  @override
+  bool get isTheirs => metadata.fromPartner;
+
+  @override
+  ItemLabel get label => metadata.label;
+
+  /// Opens the note, from a [context] of the page or of the row.
+  @override
+  void open(BuildContext context) => unawaited(
+    AppNavigator.toNoteEditorInstant(
+      context,
+      folderId: folderId,
+      noteId: metadata.id,
+      metadata: metadata,
+    ).then((_) {
+      if (context.mounted) onReturn();
+    }),
+  );
 
   /// The sheet's way to the note's chart, one for every row: its guard then
   /// holds across rows too. A suite records what it is asked.
@@ -150,42 +196,59 @@ class NoteRow extends StatelessWidget {
     final path = pathLabel;
     final mark = RowShareMark.forNote(metadata, partnerLook, l10n);
     Widget labelled(Widget content) => mark?.labelled(content) ?? content;
+    final flat = this.flat;
+    final isFlat = flat != null;
+    final isFilled = isSelected || (flat?.isCurrent ?? false);
+    final onRow = isFlat && isFilled
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurface;
+    Widget inFull(Text text) => isFlat ? CutTextTooltip(child: text) : text;
 
     final row = ContentRowShell(
       position: groupPosition,
-      isSelected: isSelected,
+      isSelected: isFilled,
+      isFlat: isFlat,
+      flat: flat,
+      dividerIndent: isFlat
+          ? ShellMetrics.listRowInset
+          : RowMetrics.dividerIndentPlain,
       edgeStripe: decoration.stripeColor,
       edgeStripeSemantics: decoration.stripeSemantics,
+      onSecondaryClick: onMenu == null ? null : openMenu,
       child: InkWell(
-        onTap: isSelecting
+        hoverColor: isFlat && isFilled ? flatRowFilledHover(colorScheme) : null,
+        focusColor: isFlat ? Colors.transparent : null,
+        canRequestFocus: !isFlat,
+        onTap: isFlat && onClick != null
+            ? () => onClick!(() => open(context))
+            : isSelecting
             ? () => onTapInSelection?.call(ref)
+            : () => open(context),
+        onLongPress: isFlat
+            ? null
             : () {
-                AppNavigator.toNoteEditorInstant(
-                  context,
-                  folderId: folderId,
-                  noteId: metadata.id,
-                  metadata: metadata,
-                ).then((_) {
-                  if (context.mounted) onReturn();
-                });
+                if (isSelecting) {
+                  onTapInSelection?.call(ref);
+                } else {
+                  _showActionSheet(context);
+                }
               },
-        onLongPress: () {
-          if (isSelecting) {
-            onTapInSelection?.call(ref);
-          } else {
-            _showActionSheet(context);
-          }
-        },
         child: labelled(
           ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: RowMetrics.twoLineMinHeight,
             ),
             child: Padding(
-              padding: RowMetrics.twoLinePadding,
+              padding: !isFlat
+                  ? RowMetrics.twoLinePadding
+                  : isReorderMode
+                  ? ShellMetrics.listTwoLinePadding.copyWith(
+                      right: ShellMetrics.listHandleGap,
+                    )
+                  : ShellMetrics.listTwoLinePadding,
               child: Row(
                 children: [
-                  if (isSelected) ...[
+                  if (isSelected && !isFlat) ...[
                     Icon(
                       Icons.check_circle,
                       size: RowMetrics.glyphSize,
@@ -200,29 +263,43 @@ class NoteRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (path != null)
+                          inFull(
+                            Text(
+                              path.isEmpty ? ' ' : path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: RowMetrics.pathLaneFontSize,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        inFull(
                           Text(
-                            path.isEmpty ? ' ' : path,
+                            metadata.title.isEmpty
+                                ? l10n.untitledNote
+                                : metadata.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: RowMetrics.pathLaneFontSize,
-                              color: colorScheme.onSurfaceVariant,
+                              fontSize: RowMetrics.titleFontSize,
+                              fontWeight: FontWeight.w500,
+                              color: onRow,
                             ),
-                          ),
-                        Text(
-                          metadata.title.isEmpty
-                              ? l10n.untitledNote
-                              : metadata.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: RowMetrics.titleFontSize,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.onSurface,
                           ),
                         ),
                         const SizedBox(height: RowMetrics.lineGap),
-                        _buildSecondLine(context, l10n, colorScheme, mark),
+                        _buildSecondLine(
+                          context,
+                          l10n,
+                          colorScheme,
+                          mark?.inlineFace(
+                            ground: isFlat && isFilled
+                                ? colorScheme.rowGroup
+                                : null,
+                          ),
+                          onRow,
+                        ),
                       ],
                     ),
                   ),
@@ -230,7 +307,9 @@ class NoteRow extends StatelessWidget {
                     SizedBox(width: RowMetrics.gap),
                     LabelDot(label: metadata.label),
                   ],
-                  if (isReorderMode) ...[
+                  if (isReorderMode && isFlat)
+                    FlatRowHandle(index: index ?? 0)
+                  else if (isReorderMode) ...[
                     SizedBox(width: RowMetrics.gap),
                     Semantics(
                       container: true,
@@ -254,20 +333,19 @@ class NoteRow extends StatelessWidget {
     );
 
     Widget result = row;
-    if (isSelecting && isSelected) {
-      result = LongPressDraggable<Set<MovableItemRef>>(
-        data: selection!.items,
-        delay: const Duration(milliseconds: 250),
-        feedback: Material(
-          color: Colors.transparent,
-          child: DragFeedbackChip(count: selection!.count),
-        ),
-        childWhenDragging: Opacity(opacity: 0.4, child: row),
+    if (flat != null) {
+      result = PickedRowDrag(
+        items: isSelected ? selection!.items : null,
+        isDragged: isMultiDragging && isSelected,
+        onDrag: onDrag,
+        flat: flat,
         child: row,
       );
+    } else if (isSelecting && isSelected) {
+      result = SelectionDraggable(items: selection!.items, child: row);
     }
 
-    if (isMultiDragging && isSelected) {
+    if (isMultiDragging && isSelected && !isFlat) {
       result = AnimatedScale(
         duration: const Duration(milliseconds: 150),
         scale: 0.96,
@@ -279,6 +357,14 @@ class NoteRow extends StatelessWidget {
       );
     }
 
+    if (flat != null) {
+      return FlatRowNode(
+        flat: flat,
+        identifier: SemanticsIds.browserRow(metadata.id),
+        isSelected: isFilled,
+        child: result,
+      );
+    }
     // A container, not a merge: the drag handle stays a node of its own.
     return Semantics(
       container: true,
@@ -290,13 +376,13 @@ class NoteRow extends StatelessWidget {
   /// The date, then the preview it introduces. One [Text.rich] rather than
   /// two widgets so the pair shares a single line and a single ellipsis: the
   /// date is what the row always says, and the preview is what fills whatever
-  /// is left of the line. The partner's face, when [mark] draws one, leads
-  /// it.
+  /// is left of the line. The partner's [face], when there is one, leads it.
   Widget _buildSecondLine(
     BuildContext context,
     AppLocalizations l10n,
     ColorScheme colorScheme,
-    RowShareMark? mark,
+    InlineSpan? face,
+    Color dateColor,
   ) {
     final date = formatRowDate(
       date: metadata.updatedAt,
@@ -314,13 +400,10 @@ class NoteRow extends StatelessWidget {
     return Text.rich(
       TextSpan(
         children: [
-          ?mark?.inlineFace(),
+          ?face,
           TextSpan(
             text: date,
-            style: TextStyle(
-              fontWeight: FontWeight.w500,
-              color: colorScheme.onSurface,
-            ),
+            style: TextStyle(fontWeight: FontWeight.w500, color: dateColor),
           ),
           if (preview.isNotEmpty) TextSpan(text: ' · $preview'),
         ],
@@ -342,13 +425,10 @@ class NoteRow extends StatelessWidget {
   /// act of its own: "Copy to my notes" (ff).
   void _showActionSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final enterSelection = onLongPressItem;
-    final ref = _refFor(context);
-    final theirs = metadata.fromPartner;
     showRowActionSheet(
       context,
       title: metadata.title.isEmpty ? l10n.untitledNote : metadata.title,
-      headerBuilder: (sheetContext) => theirs
+      headerBuilder: (sheetContext) => metadata.fromPartner
           ? SharedReadOnlyLine(
               partner: partnerLook?.partner,
               text: l10n.shareOnlyPartnerChanges(
@@ -360,94 +440,154 @@ class NoteRow extends StatelessWidget {
               value: metadata.label,
               onChanged: (label) {
                 Navigator.of(sheetContext).pop();
-                if (label == metadata.label) return;
-                context.read<OptimizedNoteBloc>().add(
-                  SetOptimizedNoteLabel(noteId: metadata.id, label: label),
-                );
+                setLabel(context, label);
               },
             ),
-      actions: [
-        if (enterSelection != null || theirs)
-          RowAction(
-            icon: Icons.check_circle_outline,
-            label: l10n.select,
-            identifier: SemanticsIds.rowActionSelect,
-            enabled: !theirs,
-            onSelected: () => enterSelection?.call(ref),
-          ),
-        RowAction(
-          icon: Icons.edit_rounded,
-          label: l10n.rename,
-          identifier: SemanticsIds.rowActionRename,
-          enabled: !theirs,
-          onSelected: () => _showRenameDialog(context),
-        ),
-        RowAction(
-          icon: Icons.drive_file_move_outlined,
-          label: l10n.moveToFolder,
-          identifier: SemanticsIds.rowActionMove,
-          enabled: !theirs,
-          onSelected: () => MoveCoordinator.moveNote(
-            context,
-            metadata: metadata,
-            currentFolderId: folderId,
-          ),
-        ),
-        RowAction(
-          icon: Icons.share_rounded,
-          label: l10n.shareNote,
-          identifier: SemanticsIds.rowActionSendCopy,
-          enabled: !theirs,
-          onSelected: () => _showExportFormatDialog(context),
-        ),
-        // Absent, not off, on her note: it is never read into a chart (M).
-        if (!theirs)
-          RowAction(
-            icon: Icons.show_chart_rounded,
-            label: l10n.chart,
-            identifier: SemanticsIds.noteRowChart,
-            onSelected: () => unawaited(
-              chartDoor.open(
-                context,
-                noteId: metadata.id,
-                title: metadata.title,
-              ),
-            ),
-          ),
-        if (theirs)
-          RowAction(
-            icon: Icons.content_copy_rounded,
-            label: l10n.sharedNoteCopy,
-            identifier: SemanticsIds.rowActionCopyToMine,
-            onSelected: () => unawaited(
-              copySharedNoteToMine(
-                context,
-                metadata,
-                partnerName: partnerLook?.name,
-              ),
-            ),
-          ),
-        RowAction(
-          icon: Icons.delete_rounded,
-          label: l10n.delete,
-          identifier: SemanticsIds.rowActionDelete,
-          isDestructive: true,
-          enabled: !theirs,
-          onSelected: () => _confirmDelete(context),
-        ),
-      ],
+      actions: _actions(context, isThere: () => context.mounted),
     );
   }
 
-  void _showExportFormatDialog(BuildContext context) async {
+  /// The row's own menu at the pointer, on the Mac. What a menu cannot hold,
+  /// the sheet's strip, is an entry of it.
+  @override
+  void openMenu(Offset at) => onMenu?.call(
+    at,
+    (page, isThere) => _actions(
+      page,
+      isThere: isThere,
+      onLabel: () => unawaited(
+        flat?.rings.whileMenu(
+          metadata.id,
+          () => _chooseLabel(page, at: at, isThere: isThere),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _chooseLabel(
+    BuildContext context, {
+    required Offset at,
+    required ValueGetter<bool> isThere,
+  }) async {
+    final label = await showLabelMenu(context, at: at, value: metadata.label);
+    if (label == null || !context.mounted || !isThere()) return;
+    setLabel(context, label);
+  }
+
+  @override
+  void setLabel(BuildContext context, ItemLabel label) {
+    if (label == metadata.label) return;
+    context.read<OptimizedNoteBloc>().add(
+      SetOptimizedNoteLabel(noteId: metadata.id, label: label),
+    );
+  }
+
+  /// What the sheet and the menu offer, from a [context] that outlives what is
+  /// chosen, while [isThere] says the note is still in the list. [onLabel] is
+  /// the menu's, for the sheet has its colour strip.
+  List<RowAction> _actions(
+    BuildContext context, {
+    required ValueGetter<bool> isThere,
+    VoidCallback? onLabel,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final enterSelection = onLongPressItem;
+    final ref = _refFor(context);
+    final theirs = metadata.fromPartner;
+    return [
+      if (enterSelection != null || theirs)
+        RowAction(
+          icon: Icons.check_circle_outline,
+          label: l10n.select,
+          identifier: SemanticsIds.rowActionSelect,
+          enabled: !theirs,
+          onSelected: () => enterSelection?.call(ref),
+        ),
+      RowAction(
+        icon: Icons.edit_rounded,
+        label: l10n.rename,
+        identifier: SemanticsIds.rowActionRename,
+        enabled: !theirs,
+        onSelected: () => unawaited(rename(context, isThere)),
+      ),
+      if (onLabel != null)
+        RowAction(
+          icon: Icons.label_outline_rounded,
+          label: l10n.labelAction,
+          identifier: SemanticsIds.rowActionLabel,
+          enabled: !theirs,
+          onSelected: onLabel,
+        ),
+      RowAction(
+        icon: Icons.drive_file_move_outlined,
+        label: l10n.moveToFolder,
+        identifier: SemanticsIds.rowActionMove,
+        enabled: !theirs,
+        onSelected: () => move(context, isThere),
+      ),
+      RowAction(
+        icon: Icons.share_rounded,
+        label: l10n.shareNote,
+        identifier: SemanticsIds.rowActionSendCopy,
+        enabled: !theirs,
+        onSelected: () => sendCopy(context, isThere),
+      ),
+      // Absent, not off, on her note: it is never read into a chart (M).
+      if (!theirs)
+        RowAction(
+          icon: Icons.show_chart_rounded,
+          label: l10n.chart,
+          identifier: SemanticsIds.noteRowChart,
+          onSelected: () => unawaited(
+            chartDoor.open(context, noteId: metadata.id, title: metadata.title),
+          ),
+        ),
+      if (theirs)
+        RowAction(
+          icon: Icons.content_copy_rounded,
+          label: l10n.sharedNoteCopy,
+          identifier: SemanticsIds.rowActionCopyToMine,
+          onSelected: () => unawaited(
+            copySharedNoteToMine(
+              context,
+              metadata,
+              partnerName: partnerLook?.name,
+              isThere: isThere,
+            ),
+          ),
+        ),
+      RowAction(
+        icon: Icons.delete_rounded,
+        label: l10n.delete,
+        identifier: SemanticsIds.rowActionDelete,
+        isDestructive: true,
+        enabled: !theirs,
+        onSelected: () => confirmDelete(context, isThere),
+      ),
+    ];
+  }
+
+  @override
+  void move(BuildContext context, ValueGetter<bool> isThere) => unawaited(
+    MoveCoordinator.moveNote(
+      context,
+      metadata: metadata,
+      currentFolderId: folderId,
+      isThere: isThere,
+    ),
+  );
+
+  @override
+  void sendCopy(BuildContext context, ValueGetter<bool> isThere) async {
     final format = await NoteExportDialog.chooseFormat(context);
-    if (format == null || !context.mounted) return;
+    if (format == null || !context.mounted || !isThere()) return;
     context.read<ImportExportBloc>().add(
       ExportNoteRequested(metadata: metadata, format: format, share: true),
     );
   }
 
-  void _showRenameDialog(BuildContext context) async {
+  @override
+  Future<bool> rename(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final name = await AppDialogs.textInput(
       context,
@@ -455,9 +595,11 @@ class NoteRow extends StatelessWidget {
       hintText: l10n.enterNewName,
       initialValue: metadata.title,
     );
-    if (name == null || !context.mounted) return;
+    if (name == null || !context.mounted || !isThere()) return false;
     final trimmed = name.trim();
-    if (trimmed.toLowerCase() == metadata.title.trim().toLowerCase()) return;
+    if (trimmed.toLowerCase() == metadata.title.trim().toLowerCase()) {
+      return false;
+    }
     if (trimmed.isNotEmpty) {
       final exists = await GetIt.I<NoteStorageService>()
           .noteTitleExistsInFolder(
@@ -465,23 +607,25 @@ class NoteRow extends StatelessWidget {
             title: trimmed,
             excludeId: metadata.id,
           );
-      if (!context.mounted) return;
+      if (!context.mounted || !isThere()) return false;
       if (exists) {
         CustomSnackbar.showError(context, l10n.noteTitleAlreadyExists(trimmed));
-        return;
+        return false;
       }
     }
     context.read<OptimizedNoteBloc>().add(
       UpdateOptimizedNote(noteId: metadata.id, title: trimmed),
     );
+    return true;
   }
 
   /// Asks first unless "Confirm before delete" is off (record D24).
-  void _confirmDelete(BuildContext context) async {
+  @override
+  void confirmDelete(BuildContext context, ValueGetter<bool> isThere) async {
     final l10n = AppLocalizations.of(context)!;
     final settings = await SettingsService.getInstance();
     final confirm = await settings.getConfirmDelete();
-    if (!context.mounted) return;
+    if (!context.mounted || !isThere()) return;
     if (confirm) {
       final confirmed = await AppDialogs.confirm(
         context,
@@ -492,7 +636,7 @@ class NoteRow extends StatelessWidget {
         confirmText: l10n.delete,
         isDestructive: true,
       );
-      if (!confirmed || !context.mounted) return;
+      if (!confirmed || !context.mounted || !isThere()) return;
     }
     context.read<OptimizedNoteBloc>().add(DeleteOptimizedNote(metadata.id));
   }

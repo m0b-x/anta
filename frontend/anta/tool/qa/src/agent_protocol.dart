@@ -233,8 +233,9 @@ abstract final class AgentWindowActions {
   /// The key [AgentKeys.name], one of [agentWindowKeys], under
   /// [AgentKeys.modifiers], through AppKit's event queue and with the focused
   /// field on the platform's own text input: the way a menu's shortcut (⌘Q
-  /// among them), an Escape and a Return go. Refused while the window is not
-  /// key, unless ⌘ is held: the menu bar takes those for the app.
+  /// among them), an Escape and a Return go. Held down for [AgentKeys.holdMs]
+  /// it repeats, as a keyboard's does. Refused while the window is not key,
+  /// unless ⌘ is held: the menu bar takes those for the app.
   static const String key = 'key';
 
   /// Makes the content [AgentKeys.width] by [AgentKeys.height] points, both

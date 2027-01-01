@@ -13,9 +13,9 @@ import 'shell_back_button.dart';
 /// the toolbar line, in logical pixels along the text's direction.
 ///
 /// The shell gives each column its own: the leading one has the window's three
-/// buttons and Show Sidebar over it while the sidebar is away. Nothing is
-/// reserved at a [trailing] end yet, and a bar reads both all the same, so
-/// that what comes to stand there moves no bar's code.
+/// buttons and Show Sidebar over it while the sidebar is away, and the detail
+/// the window's search field at its [trailing] end while a notes list is
+/// beside it.
 ///
 /// A page over the whole window is in no column and has the three buttons over
 /// it too. Its route says so ([of]) rather than one of these around the
@@ -90,7 +90,9 @@ extension ColumnToolbar on ShellColumn {
 /// theme, so that a page's raw `AppBar` has it too where it says nothing else:
 /// the title at the start whatever stands after it, where macOS centres one
 /// beside fewer than two actions; the end the last action keeps; the glyphs of
-/// Hide and Show Sidebar.
+/// Hide and Show Sidebar. Its text, the actions' too, follows the zoom up to
+/// [ShellMetrics.toolbarMaxTextScale], and its tooltips all the way; a bar whose
+/// `bottom` is to follow it further hands that the page's own scale.
 ///
 /// [child] itself where nothing is ever reserved: on the phone and in a panel.
 /// Elsewhere the padding is there at zero too, or the bar would be built anew,
@@ -115,14 +117,17 @@ class ToolbarEndsInset extends StatelessWidget {
     final (:leading, :trailing) = ToolbarEnds.of(context);
     final media = MediaQuery.of(context);
     final ends = EdgeInsetsDirectional.only(start: leading, end: trailing);
+    final column = ShellSeat.of(context)?.seat.column;
     return MediaQuery(
       data: media.copyWith(
         padding: media.padding + ends.resolve(Directionality.of(context)),
+        textScaler: column == null
+            ? null
+            : media.textScaler.clamp(
+                maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+              ),
       ),
-      child: switch (ShellSeat.of(context)?.seat.column) {
-        null => child,
-        final column => _seated(context, column, trailing),
-      },
+      child: column == null ? child : _seated(context, column, trailing),
     );
   }
 
@@ -140,7 +145,38 @@ class ToolbarEndsInset extends StatelessWidget {
           end: ToolbarEnds.beyond(column.toolbarPadding.end, trailing),
         ),
       ),
-      child: child,
+      child: TooltipTheme(data: _tooltips(context), child: child),
+    );
+  }
+
+  /// What Material draws a desktop's tooltip at, which it says nowhere.
+  static const double _tooltipFontSize = 12;
+
+  /// A tooltip takes its text scale where it is raised, not where it is drawn:
+  /// past the bar's clamp its text is made larger by as much as the clamp
+  /// takes, for it stands over the page, and is where a cut title is whole.
+  ///
+  /// A menu or a dialog opened from the bar takes this theme along and not the
+  /// clamp, so a tooltip in one would be too large past it: none has any.
+  static TooltipThemeData _tooltips(BuildContext context) {
+    final tooltips = TooltipTheme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final theme = Theme.of(context);
+    final style =
+        tooltips.textStyle ??
+        theme.textTheme.bodyMedium!.copyWith(
+          color: theme.brightness == Brightness.dark
+              ? Colors.black
+              : Colors.white,
+          fontSize: _tooltipFontSize,
+        );
+    final size = style.fontSize ?? _tooltipFontSize;
+    final whole = scaler.scale(size);
+    if (whole <= size * ShellMetrics.toolbarMaxTextScale) return tooltips;
+    return tooltips.copyWith(
+      textStyle: style.copyWith(
+        fontSize: whole / ShellMetrics.toolbarMaxTextScale,
+      ),
     );
   }
 }

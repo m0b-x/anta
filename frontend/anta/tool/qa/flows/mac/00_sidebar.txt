@@ -2,13 +2,19 @@
 # lists' in a list column with an empty one after it, and a second click on
 # the row stacks no page over it: the sidebar is still there after each, which
 # a page over the section would cover.
-# - Root is told by its button for a new folder: a folder has the one for a
-#   new note too, and no other page of the sidebar has either.
+# - Root is told by its button for a new folder beside its two folders: the
+#   other lists have no such button, and a folder other rows.
 # - That the section was not opened anew either is proven for three of them,
 #   by something a fresh opening does not have: Overview's open search,
 #   Report's month before this one, and Root's selection. For the others a
 #   section built again would look the same, and pass.
-expect id:sidebar-list id:shell-list id:shell-detail id:create-folder "Money" "Training" --absent id:shell-content --absent id:create-note
+# - The sidebar lists the folders too, before the list does: a folder's row in
+#   the list is the second match of its name.
+# - Report steps to another month only once it has loaded, which its footer
+#   says, and the month read afterwards must be another one than before.
+expect id:sidebar-list id:shell-list id:shell-detail id:create-folder id:create-note "No note open" --absent id:shell-content --absent id:nav-menu
+wait "Money" --nth 1
+wait "Training" --nth 1
 expect id:sidebar-all-notes id:sidebar-recent --absent id:drawer-all-notes --absent id:drawer-recent
 tap id:sidebar-calendar --wait id:calendar-month-title
 tap id:sidebar-calendar
@@ -18,8 +24,10 @@ tap id:overview-search-open --wait id:overview-search
 tap id:sidebar-calendar-overview
 expect id:overview-search id:sidebar-calendar-overview
 tap id:sidebar-calendar-report --wait id:report-nav-title
+scroll-to id:report-show-list --in id:report-body --max 30
+text id:report-nav-title --match "^.+" --capture now
 tap id:report-nav-previous
-text id:report-nav-title --match "^.+" --capture month
+text id:report-nav-title --match "^(?!{{var:now}}).+" --capture month
 tap id:sidebar-calendar-report
 expect id:report-nav-title "{{var:month}}" id:sidebar-calendar-report
 tap id:sidebar-calendar-checks --wait id:checks-nav-title
@@ -31,11 +39,9 @@ expect id:category-section-in-use id:sidebar-calendar-categories
 tap id:sidebar-alerts --wait id:settings-bar-alerts
 tap id:sidebar-alerts
 expect id:settings-bar-alerts id:sidebar-alerts
+tap id:sidebar-all-notes --wait id:all-notes-more
 tap id:sidebar-all-notes
-wait "All notes" --nth 1
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
-expect id:sidebar-all-notes "January" id:shell-list id:shell-detail
+expect id:all-notes-more id:sidebar-all-notes "January" id:shell-list id:shell-detail
 tap id:sidebar-recent
 wait "Recent" --nth 1
 tap id:sidebar-recent
@@ -49,8 +55,9 @@ tap id:sidebar-charts
 expect id:charts-title id:sidebar-charts
 tap id:sidebar-root --wait id:create-folder
 shot 00_root
-longpress "Money" --wait id:row-action-select
+click "Money" --nth 1 --secondary --wait id:row-action-select
 tap id:row-action-select --wait id:selection-label
 tap id:sidebar-root
-expect id:selection-label "Money" id:sidebar-root
+wait "Money" --nth 1
+expect id:selection-label id:sidebar-root
 errors --strict

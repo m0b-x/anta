@@ -75,10 +75,19 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
       _currentSortOrder == sortOrder &&
       !_currentOwnOnly;
 
+  /// Whether the list of [folderId] was asked for in another order since a
+  /// read in [sortOrder] set out. Events run concurrently, so that read can be
+  /// answered before the one in the new order, or after it, and then it would
+  /// be the old order that stays, or its failure in place of the new rows: it
+  /// is no answer any more.
+  bool _isReordered(String? folderId, NotesSortOrder sortOrder) =>
+      _currentFolderId == folderId && _currentSortOrder != sortOrder;
+
   Future<void> _onReturnToNotes(
     ReturnToNotes event,
     Emitter<OptimizedNoteState> emit,
   ) async {
+    final overtakesLoad = _isReordered(event.folderId, event.sortOrder);
     _currentFolderId = event.folderId;
     _currentSortOrder = event.sortOrder;
     _currentPageSize = event.pageSize;
@@ -101,8 +110,23 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
         ),
       );
     } catch (e, stackTrace) {
-      // The page keeps the rows it has; its next change or pull reads again.
       _logError('Failed to read notes on return', e, stackTrace);
+      // The page keeps the rows it has; its next change or pull reads again.
+      // It has none where it came back over its own load in another order,
+      // whose answer is none any more ([_isReordered]): the failure is the
+      // answer. One in this order is still to answer, and another folder's,
+      // where one bloc serves every page, took nothing from the page.
+      if (state case OptimizedNoteLoading(:final folderId)
+          when overtakesLoad &&
+              folderId == event.folderId &&
+              isAimedAt(event.folderId, event.sortOrder)) {
+        emit(
+          OptimizedNoteError(
+            'Failed to load notes: $e',
+            folderId: event.folderId,
+          ),
+        );
+      }
     }
   }
 
@@ -199,6 +223,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
               ownOnly: event.ownOnly,
             );
 
+      if (_isReordered(event.folderId, event.sortOrder)) return;
       _lastPaginatedNotes = paginatedNotes;
 
       emit(
@@ -209,6 +234,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
       );
     } catch (e, stackTrace) {
       _logError('Failed to load notes', e, stackTrace);
+      if (_isReordered(event.folderId, event.sortOrder)) return;
       emit(
         OptimizedNoteError(
           'Failed to load notes: $e',
@@ -241,8 +267,11 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
 
     // Counted up only once the page is actually in hand: a failed read used
     // to leave the counter advanced, so the next load-more skipped the page
-    // that had just been missed and the list lost twenty rows for good.
-    final nextPage = _currentPage + 1;
+    // that had just been missed and the list lost twenty rows for good. And
+    // counted from the list this extends, not from [_currentPage]: a refresh
+    // that set out before a page arrived and is answered after it leaves the
+    // list with fewer pages than were read.
+    final nextPage = currentState.paginatedNotes.currentPage + 1;
 
     try {
       final morePaginatedNotes = await _storageService.loadNotesPaginated(
@@ -485,11 +514,13 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
     Emitter<OptimizedNoteState> emit,
   ) async {
     final folderId = event.folderId ?? _currentFolderId;
+    final sortOrder = _currentSortOrder;
     final paginatedNotes = await _loadLoadedPages(
       folderId: folderId,
       pages: folderId == _currentFolderId ? _currentPage : 1,
     );
 
+    if (_isReordered(folderId, sortOrder)) return;
     _lastPaginatedNotes = paginatedNotes;
 
     emit(

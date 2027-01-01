@@ -185,12 +185,14 @@ void main() {
       read('File'),
       'New Note ⌘n · New Folder ⇧⌘n · New Event ⌥⌘n · '
       'New Event from Template ▸ | *Close Window ⌘w · Save ⌘s | '
+      'Rename… · Move to Folder… · Label ▸ | '
       'Import… · Send a Copy… · Export Events (.ics)…',
     );
     expect(
       read('Edit'),
-      'Undo ⌘z · Redo ⇧⌘z | Cut ⌘x · Copy ⌘c · Paste ⌘v · Select All ⌘a | '
-      'Search All Notes… ⌥⌘f · Find in Note… ⌘f · Find & Replace… · '
+      'Undo ⌘z · Redo ⇧⌘z | '
+      'Cut ⌘x · Copy ⌘c · Paste ⌘v · Delete ⌘⌫ · Select All ⌘a | '
+      '*Search All Notes… ⌥⌘f · Find in Note… ⌘f · Find & Replace… · '
       'Find Next ⌘g · Find Previous ⇧⌘g',
     );
     expect(
@@ -201,7 +203,8 @@ void main() {
     expect(
       read('View'),
       '*Hide Sidebar ⌃⌘s · Hide Day Column ⌥⌘i | '
-      'Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | Preview Note ⇧⌘p | '
+      'Month ⌘1 · 2 Weeks ⌘2 · Week ⌘3 | '
+      'Sort Notes By ▸ · Sort Folders By ▸ · Refresh ⌘r | Preview Note ⇧⌘p | '
       '*Zoom In ⌘+ · *Zoom Out ⌘- · *Actual Size ⌘0 | <toggleFullScreen>',
     );
     expect(
@@ -287,6 +290,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(line(submenu)['enabled'], isFalse);
     withdraw();
+  });
+
+  testWidgets('a line of a submenu carries the check of what is in use, and '
+      'one that says nothing about it carries none', (tester) async {
+    await pumpShell(tester);
+    int? inUse;
+    addTearDown(
+      commands.publish({
+        AppCommandId.sortNotes: AppCommandBinding.submenu(
+          children: () => [
+            (label: 'Name', invoke: () {}),
+            (label: 'Created', invoke: () {}),
+          ],
+          checkedChild: () => inUse,
+        ),
+        AppCommandId.newEventFromTemplate: AppCommandBinding.submenu(
+          children: () => [(label: 'Swim', invoke: () {})],
+        ),
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(checks, isEmpty);
+
+    for (final (at, name) in ['Name', 'Created'].indexed) {
+      inUse = at;
+      commands.refresh();
+      await tester.pumpAndSettle();
+      expect(checks.last, [
+        ['View', 'Sort Notes By', name],
+      ]);
+      expect(log.last, MacWindow.checkMenuItemsMethod);
+    }
+
+    final set = timesSet;
+    inUse = null;
+    commands.refresh();
+    await tester.pumpAndSettle();
+    expect(timesSet, set + 1, reason: 'new menus take the check off');
+    expect(checks, hasLength(2));
   });
 
   testWidgets('under a dialog the window\'s own two and what the field '
@@ -1007,6 +1049,7 @@ String _keys(Map<Object?, Object?> line) {
   final key = switch (LogicalKeyboardKey.findKeyByKeyId(trigger)) {
     LogicalKeyboardKey.arrowLeft => '←',
     LogicalKeyboardKey.arrowRight => '→',
+    LogicalKeyboardKey.backspace => '⌫',
     _ => String.fromCharCode(trigger),
   };
   return ' ${[if (modifiers & 8 != 0) '⌃', if (modifiers & 4 != 0) '⌥', if (modifiers & 2 != 0) '⇧', if (modifiers & 1 != 0) '⌘'].join()}$key';

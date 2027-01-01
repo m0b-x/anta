@@ -6,14 +6,14 @@
 # - It is read in the note's own text, which alone has the marks its lines
 #   begin with: the note's row shows the line too.
 # - 05_quit has the way out by a quit, 51_no_text_lost every one after another.
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 expect id:sidebar-list id:shell-list "# January" --absent "QA typed line"
 tap id:editor-body
 type "QA typed line"
 key enter
 tap id:sidebar-all-notes --wait-gone id:editor-body
-wait "All notes" --nth 1
+wait id:all-notes-more
 tap "January" --wait id:editor-body
 expect "# January"
 text "$= 1000 opening balance" --match "QA typed line"

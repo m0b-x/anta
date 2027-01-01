@@ -6,6 +6,7 @@ import '../constants/app_spacing.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_colors.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../models/day_summary_entry.dart';
@@ -13,8 +14,12 @@ import '../models/partner_look.dart';
 import '../utils/mark_verb_labels.dart';
 import '../utils/markdown_color_syntax.dart';
 import 'automation_id.dart';
+import 'click_areas.dart';
+import 'column_empty_state.dart';
 import 'event_alert_badge.dart';
+import 'event_anchor.dart';
 import 'event_avatar.dart';
+import 'event_card_text.dart';
 import 'markdown_inline_text.dart';
 
 /// Renders the calendar's bottom panel: a header naming the selected day
@@ -34,6 +39,14 @@ class DaySummaryPanel extends StatelessWidget {
   /// Called when the user taps an entry that carries a [CalendarEvent].
   /// Non-event entries (weekend, holiday) are non-interactive.
   final ValueChanged<CalendarEvent>? onEventTap;
+
+  /// In place of [onEventTap] where the event opens beside its card: with the
+  /// card's own context.
+  final void Function(CalendarEvent event, BuildContext anchor)? onEventTapFrom;
+
+  /// Called with where the Mac's right click on such an entry was; null on the
+  /// phone, whose row has no menu.
+  final void Function(CalendarEvent event, Offset at)? onEventMenu;
 
   /// Called when the user taps the "open linked note" affordance on an
   /// event that has a linked note (`event.noteId != null`).
@@ -56,19 +69,30 @@ class DaySummaryPanel extends StatelessWidget {
   /// How a partner's event rows are drawn, read once by the page.
   final PartnerLook partnerLook;
 
+  /// What is kept under the last row beyond the list's own padding: the
+  /// clearance of an add button that floats over it (see [AppSpacing]), or
+  /// less where none does.
+  final double tail;
+
   const DaySummaryPanel({
     super.key,
     required this.day,
     required this.entries,
     this.onEventTap,
+    this.onEventTapFrom,
+    this.onEventMenu,
     this.onOpenNote,
     this.onSuppressHoliday,
     this.onToggleMissed,
     this.colorPalette = MarkdownColorPalette.presets,
     this.partnerLook = const PartnerLook(),
+    this.tail = AppSpacing.fabClearance,
   });
 
   static final Map<String, DateFormat> _headerFormatCache = {};
+
+  /// Material's own for a [Card], said for the lines round one.
+  static const double _cardRadius = 12;
 
   /// Two-line subtitle: the scheduling line (recurrence · time) followed by
   /// the event's description rendered as markdown and clamped to two lines.
@@ -78,7 +102,6 @@ class DaySummaryPanel extends StatelessWidget {
     if (subtitle == null && description == null) return null;
     if (description == null) return Text(subtitle!);
 
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -89,9 +112,7 @@ class DaySummaryPanel extends StatelessWidget {
           child: MarkdownInlineText(
             data: description,
             colorPalette: colorPalette,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: EventCardText.description(Theme.of(context)),
           ),
         ),
       ],
@@ -149,33 +170,39 @@ class DaySummaryPanel extends StatelessWidget {
                       minHeight: constraints.maxHeight,
                     ),
                     child: Center(
-                      child: Builder(
-                        builder: (context) => Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            0,
-                            16,
-                            0,
-                            16 + MediaQuery.viewInsetsOf(context).bottom,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.event_available_rounded,
-                                size: 48,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                l10n.calendarNoEventsForDay,
-                                style: theme.textTheme.bodyLarge?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
+                      child: MacLayout.active
+                          ? ColumnEmptyState(
+                              icon: Icons.event_available_rounded,
+                              text: l10n.calendarNoEventsForDay,
+                            )
+                          : Builder(
+                              builder: (context) => Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  0,
+                                  16,
+                                  0,
+                                  16 + MediaQuery.viewInsetsOf(context).bottom,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.event_available_rounded,
+                                      size: 48,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      l10n.calendarNoEventsForDay,
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
+                            ),
                     ),
                   ),
                 );
@@ -198,14 +225,11 @@ class DaySummaryPanel extends StatelessWidget {
               // its scroll position, which left the previous day's cards
               // showing faintly through the overscroll correction.
               key: ValueKey(day),
-              // Clears the page's floating add button — see AppSpacing.
               padding: EdgeInsets.fromLTRB(
                 16,
                 8,
                 16,
-                16 +
-                    AppSpacing.fabClearance +
-                    MediaQuery.viewInsetsOf(context).bottom,
+                16 + tail + MediaQuery.viewInsetsOf(context).bottom,
               ),
               itemCount: entries.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -248,7 +272,7 @@ class DaySummaryPanel extends StatelessWidget {
                     : onEventTap == null
                     ? null
                     : const Icon(Icons.chevron_right_rounded);
-                final card = Card(
+                Widget card(BuildContext anchor) => Card(
                   // Entry-keyed so a row — and the opacity layer a missed
                   // occurrence puts inside it — is never reused for a
                   // different entry.
@@ -286,6 +310,8 @@ class DaySummaryPanel extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(left: 4),
                           child: ListTile(
+                            titleTextStyle: EventCardText.title(theme),
+                            subtitleTextStyle: EventCardText.secondLine(theme),
                             leading: EventAvatar.ofRow(
                               icon: entry.icon,
                               color: entry.color,
@@ -348,7 +374,10 @@ class DaySummaryPanel extends StatelessWidget {
                                       : null),
                             onTap: event == null || onEventTap == null
                                 ? null
-                                : () => onEventTap!(event),
+                                : switch (onEventTapFrom) {
+                                    final onTap? => () => onTap(event, anchor),
+                                    null => () => onEventTap!(event),
+                                  },
                           ),
                         ),
                       ],
@@ -356,10 +385,28 @@ class DaySummaryPanel extends StatelessWidget {
                   ),
                 );
                 return event == null
-                    ? card
+                    ? card(context)
                     : AutomationId(
                         identifier: SemanticsIds.eventRow(event.id),
-                        child: card,
+                        child: SecondaryClickArea(
+                          onPressed: switch (onEventMenu) {
+                            final onMenu? => (at) => onMenu(event, at),
+                            null => null,
+                          },
+                          // Keyed, as the card is: an anchor is one event's.
+                          child: onEventTapFrom == null
+                              ? Builder(key: ValueKey(event.id), builder: card)
+                              : EventAnchor(
+                                  key: ValueKey(event.id),
+                                  color: entry.stripeColor,
+                                  grounds: [
+                                    colorScheme.pageGround,
+                                    colorScheme.rowGroup,
+                                  ],
+                                  radius: _cardRadius,
+                                  builder: card,
+                                ),
+                        ),
                       );
               },
             ),

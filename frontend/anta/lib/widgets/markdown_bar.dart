@@ -1530,41 +1530,44 @@ class _HeadingMenuRow extends StatelessWidget {
             FormMetrics.menuMarkerMaxScale;
     return Semantics(
       identifier: SemanticsIds.editorHeadingLevel(level),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: enabled
-                  ? null
-                  : TextStyle(
-                      color: colorScheme.onSurface.withValues(
-                        alpha: FormMetrics.disabledOpacity,
-                      ),
-                    ),
-            ),
-          ),
-          if (showsMarker) ...[
-            SizedBox(width: FormMetrics.gap),
-            ExcludeSemantics(
+      child: Padding(
+        padding: FormMetrics.menuRowPadding,
+        child: Row(
+          children: [
+            Expanded(
               child: Text(
-                '#' * level,
-                style: TextStyle(color: colorScheme.onSurfaceVariant),
+                label,
+                style: enabled
+                    ? null
+                    : TextStyle(
+                        color: colorScheme.onSurface.withValues(
+                          alpha: FormMetrics.disabledOpacity,
+                        ),
+                      ),
               ),
             ),
+            if (showsMarker) ...[
+              SizedBox(width: FormMetrics.gap),
+              ExcludeSemantics(
+                child: Text(
+                  '#' * level,
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+            SizedBox(width: FormMetrics.gap),
+            SizedBox.square(
+              dimension: FormMetrics.menuIconSize,
+              child: checked
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: FormMetrics.menuIconSize,
+                      color: colorScheme.primary,
+                    )
+                  : null,
+            ),
           ],
-          SizedBox(width: FormMetrics.gap),
-          SizedBox.square(
-            dimension: FormMetrics.menuIconSize,
-            child: checked
-                ? Icon(
-                    Icons.check_rounded,
-                    size: FormMetrics.menuIconSize,
-                    color: colorScheme.primary,
-                  )
-                : null,
-          ),
-        ],
+        ),
       ),
     );
   }

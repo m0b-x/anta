@@ -31,6 +31,9 @@ class _FakeSearchService implements FolderSearchService {
   quickCalls = [];
   final List<({String query, SearchFilter? filter})> searchCalls = [];
 
+  /// How many hits each full search was to list at most.
+  final List<int> searchLimits = [];
+
   /// Every colour listing asked for: the set, the scope it was scoped to and
   /// the cap. The listing stands in for the whole idle list, so the cap is
   /// part of its contract.
@@ -103,6 +106,7 @@ class _FakeSearchService implements FolderSearchService {
     bool caseSensitive = false,
   }) async {
     searchCalls.add((query: query, filter: filter));
+    searchLimits.add(limit);
     if (failure != null) throw failure!;
     return fullResults;
   }
@@ -1578,6 +1582,73 @@ void main() {
             'the rows those paths belong to are gone; a path lane keyed by a '
             'folder no row is in is stale data waiting to be painted',
       );
+      await bloc.close();
+    });
+
+    test('a search that came to nothing says so until one is answered, with '
+        'the answer before it still listed', () async {
+      searchService.fullResults = [
+        _hit(_note('a'), const [SearchMatchType.title]),
+      ];
+      searchService.quickResults = searchService.fullResults;
+      final bloc = buildBloc();
+      bloc.add(const SearchSubmitted('squat'));
+      await pumpEventQueue();
+      expect(bloc.state.hasFailed, isFalse);
+
+      searchService.failure = StateError('index unavailable');
+      bloc.add(const SearchSubmitted('bench'));
+      await pumpEventQueue();
+      expect(bloc.state.isSearching, isFalse);
+      expect(bloc.state.hasFailed, isTrue);
+      expect(bloc.state.titleHits, hasLength(1));
+
+      searchService.failure = null;
+      bloc.add(const SearchQueryChanged('squat a'));
+      await settleDebounce();
+      expect(bloc.state.hasFailed, isFalse);
+
+      searchService.failure = StateError('index unavailable');
+      bloc.add(const SearchQueryChanged('squat ab'));
+      await settleDebounce();
+      expect(bloc.state.hasFailed, isTrue);
+
+      bloc.add(const SearchCleared());
+      await pumpEventQueue();
+      expect(bloc.state.hasFailed, isFalse);
+
+      bloc.add(const SearchLabelsChanged({ItemLabel.red}));
+      await pumpEventQueue();
+      expect(bloc.state.hasFailed, isTrue);
+      await bloc.close();
+    });
+  });
+
+  group('how many hits', () {
+    test('are the service\'s own two numbers', () async {
+      final bloc = buildBloc();
+      bloc.add(const SearchQueryChanged('squat'));
+      await settleDebounce();
+      bloc.add(const SearchSubmitted('squat'));
+      await pumpEventQueue();
+      expect(searchService.quickCalls.single.limit, 10);
+      expect(searchService.searchLimits, [50]);
+      await bloc.close();
+    });
+
+    test('are one of the surface\'s own where it has room for more', () async {
+      final bloc = SearchBloc(
+        searchService: searchService,
+        noteService: noteStorage,
+        folderService: folderStorage,
+        hitLimit: 100,
+      );
+      bloc.add(const SearchQueryChanged('squat'));
+      await settleDebounce();
+      bloc.add(const SearchSubmitted('squat'));
+      await pumpEventQueue();
+      expect(searchService.quickCalls.single.limit, 100);
+      expect(searchService.searchLimits, [100]);
       await bloc.close();
     });
   });

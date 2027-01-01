@@ -2383,6 +2383,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshList => 'Refresh';
 
   @override
+  String get showSubfolders => 'Show subfolders';
+
+  @override
+  String get hideSubfolders => 'Hide subfolders';
+
+  @override
   String get newFolder => 'New folder';
 
   @override
@@ -2408,6 +2414,32 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String noteCountOrMore(int count) {
+    return '$count+ notes';
+  }
+
+  @override
+  String notesInAllFolders(String notes) {
+    return '$notes in all folders';
+  }
+
+  @override
+  String selectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clickRowsToSelect => 'Click rows to select them';
+
+  @override
+  String get clearSelection => 'Clear selection';
 
   @override
   String folderAndNoteCount(String folders, String notes) {
@@ -15053,6 +15085,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuSave => 'Save';
 
   @override
+  String get menuRename => 'Rename…';
+
+  @override
+  String get menuMoveToFolder => 'Move to Folder…';
+
+  @override
+  String get menuLabel => 'Label';
+
+  @override
   String get menuImport => 'Import…';
 
   @override
@@ -15075,6 +15116,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get menuPaste => 'Paste';
+
+  @override
+  String get menuDelete => 'Delete';
 
   @override
   String get menuSelectAll => 'Select All';
@@ -15125,7 +15169,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuShowDayColumn => 'Show Day Column';
 
   @override
+  String calendarMoreEvents(int count) {
+    return '+$count more';
+  }
+
+  @override
   String get menuTwoWeeks => '2 Weeks';
+
+  @override
+  String get menuSortNotesBy => 'Sort Notes By';
+
+  @override
+  String get menuSortFoldersBy => 'Sort Folders By';
+
+  @override
+  String get menuRefresh => 'Refresh';
 
   @override
   String get menuPreviewNote => 'Preview Note';

@@ -22,7 +22,7 @@
 #   an Escape with no menu to close drops the selection: the word typed next
 #   takes the place of the one clicked only where a menu was open over it.
 window size 1280x500
-tap "Money" --wait "January"
+tap "Money" --nth 1 --wait "January"
 tap "January" --wait id:editor-body
 tap id:editor-body
 window key cmd+a

@@ -15,9 +15,11 @@ import '../../tool/qa/qa.dart'
         QaMarkers,
         TapCommand,
         TargetLookup,
+        WaitOutcome,
         WheelCommand,
         WindowCommand,
-        parseWindowSize;
+        parseWindowSize,
+        presentMatch;
 import '../../tool/qa/src/agent_client.dart';
 import '../../tool/qa/src/agent_protocol.dart';
 import '../../tool/qa/src/device.dart';
@@ -183,6 +185,15 @@ void main() {
       );
     });
 
+    test('window key --hold says how long the key is down', () async {
+      final mac = _Mac();
+      const press = ['window', 'key', 'cmd+backspace'];
+      expect(await mac.run(press), 0);
+      expect(mac.sent.last, isNot(contains(AgentKeys.holdMs)));
+      expect(await mac.run([...press, '--hold', '1000']), 0);
+      expect(mac.sent.last, containsPair(AgentKeys.holdMs, 1000));
+    });
+
     test(
       'window close and show fail when the window stays as it was',
       () async {
@@ -259,6 +270,8 @@ void main() {
           ['window', 'key', 'f5'],
           ['window', 'show', '--quits'],
           ['window', 'key', 'cmd+q', '--quits', '--expect', 'hidden'],
+          ['window', 'show', '--hold', '500'],
+          ['window', 'key', 'a', '--hold', 'long'],
           ['window', 'reopen', 'now'],
           ['window', '--inset', 'wide'],
           ['window', 'click'],
@@ -419,6 +432,29 @@ void main() {
         expect(phone.said.last, startsWith('`tap --quits` is not available'));
         expect(phone.sent, isEmpty);
       });
+    });
+
+    test('--settle pauses after what a wait polled for, and not after one that '
+        'failed', () async {
+      Future<(int?, int)> hover(List<String> then) async {
+        final since = Stopwatch()..start();
+        final code = await _Mac().run(['hover', 'id:near-row', ...then]);
+        return (code, since.elapsedMilliseconds);
+      }
+
+      const settle = ['--settle', '1000', '--wait-timeout', '0'];
+      for (final (wait, there, not) in [
+        ('--wait', 'id:near-row', 'id:nowhere'),
+        ('--wait-gone', 'id:nowhere', 'id:near-row'),
+      ]) {
+        final (done, whole) = await hover([wait, there, ...settle]);
+        expect(done, 0, reason: wait);
+        expect(whole, greaterThanOrEqualTo(1000), reason: wait);
+        final (missed, short) = await hover([wait, not, ...settle]);
+        expect(missed, exitTarget, reason: wait);
+        // By more than half of the pause, however busy the machine is.
+        expect(short, lessThan(whole - 500), reason: wait);
+      }
     });
 
     test('an agent that predates an op is named as the reason', () async {
@@ -659,6 +695,22 @@ class _MacContext extends QaContext {
     resolved: TargetResolver(_tree).resolve(target, nth: nth),
     tree: _tree,
   );
+
+  // On the tree as it is: nothing comes or goes here.
+  @override
+  Future<WaitOutcome> pollFor(
+    String wanted, {
+    required bool gone,
+    required Duration timeout,
+    int? nth,
+  }) async {
+    final found = presentMatch(_tree, wanted, gone: gone, nth: nth);
+    return WaitOutcome(
+      satisfied: gone == (found == null),
+      lastTree: _tree,
+      found: found,
+    );
+  }
 
   // A verb's closing settle asks the driver, which has nothing to wait for.
   @override

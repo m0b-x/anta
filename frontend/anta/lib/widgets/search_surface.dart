@@ -99,7 +99,7 @@ class SearchSurface extends StatefulWidget {
     // whatever it found: the bloc runs it again once the index is done.
     final indexingNotice =
         state.phase == SearchPhase.full && state.stillIndexing
-        ? const SliverToBoxAdapter(child: _IndexingNotice())
+        ? const SliverToBoxAdapter(child: SearchIndexingNotice())
         : null;
 
     if (!state.hasResults) {
@@ -294,8 +294,20 @@ class _SearchSurfaceState extends State<SearchSurface> {
 /// The one line a full search shows while the body index is still being
 /// filled. Set in from the row group like a section label, and a live
 /// region: it appears after the results were asked for, and goes on its own.
-class _IndexingNotice extends StatelessWidget {
-  const _IndexingNotice();
+class SearchIndexingNotice extends StatelessWidget {
+  const SearchIndexingNotice({
+    super.key,
+    this.padding = const EdgeInsets.fromLTRB(
+      RowMetrics.groupInset + RowMetrics.sectionLabelInset,
+      0,
+      RowMetrics.groupInset,
+      RowMetrics.sectionLabelBottomPadding,
+    ),
+  });
+
+  /// In line with the cards beneath it, or on the Mac with rows that have
+  /// none.
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
@@ -303,12 +315,7 @@ class _IndexingNotice extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          RowMetrics.groupInset + RowMetrics.sectionLabelInset,
-          0,
-          RowMetrics.groupInset,
-          RowMetrics.sectionLabelBottomPadding,
-        ),
+        padding: padding,
         child: Text(
           AppLocalizations.of(context)!.searchStillIndexing,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -341,21 +348,6 @@ class SearchScopeChips extends StatelessWidget {
   /// shrink-wrapped so [preferredHeight] is the truth at any chip count and
   /// any density.
   static const double _rowHeight = preferredHeight - AppSpacing.md;
-
-  /// The dot inside a label chip. Two dp over the row dot: a chip whose whole
-  /// content is one circle needs the circle to read as the control.
-  static const double _labelChipDotSize = 12;
-
-  /// The gap between the dot and the ring drawn around it while the chip is
-  /// selected, and the ring's own width — the swatch strip's 2 dp ring, at
-  /// the chip's smaller dot.
-  static const double _selectedRingGap = 2;
-  static const double _selectedRingWidth = 2;
-
-  /// What a selected chip's content measures, ring included. The unselected
-  /// dot is centred in the same box, so selecting one moves nothing.
-  static const double _labelChipContentSize =
-      _labelChipDotSize + 2 * (_selectedRingGap + _selectedRingWidth);
 
   /// The hairline between the scope pair and the colours, so the row reads as
   /// two groups rather than nine chips.
@@ -489,21 +481,7 @@ class SearchScopeChips extends StatelessWidget {
       label: Semantics(
         label: label.displayName(l10n),
         excludeSemantics: true,
-        child: Container(
-          width: _labelChipContentSize,
-          height: _labelChipContentSize,
-          alignment: Alignment.center,
-          decoration: isSelected
-              ? BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colorScheme.primary,
-                    width: _selectedRingWidth,
-                  ),
-                )
-              : null,
-          child: LabelDot(label: label, size: _labelChipDotSize),
-        ),
+        child: SearchLabelDot(label: label, isSelected: isSelected),
       ),
       labelPadding: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(
@@ -549,6 +527,50 @@ class SearchScopeChips extends StatelessWidget {
           : BorderSide(color: colorScheme.outlineVariant),
     );
   }
+}
+
+/// The dot of a colour that filters what was found, with a ring around it
+/// while it [isSelected].
+class SearchLabelDot extends StatelessWidget {
+  const SearchLabelDot({
+    super.key,
+    required this.label,
+    required this.isSelected,
+  });
+
+  final ItemLabel label;
+  final bool isSelected;
+
+  /// Two dp over the row dot: a chip whose whole content is one circle needs
+  /// the circle to read as the control.
+  static const double _dotSize = 12;
+
+  /// The gap between the dot and the ring drawn around it while the chip is
+  /// selected, and the ring's own width — the swatch strip's 2 dp ring, at
+  /// the chip's smaller dot.
+  static const double _ringGap = 2;
+  static const double _ringWidth = 2;
+
+  /// What a selected chip's content measures, ring included. The unselected
+  /// dot is centred in the same box, so selecting one moves nothing.
+  static const double _size = _dotSize + 2 * (_ringGap + _ringWidth);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: _size,
+    height: _size,
+    alignment: Alignment.center,
+    decoration: isSelected
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.primary,
+              width: _ringWidth,
+            ),
+          )
+        : null,
+    child: LabelDot(label: label, size: _dotSize),
+  );
 }
 
 /// A note in the search surface, in the browser's row shell so a result reads

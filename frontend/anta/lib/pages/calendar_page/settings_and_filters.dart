@@ -186,6 +186,22 @@ mixin _CalendarFilters on _CalendarPrewarm {
     }
   }
 
+  /// The Filters sheet on the filters as they are at the press. Whoever draws
+  /// a control for it tracks less than the set, a count or whether the page
+  /// has loaded, and a captured state would reach the sheet stale.
+  void _openCurrentFilters(BuildContext context) {
+    final current = context.read<CalendarBloc>().state;
+    if (current is! CalendarPageLoaded) return;
+    unawaited(_openFilterSheet(context, current));
+  }
+
+  /// The saved filters, on the same terms.
+  void _openCurrentPresets(BuildContext context) {
+    final current = context.read<CalendarBloc>().state;
+    if (current is! CalendarPageLoaded) return;
+    unawaited(_openPresetSheet(context, current));
+  }
+
   Future<void> _openFilterSheet(
     BuildContext context,
     CalendarPageLoaded state,

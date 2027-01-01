@@ -76,6 +76,11 @@ class FormLabelValue extends StatelessWidget {
   /// the value's own width.
   final bool valueSingleLine;
 
+  /// The lines a wrapping value may take before it ellipsizes, null for as many
+  /// as it needs; one that is kept to a line, by [wrap] or [valueSingleLine],
+  /// ignores it.
+  final int? valueMaxLines;
+
   const FormLabelValue({
     super.key,
     required this.label,
@@ -89,6 +94,7 @@ class FormLabelValue extends StatelessWidget {
     this.labelTemplates,
     this.labelMaxLines,
     this.valueSingleLine = false,
+    this.valueMaxLines = FormMetrics.valueMaxLines,
   }) : assert(
          (valueTemplates == null && labelTemplates == null) ||
              valueLeading == null,
@@ -186,7 +192,7 @@ class FormLabelValue extends StatelessWidget {
         context,
         template,
         style,
-        maxLines: valueSingleLine ? 1 : FormMetrics.valueMaxLines,
+        maxLines: valueSingleLine ? 1 : valueMaxLines,
         maxWidth: width,
       );
       tallest = math.max(tallest, painter.height);
@@ -219,10 +225,11 @@ class FormLabelValue extends StatelessWidget {
       );
     }
     final valueStyle = _valueStyle(valueColor ?? colorScheme.onSurfaceVariant);
+    final valueLines = wrap && !valueSingleLine ? valueMaxLines : 1;
     final valueText = Text(
       valueString,
-      maxLines: wrap && !valueSingleLine ? FormMetrics.valueMaxLines : 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: valueLines,
+      overflow: valueLines == null ? null : TextOverflow.ellipsis,
       style: valueStyle,
     );
     final leading = valueLeading;

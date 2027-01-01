@@ -8301,3 +8301,11 @@ links connect form a group, one kind of group per part.
   spec, with every case as a table in §4.8; §5 the must-not-change
   list; §10 the look). The rules a change must keep are in
   `.claude/skills/calendar-events/SKILL.md` § Linked views.
+
+## Addendum (2026-12-26 → 27): the Mac draws the Calendar page differently
+
+With `MacLayout.active` the page is a toolbar, a grid that fills the
+height and a day column beside it; a cell wide and high enough names its
+events, and an event's details open in a popover. The data, the filters
+and the phone's page are the same. The record is `docs/macos-calendar.md`
+(§6 what a change has to know), the look `docs/macos-calendar-spec.md`.

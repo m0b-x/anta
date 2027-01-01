@@ -228,43 +228,46 @@ class NoteOverflowMenu extends StatelessWidget {
       maxLines: FormMetrics.menuLabelLines,
       overflow: TextOverflow.ellipsis,
     );
-    final row = Row(
-      children: [
-        Icon(
-          icon,
-          size: AppTheme.menuIconSize,
-          // A disabled row's glyph dims with its label.
-          color: (color ?? colorScheme.onSurfaceVariant).withValues(
-            alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+    final row = Padding(
+      padding: FormMetrics.menuRowPadding,
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: AppTheme.menuIconSize,
+            // A disabled row's glyph dims with its label.
+            color: (color ?? colorScheme.onSurfaceVariant).withValues(
+              alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+            ),
           ),
-        ),
-        SizedBox(width: FormMetrics.menuRowGap),
-        Expanded(
-          child: trailing == null
-              ? labelText
-              // The value sits on the row's end while both fit, and goes
-              // under the name at large text — a long folder name — rather
-              // than either being cut, as the folder menu's Sort row.
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: FormMetrics.menuRowGap,
-                  children: [
-                    labelText,
-                    Text(
-                      trailing,
-                      textAlign: TextAlign.end,
-                      maxLines: FormMetrics.menuLabelLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTheme.menuTrailingSize,
-                        color: colorScheme.onSurfaceVariant,
+          SizedBox(width: FormMetrics.menuRowGap),
+          Expanded(
+            child: trailing == null
+                ? labelText
+                // The value sits on the row's end while both fit, and goes
+                // under the name at large text — a long folder name — rather
+                // than either being cut, as the folder menu's Sort row.
+                : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: FormMetrics.menuRowGap,
+                    children: [
+                      labelText,
+                      Text(
+                        trailing,
+                        textAlign: TextAlign.end,
+                        maxLines: FormMetrics.menuLabelLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.menuTrailingSize,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-        ),
-      ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
     return PopupMenuItem<_NoteMenuAction>(
       value: value,

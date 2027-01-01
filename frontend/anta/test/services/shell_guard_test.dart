@@ -846,6 +846,70 @@ void main() {
     });
   });
 
+  group('a folder that takes its new road', () {
+    ({Widget page, NavDestination destination}) on(String id) => (
+      page: page,
+      destination: NavDestination.folder(folderId: id, title: id),
+    );
+    List<String?> folders() => [
+      for (final entry in shell.stackOf(list)) entry.destination?.folderId,
+    ];
+
+    testWidgets('asks nobody, and the pick that waits for a page beside it '
+        'goes on waiting', (tester) async {
+      await mount(tester);
+      for (final mayGo in [false, true]) {
+        unawaited(shell.placeRoad([on('a'), on('b')]));
+        final own = _Guard(topSeat());
+        final below = _Guard(ColumnSeat(shell, list, shell.stackOf(list).first))
+          ..isClean = true;
+        final seat = topSeat();
+        replace();
+        final beside = _Guard(topSeat());
+        final answers = pick(alerts);
+
+        shell.takeRoad(seat, [on('c')]);
+        await tester.pump();
+        expect(folders(), ['c', 'b']);
+        expect(answers, isEmpty);
+        expect([...own.asked, ...below.asked], isEmpty);
+
+        beside.answer(mayGo);
+        await tester.pump();
+        if (mayGo) {
+          expect(own.asked, [LeaveReason.section]);
+          own.answer(true);
+          await tester.pump();
+          expect(shell.section, alerts);
+        } else {
+          expect(folders(), ['c', 'b']);
+          expect(answers, [null]);
+          own.isClean = true;
+          beside.isClean = true;
+        }
+      }
+    });
+
+    testWidgets('and leaves the page behind that is being asked has it answer '
+        'the pick, or the way back, by that', (tester) async {
+      await mount(tester);
+      unawaited(shell.placeRoad([on('a'), on('b')]));
+      final below = _Guard(ColumnSeat(shell, list, shell.stackOf(list).first));
+      pick(alerts);
+      expect(below.asked, hasLength(1));
+      shell.takeRoad(ColumnSeat(shell, list, shell.stackOf(list).last), []);
+      expect(shell.section, alerts);
+
+      unawaited(shell.placeRoad([on('a'), on('b')]));
+      final top = _Guard(topSeat());
+      final back = shell.leaveTop(list);
+      shell.takeRoad(topSeat(), []);
+      top.answer(true);
+      expect(await back, isFalse, reason: 'it is the section now');
+      expect(folders(), ['b']);
+    });
+  });
+
   testWidgets('a section picked with the pages over it asks once: a no seats '
       'none of them, a yes all', (tester) async {
     await mount(tester);

@@ -212,10 +212,10 @@ class CalendarDayCell extends StatelessWidget {
   /// Text color that stays legible on top of [accent], whatever the user
   /// picked (the accent is customizable, so `onPrimary` is not enough).
   ///
-  /// Reads the **un-faded** [accent] on purpose: this is a brightness
+  /// Takes the **un-faded** accent on purpose: this is a brightness
   /// estimate, and fading first pushes a mid-tone accent across the threshold
   /// and inverts an outside day's number from white to black87.
-  Color get _onAccent =>
+  static Color onAccent(Color accent) =>
       ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
       ? Colors.white
       : Colors.black87;
@@ -240,7 +240,7 @@ class CalendarDayCell extends StatelessWidget {
     final strongFasting = fastingNumberColor != null;
     Color numberColor;
     if (isSelected || filledToday) {
-      numberColor = _onAccent;
+      numberColor = onAccent(accent);
     } else if (isToday) {
       numberColor = accent;
     } else if (strongFasting) {

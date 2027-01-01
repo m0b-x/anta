@@ -3,10 +3,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/app_theme.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/item_label.dart';
+import 'form_menu_item.dart';
 import 'form_sheet_presenter.dart';
 import 'label_dot.dart';
 
@@ -86,6 +89,39 @@ Future<ItemLabel?> showLabelPickerSheet(
         ),
       );
     },
+  );
+}
+
+/// The Mac's form of [showLabelPickerSheet], where a right-click asked for it:
+/// a menu at the global position [at] with *No label* and the seven colours by
+/// name, each with its mark, and [value] ticked — nothing is while the rows it
+/// speaks for disagree, which null says.
+///
+/// Resolves as the sheet does, and by the swatches' own ids.
+Future<ItemLabel?> showLabelMenu(
+  BuildContext context, {
+  required Offset at,
+  required ItemLabel? value,
+}) {
+  final l10n = AppLocalizations.of(context)!;
+  return showFormMenu<ItemLabel>(
+    context,
+    at: at,
+    selected: value,
+    menuWidth: AppTheme.menuWidth,
+    items: [
+      for (final label in [ItemLabel.none, ...ItemLabel.assignable])
+        FormMenuItem(
+          value: label,
+          label: label.displayName(l10n),
+          identifier: SemanticsIds.labelSwatch(label.storageName),
+          mark: ExcludeSemantics(
+            child: label == ItemLabel.none
+                ? const _NoLabelMark(size: RowMetrics.labelDotSize)
+                : LabelDot(label: label),
+          ),
+        ),
+    ],
   );
 }
 
@@ -174,12 +210,7 @@ class _LabelSwatch extends StatelessWidget {
     final name = label.displayName(l10n);
 
     final Widget inner = label == ItemLabel.none
-        ? SizedBox.square(
-            dimension: LabelSwatchStrip.dotSize,
-            child: CustomPaint(
-              painter: _NoLabelPainter(color: colorScheme.onSurfaceVariant),
-            ),
-          )
+        ? const _NoLabelMark(size: LabelSwatchStrip.dotSize)
         : Container(
             width: LabelSwatchStrip.dotSize,
             height: LabelSwatchStrip.dotSize,
@@ -225,6 +256,23 @@ class _LabelSwatch extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What [ItemLabel.none] is drawn as, in the strip and in the menu.
+class _NoLabelMark extends StatelessWidget {
+  final double size;
+
+  const _NoLabelMark({required this.size});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(
+      painter: _NoLabelPainter(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
 }
 
 /// An outlined circle with a diagonal slash: "no label".

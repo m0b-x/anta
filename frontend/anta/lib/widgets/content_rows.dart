@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -10,6 +13,8 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../models/app_user.dart';
+import '../models/movable_item.dart';
+import 'flat_row.dart';
 import 'focus_ring.dart';
 import 'form_menu_item.dart';
 import 'form_sheet_presenter.dart';
@@ -66,6 +71,10 @@ class ContentRowShell extends StatelessWidget {
   /// has no such column and draws the card whatever this says.
   final bool isFlat;
 
+  /// The flat row's place among its neighbours, by which the line under it is
+  /// left out next to a filled or a ringed row.
+  final FlatRow? flat;
+
   /// Called with the pointer's global position on a right-click, on the Mac
   /// only: the phone's way to a row's actions is the long press, which stays
   /// the child's own.
@@ -81,6 +90,7 @@ class ContentRowShell extends StatelessWidget {
     this.edgeStripe,
     this.edgeStripeSemantics,
     this.isFlat = false,
+    this.flat,
     this.onSecondaryClick,
   });
 
@@ -106,40 +116,72 @@ class ContentRowShell extends StatelessWidget {
     // inside the InkWell — without it a screen reader stops twice per row.
     // The hairline is the dot's ring, for the dot's reason: yellow on a light
     // row needs an edge.
-    final content = stripe == null
+    final striped = stripe == null
         ? child
-        : MergeSemantics(
-            child: Stack(
-              children: [
-                child,
-                Positioned(
-                  left: 0,
-                  top: RowMetrics.labelStripeInset,
-                  bottom: RowMetrics.labelStripeInset,
-                  width: RowMetrics.labelStripeWidth,
-                  child: Semantics(
-                    label: edgeStripeSemantics,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: stripe,
-                        border: Border.all(
-                          color: AppColors.labelRing(
-                            Theme.of(context).brightness,
-                          ),
-                          width: 1,
+        : Stack(
+            children: [
+              child,
+              Positioned(
+                left: 0,
+                top: RowMetrics.labelStripeInset,
+                bottom: RowMetrics.labelStripeInset,
+                width: RowMetrics.labelStripeWidth,
+                child: Semantics(
+                  label: edgeStripeSemantics,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: stripe,
+                      border: Border.all(
+                        color: AppColors.labelRing(
+                          Theme.of(context).brightness,
                         ),
-                        borderRadius: const BorderRadius.horizontal(
-                          right: Radius.circular(RowMetrics.labelStripeRadius),
-                        ),
+                        width: 1,
+                      ),
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(RowMetrics.labelStripeRadius),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
 
-    if (isFlat && MacLayout.active) return _flat(colorScheme, content);
+    if (isFlat && MacLayout.active) {
+      // Unmerged: a flat row says whether it is selected on the node around
+      // it, and a node of the content's own would be a second stop without
+      // that word.
+      final place = flat;
+      if (place == null) {
+        // No list has the keys for this one, so it has them itself.
+        return _flat(
+          colorScheme,
+          FocusRing(
+            borderRadius: BorderRadius.circular(ShellMetrics.listRowRadius),
+            child: striped,
+          ),
+        );
+      }
+      return ListenableBuilder(
+        listenable: place.rings,
+        builder: (context, content) => _flat(
+          colorScheme,
+          content!,
+          isRinged: place.rings.isRinged(place.id),
+          isBesideFilledOrRinged:
+              place.isNextFilled ||
+              place.rings.contains(place.id) ||
+              place.rings.contains(place.nextId),
+        ),
+        // Always there as well: a row keeps its state as a selection begins.
+        child: Opacity(
+          opacity: place.isOff ? FormMetrics.disabledOpacity : 1,
+          child: striped,
+        ),
+      );
+    }
+
+    final content = stripe == null ? striped : MergeSemantics(child: striped);
 
     final body = Container(
       foregroundDecoration: isDropTarget
@@ -191,9 +233,23 @@ class ContentRowShell extends StatelessWidget {
 
   /// The row of the Mac's list column. Every one is clipped, selected or not:
   /// the pointer's hover fills the same rounded rectangle the selection does.
-  /// The divider stays outside of it, so a selected row is not cut by one.
-  Widget _flat(ColorScheme colorScheme, Widget content) {
+  /// The divider stays outside of it, so a selected row is not cut by one, and
+  /// next to a filled or ringed row it keeps its point and is not painted.
+  Widget _flat(
+    ColorScheme colorScheme,
+    Widget content, {
+    bool isRinged = false,
+    bool isBesideFilledOrRinged = false,
+  }) {
     final borderRadius = BorderRadius.circular(ShellMetrics.listRowRadius);
+    final isFilled = isSelected || isDropTarget;
+    final ring = BoxDecoration(
+      border: Border.all(
+        color: colorScheme.primary,
+        width: ShellMetrics.focusRingWidth,
+      ),
+      borderRadius: borderRadius,
+    );
     return Padding(
       padding: EdgeInsets.only(
         left: ShellMetrics.listInset,
@@ -207,21 +263,20 @@ class ContentRowShell extends StatelessWidget {
             Material(
               type: MaterialType.card,
               clipBehavior: Clip.antiAlias,
-              color: isSelected
+              color: isFilled
                   ? colorScheme.secondaryContainer
                   : Colors.transparent,
               borderRadius: borderRadius,
               child: Container(
-                foregroundDecoration: isDropTarget
-                    ? BoxDecoration(
-                        border: Border.all(
-                          color: colorScheme.primary,
-                          width: 2,
-                        ),
-                        borderRadius: borderRadius,
-                      )
-                    : null,
-                child: FocusRing(borderRadius: borderRadius, child: content),
+                foregroundDecoration: isDropTarget ? ring : null,
+                // Always there, for the row under it keeps its state while a
+                // ring comes and goes. The keys' own is not `FocusRing`'s: the
+                // list has them and not the row.
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: isRinged ? ring : const BoxDecoration(),
+                  child: content,
+                ),
               ),
             ),
             if (!position.isLast)
@@ -229,8 +284,10 @@ class ContentRowShell extends StatelessWidget {
                 height: 1,
                 thickness: 1,
                 indent: dividerIndent,
-                endIndent: 0,
-                color: colorScheme.rowDivider,
+                endIndent: ShellMetrics.listRowInset,
+                color: isFilled || isBesideFilledOrRinged
+                    ? Colors.transparent
+                    : colorScheme.rowDivider,
               ),
           ],
         ),
@@ -266,18 +323,34 @@ class ContentSectionHeader extends StatelessWidget {
   /// the categories page's In use and Archived, whose words are translated.
   final String? identifier;
 
-  const ContentSectionHeader({super.key, required this.label, this.identifier});
+  /// Over rows drawn flat ([ContentRowShell.isFlat]), whose text it starts
+  /// with; nothing off the Mac layout.
+  final bool isFlat;
+
+  const ContentSectionHeader({
+    super.key,
+    required this.label,
+    this.identifier,
+    this.isFlat = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        RowMetrics.groupInset + RowMetrics.sectionLabelInset,
-        0,
-        RowMetrics.groupInset,
-        RowMetrics.sectionLabelBottomPadding,
-      ),
+      padding: isFlat && MacLayout.active
+          ? const EdgeInsets.fromLTRB(
+              ShellMetrics.listTextInset,
+              0,
+              ShellMetrics.listTextInset,
+              RowMetrics.sectionLabelBottomPadding,
+            )
+          : const EdgeInsets.fromLTRB(
+              RowMetrics.groupInset + RowMetrics.sectionLabelInset,
+              0,
+              RowMetrics.groupInset,
+              RowMetrics.sectionLabelBottomPadding,
+            ),
       child: Text(
         label.toUpperCase(),
         style: theme.textTheme.labelSmall?.copyWith(
@@ -311,11 +384,19 @@ class ContentSectionHeader extends StatelessWidget {
 class RowCountChevron extends StatelessWidget {
   final int? count;
 
-  const RowCountChevron({super.key, this.count});
+  /// What a flat row that can be put in another place has in the chevron's, as
+  /// wide as that and the air around it: the count does not move.
+  final FlatRowHandle? handle;
+
+  const RowCountChevron({super.key, this.count, this.handle});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    // The outline is 4.33:1 on the light ground of the Mac's list column.
+    final color = MacLayout.active
+        ? colorScheme.onSurfaceVariant
+        : colorScheme.outline;
     final value = count;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -328,25 +409,58 @@ class RowCountChevron extends StatelessWidget {
             maxLines: 1,
             style: TextStyle(
               fontSize: RowMetrics.countFontSize,
-              color: colorScheme.outline,
+              color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
-        SizedBox(width: RowMetrics.gap),
-        Icon(
-          Icons.chevron_right,
-          size: RowMetrics.chevronSize,
-          color: colorScheme.outline,
-        ),
+        if (handle case final handle?)
+          handle
+        else ...[
+          SizedBox(width: RowMetrics.gap),
+          Icon(Icons.chevron_right, size: RowMetrics.chevronSize, color: color),
+        ],
       ],
     );
   }
 }
 
-/// One row of a row's long-press sheet.
+/// The drag handle of a flat row, with the air on its near side; the row's own
+/// padding is the air on the other.
+class FlatRowHandle extends StatelessWidget {
+  /// The row's place in the reorderable list.
+  final int index;
+
+  const FlatRowHandle({super.key, required this.index});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: ShellMetrics.listHandleGap),
+    child: Semantics(
+      container: true,
+      identifier: SemanticsIds.browserDragHandle(index),
+      child: ReorderableDragStartListener(
+        index: index,
+        // The whole slot takes the press, not the glyph's own box alone.
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: SizedBox.square(
+            dimension: FormMetrics.dragHandleSlot,
+            child: Icon(
+              Icons.drag_handle,
+              size: FormMetrics.dragHandleGlyphSize,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// One row of a row's long-press sheet, or one entry of its menu on the Mac.
 class RowAction {
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final bool isDestructive;
   final VoidCallback onSelected;
@@ -366,8 +480,11 @@ class RowAction {
   /// A tick at the row's end — a folder shared by its own mark.
   final bool checked;
 
+  /// Whether it is words and no action ([RowAction.reason]).
+  final bool isReason;
+
   const RowAction({
-    required this.icon,
+    required IconData this.icon,
     required this.label,
     required this.onSelected,
     this.isDestructive = false,
@@ -375,7 +492,20 @@ class RowAction {
     this.enabled = true,
     this.caption,
     this.checked = false,
-  });
+  }) : isReason = false;
+
+  /// [label] in the place of the actions, for a menu: why the row has none.
+  /// The sheet has them all, dimmed, and says why at its top.
+  const RowAction.reason({required this.label, required this.identifier})
+    : icon = null,
+      onSelected = _nothing,
+      isDestructive = false,
+      enabled = false,
+      caption = null,
+      checked = false,
+      isReason = true;
+
+  static void _nothing() {}
 }
 
 /// The sheet a long-press on a folder or note row raises, now that neither
@@ -521,22 +651,26 @@ Future<void> showRowActionSheet(
 ///
 /// Labels only, as the Mac's context menus are: no icon, caption or tick, and
 /// a line before a destructive one that follows one that is not. An action
-/// that is off is left out, where the sheet dims it — the menu has no
-/// caption to say why it is off, and one with nothing left does not open. The
-/// chosen action runs once the menu is closing, as it does from the sheet,
+/// that is off is left out, where the sheet dims it, for the menu has no
+/// caption to say why it is off: a row all of whose actions are off passes a
+/// [RowAction.reason], and with nothing left at all the menu does not open.
+/// The chosen action runs once the menu is closing, as it does from the sheet,
 /// and not at all when the row of [context] has left under the open menu (a
-/// sync took its note): its callbacks speak for a row that is gone.
+/// sync took its note): its callbacks speak for a row that is gone. Where
+/// [context] is a page's, [isThere] says whether the row is still one of its
+/// list.
 Future<void> showRowActionMenu(
   BuildContext context, {
   required Offset at,
   required List<RowAction> actions,
+  ValueGetter<bool>? isThere,
 }) async {
   final offered = [
     for (final action in actions)
-      if (action.enabled) action,
+      if (action.enabled || action.isReason) action,
   ];
   if (offered.isEmpty) return;
-  final error = Theme.of(context).colorScheme.error;
+  final colorScheme = Theme.of(context).colorScheme;
   final chosen = await showFormMenu<RowAction>(
     context,
     at: at,
@@ -545,26 +679,71 @@ Future<void> showRowActionMenu(
     menuWidth: AppTheme.menuWidth,
     items: [
       for (final (index, action) in offered.indexed)
-        FormMenuItem(
-          value: action,
-          label: action.label,
-          identifier: action.identifier,
-          color: action.isDestructive ? error : null,
-          dividerBefore:
-              action.isDestructive &&
-              index > 0 &&
-              !offered[index - 1].isDestructive,
-        ),
+        if (action.isReason)
+          FormMenuItem.reason(
+            value: action,
+            label: action.label,
+            identifier: action.identifier,
+            color: colorScheme.onSurfaceVariant,
+          )
+        else
+          FormMenuItem(
+            value: action,
+            label: action.label,
+            identifier: action.identifier,
+            color: action.isDestructive ? colorScheme.error : null,
+            dividerBefore:
+                action.isDestructive &&
+                index > 0 &&
+                !offered[index - 1].isDestructive,
+          ),
     ],
   );
-  if (!context.mounted) return;
+  if (!context.mounted || !(isThere?.call() ?? true)) return;
   chosen?.onSelected();
 }
 
-/// This row's actions, on either layout, so that no surface asks which one it
-/// is on: the context menu at the pointer when the Mac hands over a position
-/// ([ContentRowShell.onSecondaryClick]'s), the sheet in every other case — on
-/// the phone, and for the Mac's long press, which has no [at].
+/// The actions of one row, for a menu a page opens on it: [page] outlives the
+/// row, which a lazy list drops as it is scrolled away, and [isThere] says
+/// whether what the row stands for is still in the list.
+typedef RowActionsBuilder =
+    List<RowAction> Function(BuildContext page, ValueGetter<bool> isThere);
+
+/// A click on a flat row, which [open]s it unless the page has it mean
+/// something else.
+typedef RowClick = void Function(VoidCallback open);
+
+/// Opens the menu of a flat row at the pointer's global position [at].
+typedef RowMenuOpener = void Function(Offset at, RowActionsBuilder actions);
+
+/// Opens the menu of the flat row [id] from its [page], and rings the row for
+/// as long as it is open.
+///
+/// From the page's own context, for a row that is scrolled away under its open
+/// menu is unmounted, and is still in the list: [isThere] says so.
+void openRowMenu(
+  BuildContext page, {
+  required String id,
+  required RingedRows rings,
+  required Offset at,
+  required RowActionsBuilder actions,
+  required ValueGetter<bool> isThere,
+}) => unawaited(
+  rings.whileMenu(
+    id,
+    () => showRowActionMenu(
+      page,
+      at: at,
+      actions: actions(page, isThere),
+      isThere: isThere,
+    ),
+  ),
+);
+
+/// A row's actions on either layout, for a surface that does not ask which one
+/// it is on: the context menu at the pointer when the Mac hands over a position
+/// ([ContentRowShell.onSecondaryClick]'s), the sheet in every other case. A row
+/// of the Mac's list column takes no long press, and has [openRowMenu].
 ///
 /// The menu has no room for [headerBuilder]'s controls: what they do has to
 /// be reachable another way on the Mac.
@@ -621,6 +800,11 @@ class SharedReadOnlyLine extends StatelessWidget {
   /// sheet, whose own ground already sets it apart.
   final bool banded;
 
+  /// Whether the ground under the line is the row group's, as a list's is in a
+  /// column of the Mac's shell. That is the dark band's own tone, which would
+  /// not show on it. The line starts there with the text of the flat rows.
+  final bool onRowGroup;
+
   /// A `SemanticsIds` value for the line's one node.
   final String? identifier;
 
@@ -629,13 +813,14 @@ class SharedReadOnlyLine extends StatelessWidget {
     required this.partner,
     required this.text,
     this.banded = true,
+    this.onRowGroup = false,
     this.identifier,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final band = colorScheme.brightness == Brightness.light
+    final band = onRowGroup || colorScheme.brightness == Brightness.light
         ? colorScheme.surfaceContainerHigh
         : colorScheme.surfaceContainer;
     return Semantics(
@@ -646,7 +831,12 @@ class SharedReadOnlyLine extends StatelessWidget {
         child: ColoredBox(
           color: banded ? band : Colors.transparent,
           child: Padding(
-            padding: RowMetrics.sharedLinePadding,
+            padding: onRowGroup
+                ? RowMetrics.sharedLinePadding.copyWith(
+                    left: ShellMetrics.listTextInset,
+                    right: ShellMetrics.listTextInset,
+                  )
+                : RowMetrics.sharedLinePadding,
             child: Row(
               children: [
                 UserAvatar(
@@ -675,8 +865,242 @@ class SharedReadOnlyLine extends StatelessWidget {
   }
 }
 
+/// A row that is lifted by its handle, with the [count] of those that go with
+/// it, itself among them. Alone it is [child] as it is.
+///
+/// On the Mac the number is at the row's start: at its end is the handle that
+/// is held.
+class DraggedCountBadge extends StatelessWidget {
+  final int count;
+  final Widget child;
+
+  const DraggedCountBadge({
+    super.key,
+    required this.count,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 1) return child;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isMac = MacLayout.active;
+    return Material(
+      color: Colors.transparent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          Positioned(
+            top: isMac ? ShellMetrics.dragBadgeOffset.dy : 0,
+            left: isMac ? ShellMetrics.dragBadgeOffset.dx : null,
+            right: isMac ? null : 12,
+            child: Container(
+              padding: isMac
+                  ? ShellMetrics.dragBadgePadding
+                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colorScheme.primary,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Text(
+                '$count',
+                // Larger it would lie on the first letter of the title.
+                textScaler: isMac
+                    ? MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: ShellMetrics.toolbarMaxTextScale)
+                    : null,
+                style: TextStyle(
+                  color: colorScheme.onPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: isMac ? ShellMetrics.dragBadgeTextSize : 12,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A row of the Mac's list, by which all that is picked, [items], is dragged
+/// onto a folder: as soon as the pointer moves with the button down. Escape
+/// gives the drag up, with what is picked as it was.
+///
+/// Around every row, picked or not, and in one shape through a drag: a row
+/// that is built anew as it is picked loses its hover and the keys. [items]
+/// is null on one that is not picked, which nothing lifts.
+class PickedRowDrag extends StatefulWidget {
+  final Set<MovableItemRef>? items;
+
+  /// Whether what is picked is under way, by this row or by another.
+  final bool isDragged;
+
+  /// Told as a drag by this row begins, and as it ends, by when the row can
+  /// be gone from the list.
+  final ValueChanged<bool>? onDrag;
+
+  final FlatRow flat;
+  final Widget child;
+
+  const PickedRowDrag({
+    super.key,
+    required this.items,
+    required this.isDragged,
+    required this.onDrag,
+    required this.flat,
+    required this.child,
+  });
+
+  @override
+  State<PickedRowDrag> createState() => _PickedRowDragState();
+}
+
+class _PickedRowDragState extends State<PickedRowDrag> {
+  /// The press on the row that a drag begins with.
+  int? _pointer;
+
+  /// A mouse has the whole row to take it by, and the chip would start a
+  /// column's width away from it at the row's corner.
+  static Offset _besidePointer(
+    Draggable<Object> draggable,
+    BuildContext context,
+    Offset position,
+  ) => -ShellMetrics.dragChipOffset;
+
+  void _began() {
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    widget.onDrag?.call(true);
+  }
+
+  /// Told too when the row was scrolled away under its drag, which goes on
+  /// without it.
+  void _ended() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    // A folder that left under the drag heard of no leaving, and would have
+    // the lines beside it hidden when it comes back.
+    widget.flat.rings.dropTarget = null;
+    widget.onDrag?.call(false);
+  }
+
+  /// Before whoever has the keys: the Escape that gives the drag up is not to
+  /// end the selection too.
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (_pointer case final pointer?) {
+      GestureBinding.instance.cancelPointer(pointer);
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => _pointer = event.pointer,
+    child: Opacity(
+      opacity: widget.isDragged ? ShellMetrics.draggedOpacity : 1,
+      child: _PointerDraggable(
+        data: widget.items,
+        maxSimultaneousDrags: widget.items == null ? 0 : 1,
+        dragAnchorStrategy: _besidePointer,
+        onDragStarted: _began,
+        onDragCompleted: _ended,
+        onDraggableCanceled: (_, _) => _ended(),
+        feedback: Material(
+          color: Colors.transparent,
+          child: DragFeedbackChip(count: widget.items?.length ?? 0),
+        ),
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+/// Lifts past [ShellMetrics.dragSlop], so that a click that slips stays one.
+class _PointerDraggable extends Draggable<Set<MovableItemRef>> {
+  const _PointerDraggable({
+    required super.data,
+    required super.maxSimultaneousDrags,
+    required super.dragAnchorStrategy,
+    required super.onDragStarted,
+    required super.onDragCompleted,
+    required super.onDraggableCanceled,
+    required super.feedback,
+    required super.child,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => _PointerDragRecognizer()..onStart = onStart;
+}
+
+class _PointerDragRecognizer extends MultiDragGestureRecognizer {
+  _PointerDragRecognizer() : super(debugOwner: null);
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      _PointerDragState(event.position, event.kind, gestureSettings);
+
+  @override
+  String get debugDescription => 'pointer drag';
+}
+
+class _PointerDragState extends MultiDragPointerState {
+  _PointerDragState(super.initialPosition, super.kind, super.gestureSettings);
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > ShellMetrics.dragSlop) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) =>
+      starter(initialPosition);
+}
+
+/// A selected card by which all that is selected, [items], is dragged onto a
+/// folder, after a long press.
+class SelectionDraggable extends StatelessWidget {
+  final Set<MovableItemRef> items;
+  final Widget child;
+
+  const SelectionDraggable({
+    super.key,
+    required this.items,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LongPressDraggable<Set<MovableItemRef>>(
+      data: items,
+      delay: const Duration(milliseconds: 250),
+      feedback: Material(
+        color: Colors.transparent,
+        child: DragFeedbackChip(count: items.length),
+      ),
+      childWhenDragging: Opacity(opacity: 0.4, child: child),
+      child: child,
+    );
+  }
+}
+
 /// Floating chip displayed under the user's finger while a selection batch
-/// is being dragged onto a target folder.
+/// is being dragged onto a target folder. Beside the Mac's pointer it is
+/// smaller, for the name of the folder under it to be read.
 class DragFeedbackChip extends StatelessWidget {
   final int count;
 
@@ -685,11 +1109,15 @@ class DragFeedbackChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isMac = MacLayout.active;
     return Card(
       elevation: 8,
+      margin: isMac ? EdgeInsets.zero : null,
       color: colorScheme.primary,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: isMac
+            ? ShellMetrics.dragChipPadding
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

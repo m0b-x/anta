@@ -4,6 +4,8 @@ import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/folder.dart';
 import '../services/share_service.dart' show ShareAvailability, ShareReady;
@@ -12,9 +14,11 @@ import 'automation_id.dart';
 import 'form_menu_item.dart';
 
 enum _FolderMenuAction {
+  newFolder,
   sort,
   select,
   moveHistory,
+  refresh,
   rename,
   move,
   sharePartner,
@@ -79,7 +83,8 @@ class FolderShareEntry {
 }
 
 /// The browser's single app-bar menu: everything the page can do to the
-/// folder it is showing, plus the drawer.
+/// folder it is showing, plus the drawer. The Mac's list column has no drawer,
+/// and a mouse cannot pull its list: Refresh is there instead.
 ///
 /// The root page has no folder of its own, so the rename/move/share/delete
 /// group is dropped there rather than disabled — the callbacks for it are
@@ -94,7 +99,9 @@ class FolderOverflowMenu extends StatelessWidget {
     required this.onSelect,
     required this.onMoveHistory,
     required this.onImport,
-    required this.onSettings,
+    this.onSettings,
+    this.onNewFolder,
+    this.onRefresh,
     this.onRenameFolder,
     this.onMoveFolder,
     this.onShareFolder,
@@ -129,7 +136,13 @@ class FolderOverflowMenu extends StatelessWidget {
   final VoidCallback onSelect;
   final VoidCallback onMoveHistory;
   final VoidCallback onImport;
-  final VoidCallback onSettings;
+
+  /// Null leaves the entry out, as it does for the two after it: where there
+  /// is no drawer to open, where the bar has the button for a new folder
+  /// itself, and where a pull reads the list again.
+  final VoidCallback? onSettings;
+  final VoidCallback? onNewFolder;
+  final VoidCallback? onRefresh;
   final VoidCallback? onRenameFolder;
   final VoidCallback? onMoveFolder;
   final VoidCallback? onShareFolder;
@@ -152,12 +165,29 @@ class FolderOverflowMenu extends StatelessWidget {
         isLabelVisible: moveHistoryCount > 0,
         backgroundColor: colorScheme.primary,
         textColor: colorScheme.onPrimary,
-        label: Text('$moveHistoryCount'),
+        offset: MacLayout.active ? ShellMetrics.toolbarBadgeOffset : null,
+        // Merged into the button the number takes the place of its name. On
+        // the Mac the menu's own row alone says it.
+        label: ExcludeSemantics(
+          excluding: MacLayout.active,
+          child: Text('$moveHistoryCount'),
+        ),
         child: const Icon(Icons.more_vert),
       ),
+      // The phone keeps Material's name for it.
+      tooltip: MacLayout.active ? l10n.options : null,
       constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
+      // The button's own padding outranks the theme's, which has the Mac's
+      // toolbar buttons at one size.
+      style: MacLayout.active
+          ? IconButton.styleFrom(padding: EdgeInsets.zero)
+          : null,
       onSelected: (action) {
         switch (action) {
+          case _FolderMenuAction.newFolder:
+            onNewFolder?.call();
+          case _FolderMenuAction.refresh:
+            onRefresh?.call();
           case _FolderMenuAction.sort:
             onSortBy();
           case _FolderMenuAction.select:
@@ -177,10 +207,21 @@ class FolderOverflowMenu extends StatelessWidget {
           case _FolderMenuAction.delete:
             onDeleteFolder?.call();
           case _FolderMenuAction.settings:
-            onSettings();
+            onSettings?.call();
         }
       },
       itemBuilder: (context) => [
+        if (onNewFolder != null)
+          _row(
+            colorScheme,
+            value: _FolderMenuAction.newFolder,
+            icon: Icons.create_new_folder_outlined,
+            label: l10n.newFolder,
+            enabled: !readOnly,
+            identifier: SemanticsIds.listMenuNewFolder,
+          ),
+        if (onNewFolder != null)
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
         _row(
           colorScheme,
           value: _FolderMenuAction.sort,
@@ -204,6 +245,14 @@ class FolderOverflowMenu extends StatelessWidget {
           count: moveHistoryCount,
           identifier: SemanticsIds.folderMenuMoveHistory,
         ),
+        if (onRefresh != null)
+          _row(
+            colorScheme,
+            value: _FolderMenuAction.refresh,
+            icon: Icons.refresh,
+            label: l10n.refreshList,
+            identifier: SemanticsIds.listMenuRefresh,
+          ),
         PopupMenuDivider(height: AppTheme.menuDividerHeight),
         if (!isRootPage) ...[
           _row(
@@ -248,13 +297,15 @@ class FolderOverflowMenu extends StatelessWidget {
             enabled: !readOnly,
           ),
         ],
-        PopupMenuDivider(height: AppTheme.menuDividerHeight),
-        _row(
-          colorScheme,
-          value: _FolderMenuAction.settings,
-          icon: Icons.settings_outlined,
-          label: l10n.settings,
-        ),
+        if (onSettings != null) ...[
+          PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          _row(
+            colorScheme,
+            value: _FolderMenuAction.settings,
+            icon: Icons.settings_outlined,
+            label: l10n.settings,
+          ),
+        ],
       ],
     );
   }
@@ -286,48 +337,51 @@ class FolderOverflowMenu extends StatelessWidget {
       maxLines: FormMetrics.menuLabelLines,
       overflow: TextOverflow.ellipsis,
     );
-    final row = Row(
-      children: [
-        Icon(
-          icon,
-          size: AppTheme.menuIconSize,
-          // A disabled row's glyph dims with its label, as the note
-          // menu's does.
-          color: (color ?? colorScheme.onSurfaceVariant).withValues(
-            alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+    final row = Padding(
+      padding: FormMetrics.menuRowPadding,
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: AppTheme.menuIconSize,
+            // A disabled row's glyph dims with its label, as the note
+            // menu's does.
+            color: (color ?? colorScheme.onSurfaceVariant).withValues(
+              alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+            ),
           ),
-        ),
-        SizedBox(width: FormMetrics.menuRowGap),
-        Expanded(
-          child: trailing == null
-              ? labelText
-              // The value sits on the row's end while both fit, and goes
-              // under the label at large text rather than either being
-              // cut (German 2.0's "Sortieren nach / Zuletzt aktualisiert").
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: FormMetrics.menuRowGap,
-                  children: [
-                    labelText,
-                    Text(
-                      trailing,
-                      textAlign: TextAlign.end,
-                      maxLines: FormMetrics.menuLabelLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTheme.menuTrailingSize,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        if (count > 0) ...[
           SizedBox(width: FormMetrics.menuRowGap),
-          MenuCountPill(count: count),
+          Expanded(
+            child: trailing == null
+                ? labelText
+                // The value sits on the row's end while both fit, and goes
+                // under the label at large text rather than either being
+                // cut (German 2.0's "Sortieren nach / Zuletzt aktualisiert").
+                : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: FormMetrics.menuRowGap,
+                    children: [
+                      labelText,
+                      Text(
+                        trailing,
+                        textAlign: TextAlign.end,
+                        maxLines: FormMetrics.menuLabelLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.menuTrailingSize,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+          if (count > 0) ...[
+            SizedBox(width: FormMetrics.menuRowGap),
+            MenuCountPill(count: count),
+          ],
         ],
-      ],
+      ),
     );
     return PopupMenuItem<_FolderMenuAction>(
       value: value,

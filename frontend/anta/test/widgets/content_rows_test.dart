@@ -14,6 +14,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/folder.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/label_style.dart';
+import 'package:anta/models/movable_item.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/folder_row.dart';
@@ -1629,6 +1630,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(clicks, hasLength(1));
     });
+  });
+
+  testWidgets('a selection is dragged by a chip that starts at its row\'s '
+      'corner on the phone', (tester) async {
+    await pump(
+      tester,
+      SelectionDraggable(
+        items: {
+          for (final id in ['a', 'b'])
+            MovableItemRef(
+              kind: MovableItemKind.note,
+              id: id,
+              name: id,
+              currentParentId: 'f',
+            ),
+        },
+        child: const ColoredBox(
+          color: Color(0xFF000000),
+          child: SizedBox(height: 62, width: double.infinity),
+        ),
+      ),
+    );
+    final row = tester.getRect(find.byType(SelectionDraggable));
+    final drag = await tester.startGesture(
+      row.centerRight - const Offset(40, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await drag.moveBy(const Offset(-10, 100));
+    await tester.pump();
+    final chip = find.byType(DragFeedbackChip);
+    expect(tester.widget<DragFeedbackChip>(chip).count, 2);
+    expect(tester.getTopLeft(chip), row.topLeft + const Offset(-10, 100));
+    await drag.up();
+    await tester.pumpAndSettle();
   });
 
   group('a selected row', () {

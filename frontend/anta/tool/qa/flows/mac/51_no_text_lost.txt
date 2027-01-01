@@ -13,8 +13,7 @@
 # - Each is a line of its own: the tap finds the caret the same place every
 #   time, and on one line it would come to lie inside the words before.
 # - Session 1's row is the second match: Session 2 links to it.
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
+tap id:sidebar-all-notes --wait id:all-notes-more
 tap "January" --wait id:editor-body
 tap id:editor-body
 key enter
@@ -29,8 +28,7 @@ tap id:editor-body
 key enter
 type "QA section"
 tap id:sidebar-counters --wait-gone id:editor-body
-tap id:sidebar-all-notes
-wait "All notes" --nth 1
+tap id:sidebar-all-notes --wait id:all-notes-more
 tap "January" --wait id:editor-body
 expect "# January"
 text "$= 1000 opening balance" --match "QA note"

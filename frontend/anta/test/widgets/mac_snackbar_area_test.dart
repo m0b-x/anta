@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -356,6 +357,163 @@ void main() {
     });
   });
 
+  group('a popover', () {
+    // Late: the finder may only be made while a test runs.
+    late final popover = find.bySemanticsIdentifier(SemanticsIds.popover);
+    const start = Offset(20, 300);
+    const end = Offset(900, 300);
+
+    /// Shows a page with a button at each of [at], which open a popover of
+    /// [height], at the text [zoom] of the View menu. It is the Calendar's, for
+    /// Root's stands in a column of its own beside an empty one.
+    Future<void> pump(
+      WidgetTester tester,
+      List<Offset> at, {
+      double height = 600,
+      double zoom = 1,
+    }) async {
+      await shell.pump(
+        tester,
+        surface: wide,
+        builder: (_, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: zoom,
+          maxScaleFactor: zoom,
+          child: child!,
+        ),
+      );
+      unawaited(
+        shell.open(calendarPlace, page: _AnchorPage(at: at, height: height)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<Rect> open(WidgetTester tester, [int which = 0]) async {
+      await tester.tap(find.text('open $which'));
+      await tester.pumpAndSettle();
+      return tester.getRect(popover);
+    }
+
+    /// Between which two edges a bar beside [place] is centred: the wider part
+    /// of the pages it leaves.
+    double centreBeside(Rect place) => place.left < wide.width / 2
+        ? (place.right + 8 + wide.width - AppSpacing.lg) / 2
+        : (contentStart() + AppSpacing.lg + place.left - 8) / 2;
+
+    for (final (name, at) in [('the start', start), ('the end', end)]) {
+      testWidgets('that reaches down to it, at $name of the pages, has it '
+          'beside itself, and it stays there', (tester) async {
+        await pump(tester, [at]);
+        final place = await open(tester);
+        CustomSnackbar.show(
+          tester.element(find.text('beside')),
+          message,
+          overSheet: true,
+        );
+        await tester.pump();
+        final beside = bar(tester);
+        expect(beside.overlaps(place), isFalse);
+        expect(beside.center.dx, centreBeside(place));
+        expect(beside.width, ShellMetrics.snackbarMaxWidth);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popover, findsNothing);
+        expect(bar(tester), beside);
+      });
+    }
+
+    testWidgets('that ends over it leaves it in the middle of the content', (
+      tester,
+    ) async {
+      await pump(tester, [start], height: 200);
+      final place = await open(tester);
+      await raise(tester, root);
+      expect(place.bottom, lessThan(bar(tester).top));
+      expect(bar(tester).center.dx, contentCentre(wide));
+    });
+
+    for (final (zoom, isBeside) in [(1.0, false), (2.0, true)]) {
+      testWidgets('that ends ${isBeside ? 'less' : 'more'} than three lines of '
+          'text over it at the zoom $zoom has it '
+          '${isBeside ? 'beside itself' : 'there too'}', (tester) async {
+        await pump(tester, [start], height: 380, zoom: zoom);
+        final place = await open(tester);
+        final above = wide.height - AppSpacing.lg - place.bottom;
+        expect(above, inInclusiveRange(ShellMetrics.snackbarRoom + 30, 130));
+        await raise(tester, root);
+        expect(
+          bar(tester).center.dx,
+          isBeside ? centreBeside(place) : contentCentre(wide),
+        );
+      });
+    }
+
+    testWidgets('has it follow the window, in the content once it has closed', (
+      tester,
+    ) async {
+      await pump(tester, [end]);
+      await open(tester);
+      await raise(tester, root);
+      const narrower = Size(1240, 800);
+      tester.view.physicalSize = narrower;
+      await tester.pumpAndSettle();
+      final place = tester.getRect(popover);
+      expect(bar(tester).center.dx, centreBeside(place));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(bar(tester).center.dx, centreBeside(place));
+      for (final window in const [
+        Size(ShellMetrics.windowMinWidth, ShellMetrics.windowMinHeight),
+        wide,
+      ]) {
+        tester.view.physicalSize = window;
+        await tester.pumpAndSettle();
+        expect(bar(tester).center.dx, contentCentre(window));
+        expect(bar(tester).right, lessThan(window.width));
+      }
+    });
+
+    testWidgets('that opens while it shows has it go beside itself, and so has '
+        'the next', (tester) async {
+      await pump(tester, [start, end]);
+      await raise(tester, root);
+      expect(bar(tester).center.dx, contentCentre(wide));
+      final first = await open(tester);
+      expect(bar(tester).center.dx, centreBeside(first));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(bar(tester).center.dx, centreBeside(first));
+      final next = await open(tester, 1);
+      expect(next.left, isNot(first.left));
+      expect(bar(tester).center.dx, centreBeside(next));
+      expect(bar(tester).overlaps(next), isFalse);
+    });
+
+    testWidgets('that has closed is nothing to the next one', (tester) async {
+      await pump(tester, [start]);
+      await open(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await raise(tester, root);
+      expect(bar(tester).center.dx, contentCentre(wide));
+    });
+
+    testWidgets('has it follow the sidebar', (tester) async {
+      await pump(tester, [end]);
+      final place = await open(tester);
+      await raise(tester, root);
+      final beside = bar(tester).center.dx;
+      expect(beside, centreBeside(place));
+      shell.controller.isSidebarHidden.value = true;
+      await tester.pumpAndSettle();
+      expect(contentStart(), 0);
+      expect(bar(tester).center.dx, lessThan(beside));
+      expect(bar(tester).center.dx, centreBeside(tester.getRect(popover)));
+    });
+  });
+
   testWidgets("a host keeps its page's area after the page has left", (
     tester,
   ) async {
@@ -411,4 +569,40 @@ void main() {
       }
     });
   }
+}
+
+/// A page with a small button at each of [at] that opens a popover of [height]
+/// beside itself.
+class _AnchorPage extends StatelessWidget {
+  const _AnchorPage({required this.at, required this.height});
+
+  final List<Offset> at;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        const Text('page root'),
+        for (final (i, at) in at.indexed)
+          Positioned(
+            left: at.dx,
+            top: at.dy,
+            child: FormSheetAnchor(
+              builder: (anchor, _) => GestureDetector(
+                onTap: () => showFormSheet<void>(
+                  anchor,
+                  kind: FormSheetKind.subSheet,
+                  anchor: anchor,
+                  builder: (_) =>
+                      SizedBox(height: height, child: const Text('beside')),
+                ),
+                child: Text('open $i', style: const TextStyle(fontSize: 6)),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }

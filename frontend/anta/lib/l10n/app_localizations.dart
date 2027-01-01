@@ -4093,6 +4093,18 @@ abstract class AppLocalizations {
   /// **'Refresh'**
   String get refreshList;
 
+  /// Mac layout: what a screen reader says of the chevron beside a folder in the sidebar while the folders in it are not listed; the folder's name follows
+  ///
+  /// In en, this message translates to:
+  /// **'Show subfolders'**
+  String get showSubfolders;
+
+  /// Mac layout: the same chevron while the folders in it are listed
+  ///
+  /// In en, this message translates to:
+  /// **'Hide subfolders'**
+  String get hideSubfolders;
+
   /// Tooltip on the bottom bar's create-folder button
   ///
   /// In en, this message translates to:
@@ -4110,6 +4122,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{No notes} =1{1 note} other{{count} notes}}'**
   String noteCountLabel(int count);
+
+  /// In place of noteCountLabel where only so many are listed and there may be more: what a search found, on the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'{count}+ notes'**
+  String noteCountOrMore(int count);
+
+  /// Under the title of what a search found, on the Mac, while the folder it can be narrowed to is off. {notes} is noteCountLabel or noteCountOrMore
+  ///
+  /// In en, this message translates to:
+  /// **'{notes} in all folders'**
+  String notesInAllFolders(String notes);
+
+  /// How many folders and notes are picked: under the list's title, and in the note's place beside it, on the Mac
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, other{{count} selected}}'**
+  String selectedCount(int count);
+
+  /// Mac layout: in the note's place beside the list after Select in the More menu, while no row is picked yet; the count takes its place with the first one
+  ///
+  /// In en, this message translates to:
+  /// **'Click rows to select them'**
+  String get clickRowsToSelect;
+
+  /// Mac layout: the button under the count of picked folders and notes that lets go of all of them; nothing is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get clearSelection;
 
   /// Joins an already-pluralised folder count and note count, e.g. "3 folders, 5 notes"
   ///
@@ -5149,7 +5191,7 @@ abstract class AppLocalizations {
   /// **'Find & Replace'**
   String get findAndReplace;
 
-  /// Search options button tooltip
+  /// Tooltip of a button that opens options: those of the search in a note, those of All notes, and More in the toolbar of a list on the Mac
   ///
   /// In en, this message translates to:
   /// **'Options'**
@@ -7165,7 +7207,7 @@ abstract class AppLocalizations {
   /// **'Note not found'**
   String get chartNoteNotFound;
 
-  /// Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it
+  /// Reading the notes failed outright. Chart page: the plot's message, with a Retry button under it. Mac layout: the message when Select All could not read the whole list
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t read the notes'**
@@ -21916,6 +21958,24 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get menuSave;
 
+  /// Mac menu bar, File menu: asks for a new name for the note or folder that is picked in the list
+  ///
+  /// In en, this message translates to:
+  /// **'Rename…'**
+  String get menuRename;
+
+  /// Mac menu bar, File menu: asks for the folder that what is picked in the list goes to
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Folder…'**
+  String get menuMoveToFolder;
+
+  /// Mac menu bar, File menu: the submenu of colour labels for what is picked in the list
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get menuLabel;
+
   /// Mac menu bar, File menu: opens the import
   ///
   /// In en, this message translates to:
@@ -21963,6 +22023,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Paste'**
   String get menuPaste;
+
+  /// Mac menu bar, Edit menu: deletes what is picked in the list, notes and folders
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get menuDelete;
 
   /// Mac menu bar, Edit menu
   ///
@@ -22060,11 +22126,35 @@ abstract class AppLocalizations {
   /// **'Show Day Column'**
   String get menuShowDayColumn;
 
+  /// Last line of a day in the Mac calendar's grid: how many of the day's events the cell has no room to name. Very little width: a cell too narrow for it shows the number alone
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String calendarMoreEvents(int count);
+
   /// Mac menu bar, View menu: the calendar grid's two-week format, between Month and Week
   ///
   /// In en, this message translates to:
   /// **'2 Weeks'**
   String get menuTwoWeeks;
+
+  /// Mac menu bar, View menu: the submenu of orders for the notes of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Sort Notes By'**
+  String get menuSortNotesBy;
+
+  /// Mac menu bar, View menu: the submenu of orders for the folders of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Sort Folders By'**
+  String get menuSortFoldersBy;
+
+  /// Mac menu bar, View menu: reads the list again
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get menuRefresh;
 
   /// Mac menu bar, View menu: shows the open note's preview
   ///

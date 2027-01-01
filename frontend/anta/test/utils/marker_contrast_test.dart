@@ -84,6 +84,34 @@ void main() {
     });
   }
 
+  for (final MapEntry(key: theme, value: scheme) in schemes.entries) {
+    test('a line between two $theme grounds reaches 3:1 on both, in every '
+        'palette colour', () {
+      var walkedForTheOther = 0;
+      for (final color in palette) {
+        // The day column's page, and the ground an all-day chip lays on a cell.
+        final own = Color.alphaBlend(
+          color.withValues(alpha: 0.18),
+          scheme.surface,
+        );
+        final grounds = [scheme.pageGround, scheme.surface, own];
+        final drawn = MarkerContrast.atLeastOnAll(color, grounds);
+        for (final ground in grounds) {
+          expect(
+            ratio(painted(drawn), painted(ground)),
+            greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+            reason: '$color on $ground drew $drawn',
+          );
+        }
+        if (drawn != MarkerContrast.atLeast(color, grounds.first)) {
+          walkedForTheOther++;
+        }
+      }
+      // One ground alone would not do, or the rule would have no use.
+      expect(walkedForTheOther, greaterThan(0));
+    });
+  }
+
   test('a colour that already passes is returned unchanged', () {
     final ground = AppTheme.lightScheme.rowGroup;
     for (final color in palette) {
