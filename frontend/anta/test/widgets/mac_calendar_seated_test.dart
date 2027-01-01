@@ -1747,6 +1747,8 @@ void main() {
                 fireAt: DateTime(2025, 6, 11, 8, 45),
               ),
             ],
+            // Before it rings: a row leaves as its time passes.
+            clock: () => DateTime(2025, 6, 11, 8),
           ),
         ),
       );

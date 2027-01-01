@@ -1,0 +1,53 @@
+# The Alerts page as the Mac has it: a count under the title, where alerts ring,
+# the digests and the days in groups, a switch that changes the count and not
+# the list, and the digest's form as a panel. What an alert of it opens is in
+# 65_calendar_event_popover, the gear in 03_pushed_page.
+# - A QA build has no cloud, so the notice is the one for a Mac without sync and
+#   has no way to Sync & sharing beside it: there is no such page to lead to.
+# - calendar_titles.json has one alert and no digest, which makes the counts. The
+#   row comes before its switch, and both bear the event's name.
+# - alerts.json has two digests. Next days sends nine minutes after the seed, and
+#   goes from under the days while it is off; its sending's id ends in its
+#   instant. Seeded after 23:50 it has nothing to send: relaunch before.
+# - That a row leaves as its time passes is mac_alerts_page_test's: here it would
+#   be three minutes of waiting.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-alerts
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+wait "1 upcoming"
+expect "Alerts ring on your phone once sync is on." id:alerts-digest-add "Dentist" --absent id:alerts-notice-sync
+shot 70_one_alert
+tap "Dentist" --nth 1
+wait "0 upcoming"
+expect "Dentist" id:settings-bar-alerts
+shot 70_switched_off
+tap "Dentist" --nth 1
+wait "1 upcoming"
+tap id:alerts-digest-add --wait id:digest-sheet-save
+expect id:mac-panel id:digest-name
+window key escape --wait-gone id:mac-panel
+expect id:settings-bar-alerts "1 upcoming"
+
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/alerts.json
+window show
+window size 1280x800
+wait id:sidebar-alerts
+tap id:sidebar-alerts --wait id:settings-bar-alerts
+wait id:alerts-digest-fire-qa-alert-digest-soon-*
+expect id:alerts-digest-qa-alert-digest-birthdays "Leg day" "Tea timer" "Stretch" "Ana"
+shot 70_digests
+tap id:alerts-digest-switch-qa-alert-digest-soon --wait-gone id:alerts-digest-fire-qa-alert-digest-soon-*
+expect id:alerts-digest-qa-alert-digest-soon
+tap id:alerts-digest-switch-qa-alert-digest-soon --wait id:alerts-digest-fire-qa-alert-digest-soon-*
+tap id:alerts-digest-qa-alert-digest-soon --wait id:digest-sheet-save
+expect id:mac-panel id:digest-delete
+window key escape --wait-gone id:mac-panel
+window size 700x480
+wait id:shell-sidebar-show
+expect id:settings-bar-alerts id:alerts-digest-add id:alerts-settings-open
+shot 70_small
+errors --strict

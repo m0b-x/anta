@@ -19,6 +19,7 @@ import '../constants/event_digests.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/alert_permission_check.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/alert_hub_entry.dart';
 import '../models/app_permission.dart';
@@ -33,6 +34,7 @@ import '../services/alert_scheduler.dart';
 import '../services/app_navigator.dart';
 import '../services/day_summary_resolver.dart';
 import '../services/event_time_formatter.dart';
+import '../services/page_seat.dart';
 import '../services/permission_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
@@ -48,6 +50,7 @@ import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/digest_editor_sheet.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/mac_alerts_list.dart';
 import '../widgets/permission_tile.dart';
 import '../widgets/unified_app_bars.dart';
 import '../widgets/user_avatar.dart';
@@ -65,6 +68,17 @@ typedef DigestHubLoader = Future<List<DigestHubEntry>> Function();
 /// Reads the look a partner's rows are drawn in and who the partner is, the
 /// same seam.
 typedef PartnerLookLoader = Future<PartnerLook> Function();
+
+/// A digest's sending and the digest as the facade holds it now, which is not
+/// always as the load that planned the sending read it.
+typedef _DigestFire = ({DigestHubEntry fire, EventDigest digest});
+
+/// One row under a day: an alert or a digest's sending, exactly one of the two.
+typedef _Listed = ({
+  DateTime fireAt,
+  AlertHubEntry? entry,
+  _DigestFire? sending,
+});
 
 /// The Alerts hub (§5.6): every alert the phone is about to act on, by day.
 ///
@@ -88,6 +102,11 @@ typedef PartnerLookLoader = Future<PartnerLook> Function();
 /// landed). The banners ride a page-scoped `PermissionsBloc`, which mirrors
 /// the `PermissionService` snapshot — re-read by the service on every resume,
 /// because a banner's own action returns before the user has toggled anything.
+///
+/// A Mac rings nothing, so there the page lists what the phone will do and
+/// says so: no history is read and no permission asked about, and the rows
+/// are `MacAlertsList`'s (`docs/macos-alerts.md`). Its window stays open for
+/// days, so a row leaves as its time passes.
 class AlertsPage extends StatefulWidget {
   final AlertHubLoader? _loadEntries;
   final AlertHistoryLoader? _loadRecent;
@@ -102,6 +121,9 @@ class AlertsPage extends StatefulWidget {
   /// check, or a test's recorder.
   final Future<bool> Function(BuildContext context) _afterDigestSaved;
 
+  /// What the time is, for what the Mac's page still lists.
+  final DateTime Function() _clock;
+
   const AlertsPage({super.key})
     : _loadEntries = null,
       _loadRecent = null,
@@ -109,7 +131,8 @@ class AlertsPage extends StatefulWidget {
       _loadPartnerLook = null,
       _permissions = null,
       _testWeekStart = CalendarWeekStart.monday,
-      _afterDigestSaved = AlertPermissionCheck.afterSave;
+      _afterDigestSaved = AlertPermissionCheck.afterSave,
+      _clock = DateTime.now;
 
   @visibleForTesting
   const AlertsPage.forTesting({
@@ -122,19 +145,21 @@ class AlertsPage extends StatefulWidget {
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
     Future<bool> Function(BuildContext context) afterDigestSaved =
         AlertPermissionCheck.afterSave,
+    DateTime Function() clock = DateTime.now,
   }) : _loadEntries = loadEntries,
        _loadRecent = loadRecent,
        _loadDigests = loadDigests,
        _loadPartnerLook = loadPartnerLook,
        _permissions = permissions,
        _testWeekStart = weekStart,
-       _afterDigestSaved = afterDigestSaved;
+       _afterDigestSaved = afterDigestSaved,
+       _clock = clock;
 
   @override
   State<AlertsPage> createState() => _AlertsPageState();
 }
 
-class _AlertsPageState extends State<AlertsPage> {
+class _AlertsPageState extends State<AlertsPage> with RouteAware {
   List<AlertHubEntry> _entries = const [];
 
   /// The *Recent* section (OS-4): what the phone did in the last week,
@@ -169,11 +194,22 @@ class _AlertsPageState extends State<AlertsPage> {
   /// animation cannot stack a second sheet.
   bool _digestSheetOpen = false;
 
+  /// Set on the Mac alone: runs out at the next time the page lists.
+  Timer? _nextPassing;
+
+  /// Set on the Mac alone: a timer stands still while the machine sleeps, and
+  /// this tells of the window that is back in front.
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
     AlertScheduler.registryRevision.addListener(_reload);
     _reload();
+    if (MacLayout.active) {
+      _lifecycle = AppLifecycleListener(onResume: _dropPassed);
+      return;
+    }
     final permissions = _permissionService();
     if (permissions != null) {
       _permissionsBloc = PermissionsBloc(service: permissions)
@@ -190,7 +226,24 @@ class _AlertsPageState extends State<AlertsPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MacLayout.active) AppNavigator.listen(this, context);
+  }
+
+  @override
+  void didPushNext() => _nextPassing?.cancel();
+
+  @override
+  void didPopNext() => _dropPassed();
+
+  @override
   void dispose() {
+    if (_lifecycle case final lifecycle?) {
+      lifecycle.dispose();
+      AppNavigator.unlisten(this);
+    }
+    _nextPassing?.cancel();
     AlertScheduler.registryRevision.removeListener(_reload);
     unawaited(_permissionsBloc?.close());
     super.dispose();
@@ -198,10 +251,38 @@ class _AlertsPageState extends State<AlertsPage> {
 
   void _reload() => unawaited(_load());
 
+  /// Draws the Mac's page again without the rows whose time has come, and
+  /// reads what comes after them: a repeating alert lists no more than its
+  /// next few.
+  void _dropPassed() {
+    setState(() {});
+    _reload();
+    _awaitNextPassing();
+  }
+
+  /// One timer, to the next time listed, and none while another page hides
+  /// this one: [didPopNext] looks again.
+  void _awaitNextPassing() {
+    _nextPassing?.cancel();
+    if (!(PageSeat.of(context)?.isShown ?? true)) return;
+    final now = widget._clock();
+    final ahead = [
+      for (final entry in _entries) entry.fireAt,
+      for (final fire in _digestFires) fire.fireAt,
+    ].where((fireAt) => fireAt.isAfter(now));
+    if (ahead.isEmpty) return;
+    final next = ahead.reduce((a, b) => a.isBefore(b) ? a : b);
+    _nextPassing = Timer(next.difference(now), _dropPassed);
+  }
+
   Future<void> _load() async {
     final generation = ++_loadGeneration;
     final loader = widget._loadEntries ?? AlertScheduler.hubEntriesOrEmpty;
-    final history = widget._loadRecent ?? _defaultRecent;
+    // Not read on the Mac, whose database may have come from a phone: what
+    // that one rang is no history of this device's.
+    final history = MacLayout.active
+        ? () async => const <AlertHistoryEntry>[]
+        : widget._loadRecent ?? _defaultRecent;
     final digests = widget._loadDigests ?? _defaultDigests;
     final results = await Future.wait<Object>([
       loader(),
@@ -230,6 +311,7 @@ class _AlertsPageState extends State<AlertsPage> {
       _pendingEnabled.clear();
       _pendingDigestEnabled.clear();
     });
+    if (MacLayout.active) _awaitNextPassing();
   }
 
   /// A test that hands over live rows without a history loader gets an empty
@@ -372,6 +454,23 @@ class _AlertsPageState extends State<AlertsPage> {
     );
   }
 
+  /// A partner's event lists an inherited alert only under "Category alerts
+  /// too", where it always rings: the switch on that event is the partner's,
+  /// never read here, and one shared event cannot opt out alone
+  /// (`docs/cloud-share-surfaces-roadmap.md` §6.8, §13).
+  static bool _isInheritedByPartner(AlertHubEntry entry) =>
+      entry.event.fromPartner && entry.alert.categoryId != null;
+
+  bool _isOn(AlertHubEntry entry) => _isInheritedByPartner(entry)
+      ? true
+      : _pendingEnabled[_pendingKey(entry)] ??
+            (entry.alert.categoryId == null
+                ? entry.alert.enabled
+                : entry.event.categoryAlerts);
+
+  ValueChanged<bool>? _toggleOf(AlertHubEntry entry) =>
+      _isInheritedByPartner(entry) ? null : (value) => _toggle(entry, value);
+
   void _open(AlertHubEntry entry) {
     unawaited(
       AppNavigator.toCalendarOccurrence(
@@ -380,6 +479,9 @@ class _AlertsPageState extends State<AlertsPage> {
       ),
     );
   }
+
+  bool _isDigestOn(EventDigest digest) =>
+      _pendingDigestEnabled[digest.id] ?? digest.enabled;
 
   void _toggleDigest(EventDigest digest, bool enabled) {
     setState(() => _pendingDigestEnabled[digest.id] = enabled);
@@ -453,8 +555,188 @@ class _AlertsPageState extends State<AlertsPage> {
         weekdayName: (weekday) => digestWeekdayName(weekday, l10n.localeName),
       );
 
+  /// What is listed under the days: the alerts and the digests' fires merged
+  /// in one order — both lists come soonest first — a digest first at a shared
+  /// instant: it is the summary the alerts after it belong to.
+  ///
+  /// Only an enabled digest's fires are coming; a disabled one's are what its
+  /// group row says it would do. Read through the facade, so a digest switched
+  /// or deleted since the last load is not listed as it was.
+  List<_Listed> _listed() {
+    final sendings = [
+      for (final fire in _digestFires)
+        if (EventDigests.byId(fire.digest.id) case final digest?
+            when _isDigestOn(digest))
+          (fire: fire, digest: digest),
+    ];
+    final listed = <_Listed>[];
+    var nextAlert = 0;
+    var nextDigest = 0;
+    while (nextAlert < _entries.length || nextDigest < sendings.length) {
+      final takeDigest =
+          nextDigest < sendings.length &&
+          (nextAlert >= _entries.length ||
+              !sendings[nextDigest].fire.fireAt.isAfter(
+                _entries[nextAlert].fireAt,
+              ));
+      if (takeDigest) {
+        final sending = sendings[nextDigest++];
+        listed.add((
+          fireAt: sending.fire.fireAt,
+          entry: null,
+          sending: sending,
+        ));
+      } else {
+        final entry = _entries[nextAlert++];
+        listed.add((fireAt: entry.fireAt, entry: entry, sending: null));
+      }
+    }
+    return listed;
+  }
+
+  /// What a sending holds: how many events, over which days.
+  String _sendingCaption(
+    _DigestFire sending,
+    AppLocalizations l10n,
+    AlertLabels labels,
+  ) => l10n.digestCountPeriod(
+    sending.fire.count,
+    digestPeriodOf(
+      sending.digest,
+      spanStart: sending.fire.spanStart,
+      spanEnd: sending.fire.spanEnd,
+      strings: l10n,
+      labels: labels,
+      weekStart: _weekStart,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) return _buildMac(context);
+    final l10n = AppLocalizations.of(context)!;
+    return _scaffold(
+      context,
+      body: BlocConsumer<CalendarBloc, CalendarPageState>(
+        listener: (context, state) => _reload(),
+        builder: (context, state) {
+          if (state is! CalendarPageLoaded || _isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final permissionsBloc = _permissionsBloc;
+          if (permissionsBloc == null) {
+            return _buildBody(context, l10n, const []);
+          }
+          return BlocBuilder<PermissionsBloc, PermissionsState>(
+            bloc: permissionsBloc,
+            buildWhen: (previous, current) =>
+                previous.snapshotOrNull != current.snapshotOrNull,
+            builder: (context, permissions) => _buildBody(
+              context,
+              l10n,
+              _buildBanners(l10n, permissions.snapshotOrNull),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// The Mac's page: what is listed and on is counted under the title, from
+  /// the rows the list draws, so the two never disagree (A8).
+  Widget _buildMac(BuildContext context) =>
+      BlocConsumer<CalendarBloc, CalendarPageState>(
+        listener: (context, state) => _reload(),
+        builder: (context, state) {
+          // Its line is kept while it is not known, or the title would move.
+          if (state is! CalendarPageLoaded || _isLoading) {
+            return _scaffold(
+              context,
+              subtitle: '',
+              body: const Center(child: CircularProgressIndicator()),
+            );
+          }
+          final l10n = AppLocalizations.of(context)!;
+          final now = widget._clock();
+          final listed = [
+            for (final row in _listed())
+              if (row.fireAt.isAfter(now)) row,
+          ];
+          final upcoming = listed
+              .where(
+                (row) => switch (row.entry) {
+                  final entry? => _isOn(entry),
+                  // A sending is listed only while its digest is on.
+                  null => true,
+                },
+              )
+              .length;
+          return _scaffold(
+            context,
+            subtitle: l10n.alertsUpcomingCount(upcoming),
+            body: _macList(context, l10n, listed, now),
+          );
+        },
+      );
+
+  Widget _macList(
+    BuildContext context,
+    AppLocalizations l10n,
+    List<_Listed> listed,
+    DateTime now,
+  ) {
+    final labels = AlertLabels(
+      strings: l10n,
+      use24Hour: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    return MacAlertsList(
+      today: DateTime.utc(now.year, now.month, now.day),
+      digests: [
+        for (final (:digest, :isOn, :caption) in _digestRows(l10n, after: now))
+          MacDigestItem(
+            digest: digest,
+            title: _digestTitle(digest, l10n),
+            caption: caption,
+            isOn: isOn,
+            onOpen: digest.isReadable
+                ? () => unawaited(_openDigest(digest))
+                : null,
+            onToggle: digest.isReadable
+                ? (value) => _toggleDigest(digest, value)
+                : null,
+          ),
+      ],
+      onAddDigest: _hasRoomForDigest
+          ? () => unawaited(_openDigest(null))
+          : null,
+      fires: [
+        for (final (fireAt: _, :entry, :sending) in listed)
+          if (entry != null)
+            MacAlertItem(
+              entry: entry,
+              partnerLook: _partnerLook,
+              isOn: _isOn(entry),
+              onOpen: () => _open(entry),
+              onToggle: _toggleOf(entry),
+            )
+          else if (sending != null)
+            MacDigestFireItem(
+              digest: sending.digest,
+              fireAt: sending.fire.fireAt,
+              title: _digestTitle(sending.digest, l10n),
+              caption: _sendingCaption(sending, l10n, labels),
+              onOpen: () => _openDigestById(sending.digest),
+            ),
+      ],
+    );
+  }
+
+  /// The page around [body], with [subtitle] under its title on the Mac.
+  Widget _scaffold(
+    BuildContext context, {
+    String? subtitle,
+    required Widget body,
+  }) {
     final l10n = AppLocalizations.of(context)!;
     // The page ground the mock draws, one tone under the Digests group's
     // `rowGroup` in both themes; the bar sits on it so no seam shows.
@@ -463,6 +745,7 @@ class _AlertsPageState extends State<AlertsPage> {
       backgroundColor: ground,
       appBar: SettingsAppBar(
         title: l10n.alertsTitle,
+        subtitle: subtitle,
         backgroundColor: ground,
         identifier: SemanticsIds.settingsBarAlerts,
         actions: [
@@ -479,31 +762,7 @@ class _AlertsPageState extends State<AlertsPage> {
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: BlocConsumer<CalendarBloc, CalendarPageState>(
-          listener: (context, state) => _reload(),
-          builder: (context, state) {
-            if (state is! CalendarPageLoaded || _isLoading) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final permissionsBloc = _permissionsBloc;
-            if (permissionsBloc == null) {
-              return _buildBody(context, l10n, const []);
-            }
-            return BlocBuilder<PermissionsBloc, PermissionsState>(
-              bloc: permissionsBloc,
-              buildWhen: (previous, current) =>
-                  previous.snapshotOrNull != current.snapshotOrNull,
-              builder: (context, permissions) => _buildBody(
-                context,
-                l10n,
-                _buildBanners(l10n, permissions.snapshotOrNull),
-              ),
-            );
-          },
-        ),
-      ),
+      body: SafeArea(top: false, child: body),
     );
   }
 
@@ -519,17 +778,9 @@ class _AlertsPageState extends State<AlertsPage> {
       strings: l10n,
       use24Hour: MediaQuery.alwaysUse24HourFormatOf(context),
     );
-    // Only an enabled digest's fires are coming; a disabled one's are what
-    // its group row says it would do. Read through the facade, so a digest
-    // switched or deleted since the last load is not listed as it was.
-    final digestFires = [
-      for (final fire in _digestFires)
-        if (EventDigests.byId(fire.digest.id) case final digest?
-            when _pendingDigestEnabled[digest.id] ?? digest.enabled)
-          (fire: fire, digest: digest),
-    ];
+    final listed = _listed();
     final group = _buildDigestGroup(l10n);
-    final empty = _entries.isEmpty && digestFires.isEmpty;
+    final empty = listed.isEmpty;
     // Nothing at all to show: the empty state takes the page's middle as it
     // always has, under the group's one Add row.
     if (empty &&
@@ -561,22 +812,8 @@ class _AlertsPageState extends State<AlertsPage> {
         ),
       );
     }
-    // The alerts and the digests' fires merged in one order — both lists come
-    // soonest first — a digest first at a shared instant: it is the summary
-    // the alerts after it belong to.
     DateTime? currentDay;
-    var nextAlert = 0;
-    var nextDigest = 0;
-    while (nextAlert < _entries.length || nextDigest < digestFires.length) {
-      final takeDigest =
-          nextDigest < digestFires.length &&
-          (nextAlert >= _entries.length ||
-              !digestFires[nextDigest].fire.fireAt.isAfter(
-                _entries[nextAlert].fireAt,
-              ));
-      final fireAt = takeDigest
-          ? digestFires[nextDigest].fire.fireAt
-          : _entries[nextAlert].fireAt;
+    for (final (:fireAt, :entry, :sending) in listed) {
       final fireDay = DateTime.utc(fireAt.year, fireAt.month, fireAt.day);
       if (fireDay != currentDay) {
         currentDay = fireDay;
@@ -597,8 +834,8 @@ class _AlertsPageState extends State<AlertsPage> {
           ),
         );
       }
-      if (takeDigest) {
-        final (:fire, :digest) = digestFires[nextDigest++];
+      if (sending != null) {
+        final (:fire, :digest) = sending;
         children.add(
           _DigestFireRow(
             // Its own key shape: a digest has no event, and two fires of one
@@ -609,29 +846,13 @@ class _AlertsPageState extends State<AlertsPage> {
             digest: digest,
             fireAt: fire.fireAt,
             title: _digestTitle(digest, l10n),
-            subtitle: l10n.digestCountPeriod(
-              fire.count,
-              digestPeriodOf(
-                digest,
-                spanStart: fire.spanStart,
-                spanEnd: fire.spanEnd,
-                strings: l10n,
-                labels: labels,
-                weekStart: _weekStart,
-              ),
-            ),
+            subtitle: _sendingCaption(sending, l10n, labels),
             onTap: () => _openDigestById(digest),
           ),
         );
         continue;
       }
-      final entry = _entries[nextAlert++];
-      // A partner's event lists an inherited alert only under "Category
-      // alerts too", where it always rings: the switch on that event is the
-      // partner's, never read here, and one shared event cannot opt out
-      // alone (`docs/cloud-share-surfaces-roadmap.md` §6.8, §13).
-      final inheritedByPartner =
-          entry.event.fromPartner && entry.alert.categoryId != null;
+      if (entry == null) continue;
       children.add(
         _AlertHubRow(
           // The event as well as the alert: an inherited alert's one id is
@@ -642,21 +863,14 @@ class _AlertsPageState extends State<AlertsPage> {
           ),
           entry: entry,
           partnerLook: _partnerLook,
-          enabled: inheritedByPartner
-              ? true
-              : _pendingEnabled[_pendingKey(entry)] ??
-                    (entry.alert.categoryId == null
-                        ? entry.alert.enabled
-                        : entry.event.categoryAlerts),
+          enabled: _isOn(entry),
           onTap: () => _open(entry),
           // A partner's flag removes nothing here, so a long-press that
           // could only do nothing is not offered.
           onLongPress: entry.event.removeAfterAlert && !entry.event.fromPartner
               ? () => _cancelRemovable(entry)
               : null,
-          onToggle: inheritedByPartner
-              ? null
-              : (value) => _toggle(entry, value),
+          onToggle: _toggleOf(entry),
           onCancelSnooze: () => _cancelSnooze(entry),
         ),
       );
@@ -727,11 +941,21 @@ class _AlertsPageState extends State<AlertsPage> {
     );
   }
 
-  /// The Digests group (§6.4): one row per digest in display order — what it
-  /// is called over how it fires and when next, its switch at the end — then
-  /// Add digest while there is room under the cap. On the UI language from
-  /// its first day; the rows under it keep their look until Tier 4.
-  Widget _buildDigestGroup(AppLocalizations l10n) {
+  bool get _hasRoomForDigest =>
+      EventDigests.all.length < kDigestHorizon.maxDigests;
+
+  /// Every digest in display order, with what its row says under its name: how
+  /// it fires and, while it is on, when next — a switched-off digest promises
+  /// no fire. [after] leaves out the fires that have passed since the load.
+  ///
+  /// An enabled digest the pass will not arm, because the database holds more
+  /// than [DigestHorizon.maxDigests] of them (sync can carry it there), says
+  /// so in place of the next fire it has none of: the switch is on and reads
+  /// as on. One this build cannot read says that alone.
+  List<({EventDigest digest, bool isOn, String caption})> _digestRows(
+    AppLocalizations l10n, {
+    DateTime? after,
+  }) {
     final digests = EventDigests.all;
     // Sync can carry a database past the cap, and the planner then arms the
     // first ten silently: without this a card the user switched on would read
@@ -752,9 +976,35 @@ class _AlertsPageState extends State<AlertsPage> {
     );
     final nextFire = <String, DateTime>{};
     for (final fire in _digestFires) {
+      if (after != null && !fire.fireAt.isAfter(after)) continue;
       nextFire.putIfAbsent(fire.digest.id, () => fire.fireAt);
     }
     final dayFormat = DateFormat.MMMEd(l10n.localeName);
+    String captionOf(EventDigest digest) {
+      if (!digest.isReadable) return l10n.digestUnreadable;
+      final describe = _digestDescribe(digest, l10n);
+      if (!_isDigestOn(digest)) return describe;
+      if (overCap.contains(digest.id)) {
+        return '$describe · '
+            '${l10n.digestOverLimit(kDigestHorizon.maxDigests)}';
+      }
+      final next = nextFire[digest.id];
+      return next == null
+          ? describe
+          : '$describe · ${l10n.digestNextFire(dayFormat.format(next))}';
+    }
+
+    return [
+      for (final digest in digests)
+        (digest: digest, isOn: _isDigestOn(digest), caption: captionOf(digest)),
+    ];
+  }
+
+  /// The Digests group (§6.4): one row per digest — what it is called over
+  /// how it fires and when next, its switch at the end — then Add digest while
+  /// there is room under the cap. On the UI language from its first day; the
+  /// rows under it keep their look until Tier 4.
+  Widget _buildDigestGroup(AppLocalizations l10n) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         RowMetrics.groupInset,
@@ -769,15 +1019,9 @@ class _AlertsPageState extends State<AlertsPage> {
           FormRowGroup(
             trailingGap: false,
             children: [
-              for (final digest in digests)
-                _digestRow(
-                  digest,
-                  nextFire[digest.id],
-                  dayFormat,
-                  l10n,
-                  overCap: overCap.contains(digest.id),
-                ),
-              if (digests.length < kDigestHorizon.maxDigests)
+              for (final (:digest, :isOn, :caption) in _digestRows(l10n))
+                _digestRow(digest, l10n, isOn: isOn, caption: caption),
+              if (_hasRoomForDigest)
                 FormActionRow(
                   glyph: Icons.add_rounded,
                   label: l10n.digestsAdd,
@@ -791,38 +1035,22 @@ class _AlertsPageState extends State<AlertsPage> {
     );
   }
 
-  /// One digest's row: what it is called over how it fires and, while it is
-  /// on, when next — a switched-off digest promises no fire, and dims as a
-  /// switched-off alert's row does. A digest this build cannot read says so,
-  /// with its switch disabled and no sheet behind it.
-  ///
-  /// [overCap] is an enabled digest the pass will not arm, because the
-  /// database holds more than [DigestHorizon.maxDigests] of them (sync can
-  /// carry it there). Its caption says so in place of the next fire it has
-  /// none of: the switch is on and reads as on, and the row is otherwise the
-  /// same row — the anatomy is Tier 4's, not this fix's.
+  /// One digest's row: a switched-off one dims as a switched-off alert's row
+  /// does, and one this build cannot read has its switch disabled and no sheet
+  /// behind it. The anatomy is Tier 4's.
   Widget _digestRow(
     EventDigest digest,
-    DateTime? next,
-    DateFormat dayFormat,
     AppLocalizations l10n, {
-    bool overCap = false,
+    required bool isOn,
+    required String caption,
   }) {
-    final enabled = _pendingDigestEnabled[digest.id] ?? digest.enabled;
-    final describe = _digestDescribe(digest, l10n);
     return FormPickerSwitchRow(
       key: ValueKey('digest-row|${digest.id}'),
       glyph: Icons.summarize_rounded,
       label: _digestTitle(digest, l10n),
-      caption: !digest.isReadable
-          ? l10n.digestUnreadable
-          : overCap && enabled
-          ? '$describe · ${l10n.digestOverLimit(kDigestHorizon.maxDigests)}'
-          : next == null || !enabled
-          ? describe
-          : '$describe · ${l10n.digestNextFire(dayFormat.format(next))}',
+      caption: caption,
       captionMaxLines: 2,
-      value: enabled,
+      value: isOn,
       dimOff: true,
       identifier: SemanticsIds.alertsDigestRow(digest.id),
       switchIdentifier: SemanticsIds.alertsDigestSwitch(digest.id),

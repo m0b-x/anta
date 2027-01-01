@@ -1510,6 +1510,10 @@ abstract final class SemanticsIds {
   static String alertsDigestFire(String id, DateTime fireAt) =>
       'alerts-digest-fire-$id-${fireAt.millisecondsSinceEpoch}';
 
+  /// What the Mac's Alerts page says over its list leads to Sync & sharing by
+  /// this, while nothing there could reach the phone.
+  static const String alertsNoticeSync = 'alerts-notice-sync';
+
   /// The digest sheet's ✕, Save and rows. A menu item is keyed by what it
   /// stores — the cadence's name, the anchor's weekday (1–7) or day of the
   /// month (1–28), the lead in days — because its label is the locale's.

@@ -123,6 +123,11 @@ abstract final class ShellMetrics {
   /// What the groups of such a page keep from its edges.
   static const double pageColumnInset = 18;
 
+  /// The notice over the Alerts page's list: its glyph, and the height of the
+  /// button at its end, which the notice's first line stands in the middle of.
+  static const double alertNoticeGlyph = 16;
+  static const double alertNoticeButtonHeight = 28;
+
   /// The list column's rows are flat, with no card around them: the
   /// selection's fill is [listInset] from the column's edge and the row's
   /// content [listRowInset] inside that.

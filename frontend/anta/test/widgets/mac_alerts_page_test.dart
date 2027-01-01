@@ -1,0 +1,885 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/sync/sync_bloc.dart';
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/event_digests.dart';
+import 'package:anta/constants/form_metrics.dart';
+import 'package:anta/constants/row_metrics.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/app_permission.dart';
+import 'package:anta/models/event_alert.dart';
+import 'package:anta/models/event_digest.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/partner_look.dart';
+import 'package:anta/models/share_settings.dart';
+import 'package:anta/models/sync_binding.dart';
+import 'package:anta/pages/alerts_page.dart';
+import 'package:anta/pages/calendar_page.dart';
+import 'package:anta/utils/marker_contrast.dart';
+import 'package:anta/widgets/column_empty_state.dart';
+import 'package:anta/widgets/content_rows.dart';
+import 'package:anta/widgets/digest_editor_sheet.dart';
+import 'package:anta/widgets/focus_ring.dart';
+import 'package:anta/widgets/list_column_body.dart';
+import 'package:anta/widgets/mac_alerts_list.dart';
+import 'package:anta/widgets/settings_panel.dart';
+import 'package:anta/widgets/user_avatar.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import '../services/pairing_support.dart';
+import '../services/permission_support.dart';
+import '../support/mac_layout_variant.dart';
+import 'support/layout_errors.dart';
+import 'support/seated_alerts_harness.dart';
+import 'support/shell_harness.dart';
+
+/// Says what it is told to, in place of an account and an engine.
+class _ToldSyncBloc extends SyncBloc {
+  _ToldSyncBloc({required super.authService});
+
+  void show(SyncState state) => emit(state);
+}
+
+class _Dispatched extends BlocObserver {
+  final List<Object?> events = [];
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    events.add(event);
+  }
+}
+
+const _bound = SyncStatus(
+  binding: SyncBinding(spaceId: 's', ownerUid: 'uid-a', accountUid: 'uid-a'),
+);
+
+/// The Alerts page as a Mac has it, which rings nothing: `MacAlertsList` under
+/// the page that feeds it. What the phone draws is `alerts_page_test.dart`'s.
+void main() {
+  late _Dispatched dispatched;
+  late BlocObserver before;
+
+  // Ahead of the harness's own set-up: a bloc keeps the observer it was made
+  // under.
+  setUp(() {
+    before = Bloc.observer;
+    Bloc.observer = dispatched = _Dispatched();
+  });
+  tearDown(() => Bloc.observer = before);
+
+  final alerts = SeatedAlerts.register();
+  final l10n = AppLocalizationsEn();
+
+  // Real glyphs: the time's column and the notice are measured.
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+  });
+
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
+
+  Future<void> pump(
+    WidgetTester tester, {
+    Size surface = const Size(1280, 800),
+    Locale locale = const Locale('en'),
+    double zoom = 1,
+  }) async {
+    useMacLayout(tester, surface: surface);
+    await tester.pumpWidget(
+      alerts.underBloc(
+        alerts.shell.app(
+          locale: locale,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(zoom)),
+            child: child!,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await alerts.open(tester);
+  }
+
+  Finder row(String title) => find.ancestor(
+    of: find.text(title),
+    matching: find.byType(ContentRowShell),
+  );
+
+  Finder inRow(String title, Finder what) =>
+      find.descendant(of: row(title).first, matching: what);
+
+  Switch switchOf(WidgetTester tester, String title) =>
+      tester.widget<Switch>(inRow(title, find.byType(Switch)));
+
+  Color? inkOf(WidgetTester tester, Finder text) =>
+      tester.widget<Text>(text).style?.color;
+
+  ColorScheme colorsOf(WidgetTester tester) =>
+      Theme.of(tester.element(find.byType(MacAlertsList))).colorScheme;
+
+  Finder count(int upcoming) => find.text('$upcoming upcoming');
+
+  group('the notice', () {
+    late _ToldSyncBloc sync;
+
+    void registerSync() {
+      final auth = FakeAuthService(user: userA);
+      GetIt.I.registerFactory<SyncBloc>(
+        () => sync = _ToldSyncBloc(authService: auth),
+      );
+      addTearDown(() async {
+        await auth.dispose();
+        await GetIt.I.reset();
+      });
+    }
+
+    final rings = find.text(l10n.alertsMacNotice);
+    final ringsOnceSyncIsOn = find.text(l10n.alertsMacNoticeNoSync);
+
+    for (final (name, state, reaches, offers) in const [
+      (
+        'with an account, its status not read yet, the phone rings',
+        SyncSignedIn(userA),
+        true,
+        false,
+      ),
+      (
+        'with this database in sync the phone rings',
+        SyncSignedIn(userA, status: _bound, statusRead: true),
+        true,
+        false,
+      ),
+      (
+        'signed out it rings once sync is on, and the way there is beside it',
+        SyncSignedOut(),
+        false,
+        true,
+      ),
+      (
+        'with an account and no sync of this database it is the same',
+        SyncSignedIn(userA, statusRead: true),
+        false,
+        true,
+      ),
+      (
+        'where sync cannot run there is no way to it',
+        SyncUnavailable(),
+        false,
+        false,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        registerSync();
+        await pump(tester);
+        sync.show(state);
+        await tester.pump();
+        await tester.pump();
+
+        expect(rings, reaches ? findsOneWidget : findsNothing);
+        expect(ringsOnceSyncIsOn, reaches ? findsNothing : findsOneWidget);
+        expect(
+          byId(SemanticsIds.alertsNoticeSync),
+          offers ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('where no sync is known of the phone rings', (tester) async {
+      await pump(tester);
+
+      expect(rings, findsOneWidget);
+      expect(byId(SemanticsIds.alertsNoticeSync), findsNothing);
+    });
+
+    testWidgets('its way leads to Sync & sharing, and as it comes nothing '
+        'under it moves', (tester) async {
+      registerSync();
+      await pump(tester);
+      final digests = find.text('DIGESTS');
+      final top = tester.getTopLeft(digests);
+      final text = tester.getTopLeft(rings);
+
+      sync.show(const SyncSignedOut());
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getTopLeft(digests), top);
+      expect(tester.getTopLeft(ringsOnceSyncIsOn), text);
+
+      await tester.tap(byId(SemanticsIds.alertsNoticeSync));
+      expect(
+        (alerts.shell.routes.pushed.last as SettingsPanelRoute).pages.section,
+        const NavDestination(NavDestinationKind.syncSettings),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('it scrolls away with the list, and a line comes under the '
+        'bar', (tester) async {
+      alerts.entries = [
+        for (var day = 3; day < 20; day++)
+          SeatedAlerts.entry(SeatedAlerts.event('e$day', 'Event $day', day, 7)),
+      ];
+      await pump(tester);
+      final line = find.descendant(
+        of: find.byType(ScrollEdge),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ColoredBox &&
+              widget.color == colorsOf(tester).rowDivider &&
+              widget.child is SizedBox,
+        ),
+      );
+      expect(line, findsNothing);
+
+      // Over the empty part beside the column, where the wheel works as well.
+      await tester.sendEventToBinding(
+        const PointerScrollEvent(
+          position: Offset(1200, 400),
+          scrollDelta: Offset(0, 200),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(rings.hitTestable(), findsNothing);
+      expect(line, findsOneWidget);
+    });
+  });
+
+  group('the count under the title', () {
+    testWidgets('is of what is listed and on, a partner\'s and a digest\'s '
+        'sendings with it, and follows a switch at once', (tester) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts
+        ..entries = [
+          SeatedAlerts.entry(SeatedAlerts.tea),
+          SeatedAlerts.entry(
+            SeatedAlerts.legDay,
+            alert: SeatedAlerts.alert(SeatedAlerts.legDay, enabled: false),
+          ),
+          SeatedAlerts.entry(
+            SeatedAlerts.shift,
+            alert: SeatedAlerts.inherited(SeatedAlerts.shift),
+          ),
+        ]
+        ..sendings = [
+          SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(2, 21)),
+          SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(3, 21)),
+        ];
+      await pump(tester);
+      expect(count(4), findsOneWidget);
+
+      await tester.tap(inRow('Leg day', find.byType(Switch)));
+      await tester.pump();
+      expect(count(5), findsOneWidget);
+
+      // Off, a digest sends nothing, and its rows under the days go.
+      await tester.tap(
+        byId(SemanticsIds.alertsDigestSwitch(SeatedAlerts.nextDays.id)),
+      );
+      await tester.pump();
+      expect(count(3), findsOneWidget);
+      expect(find.text('Next days'), findsOneWidget);
+    });
+
+    testWidgets('is not said before the rows are read, and the title does not '
+        'move as it comes', (tester) async {
+      alerts.heldBack = Completer<void>();
+      await pump(tester);
+      final title = byId(SemanticsIds.settingsBarAlerts);
+      final place = tester.getRect(title);
+      expect(find.textContaining('upcoming'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(MacAlertsList), findsNothing);
+
+      alerts.heldBack!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(count(0), findsOneWidget);
+      expect(tester.getRect(title), place);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+  });
+
+  group('a row', () {
+    testWidgets('switched off is dimmed, readable, as high as it was, and '
+        'there to be switched on', (tester) async {
+      alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+      await pump(tester);
+      final colors = colorsOf(tester);
+      final off = colors.onSurface.withValues(
+        alpha: FormMetrics.switchedOffTextAlpha,
+      );
+      final title = find.text('Leg day');
+      final second = find.text('10 min before');
+      final time = find.text('5:50 PM');
+      double markAlpha() => tester
+          .widget<Opacity>(inRow('Leg day', find.byType(Opacity)).first)
+          .opacity;
+      final height = tester.getSize(row('Leg day')).height;
+      expect(
+        [
+          for (final text in [time, title, second]) inkOf(tester, text),
+        ],
+        [colors.onSurface, colors.onSurface, colors.onSurfaceVariant],
+      );
+      expect(markAlpha(), 1);
+
+      await tester.tap(inRow('Leg day', find.byType(Switch)));
+      await tester.pump();
+
+      expect(switchOf(tester, 'Leg day').value, isFalse);
+      expect(
+        [
+          for (final text in [time, title, second]) inkOf(tester, text),
+        ],
+        [off, off, off],
+      );
+      expect(markAlpha(), FormMetrics.switchedOffOpacity);
+      expect(tester.getSize(row('Leg day')).height, height);
+      final toggle = dispatched.events.whereType<ToggleEventAlert>().single;
+      expect(toggle.eventId, 'leg');
+      expect(toggle.enabled, isFalse);
+      // A click on the switch is no click on the row.
+      expect(alerts.shell.controller.revision, 1);
+    });
+
+    testWidgets('opens its day in the Calendar', (tester) async {
+      alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+      await pump(tester);
+
+      await tester.tap(find.text('Leg day'));
+
+      final page = alerts.shell.controller
+          .stackOf(alerts.shell.controller.landed!)
+          .last
+          .page;
+      expect(page, isA<CalendarPage>());
+      expect((page as CalendarPage).initialDay, SeatedAlerts.legDay.startDate);
+      expect(page.initialEventId, 'leg');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('of an event that goes once it rang says so, a partner\'s '
+        'does not: that flag is theirs', (tester) async {
+      alerts.entries = [
+        SeatedAlerts.entry(SeatedAlerts.tea),
+        SeatedAlerts.entry(SeatedAlerts.shift.copyWith(removeAfterAlert: true)),
+      ];
+      await pump(tester);
+
+      expect(
+        inRow('Tea timer', find.text('10 min before · removed after it rings')),
+        findsOneWidget,
+      );
+      expect(inRow('Night shift', find.text('10 min before')), findsOneWidget);
+    });
+
+    testWidgets('with its category\'s alert says from where, and its switch '
+        'is the event\'s', (tester) async {
+      alerts
+        ..hold([SeatedAlerts.swim])
+        ..entries = [
+          SeatedAlerts.entry(
+            SeatedAlerts.swim,
+            alert: SeatedAlerts.inherited(SeatedAlerts.swim),
+          ),
+        ];
+      await pump(tester);
+      expect(find.text('30 min before · From Gym'), findsOneWidget);
+
+      await tester.tap(inRow('Swim', find.byType(Switch)));
+      await tester.pump();
+
+      expect(switchOf(tester, 'Swim').value, isFalse);
+      final update = dispatched.events.whereType<UpdateCalendarEvent>().single;
+      expect(update.event.categoryAlerts, isFalse);
+      expect(dispatched.events.whereType<ToggleEventAlert>(), isEmpty);
+    });
+
+    testWidgets('of a partner\'s event with my category\'s alert has a switch '
+        'that stays, and takes its own click', (tester) async {
+      alerts.entries = [
+        SeatedAlerts.entry(
+          SeatedAlerts.shift.copyWith(categoryAlerts: false),
+          alert: SeatedAlerts.inherited(SeatedAlerts.shift),
+        ),
+      ];
+      await pump(tester);
+      expect(switchOf(tester, 'Night shift').value, isTrue);
+      expect(switchOf(tester, 'Night shift').onChanged, isNull);
+
+      await tester.tap(
+        inRow('Night shift', find.byType(Switch)),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+
+      expect(dispatched.events.whereType<UpdateCalendarEvent>(), isEmpty);
+      expect(alerts.shell.controller.revision, 1);
+    });
+
+    testWidgets('of a digest nothing here can read has nothing behind it', (
+      tester,
+    ) async {
+      EventDigests.updateCache([
+        EventDigest.fromRow(
+          id: 'later',
+          name: 'Later',
+          payload: '{"cadence":"hourly"}',
+        ),
+      ]);
+      await pump(tester);
+
+      expect(find.text(l10n.digestUnreadable), findsOneWidget);
+      expect(switchOf(tester, 'Later').onChanged, isNull);
+      expect(
+        tester.widget<InkWell>(inRow('Later', find.byType(InkWell))).onTap,
+        isNull,
+      );
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DigestEditorSheet), findsNothing);
+    });
+  });
+
+  group('a partner\'s mark', () {
+    setUp(() => alerts.entries = [SeatedAlerts.entry(SeatedAlerts.shift)]);
+
+    testWidgets('is a ring of 20 around the glyph, told from the group it '
+        'stands on', (tester) async {
+      await pump(tester);
+
+      final glyph = inRow(
+        'Night shift',
+        find.byIcon(Icons.fitness_center_rounded),
+      );
+      expect(tester.widget<Icon>(glyph).size, RowMetrics.alertRingIconSize);
+      final ring = find.ancestor(
+        of: glyph,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).shape == BoxShape.circle,
+        ),
+      );
+      expect(tester.getSize(ring), const Size.square(20));
+      final border =
+          (tester.widget<DecoratedBox>(ring).decoration as BoxDecoration)
+              .border!;
+      expect(border.top.width, FormMetrics.shareOutlineWidth);
+      expect(
+        border.top.color,
+        MarkerContrast.atLeast(
+          Color(SeatedAlerts.gym.colorValue),
+          colorsOf(tester).rowGroup,
+        ),
+      );
+    });
+
+    testWidgets('is their face by the setting, as large', (tester) async {
+      alerts.partnerLook = const PartnerLook(look: ShareEventLook.avatar);
+      await pump(tester);
+
+      expect(
+        tester.getSize(inRow('Night shift', find.byType(UserAvatar))),
+        const Size.square(20),
+      );
+    });
+
+    testWidgets('is none where theirs are drawn like mine', (tester) async {
+      alerts.partnerLook = const PartnerLook(look: ShareEventLook.plain);
+      await pump(tester);
+
+      final glyph = inRow(
+        'Night shift',
+        find.byIcon(Icons.fitness_center_rounded),
+      );
+      expect(tester.widget<Icon>(glyph).size, RowMetrics.glyphSize);
+    });
+  });
+
+  testWidgets('neither the history nor the permissions are read', (
+    tester,
+  ) async {
+    final gateway = FakePermissionGateway(
+      statuses: {AppPermission.notifications: PermissionStatus.denied},
+    );
+    alerts
+      ..entries = [SeatedAlerts.entry(SeatedAlerts.legDay)]
+      ..permissions = permissionServiceOver(gateway);
+    await pump(tester);
+
+    expect(alerts.historyReads, 0);
+    expect(gateway.statusReads, 0);
+    expect(
+      find.descendant(
+        of: find.byType(AlertsPage),
+        matching: find.text(l10n.alertsRecent),
+      ),
+      findsNothing,
+    );
+    expect(find.text(l10n.alertsNotificationsOffBanner), findsNothing);
+    expect(inRow('Leg day', find.byType(Switch)), findsOneWidget);
+  });
+
+  group('as the time of a row passes', () {
+    /// Tea at ten to nine, on a day with nothing else, and two a day later.
+    void threeAlerts() => alerts.entries = [
+      SeatedAlerts.entry(SeatedAlerts.tea),
+      SeatedAlerts.entry(SeatedAlerts.swim),
+      SeatedAlerts.entry(SeatedAlerts.shift),
+    ];
+
+    testWidgets('it leaves, its day with it, the count falls, and the rows '
+        'are read once more', (tester) async {
+      threeAlerts();
+      await pump(tester);
+      expect(count(3), findsOneWidget);
+
+      await tester.pump(const Duration(minutes: 49));
+      expect(find.text('Tea timer'), findsOneWidget);
+      expect(alerts.reads, 1);
+
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(find.text('Tea timer'), findsNothing);
+      expect(find.text('Today'), findsNothing);
+      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(count(2), findsOneWidget);
+      expect(alerts.reads, 2);
+
+      // The next is the next one's: ten to seven, a day on.
+      await tester.pump(const Duration(hours: 21, minutes: 59));
+      expect(alerts.reads, 2);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(find.text('Swim'), findsNothing);
+      expect(count(1), findsOneWidget);
+    });
+
+    testWidgets('a digest says its next one', (tester) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts.sendings = [
+        SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(2, 21)),
+        SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(3, 21)),
+      ];
+      await pump(tester);
+      expect(find.text('Daily at 9:00 PM · next Mon, Jun 2'), findsOneWidget);
+
+      await tester.pump(const Duration(hours: 13));
+      await tester.pump();
+      expect(find.text('Daily at 9:00 PM · next Tue, Jun 3'), findsOneWidget);
+      expect(count(1), findsOneWidget);
+    });
+
+    testWidgets('behind another page nothing runs, and what passed has left '
+        'as the page is back', (tester) async {
+      threeAlerts();
+      await pump(tester);
+      final over = alerts.shell.cover(const StubPage('over'));
+      await tester.pump();
+
+      await tester.pump(const Duration(hours: 2));
+      expect(alerts.reads, 1);
+
+      unawaited(
+        alerts.shell.controller.leaveTop(alerts.shell.controller.landed!),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(over.left, completes);
+      expect(find.text('Tea timer'), findsNothing);
+      expect(count(2), findsOneWidget);
+      expect(alerts.reads, 2);
+    });
+
+    testWidgets('a Mac that slept over it looks as its window is in front '
+        'again', (tester) async {
+      threeAlerts();
+      await pump(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(alerts.reads, 2);
+      expect(count(3), findsOneWidget);
+    });
+  });
+
+  group('the column', () {
+    void twoDays() {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts.entries = [
+        // 8:50 AM and 5:50 PM on one day, 10:50 PM on the next.
+        SeatedAlerts.entry(SeatedAlerts.tea),
+        SeatedAlerts.entry(SeatedAlerts.legDay),
+        SeatedAlerts.entry(SeatedAlerts.event('late', 'Late swim', 3, 23)),
+      ];
+    }
+
+    testWidgets('is 640 at the area\'s start, and the times one column: the '
+        'titles of two days stand in one line', (tester) async {
+      twoDays();
+      await pump(tester);
+      final list = tester.getRect(find.byType(MacAlertsList));
+      final group = tester.getRect(
+        inRow('Leg day', find.byType(InkWell)).first,
+      );
+      expect(group.left, list.left + ShellMetrics.pageColumnInset);
+      expect(group.width, 606);
+      expect(
+        tester.getTopLeft(find.text(l10n.alertsMacNotice)).dx,
+        list.left + 22 + ShellMetrics.alertNoticeGlyph + 8,
+      );
+      for (final heading in ['DIGESTS', 'Today', 'Tomorrow']) {
+        expect(tester.getTopLeft(find.text(heading)).dx, list.left + 22);
+      }
+
+      final titles = {
+        for (final title in ['Tea timer', 'Leg day', 'Late swim'])
+          tester.getTopLeft(find.text(title)).dx,
+      };
+      expect(titles, hasLength(1));
+      // As wide as the widest, which is the second day's.
+      final widest = tester.getSize(find.text('10:50 PM')).width;
+      expect(tester.getSize(find.text('8:50 AM')).width, widest);
+      expect(
+        titles.single,
+        group.left + 16 + widest + 10 + RowMetrics.alertGlyphSlot + 10,
+      );
+      for (final title in ['Next days', 'Leg day']) {
+        expect(
+          tester.getSize(inRow(title, find.byType(InkWell)).first).height,
+          RowMetrics.twoLineMinHeight,
+        );
+      }
+    });
+
+    for (final (language, zoom, size) in [
+      ('en', 2.0, const Size(1280, 800)),
+      ('de', 2.0, const Size(700, 480)),
+      ('ro', 1.3, const Size(700, 480)),
+    ]) {
+      testWidgets('holds its rows in $language at $zoom, '
+          '${size.width.toInt()} wide', (tester) async {
+        final auth = FakeAuthService();
+        GetIt.I.registerFactory<SyncBloc>(() => SyncBloc(authService: auth));
+        addTearDown(() async {
+          await auth.dispose();
+          await GetIt.I.reset();
+        });
+        twoDays();
+        alerts.entries.add(SeatedAlerts.entry(SeatedAlerts.shift));
+        final errors = await layoutErrorsDuring(() async {
+          await pump(
+            tester,
+            surface: size,
+            locale: Locale(language),
+            zoom: zoom,
+          );
+          // The notice as the account says it.
+          await tester.pump();
+        });
+        expect(errors, isEmpty);
+        expect(byId(SemanticsIds.alertsNoticeSync), findsOneWidget);
+        final list = tester.getRect(find.byType(MacAlertsList));
+        for (final time in tester.widgetList<Text>(
+          find.textContaining(':50'),
+        )) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: find.byWidget(time),
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .didExceedMaxLines,
+            isFalse,
+          );
+        }
+        expect(
+          tester.getRect(byId(SemanticsIds.alertsNoticeSync)).right,
+          lessThanOrEqualTo(list.right),
+        );
+      });
+    }
+  });
+
+  group('with', () {
+    testWidgets('nothing at all it has the digests\' group and, under it, what '
+        'to do', (tester) async {
+      await pump(tester);
+
+      expect(byId(SemanticsIds.alertsDigestAdd), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ColumnEmptyState),
+          matching: find.text(l10n.alertsEmptyDesc),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.alertsMacNotice), findsOneWidget);
+      expect(count(0), findsOneWidget);
+    });
+
+    testWidgets('digests alone it lists their sendings and is not empty', (
+      tester,
+    ) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts.sendings = [
+        SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(2, 21)),
+      ];
+      await pump(tester);
+
+      expect(find.byType(ColumnEmptyState), findsNothing);
+      final sending = byId(
+        SemanticsIds.alertsDigestFire(
+          SeatedAlerts.nextDays.id,
+          SeatedAlerts.at(2, 21),
+        ),
+      );
+      expect(sending, findsOneWidget);
+      expect(
+        find.descendant(of: sending, matching: find.byType(Switch)),
+        findsNothing,
+      );
+
+      await tester.tap(sending);
+      await tester.pumpAndSettle();
+      expect(find.byType(DigestEditorSheet), findsOneWidget);
+    });
+
+    testWidgets('ten digests it offers no more', (tester) async {
+      EventDigests.updateCache([
+        for (var index = 0; index < 10; index++)
+          EventDigest(id: 'd$index', name: 'Digest $index'),
+      ]);
+      await pump(tester);
+
+      expect(find.text('Digest 9'), findsOneWidget);
+      expect(byId(SemanticsIds.alertsDigestAdd), findsNothing);
+    });
+  });
+
+  testWidgets('by the keys each row is a stop and its switch the next, with '
+      'the ring on the row alone', (tester) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+    alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+    await pump(tester);
+
+    bool isRinged(Finder inside) {
+      final ring = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find
+                  .ancestor(of: inside, matching: find.byType(FocusRing))
+                  .first,
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      return (ring.decoration as BoxDecoration).border != null;
+    }
+
+    final add = find.text(l10n.digestsAdd);
+    final digest = find.text('Next days');
+    final alert = find.text('Leg day');
+    Future<void> tab() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+
+    for (var stops = 0; !isRinged(digest) && stops < 40; stops++) {
+      await tab();
+    }
+    expect(isRinged(digest), isTrue);
+    await tab();
+    expect(isRinged(digest), isFalse, reason: 'its switch has the keys');
+    await tab();
+    expect(isRinged(add), isTrue);
+    await tab();
+    expect(isRinged(alert), isTrue);
+    await tab();
+    expect(isRinged(alert), isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(switchOf(tester, 'Leg day').value, isFalse);
+
+    for (var back = 0; back < 2; back++) {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+    }
+    expect(isRinged(add), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(DigestEditorSheet), findsOneWidget);
+  });
+
+  testWidgets('a screen reader hears a row as one button with all it says, '
+      'its switch after it, and the days as headings', (tester) async {
+    final semantics = tester.ensureSemantics();
+    EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+    alerts.entries = [
+      SeatedAlerts.entry(SeatedAlerts.legDay),
+      SeatedAlerts.entry(
+        SeatedAlerts.shift,
+        alert: SeatedAlerts.alert(SeatedAlerts.shift, mode: AlertMode.notify),
+      ),
+    ];
+    await pump(tester);
+
+    SemanticsNode nodeOf(Pattern label) =>
+        tester.getSemantics(find.bySemanticsLabel(label));
+    final row = nodeOf('5:50 PM\nLeg day\nAlarm\n10 min before');
+    expect(row.getSemanticsData().flagsCollection.isButton, isTrue);
+    expect(row.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(
+      find.bySemanticsLabel(
+        '7:50 PM\nFrom Maria, Night shift\nReminder\n10 min before',
+      ),
+      findsOneWidget,
+    );
+    final toggle = nodeOf('Alert for Leg day');
+    expect(toggle.parent, row);
+    expect(toggle.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(
+      tester
+          .getSemantics(
+            byId(SemanticsIds.alertsDigestSwitch(SeatedAlerts.nextDays.id)),
+          )
+          .getSemanticsData()
+          .label,
+      'Next days',
+    );
+    for (final heading in [l10n.alertsDigestChannel, 'Today', 'Tomorrow']) {
+      expect(nodeOf(heading).getSemanticsData().headingLevel, 2);
+    }
+    semantics.dispose();
+  });
+}

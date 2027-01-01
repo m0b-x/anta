@@ -163,6 +163,19 @@ class RowMetrics {
   /// hub's rows: at [shareMarkSize] the glyph touched the 1.5 dp ring.
   static double get shareRingIconSize => MacLayout.active ? 9.0 : 12.0;
 
+  /// The leading slot of a row on the Mac's Alerts page, which a partner's
+  /// ring or face fills and a [glyphSize] glyph stands in the middle of; the
+  /// glyph inside that ring; and the mark before the second line that tells an
+  /// alarm from a reminder, with the air after it.
+  static const double alertGlyphSlot = 20.0;
+  static const double alertRingIconSize = 11.0;
+  static const double alertKindGlyph = 12.0;
+  static const double alertKindGap = 4.0;
+
+  /// Where a title starts beside [alertGlyphSlot], and the hairline under it:
+  /// [groupInset] + the slot + the Mac's [gap].
+  static const double dividerIndentWithSlot = 46.0;
+
   /// The `rowGroup` ring that parts the share badge from the avatar under
   /// it; the badge's outer disc is `2 × (partnerAvatarRadius + this)`.
   static double get shareBadgeHalo => MacLayout.active ? 1.5 : 2.0;
