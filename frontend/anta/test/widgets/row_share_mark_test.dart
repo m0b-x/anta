@@ -15,12 +15,18 @@ import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/search_surface.dart';
 import 'package:anta/widgets/user_avatar.dart';
 
+import '../goldens/support/golden_fonts.dart';
+
 /// Whose a browser row is (`docs/cloud-share-surfaces-roadmap.md` §6.7,
 /// §16.8): the sign before the count on a folder I share, the partner's face
 /// before the count on their folder and at the start of the second line on
 /// their note and search result, the words read first in every look — and,
 /// for an account with no look, the tree every row has always built.
 void main() {
+  // The phone's own glyphs: the test font's square ones are near twice as
+  // wide, and a date with its year outgrows the row at 2.0 in them alone.
+  setUpAll(loadGoldenFonts);
+
   const maria = AppUser(uid: 'maria', displayName: 'Maria');
   const avatar = PartnerLook(partner: maria, name: 'Maria');
   const plain = PartnerLook(
@@ -29,7 +35,9 @@ void main() {
     noteLook: ShareNoteLook.plain,
   );
 
-  final created = DateTime(2026, 11, 1);
+  /// In a year gone by, so the rows write it with its year — their widest date
+  /// — whatever day the suite runs on.
+  final created = DateTime(2020, 11, 1);
 
   Folder folder({
     String id = 'f1',
@@ -284,7 +292,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     final dated = find.byWidgetPredicate(
-      (w) => w is RichText && w.text.toPlainText().endsWith('Nov 1'),
+      (w) => w is RichText && w.text.toPlainText().endsWith('Nov 1, 2020'),
     );
     expect(dated, findsOneWidget);
     expect(
