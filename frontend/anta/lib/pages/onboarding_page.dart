@@ -1,11 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
+import '../constants/form_metrics.dart';
 import '../constants/public_holidays.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/calendar_toolbar.dart' show toolbarFocusLine;
 import '../widgets/database_import_dialog.dart';
 import '../services/app_exit_flush.dart';
 import '../services/backup_service.dart';
@@ -28,6 +34,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) {
+      return _MacWelcome(
+        isImporting: _isImporting,
+        onStartFresh: _startFresh,
+        onRestore: _importBackup,
+      );
+    }
+
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -288,6 +302,185 @@ class _OnboardingPageState extends State<OnboardingPage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The page as the Mac has it: one narrow column in the middle of the window,
+/// where the phone's buttons would run from edge to edge (G10 of
+/// `docs/macos-settings.md`).
+class _MacWelcome extends StatelessWidget {
+  const _MacWelcome({
+    required this.isImporting,
+    required this.onStartFresh,
+    required this.onRestore,
+  });
+
+  final bool isImporting;
+  final VoidCallback onStartFresh;
+  final VoidCallback onRestore;
+
+  static const double _margin = 24;
+  static const double _glyphSize = 64;
+  static const double _titleSize = 22;
+  static const double _textSize = 14;
+  static const double _textLineHeight = 1.4;
+  static const double _glyphGap = 16;
+  static const double _titleGap = 8;
+  static const double _sectionGap = 24;
+  static const double _buttonWidth = 280;
+  static const double _buttonHeight = 36;
+  static const double _buttonRadius = 8;
+  static const double _buttonGap = 8;
+
+  /// The vertical part shows once a zoomed label takes two lines.
+  static const EdgeInsets _buttonPadding = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 8,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, constraints) => Semantics(
+          identifier: SemanticsIds.onboardingList,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(_margin),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: math.max(0, constraints.maxHeight - 2 * _margin),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: ShellMetrics.dialogMaxWidth,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_stories,
+                        size: _glyphSize,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(height: _glyphGap),
+                      Text(
+                        l10n.welcomeToApp,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontSize: _titleSize,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: _titleGap),
+                      Text(
+                        l10n.onboardingDescription,
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontSize: _textSize,
+                          height: _textLineHeight,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: _sectionGap),
+                      _choices(l10n, colorScheme, textTheme),
+                      const SizedBox(height: _sectionGap),
+                      Text(
+                        l10n.onboardingHowToHintMac,
+                        style: textTheme.bodySmall?.copyWith(
+                          fontSize: FormMetrics.captionSize,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The two buttons, or the ring in the room they keep: nothing moves while
+  /// a backup is read.
+  Widget _choices(
+    AppLocalizations l10n,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+  ) {
+    // The density is named because macOS's default is compact, which takes 8
+    // off a button's height.
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, _buttonHeight)),
+      padding: const WidgetStatePropertyAll(_buttonPadding),
+      shape: const WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(_buttonRadius)),
+        ),
+      ),
+      textStyle: WidgetStatePropertyAll(
+        textTheme.labelLarge?.copyWith(
+          fontSize: FormMetrics.labelSize,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+    );
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Visibility(
+          visible: !isImporting,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: SizedBox(
+            width: _buttonWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AutomationId(
+                  identifier: SemanticsIds.onboardingStartFresh,
+                  child: FilledButton(
+                    onPressed: onStartFresh,
+                    style: style.copyWith(
+                      side: toolbarFocusLine(
+                        colorScheme.onSurface,
+                        align: ShellMetrics.toolbarFilledFocusAlign,
+                      ),
+                    ),
+                    child: Text(l10n.startFresh, textAlign: TextAlign.center),
+                  ),
+                ),
+                const SizedBox(height: _buttonGap),
+                AutomationId(
+                  identifier: SemanticsIds.onboardingRestore,
+                  child: OutlinedButton(
+                    onPressed: onRestore,
+                    style: style.copyWith(
+                      side: toolbarFocusLine(colorScheme.primary),
+                    ),
+                    child: Text(
+                      l10n.restoreFromBackup,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (isImporting) const CircularProgressIndicator(),
+      ],
     );
   }
 }

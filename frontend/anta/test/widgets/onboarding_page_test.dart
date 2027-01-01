@@ -15,6 +15,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/pages/onboarding_page.dart';
 import 'package:anta/services/backup_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/database_manager.dart';
@@ -24,9 +25,11 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/sync/sync_binding_service.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 import 'support/onboarding_robot.dart';
 import 'support/settings_platform_fakes.dart';
+import 'support/text_cuts.dart';
 
 /// The first-launch page's paths, pinned against today's behaviour before S3
 /// (it scrolls) and S9 (its confirmation pluralizes) of the settings rework
@@ -607,6 +610,106 @@ void main() {
         find.bySemanticsIdentifier(SemanticsIds.onboardingStartFresh),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  // The Mac's own page (`docs/macos-settings-spec.md` §7): the same two
+  // choices, in one narrow column.
+  group('on the Mac', () {
+    setUpAll(() async {
+      await loadGoldenFonts();
+      await loadMacFontStandIn();
+    });
+
+    Finder startFresh() =>
+        find.bySemanticsIdentifier(SemanticsIds.onboardingStartFresh);
+    Finder restore() =>
+        find.bySemanticsIdentifier(SemanticsIds.onboardingRestore);
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      final words = lookupAppLocalizations(locale);
+      for (final size in const [Size(1280, 800), Size(700, 480)]) {
+        for (final zoom in const [1.0, 1.3, 2.0]) {
+          testWidgets('${locale.languageCode} $zoom at ${size.width.toInt()} × '
+              '${size.height.toInt()} is one column with nothing cut', (
+            tester,
+          ) async {
+            useMacLayout(tester);
+            final robot = OnboardingRobot(tester);
+            final errors = await layoutErrorsDuring(
+              () => robot.pump(size: size, locale: locale, textScale: zoom),
+            );
+
+            expect(errors.map((e) => e.exceptionAsString()), isEmpty);
+            expect(textCuts(tester, find.byType(OnboardingPage)), isEmpty);
+            expect(find.text(words.onboardingHowToHint), findsNothing);
+            final column = [
+              tester.getRect(find.byIcon(Icons.auto_stories)),
+              tester.getRect(find.text(words.welcomeToApp)),
+              tester.getRect(find.text(words.onboardingDescription)),
+              tester.getRect(startFresh()),
+              tester.getRect(restore()),
+              tester.getRect(find.text(words.onboardingHowToHintMac)),
+            ];
+            for (final (index, rect) in column.indexed) {
+              expect(rect.center.dx, closeTo(size.width / 2, 0.5));
+              expect(rect.width, lessThanOrEqualTo(400));
+              if (index > 0) {
+                expect(rect.top, greaterThan(column[index - 1].bottom));
+              }
+            }
+            for (final button in [startFresh(), restore()]) {
+              expect(tester.getSize(button).width, 280);
+              expect(tester.getSize(button).height, greaterThanOrEqualTo(36));
+            }
+            if (robot.scrollPosition.maxScrollExtent == 0) {
+              expect(
+                (column.first.top + column.last.bottom) / 2,
+                closeTo(size.height / 2, 0.5),
+              );
+            } else {
+              await robot.revealRestore();
+              expect(
+                tester.getRect(restore()).bottom,
+                lessThanOrEqualTo(size.height),
+              );
+            }
+
+            await tester.pumpWidget(const SizedBox.shrink());
+          });
+        }
+      }
+    }
+
+    testWidgets('a backup being read puts a ring in the buttons\' place and '
+        'moves nothing', (tester) async {
+      picker.nextPath = await writeBackup(tester);
+      useMacLayout(tester);
+      final robot = OnboardingRobot(tester);
+      await robot.pump(size: const Size(1280, 800));
+      final title = tester.getRect(find.text(l10n.welcomeToApp));
+      final hint = tester.getRect(find.text(l10n.onboardingHowToHintMac));
+      final buttons = tester
+          .getRect(startFresh())
+          .expandToInclude(tester.getRect(restore()));
+
+      await robot.restoreFromBackup();
+      await robot.settleUntil(() => robot.showsDialog);
+
+      expect(
+        tester.getCenter(find.byType(CircularProgressIndicator)),
+        buttons.center,
+      );
+      expect(tester.getRect(find.text(l10n.welcomeToApp)), title);
+      expect(tester.getRect(find.text(l10n.onboardingHowToHintMac)), hint);
+      expect(find.text(l10n.startFresh).hitTestable(), findsNothing);
+
+      await robot.cancelDialog();
+      expect(robot.importing, isFalse);
+      await robot.startFresh();
+      expect(robot.completions, 1);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
