@@ -89,7 +89,7 @@ SettingsSectionData shareLookSection(
         identifier:
             identifier?.call('mark-mine') ?? SemanticsIds.sharingMarkMine,
         builder: (context, title, description) => untilLoaded(
-          SwitchListTile(
+          settingsSwitchRow(
             value: look.markMine,
             title: title,
             subtitle: description,

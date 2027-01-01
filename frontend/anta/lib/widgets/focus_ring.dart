@@ -12,17 +12,35 @@ import '../core/mac_layout.dart';
 /// has the same line from `AppTheme`, and one that stands beside the row's
 /// `InkWell` keeps it for itself. Off the Mac layout this is [child] alone.
 class FocusRing extends StatelessWidget {
-  const FocusRing({super.key, this.borderRadius, required this.child});
+  const FocusRing({
+    super.key,
+    this.borderRadius,
+    this.within = false,
+    this.fillsOnly = false,
+    required this.child,
+  }) : assert(!within || !fillsOnly, 'a line is for one of the two');
 
   /// The control's corners; null takes the enclosing [FocusRingCorners]', and
   /// square ones without.
   final BorderRadius? borderRadius;
+
+  /// Drawn while anything in [child] has the focus, a button included: for a
+  /// control of several parts that takes no line for each of them, as a
+  /// `SegmentedButton`, whose own layer says which part it is.
+  final bool within;
+
+  /// Drawn only for a control as large as [child]: for a list that puts the
+  /// line round rows it did not build, one of which may hold a few small
+  /// controls or an editor in place of being one itself.
+  final bool fillsOnly;
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) => MacLayout.active
       ? _Ring(
+          within: within,
+          fillsOnly: fillsOnly,
           borderRadius:
               borderRadius ??
               FocusRingCorners._of(context) ??
@@ -68,9 +86,16 @@ class FocusRingCorners extends InheritedWidget {
 }
 
 class _Ring extends StatefulWidget {
-  const _Ring({required this.borderRadius, required this.child});
+  const _Ring({
+    required this.borderRadius,
+    required this.within,
+    required this.fillsOnly,
+    required this.child,
+  });
 
   final BorderRadius borderRadius;
+  final bool within;
+  final bool fillsOnly;
   final Widget child;
 
   @override
@@ -116,7 +141,10 @@ class _RingState extends State<_Ring> {
   /// Whether [focused] is the control's: directly under this one, so not a
   /// switch within the control, and not a button beside it.
   bool _isOnControl(FocusNode? focused) {
-    if (focused == null || focused.parent != _around) return false;
+    if (focused == null) return false;
+    if (widget.within) return focused.ancestors.contains(_around);
+    if (focused.parent != _around) return false;
+    if (widget.fillsOnly && _sizeOf(focused) != _sizeOf(_around)) return false;
     var isOnControl = true;
     focused.context?.visitAncestorElements((element) {
       if (element == context) return false;
@@ -125,6 +153,12 @@ class _RingState extends State<_Ring> {
     });
     return isOnControl;
   }
+
+  static Size? _sizeOf(FocusNode node) =>
+      switch (node.context?.findRenderObject()) {
+        final RenderBox box when box.hasSize => box.size,
+        _ => null,
+      };
 
   @override
   Widget build(BuildContext context) => DecoratedBox(

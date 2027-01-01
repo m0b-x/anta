@@ -209,8 +209,46 @@ abstract final class FormMetrics {
         settingsRowVerticalPadding,
       );
 
+  /// Around the settings kit's sections. On the Mac the first group's label
+  /// stands right under the pane's header, with the air of its own box.
+  static EdgeInsets get settingsListPadding => MacLayout.active
+      ? const EdgeInsets.fromLTRB(
+          RowMetrics.groupInset,
+          0,
+          RowMetrics.groupInset,
+          RowMetrics.groupInset,
+        )
+      : const EdgeInsets.all(RowMetrics.groupInset);
+
   /// Between a settings row's text and the control drawn under it.
   static const double settingsControlGap = 8;
+
+  /// A settings choice's label: on the Mac the toolbar's segmented switch's,
+  /// on the phone Material's.
+  static double get settingsChoiceLabelSize => MacLayout.active ? 12 : 14;
+
+  /// Either side of a choice's label. The phone's narrows as the text grows,
+  /// as Material has it; the Mac's stays.
+  static double get settingsChoicePadding => MacLayout.active ? 10 : 12;
+
+  /// A glyph beside a choice's label, and the gap after it.
+  static double get settingsChoiceGlyphSize => MacLayout.active ? 14 : 18;
+  static double get settingsChoiceGlyphGap => MacLayout.active ? 6 : 8;
+
+  /// What makes a choice 28 high on the Mac: the widget ignores a minimum size
+  /// and takes its height from the stock 40 by its density.
+  static VisualDensity get settingsChoiceDensity => MacLayout.active
+      ? const VisualDensity(vertical: -3)
+      : VisualDensity.standard;
+
+  /// A settings slider: as wide as its row on the phone, and on the Mac a
+  /// control at the row's end, as high as the overlay round its thumb.
+  static double get settingsSliderWidth =>
+      MacLayout.active ? 200 : double.infinity;
+  static const double settingsSliderTrackHeight = 4;
+  static double get settingsSliderThumbRadius => MacLayout.active ? 8 : 10;
+  static double get settingsSliderOverlayRadius => MacLayout.active ? 14 : 24;
+  static double get settingsSliderHeight => 2 * settingsSliderOverlayRadius;
 
   /// A settings row's full-width button (the Test alarm): air above and
   /// below its label and at its sides. Material's own has no vertical air
@@ -300,6 +338,10 @@ abstract final class FormMetrics {
   /// Material's box is 40 high, so unscaled it would set the height of the
   /// Mac's 40 and 50 rows.
   static double get switchScale => MacLayout.active ? 0.75 : 1;
+
+  /// Material's own air at either side of a switch's track, as the row draws
+  /// it: a row that puts the track at an inset takes this off it.
+  static double get switchTrackMargin => 4 * switchScale;
 
   /// The drag handle's target at a reorderable row's start — the trailing
   /// button's size mirrored, so a row that can be lifted keeps its two other

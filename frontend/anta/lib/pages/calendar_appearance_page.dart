@@ -313,7 +313,7 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
         SettingsEntry(
           title: l10n.calendarHighlightWeekends,
           description: l10n.calendarHighlightWeekendsDesc,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.highlightWeekends,
             secondary: Icon(Icons.weekend_outlined, color: colorScheme.primary),
             title: title,
@@ -335,7 +335,7 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
           // "Priority" never appears in the visible copy, but it is what the
           // tint encodes and what the user would search for.
           keywords: [l10n.eventPriority],
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.eventTint,
             secondary: Icon(
               Icons.format_color_fill_rounded,
@@ -714,7 +714,7 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
         SettingsEntry(
           title: l10n.calendarShowWeekNumbers,
           description: l10n.calendarShowWeekNumbersDesc,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.showWeekNumbers,
             secondary: Icon(Icons.tag_rounded, color: colorScheme.primary),
             title: title,
@@ -812,7 +812,7 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
           description: l10n.calendarShowRecurrenceLabelsDesc,
           // The editor's word for it: the German row says "Rhythmus".
           keywords: [l10n.eventRepeat],
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.showRecurrenceLabels,
             secondary: Icon(Icons.repeat_rounded, color: colorScheme.primary),
             title: title,

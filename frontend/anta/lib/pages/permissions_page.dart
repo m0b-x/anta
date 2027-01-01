@@ -138,7 +138,7 @@ class _PermissionsViewState extends State<_PermissionsView> {
             title: l10n.permissionsLaunchCheck,
             description: l10n.permissionsLaunchCheckDesc,
             identifier: SemanticsIds.permissionsLaunchCheck,
-            builder: (context, title, description) => SwitchListTile(
+            builder: (context, title, description) => settingsSwitchRow(
               title: title,
               subtitle: description,
               value: state.launchPromptEnabled,

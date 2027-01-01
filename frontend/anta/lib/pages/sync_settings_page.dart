@@ -1048,7 +1048,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
             final held = stepping || carried == null;
             return ListTileTheme.merge(
               titleAlignment: ListTileTitleAlignment.top,
-              child: SwitchListTile(
+              child: settingsSwitchRow(
                 secondary: Icon(
                   Icons.autorenew_rounded,
                   color: held

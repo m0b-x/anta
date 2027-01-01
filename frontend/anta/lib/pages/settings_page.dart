@@ -701,7 +701,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required ValueChanged<bool> onChanged,
     bool enabled = true,
   }) {
-    return SwitchListTile(
+    return settingsSwitchRow(
       title: title,
       subtitle: description,
       value: value,

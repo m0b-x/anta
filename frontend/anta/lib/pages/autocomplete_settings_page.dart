@@ -240,7 +240,7 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
         SettingsEntry(
           title: l10n.vocabularySuggestTerms,
           identifier: SemanticsIds.autocompleteEnabled,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: enabled,
             secondary: _glyph(Icons.auto_awesome_outlined, colorScheme),
             title: title,
@@ -273,7 +273,7 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
             _options.vocabularyTriggerChar,
           ),
           identifier: SemanticsIds.autocompleteWithoutTrigger,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _options.vocabularySuggestWhileTyping,
             secondary: _glyph(
               Icons.short_text_rounded,
@@ -304,7 +304,7 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
         SettingsEntry(
           title: l10n.vocabularySpaceAfter,
           identifier: SemanticsIds.autocompleteSpace,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _options.vocabularySpaceAfterInsert,
             secondary: _glyph(
               Icons.space_bar_rounded,

@@ -421,7 +421,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           title: l10n.calendarShowFilterChips,
           description: l10n.calendarShowFilterChipsDesc,
           identifier: SemanticsIds.calendarShowFilterChips,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.showFilterChips,
             secondary: Icon(
               Icons.filter_alt_outlined,
@@ -597,7 +597,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           title: l10n.calendarSuggestCategory,
           description: l10n.calendarSuggestCategoryDesc,
           identifier: SemanticsIds.calendarSuggestCategory,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _suggestCategory,
             secondary: Icon(
               Icons.auto_awesome_outlined,
@@ -622,7 +622,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
             mac: l10n.calendarWheelSetsDateDescMac,
           ),
           identifier: SemanticsIds.calendarWheelSetsDate,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _wheelSetsDate,
             secondary: Icon(
               Icons.event_available_outlined,
