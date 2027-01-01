@@ -203,7 +203,7 @@ class FormSwitchRow extends FormDividedRow {
             ],
             Expanded(child: text),
             SizedBox(width: FormMetrics.gap),
-            _RowSwitch(
+            FormSwitch(
               value: value,
               onChanged: enabled ? onChanged : null,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -30,6 +30,9 @@ class SeatedToolbar {
   /// null itself on a column's first page.
   final ({String? title})? _back;
 
+  /// What the way back says, for a bar that draws one by itself.
+  ({String? title})? get back => _back;
+
   /// Where the title of a column's first page starts, beyond the reserved end
   /// the toolbar is inset by.
   double titleStart(BuildContext context) => ToolbarEnds.beyond(
@@ -227,11 +230,15 @@ class ShellBackButton extends StatelessWidget {
   const ShellBackButton({
     super.key,
     required this.column,
+    this.identifier,
     this.title,
     required this.labelWidth,
   });
 
   final ShellColumn column;
+
+  /// The `SemanticsIds` entry; null takes the shell's for [column].
+  final String? identifier;
 
   /// The title of the page beneath, null where its bar has none to say.
   final String? title;
@@ -307,10 +314,12 @@ class ShellBackButton extends StatelessWidget {
     final title = this.title;
     return MergeSemantics(
       child: Semantics(
-        identifier: switch (column) {
-          ShellColumn.list => SemanticsIds.shellListBack,
-          ShellColumn.detail => SemanticsIds.shellDetailBack,
-        },
+        identifier:
+            identifier ??
+            switch (column) {
+              ShellColumn.list => SemanticsIds.shellListBack,
+              ShellColumn.detail => SemanticsIds.shellDetailBack,
+            },
         button: true,
         label: back,
         value: title,

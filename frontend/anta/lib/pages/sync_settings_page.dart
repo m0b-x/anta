@@ -32,6 +32,7 @@ import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
 import '../widgets/share_alerts_at_stake.dart';
 import '../widgets/share_events_sheets.dart';
+import '../widgets/split_panel.dart' show PaneHold;
 import '../widgets/sync_activity_bar.dart';
 import '../widgets/sync_settings_sections.dart';
 import '../widgets/sync_space_picker_sheet.dart';
@@ -193,8 +194,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
     // through the same scope.
     return BlocSelector<SyncBloc, SyncState, bool>(
       selector: (state) => state.stepInFlight,
-      builder: (context, busy) =>
-          PopScope(canPop: !busy, child: _scaffold(context, l10n)),
+      builder: (context, busy) => PopScope(
+        canPop: !busy,
+        child: PaneHold(isHeld: busy, child: _scaffold(context, l10n)),
+      ),
     );
   }
 

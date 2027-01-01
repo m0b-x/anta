@@ -288,6 +288,13 @@ abstract final class SemanticsIds {
   static const String shellListBack = 'shell-list-back';
   static const String shellDetailBack = 'shell-detail-back';
 
+  /// The Mac's two panels of pages over the window, and the way back in their
+  /// pane. Their rows have the ids of the phone's hubs ([settingsHubRow],
+  /// [guideHubBook]), and the dimmed window around them is [panelBarrier].
+  static const String settingsPanel = 'settings-panel';
+  static const String guidePanel = 'guide-panel';
+  static const String settingsPaneBack = 'settings-pane-back';
+
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.
   static const String sheetConfirm = 'sheet-confirm';

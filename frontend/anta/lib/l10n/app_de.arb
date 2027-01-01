@@ -239,7 +239,9 @@
   "calendarSuggestCategory": "Kategorie vorschlagen",
   "calendarSuggestCategoryDesc": "Für ein neues Ereignis eine Kategorie aus dem Titel vorschlagen, gelernt aus deinen eigenen Ereignissen",
   "calendarWheelSetsDate": "Datumsrad setzt das Datum",
+  "calendarWheelSetsDateMac": "„Datum wählen“ setzt das Datum",
   "calendarWheelSetsDateDesc": "Ein am Rad gewähltes Datum wird sofort gesetzt, ohne Rückkehr zum Monat",
+  "calendarWheelSetsDateDescMac": "Ein in „Datum wählen“ gewähltes Datum wird sofort gesetzt, ohne Rückkehr zum Monat",
   "eventDescriptionCount": "{count} / {limit}",
   "eventDescriptionTooLong": "Die Beschreibung überschreitet das Limit von {limit} Zeichen. Kürze sie oder erhöhe das Limit in den Kalendereinstellungen.",
   "deleteAllEvents": "Alle Ereignisse löschen",
@@ -504,6 +506,7 @@
     }
   },
   "onboardingHowToHint": "„So nutzt du ANTA“ findest du jederzeit im Menü",
+  "onboardingHowToHintMac": "Später findest du „So nutzt du ANTA“ im Menü „Hilfe“.",
   "exportedOn": "Exportiert am: {date}",
   "import": "Importieren",
   "importSuccess": "{folders} Ordner und {notes} Notizen erfolgreich importiert",
@@ -654,6 +657,7 @@
   "@newNote": {
     "description": "Title for new note"
   },
+  "toolbarNewNote": "Neue Notiz",
   "switchToEditMode": "Zum Bearbeitungsmodus wechseln",
   "@switchToEditMode": {
     "description": "Tooltip for switching to edit mode"
@@ -730,6 +734,7 @@
   "@tapToAddShortcut": {
     "description": "Hint to add shortcuts"
   },
+  "tapToAddShortcutMac": "Klicke auf +, um eine hinzuzufügen",
     "charactersCount": "{current}/{max} Zeichen",
     "@charactersCount": {
       "description": "Character count display",
@@ -807,6 +812,7 @@
   "@newShortcut": {
     "description": "New shortcut dialog title"
   },
+  "toolbarNewShortcut": "Neue Verknüpfung",
   "editShortcut": "Verknüpfung bearbeiten",
   "@editShortcut": {
     "description": "Edit shortcut dialog title"
@@ -819,6 +825,7 @@
   "@tapToChangeIcon": {
     "description": "Hint to change icon"
   },
+  "tapToChangeIconMac": "Klicke, um das Symbol zu ändern",
   "selectIcon": "Symbol auswählen",
   "@selectIcon": {
     "description": "Select icon dialog title"
@@ -2329,6 +2336,7 @@
   "addSecondCounterBinding": "Zweite Zähler-Bindung hinzufügen",
   "removeCounterBinding": "Zähler-Bindung entfernen",
   "counterTokensHint": "Tippe ein Token, um es an der Cursor-Position einzufügen.",
+  "counterTokensHintMac": "Klicke auf ein Token, um es an der Cursor-Position einzufügen.",
   "counterOperation": "Operation",
   "counterOpIncrement": "Erhöhen",
   "counterOpKeep": "Beibehalten",
@@ -2355,6 +2363,7 @@
   "counterCurrentValue": "Aktuell: {value}",
   "counterStepLabel": "Schritt: {step}",
   "counterEmptyState": "Noch keine Zähler. Tippe +, um einen zu erstellen.",
+  "counterEmptyStateMac": "Noch keine Zähler. Klicke auf +, um einen zu erstellen.",
   "counterResetSuccess": "Zähler auf Startwert zurückgesetzt",
   "counterDeleteSuccess": "Zähler gelöscht",
   "counterSetValue": "Wert setzen",
@@ -2373,6 +2382,7 @@
   "noNotesAvailable": "Noch keine Notizen",
   "noNotesMatchSearch": "Keine Notizen gefunden",
   "counterSelectNoteToView": "Tippen, um Notizwerte zu verwalten",
+  "counterSelectNoteToViewMac": "Klicken, um Notizwerte zu verwalten",
   "counterLoadError": "Zähler konnten nicht geladen werden",
   "counterNotFound": "Diesen Zähler gibt es nicht mehr",
   "counterPickerNotCounted": "Nicht gezählt — nichts eingefügt",
@@ -2618,6 +2628,7 @@
   "markdownColorsPresets": "Vorgaben",
   "markdownColorsCustom": "Eigene Farben",
   "markdownColorsEmpty": "Noch keine eigenen Farben. Zum Hinzufügen auf + tippen.",
+  "markdownColorsEmptyMac": "Noch keine eigenen Farben. Klicke auf +, um eine hinzuzufügen.",
   "markdownColorsNameTitle": "Farbname",
   "markdownColorsNameHint": "Kleinbuchstaben, Ziffern, - und _",
   "markdownColorsNameInvalid": "Name mit Buchstaben, Ziffern, - oder _ eingeben",
@@ -2810,6 +2821,7 @@
   "syncOfflineManual": "Offline – nicht synchronisiert",
   "syncFailedManual": "Nicht synchronisiert",
   "syncManualIdle": "Synchronisierung nur über „Jetzt synchronisieren“",
+  "syncManualIdleMac": "Synchronisierung nur über „Jetzt synchronisieren“",
   "syncPausedQuota": "Pausiert – Tageslimit erreicht",
   "syncPausedQuotaUntil": "Pausiert bis {time} – Tageslimit erreicht",
   "syncPausedSignedOut": "Pausiert – abgemeldet",
@@ -2849,6 +2861,7 @@
   "syncAutomatic": "Automatisch synchronisieren",
   "syncAutomaticOnDesc": "Änderungen werden synchronisiert, solange die App offen ist, und wenn du sie verlässt",
   "syncAutomaticOffDesc": "Nur wenn du auf „Jetzt synchronisieren“ tippst",
+  "syncAutomaticOffDescMac": "Nur wenn du auf „Jetzt synchronisieren“ klickst",
   "syncStop": "Synchronisierung beenden",
   "syncStopConfirmTitle": "Synchronisierung dieser Datenbank beenden?",
   "syncStopConfirmBody": "Dieses Gerät sendet und empfängt für diese Datenbank keine Änderungen mehr. Die Kopie in der Cloud bleibt, und deine anderen Geräte behalten sie.",
@@ -3024,6 +3037,7 @@
   "colorCopyHex": "Hex-Code kopieren",
   "colorHexCopied": "Kopiert",
   "colorPickerCurrent": "Aktuelle Farbe, tippen zum Zurücksetzen",
+  "colorPickerCurrentMac": "Aktuelle Farbe, klicken zum Zurücksetzen",
   "colorPickerNew": "Neue Farbe",
   "colorHue": "Farbton",
   "colorSaturationBrightness": "Sättigung und Helligkeit",
@@ -3431,6 +3445,7 @@
   "settingsHubTitle": "Einstellungen",
   "settingsHubRowDesc": "Alles, was du ändern kannst",
   "howToUseAnta": "So nutzt du ANTA",
+  "guidePhoneNote": "Die Leitfäden zeigen ANTA auf dem Telefon.",
   "calendarReportRowDesc": "Wie eine Woche oder ein Monat lief",
   "calendarChecks": "Checks",
   "calendarChecksRowDesc": "Regeln, die du einhältst, Woche für Woche",
@@ -5018,6 +5033,7 @@
   "sharedNoteTaskOpen": "Aufgabe, offen",
   "sharedNoteTaskOpenNamed": "Aufgabe, offen: {task}",
   "sharedEventCaption": "Nur {name} kann dieses Ereignis ändern. Deine Erinnerungen folgen dem Stand, den dieses Telefon zuletzt empfangen hat.",
+  "sharedEventCaptionMac": "Nur {name} kann dieses Ereignis ändern. Deine Erinnerungen folgen dem Stand, den dieser Mac zuletzt empfangen hat.",
   "sharedEventCaptionFresh": "Nur {name} kann dieses Ereignis ändern. Deine Erinnerungen folgen seinen Änderungen, auch wenn ANTA geschlossen ist.",
   "shareNewFromPartner": "{name} teilt {what} mit dir",
   "shareNewManyFromPartner": "{count, plural, one{{name} teilt 1 Kategorie mit dir} other{{name} teilt {count} Kategorien mit dir}}",
@@ -5028,6 +5044,7 @@
   "shareHiddenAlertsOff": "{category} ist ausgeblendet. Deine Erinnerungen dafür bleiben aus, bis die Kategorie wieder eingeblendet ist.",
   "shareAlertsTurnOffLine": "Deine Erinnerungen für das, was {name} teilt, gehen aus.",
   "syncStopReceivedLine": "Was {name} mit dir teilt, verschwindet von diesem Telefon.",
+  "syncStopReceivedLineMac": "Was {name} mit dir teilt, verschwindet von diesem Mac.",
   "shareMarkMineLabel": "Mit {name} geteilt",
   "shareMarkPartnerLabel": "Von {name}",
   "reportDetailShow": "Anzeigen",

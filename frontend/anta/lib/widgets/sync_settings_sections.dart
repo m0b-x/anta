@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/guide_book.dart';
 import '../services/app_navigator.dart';
@@ -341,10 +342,13 @@ List<String> syncStatusLineTemplates(
   l10n.syncRetrying,
   l10n.syncOfflineManual,
   l10n.syncFailedManual,
-  l10n.syncManualIdle,
+  _manualIdle(l10n),
   l10n.syncUpToDate,
   l10n.syncWaitingFirst,
 ];
+
+String _manualIdle(AppLocalizations l10n) =>
+    MacLayout.words(phone: l10n.syncManualIdle, mac: l10n.syncManualIdleMac);
 
 /// The one line that says what sync is doing, its glyph, and whether the
 /// line already counts the pending changes the details would repeat. A
@@ -441,7 +445,7 @@ List<String> syncStatusLineTemplates(
     return (l10n.syncWaitingFirst, Icons.cloud_queue_rounded, false);
   }
   if (manual) {
-    return (l10n.syncManualIdle, Icons.cloud_outlined, false);
+    return (_manualIdle(l10n), Icons.cloud_outlined, false);
   }
   return (l10n.syncUpToDate, Icons.cloud_done_outlined, false);
 }

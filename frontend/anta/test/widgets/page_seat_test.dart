@@ -99,15 +99,15 @@ void main() {
     testWidgets('over the shell and in a popup it is that route, played out '
         'or not', (tester) async {
       await shell.pump(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       openDialog();
       await tester.pumpAndSettle();
 
-      final settings = at(tester, 'settings');
+      final over = at(tester, 'permissions');
       final dialog = tester.element(find.text('dialog'));
       for (final (context, on) in [
-        (settings, isA<PageRoute<dynamic>>()),
+        (over, isA<PageRoute<dynamic>>()),
         (dialog, isA<PopupRoute<dynamic>>()),
       ]) {
         expect(
@@ -119,10 +119,10 @@ void main() {
       back();
       back();
       await tester.pump(const Duration(milliseconds: 20));
-      expect(settings.mounted, isTrue, reason: 'still on its way out');
-      expect(PageSeat.of(settings), isA<RouteSeat>());
-      expect(PageSeat.of(settings)!.isShown, isFalse);
-      expect(AppNavigator.isTopPage(settings), isFalse);
+      expect(over.mounted, isTrue, reason: 'still on its way out');
+      expect(PageSeat.of(over), isA<RouteSeat>());
+      expect(PageSeat.of(over)!.isShown, isFalse);
+      expect(AppNavigator.isTopPage(over), isFalse);
       await tester.pumpAndSettle();
     });
 
@@ -136,14 +136,14 @@ void main() {
         throwsUnsupportedError,
         reason: "the observer's own to change",
       );
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
-      final settings = ModalRoute.of(at(tester, 'settings'))!;
-      expect(kept, contains(settings));
+      final over = ModalRoute.of(at(tester, 'permissions'))!;
+      expect(kept, contains(over));
 
       unawaited(
         AppNavigator.pushReplacement<void, void>(
-          at(tester, 'settings'),
+          at(tester, 'permissions'),
           const StubPage('replacing'),
         ),
       );
@@ -153,7 +153,7 @@ void main() {
         PageSeat.of(at(tester, 'replacing')),
         isA<RouteSeat>().having((seat) => seat.route, 'route', same(replacing)),
       );
-      expect(kept, isNot(contains(settings)));
+      expect(kept, isNot(contains(over)));
 
       openDialog();
       await tester.pumpAndSettle();
@@ -197,7 +197,7 @@ void main() {
         await tester.pumpAndSettle();
         back();
         await tester.pumpAndSettle();
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         back();
         await tester.pumpAndSettle();
@@ -224,7 +224,7 @@ void main() {
         expect(answers(), (true, true), reason: 'after the $name');
       }
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       expect(answers(), (false, false), reason: 'the moment it is pushed');
       await tester.pumpAndSettle();
       openDialog();
@@ -278,9 +278,9 @@ void main() {
     testWidgets('a route that is gone is not shown to a seat held since, and '
         'isTopPageRoute keeps its yes', (tester) async {
       await pumpPhone(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
-      final context = at(tester, 'settings');
+      final context = at(tester, 'permissions');
       final seat = PageSeat.of(context)!;
       final route = ModalRoute.of(context)!;
       expect(seat.isShown, isTrue);
@@ -325,14 +325,14 @@ void main() {
     ) async {
       await pumpPhone(tester);
       Object? answer;
-      unawaited(shell.open(settingsPlace).then((value) => answer = value));
+      unawaited(shell.open(overWindowPlace).then((value) => answer = value));
       await tester.pumpAndSettle();
 
-      PageSeat.of(at(tester, 'settings'))!.leave('done');
+      PageSeat.of(at(tester, 'permissions'))!.leave('done');
       await tester.pumpAndSettle();
 
       expect(answer, 'done');
-      expect(find.text('page settings'), findsNothing);
+      expect(find.text('page permissions'), findsNothing);
       PageSeat.of(at(tester, 'phone'))!.leave();
       await tester.pumpAndSettle();
       expect(find.text('page phone'), findsOneWidget);
@@ -343,9 +343,9 @@ void main() {
     ) async {
       await pumpPhone(tester);
       Object? answer;
-      unawaited(shell.open(settingsPlace).then((value) => answer = value));
+      unawaited(shell.open(overWindowPlace).then((value) => answer = value));
       await tester.pumpAndSettle();
-      final seat = PageSeat.of(at(tester, 'settings'))!;
+      final seat = PageSeat.of(at(tester, 'permissions'))!;
       unawaited(shell.open(alertsPlace));
       await tester.pumpAndSettle();
 
@@ -353,7 +353,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(answer, 'done');
-      expect(find.text('page settings', skipOffstage: false), findsNothing);
+      expect(find.text('page permissions', skipOffstage: false), findsNothing);
       expect(find.text('page alerts'), findsOneWidget);
       seat.leave();
       await tester.pumpAndSettle();
@@ -364,7 +364,7 @@ void main() {
       final below = <String>[];
       final log = <String>[];
       await pumpPhone(tester, home: _Listening(below));
-      unawaited(shell.open(settingsPlace, page: _Listening(log)));
+      unawaited(shell.open(overWindowPlace, page: _Listening(log)));
       await tester.pumpAndSettle();
 
       PageSeat.of(tester.element(find.byType(_Listening)))!.leave();
@@ -378,13 +378,13 @@ void main() {
         'PopScope hears nothing', (tester) async {
       await pumpPhone(tester);
       Object? answer;
-      unawaited(shell.open(settingsPlace).then((value) => answer = value));
+      unawaited(shell.open(overWindowPlace).then((value) => answer = value));
       await tester.pumpAndSettle();
-      final seat = PageSeat.of(at(tester, 'settings'))!;
+      final seat = PageSeat.of(at(tester, 'permissions'))!;
       final heard = <bool>[];
       unawaited(
         showModalBottomSheet<void>(
-          context: at(tester, 'settings'),
+          context: at(tester, 'permissions'),
           builder: (_) => PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) => heard.add(didPop),
@@ -398,7 +398,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(answer, 'done');
-      expect(find.text('page settings', skipOffstage: false), findsNothing);
+      expect(find.text('page permissions', skipOffstage: false), findsNothing);
       expect(find.text('sheet'), findsOneWidget);
       expect(heard, isEmpty);
     });
@@ -411,7 +411,7 @@ void main() {
       unawaited(
         shell
             .open(
-              settingsPlace,
+              overWindowPlace,
               page: const Scaffold(
                 drawer: Drawer(child: Text('drawer')),
                 body: Text('under the drawer'),
@@ -439,7 +439,7 @@ void main() {
       await pumpPhone(tester);
       final seat = PageSeat.of(at(tester, 'phone'))!;
       for (final open in [
-        () => unawaited(shell.open(settingsPlace)),
+        () => unawaited(shell.open(overWindowPlace)),
         openSheet,
       ]) {
         open();
@@ -457,7 +457,7 @@ void main() {
       unawaited(shell.open(calendarPlace));
       for (final (open, over) in [
         (openSheet, 'sheet'),
-        (() => unawaited(shell.open(settingsPlace)), 'page settings'),
+        (() => unawaited(shell.open(overWindowPlace)), 'page permissions'),
       ]) {
         final entry = shell.cover(const StubPage('above'));
         open();
@@ -552,10 +552,10 @@ void main() {
       await show(tester);
 
       for (var round = 0; round < 2; round++) {
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         expect(log, ['didPushNext'], reason: 'synchronous');
         await tester.pumpAndSettle();
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         back();
         await tester.pumpAndSettle();
@@ -597,7 +597,7 @@ void main() {
         AppNavigator.listen(page, context);
         expect(log, hasLength(2), reason: 'its entry is gone for good');
         await tester.pumpAndSettle();
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         expect(log, hasLength(2), reason: 'nothing after didPop');
       });
@@ -607,7 +607,7 @@ void main() {
       tester,
     ) async {
       await show(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
 
       shell.controller.showRoot();
@@ -622,10 +622,10 @@ void main() {
     testWidgets('Go to Root from a page over it is heard as on the phone: '
         'shown again, then left', (tester) async {
       await show(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
 
-      AppNavigator.popUntilFirst(at(tester, 'settings'));
+      AppNavigator.popUntilFirst(at(tester, 'permissions'));
       await tester.pumpAndSettle();
 
       expect(log, ['didPushNext', 'didPopNext', 'didPop', 'notified']);
@@ -657,7 +657,7 @@ void main() {
           ),
         ),
       );
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       expect(log, ['didPush']);
       expect(shown, [false]);
@@ -672,9 +672,9 @@ void main() {
     testWidgets('a page removed from under a dialog gives the page back, and '
         'the next one covers it anew', (tester) async {
       await show(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
-      final page = ModalRoute.of(at(tester, 'settings'))!;
+      final page = ModalRoute.of(at(tester, 'permissions'))!;
       openDialog();
       await tester.pumpAndSettle();
       shell.navigator.removeRoute(page);
@@ -683,7 +683,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(log, hasLength(2));
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       expect(log, ['didPushNext', 'didPopNext', 'didPushNext']);
     });
@@ -704,10 +704,10 @@ void main() {
         (_) => back(),
         shell.navigator.removeRoute,
       ]) {
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         expect(seat.isShown, isFalse);
-        leave(ModalRoute.of(at(tester, 'settings'))!);
+        leave(ModalRoute.of(at(tester, 'permissions'))!);
         await tester.pumpAndSettle();
         expect(seat.isShown, isTrue);
       }
@@ -715,7 +715,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(log, isEmpty);
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       back();
       await tester.pumpAndSettle();
@@ -735,7 +735,7 @@ void main() {
         openSheet();
         await tester.pumpAndSettle();
         final sheet = ModalRoute.of(tester.element(find.text('sheet')))!;
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         shell.navigator.removeRoute(sheet);
         await tester.pumpAndSettle();
@@ -757,10 +757,10 @@ void main() {
           ),
         ),
       ]) {
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         expect(log, ['didPushNext']);
-        end(ModalRoute.of(at(tester, 'settings'))!);
+        end(ModalRoute.of(at(tester, 'permissions'))!);
         expect(log, ['didPushNext', 'didPopNext']);
         await tester.pumpAndSettle();
         log.clear();
@@ -800,13 +800,13 @@ void main() {
       tester,
     ) async {
       await show(tester);
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       log.clear();
 
       unawaited(
         AppNavigator.pushReplacement<void, void>(
-          at(tester, 'settings'),
+          at(tester, 'permissions'),
           const StubPage('replacing'),
         ),
       );
@@ -836,7 +836,7 @@ void main() {
       AppNavigator.listen(_Recorder(log, 'second '), context);
       log.clear();
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       expect(tester.takeException(), isStateError);
       expect(log, ['first didPushNext', 'second didPushNext']);
       await tester.pumpAndSettle();
@@ -878,7 +878,7 @@ void main() {
         await tester.pump();
         final returns = _OnReturn(go);
         AppNavigator.listen(returns, at(tester, 'calendar'));
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
         back();
         await tester.pumpAndSettle();
@@ -895,7 +895,7 @@ void main() {
       );
       expect(log, ['didPush'], reason: 'the page is built anew');
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       expect(log, ['didPush', 'didPushNext']);
       await tester.pumpAndSettle();
     });
@@ -912,7 +912,7 @@ void main() {
       AppNavigator.unlisten(page);
       MacLayout.debugActive = true;
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       expect(log, isEmpty);
     });
@@ -929,13 +929,13 @@ void main() {
       );
       unawaited(
         AppNavigator.rootPushInstant<void>(
-          const StubPage('settings'),
-          destination: settingsPlace,
+          const StubPage('permissions'),
+          destination: overWindowPlace,
         ),
       );
       await tester.pumpAndSettle();
       expect(shell.controller.section, calendarPlace);
-      expect(find.text('page settings'), findsOneWidget);
+      expect(find.text('page permissions'), findsOneWidget);
       expect(log, ['didPush']);
 
       back();
@@ -956,7 +956,7 @@ void main() {
       }
 
       listenBoth();
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       expect(log, ['first didPushNext']);
       await tester.pumpAndSettle();
       back();
@@ -978,7 +978,7 @@ void main() {
       AppNavigator.listen(page, context);
       expect(log, ['didPush']);
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       expect(log, ['didPush', 'didPushNext']);
     });
@@ -1003,7 +1003,7 @@ void main() {
     ) async {
       await show(tester);
       final over = <String>[];
-      unawaited(shell.open(settingsPlace, page: _Listening(over)));
+      unawaited(shell.open(overWindowPlace, page: _Listening(over)));
       await tester.pumpAndSettle();
       expect(over, ['didPush']);
 
@@ -1036,7 +1036,7 @@ void main() {
       expectSame(['didPush']);
     }
 
-    unawaited(shell.open(settingsPlace));
+    unawaited(shell.open(overWindowPlace));
     expectSame(['didPush', 'didPushNext']);
     await tester.pumpAndSettle();
     back();
@@ -1135,7 +1135,7 @@ void main() {
       final asked = <bool>[];
       unawaited(
         shell.open(
-          settingsPlace,
+          overWindowPlace,
           page: PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) => asked.add(didPop),
@@ -1170,9 +1170,9 @@ void main() {
       }
 
       // The navigator is as it was: a page goes over the shell and back.
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
-      expect(find.text('page settings'), findsOneWidget);
+      expect(find.text('page permissions'), findsOneWidget);
       back();
       await tester.pumpAndSettle();
       expect(find.byType(_Local), findsOneWidget);

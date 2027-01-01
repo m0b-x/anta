@@ -773,8 +773,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarWheelSetsDate => 'Date wheel sets the date';
 
   @override
+  String get calendarWheelSetsDateMac => '“Pick a date” sets the date';
+
+  @override
   String get calendarWheelSetsDateDesc =>
       'A date picked on the wheel is set at once, without returning to the month';
+
+  @override
+  String get calendarWheelSetsDateDescMac =>
+      'A date picked in “Pick a date” is set at once, without returning to the month';
 
   @override
   String eventDescriptionCount(int count, int limit) {
@@ -1710,6 +1717,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You can open How to use ANTA from the menu at any time';
 
   @override
+  String get onboardingHowToHintMac =>
+      'Later, you can open How to use ANTA from the Help menu.';
+
+  @override
   String exportedOn(String date) {
     return 'Exported on: $date';
   }
@@ -1856,6 +1867,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newNote => 'New Note';
 
   @override
+  String get toolbarNewNote => 'New note';
+
+  @override
   String get switchToEditMode => 'Switch to Edit mode';
 
   @override
@@ -1913,6 +1927,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tapToAddShortcut => 'Tap the + button to add one';
 
   @override
+  String get tapToAddShortcutMac => 'Click + to add one';
+
+  @override
   String get deleteShortcut => 'Delete Shortcut';
 
   @override
@@ -1967,6 +1984,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newShortcut => 'New Shortcut';
 
   @override
+  String get toolbarNewShortcut => 'New shortcut';
+
+  @override
   String get editShortcut => 'Edit Shortcut';
 
   @override
@@ -1974,6 +1994,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tapToChangeIcon => 'Tap to change icon';
+
+  @override
+  String get tapToChangeIconMac => 'Click to change icon';
 
   @override
   String get selectIcon => 'Select Icon';
@@ -4031,6 +4054,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap a token to insert it where the cursor is.';
 
   @override
+  String get counterTokensHintMac =>
+      'Click a token to insert it where the cursor is.';
+
+  @override
   String get counterOperation => 'Operation';
 
   @override
@@ -4115,6 +4142,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get counterEmptyState => 'No counters yet. Tap + to create one.';
 
   @override
+  String get counterEmptyStateMac => 'No counters yet. Click + to create one.';
+
+  @override
   String get counterResetSuccess => 'Counter reset to start value';
 
   @override
@@ -4169,6 +4199,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get counterSelectNoteToView => 'Tap to manage note values';
+
+  @override
+  String get counterSelectNoteToViewMac => 'Click to manage note values';
 
   @override
   String get counterLoadError => 'Failed to load counters';
@@ -5177,6 +5210,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get markdownColorsEmpty => 'No custom colors yet. Tap + to add one.';
 
   @override
+  String get markdownColorsEmptyMac =>
+      'No custom colors yet. Click + to add one.';
+
+  @override
   String get markdownColorsNameTitle => 'Color name';
 
   @override
@@ -5717,6 +5754,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncManualIdle => 'Syncs when you tap “Sync now”';
 
   @override
+  String get syncManualIdleMac => 'Syncs when you click “Sync now”';
+
+  @override
   String get syncPausedQuota => 'Paused — daily limit reached';
 
   @override
@@ -5934,6 +5974,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncAutomaticOffDesc => 'Only when you tap “Sync now”';
+
+  @override
+  String get syncAutomaticOffDescMac => 'Only when you click “Sync now”';
 
   @override
   String get syncStop => 'Stop syncing';
@@ -6393,6 +6436,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get colorPickerCurrent => 'Current color, tap to restore';
+
+  @override
+  String get colorPickerCurrentMac => 'Current color, click to restore';
 
   @override
   String get colorPickerNew => 'New color';
@@ -7597,6 +7643,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get howToUseAnta => 'How to use ANTA';
+
+  @override
+  String get guidePhoneNote => 'The guides show ANTA on the phone.';
 
   @override
   String get calendarReportRowDesc => 'How a week or a month went';
@@ -14655,6 +14704,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sharedEventCaptionMac(String name) {
+    return 'Only $name can change this event. Your alerts follow what this Mac last received.';
+  }
+
+  @override
   String sharedEventCaptionFresh(String name) {
     return 'Only $name can change this event. Your alerts follow its changes, even while ANTA is closed.';
   }
@@ -14713,6 +14767,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String syncStopReceivedLine(String name) {
     return 'What $name shares with you leaves this phone.';
+  }
+
+  @override
+  String syncStopReceivedLineMac(String name) {
+    return 'What $name shares with you leaves this Mac.';
   }
 
   @override

@@ -701,8 +701,8 @@ void main() {
     await pumpShell(tester);
     unawaited(
       AppNavigator.rootPush<void>(
-        const StubPage('settings'),
-        destination: settingsPlace,
+        const StubPage('permissions'),
+        destination: overWindowPlace,
       ),
     );
     await tester.pumpAndSettle();
@@ -711,9 +711,44 @@ void main() {
     expect(enabled('Go', 'Forward'), isFalse);
 
     await choose(tester, ['Go', 'Back']);
-    expect(find.text('page settings'), findsNothing);
+    expect(find.text('page permissions'), findsNothing);
     expect(enabled('Go', 'Calendar'), isTrue);
     expect(enabled('Go', 'Back'), isFalse);
+  });
+
+  testWidgets('Settings… is off while it is open, and Back takes a page of its '
+      'pane and never the panel', (tester) async {
+    await pumpShell(tester);
+    expect(enabled('ANTA', 'Settings…'), isTrue);
+    unawaited(
+      AppNavigator.rootPush<void>(
+        const StubPage('settings'),
+        destination: const NavDestination(NavDestinationKind.calendarSettings),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enabled('ANTA', 'Settings…'), isFalse);
+    expect(enabled('Go', 'Calendar'), isFalse);
+    expect(enabled('Go', 'Back'), isFalse);
+
+    unawaited(
+      AppNavigator.push<void>(
+        tester.element(find.text('page settings')),
+        const StubPage('deeper'),
+        destination: const NavDestination(NavDestinationKind.reportSettings),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enabled('Go', 'Back'), isTrue);
+    await choose(tester, ['Go', 'Back']);
+    expect(find.text('page deeper'), findsNothing);
+    expect(find.text('page settings'), findsOneWidget);
+    expect(enabled('Go', 'Back'), isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('page settings'), findsNothing);
+    expect(enabled('ANTA', 'Settings…'), isTrue);
   });
 
   testWidgets('Back goes back in a column, and is there as soon as a page is '

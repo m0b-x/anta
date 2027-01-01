@@ -1,0 +1,1069 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../constants/app_bar_metrics.dart';
+import '../constants/app_colors.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
+import '../l10n/app_localizations.dart';
+import '../models/nav_destination.dart';
+import '../services/app_commands.dart';
+import '../services/page_seat.dart';
+import '../services/shell_controller.dart';
+import '../utils/second_click.dart';
+import 'app_bar_heading.dart';
+import 'form_rows.dart';
+import 'put_away.dart';
+import 'route_subscription.dart';
+import 'shell_back_button.dart';
+import 'toolbar_ends.dart';
+
+/// One row of a [SplitPanel]'s column: a page of the pane, or something else
+/// that the panel offers beside its pages.
+class SplitPanelRow {
+  const SplitPanelRow.page({
+    required this.identifier,
+    required this.icon,
+    required this.label,
+    required NavDestination this.place,
+    required ValueGetter<Widget> this.page,
+  }) : onOpen = null;
+
+  /// A row that opens [onOpen] over the panel, and is never the selected one.
+  const SplitPanelRow.opens({
+    required this.identifier,
+    required this.icon,
+    required this.label,
+    required ValueChanged<BuildContext> this.onOpen,
+  }) : place = null,
+       page = null;
+
+  final String identifier;
+  final IconData icon;
+  final String label;
+  final NavDestination? place;
+  final ValueGetter<Widget>? page;
+  final ValueChanged<BuildContext>? onOpen;
+}
+
+/// Rows of the column under one label.
+typedef SplitPanelGroup = ({String label, List<SplitPanelRow> rows});
+
+/// The Mac's panel of pages over the window: a column of rows at the left, and
+/// beside it a pane that shows the chosen page, with a page opened from there
+/// one level deeper over it.
+///
+/// A page route that is not opaque and carries no stamp (G21 of
+/// `docs/macos-settings.md`): the pages beneath stay in sight and hear through
+/// the route observer that they are covered and shown again, which a popup
+/// would not have told them, and no launch finds the panel again.
+///
+/// The pane has no navigator of its own (G20). Its pages sit in a second
+/// [ShellController], so `Navigator.of` from one of them is the window's, where
+/// its dialogs, its sheets and its loading rings are.
+abstract class SplitPanelRoute extends PageRoute<void> {
+  SplitPanelRoute({
+    required List<({Widget page, NavDestination destination})> road,
+    required Map<Enum, PlaceRule> places,
+  }) : pages = ShellController.panel(road: road, places: places);
+
+  /// What the pane shows.
+  final ShellController pages;
+
+  /// The `SemanticsIds` entry of the panel.
+  String get identifier;
+
+  String title(AppLocalizations l10n);
+
+  /// The column, built again whenever [rowsChange] tells.
+  List<SplitPanelGroup> groups(AppLocalizations l10n);
+
+  Listenable get rowsChange;
+
+  /// Whether the pages have all said that they may go.
+  bool _mayGo = false;
+
+  /// Pushes the panel; completes once it has left.
+  Future<void> open(NavigatorState navigator) {
+    final closed = navigator.push<void>(this);
+    pages.attach(this, this);
+    return closed;
+  }
+
+  /// Every road out that the user takes ends here: ✕, Esc and a click outside.
+  void close() => pages.leaveAll(() {
+    _mayGo = true;
+    navigator?.pop();
+  });
+
+  @override
+  bool get opaque => false;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Color get barrierColor =>
+      Colors.black.withValues(alpha: ShellMetrics.panelScrimOpacity);
+
+  @override
+  String get barrierLabel =>
+      MaterialLocalizations.of(navigator!.context).modalBarrierDismissLabel;
+
+  @override
+  Duration get transitionDuration => ShellMetrics.panelFade;
+
+  /// Never let go of by itself, so that Esc and the click outside, which ask
+  /// for a way back of the navigator, come to [onPopInvokedWithResult].
+  @override
+  RoutePopDisposition get popDisposition =>
+      _mayGo ? super.popDisposition : RoutePopDisposition.doNotPop;
+
+  /// Not told to the `PopScope`s of the pages, which hang on this route all
+  /// together and cannot say whose they are: a page is asked by its guard.
+  @override
+  void onPopInvokedWithResult(bool didPop, void result) {
+    if (didPop) {
+      super.onPopInvokedWithResult(didPop, result);
+    } else {
+      close();
+    }
+  }
+
+  /// Refuses a pop nobody asked the pages about, as the shell's home does
+  /// (`ShellHomeRoute`): one too many, by a sheet on its way out, would take
+  /// what is typed in the pane with it.
+  ///
+  /// However many come, so a `popUntil` to a route beneath would loop for ever
+  /// here, as at the home: whoever makes one asks first whether a panel lies
+  /// over its target, as `AppNavigator` does.
+  @override
+  bool didPop(void result) {
+    if (!_mayGo) {
+      debugPrint('[SplitPanelRoute] refused a pop\n${StackTrace.current}');
+      return false;
+    }
+    final isGone = super.didPop(result);
+    if (isGone) pages.end();
+    return isGone;
+  }
+
+  @override
+  void dispose() {
+    pages
+      ..end()
+      ..detach(this)
+      ..dispose();
+    super.dispose();
+  }
+
+  /// As a panel's (`FormPanelRoute`), by the same name.
+  @override
+  Widget buildModalBarrier() => BlockSemantics(
+    child: Semantics(
+      identifier: SemanticsIds.panelBarrier,
+      child: super.buildModalBarrier(),
+    ),
+  );
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => SplitPanel(route: this);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(opacity: animation, child: child);
+}
+
+/// The frame of a [SplitPanelRoute]: the header with ✕ and the panel's name,
+/// the column and the pane.
+class SplitPanel extends StatefulWidget {
+  const SplitPanel({super.key, required this.route});
+
+  final SplitPanelRoute route;
+
+  /// Whether [context] is in the pane of one.
+  static bool isAround(BuildContext context) =>
+      MacLayout.active &&
+      context.findAncestorStateOfType<_SplitPanelState>() != null;
+
+  @override
+  State<SplitPanel> createState() => _SplitPanelState();
+}
+
+class _SplitPanelState extends State<SplitPanel> with RouteAware {
+  ShellController get _controller => widget.route.pages;
+
+  /// The column's rows as one stop, and around the pane's pages.
+  final FocusNode _columnKeys = FocusNode(debugLabel: 'Panel column');
+  final FocusNode _paneKeys = FocusNode(debugLabel: 'Panel pane');
+  final Map<ColumnEntry, FocusScopeNode> _scopes = {};
+
+  late ColumnEntry _top;
+
+  /// The column's labels by the page they open, as they were drawn last.
+  Map<NavDestinationKind, String> _labels = const {};
+
+  List<ColumnEntry> get _pages => _controller.stackOf(ShellColumn.detail);
+
+  @override
+  void initState() {
+    super.initState();
+    _top = _pages.last;
+    _controller.addListener(_onMove);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A sheet over the panel turns Go ▸ Back off, and nobody else tells.
+    ModalRoute.isCurrentOf(context);
+    AppCommands.instance.refresh();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onMove);
+    AppCommands.instance.refresh();
+    for (final scope in _scopes.values) {
+      scope.dispose();
+    }
+    _columnKeys.dispose();
+    _paneKeys.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didPushNext() => _controller.homeCovered();
+
+  @override
+  void didPopNext() => _controller.homeShownAgain();
+
+  /// The keys go to the page on top where the pane had them, and to one that
+  /// has come over the page that opened it; a row that is picked keeps them in
+  /// the column.
+  void _onMove() {
+    AppCommands.instance.refresh();
+    final pages = _pages;
+    final before = _top;
+    _top = pages.last;
+    if (!identical(before, _top)) {
+      if (_paneKeys.hasFocus || pages.contains(before)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scopes[_top]?.requestFocus();
+        });
+      }
+    }
+    setState(() {});
+  }
+
+  /// Esc with the keys in the pane, once its page has declined it: a page's
+  /// `Scaffold` keeps it from the route, for a drawer that it may not have. One
+  /// pressed while an input method composes is that method's.
+  KeyEventResult _onPaneKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    final composing = field?.textEditingValue.composing ?? TextRange.empty;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    widget.route.close();
+    return KeyEventResult.handled;
+  }
+
+  FocusScopeNode _scopeOf(ColumnEntry page) => _scopes[page] ??= FocusScopeNode(
+    debugLabel: 'Page in the pane',
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+
+  /// Lets go of the scopes of pages that left, once they are unmounted.
+  void _dropScopes(List<ColumnEntry> pages) {
+    final gone = [
+      for (final page in _scopes.keys)
+        if (!pages.contains(page)) page,
+    ];
+    if (gone.isEmpty) return;
+    final scopes = [for (final page in gone) _scopes.remove(page)!];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final scope in scopes) {
+        scope.dispose();
+      }
+    });
+  }
+
+  void _pick(SplitPanelRow row) =>
+      _controller.place<void>(null, row.page!(), row.place, null);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context)!;
+    final window = MediaQuery.sizeOf(context);
+    final width = math.max(
+      0.0,
+      math.min(
+        ShellMetrics.settingsPanelWidth,
+        window.width - 2 * ShellMetrics.panelSideMargin,
+      ),
+    );
+    final height = math.max(
+      0.0,
+      math.min(
+        ShellMetrics.settingsPanelHeight,
+        window.height - ShellMetrics.panelWindowMargin,
+      ),
+    );
+    final pages = _pages;
+    _dropScopes(pages);
+    final name = widget.route.title(l10n);
+
+    return RouteSubscription(
+      observer: this,
+      // A button of a page beneath would fly to its twin in the pane.
+      child: HeroMode(
+        enabled: false,
+        // The panel stands clear of the window's edges: what the title bar
+        // takes from the top is no inset of its own, and nothing of the
+        // window's lies over its bars.
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: EdgeInsets.zero,
+            viewPadding: EdgeInsets.zero,
+            viewInsets: EdgeInsets.zero,
+          ),
+          child: ToolbarEnds(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: ShellMetrics.panelTop),
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Semantics(
+                    identifier: widget.route.identifier,
+                    scopesRoute: true,
+                    namesRoute: true,
+                    label: name,
+                    explicitChildNodes: true,
+                    child: Material(
+                      color: colors.pageGround,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          ShellMetrics.panelRadius,
+                        ),
+                        side: BorderSide(
+                          color: colors.outlineVariant,
+                          width: ShellMetrics.panelEdge,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _header(l10n, name),
+                          Divider(
+                            height: ShellMetrics.columnHairline,
+                            thickness: ShellMetrics.columnHairline,
+                            color: colors.rowDivider,
+                          ),
+                          Expanded(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: ShellMetrics.settingsColumnWidth,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      border: BorderDirectional(
+                                        end: BorderSide(
+                                          color: colors.rowDivider,
+                                          width: ShellMetrics.columnHairline,
+                                        ),
+                                      ),
+                                    ),
+                                    child: _column(),
+                                  ),
+                                ),
+                                Expanded(child: _pane(pages)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(AppLocalizations l10n, String name) =>
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _controller.isHeld,
+          builder: (context, isHeld, _) => FormSheetHeader(
+            leadingIcon: Icons.close_rounded,
+            leadingTooltip: l10n.close,
+            onLeading: isHeld ? null : widget.route.close,
+            // The panel's own node has said it.
+            title: name,
+            trailing: const SizedBox.shrink(),
+          ),
+        ),
+      );
+
+  Widget _column() => ListenableBuilder(
+    listenable: widget.route.rowsChange,
+    builder: (context, _) {
+      final groups = widget.route.groups(AppLocalizations.of(context)!);
+      _labels = {
+        for (final group in groups)
+          for (final row in group.rows)
+            if (row.place case final place?) place.kind: row.label,
+      };
+      return FocusTraversalGroup(
+        child: _PanelColumn(
+          node: _columnKeys,
+          groups: groups,
+          selected: _controller.section,
+          onPick: _pick,
+        ),
+      );
+    },
+  );
+
+  Widget _pane(List<ColumnEntry> pages) => FocusTraversalGroup(
+    child: Focus(
+      focusNode: _paneKeys,
+      onKeyEvent: _onPaneKey,
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      child: ClipRect(
+        child: LayoutBuilder(
+          builder: (context, constraints) => MediaQuery(
+            // The pane's size and not the window's, by which a page lays out.
+            data: MediaQuery.of(context).copyWith(size: constraints.biggest),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final entry in pages)
+                  _PanePage(
+                    key: ObjectKey(entry),
+                    seat: ColumnSeat(_controller, ShellColumn.detail, entry),
+                    isTop: identical(entry, pages.last),
+                    focus: _scopeOf(entry),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// One page of the pane, kept as it is while another lies over it, as a page
+/// in a column of the shell is.
+class _PanePage extends StatefulWidget {
+  const _PanePage({
+    super.key,
+    required this.seat,
+    required this.isTop,
+    required this.focus,
+  });
+
+  final ColumnSeat seat;
+  final bool isTop;
+  final FocusScopeNode focus;
+
+  @override
+  State<_PanePage> createState() => _PanePageState();
+}
+
+class _PanePageState extends State<_PanePage> {
+  /// A page that has come under the pointer in the pane its click was made in:
+  /// the rest of that run is not for it.
+  @override
+  void initState() {
+    super.initState();
+    widget.focus.canRequestFocus = widget.isTop;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isTop) return;
+      final page = context.findRenderObject()! as RenderBox;
+      SecondClick.instance.spendIn(page.localToGlobal(Offset.zero) & page.size);
+    });
+  }
+
+  @override
+  void didUpdateWidget(_PanePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    widget.focus.canRequestFocus = widget.isTop;
+  }
+
+  @override
+  Widget build(BuildContext context) => PutAway(
+    isAway: !widget.isTop,
+    child: FocusScope.withExternalFocusNode(
+      focusScopeNode: widget.focus,
+      child: ShellSeat(seat: widget.seat, child: widget.seat.entry.page),
+    ),
+  );
+}
+
+/// The rows at the left. They are one stop of Tab; ↑ and ↓ go through them,
+/// and the pane follows.
+class _PanelColumn extends StatefulWidget {
+  const _PanelColumn({
+    required this.node,
+    required this.groups,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final FocusNode node;
+  final List<SplitPanelGroup> groups;
+  final NavDestination? selected;
+  final ValueChanged<SplitPanelRow> onPick;
+
+  @override
+  State<_PanelColumn> createState() => _PanelColumnState();
+}
+
+class _PanelColumnState extends State<_PanelColumn> {
+  /// The row that the keys are on where that is not the selected one: one that
+  /// has no page.
+  String? _marked;
+
+  /// Whether the keyboard brought the keys to the column or moved them in it.
+  /// The line that says where they are waits for that: the panel opens with
+  /// them here, and a click leaves them here too.
+  bool _isByKey = false;
+  bool _hadKeys = false;
+
+  List<SplitPanelRow> get _rows => [
+    for (final group in widget.groups) ...group.rows,
+  ];
+
+  bool _isSelected(SplitPanelRow row) =>
+      row.place != null && row.place!.kind == widget.selected?.kind;
+
+  int _at(List<SplitPanelRow> rows) {
+    final marked = rows.indexWhere((row) => row.identifier == _marked);
+    return marked < 0 ? rows.indexWhere(_isSelected) : marked;
+  }
+
+  void _onKeys(bool hasKeys) => setState(() {
+    _isByKey = hasKeys && _hadKeys && !SecondClick.instance.isLastInput;
+    _hadKeys = true;
+  });
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final rows = _rows;
+    final at = _at(rows);
+    final int next;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowUp:
+        next = math.max(0, at - 1);
+      case LogicalKeyboardKey.arrowDown:
+        next = math.min(rows.length - 1, at + 1);
+      case LogicalKeyboardKey.enter ||
+          LogicalKeyboardKey.numpadEnter ||
+          LogicalKeyboardKey.space:
+        if (event is KeyDownEvent && at >= 0) _open(rows[at]);
+        return KeyEventResult.handled;
+      default:
+        return KeyEventResult.ignored;
+    }
+    setState(() {
+      _isByKey = true;
+      final row = rows[next];
+      _marked = row.place == null ? row.identifier : null;
+      if (next != at && row.place != null) widget.onPick(row);
+    });
+    return KeyEventResult.handled;
+  }
+
+  void _open(SplitPanelRow row) {
+    if (row.onOpen case final open?) {
+      open(context);
+    } else {
+      widget.onPick(row);
+    }
+  }
+
+  /// The mark goes with the selection, which a row inside the pane or a call
+  /// from elsewhere moves too.
+  @override
+  void didUpdateWidget(_PanelColumn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected?.kind != oldWidget.selected?.kind) _marked = null;
+  }
+
+  void _click(SplitPanelRow row) {
+    widget.node.requestFocus();
+    // Now, and not in a microtask: the pane would still have the keys as its
+    // page changes in this very call, and hand them to the next one.
+    FocusManager.instance.applyFocusChangesIfNeeded();
+    setState(() {
+      _isByKey = false;
+      _marked = row.place == null ? row.identifier : null;
+    });
+    _open(row);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final at = _at(_rows);
+    final marked = at < 0 ? null : _rows[at].identifier;
+    return Focus(
+      focusNode: widget.node,
+      autofocus: true,
+      includeSemantics: false,
+      onFocusChange: _onKeys,
+      onKeyEvent: _onKey,
+      child: ScrollbarTheme(
+        data: ShellMetrics.rowsScrollbar,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            ShellMetrics.sidebarInset,
+            0,
+            ShellMetrics.sidebarInset,
+            ShellMetrics.sidebarListClearance,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final group in widget.groups) ...[
+                _GroupLabel(group.label),
+                for (final row in group.rows)
+                  _PanelRow(
+                    key: ValueKey(row.identifier),
+                    row: row,
+                    isSelected: _isSelected(row),
+                    isMarked: row.identifier == marked,
+                    isRinged:
+                        _isByKey &&
+                        widget.node.hasFocus &&
+                        row.identifier == marked,
+                    onTap: () => _click(row),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: ShellMetrics.sidebarSectionLabelPadding,
+      child: Semantics(
+        container: true,
+        header: true,
+        headingLevel: 2,
+        child: Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: ShellMetrics.sidebarSectionLabelSize,
+            fontWeight: ShellMetrics.sidebarSectionLabelWeight,
+            letterSpacing: 0,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PanelRow extends StatefulWidget {
+  const _PanelRow({
+    super.key,
+    required this.row,
+    required this.isSelected,
+    required this.isMarked,
+    required this.isRinged,
+    required this.onTap,
+  });
+
+  final SplitPanelRow row;
+  final bool isSelected;
+
+  /// Whether the next ↑ or ↓ goes on from this row.
+  final bool isMarked;
+  final bool isRinged;
+  final VoidCallback onTap;
+
+  @override
+  State<_PanelRow> createState() => _PanelRowState();
+}
+
+class _PanelRowState extends State<_PanelRow> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isMarked) _bringIntoView();
+  }
+
+  @override
+  void didUpdateWidget(_PanelRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isMarked && !oldWidget.isMarked) _bringIntoView();
+  }
+
+  void _bringIntoView() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final box = context.findRenderObject()! as RenderBox;
+    const clear = ShellMetrics.sidebarListClearance;
+    box.showOnScreen(
+      rect: Rect.fromLTRB(0, -clear, box.size.width, box.size.height + clear),
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final row = widget.row;
+    final radius = BorderRadius.circular(ShellMetrics.sidebarRowRadius);
+    final isSelected = widget.isSelected;
+    // Beside it a German word of the larger sizes would be broken.
+    final hasGlyph =
+        MediaQuery.textScalerOf(context).scale(1) <
+        RowMetrics.compactLeadingTextScale;
+    return MergeSemantics(
+      child: Semantics(
+        identifier: row.identifier,
+        button: true,
+        selected: isSelected,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: widget.isRinged
+              ? BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: colors.primary,
+                    width: ShellMetrics.focusRingWidth,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: Material(
+            color: isSelected ? colors.secondaryContainer : Colors.transparent,
+            borderRadius: radius,
+            child: InkWell(
+              canRequestFocus: false,
+              borderRadius: radius,
+              onTap: widget.onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: ShellMetrics.sidebarRowHeight,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ShellMetrics.sidebarRowPadding,
+                    vertical: ShellMetrics.settingsRowVerticalInset,
+                  ),
+                  child: Row(
+                    children: [
+                      if (hasGlyph) ...[
+                        Icon(
+                          row.icon,
+                          size: ShellMetrics.sidebarGlyphSize,
+                          color: isSelected
+                              ? colors.onSecondaryContainer
+                              : colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: ShellMetrics.sidebarRowGap),
+                      ],
+                      Expanded(
+                        child: Text(
+                          row.label,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: ShellMetrics.sidebarLabelSize,
+                            fontWeight: isSelected
+                                ? ShellMetrics.sidebarSelectedLabelWeight
+                                : null,
+                            letterSpacing: 0,
+                            color: isSelected
+                                ? colors.onSecondaryContainer
+                                : colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bar of a page in a [SplitPanel]'s pane, which `SettingsAppBar` draws
+/// there: the column's label on a page of the column, and on a deeper one the
+/// way back with the title of the page beneath, then its own title; [actions]
+/// at the end as they are given.
+class PaneHeader extends StatefulWidget {
+  const PaneHeader({
+    super.key,
+    required this.title,
+    this.identifier,
+    this.actions,
+  });
+
+  final String title;
+  final String? identifier;
+  final List<Widget>? actions;
+
+  @override
+  State<PaneHeader> createState() => _PaneHeaderState();
+}
+
+class _PaneHeaderState extends State<PaneHeader> {
+  ScrollNotificationObserverState? _scrolls;
+  bool _isScrolledUnder = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scrolls?.removeListener(_onScroll);
+    _scrolls = ScrollNotificationObserver.maybeOf(context)
+      ?..addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrolls?.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  void _onScroll(ScrollNotification notification) {
+    if (notification is! ScrollUpdateNotification ||
+        notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical) {
+      return;
+    }
+    final isScrolledUnder = notification.metrics.extentBefore > 0;
+    if (isScrolledUnder == _isScrolledUnder) return;
+    setState(() => _isScrolledUnder = isScrolledUnder);
+  }
+
+  /// What the column calls the page; null for one it has no row for.
+  String? get _label {
+    final seat = ShellSeat.of(context)?.seat;
+    if (seat == null || seat.below != null) return null;
+    final panel = context.findAncestorStateOfType<_SplitPanelState>();
+    return panel?._labels[seat.entry.destination?.kind];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final title = _label ?? widget.title;
+    final actions = widget.actions;
+    return SeatedBar(
+      title: title,
+      builder: (context, seated) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+        child: Container(
+          height: ShellMetrics.paneHeaderHeight,
+          padding: const EdgeInsetsDirectional.only(
+            end: ShellMetrics.paneHeaderEnd,
+          ),
+          foregroundDecoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: _isScrolledUnder
+                    ? colors.rowDivider
+                    : Colors.transparent,
+                width: ShellMetrics.columnHairline,
+              ),
+            ),
+          ),
+          child: IconTheme.merge(
+            data: IconThemeData(
+              size: AppBarMetrics.glyphSize,
+              color: colors.onSurfaceVariant,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) =>
+                        _names(context, seated, title, constraints.maxWidth),
+                  ),
+                ),
+                if (actions != null && actions.isNotEmpty) ...[
+                  const SizedBox(width: ShellMetrics.toolbarDetailGap),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: ShellMetrics.toolbarDetailGap,
+                    children: actions,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _names(
+    BuildContext context,
+    SeatedToolbar? seated,
+    String title,
+    double width,
+  ) {
+    final name = AppBarHeading(
+      identifier: widget.identifier,
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: AppBarMetrics.titleFontSize,
+          fontWeight: AppBarMetrics.titleFontWeight,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
+    final back = seated?.back;
+    if (back == null) {
+      return Row(
+        children: [
+          const SizedBox(width: ShellMetrics.paneTitleInset),
+          Flexible(child: name),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        const SizedBox(width: ShellMetrics.backInset),
+        ShellBackButton(
+          column: ShellColumn.detail,
+          identifier: SemanticsIds.settingsPaneBack,
+          title: back.title,
+          labelWidth: ShellBackButton.labelWidthOf(
+            context,
+            back.title,
+            room: width - ShellMetrics.backInset,
+          ),
+        ),
+        const SizedBox(width: ShellMetrics.backTitleGap),
+        Flexible(child: name),
+      ],
+    );
+  }
+}
+
+/// Keeps the panel around [child] open while it [isHeld], whoever asks: a page
+/// in the middle of a step that it has to see the end of (G24 of
+/// `docs/macos-settings.md`). The ✕ is off for as long.
+///
+/// The guard of a page's seat and no more, so it holds in a column of the
+/// shell too; on the phone it is [child], and the page's `PopScope` holds it.
+class PaneHold extends StatefulWidget {
+  const PaneHold({super.key, required this.isHeld, required this.child});
+
+  final bool isHeld;
+  final Widget child;
+
+  @override
+  State<PaneHold> createState() => _PaneHoldState();
+}
+
+class _PaneHoldState extends State<PaneHold> {
+  VoidCallback? _releaseSeat;
+  ShellController? _pages;
+  VoidCallback? _releaseHold;
+
+  @override
+  void initState() {
+    super.initState();
+    _releaseSeat = PageSeat.of(
+      context,
+    )?.guard(isClean: () => !widget.isHeld, ask: (_) async => false);
+    if (SplitPanel.isAround(context)) {
+      _pages = ShellSeat.of(context)?.seat.controller;
+    }
+    _tell();
+  }
+
+  @override
+  void didUpdateWidget(PaneHold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isHeld != oldWidget.isHeld) _tell();
+  }
+
+  @override
+  void dispose() {
+    _releaseSeat?.call();
+    if (_releaseHold case final release?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => release());
+    }
+    super.dispose();
+  }
+
+  /// After the frame: the ✕ is built before the page, and is not to be told in
+  /// a build.
+  void _tell() {
+    final pages = _pages;
+    if (pages == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || (_releaseHold != null) == widget.isHeld) return;
+      if (widget.isHeld) {
+        _releaseHold = pages.hold();
+      } else {
+        _releaseHold!();
+        _releaseHold = null;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

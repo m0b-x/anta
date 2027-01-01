@@ -7,6 +7,7 @@ import '../constants/app_constants.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/markdown_bar_profile.dart';
@@ -2335,7 +2336,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
             ),
             const SizedBox(height: 8),
             Text(
-              l10n.tapToAddShortcut,
+              MacLayout.words(
+                phone: l10n.tapToAddShortcut,
+                mac: l10n.tapToAddShortcutMac,
+              ),
               style: TextStyle(
                 fontSize: 14,
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.5),

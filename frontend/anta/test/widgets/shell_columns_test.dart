@@ -321,7 +321,7 @@ void main() {
       page.told.clear();
     }
 
-    unawaited(shell.open(settingsPlace));
+    unawaited(shell.open(overWindowPlace));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     for (final page in shown) {
@@ -348,11 +348,11 @@ void main() {
     shell.cover(page('above'));
     await tester.pump();
 
-    unawaited(shell.open(settingsPlace, page: page('settings')));
+    unawaited(shell.open(overWindowPlace, page: page('permissions')));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('page settings'), findsOneWidget);
+    expect(find.text('page permissions'), findsOneWidget);
   });
 
   group('going back', () {
@@ -466,10 +466,10 @@ void main() {
         await shell.pump(tester);
         for (final over in [true, false]) {
           shell.cover(const StubPage('above'));
-          if (over) unawaited(shell.open(settingsPlace));
+          if (over) unawaited(shell.open(overWindowPlace));
           await tester.pumpAndSettle();
 
-          go(tester.element(find.text(over ? 'page settings' : 'page above')));
+          go(tester.element(find.text(over ? 'page permissions' : 'page above')));
           await tester.pumpAndSettle();
 
           expect(shell.controller.section, isNull);
@@ -544,9 +544,9 @@ void main() {
       shell.cover(const StubPage('above'), from: detail);
       await tester.pump();
       expect(second.map((bloc) => bloc.isClosed), everyElement(isFalse));
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
-      expect(read(tester.element(find.text('page settings'))), app);
+      expect(read(tester.element(find.text('page permissions'))), app);
       shell.navigator.pop();
       await tester.pumpAndSettle();
 

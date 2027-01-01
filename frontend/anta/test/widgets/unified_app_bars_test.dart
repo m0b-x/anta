@@ -9,7 +9,10 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
+import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
+
+import '../support/mac_layout_variant.dart';
 
 /// The editor's and the settings pages' bars, measured away from the pages
 /// they sit on.
@@ -254,6 +257,45 @@ void main() {
         semantics.dispose();
       });
     }
+
+    const counted = SettingsAppBar(
+      title: 'Alerts',
+      subtitle: '3 on',
+      identifier: SemanticsIds.settingsBarAlerts,
+    );
+
+    testWidgets('on the Mac a subtitle stands under the heading and is no '
+        'part of it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(host(counted));
+
+      final name = tester.getRect(find.text('Alerts'));
+      final held = tester.getRect(find.text('3 on'));
+      expect(held.top, name.bottom);
+      expect(held.left, name.left);
+      expect(
+        tester.getSize(find.byType(AppBar)).height,
+        AppBarMetrics.toolbarHeight,
+      );
+      final heading = tester
+          .getSemantics(
+            find.bySemanticsIdentifier(SemanticsIds.settingsBarAlerts),
+          )
+          .getSemanticsData();
+      expect(heading.label, 'Alerts');
+      expect(heading.headingLevel, 1);
+
+      await tester.pumpWidget(host(const SettingsAppBar(title: 'Alerts')));
+      expect(find.byType(ToolbarTitle), findsNothing);
+      semantics.dispose();
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('the phone draws no subtitle', (tester) async {
+      await tester.pumpWidget(host(counted));
+      expect(find.text('Alerts'), findsOneWidget);
+      expect(find.byType(ToolbarTitle), findsNothing);
+      expect(find.text('3 on'), findsNothing);
+    });
 
     // A pushed page either way, so the route implies a dismissal: the drawer
     // alone decides between Material's own drawer button and the arrow.

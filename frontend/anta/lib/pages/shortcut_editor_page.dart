@@ -7,6 +7,7 @@ import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../bloc/counter/counter_bloc.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../models/custom_markdown_shortcut.dart';
@@ -1041,7 +1042,10 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         if (_counterBindings.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            l10n.counterTokensHint,
+            MacLayout.words(
+              phone: l10n.counterTokensHint,
+              mac: l10n.counterTokensHintMac,
+            ),
             style: TextStyle(
               fontSize: 12,
               color: theme.colorScheme.onSurfaceVariant,
@@ -1414,7 +1418,10 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                             const SizedBox(width: 16),
                             Expanded(
                               child: Text(
-                                l10n.tapToChangeIcon,
+                                MacLayout.words(
+                                  phone: l10n.tapToChangeIcon,
+                                  mac: l10n.tapToChangeIconMac,
+                                ),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
