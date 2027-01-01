@@ -40,15 +40,20 @@ class MonthYearPickerSheet extends StatefulWidget {
   });
 
   /// Returns the chosen date (date-only UTC), or null when dismissed.
+  /// [anchor] and [side] are [showFormSheet]'s.
   static Future<DateTime?> show(
     BuildContext context, {
     required DateTime initialDate,
     required DateTime firstDate,
     required DateTime lastDate,
     required Color accent,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) {
     return showFormSheet<DateTime>(
       context,
+      anchor: anchor,
+      side: side,
       kind: FormSheetKind.subSheet,
       builder: (_) => MonthYearPickerSheet(
         initialDate: initialDate,

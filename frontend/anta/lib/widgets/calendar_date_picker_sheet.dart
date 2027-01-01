@@ -127,6 +127,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
     required DateTime lastDate,
     required CalendarAppearance appearance,
     PickerDayLoad? dayLoad,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) async {
     final picked = await _show<Set<DateTime>>(
       context,
@@ -136,6 +138,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
       lastDate: lastDate,
       appearance: appearance,
       dayLoad: dayLoad,
+      anchor: anchor,
+      side: side,
     );
     if (picked == null || picked.isEmpty) return null;
     return picked.first;
@@ -152,6 +156,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
     required DateTime lastDate,
     required CalendarAppearance appearance,
     PickerDayLoad? dayLoad,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) async {
     final picked = await _show<Set<DateTime>>(
       context,
@@ -162,6 +168,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
       appearance: appearance,
       dayLoad: dayLoad,
       offersSeveral: true,
+      anchor: anchor,
+      side: side,
     );
     if (picked == null || picked.isEmpty) return null;
     return picked;
@@ -183,6 +191,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
     PickerDayLoad? dayLoad,
     bool allowEmpty = false,
     CalendarDatePickerView initialView = CalendarDatePickerView.month,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) async {
     final picked = await _show<Set<DateTime>>(
       context,
@@ -194,6 +204,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
       dayLoad: dayLoad,
       allowEmpty: allowEmpty,
       initialView: initialView,
+      anchor: anchor,
+      side: side,
     );
     if (picked == null) return null;
     if (picked.isEmpty && !allowEmpty) return null;
@@ -208,6 +220,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
     required DateTime firstDate,
     required DateTime lastDate,
     required CalendarAppearance appearance,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) {
     final first = _dateOnly(firstDate);
     final last = _dateOnly(lastDate);
@@ -233,6 +247,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
       firstDate: first,
       lastDate: last,
       appearance: appearance,
+      anchor: anchor,
+      side: side,
     );
   }
 
@@ -274,7 +290,8 @@ class CalendarDatePickerSheet extends StatefulWidget {
   }
 
   /// One route for every mode; [T] is what the mode answers with — a set of
-  /// days, or a [DateRange] in range mode.
+  /// days, or a [DateRange] in range mode. The entries' anchor and side are
+  /// [showFormSheet]'s: the control that was clicked for the dates.
   static Future<T?> _show<T>(
     BuildContext context, {
     required CalendarDatePickerMode mode,
@@ -287,9 +304,13 @@ class CalendarDatePickerSheet extends StatefulWidget {
     CalendarDatePickerView initialView = CalendarDatePickerView.month,
     DateRange? initialRange,
     bool offersSeveral = false,
+    required BuildContext? anchor,
+    required FormPopoverSide side,
   }) {
     return showFormSheet<T>(
       context,
+      anchor: anchor,
+      side: side,
       // The form sheet's fixed box rather than a content-tall sub-sheet: the
       // body fills (a month grid, a year of tiles, a list), and a sheet that
       // changed height between Month, Year and List would move under the

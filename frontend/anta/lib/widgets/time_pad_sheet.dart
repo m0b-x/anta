@@ -61,8 +61,10 @@ class TimePadSheet extends StatefulWidget {
     this.periodAfter,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose time it is.
   static Future<int?> pick(
     BuildContext context, {
+    BuildContext? anchor,
     required int initialMinute,
     required String title,
     TimePadCaption? caption,
@@ -70,6 +72,7 @@ class TimePadSheet extends StatefulWidget {
   }) {
     return showFormSheet<int>(
       context,
+      anchor: anchor,
       kind: FormSheetKind.subSheet,
       builder: (_) => TimePadSheet(
         initialMinute: initialMinute,
