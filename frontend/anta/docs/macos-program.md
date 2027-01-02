@@ -215,13 +215,13 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 | W2 | Notes: the list column, the folder tree, selection, search (area 3) | W1 | #31 | merged, pull request #35 | `docs/macos-notes.md` | done | `25c927d9` |
 | W3 | The editor: the detail column, leaving a note, the bar above the text, find, the fork (area 4) | W1; W2's places (P23) | #32 | merged, pull request #41 | `docs/macos-editor.md` | done; what its save path leaves open is its §9 (F3 to F7, R1 to R8); the Windows golden set is owed on that machine | `60ea6db3` |
 | W4 | The Calendar page: its toolbar, titles in the cells, the day column, an event's popover (area 5) | W1 | #33 | merged, pull request #34 | `docs/macos-calendar.md` | done; the Windows golden set of its Mac page is owed on that machine | `95741939` |
-| W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | #36 | `feature/36-macos-calendar-forms` | `docs/macos-calendar-forms.md` | building, its container first: W7, W8 and W9 take it in by a merge | |
+| W5 | The calendar's sheets: forms as panels, sub-sheets as popovers (area 6) | W1 | #36 | `feature/36-macos-calendar-forms` | `docs/macos-calendar-forms.md` | building: all six slices landed and reviewed, the design review in; the answers, then its gate and Mac pass | |
 | W6 | Overview, Report, Checks, Linked views (area 7) | W1; W4 for the Overview's Month mode; W9's, W8's and W5's first slices for the shell, the popover and the Calendar's files | #40 | `feature/40-macos-overview` | `docs/macos-overview.md` | building: the Report's columns landed; the shell's slice follows Settings' and Counters' first ones | |
 | W7 | Alerts (area 8; P11) | W1; W5's container for an alert beside its row | #38 | `feature/38-macos-alerts` | `docs/macos-alerts.md` | building | |
 | W8 | Counters, Charts, Categories, templates, vocabularies (area 9) | W1; W5's container; W9's first slice, which writes the same shell file | #39 | `feature/39-macos-counters-charts` | `docs/macos-counters-charts.md` | building | |
 | W9 | Settings as a panel, the guides under Help, the wording (area 10; P14, P18) | W1; W5's container for what a row opens | #37 | `feature/37-macos-settings` | `docs/macos-settings.md` | building | |
 | W10 | Sync, sharing and files: Send a Copy and the save panel, Import as a command, the panes (area 11) | W1; W9 for the panes | | | | | |
-| W11 | Close: the Mac's QA suite, a wide golden per surface, the device pass, the review the owner names (area 12) | W2–W10 | | | | | |
+| W11 | Close: the Mac's words that the streams left (its first slice: one writer of the ARBs once all are in `main`; W9's G60 lists its own), the Mac's QA suite, a wide golden per surface, the device pass, the review the owner names (area 12) | W2–W10 | | | | | |
 
 **The three parts (P24).** Each part opens with one slice and a look at `/usage`: that slice's cost, times the slices left, says whether the part fits before the allowance is spent on it.
 
