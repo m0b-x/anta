@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -111,6 +112,33 @@ void main() {
                 await tester.pump();
               }
               expect(list.extentAfter, 0);
+              for (final other in SettingsHubRow.values) {
+                final label = find.descendant(
+                  of: settings.rowOf(other),
+                  matching: find.byType(Text),
+                );
+                if (label.evaluate().isEmpty) continue;
+                final words = tester.renderObject<RenderParagraph>(
+                  find.descendant(of: label, matching: find.byType(RichText)),
+                );
+                expect(words.didExceedMaxLines, isFalse, reason: other.name);
+                expect(words.maxLines, isNull, reason: other.name);
+                // Each word stands in one piece, a part before a hyphen too.
+                final text = words.text.toPlainText();
+                for (final word in RegExp(r'[^\s-]+').allMatches(text)) {
+                  final boxes = words.getBoxesForSelection(
+                    TextSelection(
+                      baseOffset: word.start,
+                      extentOffset: word.end,
+                    ),
+                  );
+                  expect(
+                    {for (final box in boxes) box.top},
+                    hasLength(1),
+                    reason: '${other.name}: "${word[0]}" is broken',
+                  );
+                }
+              }
             });
             expect([
               for (final error in errors) error.exceptionAsString(),
@@ -186,7 +214,16 @@ void main() {
           ),
         )
         .selected;
-    expect(find.byType(FormRadioRow), findsNWidgets(4));
+    expect(
+      [
+        for (final row in tester.widgetList<FormRadioRow>(
+          find.byType(FormRadioRow),
+        ))
+          row.label,
+      ],
+      [l10n.systemDefault, 'English', 'Deutsch', 'Română'],
+      reason: 'each in itself, whatever the app speaks',
+    );
     expect(isChosen(SemanticsIds.settingsLanguage(null)), isTrue);
     await tester.tap(id(SemanticsIds.settingsLanguage('de')));
     await settings.settle(tester);
@@ -223,8 +260,33 @@ void main() {
     await tester.pump();
     expect(tester.getTopLeft(preview).dy, lessThan(top - 60));
 
-    await settings.search(tester, 'accent');
-    expect(preview, findsOneWidget, reason: 'whatever is searched for');
+    await settings.search(tester, 'qqq');
+    expect(preview, findsOneWidget, reason: 'no row has it: all are there');
+    await leave(tester);
+  });
+
+  testWidgets('Appearance leaves its preview out while a search narrows it, '
+      'and the row found is in sight at 700 × 480', (tester) async {
+    await settings.open(
+      tester,
+      row: SettingsHubRow.calendarAppearance,
+      surface: const Size(700, 480),
+    );
+    final preview = find.byType(CalendarAppearancePreview);
+    for (final title in [
+      l10n.calendarAccentColor,
+      l10n.calendarShowRecurrenceLabels,
+    ]) {
+      await settings.search(tester, title);
+      expect(preview, findsNothing);
+      expect(
+        find.text(title, findRichText: true).hitTestable(),
+        findsWidgets,
+        reason: title,
+      );
+    }
+    await settings.search(tester, '');
+    expect(preview, findsOneWidget);
     await leave(tester);
   });
 

@@ -210,6 +210,7 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
     final sections = _isLoading
         ? const <SettingsSectionData>[]
         : _buildSections(context, colorScheme, l10n);
+    final query = PaneSearch.queryFor(context, sections, own: _query);
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
@@ -244,12 +245,9 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
                     ),
                   Expanded(
                     child: _scrolled(
+                      isNarrowed: query.isNotEmpty,
                       (isWhole) => SettingsSectionList(
-                        query: PaneSearch.queryFor(
-                          context,
-                          sections,
-                          own: _query,
-                        ),
+                        query: query,
                         sections: sections,
                         shrinkWrap: isWhole,
                         collapsedSections: _collapsedSections,
@@ -276,20 +274,25 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
   }
 
   /// The rows, which scroll by themselves on the phone. In the Mac's pane,
-  /// half as high as a phone, the preview scrolls with them, the first thing
-  /// of the page whatever is searched for; and its text stops growing where
-  /// the bars' does, for larger numbers ran into the bars.
-  Widget _scrolled(Widget Function(bool isWhole) rows) => MacLayout.active
+  /// half as high as a phone, the preview scrolls with them, and leaves while
+  /// a search narrows them, or the row found would lie under the fold (G51);
+  /// and its text stops growing where the bars' does, for larger numbers ran
+  /// into the bars.
+  Widget _scrolled(
+    Widget Function(bool isWhole) rows, {
+    required bool isNarrowed,
+  }) => MacLayout.active
       ? ListView(
           padding: EdgeInsets.zero,
           children: [
-            Padding(
-              padding: ShellMetrics.paneGroupInsets.copyWith(bottom: 0),
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
-                child: CalendarAppearancePreview(appearance: _appearance),
+            if (!isNarrowed)
+              Padding(
+                padding: ShellMetrics.paneGroupInsets.copyWith(bottom: 0),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+                  child: CalendarAppearancePreview(appearance: _appearance),
+                ),
               ),
-            ),
             rows(true),
           ],
         )
