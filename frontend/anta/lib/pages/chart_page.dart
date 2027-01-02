@@ -14,6 +14,7 @@ import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/chart_setup_flow.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/chart_data.dart';
@@ -667,6 +668,7 @@ class _ChartBody extends StatelessWidget {
                 _ChartCard(
                   view: view,
                   cursor: cursor,
+                  onStep: onStep,
                   onEdit: onEdit,
                   onRetry: onRetry,
                 ),

@@ -209,7 +209,8 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
 
 /// The card the chart page draws the kit in: the readout over the plot on
 /// `rowGroup`, at the page's 16 dp insets, in a phone's theme, language and
-/// text scale.
+/// text scale. With a [reading] it is the Mac's, which reads by the pointer and
+/// the keys too: the layout is the suite's to put on (`useMacLayout`).
 Widget chartHarness({
   required List<SeriesPlotSeries> series,
   required ValueNotifier<int?> cursor,
@@ -229,6 +230,8 @@ Widget chartHarness({
   ChartBucket bucket = ChartBucket.day,
   int weekStart = DateTime.monday,
   List<SeriesPlotReference> references = const [],
+  SeriesPlotReading? reading,
+  ValueChanged<int>? onStep,
 }) {
   final end = endDay ?? chartToday;
   final theme = dark ? AppTheme.dark() : AppTheme.light();
@@ -266,6 +269,7 @@ Widget chartHarness({
                       key: SeriesPlotRobot.readoutKey,
                       series: series,
                       cursor: cursor,
+                      reading: reading,
                       startDay: startDay,
                       endDay: end,
                       words: kitWords,
@@ -292,6 +296,13 @@ Widget chartHarness({
                         flatLines: flatLines,
                         loading: loading,
                         message: message,
+                        reading: reading,
+                        readingSentence: (day) => SeriesReadout.sentenceOf(
+                          series,
+                          day,
+                          words: kitWords,
+                        ),
+                        onStep: onStep,
                       ),
                     ),
                   ],

@@ -1,3 +1,4 @@
+import '../core/mac_layout.dart';
 import 'chart_limits.dart';
 
 /// The named numbers of note charts' surfaces: the plot's, the page's and
@@ -9,7 +10,11 @@ abstract final class ChartMetrics {
 
   /// The painted plot's height, the same at every text scale: the labels
   /// grow around it, so a chart never trades its own room for theirs.
-  static const double plotHeight = 200;
+  static double get plotHeight => MacLayout.active ? 260 : 200;
+
+  /// The corners of the focus ring around the plot on the Mac, the one part
+  /// of the card that the keys stop at.
+  static const double plotFocusRadius = 6;
 
   /// Room inside the plot above the highest line and below the lowest, so a
   /// stroke's round cap is never cut by the box.
@@ -321,8 +326,13 @@ abstract final class ChartMetrics {
   /// facts, the key and the Values list.
   static const double readoutMaxTextScale = 1.3;
 
-  /// The readout's value line at scale 1.0, a 48 dp close button's height.
-  static const double readoutValueHeight = 48;
+  /// The readout's value line at scale 1.0: a 48 dp close button's height, and
+  /// on the Mac, whose button is smaller, the line its number sits on.
+  static double get readoutValueHeight => MacLayout.active ? 42 : 48;
+
+  /// On the Mac, between the close button of a held day and the goal's block,
+  /// which stands beside it as long as the day is read.
+  static const double readoutCloseGap = 8;
 
   /// A fact's number and the distance to the goal beside the latest value.
   static const double factValueSize = 17;
@@ -356,6 +366,13 @@ abstract final class ChartMetrics {
   static const double cardPaddingHorizontal = 16;
   static const double cardPaddingTop = 12;
   static const double cardPaddingBottom = 12;
+
+  /// How wide the Mac's card lets what is read from side to side become, its
+  /// padding not counted: the readout with the facts of one value, and the
+  /// facts' table of several. In a wide window a number would otherwise stand
+  /// far from its name.
+  static const double readMaxWidth = 664;
+  static const double factTableMaxWidth = 440;
 
   /// Between the readout's caption block and the plot's top.
   static const double readoutPlotGap = 8;

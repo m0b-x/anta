@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/note_search_metrics.dart';
@@ -704,6 +705,14 @@ final List<_Size> _sizes = [
     () => PickerMetrics.timeKeyMaxTextScale,
     1.4,
     1.34,
+  ),
+  // `docs/macos-counters-charts-spec.md` §3.
+  ('ChartMetrics.plotHeight', () => ChartMetrics.plotHeight, 200, 260),
+  (
+    'ChartMetrics.readoutValueHeight',
+    () => ChartMetrics.readoutValueHeight,
+    48,
+    42,
   ),
 ];
 

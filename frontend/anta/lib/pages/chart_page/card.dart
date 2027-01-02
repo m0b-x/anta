@@ -15,21 +15,47 @@ const String _entryJoin = '\u00A0· ';
 /// facts on `rowGroup`. Its rect is the same loading and loaded, at rest
 /// and while a day is read — the readout and the plot keep their slots —
 /// so nothing under it moves when data lands.
-class _ChartCard extends StatelessWidget {
+class _ChartCard extends StatefulWidget {
   const _ChartCard({
     required this.view,
     required this.cursor,
+    required this.onStep,
     required this.onEdit,
     required this.onRetry,
   });
 
   final _ChartView view;
   final ValueNotifier<int?> cursor;
+  final ValueChanged<int> onStep;
   final VoidCallback onEdit;
   final VoidCallback onRetry;
 
   @override
+  State<_ChartCard> createState() => _ChartCardState();
+}
+
+class _ChartCardState extends State<_ChartCard> {
+  /// The day the pointer passes, beside the page's held one; null on the phone.
+  late final SeriesPlotReading? _reading = MacLayout.active
+      ? SeriesPlotReading(widget.cursor)
+      : null;
+
+  @override
+  void dispose() {
+    _reading?.dispose();
+    super.dispose();
+  }
+
+  void _step(int direction) {
+    final _ChartCard(:view, :onStep) = widget;
+    if (direction < 0 ? view.canStepBack : view.canStepForward) {
+      onStep(direction);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _ChartCard(:view, :cursor, :onEdit, :onRetry) = widget;
     final colorScheme = Theme.of(context).colorScheme;
     final message = view.message;
     return Material(
@@ -39,19 +65,23 @@ class _ChartCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SeriesReadout(
-            series: view.series,
-            cursor: cursor,
-            startDay: view.startDay,
-            endDay: view.endDay,
-            words: view.words,
-            average: view.chart.drawsAverage,
-            restingDays: view.restingDays,
-            padding: const EdgeInsets.fromLTRB(
-              ChartMetrics.cardPaddingHorizontal,
-              ChartMetrics.cardPaddingTop,
-              ChartMetrics.cardPaddingHorizontal,
-              0,
+          _ReadWidth(
+            max: ChartMetrics.readMaxWidth,
+            child: SeriesReadout(
+              series: view.series,
+              cursor: cursor,
+              reading: _reading,
+              startDay: view.startDay,
+              endDay: view.endDay,
+              words: view.words,
+              average: view.chart.drawsAverage,
+              restingDays: view.restingDays,
+              padding: const EdgeInsets.fromLTRB(
+                ChartMetrics.cardPaddingHorizontal,
+                ChartMetrics.cardPaddingTop,
+                ChartMetrics.cardPaddingHorizontal,
+                0,
+              ),
             ),
           ),
           const SizedBox(height: ChartMetrics.readoutPlotGap),
@@ -68,6 +98,14 @@ class _ChartCard extends StatelessWidget {
               endDay: view.endDay,
               words: view.words,
               cursor: cursor,
+              reading: _reading,
+              readingSentence: (day) => SeriesReadout.sentenceOf(
+                view.series,
+                day,
+                words: view.words,
+                restingDays: view.restingDays,
+              ),
+              onStep: _step,
               semanticsLabel: view.sentence,
               references: view.references,
               kind: view.chart.kind,
@@ -103,12 +141,39 @@ class _ChartCard extends StatelessWidget {
           ExcludeSemantics(
             child: view.series.length > 1
                 ? _SeveralFacts(view: view)
-                : _SingleFacts(view: view),
+                : _ReadWidth(
+                    max: ChartMetrics.readMaxWidth,
+                    child: _SingleFacts(view: view),
+                  ),
           ),
         ],
       ),
     );
   }
+}
+
+/// On the Mac, [child] at the card's start and no wider than [max] within the
+/// card's padding, which [child] lays out itself: numbers stay near their
+/// names in a wide window. On the phone [child] alone.
+class _ReadWidth extends StatelessWidget {
+  const _ReadWidth({required this.max, required this.child});
+
+  final double max;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MacLayout.active
+      ? Align(
+          alignment: AlignmentDirectional.topStart,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: max + 2 * ChartMetrics.cardPaddingHorizontal,
+            ),
+            child: child,
+          ),
+        )
+      : child;
 }
 
 /// A series' four facts as words and numbers, "—" where the range cannot
@@ -479,21 +544,28 @@ class _SeveralFactsState extends State<_SeveralFacts> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scaler = MediaQuery.textScalerOf(context);
+        final content =
+            constraints.maxWidth - 2 * ChartMetrics.cardPaddingHorizontal;
         final columns = _columnsFor(
           context,
-          constraints.maxWidth - 2 * ChartMetrics.cardPaddingHorizontal,
+          MacLayout.active
+              ? math.min(content, ChartMetrics.factTableMaxWidth)
+              : content,
           scaler,
         );
         if (columns == null) return _FactLines(view: widget.view);
-        return Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ChartMetrics.cardPaddingHorizontal,
-            vertical: ChartMetrics.factsPaddingVertical,
-          ),
-          child: _FactTable(
-            view: widget.view,
-            columns: columns,
-            markRoom: _markRoom(scaler),
+        return _ReadWidth(
+          max: ChartMetrics.factTableMaxWidth,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ChartMetrics.cardPaddingHorizontal,
+              vertical: ChartMetrics.factsPaddingVertical,
+            ),
+            child: _FactTable(
+              view: widget.view,
+              columns: columns,
+              markRoom: _markRoom(scaler),
+            ),
           ),
         );
       },
@@ -655,33 +727,36 @@ class _FactLines extends StatelessWidget {
               endIndent: 0,
               color: scheme.rowDivider,
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ChartMetrics.cardPaddingHorizontal,
-              vertical: ChartMetrics.factsPaddingVertical,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    SeriesLegendMark(slot: view.series[at].slot),
-                    const SizedBox(
-                      width: ChartMetrics.legendMarkGap + RowMetrics.lineGap,
-                    ),
-                    Expanded(
-                      child: Text(
-                        view.series[at].name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: nameStyle,
+          _ReadWidth(
+            max: ChartMetrics.readMaxWidth,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: ChartMetrics.cardPaddingHorizontal,
+                vertical: ChartMetrics.factsPaddingVertical,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SeriesLegendMark(slot: view.series[at].slot),
+                      const SizedBox(
+                        width: ChartMetrics.legendMarkGap + RowMetrics.lineGap,
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: RowMetrics.lineGap),
-                Text(_lineOf(at), style: lineStyle),
-              ],
+                      Expanded(
+                        child: Text(
+                          view.series[at].name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: nameStyle,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: RowMetrics.lineGap),
+                  Text(_lineOf(at), style: lineStyle),
+                ],
+              ),
             ),
           ),
         ],

@@ -1034,7 +1034,7 @@ void main() {
       ),
       startDay: 0,
       endDay: 9,
-      size: const Size(256, ChartMetrics.plotHeight),
+      size: Size(256, ChartMetrics.plotHeight),
       average: false,
       references: at(levels),
     );
@@ -1571,7 +1571,7 @@ void main() {
           fit: fit,
           startDay: chartToday - days,
           endDay: chartToday + 10,
-          size: const Size(300, ChartMetrics.plotHeight),
+          size: Size(300, ChartMetrics.plotHeight),
           average: average,
         );
         final on = build(true);
@@ -1781,7 +1781,7 @@ void main() {
         fit: fit,
         startDay: chartToday - days,
         endDay: chartToday,
-        size: const Size(256.7, ChartMetrics.plotHeight),
+        size: Size(256.7, ChartMetrics.plotHeight),
         average: average,
       );
       return [for (final marks in geometry.marks) marks.averageEdged];
@@ -1882,7 +1882,7 @@ void main() {
         fit: fit,
         startDay: chartToday - days,
         endDay: chartToday,
-        size: const Size(width, ChartMetrics.plotHeight),
+        size: Size(width, ChartMetrics.plotHeight),
         average: false,
         references: references,
         devicePixelRatio: devicePixelRatio,
@@ -2351,7 +2351,7 @@ void main() {
   });
 
   group('the label column (polish.md §7, §8)', () {
-    const size = Size(200, ChartMetrics.plotHeight);
+    final size = Size(200, ChartMetrics.plotHeight);
     const kinds = SeriesPlotLevelKind.values;
 
     /// Ten days from [low] to [high] in each series, one goal and the figures
