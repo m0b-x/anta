@@ -32,6 +32,7 @@ import '../widgets/editor_settings_scale.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_rows.dart' show FormHeaderTextButton, FormSwitch;
 import '../widgets/form_sheet_presenter.dart' show FormPrimaryKeys;
+import '../widgets/settings_section_list.dart' show settingsChoiceWordsFit;
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
 import '../services/page_seat.dart';
@@ -664,6 +665,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             ),
           ),
           _switch(
+            label: AppLocalizations.of(context)!.advancedOptions,
             value: _isAdvancedMode,
             onChanged: (value) {
               HapticFeedback.selectionClick();
@@ -681,14 +683,22 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   }
 
   /// A switch beside its own text, the kit's on the Mac alone: that one names
-  /// its target's size, which is not the platform's own on Windows.
+  /// its target's size, which is not the platform's own on Windows. There it
+  /// also says its text, [label]; the phone's has no name, and that gate is
+  /// the owner's to lift.
   Widget _switch({
+    required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) => MacLayout.active
-      ? FocusRing(
-          borderRadius: BorderRadius.circular(8),
-          child: FormSwitch(value: value, onChanged: onChanged),
+      ? MergeSemantics(
+          child: Semantics(
+            label: label,
+            child: FocusRing(
+              borderRadius: BorderRadius.circular(8),
+              child: FormSwitch(value: value, onChanged: onChanged),
+            ),
+          ),
         )
       : Switch(value: value, onChanged: onChanged);
 
@@ -757,20 +767,12 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         const SizedBox(height: 4),
         Row(
           children: [
-            FocusRing(
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => onChanged(value - 1),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.remove, size: 18),
-                ),
-              ),
+            _StepButton(
+              unit: label,
+              isIncrement: false,
+              onPressed: () => onChanged(value - 1),
+              phoneGlyphSize: 18,
+              phonePadding: 4,
             ),
             Expanded(
               child: Center(
@@ -785,20 +787,12 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
             ),
-            FocusRing(
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => onChanged(value + 1),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.add, size: 18),
-                ),
-              ),
+            _StepButton(
+              unit: label,
+              isIncrement: true,
+              onPressed: () => onChanged(value + 1),
+              phoneGlyphSize: 18,
+              phonePadding: 4,
             ),
           ],
         ),
@@ -814,28 +808,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
         const Spacer(),
-        FocusRing(
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: _repeatCount > 1
-                ? () => setState(() => _repeatCount--)
-                : null,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                Icons.remove,
-                size: EditorSettingsMetrics.buttonGlyphSize,
-                color: _repeatCount > 1
-                    ? null
-                    : Theme.of(context).disabledColor,
-              ),
-            ),
-          ),
+        _StepButton(
+          unit: AppLocalizations.of(context)!.repeatCount,
+          isIncrement: false,
+          onPressed: _repeatCount > 1
+              ? () => setState(() => _repeatCount--)
+              : null,
+          phoneGlyphSize: 20,
+          phonePadding: 8,
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -850,28 +830,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             ),
           ),
         ),
-        FocusRing(
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: _repeatCount < 100
-                ? () => setState(() => _repeatCount++)
-                : null,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                Icons.add,
-                size: EditorSettingsMetrics.buttonGlyphSize,
-                color: _repeatCount < 100
-                    ? null
-                    : Theme.of(context).disabledColor,
-              ),
-            ),
-          ),
+        _StepButton(
+          unit: AppLocalizations.of(context)!.repeatCount,
+          isIncrement: true,
+          onPressed: _repeatCount < 100
+              ? () => setState(() => _repeatCount++)
+              : null,
+          phoneGlyphSize: 20,
+          phonePadding: 8,
         ),
       ],
     );
@@ -1024,6 +990,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
               _switch(
+                label: AppLocalizations.of(context)!.incrementDateOnRepeat,
                 value: _incrementDateOnRepeat,
                 onChanged: (value) {
                   HapticFeedback.selectionClick();
@@ -1093,26 +1060,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         const SizedBox(height: 4),
         Row(
           children: [
-            FocusRing(
-              borderRadius: BorderRadius.circular(6),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: value > 0 ? () => onChanged(value - 1) : null,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Icon(
-                    Icons.remove,
-                    size: 16,
-                    color: value > 0 ? null : Theme.of(context).disabledColor,
-                  ),
-                ),
-              ),
+            _StepButton(
+              unit: label,
+              isIncrement: false,
+              onPressed: value > 0 ? () => onChanged(value - 1) : null,
+              phoneGlyphSize: 16,
+              phonePadding: 2,
+              radius: 6,
+              ground: Theme.of(context).colorScheme.surfaceContainerHighest,
             ),
             Expanded(
               child: Center(
@@ -1128,22 +1083,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
             ),
-            FocusRing(
-              borderRadius: BorderRadius.circular(6),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () => onChanged(value + 1),
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.add, size: 16),
-                ),
-              ),
+            _StepButton(
+              unit: label,
+              isIncrement: true,
+              onPressed: () => onChanged(value + 1),
+              phoneGlyphSize: 16,
+              phonePadding: 2,
+              radius: 6,
+              ground: Theme.of(context).colorScheme.surfaceContainerHighest,
             ),
           ],
         ),
@@ -1265,7 +1212,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
               child: Text(
                 l10n.noCountersYet,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
             )
@@ -1315,10 +1262,29 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                     final perSegment = constraints.maxWidth / 3;
                     final fontSize = (perSegment / 5).clamp(10.0, 13.0);
                     final labelStyle = TextStyle(fontSize: fontSize);
+                    // By the kit's rule on the Mac: one under another where a
+                    // word would break, in corners that hold three lines. The
+                    // phone breaks the word.
+                    final isStacked =
+                        MacLayout.active &&
+                        !settingsChoiceWordsFit(
+                          context,
+                          [
+                            l10n.counterOpIncrement,
+                            l10n.counterOpKeep,
+                            l10n.counterOpDecrement,
+                          ],
+                          perSegment,
+                          withIcon: true,
+                        );
+                    const corners = BorderRadius.all(
+                      Radius.circular(FormMetrics.menuRadius),
+                    );
                     return FocusRing(
                       within: true,
-                      borderRadius: _stadium,
+                      borderRadius: isStacked ? corners : _stadium,
                       child: SegmentedButton<CounterOp>(
+                        direction: isStacked ? Axis.vertical : Axis.horizontal,
                         segments: [
                           ButtonSegment(
                             value: CounterOp.increment,
@@ -1344,8 +1310,13 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         ],
                         selected: {binding.op},
                         showSelectedIcon: false,
-                        style: const ButtonStyle(
+                        style: ButtonStyle(
                           visualDensity: VisualDensity.compact,
+                          shape: isStacked
+                              ? const WidgetStatePropertyAll(
+                                  RoundedRectangleBorder(borderRadius: corners),
+                                )
+                              : null,
                         ),
                         onSelectionChanged: (selection) {
                           if (selection.isEmpty) return;
@@ -2010,9 +1981,9 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         ),
                         style: TextStyle(
                           fontSize: EditorSettingsMetrics.captionSize,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.6),
+                          color: EditorSettingsMetrics.captionColor(
+                            Theme.of(context).colorScheme,
+                          ),
                         ),
                       ),
                     ),
@@ -2049,9 +2020,9 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         ),
                         style: TextStyle(
                           fontSize: EditorSettingsMetrics.captionSize,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.6),
+                          color: EditorSettingsMetrics.captionColor(
+                            Theme.of(context).colorScheme,
+                          ),
                         ),
                       ),
                     ),
@@ -2207,6 +2178,80 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           ),
           child: page,
         ),
+      ),
+    );
+  }
+}
+
+/// The − or the + beside one of the page's numbers.
+///
+/// On the Mac it is a button to a screen reader, named by [unit] and what it
+/// does, and a pointer's target in size. On the phone it is a nameless stop
+/// and stays one: that gate is the owner's to lift.
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.unit,
+    required this.isIncrement,
+    required this.onPressed,
+    required this.phoneGlyphSize,
+    required this.phonePadding,
+    this.radius = 8,
+    this.ground,
+  });
+
+  /// What is counted, in the words of the page's own label.
+  final String unit;
+  final bool isIncrement;
+
+  /// Null at the end of the number's range.
+  final VoidCallback? onPressed;
+
+  final double phoneGlyphSize;
+  final double phonePadding;
+  final double radius;
+
+  /// Null is `surfaceContainerHigh`.
+  final Color? ground;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isMac = MacLayout.active;
+    final corners = BorderRadius.circular(radius);
+    final button = FocusRing(
+      borderRadius: corners,
+      child: InkWell(
+        borderRadius: corners,
+        onTap: onPressed,
+        child: Container(
+          width: isMac ? EditorSettingsMetrics.stepButtonSize : null,
+          height: isMac ? EditorSettingsMetrics.stepButtonSize : null,
+          padding: isMac ? null : EdgeInsets.all(phonePadding),
+          decoration: BoxDecoration(
+            color: ground ?? theme.colorScheme.surfaceContainerHigh,
+            borderRadius: corners,
+          ),
+          child: Icon(
+            isIncrement ? Icons.add : Icons.remove,
+            size: isMac
+                ? EditorSettingsMetrics.buttonGlyphSize
+                : phoneGlyphSize,
+            color: onPressed == null ? theme.disabledColor : null,
+          ),
+        ),
+      ),
+    );
+    if (!isMac) return button;
+    final l10n = AppLocalizations.of(context)!;
+    final does = isIncrement
+        ? l10n.counterOpIncrement
+        : l10n.counterOpDecrement;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: onPressed != null,
+        label: '$unit, $does',
+        child: button,
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart';
+
 import '../core/mac_layout.dart';
 import 'form_metrics.dart';
 import 'row_metrics.dart';
@@ -79,4 +81,33 @@ abstract final class EditorSettingsMetrics {
   /// what can be read.
   static double get floatingLabelStyleSize =>
       RowMetrics.secondLineFontSize / 0.75;
+
+  /// The − and the + beside a number of one shortcut's page: a pointer's
+  /// target, the Mac's alone. On the phone each is its glyph and its padding.
+  static const double stepButtonSize = 28;
+
+  /// What a row that can have the keys keeps between its edge, where the focus
+  /// line is, and what it shows. Its end is the kit's rows', so that the
+  /// chevrons of both stand in one line. The phone's rows, which have no line,
+  /// begin and end at the page's own inset.
+  static EdgeInsetsDirectional get rowInsets => MacLayout.active
+      ? const EdgeInsetsDirectional.only(
+          start: RowMetrics.focusLineInset,
+          end: FormMetrics.rowEndPadding,
+        )
+      : EdgeInsetsDirectional.zero;
+
+  /// The chevron at a row's end, of a fold or of a row that opens a page: on
+  /// the Mac the kit's.
+  static double get trailingGlyphSize =>
+      MacLayout.active ? RowMetrics.sectionChevronSize : 24;
+
+  /// The second lines, the counters and the empty lists' words. The phone's
+  /// 60 % is 4.28 : 1 in light and its 50 % less, under the 4.5 a small text
+  /// needs; the Mac has the kit's color, and the phone's gate is the owner's
+  /// to lift.
+  static Color captionColor(ColorScheme colors, {double phoneAlpha = 0.6}) =>
+      MacLayout.active
+      ? colors.onSurfaceVariant
+      : colors.onSurface.withValues(alpha: phoneAlpha);
 }

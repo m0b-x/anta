@@ -6,6 +6,7 @@ import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/editor_settings_metrics.dart';
 import '../constants/form_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../core/mac_layout.dart';
@@ -734,7 +735,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 size: 18,
                 color: isSelected
                     ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    : EditorSettingsMetrics.captionColor(
+                        theme.colorScheme,
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -816,8 +819,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   children: [
                     Expanded(
                       child: Builder(
-                        builder: (selectorContext) => FocusRing(
-                          borderRadius: BorderRadius.circular(8),
+                        builder: (selectorContext) => _RowFocusLine(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
                             onTap: () {
@@ -827,7 +829,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                               _showProfilePickerMenu(selectorContext, box);
                             },
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              padding: EditorSettingsMetrics.rowInsets.copyWith(
+                                top: 6,
+                                bottom: 6,
+                              ),
                               child: Row(
                                 children: [
                                   Icon(
@@ -1083,23 +1088,26 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 // Ratio adjuster — only when split mode is enabled
                 if (_toolbarSplitEnabled) ...[
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      // Flexible: the German caption outgrows a 412 dp
-                      // phone, and a Row overflow clips it in release.
-                      Flexible(
-                        child: Text(
-                          '${l10n.shortcuts} $percentLeft%  ·  ${l10n.utilities} $percentRight%',
-                          textAlign: TextAlign.end,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.6,
+                  Padding(
+                    padding: EditorSettingsMetrics.rowInsets,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        // Flexible: the German caption outgrows a 412 dp
+                        // phone, and a Row overflow clips it in release.
+                        Flexible(
+                          child: Text(
+                            '${l10n.shortcuts} $percentLeft%  ·  ${l10n.utilities} $percentRight%',
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: EditorSettingsMetrics.captionColor(
+                                theme.colorScheme,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 4),
                   FocusRing(
@@ -1237,15 +1245,19 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 // page is: the options can be set before the switch is on.
                 AutomationId(
                   identifier: SemanticsIds.markdownAutocompleteOptions,
-                  child: FocusRing(
-                    borderRadius: BorderRadius.circular(8),
+                  child: _RowFocusLine(
                     child: ListTile(
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding: EditorSettingsMetrics.rowInsets,
                       title: Text(
                         l10n.vocabularyOptions,
                         style: theme.textTheme.bodyLarge,
                       ),
-                      trailing: const FormChevron(),
+                      trailing: MacLayout.active
+                          ? Icon(
+                              Icons.chevron_right,
+                              size: EditorSettingsMetrics.trailingGlyphSize,
+                            )
+                          : const FormChevron(),
                       onTap: _openAutocompleteSettings,
                     ),
                   ),
@@ -1358,12 +1370,14 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                           Semantics(
                             container: true,
                             identifier: SemanticsIds.markdownPerNoteCurrency,
-                            child: FocusRing(
-                              borderRadius: BorderRadius.circular(8),
+                            child: _RowFocusLine(
                               child: ListTile(
-                                contentPadding: EdgeInsets.zero,
+                                contentPadding: EditorSettingsMetrics.rowInsets,
                                 title: Text(l10n.moneyPerNoteCurrency),
-                                trailing: const Icon(Icons.chevron_right),
+                                trailing: Icon(
+                                  Icons.chevron_right,
+                                  size: EditorSettingsMetrics.trailingGlyphSize,
+                                ),
                                 onTap: () =>
                                     AppNavigator.toNoteMoneyCurrency(context),
                               ),
@@ -1403,19 +1417,19 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         : Text(
             description,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              color: EditorSettingsMetrics.captionColor(theme.colorScheme),
             ),
           );
 
     if (MacLayout.active) {
-      return FocusRing(
-        borderRadius: BorderRadius.circular(8),
+      return _RowFocusLine(
         child: settingsSwitchRow(
           title: name,
           subtitle: caption,
           value: value,
           onChanged: onChanged,
           contentPadding: EdgeInsetsDirectional.only(
+            start: RowMetrics.focusLineInset,
             end: FormMetrics.switchTrackMargin,
           ),
         ),
@@ -1459,15 +1473,14 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         leadingAndTrailingTextStyle: theme.textTheme.bodyMedium?.copyWith(
           fontWeight: FontWeight.w500,
         ),
-        child: FocusRing(
-          borderRadius: BorderRadius.circular(8),
+        child: _RowFocusLine(
           child: SettingsYieldingTile(
-            contentPadding: EdgeInsetsDirectional.zero,
+            contentPadding: EditorSettingsMetrics.rowInsets,
             title: HighlightedText(text: title),
             subtitle: HighlightedText(
               text: description,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                color: EditorSettingsMetrics.captionColor(theme.colorScheme),
               ),
             ),
             value: value,
@@ -1521,7 +1534,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
             l10n.noMatchesFound,
             style: TextStyle(
               fontSize: 14,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+              color: EditorSettingsMetrics.captionColor(
+                theme.colorScheme,
+                phoneAlpha: 0.5,
+              ),
             ),
           ),
         ),
@@ -1575,7 +1591,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     : (config.isVisible ? l10n.visible : l10n.hidden),
                 style: TextStyle(
                   fontSize: EditorSettingsMetrics.captionSize,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
               trailing: isLocked
@@ -1642,10 +1658,15 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 4),
-                Text(
-                  l10n.utilityButtonsHint,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                Padding(
+                  padding: EditorSettingsMetrics.rowInsets,
+                  child: Text(
+                    l10n.utilityButtonsHint,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: EditorSettingsMetrics.captionColor(
+                        theme.colorScheme,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1657,7 +1678,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   ),
                   const SizedBox(height: 8),
                   if (_isFilteringUtilities) ...[
-                    const ReorderLockedHint(horizontalPadding: 0),
+                    ReorderLockedHint(
+                      horizontalPadding: EditorSettingsMetrics.rowInsets.start,
+                    ),
                     const SizedBox(height: 4),
                   ],
                 ],
@@ -2132,7 +2155,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 MarkdownSettingsUtils.getShortcutSubtitle(context, shortcut),
                 style: TextStyle(
                   fontSize: EditorSettingsMetrics.captionSize,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
               trailing: Row(
@@ -2227,7 +2250,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               l10n.noCustomShortcutsYet,
               style: TextStyle(
                 fontSize: 18,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -2238,7 +2264,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               ),
               style: TextStyle(
                 fontSize: 14,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
           ],
@@ -2267,7 +2296,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               l10n.noShortcutsMatchFilter,
               style: TextStyle(
                 fontSize: 16,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -2413,8 +2445,35 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
   }
 }
 
+/// The Mac's focus line round a row of the page, which keeps
+/// [EditorSettingsMetrics.rowInsets] inside it. The line alone says where the
+/// keys are: under it Material's fill is clear, and what the pointer fills has
+/// the line's corners.
+class _RowFocusLine extends StatelessWidget {
+  const _RowFocusLine({required this.child});
+
+  final Widget child;
+
+  static const BorderRadius _corners = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) => MacLayout.active
+      ? FocusRing(
+          borderRadius: _corners,
+          child: Theme(
+            data: Theme.of(context).copyWith(focusColor: Colors.transparent),
+            child: ListTileTheme.merge(
+              shape: const RoundedRectangleBorder(borderRadius: _corners),
+              child: child,
+            ),
+          ),
+        )
+      : child;
+}
+
 /// The line a section folds by. On the Mac it is the kit's: a smaller title,
-/// at least a pointer's target high, and its chevron always at its end.
+/// at least a pointer's target high, its chevron always at its end, and up
+/// while the section is open, where the phone's is up while it is shut.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.icon,
@@ -2446,15 +2505,15 @@ class _SectionHeader extends StatelessWidget {
       ),
     );
 
-    return FocusRing(
-      borderRadius: BorderRadius.circular(8),
+    return _RowFocusLine(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
+        child: Container(
           constraints: BoxConstraints(
             minHeight: EditorSettingsMetrics.sectionLineMinHeight,
           ),
+          padding: EditorSettingsMetrics.rowInsets,
           child: Row(
             children: [
               Icon(
@@ -2482,9 +2541,12 @@ class _SectionHeader extends StatelessWidget {
                 ],
               },
               AnimatedRotation(
-                turns: expanded ? 0.0 : 0.5,
+                turns: expanded == MacLayout.active ? 0.5 : 0.0,
                 duration: const Duration(milliseconds: 200),
-                child: const Icon(Icons.expand_more),
+                child: Icon(
+                  Icons.expand_more,
+                  size: EditorSettingsMetrics.trailingGlyphSize,
+                ),
               ),
             ],
           ),
@@ -2691,7 +2753,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
               Text(
                 l10n.existingCategories,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
               const SizedBox(height: 8),

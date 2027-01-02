@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
@@ -15,11 +16,14 @@ import 'package:anta/pages/markdown_settings_page.dart';
 import 'package:anta/pages/shortcut_editor_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/widgets/focus_ring.dart';
+import 'package:anta/widgets/form_rows.dart' show FormSwitch;
 import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/settings_search_field.dart';
 
 import 'support/editor_settings_harness.dart';
 import 'support/layout_errors.dart';
+import 'support/pane_guidelines.dart';
 
 /// The Editor's page and the text colors in the Mac's Settings (§3, §5 of
 /// `docs/macos-settings-spec.md`): their header, their sizes, and the one
@@ -46,6 +50,10 @@ void main() {
   /// its middle.
   Future<void> reach(WidgetTester tester, Type page, Finder of) async {
     final list = scrollOf(tester, page);
+    if (of.evaluate().isEmpty) {
+      list.jumpTo(0);
+      await tester.pump();
+    }
     for (var i = 0; i < 60 && of.evaluate().isEmpty; i++) {
       list.jumpTo((list.pixels + 150).clamp(0, list.maxScrollExtent));
       await tester.pump();
@@ -110,7 +118,7 @@ void main() {
 
   group('the sizes', () {
     testWidgets('of a section: 13 and w600, a glyph of 18, a line of 28 and '
-        'the chevron at its end', (tester) async {
+        'a chevron of 16 where the kit\'s rows have theirs', (tester) async {
       await editor.pump(tester);
       await editor.openEditor(tester);
       final ends = <double>{};
@@ -135,19 +143,40 @@ void main() {
           of: line,
           matching: find.byIcon(Icons.expand_more),
         );
-        for (final glyph in tester.widgetList<Icon>(
-          find.descendant(of: line, matching: find.byType(Icon)),
-        )) {
-          expect(glyph.size ?? 18, 18, reason: title);
-        }
-        expect(
-          tester.getTopRight(chevron).dx,
-          tester.getTopRight(line).dx,
-          reason: title,
-        );
-        ends.add(tester.getTopRight(chevron).dx);
+        final glyph = find
+            .descendant(of: line, matching: find.byType(Icon))
+            .first;
+        expect(tester.getSize(glyph), const Size.square(18), reason: title);
+        expect(tester.getSize(chevron), const Size.square(16), reason: title);
+        // From its middle: an open section's chevron is turned by a half, and
+        // its corners with it.
+        final end = tester.getCenter(chevron).dx + 8;
+        expect(tester.getTopRight(line).dx - end, 12, reason: title);
+        ends.add(end);
       }
       expect(ends, hasLength(1));
+      await leave(tester);
+    });
+
+    testWidgets('of a row\'s trailing mark: a chevron as a section\'s, and a '
+        'switch where it stood', (tester) async {
+      await editor.pump(tester);
+      await editor.openEditor(tester);
+      final end = tester.getTopRight(find.byType(MarkdownSettingsPage)).dx;
+      for (final row in [
+        SemanticsIds.markdownPerNoteCurrency,
+        SemanticsIds.markdownAutocompleteOptions,
+      ]) {
+        await reach(tester, MarkdownSettingsPage, id(row));
+        final chevron = find.descendant(
+          of: id(row),
+          matching: find.byIcon(Icons.chevron_right),
+        );
+        expect(tester.getSize(chevron), const Size.square(16), reason: row);
+        expect(end - tester.getTopRight(chevron).dx, 28, reason: row);
+      }
+      final toggle = find.byType(FormSwitch).first;
+      expect(end - tester.getTopRight(toggle).dx, 16);
       await leave(tester);
     });
 
@@ -212,6 +241,44 @@ void main() {
       await leave(tester);
     });
   });
+
+  for (final (layout, open, shut) in const [
+    ('points up while it is open, as the kit\'s, on the Mac', 0.5, 0.0),
+    ('points down while it is open on the phone', 0.0, 0.5),
+  ]) {
+    testWidgets('a section\'s chevron $layout', (tester) async {
+      if (open == 0.5) {
+        await editor.pump(tester);
+        await editor.openEditor(tester);
+      } else {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await editor.pumpPhone(
+          tester,
+          const MarkdownSettingsPage(allShortcuts: []),
+        );
+      }
+      final title = find.text(l10n.toolbarLayout);
+      double turns() => tester
+          .widget<AnimatedRotation>(
+            find.descendant(
+              of: find
+                  .ancestor(of: title, matching: find.byType(InkWell))
+                  .first,
+              matching: find.byType(AnimatedRotation),
+            ),
+          )
+          .turns;
+      expect(turns(), open);
+      await tester.tap(title);
+      await editor.settle(tester);
+      expect(turns(), shut);
+      await tester.tap(title);
+      await editor.settle(tester);
+      await leave(tester);
+    });
+  }
 
   testWidgets('a switch is set anywhere on its row, by the mouse and by the '
       'keys', (tester) async {
@@ -475,6 +542,80 @@ void main() {
       await leave(tester);
     });
 
+    testWidgets('are on a row by a line 8 from what the row begins with, which '
+        'covers nothing and has no fill', (tester) async {
+      await editor.pump(tester);
+      await editor.openEditor(tester);
+      final ledger = find.text(l10n.moneyLedgerEnabledLabel);
+      await reach(tester, MarkdownSettingsPage, ledger);
+      await tester.tap(ledger);
+      await editor.settle(tester, rounds: 4);
+      final fill = AppTheme.light().focusColor.toARGB32();
+      for (final (row, glyph) in [
+        (l10n.manageBarProfiles, Icons.dashboard_customize),
+        (l10n.toolbarLayout, Icons.view_column),
+        (l10n.splitToolbar, null),
+        (l10n.pinUndoRedo, null),
+        (l10n.moneyLedgerEnabledLabel, null),
+        (l10n.moneyStartBalance, null),
+        (l10n.moneyPerNoteCurrency, null),
+        (l10n.vocabularyOptions, null),
+        (l10n.generatorLimit, null),
+      ]) {
+        final named = on(MarkdownSettingsPage, find.text(row));
+        await reach(tester, MarkdownSettingsPage, named);
+        final text = named.first;
+        final ring = find
+            .ancestor(of: text, matching: find.byType(FocusRing))
+            .first;
+        final ink = find.descendant(of: ring, matching: find.byType(InkWell));
+        await editor.focus(tester, ring);
+        expect(EditorSettingsHarness.isRinged(tester, text), isTrue);
+        final line = tester.getRect(ring);
+        final first = tester.getRect(
+          glyph == null
+              ? text
+              : find.descendant(of: ring, matching: find.byIcon(glyph)),
+        );
+        expect(first.left - line.left, 8, reason: row);
+        for (final drawn in find
+            .descendant(
+              of: ring,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is Icon || widget is RichText,
+              ),
+            )
+            .evaluate()) {
+          final box = drawn.renderObject! as RenderBox;
+          // Through its transform: an open section's chevron is turned.
+          final rect = MatrixUtils.transformRect(
+            box.getTransformTo(null),
+            Offset.zero & box.size,
+          );
+          expect(line.deflate(2).contains(rect.topLeft), isTrue, reason: row);
+          expect(line.right - rect.right, greaterThanOrEqualTo(8));
+        }
+        expect(
+          Material.of(tester.element(ink.first)),
+          isNot(
+            paints..something(
+              (method, arguments) =>
+                  method.toString().contains('draw') &&
+                  arguments.whereType<Paint>().any(
+                    (paint) => paint.color.toARGB32() == fill,
+                  ),
+            ),
+          ),
+          reason: row,
+        );
+      }
+      // The suite's database is one: the ledger is off for the next test.
+      await reach(tester, MarkdownSettingsPage, ledger);
+      await tester.tap(ledger);
+      await editor.settle(tester, rounds: 4);
+      await leave(tester);
+    });
+
     for (final isMac in const [true, false]) {
       final layout = isMac ? 'on the Mac' : 'on the phone';
 
@@ -597,6 +738,33 @@ void main() {
         expect(EditorSettingsHarness.hasKeys(clear), isFalse);
         await leave(tester);
       });
+    }
+  });
+
+  group('the label and the contrast guideline are met by', () {
+    for (final page in const [MarkdownSettingsPage, MarkdownColorsPage]) {
+      for (final (language, zoom) in const [('en', 1.0), ('de', 2.0)]) {
+        testWidgets('$page in $language at zoom $zoom', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await editor.pump(tester, locale: Locale(language), textScale: zoom);
+          await (page == MarkdownColorsPage
+              ? openColors(tester)
+              : editor.openEditor(tester));
+          await expectPaneGuidelines(
+            tester,
+            on(
+              page,
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            ).first,
+          );
+          await leave(tester);
+          semantics.dispose();
+        });
+      }
     }
   });
 

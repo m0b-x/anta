@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,8 +21,10 @@ import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/widgets/markdown_bar.dart';
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/editor_settings_harness.dart';
 import 'support/layout_errors.dart';
+import 'support/pane_guidelines.dart';
 
 /// The page of one shortcut in the Mac's Settings: what leaving it asks (G3,
 /// G23 of `docs/macos-settings.md`), its Save, and the formatting buttons over
@@ -28,6 +32,10 @@ import 'support/layout_errors.dart';
 void main() {
   final l10n = AppLocalizationsEn();
   final editor = EditorSettingsHarness()..register();
+
+  // The {c1} of a counter is in it: the test font's squares leave no ground
+  // to read a contrast against.
+  setUpAll(loadMonospaceStandIn);
 
   Finder id(String identifier) => find.bySemanticsIdentifier(identifier);
   Finder fieldNamed(String label) => find.byWidgetPredicate(
@@ -634,6 +642,114 @@ void main() {
       await leave(tester);
     });
   });
+
+  testWidgets('each − and + is a button of 28 named by its unit and what it '
+      'does', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await editor.pump(tester);
+    await editor.openShortcut(tester, shortcut: editor.full);
+    for (final (unit, count) in [
+      (l10n.days, 2),
+      (l10n.monthsLabel, 2),
+      (l10n.yearsLabel, 2),
+      (l10n.repeatCount, 1),
+    ]) {
+      for (final (does, glyph) in [
+        (l10n.counterOpDecrement, Icons.remove),
+        (l10n.counterOpIncrement, Icons.add),
+      ]) {
+        final name = '$unit, $does';
+        final button = find.bySemanticsLabel(name);
+        expect(button, findsNWidgets(count), reason: name);
+        for (var i = 0; i < count; i++) {
+          await center(tester, button.at(i));
+          final node = tester.getSemantics(button.at(i)).getSemanticsData();
+          expect(node.flagsCollection.isButton, isTrue, reason: name);
+          final ink = find.descendant(
+            of: button.at(i),
+            matching: find.byType(InkWell),
+            matchRoot: true,
+          );
+          expect(tester.getSize(ink), const Size.square(28), reason: name);
+          expect(
+            find.descendant(of: ink, matching: find.byIcon(glyph)),
+            findsOneWidget,
+          );
+          final isOn = tester.widget<InkWell>(ink).onTap != null;
+          expect(
+            node.flagsCollection.isEnabled,
+            isOn ? Tristate.isTrue : Tristate.isFalse,
+            reason: name,
+          );
+          expect(node.hasAction(SemanticsAction.tap), isOn, reason: name);
+        }
+      }
+    }
+    await leave(tester);
+    semantics.dispose();
+  });
+
+  for (final (language, zoom, isStacked) in const [
+    ('en', 1.0, false),
+    ('de', 1.0, false),
+    ('de', 2.0, true),
+  ]) {
+    testWidgets('a counter\'s three operations stand '
+        '${isStacked ? 'one under another' : 'side by side'}, no word broken, '
+        'in $language at zoom $zoom', (tester) async {
+      final words = lookupAppLocalizations(Locale(language));
+      await editor.pump(
+        tester,
+        surface: const Size(700, 480),
+        locale: Locale(language),
+        textScale: zoom,
+      );
+      await editor.openShortcut(tester, shortcut: editor.full);
+      final operations = find.byType(SegmentedButton<CounterOp>).first;
+      await center(tester, operations);
+      final tops = <double>{};
+      for (final label in [
+        words.counterOpIncrement,
+        words.counterOpKeep,
+        words.counterOpDecrement,
+      ]) {
+        final text = find.descendant(
+          of: operations,
+          matching: find.text(label),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: label.length),
+        );
+        expect({for (final box in boxes) box.top}, hasLength(1), reason: label);
+        tops.add(tester.getTopLeft(text).dy);
+      }
+      expect(tops, hasLength(isStacked ? 3 : 1));
+      await leave(tester);
+    });
+  }
+
+  for (final (language, zoom) in const [('en', 1.0), ('de', 2.0)]) {
+    testWidgets('with every option open it meets the label and the contrast '
+        'guideline in $language at zoom $zoom', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await editor.pump(tester, locale: Locale(language), textScale: zoom);
+      await editor.openShortcut(tester, shortcut: editor.full);
+      await expectPaneGuidelines(
+        tester,
+        find
+            .descendant(
+              of: find.byType(ShortcutEditorPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await leave(tester);
+      semantics.dispose();
+    });
+  }
 
   testWidgets('a date format is 13 over 11.5', (tester) async {
     await editor.pump(tester);
