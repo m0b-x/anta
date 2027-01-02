@@ -244,6 +244,7 @@ The split of 2026-12-25. **M0** is P17's four fixes, small and on `main`. **W1**
 - **The owner's no to any of P9–P19.** Two differ from what the owner last read: a narrow window never turns into the phone layout (P9; the question had offered the Mac's sizes under 700), and closing the window hides it (P12; the default had been to quit).
 - **Per surface.** Each area's Unknowns in the survey file go to that surface's workstream and its `designer` pass; §5.8 and the boards answer the ones they draw.
 - **The phone's passes on the Mac.** `qa fleet create` asks for an x86_64 system image, so the Mac has no fleet guest: a phone pass there runs on its one emulator, where three `browser` flows written for the fleet's screen are red and the pair suites cannot run (`docs/macos-seam.md` §9). A — the fleet learns the arm64 image (a download of about 1.5 GB, two guests), and the program's passes run whole on the Mac. B — those flows and the pair suites run on the Windows machine before W11 closes. B until the owner says.
+- **Two colours and sizes for every Mac surface, from Settings' design review (2027-01-02), not built.** In dark a panel is told from the dimmed page by its 1 px line alone (ground against ground 1.05 : 1): one step lighter for a panel's ground in dark? Glyphs, chevrons, checks and switches keep their size at zoom 2.0 beside text of 26: grow with the zoom up to 1.5? `docs/macos-settings.md` §9 point 25.
 
 ## 8. Deferred
 
