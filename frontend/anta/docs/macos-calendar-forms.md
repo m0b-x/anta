@@ -1,6 +1,6 @@
 # ANTA for macOS — W5, the calendar's forms and small windows (2026-12-28)
 
-**Status: BUILD, slices 1 and 2 landed and reviewed (`c585dabe`), slice 5 building, slices 3 and 4 next — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
+**Status: BUILD, slices 1, 2 and 4 landed and reviewed (`68707457`), slice 5 building, slice 3 next with slice 4's answers, then slice 6 — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -44,6 +44,10 @@ F1 to F18 are the `designer`'s recommended options (2026-12-26), taken by the le
 | F26 | The keys go to the row that was pressed by one rule, the rows' and the container's alike: it takes the row's own well, never the first control found inside it. A header's action is 28 and w600 inside a `FormSheetHeader` alone: the same button elsewhere (the alarm page's Keep, the guide's alarm preview) keeps the phone's | The first control attached got the keys: Space flipped a row's switch and ↩ cleared its value |
 | F27 | F23 is built sheet by sheet, by the slice that owns each: slice 5 for its openers, the Generator with slice 6; outside this stream Categories and a chart's setup (Counters and Charts), the check's editor and its rule (the Overview), the digest and the quick alarm (Alerts) | A sheet's own `_blur()` drops the keys on the Mac until its pick moves to the row's `onOpen` |
 | F28 | Slice 2's choices stand: only the title and the action stop at 1.34, a tooltip follows the zoom; a filled Save takes its 28 and 14 from the header; `onTap` is optional beside `onOpen`, never both. The event form's heading does not come and go with the description's keys: slice 6 makes it always or never | |
+| F29 | A key held down does one thing. A row opens its window on a fresh press of ↩ or Space, never on a repeat; on the Mac the time pad takes a repeat of ⌫ alone | ↩ held a moment as Done closed the pad, and the repeat, back on the row, opened it again; a held digit typed a whole time and answered it |
+| F30 | A click outside the time pad writes nothing while the pad still asks for AM or PM. For the rest F1 stands: what Done would answer is kept | The suggested half, which nobody had chosen, was written: an alarm twelve hours off |
+| F31 | The keys go to the row's own well also when a control inside it had them, and a control is alone when nothing else beneath the anchor can take the keys, whatever widget holds it | A button inside a card kept the keys, so ↩ after its details closed pressed it; a sole control under a badge got none |
+| F32 | Slice 4's choices stand: ⌘↩ is Done in a panel as in a small window, as it was before the port (F24 said a small window only); plain A and P choose AM and PM and no key is read with ⌘, ⌃ or ⌥, as the spec has it; a click on the minutes alone leaves the pad untouched; the focus line stands outside, in `onSurface`, wherever an accent line is drawn already (the active part, the suggested half), not on the filled half alone; Tab skips the pad's root; a key under the pointer has no shadow; the pad names its window by its title. Outside a header a header's action keeps the phone's height and weight and the Mac's text size | |
 
 ## 4. The spec
 
@@ -78,7 +82,7 @@ Read on the merged tree of W2 to W4 (2026-12-28), nothing run. Symbols, not line
 - **Fourteen sheets write `Icons.close_rounded` themselves**: ← on a second step is one read of the route in `FormSheetHeader`, not fourteen edits.
 - **`FormMetrics.bodyBottom` is a `const`** used in three more: `note_match_list_sheet/mac_panel.dart`, `calendar_guide_try_overview.dart`, the default of `calendar_guide_demo_panel.dart`.
 - **The date window:** `sixWeekMonthsEnforced` exists in the locked package and is used nowhere. Days are bare `GestureDetector`s: the page grid's pattern (`calendar_page/keys.dart`, `onCalendarCreated`) is the one to copy. The kind is `filler` with an `Expanded` body; a natural height needs another kind or a flag.
-- **The time pad** reads no modifier: ⌘A and ⌘P are typed as AM and PM.
+- **The time pad** reads plain keys alone: A and P choose AM and PM, and a key pressed with ⌘, ⌃ or ⌥ is not the pad's, ⌘↩ apart (F32).
 - **Who else opens these pickers:** the Report, the Overview, a check's form, a chart's timeframe, the Generator (dates); an alert, a digest, the quick alarm (time); the Generator (weekdays).
 - **Nothing would notice** on the phone: a wrong weekday size (the test compares the constant with itself), a Repeat, Look or Time sheet that keeps its draft on a tap outside, and the focus drop taken away. Slices 1, 2 and 5 write those cases first.
 
@@ -89,7 +93,7 @@ Read on the merged tree of W2 to W4 (2026-12-28), nothing run. Symbols, not line
 | 1 | The container: below, the panel's edge as extent, a filler's height, a place by the tallest, the second step, the kept draft, ⌘↩, a `form` that hugs, F21 | `form_sheet_presenter.dart`, `form_sheet_frame.dart`, `shell_metrics.dart`, `overlay_snackbar.dart`, `quit_guard.dart` and their suites | A stub sheet of two steps, one case per cell of the spec's §3; flows `01`, `11`, `65`; by hand a click outside at the second step |
 | 2 | Header, sizes, rows: the clamp, the action's 28, ←, a slot for the bar, `bodyBottom`, the weekday row, `picker_metrics.dart` with every constant, rows that give their context | `form_metrics.dart`, `form_rows/`, `picker_metrics.dart` (new) | `form_rows_test`, `mac_sizes_test`, `sheet_bottom_clearance_test`; the pictures whose 24 became 16 |
 | 3 | Dates: the picker cell, the date window, month and year | `picker_cell.dart` (new), `calendar_date_picker_sheet.dart`, `month_year_picker_sheet.dart`, `year_month_tile.dart` | Mac twins of the pickers' suites, a picture, paging by trackpad and Tab by hand |
-| 4 | The time pad | `time_pad_sheet.dart` | A Mac twin with ⌘A, ⌘P, Space, ↩, 12 and 24 hours |
+| 4 | The time pad | `time_pad_sheet.dart` | A Mac twin with A, P, Space, ↩, 12 and 24 hours |
 | 5 | Openers and drafts: look, repeat, filter, check list, saved filters, category, icon; the toolbar's and the month title's anchors; dates from the details; a partner's sheets | those sheets, `event_editor_sheet/pickers.dart`, `alerts_and_links.dart`, `rules.dart`, `event_template_editor_sheet.dart`, `lib/pages/calendar_page/`, `calendar_month_header.dart`, `event_sheets_flow.dart` | One kept draft of two steps per opener; a new flow `66`; `62`, `65` |
 | 6 | The event form: hugs, the bar in its top line, the caret's scroll, the description's buttons 6 lower and further in, the description's own bar on top | `event_editor_sheet.dart`, `event_editor_sheet/description.dart`, `description_views.dart`, `event_description_sheet.dart` | A picture of the form, new and full; `02`, `11`; typing by hand at 700 × 480 |
 
@@ -106,3 +110,4 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 - **After a pick by mouse the row keeps its focus line**: the Mac shows the line for a pointer too, while ✕ hides it after a click. For the stream's design review.
 - **Romanian titles near the end of their line** at 320 and zoom 2.0 ("Pictogramă și culoare" has about 12 to spare in the test's font; "Culoare personalizată" beside "Selectează" once it is a step): looked at on a build.
 - **The guide's panels end at 16 on a Mac**, with the Mac's rows above them: the guides' slice of Settings decides whether they keep the phone's 24 (P18).
+- **The phone: in the light theme the time pad's digit keys barely stand out from the sheet's ground.** Found 2027-01-02, older than the port, not cured.
