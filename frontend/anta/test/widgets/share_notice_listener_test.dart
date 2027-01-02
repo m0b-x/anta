@@ -1561,32 +1561,77 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      testWidgets('over a sheet of the pane it waits, and is said when the '
-          'sheet has gone', (tester) async {
+      for (final isGuarded in [false, true]) {
+        final sheet = isGuarded ? 'a sheet that may hold a draft' : 'a sheet';
+        testWidgets('with $sheet over the panel it is said at once, without '
+            'View; the next has it once the sheet has gone', (tester) async {
+          await openAt(
+            tester,
+            NavDestinationKind.syncSettings,
+            const SyncSettingsPage(),
+          );
+          unawaited(
+            showFormSheet<void>(
+              tester.element(find.byType(SyncSettingsPage)),
+              kind: FormSheetKind.subSheet,
+              builder: (_) => PopScope(
+                canPop: !isGuarded,
+                child: const SizedBox(height: 300, child: Text('sheet')),
+              ),
+            ),
+          );
+          await settle(tester);
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          expect(
+            find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
+            findsOneWidget,
+          );
+          expect(view(), findsNothing);
+
+          // Two that come while that bar is up are one bar after it.
+          await say(tester, const ShareArrived(categoryIds: ['c-choir']));
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          await tester.pump(barTurn);
+          await settleBar(tester);
+          expect(
+            find.text(en.shareNewManyFromPartner('Ana', 2)).hitTestable(),
+            findsOneWidget,
+          );
+          expect(view(), findsNothing);
+          expect(find.text('sheet'), findsOneWidget);
+
+          await tester.pump(barTurn);
+          shell.navigator.pop();
+          await settle(tester);
+          await tapView(tester);
+          expectSharingOnce();
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
+
+      testWidgets('with a page over a sheet over the panel it is said there, '
+          'without View', (tester) async {
         await openAt(
           tester,
-          NavDestinationKind.syncSettings,
-          const SyncSettingsPage(),
+          NavDestinationKind.markdownSettings,
+          HoldingPage(held),
         );
         unawaited(
           showFormSheet<void>(
-            tester.element(find.byType(SyncSettingsPage)),
+            tester.element(find.text('page of settings')),
             kind: FormSheetKind.subSheet,
             builder: (_) => const SizedBox(height: 300, child: Text('sheet')),
           ),
         );
         await settle(tester);
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
         await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
-        await tester.pump(barTurn);
+        expect(
+          find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
+          findsOneWidget,
+        );
         expect(view(), findsNothing);
-        expect(find.text('sheet'), findsOneWidget);
-
-        shell.navigator.pop();
-        await settle(tester);
-        await settleBar(tester);
-        await tester.tap(view());
-        await settle(tester);
-        expectSharingOnce();
         await tester.pumpWidget(const SizedBox.shrink());
       });
     });

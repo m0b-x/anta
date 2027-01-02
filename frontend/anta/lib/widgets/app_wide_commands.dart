@@ -26,7 +26,7 @@ Map<AppCommandId, AppCommandBinding> appWideCommands({
   ),
   AppCommandId.howToUse: AppCommandBinding(
     invoke: () => _open(AppNavigator.toGuideHub),
-    isEnabled: _hasShell,
+    isEnabled: () => _hasShell() && !AppNavigator.isGuideHubOnTop,
   ),
   // Both under a popup too, as the red button and the Dock work there.
   AppCommandId.closeWindow: AppCommandBinding(

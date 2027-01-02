@@ -506,6 +506,10 @@ class FormTrailingButton extends StatelessWidget {
 /// A row's switch, laid out as well as drawn at [FormMetrics.switchScale]: a
 /// paint-only scale would leave Material's box to set the row's height. For a
 /// row of another kit too: on the Mac it is smaller than Material's.
+///
+/// Its box there is 45 wide round a track of 39, with 3 of Material's own air
+/// at either side. The form rows align the box; a row whose spec puts the track
+/// at an inset sets the box 3 nearer to the edge.
 class FormSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;

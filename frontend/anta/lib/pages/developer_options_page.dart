@@ -242,7 +242,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
         title: title,
         description: description,
         identifier: SemanticsIds.developerOption(optionKey),
-        builder: (context, titleWidget, descriptionWidget) => SwitchListTile(
+        builder: (context, titleWidget, descriptionWidget) => settingsSwitchRow(
           title: titleWidget,
           subtitle: descriptionWidget,
           value: value,

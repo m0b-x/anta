@@ -288,7 +288,7 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
           SettingsEntry(
             title: traditionName,
             identifier: SemanticsIds.fastingTraditionSwitch(tradition.name),
-            builder: (context, title, description) => SwitchListTile(
+            builder: (context, title, description) => settingsSwitchRow(
               value: on,
               // The tradition's own glyph names the row; the look's colour
               // stays on the look sheet, since a row's glyph never previews
@@ -362,7 +362,7 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
           ? l10n.fastingOrthodoxGreatFastsDesc
           : l10n.fastingGreatFastsOffDesc,
       identifier: SemanticsIds.fastingGreatFastsSwitch,
-      builder: (context, title, description) => SwitchListTile(
+      builder: (context, title, description) => settingsSwitchRow(
         value: _fastingGreatFasts,
         contentPadding: FormMetrics.settingsRowPadding.copyWith(
           start: FormMetrics.settingsSubRowInset,

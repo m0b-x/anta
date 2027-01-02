@@ -1,6 +1,6 @@
 # ANTA for macOS — W9, Settings, the guides and the wording (2026-12-28)
 
-**Status: BUILD, slices 3, 1 and 2 landed and reviewed (`ec35e63c`), slice 2's answers and slice 4 building, slice 5 next — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
+**Status: BUILD, slices 3, 1, 2 and 4 landed and reviewed (`6614b127`), the answers of slices 2 and 4 building, slice 5 next — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -59,6 +59,13 @@ G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26
 | G35 | Slice 2's choices stand: a partner's event clicked in Sharing's list closes Settings and seats the Calendar when none lies beneath, and the way back does not lead to Sharing; an alert's click closes the panel when its page is not beneath; only a guide, and Sharing directly over the panel, close for a settings page; Esc held down asks once; a partner's sheet takes only itself away, on the Mac alone | |
 | G36 | A share's notice is said at once, also while a sheet lies over the panel; there it has no *View* | Held back until the sheet had gone it lived in memory alone, and a quit or another database lost it |
 | G37 | A check's click reaches the Checks page only after the pane has answered | Published first, the page beneath served it a frame later and the check lay over the question |
+| G38 | Slice 4's choices stand: the slider keeps Material's inset, so its track begins 14 inside its 200; a choice's glyph is 14 with a gap of 6; the list's top inset is 0 also under a banner or a heading; a row of several small controls takes no line round the whole row; a control stands beside its text only when the caption's longest word fits whole as well; the slider's numbers are `FormMetrics`' | |
+| G39 | A choice is as wide as its words where a style can take Material's floor of 64 from a segment. Where none can, the floor stays and a choice of one-character words stands under its text. No control is built by hand | Material's control keeps its keys, its states and what a reader says of it; five segments of one character came to 320 |
+| G40 | A choice keeps the keys when it changes between its own width and the full width | The slot's widget changed its type there, so a focused segment lost the focus as the window narrowed |
+| G41 | Where a segment's label wraps it keeps air above and below, and a group's label keeps its air above at every zoom: the box grows, the air does not shrink | At 2.0 a wrapped label ran from outline to outline, and a group's label read as the last line of the group above it |
+| G42 | A guide's stage stays a picture of the phone (P18): inside a guide the kit's rows draw the phone's form on the Mac as well | Slice 4 gave the kit its Mac form everywhere, the sync guide's stages with it |
+| G43 | A sharing row that is not yet read takes no keys either, on the phone as on the Mac | A pointer was held off and a key was not: with the Mac's focus line Space could write before the first read |
+| G44 | While a search marks a word in a title, a Mac row measures that title as it is drawn, in bold | Measured lighter than drawn, a title that just fitted wrapped as one typed and the row grew |
 
 ## 4. The spec
 
@@ -126,3 +133,6 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 6. **A page that takes itself away while it is asked from under another page** drops the road; the person asks again.
 7. **A partner's sheet on the Mac takes only itself away** (G35): an alert's editor it opened would stay beneath the panel. No road leads there today; the Alerts stream's last slice looks again.
 8. **The phone: a draft lost unasked.** An event's or a category's editor with a draft, its row to Sync & sharing, Sharing, a partner's event: `toCalendarOccurrenceFromList` goes down to the calendar and asks no page. Found 2027-01-02, older than the port, not cured; on the Mac the draft survives.
+9. **The phone: a choice's words are measured without the bold-text setting**, so with it a word can break in its middle where the row should stack. The Mac has no such setting. Found, not cured.
+10. **The phone: a slider that writes at once says its bubble's number with its label** ("Interval", then "30", as one name). Found, not cured.
+11. **A title marked by a search is measured lighter than drawn in a row with a value**, on the phone as well (G44 cures the Mac's choice and slider rows). Found, not cured.

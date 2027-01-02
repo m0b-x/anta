@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/row_metrics.dart';
 import 'form_rows.dart';
-import 'settings_section_list.dart' show settingsCaptionStyle;
+import 'settings_section_list.dart'
+    show settingsCaptionStyle, settingsSliderLayout;
 
 /// A settings-row slider that keeps every drag tick **local** so a fast drag
 /// does not fire a haptic, an awaited settings write and a whole-page
@@ -243,43 +244,38 @@ class _SliderSettingRowState extends State<SliderSettingRow> {
     // caption never joins the node and the bubble's number only while a drag
     // shows the bubble.
     return MergeSemantics(
-      child: Padding(
-        padding: FormMetrics.settingsControlRowPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            widget.title,
-            ExcludeSemantics(
-              // The tallest reading is the idle caption or the tallest step's
-              // — and what is shown sizes the slot too, so it is never a
-              // template as well.
-              child: LayoutBuilder(
-                builder: (context, constraints) => FormCaptionSlot(
-                  candidates: [
-                    if (draft != null) ?description,
-                    for (final value in _templateValues(
-                      context,
-                      draftStyle,
-                      constraints.maxWidth,
-                    ))
-                      reading(value),
-                  ],
-                  child: caption ?? const SizedBox.shrink(),
-                ),
-              ),
+      child: settingsSliderLayout(
+        title: widget.title,
+        description: description,
+        caption: ExcludeSemantics(
+          // The tallest reading is the idle caption or the tallest step's
+          // — and what is shown sizes the slot too, so it is never a
+          // template as well.
+          child: LayoutBuilder(
+            builder: (context, constraints) => FormCaptionSlot(
+              candidates: [
+                if (draft != null) ?description,
+                for (final value in _templateValues(
+                  context,
+                  draftStyle,
+                  constraints.maxWidth,
+                ))
+                  reading(value),
+              ],
+              child: caption ?? const SizedBox.shrink(),
             ),
-            Slider(
-              value: displayValue.toDouble(),
-              min: widget.min.toDouble(),
-              max: widget.max.toDouble(),
-              divisions: widget.divisions,
-              label: draft == null ? null : '$draft',
-              semanticFormatterCallback: (value) =>
-                  widget.draftCaption(value.round()),
-              onChanged: _handleChanged,
-              onChangeEnd: _handleChangeEnd,
-            ),
-          ],
+          ),
+        ),
+        slider: Slider(
+          value: displayValue.toDouble(),
+          min: widget.min.toDouble(),
+          max: widget.max.toDouble(),
+          divisions: widget.divisions,
+          label: draft == null ? null : '$draft',
+          semanticFormatterCallback: (value) =>
+              widget.draftCaption(value.round()),
+          onChanged: _handleChanged,
+          onChangeEnd: _handleChangeEnd,
         ),
       ),
     );
