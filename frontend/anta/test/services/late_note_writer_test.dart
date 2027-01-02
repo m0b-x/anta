@@ -1801,7 +1801,8 @@ class _Notes extends Fake implements NoteStorageService {
     if (failsReads) throw StateError('loadNoteWithContent failed');
     return LazyNote(
       metadata: _metadata(noteId),
-      content: rows[noteId]!.$2,
+      // A delete leaves the row and takes its text.
+      content: deleted.contains(noteId) ? '' : rows[noteId]!.$2,
       isContentLoaded: true,
     );
   }
