@@ -3621,11 +3621,12 @@ void main() {
             await settle(tester);
             load.complete();
             await settleUntil(tester, () => editor.isReady);
-            await outlastAutoSave(tester);
+            // Before the text is stored, which is announced with the new row.
             expect(editor.title, 'Mine');
             expect(editor.isMarkedShared, isFalse);
             expect(detail().single.destination?.noteId, 'new-1');
             expect(detail().single.destination?.folderId, editorFolder);
+            await outlastAutoSave(tester);
             expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha'});
             expect(app.shelf.titleOf('new-1'), 'Mine');
           });
