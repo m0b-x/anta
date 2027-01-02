@@ -1,6 +1,6 @@
 # ANTA for macOS — W6, the Overview, the Report, Checks and Linked views (2027-01-01)
 
-**Status: BUILD, slice 2 landed, reviewed and mended (`5dba290c`), slice 3 next — issue #40, branch `feature/40-macos-overview`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it takes in Settings (W9), Counters and Charts (W8) and the calendar's forms (W5) by merges as their slices are reviewed, and goes into `main` after them (program §6).** Program: `docs/macos-program.md`, row W6, P15, P19, §5.8. Visual spec: `docs/macos-overview-spec.md`.
+**Status: BUILD, slice 2 landed, reviewed and mended (`5dba290c`), slice 1 (the shell) landed (`89edb28e`) and in review, slice 3 next — issue #40, branch `feature/40-macos-overview`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it takes in Settings (W9), Counters and Charts (W8) and the calendar's forms (W5) by merges as their slices are reviewed, and goes into `main` after them (program §6).** Program: `docs/macos-program.md`, row W6, P15, P19, §5.8. Visual spec: `docs/macos-overview-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
