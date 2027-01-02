@@ -1,6 +1,6 @@
 # ANTA for macOS — W5, the calendar's forms and small windows (2026-12-28)
 
-**Status: BUILD, slices 1 to 5 landed and reviewed (`04b1ef66`: slice 3 and slice 5's answers), the answers to slice 3's review and to the stored part of slice 5's next, slice 6 building — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
+**Status: BUILD, slices 1 to 5 landed and reviewed, slice 5 answered to the end (`85a4ab13`: F47 and F48), the answers to slice 3's review and slice 6 building — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
@@ -134,4 +134,5 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 - **A mouse button held over half a second on a day does nothing** in the date window: the calendar package's long-press wins over the click, as in the Calendar page's grid. Found 2027-01-02, not cured.
 - **The phone: a typed date before the earliest one allowed is moved to it without a word** (Until, for an event from 15 September: "01/03" gives 15 September). Older than the port, found 2027-01-02, not cured; on the Mac the field is the first thing met.
 - **Several dates in a window of 700 × 480**: the window is 504 high and the room 464, so *Repeat the picked dates…* starts out of sight. For the stream's design review.
+- **A swatch the event is wearing, given another shade in Look's palette step and left by a click outside**: the palette takes the new shade, the event probably keeps the old one, because Look has closed before the store answers; with *Select* and then *Done* it follows. By reading, no case. The cure is a small window that waits for the write before it leaves.
 - **A quit does not wait for an event's write** sent just before it (the form's Save, dates changed from the details), on the phone's process end as well: the program's last stream, with the quit's guard.
