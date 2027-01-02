@@ -3038,6 +3038,30 @@ void main() {
           expect(editor.isMounted, isTrue);
         });
 
+        testInShell('is kept under a title given before it has loaded, by a pick '
+            'of another note, where the load lands while that is being '
+            'kept', (tester) async {
+          await pump(tester);
+          final load = app.shelf.heldReads = Completer<void>();
+          final editor = await app.openNote(tester, id: 'a', loaded: false);
+          await settle(tester);
+          app.shelf.heldReads = null;
+          await editor.rename(tester, 'Mine');
+          app.shelf.buryUnannounced('a');
+          final create = app.shelf.createGate = Completer<void>();
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          load.complete();
+          await settle(tester);
+          app.shelf.createGate = null;
+          create.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+          await outlastAutoSave(tester);
+          expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha'});
+          expect(app.shelf.titleOf('new-1'), 'Mine');
+        });
+
         testInShell('is kept behind the page where that is taken away', (
           tester,
         ) async {

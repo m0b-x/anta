@@ -1365,6 +1365,71 @@ void main() {
     );
   }
 
+  testWidgets('a merge told of while the lines of the one before it are being '
+      'split, for the load of its note has failed, is the one that is '
+      'shown', (tester) async {
+    final large = 'theirs\n' * (AppConstants.asyncLineBuildThreshold ~/ 6);
+    try {
+      await app.pumpPhone(tester);
+      final load = app.shelf.heldReads = Completer<void>();
+      final editor = await app.openNote(tester, id: 'a', loaded: false);
+      await settle(tester, rounds: 3);
+      app.shelf
+        ..heldReads = null
+        ..merge('a', large)
+        ..failsReads = true;
+      load.complete();
+      await tester.pump();
+      await tester.pump();
+      app.shelf.failsReads = false;
+      expect(editor.isReady, isFalse);
+      app.shelf.merge('a', 'theirs, later');
+      await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+      await settle(tester);
+      // By `==`: a matcher would print the large text.
+      expect(editor.text == 'theirs, later', isTrue);
+      await editor.type(tester, ' mine');
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.bodyOf('a') == 'theirs, later mine', isTrue);
+      expect(app.shelf.created, isEmpty);
+    } finally {
+      await SeatedEditorHarness.unmount(tester);
+    }
+  });
+
+  testWidgets('a page whose load failed is filled by the load of another page '
+      'of the note, and is written on in', (tester) async {
+    try {
+      await app.pumpPhone(tester);
+      app.shelf.failsReads = true;
+      final below = await app.openNote(
+        tester,
+        id: 'a',
+        row: app.shelf.storedMetadata('a'),
+        loaded: false,
+      );
+      await settle(tester);
+      expect(below.isReady, isFalse);
+      app.shelf.failsReads = false;
+      final above = await app.openNote(
+        tester,
+        id: 'a',
+        from: find.byType(OptimizedNoteEditorPage),
+      );
+      expect(above.text, 'alpha');
+      unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+      await SeatedEditorHarness.settleUntil(tester, () => !above.isMounted);
+      await settle(tester);
+      expect(below.text, 'alpha');
+      await below.type(tester, ' below');
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.bodyOf('a'), 'alpha below');
+      expect(app.shelf.created, isEmpty);
+    } finally {
+      await SeatedEditorHarness.unmount(tester);
+    }
+  });
+
   testWidgets('a merge shown where the load of its note fails is written on in '
       'over no text that has landed over it since', (tester) async {
     try {
