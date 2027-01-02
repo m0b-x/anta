@@ -187,14 +187,16 @@ final class UpdateCalendarEvent extends CalendarPageEvent {
   List<Object?> get props => [event, alerts, knownAlertIds, shared];
 }
 
-/// A3's Undo: the event an acknowledged alarm deleted, put back with the four
-/// child row sets the cascade took with it, under one HLC.
+/// A3's Undo: the event an acknowledged alarm deleted, or the Alerts page's
+/// *Cancel alarm*, put back with the four child row sets the cascade took with
+/// it, under one HLC.
 ///
 /// Its own event rather than a [CreateCalendarEvent] with more fields: a
 /// create means "there is nothing there yet", while this writes over four
 /// tables of tombstones and is the one dispatch that does.
 final class RestoreRemovedEvent extends CalendarPageEvent {
-  /// The notice the removal published, taken by the page that offers Undo.
+  /// The notice the removal published, taken by the page that offers Undo, or
+  /// what [DeleteCalendarEvent.removed] answered.
   final RemovedEventNotice notice;
 
   const RestoreRemovedEvent({required this.notice});
@@ -206,7 +208,12 @@ final class RestoreRemovedEvent extends CalendarPageEvent {
 final class DeleteCalendarEvent extends CalendarPageEvent {
   final String eventId;
 
-  const DeleteCalendarEvent({required this.eventId});
+  /// For a caller that offers Undo: answered once the event is gone, with all
+  /// that [RestoreRemovedEvent] needs to bring it back. Null where nothing was
+  /// deleted. Not part of [props], [CreateCalendarEvent.shareOutcome]'s way.
+  final Completer<RemovedEventNotice?>? removed;
+
+  const DeleteCalendarEvent({required this.eventId, this.removed});
 
   @override
   List<Object?> get props => [eventId];

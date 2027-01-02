@@ -30,6 +30,7 @@ import '../models/event_alert.dart';
 import '../models/event_digest.dart';
 import '../models/partner_look.dart';
 import '../models/share_settings.dart';
+import '../services/alert_removal_notice.dart';
 import '../services/alert_scheduler.dart';
 import '../services/app_navigator.dart';
 import '../services/day_summary_resolver.dart';
@@ -457,9 +458,9 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   }
 
   /// A3: cancelling an alarm whose event exists only to ring deletes the
-  /// event. Undo is an ordinary create, which resurrects the tombstone and
-  /// carries back the alerts the cascade took with it — captured before the
-  /// delete, while the facade still has them.
+  /// event. Undo is the calendar's own for an alarm that was stopped: it
+  /// brings back the event with its alerts, its marks, its skipped days and
+  /// the words of single days, which the delete takes on every device (A18).
   Future<void> _cancelRemovable(AlertHubEntry entry) async {
     // Not this phone's to delete, and its Undo would restore nothing.
     if (entry.event.fromPartner) return;
@@ -474,14 +475,17 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
-    final alerts = List<EventAlert>.of(EventAlerts.alertsFor(entry.event.id));
-    bloc.add(DeleteCalendarEvent(eventId: entry.event.id));
+    final removed = Completer<RemovedEventNotice?>();
+    bloc.add(DeleteCalendarEvent(eventId: entry.event.id, removed: removed));
     CustomSnackbar.showWithAction(
       context,
       message: l10n.eventAlertEventRemoved,
       actionLabel: l10n.undo,
-      onAction: () =>
-          bloc.add(CreateCalendarEvent(event: entry.event, alerts: alerts)),
+      // Pressed before the delete has landed, it waits for what that took.
+      onAction: () async {
+        final notice = await removed.future;
+        if (notice != null) bloc.add(RestoreRemovedEvent(notice: notice));
+      },
     );
   }
 

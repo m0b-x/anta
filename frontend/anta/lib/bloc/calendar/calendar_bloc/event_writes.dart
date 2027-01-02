@@ -189,22 +189,33 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     }
   }
 
+  /// What the delete takes is captured before it, and only for a caller that
+  /// asked ([DeleteCalendarEvent.removed]): four reads no other delete needs.
+  /// A capture that fails keeps the event, or its Undo would lose the rest.
   Future<void> _onDeleteEvent(
     DeleteCalendarEvent event,
     Emitter<CalendarPageState> emit,
   ) async {
     final current = state;
-    if (current is! CalendarPageLoaded) return;
-    final hasEvent = current.allEvents.any((e) => e.id == event.eventId);
-    if (!hasEvent) return;
+    if (current is! CalendarPageLoaded ||
+        !current.allEvents.any((e) => e.id == event.eventId)) {
+      event.removed?.complete(null);
+      return;
+    }
     final CalendarEventService service;
+    RemovedEventNotice? notice;
     try {
       service = await _svc();
+      if (event.removed != null) {
+        notice = await _noticeOf(service, event.eventId);
+      }
       await service.deleteById(event.eventId);
     } catch (e) {
       debugPrint('[CalendarBloc] Delete error: $e');
+      event.removed?.complete(null);
       return;
     }
+    event.removed?.complete(notice);
     _invalidateDayCache();
     // The delete cascaded the alert rows and the registry rows, but the
     // platform still holds the entries — cancelling them is exactly what this
@@ -220,6 +231,25 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
         holdsPartnerEvents: _holdsPartner(service.events),
         holdsSharedByMe: _holdsShared(service.events),
       ),
+    );
+  }
+
+  /// The event of [id] as it is stored, with all its delete takes along; null
+  /// when it is gone already.
+  Future<RemovedEventNotice?> _noticeOf(
+    CalendarEventService service,
+    String id,
+  ) async {
+    final event = service.events.where((e) => e.id == id).firstOrNull;
+    if (event == null) return null;
+    final captured = await service.captureCascade(id);
+    return (
+      event: event,
+      alerts: captured.alerts,
+      marks: captured.marks,
+      descriptions: captured.descriptions,
+      skips: captured.skips,
+      at: DateTime.now(),
     );
   }
 }
