@@ -117,8 +117,8 @@ final class OptimizedNoteError extends OptimizedNoteState {
   final String? folderId;
   final NoteErrorType errorType;
 
-  /// The note a [NoteErrorType.notFound] load asked for, so the one editor
-  /// that asked can tell its answer from another's.
+  /// The note that could not be loaded, so the one editor that asked can tell
+  /// its answer from another's. Null for what failed otherwise.
   final String? noteId;
 
   const OptimizedNoteError(

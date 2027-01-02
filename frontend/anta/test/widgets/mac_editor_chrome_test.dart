@@ -914,6 +914,27 @@ void main() {
           expect(editor.text, '- [x] two\n- [ ] one');
         });
 
+        testNote('has no box ticked that is still on the screen as a merge '
+            'brings another text', (tester) async {
+          app.shelf.put('long', 'one\n- [ ] two');
+          final editor = await mountLong(tester);
+          await toggle(tester, editor);
+          final box = tester.getCenter(
+            find.descendant(of: view, matching: find.textContaining('☐')).last,
+          );
+          const theirs = 'Dear all, this is a letter\n- [ ] two';
+          app.shelf.merge('long', theirs);
+          // No frame between: what is drawn is the text of before.
+          for (var i = 0; i < 200; i++) {
+            await null;
+          }
+          expect(editor.text, theirs);
+          await tester.tapAt(box);
+          await tester.pump(const Duration(milliseconds: 500));
+          await settle(tester);
+          expect(editor.text, theirs);
+        });
+
         testNote('has it by a second press while a long note still slides in', (
           tester,
         ) async {

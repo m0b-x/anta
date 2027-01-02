@@ -157,6 +157,8 @@ class NoteStorageService {
     return _repository.loadContent(noteId);
   }
 
+  /// Throws only where nothing was stored, so that whoever tries again makes no
+  /// second note of one text.
   Future<NoteMetadata> createNote({
     required String folderId,
     required String title,
@@ -180,6 +182,9 @@ class NoteStorageService {
     final shouldCompress = CompressionUtils.shouldCompress(content);
     final preview = NoteMetadata.generatePreview(content);
 
+    // Ahead of the write: a read that failed behind it would be told as a create
+    // that failed.
+    final shares = await _shares();
     final note = await _repository.createNote(
       folderId: folderId,
       title: title,
@@ -190,7 +195,7 @@ class NoteStorageService {
       label: label,
     );
 
-    return _toMetadata(note);
+    return metadataOf(note, _repository.shareCensus.known ?? shares);
   }
 
   /// Service-level entry point for the import pipeline. Performs the same

@@ -88,6 +88,10 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   Completer<void>? createGate;
   Completer<void>? updateGate;
+
+  /// Holds what a write is answered once it is in the note, as the app's own
+  /// does while it looks up who shares that.
+  Completer<void>? answerGate;
   Completer<void>? titleGate;
   Completer<void>? loadGate;
 
@@ -148,6 +152,35 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// The bodies of the notes a page created.
   List<String?> get createdBodies => [for (final id in created) bodyOf(id)];
 
+  /// What the app's caches answer, from before a merge that nobody has been told
+  /// of: its text, and its row for whoever does not ask the database for that.
+  /// None by default, as for a note the caches have let go of.
+  final Map<String, String> _cachedBodies = {};
+  final Map<String, NoteMetadata> _cachedRows = {};
+
+  void _keepInCache(String id) {
+    if (_rows[id] case final row?) {
+      _cachedBodies[id] = row.content!;
+      _cachedRows[id] = row.metadata;
+    }
+  }
+
+  void _dropFromCache(String id) {
+    _cachedBodies.remove(id);
+    _cachedRows.remove(id);
+  }
+
+  LazyNote? _read(String id) {
+    final row = _rows[id];
+    final (metadata, body) = (_cachedRows[id], _cachedBodies[id]);
+    if (row == null || metadata == null && body == null) return row;
+    return LazyNote(
+      metadata: metadata ?? row.metadata,
+      content: body ?? row.content,
+      isContentLoaded: true,
+    );
+  }
+
   /// The folders this account shares with its partner: a note [put] into one
   /// is shared through it.
   final Set<String> sharedFolders = {};
@@ -185,8 +218,15 @@ class NoteShelf extends Fake implements NoteStorageService {
       announceMerged(commitMerge(id, body, title: title), body);
 
   /// [merge] as far as its transaction goes: stored, and nobody told yet. What
-  /// it answers is for [announceMerged].
-  NoteMetadata commitMerge(String id, String body, {String? title}) {
+  /// it answers is for [announceMerged]. The note [isCached] where it is read as
+  /// it was until then.
+  NoteMetadata commitMerge(
+    String id,
+    String body, {
+    String? title,
+    bool isCached = false,
+  }) {
+    if (isCached) _keepInCache(id);
     // One that is alive again elsewhere is so here.
     _deleted.remove(id);
     return put(id, body, title: title ?? _rows[id]!.title);
@@ -194,16 +234,36 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   /// What `NoteRepository.announceMerged` sends once the merge that stored
   /// [merged] with [body] has committed: whatever the row holds by now.
-  void announceMerged(NoteMetadata merged, String body) => _changes.add(
-    NoteChange(
-      type: NoteChangeType.updated,
-      noteId: merged.id,
-      folderId: merged.folderId,
-      note: _rowOf(merged, deviceId: 'other'),
-      remote: true,
-      remoteContent: body,
-    ),
-  );
+  void announceMerged(NoteMetadata merged, String body) {
+    _dropFromCache(merged.id);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.updated,
+        noteId: merged.id,
+        folderId: merged.folderId,
+        note: _rowOf(merged, deviceId: 'other'),
+        remote: true,
+        remoteContent: body,
+      ),
+    );
+  }
+
+  /// The end of a pull moves [id] out of a folder that is gone, to [folderId],
+  /// and announces the row as of a merge, without the text it left alone.
+  void refile(String id, String folderId) {
+    final row = _rows[id]!;
+    final moved = put(id, row.content!, title: row.title, folderId: folderId);
+    _dropFromCache(id);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.updated,
+        noteId: id,
+        folderId: folderId,
+        note: _rowOf(moved, deviceId: 'other'),
+        remote: true,
+      ),
+    );
+  }
 
   static Note _rowOf(NoteMetadata note, {String deviceId = 'this'}) => Note(
     id: note.id,
@@ -265,6 +325,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     String? folderId,
   }) {
     final row = _rows[id]!;
+    _cachedRows.remove(id);
     _announce(
       type,
       put(
@@ -279,7 +340,8 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   /// A sync pull merged the delete of [id] from another device.
   void mergeDelete(String id) {
-    _deleted.add(id);
+    _bury(id);
+    _dropFromCache(id);
     _changes.add(
       NoteChange(
         type: NoteChangeType.deleted,
@@ -305,14 +367,14 @@ class NoteShelf extends Fake implements NoteStorageService {
     // Read, then held: what a page is answered can be older than the row. It is
     // of the database that was asked, whichever is open by then.
     final held = heldReads;
-    final row = _rows[noteId];
+    final row = _read(noteId);
     final read = (id: noteId, row: row);
     if (held != null) _heldRows.add(read);
     await (held ?? loadGate)?.future;
     _heldRows.remove(read);
     await _untilOver();
     _ensureReadable(held == null ? sentOver : null);
-    return held == null ? _rows[noteId] : row;
+    return held == null ? _read(noteId) : row;
   }
 
   @override
@@ -320,6 +382,7 @@ class NoteShelf extends Fake implements NoteStorageService {
     final sentOver = _connection;
     await _untilOver();
     _ensureReadable(sentOver);
+    _cachedRows.remove(noteId);
     return _deleted.contains(noteId) ? null : _rows[noteId]?.metadata;
   }
 
@@ -412,7 +475,9 @@ class NoteShelf extends Fake implements NoteStorageService {
     final body = content ?? row.content!;
     writes.add(body);
     if (title != null) titleWrites.add(title);
-    return _announce(
+    _cachedRows.remove(noteId);
+    if (content != null) _cachedBodies.remove(noteId);
+    final written = _announce(
       NoteChangeType.updated,
       put(
         noteId,
@@ -421,6 +486,11 @@ class NoteShelf extends Fake implements NoteStorageService {
         folderId: row.metadata.folderId,
       ),
     );
+    if (answerGate case final gate?) {
+      await gate.future;
+      _ensureOpen(sentOver);
+    }
+    return written;
   }
 
   bool isDeleted(String id) => _deleted.contains(id);
@@ -460,28 +530,36 @@ class NoteShelf extends Fake implements NoteStorageService {
     }
   }
 
-  NoteMetadata? storedMetadata(String id) => _rows[id]?.metadata;
+  /// The note as a list has it.
+  NoteMetadata? storedMetadata(String id) =>
+      _cachedRows[id] ?? _rows[id]?.metadata;
 
   /// Announces the delete another device made of [id], stored before by
   /// [buryUnannounced].
-  void announceBuried(String id) => _changes.add(
-    NoteChange(
-      type: NoteChangeType.deleted,
-      noteId: id,
-      folderId: _rows[id]?.metadata.folderId,
-      remote: true,
-    ),
-  );
+  void announceBuried(String id) {
+    _dropFromCache(id);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.deleted,
+        noteId: id,
+        folderId: _rows[id]?.metadata.folderId,
+        remote: true,
+      ),
+    );
+  }
 
   /// What is announced of a merge whose rows cannot be read back.
-  void announceUnread(String id, String? body) => _changes.add(
-    NoteChange(
-      type: body == null ? NoteChangeType.deleted : NoteChangeType.updated,
-      noteId: id,
-      remote: true,
-      remoteContent: body,
-    ),
-  );
+  void announceUnread(String id, String? body) {
+    _dropFromCache(id);
+    _changes.add(
+      NoteChange(
+        type: body == null ? NoteChangeType.deleted : NoteChangeType.updated,
+        noteId: id,
+        remote: true,
+        remoteContent: body,
+      ),
+    );
+  }
 
   /// The ids of the notes a label was written to.
   final List<String> labelled = [];
@@ -495,6 +573,7 @@ class NoteShelf extends Fake implements NoteStorageService {
   @override
   Future<void> deleteNote(String noteId) async {
     buryUnannounced(noteId);
+    _dropFromCache(noteId);
     _changes.add(
       NoteChange(
         type: NoteChangeType.deleted,
@@ -505,8 +584,24 @@ class NoteShelf extends Fake implements NoteStorageService {
   }
 
   /// Makes the row of [id] a tombstone nobody is told of: a page finds it by
-  /// the write it refuses.
-  void buryUnannounced(String id) => _deleted.add(id);
+  /// the write it refuses. [isCached] as in [commitMerge].
+  void buryUnannounced(String id, {bool isCached = false}) {
+    if (isCached) _keepInCache(id);
+    _bury(id);
+  }
+
+  /// As the database has it, for a delete made here and for a merged one alike:
+  /// the row stays, and its text is gone for good.
+  void _bury(String id) {
+    _deleted.add(id);
+    final row = _rows[id];
+    if (row == null) return;
+    _rows[id] = LazyNote(
+      metadata: row.metadata,
+      content: '',
+      isContentLoaded: true,
+    );
+  }
 
   @override
   Future<PaginatedNotes> loadNotesPaginated({
@@ -959,13 +1054,20 @@ class SeatedEditorHarness {
 
   /// Stores another device's [body] in [id] the way a sync pull does: the
   /// editors hear that it is stored, and what of it once this answer is called.
+  /// The note [isCached] as [NoteShelf.commitMerge] has it.
   Future<void> Function() mergeUntold(
     WidgetTester tester,
     String id,
     String body, {
     String? title,
+    bool isCached = false,
   }) {
-    final merged = shelf.commitMerge(id, body, title: title);
+    final merged = shelf.commitMerge(
+      id,
+      body,
+      title: title,
+      isCached: isCached,
+    );
     final told = Completer<void>();
     unawaited(
       OpenNoteRegistry.whileAnnouncing(() async {

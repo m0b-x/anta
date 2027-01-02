@@ -1478,6 +1478,53 @@ void main() {
     });
   });
 
+  group('a text may be in its note already', () {
+    test('until the write its page left behind has answered, and in no other '
+        'note', () {
+      fakeAsync((async) {
+        openEditorOn('a');
+        notes.failsCreates = true;
+        final landed = Completer<void>();
+        write(landedLate: true, isWriting: true, until: landed.future);
+        async.flushMicrotasks();
+        expect(writer.isLanding('a'), isTrue);
+        expect(writer.isLanding('b'), isFalse);
+        landed.complete();
+        async.flushMicrotasks();
+        expect(writer.isLanding('a'), isFalse);
+
+        // It goes beside the note, sooner or later.
+        expect(unsavedWork.hasUnwritten, isTrue);
+        notes.failsCreates = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows['new-1'], ('Log (2)', 'alpha typed'));
+      });
+    });
+
+    test('while its own write is out, landing or not, and not before', () {
+      fakeAsync((async) {
+        final read = notes.readGate = Completer<void>();
+        write();
+        async.flushMicrotasks();
+        expect(writer.isLanding('a'), isFalse);
+
+        final gate = notes.gate = Completer<void>();
+        read.complete();
+        async.flushMicrotasks();
+        expect(writer.isLanding('a'), isTrue);
+        notes.fails = true;
+        gate.complete();
+        async.flushMicrotasks();
+        expect(writer.isLanding('a'), isFalse);
+
+        notes.fails = false;
+        async.elapse(const Duration(seconds: 2));
+        expect(notes.rows, {'a': ('Log', 'alpha typed')});
+        expect(writer.isLanding('a'), isFalse);
+      });
+    });
+  });
+
   group('while another database is open,', () {
     late int own;
     late int other;
@@ -1521,6 +1568,20 @@ void main() {
         async.flushMicrotasks();
         expect(notes.rows, {'a': ('Log', 'alpha typed')});
         expect(unsavedWork.hasUnwritten, isFalse);
+      });
+    });
+
+    test('a text on its way in the first is in no note of the other', () {
+      fakeAsync((async) {
+        final landed = Completer<void>();
+        write(landedLate: true, isWriting: true, until: landed.future);
+        async.flushMicrotasks();
+        leave();
+        expect(writer.isLanding('a'), isFalse);
+        comeBack();
+        expect(writer.isLanding('a'), isTrue);
+        landed.complete();
+        async.flushMicrotasks();
       });
     });
 
@@ -1740,7 +1801,8 @@ class _Notes extends Fake implements NoteStorageService {
     if (failsReads) throw StateError('loadNoteWithContent failed');
     return LazyNote(
       metadata: _metadata(noteId),
-      content: rows[noteId]!.$2,
+      // A delete leaves the row and takes its text.
+      content: deleted.contains(noteId) ? '' : rows[noteId]!.$2,
       isContentLoaded: true,
     );
   }
