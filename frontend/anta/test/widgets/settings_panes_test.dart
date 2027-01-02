@@ -10,10 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/dev_options.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/settings_catalogue.dart';
+import 'package:anta/pages/developer_options_page.dart';
 import 'package:anta/pages/markdown_settings_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/developer_unlock.dart';
@@ -23,10 +25,13 @@ import 'package:anta/widgets/about_anta.dart';
 import 'package:anta/widgets/calendar_appearance_preview.dart';
 import 'package:anta/widgets/fasting_schedule_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/settings_search_field.dart';
 import 'package:anta/widgets/settings_section_list.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import 'support/guide_guidelines.dart';
 import 'support/layout_errors.dart';
+import 'support/pane_guidelines.dart';
 import 'support/settings_panes_harness.dart';
 
 /// The pages of the Mac's Settings in their pane (`docs/macos-settings-spec.md`
@@ -326,6 +331,150 @@ void main() {
     await leave(tester);
   });
 
+  group('the developer options', () {
+    Finder reset() => id(SemanticsIds.developerOptionsReset);
+    Finder lock() => id(SemanticsIds.developerOptionsLock);
+
+    Future<void> open(
+      WidgetTester tester, {
+      Size surface = const Size(1280, 800),
+      Locale locale = const Locale('en'),
+      double textScale = 1,
+    }) async {
+      DevOptions.instance.developerModeUnlocked = true;
+      await settings.open(
+        tester,
+        row: SettingsHubRow.developerOptions,
+        surface: surface,
+        locale: locale,
+        textScale: textScale,
+      );
+    }
+
+    Future<void> toEnd(WidgetTester tester) async {
+      final list = tester.state<ScrollableState>(rows.first).position;
+      for (var i = 0; i < 80 && list.extentAfter > 0; i++) {
+        list.jumpTo((list.pixels + 300).clamp(0, list.maxScrollExtent));
+        await tester.pump();
+      }
+    }
+
+    testWidgets('end in two text buttons in the color of errors, one beside '
+        'the other', (tester) async {
+      await open(tester);
+      await toEnd(tester);
+      final button = find.byWidgetPredicate((widget) => widget is TextButton);
+      for (final of in [reset(), lock()]) {
+        final drawn = find.descendant(of: of, matching: button);
+        expect(drawn, findsOneWidget);
+        final context = tester.element(drawn);
+        final style = tester.widget<TextButton>(drawn).style!;
+        expect(
+          style.foregroundColor!.resolve({}),
+          Theme.of(context).colorScheme.error,
+        );
+        expect(style.backgroundColor?.resolve({}), isNull);
+      }
+      final (first, second) = (tester.getRect(reset()), tester.getRect(lock()));
+      expect(first.center.dy, second.center.dy);
+      expect(first.right, lessThan(second.left));
+      await leave(tester);
+    });
+
+    for (final language in const ['de', 'ro']) {
+      testWidgets('keep both buttons off every edge at 2.0 in the smallest '
+          'window, $language', (tester) async {
+        await open(
+          tester,
+          surface: const Size(700, 480),
+          locale: Locale(language),
+          textScale: 2,
+        );
+        await toEnd(tester);
+        final pane = tester.getRect(rows.first);
+        for (final of in [reset(), lock()]) {
+          final text = find.descendant(of: of, matching: find.byType(RichText));
+          final button = tester.getRect(
+            find.descendant(
+              of: of,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is ButtonStyleButton,
+              ),
+            ),
+          );
+          expect(button.left, greaterThanOrEqualTo(pane.left + 16));
+          expect(button.right, lessThanOrEqualTo(pane.right - 16));
+          for (var i = 0; i < text.evaluate().length; i++) {
+            final words = tester.getRect(text.at(i));
+            expect(words.left - button.left, greaterThanOrEqualTo(4));
+            expect(button.right - words.right, greaterThanOrEqualTo(4));
+          }
+        }
+        await leave(tester);
+      });
+    }
+
+    testWidgets('begin with the warning 12 under the search field', (
+      tester,
+    ) async {
+      await open(tester);
+      final banner = find
+          .ancestor(
+            of: find.text(l10n.developerOptionsWarning),
+            matching: find.byType(Container),
+          )
+          .first;
+      final field = find.descendant(
+        of: find.byType(DeveloperOptionsPage),
+        matching: find.byType(SettingsSearchField),
+      );
+      expect(tester.getRect(banner).top - tester.getRect(field).bottom, 12);
+      await leave(tester);
+    });
+  });
+
+  group('the label and the contrast guideline are met by', () {
+    for (final (language, zoom) in const [('en', 1.0), ('de', 2.0)]) {
+      for (final row in const [
+        SettingsHubRow.settings,
+        SettingsHubRow.language,
+        SettingsHubRow.theme,
+        SettingsHubRow.calendarSettings,
+        SettingsHubRow.calendarAppearance,
+        SettingsHubRow.fastingSettings,
+        SettingsHubRow.alertSettings,
+        SettingsHubRow.developerOptions,
+      ]) {
+        testWidgets('${row.name} in $language at zoom $zoom', (tester) async {
+          final semantics = tester.ensureSemantics();
+          DevOptions.instance.developerModeUnlocked = true;
+          final route = await settings.open(
+            tester,
+            row: row,
+            locale: Locale(language),
+            textScale: zoom,
+          );
+          expect(shownIn(route), row);
+          final pane = find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          );
+          await expectPaneGuidelines(
+            tester,
+            find.byElementPredicate(
+              (element) =>
+                  pane.evaluate().contains(element) &&
+                  element.size!.width > 300,
+            ).first,
+          );
+          await leave(tester);
+          semantics.dispose();
+        });
+      }
+    }
+  });
+
   group('About', () {
     final icon = find.descendant(
       of: find.byType(Dialog),
@@ -371,6 +520,60 @@ void main() {
       await leave(tester);
       semantics.dispose();
     });
+
+    for (final (language, zoom) in const [
+      ('en', 1.0),
+      ('de', 2.0),
+      ('ro', 2.0),
+    ]) {
+      testWidgets('is whole in the smallest window, with its air round it, '
+          'labels and contrast, $language at zoom $zoom', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final errors = await layoutErrorsDuring(() async {
+          await settings.open(
+            tester,
+            surface: const Size(700, 480),
+            locale: Locale(language),
+            textScale: zoom,
+          );
+          await settings.press(tester, LogicalKeyboardKey.escape);
+          await openAbout(tester);
+        });
+        expect([for (final error in errors) '$error'], isEmpty);
+        final box = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(Dialog),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final text = find.text(
+          lookupAppLocalizations(Locale(language)).aboutDescription,
+        );
+        final words = tester.getRect(text);
+        final air = zoom == 1 ? 24 : 20;
+        expect(tester.getRect(icon).top - box.top, air);
+        expect(words.left - box.left, greaterThanOrEqualTo(air));
+        expect(box.right - words.right, greaterThanOrEqualTo(air));
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
+        expect(
+          paragraph.size.height,
+          paragraph.getMaxIntrinsicHeight(paragraph.size.width),
+          reason: 'every line of it has its room',
+        );
+        for (final guideline in [
+          labeledTapTargetGuideline,
+          const GuideTextContrastGuideline(),
+        ]) {
+          await expectLater(tester, meetsGuideline(guideline));
+        }
+        await leave(tester);
+        semantics.dispose();
+      });
+    }
 
     testWidgets('clicks with a pause between them count from one, and five '
         'more change nothing once it is unlocked', (tester) async {

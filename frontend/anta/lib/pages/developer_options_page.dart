@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/dev_options.dart';
 import '../services/dev_options_service.dart';
@@ -166,39 +168,51 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
                           style: SettingsSectionStyle.compact,
                           listIdentifier: SemanticsIds.developerOptionsList,
                           sections: sections,
-                          header: [_buildWarningBanner(l10n, colorScheme)],
-                          footer: [
-                            AutomationId(
-                              identifier: SemanticsIds.developerOptionsReset,
-                              child: OutlinedButton.icon(
-                                onPressed: () => _confirmReset(context, l10n),
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: Text(l10n.resetToDefaults),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
-                                ),
+                          header: [
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: FormMetrics.settingsBannerGap,
                               ),
+                              child: _buildWarningBanner(l10n, colorScheme),
                             ),
-                            const SizedBox(height: 12),
-                            AutomationId(
-                              identifier: SemanticsIds.developerOptionsLock,
-                              child: FilledButton.icon(
-                                onPressed: () => _lock(context, l10n),
-                                icon: const Icon(Icons.lock_rounded),
-                                label: Text(l10n.lockDeveloperMode),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
-                                  backgroundColor: colorScheme.error,
-                                  foregroundColor: colorScheme.onError,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 32),
                           ],
+                          footer: MacLayout.active
+                              ? [_buildMacFooter(context, l10n, colorScheme)]
+                              : [
+                                  AutomationId(
+                                    identifier:
+                                        SemanticsIds.developerOptionsReset,
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _confirmReset(context, l10n),
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: Text(l10n.resetToDefaults),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AutomationId(
+                                    identifier:
+                                        SemanticsIds.developerOptionsLock,
+                                    child: FilledButton.icon(
+                                      onPressed: () => _lock(context, l10n),
+                                      icon: const Icon(Icons.lock_rounded),
+                                      label: Text(l10n.lockDeveloperMode),
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                        backgroundColor: colorScheme.error,
+                                        foregroundColor: colorScheme.onError,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 32),
+                                ],
                         ),
                       ),
                     ],
@@ -206,6 +220,40 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
                 },
               ),
       ),
+    );
+  }
+
+  /// The page's two buttons as the other panes of the Mac's Settings end: text
+  /// in `error` with no fill, side by side while both fit a line.
+  Widget _buildMacFooter(
+    BuildContext context,
+    AppLocalizations l10n,
+    ColorScheme colorScheme,
+  ) {
+    final style = TextButton.styleFrom(foregroundColor: colorScheme.error);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: RowMetrics.gap,
+      children: [
+        AutomationId(
+          identifier: SemanticsIds.developerOptionsReset,
+          child: TextButton.icon(
+            onPressed: () => _confirmReset(context, l10n),
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(l10n.resetToDefaults),
+            style: style,
+          ),
+        ),
+        AutomationId(
+          identifier: SemanticsIds.developerOptionsLock,
+          child: TextButton.icon(
+            onPressed: () => _lock(context, l10n),
+            icon: const Icon(Icons.lock_rounded),
+            label: Text(l10n.lockDeveloperMode),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 

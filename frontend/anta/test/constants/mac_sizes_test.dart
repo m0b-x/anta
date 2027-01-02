@@ -845,6 +845,30 @@ final List<_Size> _sizes = [
     13.0 / 0.75,
     11.5 / 0.75,
   ),
+  (
+    'EditorSettingsMetrics.rowInsets',
+    () => EditorSettingsMetrics.rowInsets,
+    EdgeInsetsDirectional.zero,
+    const EdgeInsetsDirectional.only(start: 8, end: 12),
+  ),
+  (
+    'EditorSettingsMetrics.trailingGlyphSize',
+    () => EditorSettingsMetrics.trailingGlyphSize,
+    24.0,
+    16.0,
+  ),
+  (
+    'FormMetrics.settingsBannerGap',
+    () => FormMetrics.settingsBannerGap,
+    0.0,
+    8.0,
+  ),
+  (
+    'FormMetrics.aboutExtraInset at 2.0',
+    () => FormMetrics.aboutExtraInset(const TextScaler.linear(2)),
+    0.0,
+    12.0,
+  ),
 ];
 
 /// The pickers' numbers that only the Mac draws

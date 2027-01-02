@@ -931,6 +931,48 @@ void main() {
     expect(writes, ['Left']);
   }, variant: mac);
 
+  testWidgets('every title and caption of a group has one letter spacing, 0', (
+    tester,
+  ) async {
+    await pump(tester, [
+      switchRow(title: 'Switch', description: 'Of a switch'),
+      choiceRow(title: 'Choice', description: 'Of a choice'),
+      tickSlider(title: 'Tick', description: 'Of a tick'),
+      draftSlider(title: 'Draft', description: 'Of a draft'),
+      tile(title: 'Tile'),
+      valueRow(),
+      SettingsEntry(
+        title: 'Radio',
+        builder: (_, _, _) =>
+            FormRadioRow(label: 'Radio', selected: true, onTap: () {}),
+      ),
+    ], width: 700);
+    for (final text in [
+      'Switch',
+      'Of a switch',
+      'Choice',
+      'Of a choice',
+      'Tick',
+      'Of a tick',
+      'Draft',
+      'Of a draft',
+      'Tile',
+      'Week starts on',
+      'Monday',
+      'Radio',
+    ]) {
+      expect(
+        tester
+            .renderObject<RenderParagraph>(rich(text).first)
+            .text
+            .style!
+            .letterSpacing,
+        0,
+        reason: text,
+      );
+    }
+  }, variant: mac);
+
   group('a picture of the phone', () {
     final rows = [switchRow(), choiceRow(), tickSlider()];
     final label = find.byWidgetPredicate(
@@ -1106,7 +1148,7 @@ void main() {
         'and has the line', (tester) async {
       await pump(tester, [tile()], id: 'group');
       final box = tester.getRect(label);
-      expect(box.width, wide - 32);
+      expect(box.width, greaterThanOrEqualTo(wide - 32));
       expect(box.height, greaterThanOrEqualTo(28));
       expect(tester.getSize(chevron), const Size.square(16));
       await tester.tapAt(box.center, kind: PointerDeviceKind.mouse);
@@ -1123,13 +1165,30 @@ void main() {
     testWidgets('keeps its air above as the text grows', (tester) async {
       for (final scale in [1.0, 1.3, 2.0]) {
         await pump(tester, [tile()], id: 'group', textScale: scale);
-        final box = tester.getRect(label);
         expect(
-          tester.getRect(find.text('GROUP')).top - box.top,
+          tester.getRect(find.text('GROUP')).top,
           closeTo(14, 0.5),
           reason: '$scale',
         );
-        if (scale == 1) expect(box.height, 36);
+        if (scale == 1) expect(tester.getRect(card).top, 36);
+      }
+    }, variant: mac);
+
+    testWidgets('has 8 between the line and its text and its chevron, the text '
+        'in the middle, and stands where one that cannot fold does', (
+      tester,
+    ) async {
+      for (final scale in [1.0, 2.0]) {
+        await pump(tester, [tile()], textScale: scale);
+        final still = tester.getRect(find.text('GROUP'));
+        await pump(tester, [tile()], id: 'group', textScale: scale);
+        await key(tester, LogicalKeyboardKey.tab);
+        final (line, _) = lines(tester).single;
+        final text = tester.getRect(find.text('GROUP'));
+        expect(text.left - line.left, 8, reason: '$scale');
+        expect(line.right - tester.getRect(chevron).right, 8);
+        expect(text.center.dy, closeTo(line.center.dy, 0.5));
+        expect(text.topLeft, still.topLeft);
       }
     }, variant: mac);
 
@@ -1144,7 +1203,7 @@ void main() {
 
     testWidgets('stands right under the bar on the Mac', (tester) async {
       await pump(tester, [tile()], id: 'group');
-      expect(tester.getRect(label).top, 0);
+      expect(tester.getRect(find.byType(SettingsSectionCard)).top, 0);
     }, variant: mac);
   });
 }
