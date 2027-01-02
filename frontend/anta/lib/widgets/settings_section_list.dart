@@ -213,6 +213,33 @@ class SettingsSectionList extends StatelessWidget {
   /// scroll — the Sharing page's Pairing rows on a sync guide stage.
   final bool shrinkWrap;
 
+  /// Whether [query] leaves any row of [sections] in the list.
+  static bool hasMatch(
+    List<SettingsSectionData> sections,
+    SettingsQuery query,
+  ) => sections.any((section) => _visibleIn(section, query).isNotEmpty);
+
+  /// The rows [query] leaves of [section], all of them where it has the words
+  /// of the section's own title.
+  static List<_VisibleEntry> _visibleIn(
+    SettingsSectionData section,
+    SettingsQuery query,
+  ) {
+    final sectionMatched = matchesSettingsQuery(query, [section.title]);
+    return [
+      for (final entry in section.entries)
+        if (matchSettingsEntry(
+              query,
+              title: entry.title,
+              description: entry.description,
+              keywords: entry.keywords,
+              sectionMatched: sectionMatched,
+            )
+            case final match?)
+          _VisibleEntry(entry, match),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -222,18 +249,7 @@ class SettingsSectionList extends StatelessWidget {
 
     final cards = <SettingsSectionCard>[];
     for (final section in sections) {
-      final sectionMatched = matchesSettingsQuery(query, [section.title]);
-      final visible = <_VisibleEntry>[];
-      for (final entry in section.entries) {
-        final match = matchSettingsEntry(
-          query,
-          title: entry.title,
-          description: entry.description,
-          keywords: entry.keywords,
-          sectionMatched: sectionMatched,
-        );
-        if (match != null) visible.add(_VisibleEntry(entry, match));
-      }
+      final visible = _visibleIn(section, query);
       if (visible.isEmpty) continue;
 
       final id = section.id;
@@ -249,10 +265,9 @@ class SettingsSectionList extends StatelessWidget {
           entries: visible,
           collapsed: canFold && collapsedSections.contains(id),
           onToggle: canFold ? () => onToggleSection!(id) : null,
-          titleSpans: sectionMatched && query.isNotEmpty
-              ? (matchSettingsEntry(query, title: section.title)?.titleSpans ??
-                    const [])
-              : const [],
+          titleSpans:
+              matchSettingsEntry(query, title: section.title)?.titleSpans ??
+              const [],
         ),
       );
     }

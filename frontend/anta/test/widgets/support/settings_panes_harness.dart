@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -13,6 +14,7 @@ import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/settings_panel.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/services.dart';
@@ -124,6 +126,20 @@ class SettingsPanesHarness {
     final route = shell.routes.pushed.whereType<SettingsPanelRoute>().last;
     if (row != null) await pick(tester, row);
     return route;
+  }
+
+  /// Builds the app again in the language and the theme that were chosen, as
+  /// `main.dart` does.
+  Future<void> followSettings(WidgetTester tester) async {
+    final AppSettingsState(:localeCode, :themeMode) = appSettings.state;
+    await shell.remount(
+      tester,
+      tester.widget<AppShell>(find.byType(AppShell)),
+      theme: themeMode == ThemeMode.dark ? AppTheme.dark() : AppTheme.light(),
+      locale: Locale(localeCode ?? 'en'),
+      builder: builder(),
+    );
+    await settle(tester);
   }
 
   Finder rowOf(SettingsHubRow row) =>

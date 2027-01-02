@@ -6,6 +6,16 @@ import '../l10n/app_localizations.dart';
 import 'guide_book.dart';
 import 'nav_destination.dart';
 
+/// The languages there are to choose, null being the system's, each with the
+/// name it has in itself: who cannot read the one the app speaks finds theirs
+/// by that.
+const List<({String? code, String? ownName})> appLanguages = [
+  (code: null, ownName: null),
+  (code: 'en', ownName: 'English'),
+  (code: 'de', ownName: 'Deutsch'),
+  (code: 'ro', ownName: 'Română'),
+];
+
 /// The sections of Settings' first page, in its order.
 enum SettingsHubSection {
   calendar(Icons.calendar_month_rounded),
@@ -280,5 +290,113 @@ enum SettingsHubRow {
     notesGuide ||
     syncGuide ||
     appGuide => [for (final topic in book!.topics) topic.title(l10n)],
+  };
+
+  /// The titles of the rows of [pane]'s page that [keywords] leaves out. The
+  /// Mac's column finds the page by them too (G47 of `docs/macos-settings.md`),
+  /// for a page has no search field of its own there; the phone's hub does
+  /// not, whose pages have. A row that the Mac leaves out is not among them.
+  List<String> rowTitles(AppLocalizations l10n) => switch (this) {
+    calendarSettings => [
+      l10n.calendarSettingsReportTitle,
+      l10n.linkedViewsTitle,
+    ],
+    calendarAppearance => [
+      l10n.calendarTodayStyleTitle,
+      l10n.calendarHighlightWeekends,
+      l10n.calendarEventTintTitle,
+      l10n.calendarCellStyleTitle,
+      l10n.calendarTintConflictTitle,
+      l10n.calendarMarkerStyleTitle,
+      l10n.calendarMaxDayBars,
+      l10n.calendarMissedDisplayTitle,
+      l10n.calendarDayRailStyleTitle,
+      l10n.calendarMaxDayRailMarks,
+      l10n.calendarDayRailBasePositionTitle,
+      l10n.calendarWeekStartTitle,
+      l10n.calendarShowWeekNumbers,
+      l10n.calendarAccentColor,
+      l10n.colorPaletteTitle,
+      l10n.calendarShowRecurrenceLabels,
+    ],
+    alertSettings => [l10n.alertSettingsCategoriesRow],
+    markdownSettings => [
+      l10n.manageBarProfiles,
+      l10n.perNoteBarAssignment,
+      l10n.splitToolbar,
+      l10n.pinUndoRedo,
+      l10n.vocabularySuggestTerms,
+      l10n.vocabularyOptions,
+      l10n.moneyLedgerEnabledLabel,
+      l10n.moneyStartBalance,
+      l10n.moneyCurrencySymbolLabel,
+      l10n.moneyCurrencySuffixLabel,
+      l10n.moneyPerNoteCurrency,
+    ],
+    settings => [
+      l10n.restoreLocation,
+      l10n.showNotePreview,
+      l10n.labelStyle,
+      l10n.showStatsBar,
+      l10n.liveMarkdownRendering,
+      l10n.wordWrap,
+      l10n.autoBreakLongLines,
+      l10n.showLineNumbers,
+      l10n.showCursorLine,
+      l10n.autoSave,
+      l10n.autoSaveInterval,
+      l10n.confirmDelete,
+      l10n.previewModeEnabled,
+      l10n.showPreviewScrollbar,
+      l10n.previewLinesPerChunk,
+    ],
+    language => [
+      l10n.systemDefault,
+      for (final (code: _, :ownName) in appLanguages) ?ownName,
+    ],
+    databaseSettings => [
+      l10n.databaseStats,
+      l10n.databaseLocation,
+      l10n.openInFinder,
+      l10n.optimizeDatabase,
+      l10n.deleteAllData,
+    ],
+    syncSettings => [
+      l10n.signInWithGoogle,
+      l10n.syncThisDatabase,
+      l10n.syncNow,
+      l10n.syncAutomatic,
+      l10n.syncStop,
+      l10n.syncDeleteCloud,
+      l10n.syncDeleteAccount,
+      l10n.pairingNotPaired,
+      l10n.pairingSignInFirst,
+      l10n.dataNoticeSection,
+      l10n.dataNoticeTitle,
+    ],
+    developerOptions => [
+      l10n.colorMarkdownBlocks,
+      l10n.showBlockBoundaries,
+      l10n.showWhitespace,
+      l10n.showAddButtonTrace,
+      l10n.showRenderTime,
+      l10n.showFpsCounter,
+      l10n.showChunkIndicators,
+      l10n.showRepaintRainbow,
+      l10n.showCursorInfo,
+      l10n.showSelectionDetails,
+      l10n.logParserEvents,
+      l10n.showNoteSize,
+      l10n.showDatabaseStats,
+    ],
+    // All of them are words of [keywords].
+    fastingSettings || theme => const [],
+    calendarCategories ||
+    counterManagement ||
+    permissions ||
+    calendarGuide ||
+    notesGuide ||
+    syncGuide ||
+    appGuide => const [],
   };
 }

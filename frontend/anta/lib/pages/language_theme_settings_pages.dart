@@ -6,6 +6,7 @@ import '../constants/app_colors.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
+import '../models/settings_catalogue.dart';
 import '../widgets/app_settings_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/form_rows.dart';
@@ -26,10 +27,11 @@ class LanguageSettingsPage extends StatelessWidget {
       title: l10n.languageSettings,
       identifier: SemanticsIds.settingsBarLanguage,
       choices: [
-        for (final (:code, ownName: _) in appLanguages)
+        for (final (:code, :ownName) in appLanguages)
           (
             identifier: SemanticsIds.settingsLanguage(code),
-            label: languageName(l10n, code),
+            // Who cannot read the app's language finds theirs by it (G49).
+            label: ownName ?? languageName(l10n, code),
             selected: code == current,
             onTap: () =>
                 context.read<AppSettingsBloc>().add(ChangeLocale(code)),

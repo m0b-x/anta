@@ -270,6 +270,10 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   final ValueNotifier<SettingsQuery> _query = ValueNotifier(
     SettingsQuery.empty,
   );
+  final PaneRows _paneRows = PaneRows();
+
+  /// The language the words in the field are of.
+  String? _language;
   final GlobalKey<_PanelColumnState> _rows = GlobalKey();
   final Map<ColumnEntry, FocusScopeNode> _scopes = {};
 
@@ -291,6 +295,13 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     // A sheet over the panel turns Go ▸ Back off, and nobody else tells.
     ModalRoute.isCurrentOf(context);
     AppCommands.instance.refresh();
+    final language = AppLocalizations.of(context)!.localeName;
+    if (_language != null && _language != language) {
+      // No label of the new one has the words of the old (G50).
+      _searchText.clear();
+      _query.value = SettingsQuery.empty;
+    }
+    _language = language;
   }
 
   @override
@@ -306,6 +317,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     _searchText.dispose();
     _searchKeys.dispose();
     _query.dispose();
+    _paneRows.dispose();
     super.dispose();
   }
 
@@ -523,16 +535,17 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                   identifier: identifier,
                   onChanged: (text) => _query.value = SettingsQuery.parse(text),
                   onEnter: () => _rows.currentState!.enterFromSearch(),
+                  onLeave: _columnKeys.requestFocus,
                 ),
               ),
             Expanded(
-              child: ValueListenableBuilder<SettingsQuery>(
-                valueListenable: _query,
-                builder: (context, query, _) => _PanelColumn(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_query, _paneRows]),
+                builder: (context, _) => _PanelColumn(
                   key: _rows,
                   node: _columnKeys,
-                  groups: _foundIn(groups, query),
-                  isSearch: query.isNotEmpty,
+                  groups: _foundIn(groups, _query.value),
+                  isSearch: _query.value.isNotEmpty,
                   selected: _controller.section,
                   onPick: _pick,
                 ),
@@ -545,27 +558,34 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   );
 
   /// The rows [query] finds, by the rules of the phone's hub: a group whose
-  /// own label has the words keeps all of them.
-  static List<SplitPanelGroup> _foundIn(
+  /// own label has the words keeps all of them. With them the open page's,
+  /// while the pane shows a match.
+  List<SplitPanelGroup> _foundIn(
     List<SplitPanelGroup> groups,
     SettingsQuery query,
-  ) => [
-    for (final (:label, :rows) in groups)
-      if ([
-            for (final row in rows)
-              if (matchSettingsEntry(
-                    query,
-                    title: row.label,
-                    description: row.caption,
-                    keywords: row.keywords,
-                    sectionMatched: matchesSettingsQuery(query, [label]),
-                  ) !=
-                  null)
-                row,
-          ]
-          case final found when found.isNotEmpty)
-        (label: label, rows: found),
-  ];
+  ) {
+    final shown = _pages.any((page) => _paneRows.hasMatch(page, query))
+        ? _controller.section
+        : null;
+    return [
+      for (final (:label, :rows) in groups)
+        if ([
+              for (final row in rows)
+                if (matchSettingsEntry(
+                          query,
+                          title: row.label,
+                          description: row.caption,
+                          keywords: row.keywords,
+                          sectionMatched: matchesSettingsQuery(query, [label]),
+                        ) !=
+                        null ||
+                    (row.place?.isSamePlaceAs(shown) ?? false))
+                  row,
+            ]
+            case final found when found.isNotEmpty)
+          (label: label, rows: found),
+    ];
+  }
 
   /// What the column calls the page at [place]; null for one it has no row
   /// for.
@@ -582,7 +602,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   Widget _searched(Widget pages) =>
       widget.route.search(AppLocalizations.of(context)!) == null
       ? pages
-      : PaneSearch(query: _query, child: pages);
+      : PaneSearch(query: _query, rows: _paneRows, child: pages);
 
   Widget _pane(List<ColumnEntry> pages) => FocusTraversalGroup(
     child: Focus(
@@ -708,9 +728,12 @@ class _PanelColumnState extends State<_PanelColumn> {
   bool _isSelected(SplitPanelRow row) =>
       row.place?.isSamePlaceAs(widget.selected) ?? false;
 
+  /// Where the keys go on from: the first row found where a search has left
+  /// the selected one out.
   int _at(List<SplitPanelRow> rows) {
     final marked = rows.indexWhere((row) => row.identifier == _marked);
-    return marked < 0 ? rows.indexWhere(_isSelected) : marked;
+    final at = marked < 0 ? rows.indexWhere(_isSelected) : marked;
+    return at < 0 && widget.isSearch && rows.isNotEmpty ? 0 : at;
   }
 
   void _onKeys(bool hasKeys) => setState(() {
@@ -746,7 +769,9 @@ class _PanelColumnState extends State<_PanelColumn> {
       _isByKey = true;
       final row = rows[next];
       _marked = row.place == null ? row.identifier : null;
-      if (next != at && row.place != null) widget.onPick(row);
+      if (row.place != null && (next != at || !_isSelected(row))) {
+        widget.onPick(row);
+      }
     });
     return KeyEventResult.handled;
   }
@@ -798,6 +823,10 @@ class _PanelColumnState extends State<_PanelColumn> {
     final rows = _rows;
     final at = _at(rows);
     final marked = at < 0 ? null : rows[at].identifier;
+    // Nothing else shows it where no row is the selected one.
+    final isRinged =
+        widget.node.hasFocus &&
+        (_isByKey || widget.isSearch && !rows.any(_isSelected));
     return Focus(
       focusNode: widget.node,
       autofocus: true,
@@ -830,10 +859,7 @@ class _PanelColumnState extends State<_PanelColumn> {
                           row: row,
                           isSelected: _isSelected(row),
                           isMarked: row.identifier == marked,
-                          isRinged:
-                              _isByKey &&
-                              widget.node.hasFocus &&
-                              row.identifier == marked,
+                          isRinged: isRinged && row.identifier == marked,
                           onTap: () => _click(row),
                         ),
                     ],

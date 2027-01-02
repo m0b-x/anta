@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/app_settings/app_settings_bloc.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/settings_catalogue.dart';
 import 'app_dialogs.dart';
 
 /// The name the language picker gives [localeCode] (`null` for the
@@ -23,16 +24,6 @@ String themeName(AppLocalizations l10n, ThemeMode mode) => switch (mode) {
   ThemeMode.light => l10n.lightTheme,
   ThemeMode.dark => l10n.darkTheme,
 };
-
-/// The languages there are to choose, null being the system's, each with the
-/// name it has in itself: who cannot read the one the app speaks finds theirs
-/// by that.
-const List<({String? code, String? ownName})> appLanguages = [
-  (code: null, ownName: null),
-  (code: 'en', ownName: 'English'),
-  (code: 'de', ownName: 'Deutsch'),
-  (code: 'ro', ownName: 'Română'),
-];
 
 /// The app language picker the settings hub opens. Completes once the
 /// dialog is answered or dismissed; the change itself lands through

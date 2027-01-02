@@ -101,7 +101,7 @@ class SettingsPanelRoute extends SplitPanelRoute {
   void _keepSection() => _lastLeft = pages.section ?? _general;
 
   static List<_Seat> _road(Widget page, NavDestination destination) {
-    final road = <_Seat>[(page: page, destination: destination)];
+    final road = [_known(page, destination)];
     var below = _below[destination.kind];
     while (below != null) {
       road.insert(0, _seatOf(below));
@@ -112,6 +112,15 @@ class SettingsPanelRoute extends SplitPanelRoute {
 
   static _Seat _seatOf(NavDestinationKind kind) =>
       (page: _pageOf(NavDestination(kind)), destination: NavDestination(kind));
+
+  /// General for a pane that the column has no row for (G52).
+  static _Seat _known(Widget page, NavDestination destination) =>
+      destination.kind == NavDestinationKind.settingsHub &&
+          !SettingsHubRow.values.any(
+            (row) => destination.isSamePlaceAs(row.pane),
+          )
+      ? _seatOf(NavDestinationKind.settings)
+      : (page: page, destination: destination);
 
   /// The pages others lie on. The shortcuts are the bar bloc's, which the page
   /// reads by itself.
@@ -127,10 +136,12 @@ class SettingsPanelRoute extends SplitPanelRoute {
     NavDestinationKind.databaseSettings => const DatabaseSettingsPage(),
     NavDestinationKind.syncSettings => const SyncSettingsPage(),
     NavDestinationKind.developerOptions => const DeveloperOptionsPage(),
-    NavDestinationKind.settingsHub =>
-      place.isSamePlaceAs(SettingsHubRow.theme.pane)
-          ? const ThemeSettingsPage()
-          : const LanguageSettingsPage(),
+    NavDestinationKind.settingsHub
+        when place.isSamePlaceAs(SettingsHubRow.language.pane) =>
+      const LanguageSettingsPage(),
+    NavDestinationKind.settingsHub
+        when place.isSamePlaceAs(SettingsHubRow.theme.pane) =>
+      const ThemeSettingsPage(),
     _ => const SettingsPage(),
   };
 
@@ -138,6 +149,7 @@ class SettingsPanelRoute extends SplitPanelRoute {
   /// it have been asked, and answers false where something over the panel has
   /// the window: then it is not to be moved from under that.
   bool goTo(Widget page, NavDestination destination) {
+    (:page, :destination) = _known(page, destination);
     final isThere = pages
         .stackOf(ShellColumn.detail)
         .any((entry) => destination.isSamePlaceAs(entry.destination));
@@ -175,7 +187,7 @@ class SettingsPanelRoute extends SplitPanelRoute {
                     icon: row.icon,
                     label: row.title(l10n),
                     caption: row.caption(l10n),
-                    keywords: row.keywords(l10n),
+                    keywords: [...row.keywords(l10n), ...row.rowTitles(l10n)],
                     place: pane,
                     page: () => _pageOf(pane),
                   ),

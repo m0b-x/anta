@@ -8,6 +8,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
+import '../services/shell_controller.dart';
 import '../utils/settings_search.dart';
 import 'automation_id.dart';
 import 'form_rows.dart';
@@ -20,8 +21,12 @@ class PaneSearch extends InheritedNotifier<ValueListenable<SettingsQuery>> {
   const PaneSearch({
     super.key,
     required ValueListenable<SettingsQuery> query,
+    required this.rows,
     required super.child,
   }) : super(notifier: query);
+
+  /// Where [queryFor] leaves what the page lists.
+  final PaneRows rows;
 
   /// Whether the field beside the pane searches [context]'s page too. Never on
   /// the phone.
@@ -37,27 +42,40 @@ class PaneSearch extends InheritedNotifier<ValueListenable<SettingsQuery>> {
     List<SettingsSectionData> sections, {
     SettingsQuery own = SettingsQuery.empty,
   }) {
-    final beside = context
-        .dependOnInheritedWidgetOfExactType<PaneSearch>()
-        ?.notifier
-        ?.value;
-    if (beside == null || beside.isEmpty || own.isNotEmpty) return own;
-    final hasMatch = sections.any(
-      (section) =>
-          section.entries.isNotEmpty &&
-          (matchesSettingsQuery(beside, [section.title]) ||
-              section.entries.any(
-                (entry) =>
-                    matchSettingsEntry(
-                      beside,
-                      title: entry.title,
-                      description: entry.description,
-                      keywords: entry.keywords,
-                    ) !=
-                    null,
-              )),
-    );
-    return hasMatch ? beside : SettingsQuery.empty;
+    final search = context.dependOnInheritedWidgetOfExactType<PaneSearch>();
+    if (search == null) return own;
+    final beside = search.notifier!.value;
+    search.rows._keep(context, sections, beside);
+    if (beside.isEmpty || own.isNotEmpty) return own;
+    return SettingsSectionList.hasMatch(sections, beside)
+        ? beside
+        : SettingsQuery.empty;
+  }
+}
+
+/// What the pages of the pane list, each by [PaneSearch.queryFor]: the column
+/// keeps the row of a page that shows a match (G47), and no one but the page
+/// knows its rows. Tells once they answer the words in the field differently.
+class PaneRows extends ChangeNotifier {
+  final Expando<List<SettingsSectionData>> _rows = Expando();
+
+  bool hasMatch(ColumnEntry page, SettingsQuery query) =>
+      SettingsSectionList.hasMatch(_rows[page] ?? const [], query);
+
+  void _keep(
+    BuildContext context,
+    List<SettingsSectionData> sections,
+    SettingsQuery query,
+  ) {
+    final page = ShellSeat.of(context)?.seat.entry;
+    if (page == null) return;
+    final had = hasMatch(page, query);
+    _rows[page] = sections;
+    if (query.isEmpty || had == hasMatch(page, query)) return;
+    // The column is built before the page is.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) notifyListeners();
+    });
   }
 }
 
@@ -87,8 +105,10 @@ class SettingsSearchField extends StatefulWidget {
 
   /// The height the field lays out at under [context]'s text scale, for a
   /// host that pins it in a fixed-extent header (Markdown shortcuts): its
-  /// text line plus the air that makes 48 dp at 1.0, never under 48.
+  /// text line plus the air that makes 48 dp at 1.0, never under 48; in a
+  /// pane the one height of a [PaneSearchField].
   static double heightFor(BuildContext context) {
+    if (PaneSearch.isAround(context)) return ShellMetrics.searchFieldHeight;
     final line =
         MediaQuery.textScalerOf(context).scale(FormMetrics.labelSize) *
         FormMetrics.labelLineHeight /
@@ -243,6 +263,7 @@ class PaneSearchField extends StatelessWidget {
     required this.identifier,
     required this.onChanged,
     this.onEnter,
+    this.onLeave,
   });
 
   final TextEditingController controller;
@@ -254,20 +275,37 @@ class PaneSearchField extends StatelessWidget {
   /// Goes to what was found, by Return or ↓; null where the keys stay.
   final VoidCallback? onEnter;
 
-  /// Escape clears the words first, and only then is the panel's. It is the
-  /// press that counts: no repeat of a key held down comes here.
+  /// Takes the keys from the empty field, by Escape; null where the page
+  /// around it does.
+  final VoidCallback? onLeave;
+
+  /// Escape clears the words first and then leaves the field: it is the
+  /// panel's from outside one alone (G46). It is the press that counts: no
+  /// repeat of a key held down comes here. And whatever is pressed while an
+  /// input method composes is that method's, and neither a shortcut's nor the
+  /// panel's.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final TextEditingValue(:text, :composing) = controller.value;
-    if (event is! KeyDownEvent || composing.isValid && !composing.isCollapsed) {
-      return KeyEventResult.ignored;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
     }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    // With one of these, ↓ and Return are the caret's.
+    final isAlone =
+        !keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape when text.isNotEmpty:
         _clear();
+      case LogicalKeyboardKey.escape:
+        (onLeave ?? focusNode.unfocus)();
       case LogicalKeyboardKey.arrowDown ||
               LogicalKeyboardKey.enter ||
               LogicalKeyboardKey.numpadEnter
-          when onEnter != null:
+          when isAlone && onEnter != null:
         onEnter!();
       default:
         return KeyEventResult.ignored;
@@ -300,30 +338,37 @@ class PaneSearchField extends StatelessWidget {
       skipTraversal: true,
       includeSemantics: false,
       onKeyEvent: _onKey,
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        textInputAction: TextInputAction.search,
-        style: style,
-        cursorHeight: caret,
-        autocorrect: false,
-        enableSuggestions: false,
-        smartDashesType: SmartDashesType.disabled,
-        smartQuotesType: SmartQuotesType.disabled,
-        decoration: InputDecoration.collapsed(
-          hintText: null,
-          hint: ExcludeSemantics(
-            child: Text(
-              hint,
-              style: style.copyWith(color: colors.onSurfaceVariant),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+      // What an input method makes of its Escape comes back as the text
+      // system's own "cancel", which is no key and would close the panel.
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => null),
+        },
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textInputAction: TextInputAction.search,
+          style: style,
+          cursorHeight: caret,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
+          decoration: InputDecoration.collapsed(
+            hintText: null,
+            hint: ExcludeSemantics(
+              child: Text(
+                hint,
+                style: style.copyWith(color: colors.onSurfaceVariant),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
+          onChanged: onChanged,
+          onEditingComplete: () {},
+          onTapOutside: (_) {},
         ),
-        onChanged: onChanged,
-        onEditingComplete: () {},
-        onTapOutside: (_) {},
       ),
     );
     return MediaQuery.withClampedTextScaling(
