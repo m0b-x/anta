@@ -479,7 +479,11 @@ class _TimePadSheetState extends State<TimePadSheet> {
             iconSize: FormMetrics.headerGlyphSize,
             icon: const Icon(Icons.backspace_outlined),
             style: MacLayout.active
-                ? ButtonStyle(side: _outline(scheme, resting: BorderSide.none))
+                ? _outlined(
+                    const ButtonStyle(),
+                    scheme,
+                    resting: BorderSide.none,
+                  )
                 : null,
             onPressed: entry.canBackspace
                 ? () => _apply((entry) => entry.backspace())
@@ -595,6 +599,27 @@ WidgetStateProperty<BorderSide> _outline(
         ),
 );
 
+/// [style] with that outline. On the Mac its focus line says alone where the
+/// keys are, as on a row: Material's grey under it goes, and the tints for the
+/// pointer and a press stay.
+ButtonStyle _outlined(
+  ButtonStyle style,
+  ColorScheme scheme, {
+  required BorderSide resting,
+}) => style.copyWith(
+  side: _outline(scheme, resting: resting),
+  overlayColor: !MacLayout.active
+      ? null
+      : WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.focused) &&
+                  !states.contains(WidgetState.hovered) &&
+                  !states.contains(WidgetState.pressed)
+              ? Colors.transparent
+              : style.overlayColor?.resolve(states),
+        ),
+);
+
 class _TimePart extends StatelessWidget {
   final String identifier;
   final String label;
@@ -626,29 +651,27 @@ class _TimePart extends StatelessWidget {
         selected: active,
         child: TextButton(
           onPressed: onPressed,
-          style:
-              TextButton.styleFrom(
-                fixedSize: PickerMetrics.timePartSize,
-                padding: EdgeInsets.zero,
-                backgroundColor: active
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHighest,
-                foregroundColor: foreground,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    PickerMetrics.timePartRadius,
-                  ),
-                ),
-              ).copyWith(
-                side: _outline(
-                  scheme,
-                  resting: BorderSide(
-                    color: active ? scheme.primary : Colors.transparent,
-                    width: PickerMetrics.timePartLineWidth,
-                  ),
+          style: _outlined(
+            TextButton.styleFrom(
+              fixedSize: PickerMetrics.timePartSize,
+              padding: EdgeInsets.zero,
+              backgroundColor: active
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerHighest,
+              foregroundColor: foreground,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  PickerMetrics.timePartRadius,
                 ),
               ),
+            ),
+            scheme,
+            resting: BorderSide(
+              color: active ? scheme.primary : Colors.transparent,
+              width: PickerMetrics.timePartLineWidth,
+            ),
+          ),
           child: Semantics(
             label: '$label, $shown',
             excludeSemantics: true,
@@ -747,36 +770,32 @@ class _PadKey extends StatelessWidget {
       identifier: identifier,
       child: FilledButton(
         onPressed: onPressed,
-        style:
-            FilledButton.styleFrom(
-              backgroundColor: background,
-              foregroundColor: foreground,
-              disabledBackgroundColor: background.withValues(alpha: 0.45),
-              disabledForegroundColor: foreground.withValues(alpha: 0.3),
-              minimumSize: Size.fromHeight(height),
-              padding: EdgeInsets.zero,
-              textStyle: textStyle,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              // The Mac's: macOS's own density takes 8 off the height, and
-              // Material raises a filled button under the pointer.
-              visualDensity: MacLayout.active ? VisualDensity.standard : null,
-              elevation: MacLayout.active ? 0 : null,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(
-                  PickerMetrics.timeKeyRadius,
-                ),
-              ),
-            ).copyWith(
-              side: _outline(
-                scheme,
-                resting: tone == _KeyTone.periodSuggested
-                    ? BorderSide(
-                        color: scheme.primary,
-                        width: PickerMetrics.timePartLineWidth,
-                      )
-                    : BorderSide.none,
-              ),
+        style: _outlined(
+          FilledButton.styleFrom(
+            backgroundColor: background,
+            foregroundColor: foreground,
+            disabledBackgroundColor: background.withValues(alpha: 0.45),
+            disabledForegroundColor: foreground.withValues(alpha: 0.3),
+            minimumSize: Size.fromHeight(height),
+            padding: EdgeInsets.zero,
+            textStyle: textStyle,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            // The Mac's: macOS's own density takes 8 off the height, and
+            // Material raises a filled button under the pointer.
+            visualDensity: MacLayout.active ? VisualDensity.standard : null,
+            elevation: MacLayout.active ? 0 : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(PickerMetrics.timeKeyRadius),
             ),
+          ),
+          scheme,
+          resting: tone == _KeyTone.periodSuggested
+              ? BorderSide(
+                  color: scheme.primary,
+                  width: PickerMetrics.timePartLineWidth,
+                )
+              : BorderSide.none,
+        ),
         child: semanticsLabel == null
             ? text
             : Semantics(

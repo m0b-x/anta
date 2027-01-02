@@ -12,6 +12,7 @@ import '../utils/single_line_width.dart';
 import 'automation_id.dart';
 import 'calendar_toolbar.dart' show toolbarFocusLine;
 import 'focus_ring.dart';
+import 'form_sheet_presenter.dart' show TintedSheetAnchor;
 
 /// The Mac Calendar's row over its grid, in the place of the calendar
 /// package's header: the month's name, which opens Pick a date, the month's
@@ -162,7 +163,10 @@ class CalendarMonthHeader extends StatelessWidget {
           child: Row(
             children: [
               Flexible(
-                child: Builder(
+                child: TintedSheetAnchor(
+                  borderRadius: BorderRadius.circular(
+                    ShellMetrics.toolbarButtonRadius,
+                  ),
                   builder: (context) => _title(
                     context,
                     l10n,

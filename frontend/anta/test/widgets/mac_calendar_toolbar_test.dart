@@ -1478,6 +1478,7 @@ void main() {
     for (final (name, id) in [
       ('Filter', SemanticsIds.calendarFilterOpen),
       ('Saved filters', SemanticsIds.calendarSavedFiltersOpen),
+      ("the month's title", SemanticsIds.calendarMonthTitle),
     ]) {
       testWidgets('$name is tinted until that closes', (tester) async {
         await calendar.pump(tester);

@@ -637,7 +637,7 @@ final List<_Size> _sizes = [
     'PickerMetrics.timeSuggestedAlpha',
     () => PickerMetrics.timeSuggestedAlpha,
     0.45,
-    0.55,
+    0.62,
   ),
 ];
 

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -7,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/picker_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/services/settings_service.dart';
@@ -18,6 +21,7 @@ import 'package:anta/widgets/time_pad_sheet.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/painted_color.dart';
 import 'support/window_guidelines.dart';
 
 /// The time pad as the Mac has it: a small window beside its row, with keys for
@@ -677,9 +681,75 @@ void main() {
     });
   });
 
+  testWidgets('a control with the keys has no grey under its line', (
+    tester,
+  ) async {
+    Color? fill(String id, WidgetState state) => tester
+        .widget<InkWell>(
+          find.descendant(of: byId(id), matching: find.byType(InkWell)),
+        )
+        .overlayColor!
+        .resolve({state});
+    const controls = [
+      SemanticsIds.timePadHour,
+      SemanticsIds.timePadMinute,
+      SemanticsIds.timePadBackspace,
+      SemanticsIds.timePadOnTheHour,
+      SemanticsIds.timePadAm,
+      SemanticsIds.timePadPm,
+    ];
+    useMacLayout(tester);
+    await open(tester, use24h: false);
+    for (final id in [...controls, SemanticsIds.timePadDigit(5)]) {
+      expect(fill(id, WidgetState.focused), Colors.transparent, reason: id);
+      expect(fill(id, WidgetState.hovered)!.a, greaterThan(0), reason: id);
+      expect(fill(id, WidgetState.pressed)!.a, greaterThan(0), reason: id);
+    }
+    final ground = tester.getRect(digit(5)).centerLeft + const Offset(8, 0);
+    final atRest = await paintedColor(tester, ground);
+    await tabTo(tester, SemanticsIds.timePadDigit(5));
+    expect(await paintedColor(tester, ground), isSameColorAs(atRest));
+  });
+
+  testWidgets('a key of the phone\'s keeps Material\'s fill for the keys', (
+    tester,
+  ) async {
+    await open(tester);
+    final overlay = tester
+        .widget<InkWell>(
+          find.descendant(of: digit(5), matching: find.byType(InkWell)),
+        )
+        .overlayColor!;
+    expect(
+      overlay.resolve({WidgetState.focused}),
+      isSameColorAs(AppTheme.lightScheme.onSurface.withValues(alpha: 0.1)),
+    );
+  });
+
+  test('the half it would take is as faint as 4.5 : 1 lets it be', () {
+    double contrast(ColorScheme scheme, double alpha) =>
+        MarkerContrast.contrastRatio(
+          Color.alphaBlend(
+            scheme.onSurface.withValues(alpha: alpha),
+            scheme.pageGround,
+          ).computeLuminance(),
+          scheme.pageGround.computeLuminance(),
+        );
+    double weakest(double alpha) => [
+      for (final scheme in [AppTheme.lightScheme, AppTheme.darkScheme])
+        contrast(scheme, alpha),
+    ].reduce(math.min);
+    expect(PickerMetrics.timeSuggestedAlpha, 0.45);
+    MacLayout.debugActive = true;
+    final alpha = PickerMetrics.timeSuggestedAlpha;
+    MacLayout.debugActive = null;
+    expect(weakest(alpha), greaterThanOrEqualTo(4.5));
+    expect(weakest(alpha - 0.01), lessThan(4.5));
+  });
+
   for (final dark in [false, true]) {
-    testWidgets('the old value and the half it would take are read at 3 : 1, '
-        'on the ground of a key, ${dark ? 'dark' : 'light'}', (tester) async {
+    testWidgets('the old value is read at 3 : 1 and the half it would take at '
+        '4.5 : 1, ${dark ? 'dark' : 'light'}', (tester) async {
       useMacLayout(tester);
       await open(tester, use24h: false, dark: dark);
       final scheme = dark ? AppTheme.darkScheme : AppTheme.lightScheme;
@@ -701,8 +771,7 @@ void main() {
           .map((text) => text.style?.color)
           .nonNulls
           .single;
-      expect(half.a, closeTo(0.55, 0.01));
-      expect(contrast(half, scheme.pageGround), greaterThanOrEqualTo(3));
+      expect(contrast(half, scheme.pageGround), greaterThanOrEqualTo(4.5));
       for (final id in [SemanticsIds.timePadDigit(5), SemanticsIds.timePadPm]) {
         expect(material(tester, id).color, scheme.surfaceContainerHighest);
       }

@@ -128,8 +128,10 @@ abstract final class PickerMetrics {
   static double get timeKeyMaxTextScale =>
       MacLayout.active ? maxTextScale : 1.4;
 
-  /// The half of the day beside the time while the pad only suggests it.
-  static double get timeSuggestedAlpha => MacLayout.active ? 0.55 : 0.45;
+  /// The half of the day beside the time while the pad only suggests it: as
+  /// faint as 4.5 : 1 lets it be on the sheet's ground in light. The phone's is
+  /// 2.8 : 1, and the gate is the owner's to lift.
+  static double get timeSuggestedAlpha => MacLayout.active ? 0.62 : 0.45;
 
   /// The lines of what is wrong with a typed date, at the larger text zooms.
   static const int typedErrorLines = 2;
