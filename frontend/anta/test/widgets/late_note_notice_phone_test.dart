@@ -1691,6 +1691,87 @@ void main() {
     });
   }
 
+  for (final isUpperStored in const [false, true]) {
+    testWidgets(
+      'a delete under two pages of a note, the lower with a text that '
+      'could not be stored and the upper with one that '
+      '${isUpperStored ? 'is' : 'could not be either'}, is claimed by neither, '
+      'and each text is kept',
+      (tester) async {
+        try {
+          await app.pumpPhone(tester);
+          final below = await app.openNote(tester, id: 'a');
+          await below.type(tester, ' one');
+          app.shelf.failsUpdates = true;
+          final above = await app.openNote(
+            tester,
+            id: 'a',
+            from: find.byType(OptimizedNoteEditorPage),
+          );
+          // The tries of the page below run out while the disk fails.
+          await tester.pump(const Duration(seconds: 16));
+          await settle(tester);
+          app.shelf.failsUpdates = !isUpperStored;
+          await above.type(tester, ' two');
+          await tester.pump(const Duration(seconds: 6));
+          await settle(tester);
+
+          expect(OpenNoteRegistry.claimsConflictFiling('a'), isFalse);
+          // What the engine files then, from the row that the delete empties.
+          final keptByEngine = app.shelf.bodyOf('a');
+          expect(keptByEngine, isUpperStored ? 'alpha two' : 'alpha');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          app.shelf.failsUpdates = false;
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(above.isMounted, !isUpperStored);
+          if (!isUpperStored) {
+            unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+            await SeatedEditorHarness.settleUntil(
+              tester,
+              () => !above.isMounted,
+            );
+          }
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(below.text, 'alpha one');
+          expect(
+            app.shelf.createdBodies,
+            unorderedEquals(['alpha one', if (!isUpperStored) 'alpha two']),
+          );
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'a large note deleted on another device while its lines are being '
+    'split leaves with its page, where nothing was given to keep',
+    (tester) async {
+      final large = 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5);
+      app.shelf.put('a', large, title: 'Title of a');
+      try {
+        await app.pumpPhone(tester);
+        final load = app.shelf.heldReads = Completer<void>();
+        final editor = await app.openNote(tester, id: 'a', loaded: false);
+        await settle(tester);
+        app.shelf.heldReads = null;
+        load.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(editor.isReady, isFalse);
+        app.shelf.mergeDelete('a');
+        await SeatedEditorHarness.settleUntil(tester, () => !editor.isMounted);
+        expect(find.text(l10n.syncNoteDeletedElsewhere), findsOneWidget);
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(app.shelf.live, {'b': 'beta'});
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    },
+  );
+
   for (final (isNamed, isLarge) in const [
     (true, false),
     (false, false),
