@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart';
+
 import '../core/mac_layout.dart';
 import 'chart_limits.dart';
 
@@ -405,6 +407,20 @@ abstract final class ChartMetrics {
   /// A range chip is never narrower than its 48 dp target: "1Y" and "All"
   /// measured 45, and the gap between two chips is not a place to aim at.
   static const double rangeChipMinWidth = 48;
+
+  /// A segment of the Mac toolbar's range switch, and the least one is where
+  /// the detail is narrow; a label that needs more has it.
+  static const double rangeSegmentWidth = 64;
+  static const double rangeSegmentMinWidth = 40;
+
+  /// A cut title narrower than this names nothing, and the Mac's toolbar leaves
+  /// it out: the list beside it says which chart is open.
+  static const double titleMinWidth = 56;
+
+  /// Around the period under the Mac's toolbar, and between its chip and the
+  /// arrows.
+  static const EdgeInsets periodPadding = EdgeInsets.only(top: 4, bottom: 8);
+  static const double periodGap = 6;
 
   /// The window line's side padding (`timeframe.md` §2): with the arrows'
   /// 24 dp glyph centred in its 48 dp button, the ◄ glyph's edge meets the

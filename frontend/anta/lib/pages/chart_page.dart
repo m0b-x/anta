@@ -13,6 +13,8 @@ import '../constants/app_theme.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../controllers/chart_actions.dart';
 import '../controllers/chart_setup_flow.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
@@ -29,9 +31,9 @@ import '../services/settings_service.dart';
 import '../services/shell_controller.dart';
 import '../utils/calendar_check_pattern.dart';
 import '../utils/custom_snackbar.dart';
-import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/chart_timeframe_sheet.dart';
+import '../widgets/chart_toolbar.dart';
 import '../widgets/charts/chart_words.dart';
 import '../widgets/charts/series_plot.dart';
 import '../widgets/charts/series_plot_geometry.dart';
@@ -52,8 +54,8 @@ part 'chart_page/view.dart';
 typedef ChartNoteOpener =
     Future<bool> Function(BuildContext context, ChartValueSource source);
 
-/// The one row of the bar's ⋮.
-enum _ChartAction { delete }
+/// The rows of the bar's ⋮: the phone's has Delete alone.
+enum _ChartAction { rename, up, down, delete }
 
 /// One chart's page (`docs/note-charts-specs/pages.md` §3): range chips, one
 /// card — readout, plot, facts — the notices under it, and Values.
@@ -153,8 +155,8 @@ class _ChartPageState extends State<ChartPage>
   /// The page's seat in a column of the Mac's shell; null on a route.
   ColumnSeat? get _seat => ShellSeat.of(context)?.seat;
 
-  /// The app is resumed, and no page covers this one; what the bloc was
-  /// last told of the two together.
+  /// The app is in front ([_isInFront]), and no page covers this one; what the
+  /// bloc was last told of the two together.
   bool _resumed = true;
   bool _covered = false;
   late bool _toldInFront;
@@ -189,7 +191,7 @@ class _ChartPageState extends State<ChartPage>
     final chartBloc = widget._chartBloc;
     final chartsBloc = widget._chartsBloc;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _resumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _resumed = lifecycle == null || _isInFront(lifecycle);
     _ownsChart = chartBloc == null;
     _ownsCharts = chartsBloc == null;
     // Not opened here: a launch restore pushes a note over this page before
@@ -222,9 +224,16 @@ class _ChartPageState extends State<ChartPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _resumed = state == AppLifecycleState.resumed;
+    _resumed = _isInFront(state);
     _tellInFront();
   }
+
+  /// A phone shows one app. A window of the Mac stands beside another app's
+  /// that is in use, and there a chart keeps itself current for as long as it
+  /// can be seen (K9).
+  static bool _isInFront(AppLifecycleState state) =>
+      state == AppLifecycleState.resumed ||
+      (MacLayout.active && state == AppLifecycleState.inactive);
 
   @override
   void didPushNext() {
@@ -332,24 +341,92 @@ class _ChartPageState extends State<ChartPage>
     }
   }
 
-  /// Asks first, as the Vocabularies page does; a delete the store took
-  /// leaves at once, and the list relisting without it then finds the page
-  /// already leaving.
+  /// A delete the store took leaves at once, and the list relisting without it
+  /// then finds the page already leaving.
   Future<void> _delete() async {
-    final l10n = AppLocalizations.of(context)!;
-    final shown = _chart.state.chart;
-    final confirmed = await AppDialogs.confirm(
+    final deleted = await ChartActions.delete(
       context,
-      title: l10n.chartDeleteTitle,
-      content: l10n.chartDeleteBody(chartTitleOf(shown, l10n)),
-      confirmText: l10n.delete,
-      icon: Icons.delete_rounded,
-      isDestructive: true,
+      charts: _charts,
+      chart: _chart.state.chart,
     );
-    if (!confirmed || !mounted || _charts.isClosed) return;
-    final done = Completer<bool>();
-    _charts.add(ChartsDeleteRequested(shown.id, done: done));
-    if (await done.future && mounted) _leave();
+    if (!mounted) return;
+    if (deleted ?? false) {
+      _leave();
+    } else if (MacLayout.active) {
+      await ChartActions.sayIfRefused(context, Future.value(deleted));
+    }
+  }
+
+  /// The Mac's ⋮: what the chart's row in the list has beside the phone's
+  /// Delete. Its items stay and go dim, for the list may be away.
+  Future<void> _openMore(BuildContext anchor) async {
+    final l10n = AppLocalizations.of(context)!;
+    final id = widget.chart.id;
+    int placeIn(List<SavedChart> shown) =>
+        shown.indexWhere((chart) => chart.id == id);
+    final shown = ChartActions.shownIn(_charts);
+    final at = placeIn(shown);
+    final action = await showFormMenu<_ChartAction>(
+      anchor,
+      isChoice: false,
+      selected: null,
+      menuWidth: FormMetrics.menuWidth,
+      items: [
+        FormMenuItem(
+          value: _ChartAction.rename,
+          label: l10n.rename,
+          icon: Icons.drive_file_rename_outline_rounded,
+          identifier: SemanticsIds.chartMoreRename,
+          enabled: at >= 0,
+        ),
+        FormMenuItem(
+          value: _ChartAction.up,
+          label: l10n.vocabularyMoveUp,
+          icon: Icons.arrow_upward_rounded,
+          identifier: SemanticsIds.chartMoreUp,
+          enabled: at > 0,
+        ),
+        FormMenuItem(
+          value: _ChartAction.down,
+          label: l10n.vocabularyMoveDown,
+          icon: Icons.arrow_downward_rounded,
+          identifier: SemanticsIds.chartMoreDown,
+          enabled: at >= 0 && at < shown.length - 1,
+        ),
+        FormMenuItem(
+          value: _ChartAction.delete,
+          label: l10n.delete,
+          icon: Icons.delete_outline_rounded,
+          identifier: SemanticsIds.chartDelete,
+          color: Theme.of(context).colorScheme.error,
+          dividerBefore: true,
+        ),
+      ],
+    );
+    if (action == null || !mounted) return;
+    // Looked for again: a pull may have moved it under the open menu.
+    final now = ChartActions.shownIn(_charts);
+    final from = placeIn(now);
+    switch (action) {
+      case _ChartAction.rename when from >= 0:
+        await ChartActions.sayIfRefused(
+          context,
+          ChartActions.rename(context, charts: _charts, chart: now[from]),
+        );
+      case _ChartAction.up || _ChartAction.down when from >= 0:
+        await ChartActions.sayIfRefused(
+          context,
+          ChartActions.move(
+            _charts,
+            from,
+            action == _ChartAction.up ? from - 1 : from + 1,
+          ),
+        );
+      case _ChartAction.delete:
+        await _delete();
+      case _:
+        break;
+    }
   }
 
   /// A view, not a write: the chart keeps the range it opens on, and this
@@ -487,7 +564,7 @@ class _ChartPageState extends State<ChartPage>
     return view;
   }
 
-  List<Widget> _actions(AppLocalizations l10n) => [
+  List<Widget> _actions(AppLocalizations l10n, {required bool isSeated}) => [
     AutomationId(
       identifier: SemanticsIds.chartEdit,
       child: IconButton(
@@ -499,36 +576,82 @@ class _ChartPageState extends State<ChartPage>
     ),
     AutomationId(
       identifier: SemanticsIds.chartMore,
-      child: PopupMenuButton<_ChartAction>(
-        tooltip: l10n.chartActions,
-        icon: const Icon(Icons.more_vert),
-        iconSize: AppBarMetrics.glyphSize,
-        constraints: BoxConstraints(
-          minWidth: AppTheme.menuWidth,
-          maxWidth: AppTheme.menuMaxWidth,
-        ),
-        onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
-        onSelected: (_) => unawaited(_delete()),
-        itemBuilder: (context) => [
-          PopupMenuItem<_ChartAction>(
-            value: _ChartAction.delete,
-            height: AppTheme.menuItemHeight,
-            child: FormMenuItemRow(
-              identifier: SemanticsIds.chartDelete,
-              icon: Icons.delete_outline_rounded,
-              label: l10n.delete,
-              color: Theme.of(context).colorScheme.error,
-            ),
-          ),
-        ],
-      ),
+      child: isSeated
+          ? Builder(
+              builder: (anchor) => IconButton(
+                tooltip: l10n.chartActions,
+                iconSize: AppBarMetrics.glyphSize,
+                icon: const Icon(Icons.more_vert),
+                onPressed: () => unawaited(_openMore(anchor)),
+              ),
+            )
+          : _deleteMenu(l10n),
     ),
   ];
+
+  Widget _deleteMenu(AppLocalizations l10n) => PopupMenuButton<_ChartAction>(
+    tooltip: l10n.chartActions,
+    icon: const Icon(Icons.more_vert),
+    iconSize: AppBarMetrics.glyphSize,
+    constraints: BoxConstraints(
+      minWidth: AppTheme.menuWidth,
+      maxWidth: AppTheme.menuMaxWidth,
+    ),
+    onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
+    onSelected: (_) => unawaited(_delete()),
+    itemBuilder: (context) => [
+      PopupMenuItem<_ChartAction>(
+        value: _ChartAction.delete,
+        height: AppTheme.menuItemHeight,
+        child: FormMenuItemRow(
+          identifier: SemanticsIds.chartDelete,
+          icon: Icons.delete_outline_rounded,
+          label: l10n.delete,
+          color: Theme.of(context).colorScheme.error,
+        ),
+      ),
+    ],
+  );
+
+  /// In a column the ranges are the toolbar's, at the start of no row under it.
+  PreferredSizeWidget _bar(
+    BuildContext context,
+    ChartState state,
+    AppLocalizations l10n, {
+    required bool isSeated,
+  }) {
+    final title = chartTitleOf(state.chart, l10n);
+    final actions = _actions(l10n, isSeated: isSeated);
+    if (!isSeated) {
+      return SettingsAppBar(
+        title: title,
+        identifier: SemanticsIds.chartTitle,
+        actions: actions,
+      );
+    }
+    return UnifiedAppBar.main(
+      backgroundColor: Theme.of(context).colorScheme.pageGround,
+      pageTitle: title,
+      excludeHeaderSemantics: true,
+      labelsBack: ChartToolbar.hasRoomForBackLabel(
+        context,
+        actionCount: actions.length,
+      ),
+      title: ChartToolbar(
+        title: title,
+        range: state.range,
+        onRange: _pickRange,
+        actionCount: actions.length,
+      ),
+      actions: actions,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
+    final isSeated = _seat != null;
     return RouteSubscription(
       observer: this,
       onRoute: _onRoute,
@@ -544,15 +667,12 @@ class _ChartPageState extends State<ChartPage>
               // The body pads itself by the larger of the keyboard and the
               // system inset, as the check's page does.
               resizeToAvoidBottomInset: false,
-              appBar: SettingsAppBar(
-                title: chartTitleOf(state.chart, l10n),
-                identifier: SemanticsIds.chartTitle,
-                actions: _actions(l10n),
-              ),
+              appBar: _bar(context, state, l10n, isSeated: isSeated),
               body: Semantics(
                 container: true,
                 identifier: SemanticsIds.chartBody,
                 child: _ChartBody(
+                  isSeated: isSeated,
                   view: view,
                   cursor: _cursor,
                   lineTemplates: _lineTemplatesOf(l10n, view.today),
@@ -580,6 +700,7 @@ class _ChartPageState extends State<ChartPage>
 /// boxes, and Values as a lazy list over the view's flat index.
 class _ChartBody extends StatelessWidget {
   const _ChartBody({
+    required this.isSeated,
     required this.view,
     required this.cursor,
     required this.lineTemplates,
@@ -591,6 +712,9 @@ class _ChartBody extends StatelessWidget {
     required this.onOpenDay,
   });
 
+  /// Whether the page is in a column of the Mac's shell, whose toolbar has the
+  /// ranges.
+  final bool isSeated;
   final _ChartView view;
   final ValueNotifier<int?> cursor;
   final List<String> lineTemplates;
@@ -619,52 +743,64 @@ class _ChartBody extends StatelessWidget {
           MediaQuery.viewPaddingOf(context).bottom,
         );
     final entries = view.values;
+    final inset = isSeated
+        ? ShellMetrics.toolbarDetailPadding.start
+        : RowMetrics.groupInset;
     return CustomScrollView(
       slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: RowMetrics.groupInset,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Wrap(
-              spacing: FormMetrics.chipSpacing,
-              children: [
-                for (final range in ChartRange.presets)
-                  _RangeChip(
-                    label: chartRangeShort(l10n, range),
-                    spoken: chartRangeSpoken(l10n, range),
-                    identifier: _chipIds[range]!,
-                    selected: view.state.range == range,
-                    onTap: () => onRange(range),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        // The page's width, outside the chips' inset: the ◄ glyph lines up
-        // with the first chip.
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ChartMetrics.windowLineInset,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: _WindowLine(
+        if (isSeated)
+          SliverToBoxAdapter(
+            child: _PeriodGroup(
               view: view,
               templates: lineTemplates,
               onStep: onStep,
               onTimeframe: onTimeframe,
             ),
+          )
+        else ...[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: RowMetrics.groupInset,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Wrap(
+                spacing: FormMetrics.chipSpacing,
+                children: [
+                  for (final range in ChartRange.presets)
+                    _RangeChip(
+                      label: chartRangeShort(l10n, range),
+                      spoken: chartRangeSpoken(l10n, range),
+                      identifier: _chipIds[range]!,
+                      selected: view.state.range == range,
+                      onTap: () => onRange(range),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
+          // The page's width, outside the chips' inset: the ◄ glyph lines up
+          // with the first chip.
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ChartMetrics.windowLineInset,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: _WindowLine(
+                view: view,
+                templates: lineTemplates,
+                onStep: onStep,
+                onTimeframe: onTimeframe,
+              ),
+            ),
+          ),
+        ],
         SliverPadding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: RowMetrics.groupInset,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: inset),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: FormMetrics.bodyTop),
+                if (!isSeated) const SizedBox(height: FormMetrics.bodyTop),
                 _ChartCard(
                   view: view,
                   cursor: cursor,
@@ -683,9 +819,7 @@ class _ChartBody extends StatelessWidget {
         ),
         if (entries.isNotEmpty)
           SliverPadding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: RowMetrics.groupInset,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: inset),
             sliver: SliverSemantics(
               container: true,
               identifier: SemanticsIds.chartValues,
@@ -703,6 +837,45 @@ class _ChartBody extends StatelessWidget {
       ],
     );
   }
+}
+
+/// [_WindowLine] under the Mac's toolbar: one group in the middle of the detail,
+/// with its arrows at the chip and not at the page's edges. They stand still
+/// too, for the chip's slot is as wide as the widest window it may say.
+class _PeriodGroup extends StatelessWidget {
+  const _PeriodGroup({
+    required this.view,
+    required this.templates,
+    required this.onStep,
+    required this.onTimeframe,
+  });
+
+  final _ChartView view;
+  final List<String> templates;
+  final ValueChanged<int> onStep;
+  final VoidCallback onTimeframe;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: ChartMetrics.periodPadding.add(
+      EdgeInsets.symmetric(horizontal: ShellMetrics.toolbarDetailPadding.start),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: ChartMetrics.periodGap,
+      children: [
+        _WindowArrow(view: view, direction: -1, onStep: onStep),
+        Flexible(
+          child: _WindowChip(
+            view: view,
+            templates: templates,
+            onTimeframe: onTimeframe,
+          ),
+        ),
+        _WindowArrow(view: view, direction: 1, onStep: onStep),
+      ],
+    ),
+  );
 }
 
 /// The line under the chips (`timeframe.md` §2, L45–L50): ◄ · the window's
@@ -724,6 +897,73 @@ class _WindowLine extends StatelessWidget {
   final VoidCallback onTimeframe;
 
   @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      _WindowArrow(view: view, direction: -1, onStep: onStep),
+      Expanded(
+        child: Center(
+          child: _WindowChip(
+            view: view,
+            templates: templates,
+            onTimeframe: onTimeframe,
+          ),
+        ),
+      ),
+      _WindowArrow(view: view, direction: 1, onStep: onStep),
+    ],
+  );
+}
+
+/// ◄ or ►: disabled in place where the chart has nothing further on.
+class _WindowArrow extends StatelessWidget {
+  const _WindowArrow({
+    required this.view,
+    required this.direction,
+    required this.onStep,
+  });
+
+  final _ChartView view;
+
+  /// -1 for the window before, 1 for the one after.
+  final int direction;
+  final ValueChanged<int> onStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = view.l10n;
+    final isBack = direction < 0;
+    return AutomationId(
+      identifier: isBack
+          ? SemanticsIds.chartWindowPrevious
+          : SemanticsIds.chartWindowNext,
+      child: IconButton(
+        icon: Icon(
+          isBack ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+        ),
+        iconSize: FormMetrics.periodNavGlyphSize,
+        tooltip: isBack ? l10n.chartTimeframePrevious : l10n.chartTimeframeNext,
+        onPressed: (isBack ? view.canStepBack : view.canStepForward)
+            ? () => onStep(direction)
+            : null,
+      ),
+    );
+  }
+}
+
+/// The window's days as the Custom chip, in a slot as large as all of
+/// [templates].
+class _WindowChip extends StatelessWidget {
+  const _WindowChip({
+    required this.view,
+    required this.templates,
+    required this.onTimeframe,
+  });
+
+  final _ChartView view;
+  final List<String> templates;
+  final VoidCallback onTimeframe;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = view.l10n;
     final custom = view.state.range == ChartRange.custom;
@@ -741,51 +981,24 @@ class _WindowLine extends StatelessWidget {
       onTap: onTimeframe,
       glyph: glyph,
     );
-    return Row(
-      children: [
-        AutomationId(
-          identifier: SemanticsIds.chartWindowPrevious,
-          child: IconButton(
-            icon: const Icon(Icons.chevron_left_rounded),
-            iconSize: FormMetrics.periodNavGlyphSize,
-            tooltip: l10n.chartTimeframePrevious,
-            onPressed: view.canStepBack ? () => onStep(-1) : null,
-          ),
-        ),
-        Expanded(
-          child: Center(
-            child: FormCaptionSlot(
-              alignment: Alignment.center,
-              candidates: [
-                chipOf(view.windowLabel, selected: false),
-                for (final template in templates)
-                  chipOf(template, selected: false),
-              ],
-              child: AutomationId(
-                identifier: SemanticsIds.chartRangeCustom,
-                child: Semantics(
-                  container: true,
-                  button: true,
-                  selected: custom,
-                  label: l10n.chartTimeframeSpoken(view.windowSpoken),
-                  onTap: onTimeframe,
-                  excludeSemantics: true,
-                  child: chipOf(view.windowLabel, selected: custom),
-                ),
-              ),
-            ),
-          ),
-        ),
-        AutomationId(
-          identifier: SemanticsIds.chartWindowNext,
-          child: IconButton(
-            icon: const Icon(Icons.chevron_right_rounded),
-            iconSize: FormMetrics.periodNavGlyphSize,
-            tooltip: l10n.chartTimeframeNext,
-            onPressed: view.canStepForward ? () => onStep(1) : null,
-          ),
-        ),
+    return FormCaptionSlot(
+      alignment: Alignment.center,
+      candidates: [
+        chipOf(view.windowLabel, selected: false),
+        for (final template in templates) chipOf(template, selected: false),
       ],
+      child: AutomationId(
+        identifier: SemanticsIds.chartRangeCustom,
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: custom,
+          label: l10n.chartTimeframeSpoken(view.windowSpoken),
+          onTap: onTimeframe,
+          excludeSemantics: true,
+          child: chipOf(view.windowLabel, selected: custom),
+        ),
+      ),
     );
   }
 }

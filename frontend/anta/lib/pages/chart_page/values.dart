@@ -97,13 +97,16 @@ class _ValuesItem extends StatelessWidget {
     if (entry.header) {
       // Merged, so the flag lands on the label's own node and not on the
       // Values container above it.
-      return MergeSemantics(
-        child: Semantics(
-          header: true,
-          headingLevel: 2,
-          child: FormSectionLabel(
-            text: (byDay ? view.monthLabel : view.yearLabel).format(date),
-            trailing: l10n.chartValuesCount(entry.count),
+      return _ReadWidth(
+        max: ChartMetrics.readMaxWidth,
+        child: MergeSemantics(
+          child: Semantics(
+            header: true,
+            headingLevel: 2,
+            child: FormSectionLabel(
+              text: (byDay ? view.monthLabel : view.yearLabel).format(date),
+              trailing: l10n.chartValuesCount(entry.count),
+            ),
           ),
         ),
       );
@@ -153,7 +156,7 @@ class _ValuesItem extends StatelessWidget {
             today: view.today,
             weekStart: view.weekStart,
           );
-    return FormRowShell(
+    final row = FormRowShell(
       first: entry.first,
       last: entry.last,
       // The page's own bottom padding ends the list: the last month's gap
@@ -179,5 +182,6 @@ class _ValuesItem extends StatelessWidget {
         onTap: () => onOpenDay(entry.day),
       ),
     );
+    return _ReadWidth(max: ChartMetrics.readMaxWidth, child: row);
   }
 }

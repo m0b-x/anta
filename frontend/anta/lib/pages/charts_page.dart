@@ -11,29 +11,40 @@ import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/chart_limits.dart';
 import '../constants/row_metrics.dart';
-import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../controllers/chart_actions.dart';
 import '../controllers/chart_setup_flow.dart';
+import '../controllers/list_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
+import '../models/nav_destination.dart';
 import '../models/saved_chart.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/chart_service.dart';
-import '../utils/custom_snackbar.dart';
-import '../widgets/app_dialogs.dart';
+import '../services/shell_controller.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/charts/chart_words.dart';
 import '../widgets/charts/series_plot.dart';
+import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
+import '../widgets/cut_text_tooltip.dart';
+import '../widgets/flat_row.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/list_column_body.dart';
 import '../widgets/settings_reorder.dart';
 import '../widgets/unified_app_bars.dart';
+
+part 'charts_page/mac.dart';
 
 /// Opens a chart's page; the list's row tap and a new chart's arrival.
 typedef ChartOpener =
     Future<void> Function(BuildContext context, SavedChart chart);
 
-/// The items of a row's ⋮.
+/// The items of a row's ⋮, and of its menu on the Mac.
 enum _ChartAction { edit, rename, up, down, delete }
 
 /// The Charts list (`docs/note-charts-specs/pages.md` §2): one row per chart,
@@ -81,10 +92,7 @@ class _ChartsPageState extends State<ChartsPage> {
     super.dispose();
   }
 
-  List<SavedChart> get _shown => switch (_charts.state) {
-    ChartsReady(:final charts) => charts,
-    _ => const [],
-  };
+  List<SavedChart> get _shown => ChartActions.shownIn(_charts);
 
   /// The owner made the chart to look at it: its page opens at once.
   Future<void> _create() async {
@@ -96,80 +104,25 @@ class _ChartsPageState extends State<ChartsPage> {
   Future<void> _edit(SavedChart chart) =>
       _flow.edit(context, charts: _charts, chart: chart);
 
-  Future<void> _rename(SavedChart chart) async {
-    final l10n = AppLocalizations.of(context)!;
-    final name = await AppDialogs.textInput(
-      context,
-      title: l10n.rename,
-      initialValue: chart.name,
-      maxLength: kSavedListNameMaxLength,
-      selectAll: true,
-      allowEmpty: false,
-    );
-    if (name == null || !mounted) return;
-    final done = Completer<bool>();
-    _charts.add(ChartsRenameRequested(chart.id, name.trim(), done: done));
-    await _sayIfRefused(done.future);
-  }
+  Future<void> _rename(SavedChart chart) => ChartActions.sayIfRefused(
+    context,
+    ChartActions.rename(context, charts: _charts, chart: chart),
+  );
 
-  /// Asks first, as the Vocabularies page does.
-  Future<void> _delete(SavedChart chart) async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await AppDialogs.confirm(
-      context,
-      title: l10n.chartDeleteTitle,
-      content: l10n.chartDeleteBody(chartTitleOf(chart, l10n)),
-      confirmText: l10n.delete,
-      icon: Icons.delete_rounded,
-      isDestructive: true,
-    );
-    if (!confirmed || !mounted) return;
-    final done = Completer<bool>();
-    _charts.add(ChartsDeleteRequested(chart.id, done: done));
-    await _sayIfRefused(done.future);
-  }
+  Future<void> _delete(SavedChart chart) => ChartActions.sayIfRefused(
+    context,
+    ChartActions.delete(context, charts: _charts, chart: chart),
+  );
 
-  /// [newIndex] counts with the moved row taken out, as `onReorderItem`
-  /// reports it; the bloc shows the new order before the store writes it.
-  /// A chart made by a newer version stays where it is (§4.2: it can only
-  /// be deleted): the list gives every row its own move actions for a
-  /// screen reader, whatever the row offers, and they land here.
-  Future<void> _reorder(int oldIndex, int newIndex) async {
-    final shown = _shown;
-    if (oldIndex == newIndex ||
-        oldIndex >= shown.length ||
-        !shown[oldIndex].isReadable) {
-      return;
-    }
-    final done = Completer<bool>();
-    _charts.add(
-      ChartsReorderRequested(
-        oldIndex,
-        newIndex,
-        id: shown[oldIndex].id,
-        done: done,
-      ),
-    );
-    await _sayIfRefused(done.future);
-  }
+  Future<void> _reorder(int oldIndex, int newIndex) =>
+      ChartActions.sayIfRefused(
+        context,
+        ChartActions.move(_charts, oldIndex, newIndex),
+      );
 
   /// One slot up ([delta] -1) or down (+1): the menu's and the screen
   /// reader's way to do what the handle does.
-  Future<void> _moveBy(int index, int delta) {
-    final to = index + delta;
-    if (to < 0 || to >= _shown.length) return Future.value();
-    return _reorder(index, to);
-  }
-
-  /// A write the store did not take is said once; the list already shows
-  /// what the store holds.
-  Future<void> _sayIfRefused(Future<bool> answer) async {
-    if (await answer || !mounted) return;
-    CustomSnackbar.showError(
-      context,
-      AppLocalizations.of(context)!.chartSaveFailed,
-    );
-  }
+  Future<void> _moveBy(int index, int delta) => _reorder(index, index + delta);
 
   /// The row's second line: the values' names, then the notes it reads. The
   /// dot and the count are held to the last name by no-break spaces, so the
@@ -190,7 +143,11 @@ class _ChartsPageState extends State<ChartsPage> {
   /// The row's ⋮. Every item is always listed and disabled in place where it
   /// would do nothing, so the menu never changes shape under the finger; on a
   /// chart made by a newer version only Delete is live (§4.2).
-  Future<void> _openMenu(BuildContext anchor, String id) async {
+  ///
+  /// On the Mac it opens with a corner [at] the pointer, and leaves out what
+  /// such a chart never has (K40 of `docs/macos-counters-charts.md`).
+  Future<void> _openMenu(BuildContext anchor, String id, {Offset? at}) async {
+    final isMac = MacLayout.active;
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     // By id, not by the index the row was built with: the menu opens on
@@ -202,52 +159,61 @@ class _ChartsPageState extends State<ChartsPage> {
     final readable = chart.isReadable;
     final action = await showFormMenu<_ChartAction>(
       anchor,
+      at: at,
+      isChoice: !isMac,
       items: [
-        FormMenuItem(
-          value: _ChartAction.edit,
-          label: l10n.edit,
-          icon: Icons.edit_rounded,
-          identifier: SemanticsIds.chartMenuEdit,
-          enabled: readable,
-        ),
-        FormMenuItem(
-          value: _ChartAction.rename,
-          label: l10n.rename,
-          icon: Icons.drive_file_rename_outline_rounded,
-          identifier: SemanticsIds.chartMenuRename,
-          enabled: readable,
-        ),
-        FormMenuItem(
-          value: _ChartAction.up,
-          label: l10n.vocabularyMoveUp,
-          icon: Icons.arrow_upward_rounded,
-          identifier: SemanticsIds.chartMenuUp,
-          enabled: readable && index > 0,
-        ),
-        FormMenuItem(
-          value: _ChartAction.down,
-          label: l10n.vocabularyMoveDown,
-          icon: Icons.arrow_downward_rounded,
-          identifier: SemanticsIds.chartMenuDown,
-          enabled: readable && index < shown.length - 1,
-        ),
+        if (readable || !isMac) ...[
+          FormMenuItem(
+            value: _ChartAction.edit,
+            label: l10n.edit,
+            icon: Icons.edit_rounded,
+            identifier: SemanticsIds.chartMenuEdit,
+            enabled: readable,
+          ),
+          FormMenuItem(
+            value: _ChartAction.rename,
+            label: l10n.rename,
+            icon: Icons.drive_file_rename_outline_rounded,
+            identifier: SemanticsIds.chartMenuRename,
+            enabled: readable,
+          ),
+          FormMenuItem(
+            value: _ChartAction.up,
+            label: l10n.vocabularyMoveUp,
+            icon: Icons.arrow_upward_rounded,
+            identifier: SemanticsIds.chartMenuUp,
+            enabled: readable && index > 0,
+          ),
+          FormMenuItem(
+            value: _ChartAction.down,
+            label: l10n.vocabularyMoveDown,
+            icon: Icons.arrow_downward_rounded,
+            identifier: SemanticsIds.chartMenuDown,
+            enabled: readable && index < shown.length - 1,
+          ),
+        ],
         FormMenuItem(
           value: _ChartAction.delete,
           label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           identifier: SemanticsIds.chartMenuDelete,
           color: colorScheme.error,
+          dividerBefore: isMac && readable,
         ),
       ],
       selected: null,
       menuWidth: FormMetrics.menuWidth,
     );
     if (action == null || !mounted) return;
-    // The list can be relisted while the menu is open — a pull, a write
-    // from a note's door: the row is found again by its id, and a chart
-    // that has gone takes its menu's answer with it.
+    _act(action, chart.id);
+  }
+
+  /// The list can be relisted while the menu is open — a pull, a write from a
+  /// note's door: the row is found again by its id, and a chart that has gone
+  /// takes its menu's answer with it.
+  void _act(_ChartAction action, String id) {
     final now = _shown;
-    final at = now.indexWhere((one) => one.id == chart.id);
+    final at = now.indexWhere((one) => one.id == id);
     if (at < 0) return;
     switch (action) {
       case _ChartAction.edit:
@@ -263,8 +229,31 @@ class _ChartsPageState extends State<ChartsPage> {
     }
   }
 
+  void _retry() => _charts.add(const ChartsOpened());
+
+  List<Widget> _actions(AppLocalizations l10n) => [
+    // Null while loading or failed: the + stays where it lives,
+    // disabled in place, as the Checks bar's does.
+    BlocSelector<ChartsBloc, ChartsState, bool?>(
+      bloc: _charts,
+      selector: (state) => state is ChartsReady ? state.full : null,
+      builder: (context, full) => AutomationId(
+        identifier: SemanticsIds.chartsAdd,
+        child: IconButton(
+          tooltip: full == true
+              ? l10n.chartNewFull(ChartLimits.maxCharts)
+              : l10n.chartNew,
+          iconSize: AppBarMetrics.glyphSize,
+          icon: const Icon(Icons.add_rounded),
+          onPressed: full == false ? () => unawaited(_create()) : null,
+        ),
+      ),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) return _MacCharts(page: this);
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
@@ -274,33 +263,13 @@ class _ChartsPageState extends State<ChartsPage> {
       appBar: SettingsAppBar(
         title: l10n.charts,
         identifier: SemanticsIds.chartsTitle,
-        actions: [
-          // Null while loading or failed: the + stays where it lives,
-          // disabled in place, as the Checks bar's does.
-          BlocSelector<ChartsBloc, ChartsState, bool?>(
-            bloc: _charts,
-            selector: (state) => state is ChartsReady ? state.full : null,
-            builder: (context, full) => AutomationId(
-              identifier: SemanticsIds.chartsAdd,
-              child: IconButton(
-                tooltip: full == true
-                    ? l10n.chartNewFull(ChartLimits.maxCharts)
-                    : l10n.chartNew,
-                iconSize: AppBarMetrics.glyphSize,
-                icon: const Icon(Icons.add_rounded),
-                onPressed: full == false ? () => unawaited(_create()) : null,
-              ),
-            ),
-          ),
-        ],
+        actions: _actions(l10n),
       ),
       body: BlocBuilder<ChartsBloc, ChartsState>(
         bloc: _charts,
         builder: (context, state) => switch (state) {
           ChartsLoading() => const SizedBox.shrink(),
-          ChartsFailed() => _Failed(
-            onRetry: () => _charts.add(const ChartsOpened()),
-          ),
+          ChartsFailed() => _Failed(onRetry: _retry),
           ChartsReady(:final charts) when charts.isEmpty => _Body(
             slivers: [
               SliverPadding(
@@ -543,7 +512,8 @@ class _ChartRow extends StatelessWidget {
       color: colorScheme.onSurfaceVariant,
     );
     // Only the glyph dims: the caption says why, and dimmed text would fail
-    // contrast.
+    // contrast. The Mac's row has no glyph and dims its words, by the owner's
+    // word (K27 of `docs/macos-counters-charts.md`).
     if (!readable) {
       glyph = Opacity(opacity: FormMetrics.disabledOpacity, child: glyph);
     }
@@ -607,9 +577,7 @@ class _ChartRow extends StatelessWidget {
         type: MaterialType.card,
         clipBehavior: Clip.antiAlias,
         color: colorScheme.rowGroup,
-        borderRadius: BorderRadius.all(
-          Radius.circular(RowMetrics.groupRadius),
-        ),
+        borderRadius: BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
         child: row,
       );
     }
