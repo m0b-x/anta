@@ -717,13 +717,13 @@ class _EventEditorSheetState extends _EventEditorState
                           if (!widget.sandbox)
                             ListenableBuilder(
                               listenable: _titleController,
-                              builder: (context, _) => FormActionRow(
+                              builder: (row, _) => FormActionRow(
                                 glyph: Icons.bookmark_add_outlined,
                                 identifier: SemanticsIds.eventSaveAsTemplate,
                                 label: l10n.saveAsTemplate,
                                 onTap: _titleController.text.trim().isEmpty
                                     ? null
-                                    : _onSaveAsTemplate,
+                                    : () => _onSaveAsTemplate(row),
                               ),
                             ),
                           if (_isEditing)
@@ -732,7 +732,7 @@ class _EventEditorSheetState extends _EventEditorState
                               identifier: SemanticsIds.eventDelete,
                               label: l10n.deleteEvent,
                               destructive: true,
-                              onTap: _onDelete,
+                              onOpen: (_) => _onDelete(),
                             ),
                         ],
                       ),

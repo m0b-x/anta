@@ -15,11 +15,14 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/widgets/event_description_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
+import 'package:anta/widgets/event_template_editor_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/modern_editor_wrapper.dart';
@@ -36,7 +39,8 @@ import 'support/layout_errors.dart';
 ///
 /// **Platform trap.** The fork resolves its platform flags once per test
 /// process, so they are read under the macOS override before any editor is
-/// built, and the phone's cases stay in `event_editor_sheet_description_test`.
+/// built, and the phone's cases stay in `event_editor_sheet_description_test`;
+/// the two here say that a rule of the Mac's leaves, or cures, the phone.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -47,6 +51,8 @@ void main() {
 
   late AppDatabase db;
   late MarkdownBarBloc bar;
+  late MarkdownBarBloc loadedBar;
+  late _ReadingBar reading;
 
   setUpAll(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -60,13 +66,16 @@ void main() {
     SettingsService.reset();
     db = await openTestDatabase();
     SettingsService.forTesting(db);
-    bar = MarkdownBarBloc(barService: await MarkdownBarService.forTesting(db))
+    final service = await MarkdownBarService.forTesting(db);
+    bar = loadedBar = MarkdownBarBloc(barService: service)
       ..add(const LoadMarkdownBar());
     await bar.stream.firstWhere((state) => state is MarkdownBarLoaded);
+    reading = _ReadingBar(service);
   });
 
   tearDown(() async {
-    await bar.close();
+    await loadedBar.close();
+    await reading.close();
     MarkdownBarService.reset();
     SettingsService.reset();
     await db.close();
@@ -76,6 +85,7 @@ void main() {
     (widget) => widget is Semantics && widget.properties.identifier == id,
   );
   final panel = byId(SemanticsIds.panel);
+  final question = find.text('Unsaved changes');
   final header = find.byType(FormSheetHeader);
   final editor = find.byType(CodeEditor);
   final formattingBar = find.byType(MarkdownBar);
@@ -95,7 +105,14 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool isDark = false,
+    bool isPhone = false,
+    List<NavigatorObserver> observers = const [],
   }) async {
+    if (isPhone) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+    }
     await tester.pumpWidget(
       BlocProvider<MarkdownBarBloc>.value(
         value: bar,
@@ -104,6 +121,7 @@ void main() {
           locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          navigatorObservers: observers,
           builder: (context, child) => MediaQuery.withClampedTextScaling(
             minScaleFactor: zoom,
             maxScaleFactor: zoom,
@@ -122,7 +140,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(panel, findsOneWidget);
+    expect(panel, isPhone ? findsNothing : findsOneWidget);
   }
 
   Future<void> openForm(
@@ -132,11 +150,15 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool isDark = false,
+    bool isPhone = false,
+    ShareAvailability share = const ShareNotPaired(),
+    List<NavigatorObserver> observers = const [],
   }) => openApp(
     tester,
     (context) => EventEditorSheet.show(
       context,
       defaultDate: DateTime.utc(2026, 8, 20),
+      shareAvailability: share,
       initialEvent: description == null
           ? null
           : CalendarEvent(
@@ -151,6 +173,63 @@ void main() {
     locale: locale,
     zoom: zoom,
     isDark: isDark,
+    isPhone: isPhone,
+    observers: observers,
+  );
+
+  /// The description in a panel of its own.
+  Future<void> openText(
+    WidgetTester tester, {
+    String text = 'squats',
+    double zoom = 1,
+    bool isPhone = false,
+  }) => openApp(
+    tester,
+    (context) => EventDescriptionSheet.show(
+      context,
+      initialText: text,
+      heading: 'Leg day',
+      limit: 2000,
+      grandfatheredLength: text.length,
+    ),
+    zoom: zoom,
+    isPhone: isPhone,
+  );
+
+  /// Whether the control with the keys stands in [place].
+  bool hasKeys(Finder place) => find
+      .descendant(
+        of: place,
+        matching: find.byElementPredicate(
+          (e) => e == FocusManager.instance.primaryFocus?.context,
+        ),
+      )
+      .evaluate()
+      .isNotEmpty;
+
+  Future<void> press(
+    WidgetTester tester,
+    LogicalKeyboardKey key, {
+    List<LogicalKeyboardKey> held = const [],
+  }) async {
+    for (final modifier in held) {
+      await tester.sendKeyDownEvent(modifier);
+    }
+    await tester.sendKeyEvent(key);
+    for (final modifier in held.reversed) {
+      await tester.sendKeyUpEvent(modifier);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  /// ⌃⇥, or ⌃⇧⇥ where it goes [back].
+  Future<void> leaveText(WidgetTester tester, {bool back = false}) => press(
+    tester,
+    LogicalKeyboardKey.tab,
+    held: [
+      LogicalKeyboardKey.controlLeft,
+      if (back) LogicalKeyboardKey.shiftLeft,
+    ],
   );
 
   CodeLineEditingController textOf(WidgetTester tester) =>
@@ -159,14 +238,37 @@ void main() {
       tester.widget<CodeEditor>(editor).focusNode!;
   double scrolledBy(WidgetTester tester) =>
       tester.widget<SingleChildScrollView>(form).controller!.offset;
+  CodeScrollController textScrollOf(WidgetTester tester) =>
+      tester.widget<CodeEditor>(editor).scrollController!;
+
+  /// Scrolls the form to its end, past the description.
+  Future<void> scrollAway(WidgetTester tester) async {
+    final scroll = tester.widget<SingleChildScrollView>(form).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+  }
 
   /// The caret's line, one of [index] of text that does not wrap, in the
   /// window.
   Rect lineOf(WidgetTester tester, int index) =>
       tester
           .getTopLeft(editor)
-          .translate(0, index * FormMetrics.descriptionLineHeight) &
+          .translate(
+            0,
+            index * FormMetrics.descriptionLineHeight -
+                textScrollOf(tester).verticalScroller.offset,
+          ) &
       Size(0, FormMetrics.descriptionLineHeight);
+
+  /// The caret's line stands just under the top line, as a form that went back
+  /// to it leaves it.
+  void expectUnderHeader(WidgetTester tester) {
+    final caret = lineOf(tester, textOf(tester).selection.extentIndex);
+    expect(
+      caret.top - tester.getRect(header).bottom,
+      moreOrLessEquals(FormMetrics.descriptionCellPadding, epsilon: 2),
+    );
+  }
 
   /// The nodes that are the form's title to a screen reader.
   List<SemanticsNode> headings(WidgetTester tester, String title) => [
@@ -192,15 +294,20 @@ void main() {
       expect(after.bottom, greaterThan(before.bottom));
     }, variant: mac);
 
-    testWidgets('stops at the window, and its rows scroll', (tester) async {
+    testWidgets('is shorter than the window while its rows are, and stops at '
+        'it, where they scroll', (tester) async {
+      const tallest = 800 - ShellMetrics.panelWindowMargin;
       await openForm(tester);
-      expect(
-        tester.getSize(panel).height,
-        480 - ShellMetrics.panelWindowMargin,
-      );
+      expect(tester.getSize(panel).height, lessThan(tallest));
       final scroll = tester.widget<SingleChildScrollView>(form).controller!;
+      expect(scroll.position.maxScrollExtent, 0);
+
+      await click(tester, editor);
+      textOf(tester).text = List.filled(10, 'squats').join('\n');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panel).height, tallest);
       expect(scroll.position.maxScrollExtent, greaterThan(0));
-    }, variant: smallest);
+    }, variant: mac);
 
     testWidgets("grows with the description's lines", (tester) async {
       await openForm(tester);
@@ -279,6 +386,7 @@ void main() {
       expect(headings(tester, 'Add event'), hasLength(1));
       final form = tester.getRect(panel);
       final text = tester.getRect(editor);
+      final title = tester.getRect(find.text('Add event'));
 
       await click(tester, editor);
       expect(
@@ -292,10 +400,17 @@ void main() {
       expect(tester.getRect(editor), text);
       final place = tester.getRect(formattingBar);
       expect(
-        place.left,
-        greaterThanOrEqualTo(
-          tester.getRect(byId(SemanticsIds.eventClose)).right,
-        ),
+        tester
+            .getRect(
+              find
+                  .descendant(
+                    of: formattingBar,
+                    matching: find.byType(IconButton),
+                  )
+                  .first,
+            )
+            .left,
+        title.left,
       );
       expect(
         place.right,
@@ -345,6 +460,89 @@ void main() {
       expect(keysOf(tester).hasPrimaryFocus, isTrue);
     }, variant: mac);
 
+    for (final (name, leave) in [
+      (
+        'Esc',
+        (WidgetTester tester) => press(tester, LogicalKeyboardKey.escape),
+      ),
+      (
+        'a click outside',
+        (WidgetTester tester) async {
+          await tester.tapAt(
+            tester.getBottomLeft(panel) + const Offset(40, -12),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        },
+      ),
+    ]) {
+      testWidgets('its heading menu left by $name leaves the text and its keys '
+          'as they were', (tester) async {
+        await openForm(tester, description: 'squats');
+        await click(tester, editor);
+        await click(
+          tester,
+          byId(SemanticsIds.markdownBarShortcut('default_header')),
+        );
+        expect(find.text('Heading 2'), findsOneWidget);
+        await leave(tester);
+        expect(find.text('Heading 2'), findsNothing);
+        expect(find.byType(EventEditorSheet), findsOneWidget);
+        expect(question, findsNothing);
+        expect(textOf(tester).text, 'squats');
+        expect(keysOf(tester).hasPrimaryFocus, isTrue);
+        expect(formattingBar, findsOneWidget);
+      }, variant: mac);
+    }
+
+    testWidgets('waits for its shortcuts behind the title', (tester) async {
+      final loaded = bar.state;
+      bar = reading;
+      await openForm(tester);
+      await click(tester, editor);
+      expect(keysOf(tester).hasPrimaryFocus, isTrue);
+      expect(formattingBar, findsNothing);
+      expect(find.text('Add event'), findsOneWidget);
+
+      reading.show(loaded);
+      await tester.pumpAndSettle();
+      expect(formattingBar, findsOneWidget);
+      expect(find.text('Add event'), findsNothing);
+      expect(keysOf(tester).hasPrimaryFocus, isTrue);
+    }, variant: mac);
+
+    for (final isPhone in [false, true]) {
+      testWidgets('goes as a preview takes the place of the text that has the '
+          'keys${isPhone ? ', on the phone as well' : ''}', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await tester.runAsync(
+          () async => (await SettingsService.getInstance())
+              .setLiveMarkdownRendering(false),
+        );
+        await openForm(tester, description: 'squats', isPhone: isPhone);
+        keysOf(tester).requestFocus();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(formattingBar, findsOneWidget);
+
+        // A screen reader's press: no pointer goes down to take the keys first.
+        tester.semantics.tap(
+          find.semantics.byPredicate(
+            (node) =>
+                node.getSemanticsData().tooltip ==
+                lookupAppLocalizations(
+                  const Locale('en'),
+                ).eventDescriptionPreviewOn,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(editor, findsNothing);
+        expect(formattingBar, findsNothing);
+        expect(find.text('Edit event'), findsOneWidget);
+        semantics.dispose();
+      }, variant: isPhone ? const DefaultTestVariant() : mac);
+    }
+
     testWidgets('goes as another control of the form takes the keys', (
       tester,
     ) async {
@@ -357,9 +555,7 @@ void main() {
       expect(formattingBar, findsNothing);
     }, variant: mac);
 
-    testWidgets('no key stops on it: it would be gone with the text\'s', (
-      tester,
-    ) async {
+    testWidgets('no key stops on it', (tester) async {
       await openForm(tester);
       await click(tester, editor);
       final scope = keysOf(tester).enclosingScope!;
@@ -405,20 +601,331 @@ void main() {
     testWidgets('back to a line that is out of sight as the text is given the '
         'keys', (tester) async {
       await openForm(tester, description: 'one\ntwo');
-      final scroll = tester.widget<SingleChildScrollView>(form).controller!;
-      scroll.jumpTo(scroll.position.maxScrollExtent);
-      await tester.pumpAndSettle();
-      final end = tester.getRect(header).bottom;
-      expect(lineOf(tester, 1).bottom, lessThan(end));
+      await scrollAway(tester);
+      expect(lineOf(tester, 1).bottom, lessThan(tester.getRect(header).bottom));
 
       keysOf(tester).requestFocus();
       await tester.pumpAndSettle();
-      final caret = lineOf(tester, textOf(tester).selection.extentIndex);
+      expectUnderHeader(tester);
+    }, variant: smallest);
+
+    for (final (name, act) in [
+      (
+        'a key that moves it',
+        (WidgetTester tester) => press(tester, LogicalKeyboardKey.arrowUp),
+      ),
+      (
+        'what is typed',
+        (WidgetTester tester) async {
+          textOf(tester).replaceSelection('three');
+          await tester.pumpAndSettle();
+        },
+      ),
+      (
+        'a heading picked from the bar',
+        (WidgetTester tester) async {
+          await click(
+            tester,
+            byId(SemanticsIds.markdownBarShortcut('default_header')),
+          );
+          await click(tester, find.text('Heading 2'));
+          expect(textOf(tester).text, contains('## '));
+        },
+      ),
+    ]) {
+      testWidgets('back to its line with $name, after the form was scrolled '
+          'away from it', (tester) async {
+        await openForm(tester, description: 'one\ntwo');
+        await click(tester, editor);
+        await scrollAway(tester);
+        expect(
+          lineOf(tester, 1).bottom,
+          lessThan(tester.getRect(header).bottom),
+        );
+
+        await act(tester);
+        expect(keysOf(tester).hasPrimaryFocus, isTrue);
+        expectUnderHeader(tester);
+      }, variant: smallest);
+    }
+
+    testWidgets("to the whole of a line that grew into a heading at the "
+        "panel's end", (tester) async {
+      await openForm(tester, description: '', title: 'Leg day, ' * 16);
+      await click(tester, editor);
+      final controller = textOf(tester);
+      for (var line = 0; line < 7; line++) {
+        controller.replaceSelection('line $line');
+        controller.applyNewLine();
+        await tester.pumpAndSettle();
+      }
+      controller.replaceSelection('rows');
+      await tester.pumpAndSettle();
+      expect(scrolledBy(tester), greaterThan(0));
+      final before = tester.getRect(editor).height;
+
+      await click(
+        tester,
+        byId(SemanticsIds.markdownBarShortcut('default_header')),
+      );
+      await click(tester, find.text('Heading 1'));
+      expect(tester.getRect(editor).height, greaterThan(before));
       expect(
-        caret.top - end,
+        tester.getRect(panel).bottom - tester.getRect(editor).bottom,
         moreOrLessEquals(FormMetrics.descriptionCellPadding, epsilon: 2),
       );
     }, variant: smallest);
+
+    testWidgets('to the end of what is pasted, past the lines the cell has', (
+      tester,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {
+            'text': [
+              for (var line = 0; line < 30; line++) 'line $line',
+            ].join('\n'),
+          },
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await openForm(tester, description: '', title: 'Leg day, ' * 16);
+      await click(tester, editor);
+      textOf(tester).paste();
+      await tester.pumpAndSettle();
+      expect(textOf(tester).codeLines.length, 30);
+      final caret = lineOf(tester, textOf(tester).selection.extentIndex);
+      expect(caret.top, greaterThan(tester.getRect(header).bottom));
+      expect(
+        tester.getRect(panel).bottom - caret.bottom,
+        moreOrLessEquals(FormMetrics.descriptionCellPadding, epsilon: 2),
+      );
+    }, variant: smallest);
+  });
+
+  group('the keyboard alone', () {
+    testWidgets('leaves the description for the button beside it and for the '
+        'row before', (tester) async {
+      await openForm(tester, description: '- squats');
+      await click(tester, editor);
+      await leaveText(tester);
+      expect(hasKeys(byId(SemanticsIds.eventDescriptionExpand)), isTrue);
+      expect(formattingBar, findsNothing);
+
+      keysOf(tester).requestFocus();
+      await tester.pumpAndSettle();
+      await leaveText(tester, back: true);
+      expect(hasKeys(byId(SemanticsIds.eventLook)), isTrue);
+      expect(textOf(tester).text, '- squats');
+    }, variant: mac);
+
+    testWidgets('indents a line of a list, and does not leave the text', (
+      tester,
+    ) async {
+      await openForm(tester, description: '- squats\n- rows');
+      await click(tester, editor);
+      textOf(tester).selection = const CodeLineSelection.collapsed(
+        index: 1,
+        offset: 2,
+      );
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(textOf(tester).text, '- squats\n  - rows');
+      await press(
+        tester,
+        LogicalKeyboardKey.tab,
+        held: [LogicalKeyboardKey.shiftLeft],
+      );
+      expect(textOf(tester).text, '- squats\n- rows');
+      expect(keysOf(tester).hasPrimaryFocus, isTrue);
+    }, variant: mac);
+
+    for (final (name, id, next, open, close) in [
+      (
+        'Save as template',
+        SemanticsIds.eventSaveAsTemplate,
+        SemanticsIds.eventDelete,
+        find.byType(EventTemplateEditorSheet),
+        (WidgetTester tester) => press(tester, LogicalKeyboardKey.escape),
+      ),
+      (
+        'Delete',
+        SemanticsIds.eventDelete,
+        SemanticsIds.eventClose,
+        find.byType(AlertDialog),
+        (WidgetTester tester) => click(
+          tester,
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Cancel'),
+          ),
+        ),
+      ),
+    ]) {
+      testWidgets('goes on from $name after No', (tester) async {
+        await openForm(tester, description: 'squats');
+        await click(tester, byId(SemanticsIds.eventTitle));
+        await tester.ensureVisible(byId(id));
+        await tester.pumpAndSettle();
+        await click(tester, byId(id));
+        expect(open, findsOneWidget);
+        await close(tester);
+        expect(open, findsNothing);
+        expect(find.byType(EventEditorSheet), findsOneWidget);
+        expect(hasKeys(byId(id)), isTrue);
+        await press(tester, LogicalKeyboardKey.tab);
+        expect(hasKeys(byId(next)), isTrue);
+      }, variant: mac);
+    }
+
+    testWidgets('goes on from the share row that led to Sync & sharing', (
+      tester,
+    ) async {
+      final routes = _Routes();
+      await openForm(
+        tester,
+        description: 'squats',
+        share: const ShareNotSyncing(
+          ShareAudience(id: 'pair-1', displayName: 'Maria', members: []),
+        ),
+        observers: [routes],
+      );
+      await click(tester, byId(SemanticsIds.eventTitle));
+      await tester.ensureVisible(byId(SemanticsIds.eventShare));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        byId(SemanticsIds.eventShare),
+        kind: PointerDeviceKind.mouse,
+      );
+      // Taken down before its first frame: the page's blocs are the app's.
+      final pushed = routes.pushed.last;
+      expect(pushed.settings.name, NavDestinationKind.syncSettings.name);
+      pushed.navigator!.removeRoute(pushed);
+      await tester.pumpAndSettle();
+      expect(hasKeys(byId(SemanticsIds.eventShare)), isTrue);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasKeys(byId(SemanticsIds.eventSaveAsTemplate)), isTrue);
+    }, variant: mac);
+  });
+
+  group('text typed under the bar', () {
+    testWidgets('and in the large editor is the form\'s after Done', (
+      tester,
+    ) async {
+      await openForm(tester, description: 'squats');
+      await click(tester, editor);
+      await press(tester, LogicalKeyboardKey.end);
+      textOf(tester).replaceSelection(' 5x5');
+      await tester.pumpAndSettle();
+      await click(tester, byId(SemanticsIds.eventDescriptionExpand));
+      final large = tester.widget<CodeEditor>(
+        find.descendant(
+          of: find.byType(EventDescriptionSheet),
+          matching: editor,
+        ),
+      );
+      expect(large.controller!.text, 'squats 5x5');
+      large.controller!.text = 'squats 5x5\nrows';
+      await tester.pumpAndSettle();
+      await click(tester, byId(SemanticsIds.descriptionDone));
+      expect(find.byType(EventDescriptionSheet), findsNothing);
+      expect(textOf(tester).text, 'squats 5x5\nrows');
+      expect(hasKeys(byId(SemanticsIds.eventDescriptionExpand)), isTrue);
+    }, variant: mac);
+
+    for (final (name, leave) in [
+      (
+        'Esc',
+        (WidgetTester tester) => press(tester, LogicalKeyboardKey.escape),
+      ),
+      (
+        '✕',
+        (WidgetTester tester) => click(tester, byId(SemanticsIds.eventClose)),
+      ),
+      (
+        'a click outside',
+        (WidgetTester tester) async {
+          await tester.tapAt(
+            const Offset(20, 400),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        },
+      ),
+    ]) {
+      testWidgets('is asked about as the form is left by $name', (
+        tester,
+      ) async {
+        await openForm(tester, description: 'squats');
+        await click(tester, editor);
+        textOf(tester).text = 'squats 5x5';
+        await tester.pumpAndSettle();
+        await leave(tester);
+        expect(question, findsOneWidget);
+        await click(tester, find.text('Keep editing'));
+        expect(textOf(tester).text, 'squats 5x5');
+
+        await leave(tester);
+        await click(tester, find.text('Discard changes'));
+        expect(find.byType(EventEditorSheet), findsNothing);
+      }, variant: mac);
+    }
+  });
+
+  group("the description's text", () {
+    String lines(int count) => List.filled(count, 'squats').join('\n');
+
+    for (final isPhone in [false, true]) {
+      testWidgets(
+        isPhone ? 'keeps its size on the phone' : 'follows the zoom',
+        (tester) async {
+          final factor = isPhone ? 1 : 2;
+          final heights = <double, List<double>>{};
+          for (final zoom in const [1.0, 2.0]) {
+            final measured = heights[zoom] = [];
+            for (final count in const [3, 12]) {
+              await openForm(
+                tester,
+                description: lines(count),
+                zoom: zoom,
+                isPhone: isPhone,
+              );
+              measured.add(tester.getSize(editor).height);
+              await tester.pumpWidget(const SizedBox.shrink());
+              await tester.pumpAndSettle();
+            }
+            await openText(
+              tester,
+              text: lines(3),
+              zoom: zoom,
+              isPhone: isPhone,
+            );
+            measured.add(
+              textScrollOf(tester).contentHeight! -
+                  tester.widget<CodeEditor>(editor).padding!.vertical,
+            );
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+          }
+          final line = FormMetrics.descriptionLineHeight;
+          expect(heights[1.0]!.take(2), [3 * line, 10 * line]);
+          for (final (i, height) in heights[2.0]!.indexed) {
+            expect(
+              height,
+              moreOrLessEquals(factor * heights[1.0]![i], epsilon: 1),
+            );
+          }
+        },
+        variant: isPhone ? const DefaultTestVariant() : mac,
+      );
+    }
   });
 
   group('in every language', () {
@@ -459,19 +966,46 @@ void main() {
     }
   });
 
-  group("the description's own panel", () {
-    Future<void> openText(WidgetTester tester, {double zoom = 1}) => openApp(
-      tester,
-      (context) => EventDescriptionSheet.show(
-        context,
-        initialText: 'squats',
-        heading: 'Leg day',
-        limit: 2000,
-        grandfatheredLength: 6,
-      ),
-      zoom: zoom,
-    );
+  group('every control has a name and a target of its own', () {
+    for (final variant in const [mac, smallest]) {
+      for (final (name, open) in [
+        ('a new event', (WidgetTester tester) => openForm(tester)),
+        (
+          'a full one, its description typed in',
+          (WidgetTester tester) async {
+            await openForm(tester, description: '- [ ] squats\n- rows');
+            keysOf(tester).requestFocus();
+            await tester.pumpAndSettle();
+            expect(formattingBar, findsOneWidget);
+          },
+        ),
+        (
+          "the description's own panel",
+          (WidgetTester tester) =>
+              openText(tester, text: '- [ ] squats\n- rows'),
+        ),
+      ]) {
+        testWidgets('in $name', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await open(tester);
+          // The node round the text field: the field's own has no name to be
+          // given by what holds it.
+          final field = tester.getSemantics(editor).getSemanticsData();
+          expect(field.label, 'Description');
+          expect(field.hasAction(SemanticsAction.tap), isTrue);
+          for (final guideline in const [
+            labeledTapTargetGuideline,
+            _ControlTargetGuideline(),
+          ]) {
+            await expectLater(tester, meetsGuideline(guideline));
+          }
+          semantics.dispose();
+        }, variant: variant);
+      }
+    }
+  });
 
+  group("the description's own panel", () {
     testWidgets('fills the window, with the bar under its top line', (
       tester,
     ) async {
@@ -498,18 +1032,44 @@ void main() {
       );
     }, variant: mac);
 
-    testWidgets('has it without the keys as well, and gives them back to the '
-        'text after a click', (tester) async {
-      await openText(tester);
-      await click(
-        tester,
-        byId(SemanticsIds.markdownBarShortcut('default_bold')),
-      );
-      expect(textOf(tester).text, contains('**'));
+    for (final zoom in const [1.0, 2.0]) {
+      testWidgets('keeps the place of the bar until its shortcuts are read, at '
+          'a zoom of $zoom', (tester) async {
+        final loaded = bar.state;
+        bar = reading;
+        await openText(tester, zoom: zoom);
+        expect(formattingBar, findsNothing);
+        final text = tester.getRect(find.byType(ModernEditorWrapper));
+
+        reading.show(const MarkdownBarError('unreadable'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(ModernEditorWrapper)), text);
+
+        reading.show(loaded);
+        await tester.pumpAndSettle();
+        expect(formattingBar, findsOneWidget);
+        expect(tester.getRect(find.byType(ModernEditorWrapper)), text);
+      }, variant: mac);
+    }
+
+    testWidgets('is left by the keyboard for its first control and its last, '
+        'past the bar', (tester) async {
+      await openText(tester, text: '- squats\n- rows');
       expect(keysOf(tester).hasPrimaryFocus, isTrue);
-      keysOf(tester).unfocus();
+      textOf(tester).selection = const CodeLineSelection.collapsed(
+        index: 1,
+        offset: 2,
+      );
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(textOf(tester).text, '- squats\n  - rows');
+
+      await leaveText(tester);
+      expect(hasKeys(byId(SemanticsIds.descriptionClose)), isTrue);
+      keysOf(tester).requestFocus();
       await tester.pumpAndSettle();
-      expect(formattingBar, findsOneWidget);
+      await leaveText(tester, back: true);
+      expect(hasKeys(byId(SemanticsIds.descriptionDone)), isTrue);
+      expect(textOf(tester).text, '- squats\n  - rows');
     }, variant: mac);
 
     testWidgets('leaves the text room in the smallest window at 2.0', (
@@ -523,4 +1083,42 @@ void main() {
       );
     }, variant: smallest);
   });
+}
+
+/// [MinimumTapTargetGuideline] at the Mac's 28 for the controls: a text is as
+/// high as its lines, in a row that is higher.
+class _ControlTargetGuideline extends MinimumTapTargetGuideline {
+  const _ControlTargetGuideline()
+    : super(
+        size: const Size(28, 28),
+        link: 'docs/macos-calendar-forms-spec.md',
+      );
+
+  @override
+  bool shouldSkipNode(SemanticsNode node) {
+    var isText = node.flagsCollection.isTextField;
+    node.visitChildren((child) {
+      isText = isText || child.flagsCollection.isTextField;
+      return !isText;
+    });
+    return isText || super.shouldSkipNode(node);
+  }
+}
+
+/// A bar whose shortcuts are read when the test says so.
+class _ReadingBar extends MarkdownBarBloc {
+  _ReadingBar(MarkdownBarService service) : super(barService: service);
+
+  @override
+  void add(MarkdownBarEvent event) {}
+
+  void show(MarkdownBarState state) => emit(state);
+}
+
+class _Routes extends NavigatorObserver {
+  final pushed = <Route<dynamic>>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      pushed.add(route);
 }

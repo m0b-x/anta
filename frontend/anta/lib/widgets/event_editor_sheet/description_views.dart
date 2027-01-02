@@ -86,7 +86,13 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
         ).scale(FormMetrics.descriptionFontSize) *
         FormMetrics.descriptionLineHeight /
         FormMetrics.descriptionFontSize;
-    final maxBox = FormMetrics.descriptionLineHeight * _descriptionMaxLines;
+    final textLine = MacLayout.active
+        ? ModernEditorWrapper.scaledFontSize(
+            context,
+            FormMetrics.descriptionLineHeight,
+          )
+        : FormMetrics.descriptionLineHeight;
+    final maxBox = textLine * _descriptionMaxLines;
     final Widget surface;
     if (previewing) {
       final text = _descriptionController.text;
@@ -102,32 +108,39 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
               ),
       );
     } else {
-      surface = _DescriptionBox(
-        revision: _descriptionRevision,
-        measure: () => _descriptionScroll.contentHeight,
-        minHeight: minLine,
-        maxHeight: maxBox,
-        child: ModernEditorWrapper(
-          controller: _descriptionController,
-          focusNode: _descriptionFocus,
-          scrollController: _descriptionScroll,
-          searchController: _descriptionSearch,
-          editorFontSize: FormMetrics.descriptionFontSize,
-          editorLineHeight:
-              FormMetrics.descriptionLineHeight /
-              FormMetrics.descriptionFontSize,
-          editorPadding: EdgeInsets.zero,
-          paintGround: false,
-          onTextChanged: _descriptionEdits.onTextChanged,
-          checkboxTapToggle: _liveMarkdownRendering,
-          // A fenced line renders raw, so a box drawn there is text: taps
-          // on it stay plain editing.
-          isFenceLine: _descriptionSpanBuilder.lineInFence,
-          hapticsEnabled: _hapticsEnabled,
-          // The wrapper's own rail would sit on the last characters of every
-          // line (the box has no padding to hold it); the cell draws one in
-          // its button gutter instead.
-          showScrollIndicator: false,
+      // The fork's text field has no name of its own to give: on the Mac the
+      // node round it, which takes the press, says which text it is. Outside
+      // the box, whose measure needs the editor for its very child.
+      surface = Semantics(
+        label: MacLayout.active ? l10n.eventDescription : null,
+        child: _DescriptionBox(
+          revision: _descriptionRevision,
+          measure: () => _descriptionScroll.contentHeight,
+          minHeight: minLine,
+          maxHeight: maxBox,
+          child: ModernEditorWrapper(
+            controller: _descriptionController,
+            focusNode: _descriptionFocus,
+            scrollController: _descriptionScroll,
+            searchController: _descriptionSearch,
+            editorFontSize: FormMetrics.descriptionFontSize,
+            editorLineHeight:
+                FormMetrics.descriptionLineHeight /
+                FormMetrics.descriptionFontSize,
+            followsTextScale: MacLayout.active,
+            editorPadding: EdgeInsets.zero,
+            paintGround: false,
+            onTextChanged: _descriptionEdits.onTextChanged,
+            checkboxTapToggle: _liveMarkdownRendering,
+            // A fenced line renders raw, so a box drawn there is text: taps
+            // on it stay plain editing.
+            isFenceLine: _descriptionSpanBuilder.lineInFence,
+            hapticsEnabled: _hapticsEnabled,
+            // The wrapper's own rail would sit on the last characters of every
+            // line (the box has no padding to hold it); the cell draws one in
+            // its button gutter instead.
+            showScrollIndicator: false,
+          ),
         ),
       );
     }
@@ -276,9 +289,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
                         tooltip: _descriptionPreview
                             ? l10n.eventDescriptionPreviewOff
                             : l10n.eventDescriptionPreviewOn,
-                        onPressed: () => setState(
-                          () => _descriptionPreview = !_descriptionPreview,
-                        ),
+                        onPressed: _togglePreview,
                       ),
                     Builder(
                       builder: (button) => FormTrailingButton(
@@ -314,13 +325,24 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
     );
   }
 
+  /// Shows the description rendered, or its text again. A text that is taken
+  /// down with the keys tells its listeners nothing, as after a screen reader's
+  /// press, which takes them from nobody first: said here, or the bar would go
+  /// on editing what is not shown.
+  void _togglePreview() => setState(() {
+    _descriptionPreview = !_descriptionPreview;
+    if (_descriptionPreview) _descriptionFocused = false;
+  });
+
   /// The markdown bar, shown only while the description has focus. It sits
   /// below the sheet's scroll view so appearing costs the form no layout
   /// shift — the sheet's height is fixed, so the bar takes its strip from
   /// the scrollable area. On the Mac it stands [inHeader], in the title's
   /// place: in sight wherever the form is scrolled to, and nothing moves. None
-  /// of its buttons takes the keys there, since the bar goes as the description
-  /// loses them.
+  /// of its buttons takes the keys there, nor in the description's own panel:
+  /// ⇥ and ⇧⇥ indent in the text, so no key goes from it to a bar, and ⌃⇥ leaves
+  /// it for the control after it. The bar is the pointer's, and ⌘B and ⌘I the
+  /// keyboard's.
   ///
   /// Counter-bound shortcuts are filtered out: `{c1}` resolves against a note
   /// context an event does not have, and wiring them to the global counters
@@ -357,6 +379,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
             onShortcutPressed: _handleDescriptionShortcut,
             hapticsEnabled: _hapticsEnabled,
             showBackground: !inHeader,
+            startPadding: inHeader ? 0 : null,
             fadeGround: inHeader
                 ? Theme.of(context).colorScheme.pageGround
                 : null,

@@ -398,7 +398,15 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
   Widget _buildBar() {
     return BlocBuilder<MarkdownBarBloc, MarkdownBarState>(
       builder: (context, state) {
-        if (state is! MarkdownBarLoaded) return const SizedBox.shrink();
+        if (state is! MarkdownBarLoaded) {
+          // On the Mac its place, for good where nothing can be read: the text
+          // under it would jump as it came.
+          return SizedBox(
+            height: MacLayout.active
+                ? MarkdownBar.rowHeight + 2 * MarkdownBarMetrics.verticalPadding
+                : 0,
+          );
+        }
         final shortcuts = state.currentShortcuts
             .where((s) => s.effectiveCounters.isEmpty)
             .toList();
@@ -505,7 +513,8 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
               padding: const EdgeInsets.only(
                 bottom: MarkdownBarMetrics.hairline,
               ),
-              child: _buildBar(),
+              // The pointer's alone, as the form's is.
+              child: ExcludeFocus(child: _buildBar()),
             ),
           ),
         // One builder for both halves: the counter and the over-limit line
@@ -595,22 +604,27 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: ModernEditorWrapper(
-              controller: _controller,
-              focusNode: _focus,
-              scrollController: _scroll,
-              searchController: _search,
-              editorFontSize: FontConstants.defaultFontSize,
-              onTextChanged: _tracker.onTextChanged,
-              checkboxTapToggle: _liveMarkdownRendering,
-              // A fenced line renders raw, so a box or heading drawn there
-              // is text: taps on it stay plain editing.
-              isFenceLine: _spanBuilder.lineInFence,
-              hapticsEnabled: _hapticsEnabled,
-              // The note editor's rail, shown only once the text runs past
-              // the sheet: a description is usually a paragraph, and the
-              // rail turning up is what says the rest is below.
-              hideScrollIndicatorWhenNotScrollable: true,
+            // Said on the Mac by the node round the field, which has no name.
+            child: Semantics(
+              label: MacLayout.active ? l10n.eventDescription : null,
+              child: ModernEditorWrapper(
+                controller: _controller,
+                focusNode: _focus,
+                scrollController: _scroll,
+                searchController: _search,
+                editorFontSize: FontConstants.defaultFontSize,
+                followsTextScale: MacLayout.active,
+                onTextChanged: _tracker.onTextChanged,
+                checkboxTapToggle: _liveMarkdownRendering,
+                // A fenced line renders raw, so a box or heading drawn there
+                // is text: taps on it stay plain editing.
+                isFenceLine: _spanBuilder.lineInFence,
+                hapticsEnabled: _hapticsEnabled,
+                // The note editor's rail, shown only once the text runs past
+                // the sheet: a description is usually a paragraph, and the
+                // rail turning up is what says the rest is below.
+                hideScrollIndicatorWhenNotScrollable: true,
+              ),
             ),
           ),
         ),

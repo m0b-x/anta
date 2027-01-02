@@ -359,19 +359,24 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
   Widget _buildShareRow(AppLocalizations l10n) {
     final availability = _shareAvailability;
     final category = CalendarCategories.byId(_categoryId);
-    return EventShareRow(
-      partnerName: ShareCopy.partnerName(
-        l10n,
-        availability.audience?.displayName,
+    return FormIndentedRow(
+      dividerIndent: FormMetrics.dividerIndentGlyph,
+      child: Builder(
+        builder: (row) => EventShareRow(
+          partnerName: ShareCopy.partnerName(
+            l10n,
+            availability.audience?.displayName,
+          ),
+          ready: availability is ShareReady,
+          value: _markedShared,
+          onChanged: (value) => setState(() => _markedShared = value),
+          sharedThrough: category != null && category.sharedByMe
+              ? CalendarCategories.labelOf(category, l10n)
+              : null,
+          identifier: SemanticsIds.eventShare,
+          onOpenSync: () => _openSyncSettings(row),
+        ),
       ),
-      ready: availability is ShareReady,
-      value: _markedShared,
-      onChanged: (value) => setState(() => _markedShared = value),
-      sharedThrough: category != null && category.sharedByMe
-          ? CalendarCategories.labelOf(category, l10n)
-          : null,
-      identifier: SemanticsIds.eventShare,
-      onOpenSync: _openSyncSettings,
     );
   }
 
@@ -379,8 +384,8 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
   /// the draft is still there when the person comes back — and the row
   /// follows what they did there: the switch reads the mark as stored now,
   /// unless the person had moved it, whose choice stays.
-  Future<void> _openSyncSettings() async {
-    _blur();
+  Future<void> _openSyncSettings(BuildContext row) async {
+    settleFormFocus(row);
     await AppNavigator.toSyncSettings(context);
     final reread = widget.rereadShare;
     if (reread == null || !mounted) return;
