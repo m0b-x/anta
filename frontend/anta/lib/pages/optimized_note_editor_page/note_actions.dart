@@ -264,7 +264,8 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     return (
       noteId: kept.note.id,
       title: note.title != kept.note.title,
-      body: note.content != kept.content,
+      // A page that never had its text has none to write over the one it kept.
+      body: _contentLoaded && note.content != kept.content,
       landedLate: false,
       untold: true,
       isBaseline: (content) => content == kept.content,
