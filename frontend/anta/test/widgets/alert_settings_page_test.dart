@@ -54,6 +54,9 @@ void main() {
   late AppDatabase db;
   late SettingsService settings;
   late List<AlertReconcileReason> reconciles;
+
+  /// The all-day default as each of [reconciles] found it.
+  late List<int> minutesAtPass;
   late List<(String, Duration)> testAlarms;
 
   /// What the stand-in scheduler answers a test alarm with: an os id, or
@@ -73,6 +76,7 @@ void main() {
     db = await openTestDatabase();
     settings = SettingsService.forTesting(db);
     reconciles = [];
+    minutesAtPass = [];
     testAlarms = [];
     testAlarmAnswer = 7;
     statusReadsAtArm = () => 0;
@@ -91,7 +95,10 @@ void main() {
   });
 
   Widget page() => AlertSettingsPage.forTesting(
-    reconcile: (reason) async => reconciles.add(reason),
+    reconcile: (reason) async {
+      reconciles.add(reason);
+      minutesAtPass.add(EventAlerts.defaultDayMinute);
+    },
     scheduleTestAlarm: (title, delay) async {
       testAlarms.add((title, delay));
       statusReadsAtTestAlarm.add(statusReadsAtArm());
@@ -232,6 +239,51 @@ void main() {
         ),
         findsNothing,
       );
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('on a Mac two sections alone: the defaults of an event made '
+        'there and, without its caption, the guide\'s topic', (tester) async {
+      useMacLayout(tester);
+      await pumpPage(tester);
+
+      for (final (title, isThere) in [
+        (l10n.alertSettingsSectionDefaults, true),
+        (l10n.alertSettingsSectionTiming, false),
+        (l10n.permissionsTitle, false),
+        (l10n.calendarCategories, false),
+        (l10n.calendarGuideHowItWorks, true),
+      ]) {
+        expect(
+          find.text(title.toUpperCase()),
+          isThere ? findsOneWidget : findsNothing,
+          reason: title,
+        );
+      }
+      for (final (id, height) in const [
+        (SemanticsIds.alertsDefaultTimed, 50.0),
+        (SemanticsIds.alertsDefaultAllDay, 50.0),
+        (SemanticsIds.alertSettingsHowItWorksOpen, 40.0),
+      ]) {
+        expect(
+          tester.getSize(find.bySemanticsIdentifier(id)).height,
+          height,
+          reason: id,
+        );
+      }
+      for (final id in const [
+        SemanticsIds.alertSettingsSound,
+        SemanticsIds.alertSettingsSnooze,
+        SemanticsIds.alertSettingsNotice,
+        SemanticsIds.alertSettingsSilence,
+        SemanticsIds.alertSettingsPermissions,
+        SemanticsIds.alertsTestAlarm,
+        SemanticsIds.alertSettingsCategoriesOpen,
+      ]) {
+        expect(find.bySemanticsIdentifier(id), findsNothing, reason: id);
+      }
+      expect(find.text(l10n.calendarGuidePageAlertsCaption), findsNothing);
 
       await teardownApp(tester);
     });
@@ -390,6 +442,53 @@ void main() {
 
         await teardownApp(tester);
       });
+    }
+
+    for (final isMac in [true, false]) {
+      testWidgets(
+        isMac
+            ? 'on a Mac a pass follows the all-day default, moved or removed, '
+                  'and finds the new time; none follows the timed one'
+            : 'off the Mac no pass follows either default',
+        (tester) async {
+          if (isMac) useMacLayout(tester);
+          final robot = AlertSettingsRobot(tester);
+          final sheet = AlertSheetRobot(tester);
+          await tester.runAsync(
+            () => settings.setAlertDefaultAllDay((
+              mode: AlertMode.notify,
+              daysBefore: 1,
+              dayMinute: 8 * 60,
+            )),
+          );
+          await pumpPage(tester);
+
+          await robot.tapRow(SemanticsIds.alertsDefaultTimed);
+          await sheet.chooseTier(AlertMode.ring);
+          await sheet.save();
+          await robot.settle();
+          expect((await stored(tester)).timedDefault, isNotNull);
+          expect(reconciles, isEmpty);
+
+          await robot.tapRow(SemanticsIds.alertsDefaultAllDay);
+          await sheet.pickTimeOfDay(const TimeOfDay(hour: 11, minute: 30));
+          await sheet.save();
+          await robot.settle();
+          expect((await stored(tester)).allDayDefault?.dayMinute, 11 * 60 + 30);
+          expect(minutesAtPass, isMac ? [11 * 60 + 30] : isEmpty);
+
+          await robot.tapRow(SemanticsIds.alertsDefaultAllDay);
+          await sheet.tapRemoveAlert();
+          await robot.settle();
+          expect((await stored(tester)).allDayDefault, isNull);
+          expect(
+            minutesAtPass,
+            isMac ? [11 * 60 + 30, kDefaultAlertDayMinute] : isEmpty,
+          );
+
+          await teardownApp(tester);
+        },
+      );
     }
 
     testWidgets('with no default set, an untouched Done writes nothing: '

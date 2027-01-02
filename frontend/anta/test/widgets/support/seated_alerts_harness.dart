@@ -214,6 +214,23 @@ class SeatedAlerts {
     if (failsToWrite) throw StateError('the disk is full');
   }
 
+  /// An all-day [event]'s alert with no time of its own, which rings at this
+  /// device's default: [_stored] says when, by that default as it is then.
+  static AlertHubEntry allDayEntry(CalendarEvent event) => AlertHubEntry(
+    event: event.copyWith(clearTime: true),
+    alert: alert(event, offsetMinutes: 0),
+    day: event.startDate,
+    fireAt: _atDefault(event.startDate),
+  );
+
+  static DateTime _atDefault(DateTime day) => DateTime(
+    day.year,
+    day.month,
+    day.day,
+    0,
+    EventAlerts.defaultDayMinute,
+  );
+
   /// [entries], each of an event's own alerts as it is stored by now.
   List<AlertHubEntry> _stored() => [
     for (final entry in entries)
@@ -224,7 +241,9 @@ class SeatedAlerts {
           orElse: () => entry.alert,
         ),
         day: entry.day,
-        fireAt: entry.fireAt,
+        fireAt: entry.event.time == null
+            ? _atDefault(entry.day)
+            : entry.fireAt,
         partnerName: entry.partnerName,
       ),
   ];

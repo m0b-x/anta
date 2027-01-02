@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_digests.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
@@ -27,7 +28,9 @@ import 'package:anta/models/share_settings.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/pages/alerts_page.dart';
 import 'package:anta/pages/calendar_page.dart';
+import 'package:anta/services/alert_gateway.dart';
 import 'package:anta/services/alert_scheduler.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
@@ -38,10 +41,14 @@ import 'package:anta/widgets/mac_alerts_list.dart';
 import 'package:anta/widgets/settings_panel.dart';
 import 'package:anta/widgets/user_avatar.dart';
 
+import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/pairing_support.dart';
 import '../services/permission_support.dart';
+import '../support/fake_alert_delivery.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/alert_settings_robot.dart';
+import 'support/alert_sheet_robot.dart';
 import 'support/layout_errors.dart';
 import 'support/seated_alerts_harness.dart';
 import 'support/shell_harness.dart';
@@ -873,6 +880,44 @@ void main() {
     });
   });
 
+  testWidgets('the all-day default, moved in Settings over the page, moves the '
+      'times it lists behind the panel', (tester) async {
+    SettingsService.reset();
+    final db = (await tester.runAsync(openTestDatabase))!;
+    SettingsService.forTesting(db);
+    bindAlertDelivery(canDeliver: false);
+    AlertScheduler.forTesting(
+      db: db,
+      gateway: const NoOpAlertGateway(),
+      databaseName: 'test',
+    );
+    addTearDown(() async {
+      SettingsService.reset();
+      EventAlerts.configureDefaultDayMinute(null);
+      await db.close();
+    });
+    alerts.entries = [
+      SeatedAlerts.allDayEntry(SeatedAlerts.event('bins', 'Bins out', 3, 0)),
+    ];
+    await pump(tester);
+    expect(inRow('Bins out', find.text('9:00 AM')), findsOneWidget);
+
+    await tester.tap(byId(SemanticsIds.alertsSettingsOpen));
+    final pane = AlertSettingsRobot(tester);
+    final sheet = AlertSheetRobot(tester);
+    await pane.settle();
+    await pane.tapRow(SemanticsIds.alertsDefaultAllDay);
+    await sheet.pickTimeOfDay(const TimeOfDay(hour: 11, minute: 30));
+    await sheet.save();
+    await pane.settle();
+
+    expect(byId(SemanticsIds.settingsPanel), findsOneWidget);
+    expect(inRow('Bins out', find.text('11:30 AM')), findsOneWidget);
+    expect(find.text('9:00 AM'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pane.settle();
+  });
+
   group('the column', () {
     void twoDays() {
       EventDigests.updateCache(const [SeatedAlerts.nextDays]);
@@ -1162,6 +1207,198 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.byType(DigestEditorSheet), findsOneWidget);
+  });
+
+  group('an alarm whose event goes with it', () {
+    Finder button() => byId(SemanticsIds.alertsCancel('tea'));
+    Finder entry() => byId(SemanticsIds.rowActionCancelAlarm);
+    Finder question() =>
+        find.text(l10n.alertsCancelAlarmConfirm(SeatedAlerts.tea.title));
+    Iterable<DeleteCalendarEvent> deletes() =>
+        dispatched.events.whereType<DeleteCalendarEvent>();
+
+    Future<void> rightClick(WidgetTester tester, String title) async {
+      await tester.tap(find.text(title), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts.entries = [
+        SeatedAlerts.entry(SeatedAlerts.tea),
+        SeatedAlerts.entry(SeatedAlerts.legDay),
+        SeatedAlerts.entry(SeatedAlerts.shift.copyWith(removeAfterAlert: true)),
+      ];
+    });
+
+    testWidgets('has a button before its switch, no other row has one, and '
+        'its row is as high as theirs', (tester) async {
+      await pump(tester);
+
+      expect(find.byIcon(Icons.alarm_off_rounded), findsOneWidget);
+      final glyph = tester.widget<IconButton>(
+        find.descendant(of: button(), matching: find.byType(IconButton)),
+      );
+      expect(glyph.iconSize, 18);
+      expect(glyph.color, colorsOf(tester).onSurfaceVariant);
+      expect(glyph.tooltip, 'Cancel alarm');
+      final square = tester.getRect(
+        find.descendant(of: button(), matching: find.byType(IconButton)),
+      );
+      expect(square.size, const Size.square(28));
+      // The switch's box has 3 of air before its track.
+      final toggle = tester.getRect(inRow('Tea timer', find.byType(Switch)));
+      expect(toggle.left + 3 - square.right, moreOrLessEquals(6));
+      expect(
+        tester
+            .getSize(inRow('Tea timer', find.byType(MouseRegion)).first)
+            .height,
+        tester.getSize(inRow('Leg day', find.byType(MouseRegion)).first).height,
+      );
+    });
+
+    testWidgets('has a menu of that one thing under a right-click, its text '
+        'and its switch alike; no other row has one', (tester) async {
+      await pump(tester);
+      for (final title in ['Leg day', 'Night shift', 'Next days']) {
+        await rightClick(tester, title);
+        expect(entry(), findsNothing);
+      }
+
+      await tester.tap(
+        inRow('Tea timer', find.byType(Switch)),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(entry(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(entry(), findsNothing);
+
+      await rightClick(tester, 'Tea timer');
+      expect(
+        inkOf(
+          tester,
+          find.descendant(of: entry(), matching: find.byType(Text)),
+        ),
+        colorsOf(tester).error,
+      );
+      await tester.tap(entry());
+      await tester.pumpAndSettle();
+      expect(question(), findsOneWidget);
+      expect(deletes(), isEmpty);
+    });
+
+    testWidgets('is not asked about once its row left under the open menu', (
+      tester,
+    ) async {
+      // Another of its kind stays.
+      alerts.entries.add(
+        SeatedAlerts.entry(
+          SeatedAlerts.event(
+            'eggs',
+            'Egg timer',
+            2,
+            20,
+          ).copyWith(removeAfterAlert: true),
+        ),
+      );
+      await pump(tester);
+      await rightClick(tester, 'Tea timer');
+      await tester.pump(const Duration(hours: 1));
+      await tester.pump();
+      expect(find.text('Tea timer'), findsNothing);
+      expect(byId(SemanticsIds.alertsCancel('eggs')), findsOneWidget);
+
+      await tester.tap(entry());
+      await tester.pumpAndSettle();
+      expect(question(), findsNothing);
+    });
+
+    testWidgets('is cancelled by the keys alone: the row, its button, its '
+        'switch; the question is put with Cancel in front', (tester) async {
+      showFocus();
+      await pump(tester);
+      bool hasKeys(Finder control) {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        return find
+            .descendant(
+              of: control,
+              matching: find.byElementPredicate((e) => e == focused),
+            )
+            .evaluate()
+            .isNotEmpty;
+      }
+
+      bool isRinged() {
+        final ring = tester.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: inRow('Tea timer', find.byType(FocusRing)),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        return (ring.decoration as BoxDecoration).border != null;
+      }
+
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      for (var stops = 0; !isRinged() && stops < 40; stops++) {
+        await press(LogicalKeyboardKey.tab);
+      }
+      expect(isRinged(), isTrue);
+      await press(LogicalKeyboardKey.tab);
+      expect(hasKeys(button()), isTrue);
+      expect(isRinged(), isFalse, reason: 'the button has its own line');
+      await press(LogicalKeyboardKey.tab);
+      expect(hasKeys(inRow('Tea timer', find.byType(Switch))), isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+      await press(LogicalKeyboardKey.enter);
+      expect(question(), findsOneWidget);
+      expect(hasKeys(find.widgetWithText(TextButton, l10n.cancel)), isTrue);
+      await press(LogicalKeyboardKey.enter);
+      expect(question(), findsNothing);
+      expect(hasKeys(button()), isTrue);
+      expect(deletes(), isEmpty);
+
+      await press(LogicalKeyboardKey.enter);
+      await press(LogicalKeyboardKey.tab);
+      await press(LogicalKeyboardKey.enter);
+      expect(deletes().single.eventId, 'tea');
+    });
+
+    testWidgets('has its button read after the row and before the switch, a '
+        'node of its own', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester);
+
+      final row = tester.getSemantics(
+        find.bySemanticsLabel(RegExp(r'^8:50 AM\nTea timer\n')),
+      );
+      final cancel = tester.getSemantics(button());
+      final toggle = tester.getSemantics(
+        find.bySemanticsLabel(l10n.alertsToggleLabel('Tea timer')),
+      );
+      final data = cancel.getSemanticsData();
+      expect(data.tooltip, l10n.alertsCancelAlarm);
+      expect(data.flagsCollection.isButton, isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      expect(cancel.parent, row.parent);
+      final read = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .map((node) => node.id)
+          .toList();
+      expect(read.indexOf(cancel.id), read.indexOf(row.id) + 1);
+      expect(read.indexOf(toggle.id), read.indexOf(cancel.id) + 1);
+      semantics.dispose();
+    });
   });
 
   testWidgets('a screen reader hears a row as one button with all it says, '

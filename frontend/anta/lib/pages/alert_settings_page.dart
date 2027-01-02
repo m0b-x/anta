@@ -11,6 +11,7 @@ import '../constants/event_alerts.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/alert_sound.dart';
 import '../models/calendar_event.dart';
@@ -41,6 +42,11 @@ import '../widgets/unified_app_bars.dart';
 /// reconcile after each one and the test alarm's permission check — and the
 /// page adds a row to the categories page and one to the guide's alerts
 /// topic. Calendar settings keeps a single row that opens it.
+///
+/// A Mac rings nothing, so its pane has the two defaults of a new event made
+/// there and the guide's topic: the other options are read by the device that
+/// rings, and Categories is in the sidebar (`docs/macos-alerts-spec.md` §8).
+/// What is stored of them stays as it is.
 class AlertSettingsPage extends StatefulWidget {
   const AlertSettingsPage({super.key})
     : _reconcile = AlertScheduler.reconcileAllQuietly,
@@ -326,9 +332,11 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
     );
     return [
       _buildDefaultsSection(colorScheme, l10n),
-      _buildTimingSection(colorScheme, l10n, captionStyle),
-      _buildPermissionsSection(colorScheme, l10n, captionStyle),
-      _buildCategoriesSection(colorScheme, l10n),
+      if (!MacLayout.active) ...[
+        _buildTimingSection(colorScheme, l10n, captionStyle),
+        _buildPermissionsSection(colorScheme, l10n, captionStyle),
+        _buildCategoriesSection(colorScheme, l10n),
+      ],
       _buildHowItWorksSection(colorScheme, l10n),
     ];
   }
@@ -630,7 +638,10 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
           // Titled by the topic it opens, as the guide's hub lists it; the
           // section header already says what kind of row this is.
           title: l10n.calendarGuidePageAlerts,
-          description: l10n.calendarGuidePageAlertsCaption,
+          // It names permissions and the quick alarm, which a Mac has not.
+          description: MacLayout.active
+              ? null
+              : l10n.calendarGuidePageAlertsCaption,
           identifier: SemanticsIds.alertSettingsHowItWorksOpen,
           builder: (context, title, description) => ListTile(
             leading: Icon(Icons.school_rounded, color: colorScheme.primary),
@@ -736,7 +747,7 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
           }
         });
         if (allDay) {
-          await _settings?.setAlertDefaultAllDay(null);
+          await _writeAllDayDefault(null);
         } else {
           await _settings?.setAlertDefaultTimed(null);
         }
@@ -752,12 +763,22 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
             dayMinute: alert.dayMinute ?? kDefaultAlertDayMinute,
           );
           setState(() => _allDayAlertDefault = value);
-          await _settings?.setAlertDefaultAllDay(value);
+          await _writeAllDayDefault(value);
         } else {
           final value = (mode: alert.mode, offsetMinutes: alert.offsetMinutes);
           setState(() => _timedAlertDefault = value);
           await _settings?.setAlertDefaultTimed(value);
         }
+    }
+  }
+
+  /// An all-day alert without a time of its own rings at this default's, and
+  /// the Mac's Alerts page lists it there: the page stands behind this pane and
+  /// reads again at the end of a pass, which on a Mac arms nothing.
+  Future<void> _writeAllDayDefault(AllDayAlertDefault? value) async {
+    await _settings?.setAlertDefaultAllDay(value);
+    if (MacLayout.active) {
+      await widget._reconcile(AlertReconcileReason.eventChanged);
     }
   }
 
