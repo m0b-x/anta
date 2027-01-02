@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,6 +16,7 @@ import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_icons.dart';
 import 'package:anta/constants/calendar_palette.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -31,8 +33,10 @@ import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/services/category_service.dart';
 import 'package:anta/services/event_template_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
+import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
@@ -46,6 +50,7 @@ import 'package:anta/widgets/filter_check_list_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/icon_picker_sheet.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/second_click_area.dart';
 import 'package:anta/widgets/shared_categories_sheet.dart';
 import 'package:anta/widgets/shared_category_sheet.dart';
@@ -522,28 +527,28 @@ void main() {
       await tap(tester, byId(SemanticsIds.swatchManage));
     }
 
-    /// Writes [color] into the open colour step and leaves it so.
-    Future<void> leaveWith(
-      WidgetTester tester,
-      int color, {
-      required bool isSelected,
-    }) async {
-      await tester.enterText(hex, CalendarPalette.hexOf(color));
-      await tester.pumpAndSettle();
-      if (isSelected) {
-        await tap(tester, byId(SemanticsIds.colorPickerSelect));
-      } else {
-        await clickOutside(tester);
-      }
+    /// The palette's own panel, which the appearance page opens.
+    Future<void> openPanel(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await (await CalendarPaletteService.getInstance()).add(own);
+      });
+      await open(tester, (context, _) => ColorPaletteSheet.show(context));
+    }
+
+    Future<List<int>> custom(WidgetTester tester) async {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byType(ColorPaletteSheet),
-        isSelected ? findsOneWidget : findsNothing,
-      );
+      return CalendarPalette.custom;
     }
+
+    Future<void> type(WidgetTester tester, int color) async {
+      await tester.enterText(hex, CalendarPalette.hexOf(color));
+      await tester.pumpAndSettle();
+    }
+
+    final ownRow = SemanticsIds.paletteRow(CalendarPalette.hexOf(own));
 
     testWidgets('is a step of the look, and gives the keys back to its dot', (
       tester,
@@ -566,27 +571,127 @@ void main() {
       );
     }, variant: mac);
 
-    for (final isSelected in [true, false]) {
-      testWidgets('takes a colour added or changed in its step '
-          '${isSelected ? 'with Select' : 'from no click outside'}', (
-        tester,
-      ) async {
-        await openPalette(tester);
-        await tap(tester, byId(SemanticsIds.paletteAdd));
-        await leaveWith(tester, other, isSelected: isSelected);
-        expect(CalendarPalette.contains(other), isSelected);
+    for (final (place, show) in [
+      ('as a step of the look', openPalette),
+      ('in its own panel', openPanel),
+    ]) {
+      for (final (way, leave, isTyped, isKept)
+          in <(String, Future<void> Function(WidgetTester), bool, bool)>[
+            (
+              'Select',
+              (tester) => tap(tester, byId(SemanticsIds.colorPickerSelect)),
+              true,
+              true,
+            ),
+            ('a click outside', clickOutside, true, true),
+            (
+              'a quit',
+              (tester) async {
+                final answers = <bool>[];
+                unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+                await tester.pumpAndSettle();
+                expect(answers, [true]);
+              },
+              true,
+              true,
+            ),
+            ('a click outside of an untouched one', clickOutside, false, false),
+            ('Escape', escape, true, false),
+            (
+              'the button at its start',
+              (tester) => tap(tester, byId(SemanticsIds.colorPickerClose)),
+              true,
+              false,
+            ),
+          ]) {
+        testWidgets('$place ${isKept ? 'writes' : 'leaves out'} a colour added '
+            'and one changed, at $way', (tester) async {
+          await show(tester);
+          await tap(tester, byId(SemanticsIds.paletteAdd));
+          if (isTyped) await type(tester, other);
+          await leave(tester);
+          expect(await custom(tester), [own, if (isKept) other]);
 
-        if (!isSelected) {
-          await tap(tester, find.text('open'));
-          await tap(tester, byId(SemanticsIds.swatchManage));
-        }
-        await tap(
-          tester,
-          byId(SemanticsIds.paletteRow(CalendarPalette.hexOf(own))),
+          if (find.byType(ColorPaletteSheet).evaluate().isEmpty) {
+            await tap(tester, find.text('open'));
+            await tap(tester, byId(SemanticsIds.swatchManage));
+          }
+          await tap(tester, byId(ownRow));
+          if (isTyped) await type(tester, 0xFF224466);
+          await leave(tester);
+          expect(await custom(tester), [
+            isKept ? 0xFF224466 : own,
+            if (isKept) other,
+          ]);
+        }, variant: mac);
+      }
+
+      for (final isFull in [true, false]) {
+        testWidgets('$place says that it ${isFull ? 'is full' : 'has a colour'}'
+            ', which a click outside would add', (tester) async {
+          await show(tester);
+          await tap(tester, byId(SemanticsIds.paletteAdd));
+          await type(tester, isFull ? other : own);
+          if (isFull) {
+            // From elsewhere, for a full one opens no colour to add.
+            await tester.runAsync(() async {
+              final service = await CalendarPaletteService.getInstance();
+              for (var i = 1; i < SettingsKeys.maxCustomCalendarColors; i++) {
+                await service.add(0xFF000100 + i);
+              }
+            });
+          }
+          final before = CalendarPalette.custom;
+          await clickOutside(tester);
+          expect(await custom(tester), before);
+          final l10n = lookupAppLocalizations(const Locale('en'));
+          expect(
+            find.text(
+              isFull ? l10n.colorPaletteFull : l10n.colorAlreadyInPalette,
+            ),
+            findsOneWidget,
+          );
+          OverlaySnackbar.hide();
+          await tester.pumpAndSettle();
+        }, variant: mac);
+      }
+
+      testWidgets('$place has a quit wait until the colour it took is '
+          'stored', (tester) async {
+        final unsaved = UnsavedWorkRegistry();
+        GetIt.I.registerSingleton<UnsavedWorkRegistry>(unsaved);
+        addTearDown(() => GetIt.I.unregister<UnsavedWorkRegistry>());
+        await show(tester);
+        await tap(tester, byId(SemanticsIds.paletteAdd));
+        await type(tester, other);
+        late Completer<void> gate;
+        late Future<void> held;
+        await tester.runAsync(() async {
+          gate = Completer<void>();
+          held = db.transaction(() => gate.future);
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        });
+        // A case that fails would wait for the store for ever as it closes.
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        var isFlushed = false;
+        unawaited(
+          QuitGuard.instance
+              .mayQuit()
+              .then((_) => unsaved.flushAll())
+              .then((_) => isFlushed = true),
         );
-        await leaveWith(tester, 0xFF224466, isSelected: isSelected);
-        expect(CalendarPalette.contains(own), !isSelected);
-        expect(CalendarPalette.contains(0xFF224466), isSelected);
+        await tester.pumpAndSettle();
+        expect(unsaved.hasUnwritten, isTrue);
+        expect(isFlushed, isFalse);
+        await tester.runAsync(() {
+          gate.complete();
+          return held;
+        });
+        expect(await custom(tester), [own, other]);
+        expect(isFlushed, isTrue);
+        expect(unsaved.hasUnwritten, isFalse);
       }, variant: mac);
     }
 

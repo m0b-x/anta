@@ -10,6 +10,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
 import '../services/calendar_palette_service.dart';
+import '../utils/waited_write.dart';
 import 'app_dialogs.dart';
 import 'color_picker_sheet.dart';
 import 'color_swatch_picker.dart';
@@ -85,17 +86,41 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
       return;
     }
     final picked = await ColorPickerSheet.show(context, anchor: anchor);
-    if (picked == null || _isLeft || !mounted) return;
-    final added = await (await CalendarPaletteService.getInstance()).add(
-      picked,
+    if (picked == null || !mounted) return;
+    await _write(
+      (palette) => palette.add(picked),
+      refusal: () =>
+          CalendarPalette.contains(picked) ||
+              CalendarPalette.custom.length <
+                  SettingsKeys.maxCustomCalendarColors
+          ? l10n.colorAlreadyInPalette
+          : l10n.colorPaletteFull,
     );
-    if (added || !mounted) return;
-    _report(l10n.colorAlreadyInPalette, AppConstants.snackbarErrorDuration);
   }
 
-  /// Whether the colour window was left by a click outside: that never writes
-  /// the palette, which is for good (`docs/macos-calendar-forms.md`, F35).
-  static bool get _isLeft => FormPopoverRoute.isLeftFromOutside;
+  /// Makes [change], which a click outside the colour window does as its Select
+  /// would: here the palette is what is being edited
+  /// (`docs/macos-calendar-forms.md`, F48). That click takes this sheet away
+  /// too where it is a step, before the store has answered, and a [refusal] is
+  /// said all the same.
+  Future<void> _write(
+    Future<bool> Function(CalendarPaletteService palette) change, {
+    required ValueGetter<String> refusal,
+  }) async {
+    final isLeft = FormPopoverRoute.isLeftFromOutside;
+    final overlay = Overlay.of(context);
+    final area = SnackbarArea.of(context);
+    final isMade = await waitedForByQuit(
+      CalendarPaletteService.getInstance().then(change),
+    );
+    if (isMade || !(mounted || (isLeft && overlay.mounted))) return;
+    OverlaySnackbar.showContentIn(
+      overlay,
+      content: Text(refusal()),
+      duration: AppConstants.snackbarErrorDuration,
+      area: area,
+    );
+  }
 
   Future<void> _edit(BuildContext anchor, int color) async {
     final picked = await ColorPickerSheet.show(
@@ -103,15 +128,11 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
       anchor: anchor,
       initialColor: color,
     );
-    if (picked == null || picked == color || _isLeft || !mounted) return;
-    final changed = await (await CalendarPaletteService.getInstance()).update(
-      color,
-      picked,
-    );
-    if (changed || !mounted) return;
-    _report(
-      AppLocalizations.of(context)!.colorAlreadyInPalette,
-      AppConstants.snackbarErrorDuration,
+    if (picked == null || picked == color || !mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    await _write(
+      (palette) => palette.update(color, picked),
+      refusal: () => l10n.colorAlreadyInPalette,
     );
   }
 
