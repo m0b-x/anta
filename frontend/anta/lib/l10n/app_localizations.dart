@@ -4375,6 +4375,12 @@ abstract class AppLocalizations {
   /// **'Exit App'**
   String get exitApp;
 
+  /// Mac layout: exitApp; the app does not start again by itself
+  ///
+  /// In en, this message translates to:
+  /// **'Quit ANTA'**
+  String get exitAppMac;
+
   /// Error message prefix for deletion failure
   ///
   /// In en, this message translates to:
@@ -4386,6 +4392,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share Database'**
   String get shareDatabase;
+
+  /// Mac layout: row beside 'Share Database'; asks where to save a copy of the database
+  ///
+  /// In en, this message translates to:
+  /// **'Export database'**
+  String get exportDatabase;
 
   /// Share database description
   ///
@@ -4741,6 +4753,18 @@ abstract class AppLocalizations {
   /// **'Import'**
   String get importNoteOrFolder;
 
+  /// Mac layout: the message line of the system's open panel, naming the folder the picked file lands in
+  ///
+  /// In en, this message translates to:
+  /// **'Import into “{folder}”'**
+  String importIntoFolder(String folder);
+
+  /// Mac layout: the message line of the system's open panel where no folder is open and only an archive can be picked
+  ///
+  /// In en, this message translates to:
+  /// **'Import folders from a .zip file'**
+  String get importAtRoot;
+
   /// Snackbar after a successful import
   ///
   /// In en, this message translates to:
@@ -4753,6 +4777,12 @@ abstract class AppLocalizations {
   /// **'Send a copy'**
   String get shareSelected;
 
+  /// Mac layout: entry under 'Send a copy' in the menus of a note, a folder and a selection; asks where to save the same file
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get exportFile;
+
   /// Loading message while building a multi-select archive
   ///
   /// In en, this message translates to:
@@ -4764,6 +4794,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Error exporting selection'**
   String get selectionExportError;
+
+  /// Mac layout: the file was made and could not be written where the person chose
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the file'**
+  String get fileSaveFailed;
 
   /// Note options bottom sheet title
   ///
@@ -9267,6 +9303,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Signing in…'**
   String get signingIn;
+
+  /// Mac layout: under 'Signing in…' while the system's browser window is open
+  ///
+  /// In en, this message translates to:
+  /// **'Continue in the browser window. Close it to cancel.'**
+  String get signingInBrowser;
 
   /// Shown on desktop, where cloud sync cannot run
   ///
@@ -15473,6 +15515,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share report'**
   String get reportShare;
+
+  /// Mac layout: report footer row under 'Share report'; asks where to save the same file
+  ///
+  /// In en, this message translates to:
+  /// **'Export report'**
+  String get exportReport;
 
   /// Progress message while the report is written as a Markdown file for sharing
   ///
@@ -22083,6 +22131,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Import…'**
   String get menuImport;
+
+  /// Mac menu bar, File menu: asks where to save what is selected or open as a file
+  ///
+  /// In en, this message translates to:
+  /// **'Export…'**
+  String get menuExport;
 
   /// Mac menu bar, File menu: exports what is selected or open to another app
   ///

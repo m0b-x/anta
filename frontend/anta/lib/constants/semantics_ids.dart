@@ -2489,4 +2489,19 @@ abstract final class SemanticsIds {
 
   /// The markdown bar under that strip.
   static const String generatorBar = 'generator-bar';
+
+  // Files that leave the Mac (`docs/macos-sync-files-spec.md` §7).
+
+  /// Export, under Send a copy in a browser row's menu, the folder page's ⋮
+  /// and the editor's, and under the report's Share report.
+  static const String rowActionExport = 'row-action-export';
+  static const String folderMenuExport = 'folder-menu-export';
+  static const String editorMenuExport = 'editor-menu-export';
+  static const String reportExport = 'report-export';
+
+  /// What the Databases pane has beside the phone's buttons: Export database,
+  /// and the two at the end of the path's row.
+  static const String databaseExport = 'database-export';
+  static const String databaseCopyPath = 'database-copy-path';
+  static const String databaseOpenFolder = 'database-open-folder';
 }

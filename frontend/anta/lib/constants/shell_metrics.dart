@@ -481,4 +481,19 @@ abstract final class ShellMetrics {
   /// hole.
   static const double formRowHoverLight = 0.08;
   static const double formRowHoverDark = 0.04;
+
+  // Files, databases and a step of Sync (`docs/macos-sync-files-spec.md`).
+
+  /// How long work that holds the person up goes on before it is drawn: a
+  /// loading dialog, a pane's first ring, a panel that cannot be closed. What
+  /// ends sooner shows nothing.
+  static const Duration busyDelay = Duration(milliseconds: 300);
+
+  /// What the share picker stands beside after a right click: the click.
+  static const Size sharePointSize = Size.square(1);
+
+  /// A database's row: from the check of the one in use to its ⋮, and what
+  /// stays after a row's last button.
+  static const double databaseCheckGap = 6;
+  static const double databaseRowEnd = 8;
 }

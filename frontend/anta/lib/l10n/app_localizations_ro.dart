@@ -2608,10 +2608,16 @@ class AppLocalizationsRo extends AppLocalizations {
   String get exitApp => 'Închide Aplicația';
 
   @override
+  String get exitAppMac => 'Închide ANTA';
+
+  @override
   String get errorDeletingData => 'Eroare la ștergerea datelor';
 
   @override
   String get shareDatabase => 'Partajează Baza de Date';
+
+  @override
+  String get exportDatabase => 'Exportă baza de date';
 
   @override
   String get shareDatabaseDesc =>
@@ -2823,6 +2829,14 @@ class AppLocalizationsRo extends AppLocalizations {
   String get importNoteOrFolder => 'Importă';
 
   @override
+  String importIntoFolder(String folder) {
+    return 'Importă în „$folder”';
+  }
+
+  @override
+  String get importAtRoot => 'Importă foldere dintr-un fișier .zip';
+
+  @override
   String importedSummary(int folders, int notes) {
     String _temp0 = intl.Intl.pluralLogic(
       folders,
@@ -2845,10 +2859,16 @@ class AppLocalizationsRo extends AppLocalizations {
   String get shareSelected => 'Trimite o copie';
 
   @override
+  String get exportFile => 'Exportă';
+
+  @override
   String get exportingSelection => 'Se exportă selecția...';
 
   @override
   String get selectionExportError => 'Eroare la exportul selecției';
+
+  @override
+  String get fileSaveFailed => 'Fișierul nu a putut fi salvat';
 
   @override
   String get noteOptions => 'Opțiuni Notiță';
@@ -5686,6 +5706,10 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get signingIn => 'Se conectează…';
+
+  @override
+  String get signingInBrowser =>
+      'Continuă în fereastra browserului. Închide-o ca să renunți.';
 
   @override
   String get syncUnavailablePlatform => 'Indisponibil pe această platformă';
@@ -10528,6 +10552,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get reportShare => 'Distribuie raportul';
+
+  @override
+  String get exportReport => 'Exportă raportul';
 
   @override
   String get exportingReport => 'Se exportă raportul...';
@@ -15612,6 +15639,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get menuImport => 'Importați…';
+
+  @override
+  String get menuExport => 'Exportați…';
 
   @override
   String get menuSendCopy => 'Trimiteți o copie…';

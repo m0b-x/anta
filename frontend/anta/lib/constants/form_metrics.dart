@@ -851,4 +851,12 @@ abstract final class FormMetrics {
     final grown = (scaler.scale(labelSize) / labelSize - 1).clamp(0.0, 1.0);
     return math.max(0, aboutMinInset - dialogInset * (1 - grown * 2 / 3));
   }
+
+  // The pictures in the rows of Sync and Sharing.
+
+  /// The account's and the partner's picture: the disc, and the person in it
+  /// where there is no photo. The Mac's disc paints over both sides of the
+  /// kit's [settingsLeadingWidth], so that its title starts with the others.
+  static double get settingsAvatarSize => MacLayout.active ? 24 : 40;
+  static double get settingsAvatarGlyphSize => MacLayout.active ? 14 : 20;
 }

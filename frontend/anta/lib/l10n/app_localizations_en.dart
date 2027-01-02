@@ -2567,10 +2567,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exitApp => 'Exit App';
 
   @override
+  String get exitAppMac => 'Quit ANTA';
+
+  @override
   String get errorDeletingData => 'Error deleting data';
 
   @override
   String get shareDatabase => 'Share Database';
+
+  @override
+  String get exportDatabase => 'Export database';
 
   @override
   String get shareDatabaseDesc =>
@@ -2780,6 +2786,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importNoteOrFolder => 'Import';
 
   @override
+  String importIntoFolder(String folder) {
+    return 'Import into “$folder”';
+  }
+
+  @override
+  String get importAtRoot => 'Import folders from a .zip file';
+
+  @override
   String importedSummary(int folders, int notes) {
     String _temp0 = intl.Intl.pluralLogic(
       folders,
@@ -2800,10 +2814,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareSelected => 'Send a copy';
 
   @override
+  String get exportFile => 'Export';
+
+  @override
   String get exportingSelection => 'Exporting selection...';
 
   @override
   String get selectionExportError => 'Error exporting selection';
+
+  @override
+  String get fileSaveFailed => 'Couldn\'t save the file';
 
   @override
   String get noteOptions => 'Note Options';
@@ -5578,6 +5598,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signingIn => 'Signing in…';
+
+  @override
+  String get signingInBrowser =>
+      'Continue in the browser window. Close it to cancel.';
 
   @override
   String get syncUnavailablePlatform => 'Not available on this platform';
@@ -10190,6 +10214,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reportShare => 'Share report';
+
+  @override
+  String get exportReport => 'Export report';
 
   @override
   String get exportingReport => 'Exporting report...';
@@ -15154,6 +15181,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get menuImport => 'Import…';
+
+  @override
+  String get menuExport => 'Export…';
 
   @override
   String get menuSendCopy => 'Send a Copy…';

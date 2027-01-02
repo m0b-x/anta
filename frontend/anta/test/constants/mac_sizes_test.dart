@@ -884,6 +884,18 @@ final List<_Size> _sizes = [
     8.0,
   ),
   (
+    'FormMetrics.settingsAvatarSize',
+    () => FormMetrics.settingsAvatarSize,
+    40.0,
+    24.0,
+  ),
+  (
+    'FormMetrics.settingsAvatarGlyphSize',
+    () => FormMetrics.settingsAvatarGlyphSize,
+    20.0,
+    14.0,
+  ),
+  (
     'FormMetrics.aboutExtraInset at 2.0',
     () => FormMetrics.aboutExtraInset(const TextScaler.linear(2)),
     0.0,

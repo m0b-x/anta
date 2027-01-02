@@ -2580,10 +2580,16 @@ class AppLocalizationsDe extends AppLocalizations {
   String get exitApp => 'App beenden';
 
   @override
+  String get exitAppMac => 'ANTA beenden';
+
+  @override
   String get errorDeletingData => 'Fehler beim Löschen der Daten';
 
   @override
   String get shareDatabase => 'Datenbank teilen';
+
+  @override
+  String get exportDatabase => 'Datenbank exportieren';
 
   @override
   String get shareDatabaseDesc =>
@@ -2794,6 +2800,14 @@ class AppLocalizationsDe extends AppLocalizations {
   String get importNoteOrFolder => 'Importieren';
 
   @override
+  String importIntoFolder(String folder) {
+    return 'In „$folder“ importieren';
+  }
+
+  @override
+  String get importAtRoot => 'Ordner aus einer ZIP-Datei importieren';
+
+  @override
   String importedSummary(int folders, int notes) {
     String _temp0 = intl.Intl.pluralLogic(
       folders,
@@ -2814,10 +2828,16 @@ class AppLocalizationsDe extends AppLocalizations {
   String get shareSelected => 'Kopie senden';
 
   @override
+  String get exportFile => 'Exportieren';
+
+  @override
   String get exportingSelection => 'Auswahl wird exportiert...';
 
   @override
   String get selectionExportError => 'Fehler beim Exportieren der Auswahl';
+
+  @override
+  String get fileSaveFailed => 'Die Datei konnte nicht gespeichert werden';
 
   @override
   String get noteOptions => 'Notiz-Optionen';
@@ -5618,6 +5638,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get signingIn => 'Anmeldung läuft…';
+
+  @override
+  String get signingInBrowser =>
+      'Weiter geht es im Browserfenster. Zum Abbrechen schließen.';
 
   @override
   String get syncUnavailablePlatform => 'Auf dieser Plattform nicht verfügbar';
@@ -10277,6 +10301,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get reportShare => 'Bericht teilen';
+
+  @override
+  String get exportReport => 'Bericht exportieren';
 
   @override
   String get exportingReport => 'Bericht wird exportiert...';
@@ -15260,6 +15287,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuImport => 'Importieren …';
+
+  @override
+  String get menuExport => 'Exportieren …';
 
   @override
   String get menuSendCopy => 'Kopie senden …';

@@ -3154,6 +3154,10 @@
   "@exitApp": {
     "description": "Button to exit the app"
   },
+  "exitAppMac": "Quit ANTA",
+  "@exitAppMac": {
+    "description": "Mac layout: exitApp; the app does not start again by itself"
+  },
   "errorDeletingData": "Error deleting data",
   "@errorDeletingData": {
     "description": "Error message prefix for deletion failure"
@@ -3161,6 +3165,10 @@
   "shareDatabase": "Share Database",
   "@shareDatabase": {
     "description": "Share database button text"
+  },
+  "exportDatabase": "Export database",
+  "@exportDatabase": {
+    "description": "Mac layout: row beside 'Share Database'; asks where to save a copy of the database"
   },
   "shareDatabaseDesc": "Export and share your database file via email, messaging apps, or cloud storage for backup purposes.",
   "@shareDatabaseDesc": {
@@ -3424,6 +3432,17 @@
   "@importNoteOrFolder": {
     "description": "Menu entry to import a note file or folder archive"
   },
+  "importIntoFolder": "Import into “{folder}”",
+  "@importIntoFolder": {
+    "description": "Mac layout: the message line of the system's open panel, naming the folder the picked file lands in",
+    "placeholders": {
+      "folder": {"type": "String"}
+    }
+  },
+  "importAtRoot": "Import folders from a .zip file",
+  "@importAtRoot": {
+    "description": "Mac layout: the message line of the system's open panel where no folder is open and only an archive can be picked"
+  },
   "importedSummary": "{folders, plural, =1{Imported 1 folder} other{Imported {folders} folders}}, {notes, plural, =1{1 note} other{{notes} notes}}",
   "@importedSummary": {
     "description": "Snackbar after a successful import",
@@ -3436,6 +3455,10 @@
   "@shareSelected": {
     "description": "Selection action bar button to export the current selection as a zip"
   },
+  "exportFile": "Export",
+  "@exportFile": {
+    "description": "Mac layout: entry under 'Send a copy' in the menus of a note, a folder and a selection; asks where to save the same file"
+  },
   "exportingSelection": "Exporting selection...",
   "@exportingSelection": {
     "description": "Loading message while building a multi-select archive"
@@ -3443,6 +3466,10 @@
   "selectionExportError": "Error exporting selection",
   "@selectionExportError": {
     "description": "Error message when multi-select export fails"
+  },
+  "fileSaveFailed": "Couldn't save the file",
+  "@fileSaveFailed": {
+    "description": "Mac layout: the file was made and could not be written where the person chose"
   },
   "noteOptions": "Note Options",
   "@noteOptions": {
@@ -6979,6 +7006,10 @@
   "signingIn": "Signing in…",
   "@signingIn": {
     "description": "Shown while the sign-in flow is running"
+  },
+  "signingInBrowser": "Continue in the browser window. Close it to cancel.",
+  "@signingInBrowser": {
+    "description": "Mac layout: under 'Signing in…' while the system's browser window is open"
   },
   "syncUnavailablePlatform": "Not available on this platform",
   "@syncUnavailablePlatform": {
@@ -12927,6 +12958,10 @@
   "@reportShare": {
     "description": "Report footer row sharing the report as text"
   },
+  "exportReport": "Export report",
+  "@exportReport": {
+    "description": "Mac layout: report footer row under 'Share report'; asks where to save the same file"
+  },
   "exportingReport": "Exporting report...",
   "@exportingReport": {
     "description": "Progress message while the report is written as a Markdown file for sharing"
@@ -18657,6 +18692,10 @@
   "menuImport": "Import…",
   "@menuImport": {
     "description": "Mac menu bar, File menu: opens the import"
+  },
+  "menuExport": "Export…",
+  "@menuExport": {
+    "description": "Mac menu bar, File menu: asks where to save what is selected or open as a file"
   },
   "menuSendCopy": "Send a Copy…",
   "@menuSendCopy": {

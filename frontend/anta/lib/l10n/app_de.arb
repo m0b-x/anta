@@ -1527,6 +1527,7 @@
   "@exitApp": {
     "description": "Button to exit the app"
   },
+  "exitAppMac": "ANTA beenden",
   "errorDeletingData": "Fehler beim Löschen der Daten",
   "@errorDeletingData": {
     "description": "Error message prefix for deletion failure"
@@ -1535,6 +1536,7 @@
   "@shareDatabase": {
     "description": "Share database button text"
   },
+  "exportDatabase": "Datenbank exportieren",
   "shareDatabaseDesc": "Exportieren und teilen Sie Ihre Datenbankdatei per E-Mail, Messenger-Apps oder Cloud-Speicher für Backup-Zwecke.",
   "@shareDatabaseDesc": {
     "description": "Share database description"
@@ -1606,6 +1608,8 @@
   "@importNoteOrFolder": {
     "description": "Menu entry to import a note file or folder archive"
   },
+  "importIntoFolder": "In „{folder}“ importieren",
+  "importAtRoot": "Ordner aus einer ZIP-Datei importieren",
   "importedSummary": "{folders, plural, =1{1 Ordner} other{{folders} Ordner}} und {notes, plural, =1{1 Notiz} other{{notes} Notizen}} importiert",
   "@importedSummary": {
     "description": "Snackbar after a successful import",
@@ -1618,6 +1622,7 @@
   "@shareSelected": {
     "description": "Selection action bar button to export the current selection as a zip"
   },
+  "exportFile": "Exportieren",
   "exportingSelection": "Auswahl wird exportiert...",
   "@exportingSelection": {
     "description": "Loading message while building a multi-select archive"
@@ -1626,6 +1631,7 @@
   "@selectionExportError": {
     "description": "Error message when multi-select export fails"
   },
+  "fileSaveFailed": "Die Datei konnte nicht gespeichert werden",
   "noteOptions": "Notiz-Optionen",
   "@noteOptions": {
     "description": "Note options bottom sheet title"
@@ -2773,6 +2779,7 @@
   "signOut": "Abmelden",
   "notSignedIn": "Nicht angemeldet",
   "signingIn": "Anmeldung läuft…",
+  "signingInBrowser": "Weiter geht es im Browserfenster. Zum Abbrechen schließen.",
   "syncUnavailablePlatform": "Auf dieser Plattform nicht verfügbar",
   "syncUnavailablePlatformDesc": "Teilen funktioniert auf Android, iOS und macOS. Deine Daten bleiben auf diesem Gerät.",
   "syncConflictCopyTitle": "{title} (Konfliktkopie, {dateTime})",
@@ -3961,6 +3968,7 @@
   "reportPeriodNextMonth": "Nächster Monat",
   "reportShowAsList": "Als Liste anzeigen",
   "reportShare": "Bericht teilen",
+  "exportReport": "Bericht exportieren",
   "exportingReport": "Bericht wird exportiert...",
   "reportExported": "Bericht exportiert",
   "reportExportError": "Bericht konnte nicht exportiert werden",
@@ -5141,6 +5149,7 @@
   "menuMoveToFolder": "In Ordner verschieben …",
   "menuLabel": "Etikett",
   "menuImport": "Importieren …",
+  "menuExport": "Exportieren …",
   "menuSendCopy": "Kopie senden …",
   "menuExportEvents": "Ereignisse exportieren (.ics) …",
   "menuUndo": "Widerrufen",
