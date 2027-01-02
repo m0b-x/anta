@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../bloc/counter/counter_bloc.dart';
 import '../constants/app_colors.dart';
+import '../constants/editor_settings_metrics.dart';
 import '../constants/form_metrics.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
@@ -15,6 +18,7 @@ import '../widgets/markdown_bar.dart';
 import '../widgets/overlay_snackbar.dart';
 import '../widgets/simple_markdown_preview.dart';
 import '../constants/markdown_constants.dart';
+import '../constants/row_metrics.dart';
 import '../constants/settings_keys.dart';
 import '../services/settings_service.dart';
 import '../utils/editor_input_policy.dart';
@@ -24,8 +28,14 @@ import '../utils/markdown_list_utils.dart';
 import '../utils/money_display_config.dart';
 import '../utils/text_field_shortcut.dart';
 import '../widgets/app_dialogs.dart';
+import '../widgets/editor_settings_scale.dart';
+import '../widgets/focus_ring.dart';
+import '../widgets/form_rows.dart' show FormHeaderTextButton, FormSwitch;
+import '../widgets/form_sheet_presenter.dart' show FormPrimaryKeys;
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
+import '../services/page_seat.dart';
+import '../services/quit_guard.dart';
 
 class ShortcutEditorPage extends StatefulWidget {
   final CustomMarkdownShortcut? shortcut;
@@ -88,6 +98,27 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   late String _repeatSeparator;
   late TextEditingController _beforeRepeatController;
   late TextEditingController _afterRepeatController;
+
+  /// A new shortcut has its own from the start, so that what the page opened
+  /// on and what it would save differ by what was typed alone.
+  late final String _id = widget.shortcut?.id ?? const Uuid().v4();
+
+  /// What Save would have written as the page opened.
+  late final CustomMarkdownShortcut _opened;
+
+  /// Every field whose typing builds nothing by itself, for the Mac's guard.
+  late final Listenable _typed = Listenable.merge([
+    _labelController,
+    _beforeRepeatController,
+    _afterRepeatController,
+  ]);
+
+  /// Set when the page leaves on purpose, by a save or a confirmed discard, so
+  /// that nothing asks again.
+  bool _leaving = false;
+
+  late final VoidCallback _releaseQuit;
+  VoidCallback? _releaseSeat;
 
   @override
   void initState() {
@@ -165,9 +196,48 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
     // Auto-enable advanced mode if any advanced features are configured
     _isAdvancedMode = _hasAdvancedFeatures();
 
+    _opened = _draft();
+    // On the Mac alone, where a click anywhere leaves the page: both register
+    // nothing on the phone, whose way back drops the draft unasked (G3 of
+    // `docs/macos-settings.md`).
+    _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _leaving || !mounted,
+      isClean: () => !_isDirty,
+      isFrontmost: () => PageSeat.of(context)?.isFrontmost ?? true,
+      close: _leave,
+      ask: _confirmLeave,
+    );
+    _releaseSeat = PageSeat.of(
+      context,
+    )?.guard(isClean: () => _leaving || !_isDirty, ask: (_) => _confirmLeave());
+
     _loadShortcuts();
     _loadCounters();
     _loadPreviewConfig();
+  }
+
+  bool get _isDirty => _draft() != _opened;
+
+  void _leave() {
+    _leaving = true;
+    // By the seat, as the word list's page does: what waits for the answer may
+    // not have the page in front.
+    final seat = PageSeat.of(context);
+    if (seat == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    seat.leave();
+    // The only page of a section does not leave, and keeps its guard.
+    if (seat.isShown) _leaving = false;
+  }
+
+  /// Asks, and leaves on a yes; whether it was one.
+  Future<bool> _confirmLeave() async {
+    final discard = await AppDialogs.confirmDiscard(context);
+    if (!discard || !mounted) return false;
+    _leave();
+    return true;
   }
 
   /// Resolves the money ledger + colour config the preview needs so a
@@ -241,6 +311,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
 
   @override
   void dispose() {
+    _releaseQuit();
+    _releaseSeat?.call();
     _labelController.dispose();
     _beforeController.dispose();
     _afterController.dispose();
@@ -437,7 +509,13 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   void _handleShortcut(CustomMarkdownShortcut shortcut) {
     final field = _resolveActiveField();
     if (field == null) return;
+    _applyTo(field, shortcut);
+  }
 
+  void _applyTo(
+    (TextEditingController, FocusNode) field,
+    CustomMarkdownShortcut shortcut,
+  ) {
     final (controller, focusNode) = field;
     if (!controller.selection.isValid) return;
 
@@ -462,6 +540,18 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       return;
     }
 
+    widget.onSave(_draft());
+    _leaving = true;
+    AppNavigator.pop(context);
+  }
+
+  /// A choice of a field that opens a menu. On the Mac it keeps to the field,
+  /// which a long name at a large zoom leaves.
+  Widget _choiceText(String text) =>
+      Text(text, overflow: MacLayout.active ? TextOverflow.ellipsis : null);
+
+  /// The shortcut as the page has it now.
+  CustomMarkdownShortcut _draft() {
     // Build date offset if any values are set
     DateOffset? dateOffset;
     if (_insertType == 'date' &&
@@ -492,8 +582,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       );
     }
 
-    final shortcut = CustomMarkdownShortcut(
-      id: widget.shortcut?.id ?? const Uuid().v4(),
+    return CustomMarkdownShortcut(
+      id: _id,
       label: _labelController.text,
       iconCodePoint: _selectedIcon.codePoint,
       iconFontFamily: _selectedIcon.fontFamily ?? 'MaterialIcons',
@@ -512,9 +602,6 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           : null,
       counters: List.unmodifiable(_counterBindings),
     );
-
-    widget.onSave(shortcut);
-    AppNavigator.pop(context);
   }
 
   Widget _buildAdvancedModeToggle() {
@@ -537,7 +624,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         children: [
           Icon(
             Icons.tune,
-            size: 20,
+            size: EditorSettingsMetrics.buttonGlyphSize,
             color: _isAdvancedMode
                 ? Theme.of(context).colorScheme.primary
                 : Theme.of(context).colorScheme.onSurfaceVariant,
@@ -559,14 +646,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 Text(
                   AppLocalizations.of(context)!.advancedOptionsDescription,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: EditorSettingsMetrics.controlCaptionSize,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
-          Switch(
+          FormSwitch(
             value: _isAdvancedMode,
             onChanged: (value) {
               HapticFeedback.selectionClick();
@@ -592,7 +679,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           title,
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            fontSize: 14,
+            fontSize: EditorSettingsMetrics.subsectionTitleSize,
             color: Theme.of(context).colorScheme.primary,
           ),
         ),
@@ -641,23 +728,26 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: EditorSettingsMetrics.captionSize,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 4),
         Row(
           children: [
-            InkWell(
+            FocusRing(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => onChanged(value - 1),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onChanged(value - 1),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.remove, size: 18),
                 ),
-                child: const Icon(Icons.remove, size: 18),
               ),
             ),
             Expanded(
@@ -673,16 +763,19 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
             ),
-            InkWell(
+            FocusRing(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => onChanged(value + 1),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onChanged(value + 1),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.add, size: 18),
                 ),
-                child: const Icon(Icons.add, size: 18),
               ),
             ),
           ],
@@ -696,22 +789,29 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       children: [
         Text(
           AppLocalizations.of(context)!.repeatCount,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
         const Spacer(),
-        InkWell(
+        FocusRing(
           borderRadius: BorderRadius.circular(8),
-          onTap: _repeatCount > 1 ? () => setState(() => _repeatCount--) : null,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              Icons.remove,
-              size: 20,
-              color: _repeatCount > 1 ? null : Theme.of(context).disabledColor,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _repeatCount > 1
+                ? () => setState(() => _repeatCount--)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.remove,
+                size: EditorSettingsMetrics.buttonGlyphSize,
+                color: _repeatCount > 1
+                    ? null
+                    : Theme.of(context).disabledColor,
+              ),
             ),
           ),
         ),
@@ -721,30 +821,33 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             '$_repeatCount×',
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              fontSize: 16,
+              fontSize: EditorSettingsMetrics.countSize,
               color: _repeatCount > 1
                   ? Theme.of(context).colorScheme.primary
                   : null,
             ),
           ),
         ),
-        InkWell(
+        FocusRing(
           borderRadius: BorderRadius.circular(8),
-          onTap: _repeatCount < 100
-              ? () => setState(() => _repeatCount++)
-              : null,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              Icons.add,
-              size: 20,
-              color: _repeatCount < 100
-                  ? null
-                  : Theme.of(context).disabledColor,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _repeatCount < 100
+                ? () => setState(() => _repeatCount++)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.add,
+                size: EditorSettingsMetrics.buttonGlyphSize,
+                color: _repeatCount < 100
+                    ? null
+                    : Theme.of(context).disabledColor,
+              ),
             ),
           ),
         ),
@@ -768,7 +871,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       children: [
         Text(
           AppLocalizations.of(context)!.separator,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -776,36 +879,39 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           runSpacing: 8,
           children: separators.map((sep) {
             final isSelected = _repeatSeparator == sep.$1;
-            return InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _repeatSeparator = sep.$1);
-              },
+            return FocusRing(
               borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? Theme.of(context).colorScheme.primaryContainer
-                      : Theme.of(context).colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isSelected
-                        ? Theme.of(context).colorScheme.primary
-                        : Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _repeatSeparator = sep.$1);
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
-                ),
-                child: Text(
-                  sep.$2,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w600 : null,
+                  decoration: BoxDecoration(
                     color: isSelected
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isSelected
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Text(
+                    sep.$2,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: isSelected ? FontWeight.w600 : null,
+                      color: isSelected
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
                   ),
                 ),
               ),
@@ -822,13 +928,13 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       children: [
         Text(
           AppLocalizations.of(context)!.repeatWrapperText,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
         const SizedBox(height: 4),
         Text(
           AppLocalizations.of(context)!.repeatWrapperTextDesc,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: EditorSettingsMetrics.captionSize,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
@@ -848,7 +954,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           ),
           minLines: 2,
           maxLines: 4,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
         const SizedBox(height: 12),
         TextField(
@@ -866,7 +972,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           ),
           minLines: 2,
           maxLines: 4,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
         ),
       ],
     );
@@ -892,10 +998,10 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
               Expanded(
                 child: Text(
                   AppLocalizations.of(context)!.incrementDateOnRepeat,
-                  style: const TextStyle(fontSize: 14),
+                  style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
                 ),
               ),
-              Switch(
+              FormSwitch(
                 value: _incrementDateOnRepeat,
                 onChanged: (value) {
                   HapticFeedback.selectionClick();
@@ -909,7 +1015,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             Text(
               AppLocalizations.of(context)!.incrementByEachRepeat,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: EditorSettingsMetrics.captionSize,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
@@ -958,26 +1064,31 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: EditorSettingsMetrics.controlCaptionSize,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 4),
         Row(
           children: [
-            InkWell(
+            FocusRing(
               borderRadius: BorderRadius.circular(6),
-              onTap: value > 0 ? () => onChanged(value - 1) : null,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Icon(
-                  Icons.remove,
-                  size: 16,
-                  color: value > 0 ? null : Theme.of(context).disabledColor,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: value > 0 ? () => onChanged(value - 1) : null,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(
+                    Icons.remove,
+                    size: 16,
+                    color: value > 0 ? null : Theme.of(context).disabledColor,
+                  ),
                 ),
               ),
             ),
@@ -995,16 +1106,21 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
             ),
-            InkWell(
+            FocusRing(
               borderRadius: BorderRadius.circular(6),
-              onTap: () => onChanged(value + 1),
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => onChanged(value + 1),
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(Icons.add, size: 16),
                 ),
-                child: const Icon(Icons.add, size: 16),
               ),
             ),
           ],
@@ -1047,7 +1163,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
               mac: l10n.counterTokensHintMac,
             ),
             style: TextStyle(
-              fontSize: 12,
+              fontSize: EditorSettingsMetrics.captionSize,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -1125,6 +1241,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             )
           else
             DropdownButtonFormField<String>(
+              isExpanded: MacLayout.active,
               initialValue: hasCounter ? binding.counterId : null,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
@@ -1141,7 +1258,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                     : l10n.perNote;
                 return DropdownMenuItem(
                   value: c.id,
-                  child: Text('${c.name} ($scopeLabel)'),
+                  child: _choiceText('${c.name} ($scopeLabel)'),
                 );
               }).toList(),
               onChanged: (value) {
@@ -1362,26 +1479,32 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final onMac = MacLayout.active;
     final bool showToolbar =
-        _beforeFocusNode.hasFocus || _afterFocusNode.hasFocus;
+        !onMac && (_beforeFocusNode.hasFocus || _afterFocusNode.hasFocus);
 
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
       appBar: SettingsAppBar(
         title: widget.shortcut == null ? l10n.newShortcut : l10n.editShortcut,
-        actions: [
-          TextButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.check_rounded),
-            label: Text(
-              l10n.save,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
+        actions: onMac
+            ? [FormHeaderTextButton(label: l10n.save, onPressed: _save)]
+            : [
+                TextButton.icon(
+                  onPressed: _save,
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(
+                    l10n.save,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
       ),
-      floatingActionButton: showToolbar
+      floatingActionButton: showToolbar || onMac
           ? null
           : FloatingActionButton.extended(
               onPressed: _save,
@@ -1394,39 +1517,52 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  EditorSettingsMetrics.shortcutPageEnd,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(l10n.icon),
                     const SizedBox(height: 8),
-                    InkWell(
-                      onTap: _showIconPicker,
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.3),
+                    FocusRing(
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        onTap: _showIconPicker,
+                        child: Container(
+                          padding: EdgeInsets.all(
+                            EditorSettingsMetrics.shortcutGlyphPadding,
                           ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(_selectedIcon, size: 32),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Text(
-                                MacLayout.words(
-                                  phone: l10n.tapToChangeIcon,
-                                  mac: l10n.tapToChangeIconMac,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withValues(alpha: 0.3),
                             ),
-                          ],
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _selectedIcon,
+                                size: EditorSettingsMetrics.shortcutGlyphSize,
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  MacLayout.words(
+                                    phone: l10n.tapToChangeIcon,
+                                    mac: l10n.tapToChangeIconMac,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1451,6 +1587,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                     Text(l10n.insertType),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
+                      isExpanded: MacLayout.active,
                       initialValue: _insertType,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
@@ -1462,15 +1599,15 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                       items: [
                         DropdownMenuItem(
                           value: 'wrap',
-                          child: Text(l10n.wrapSelectedText),
+                          child: _choiceText(l10n.wrapSelectedText),
                         ),
                         DropdownMenuItem(
                           value: 'date',
-                          child: Text(l10n.insertCurrentDate),
+                          child: _choiceText(l10n.insertCurrentDate),
                         ),
                         DropdownMenuItem(
                           value: 'counter',
-                          child: Text(l10n.insertCounter),
+                          child: _choiceText(l10n.insertCounter),
                         ),
                       ],
                       onChanged: (value) {
@@ -1526,6 +1663,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         )
                       else
                         DropdownButtonFormField<String>(
+                          isExpanded: MacLayout.active,
                           initialValue:
                               _counterBindings.isNotEmpty &&
                                   _availableCounters.any(
@@ -1549,7 +1687,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                                 : l10n.perNote;
                             return DropdownMenuItem(
                               value: c.id,
-                              child: Text('${c.name} ($scopeLabel)'),
+                              child: _choiceText('${c.name} ($scopeLabel)'),
                             );
                           }).toList(),
                           onChanged: (value) {
@@ -1626,7 +1764,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                                     color: isSelected
                                         ? Theme.of(context).colorScheme.primary
                                         : Theme.of(context).colorScheme.outline,
-                                    size: 20,
+                                    size: EditorSettingsMetrics.buttonGlyphSize,
                                   ),
                                   title: Text(
                                     formattedDate,
@@ -1680,7 +1818,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         Text(
                           l10n.dateOffsetDescription,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: EditorSettingsMetrics.captionSize,
                             color: Theme.of(
                               context,
                             ).colorScheme.onSurfaceVariant,
@@ -1696,7 +1834,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                       Text(
                         l10n.repeatDescription,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: EditorSettingsMetrics.captionSize,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -1721,7 +1859,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                       Text(
                         l10n.counterBindingsDescription,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: EditorSettingsMetrics.captionSize,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -1746,7 +1884,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                         children: [
                           Icon(
                             Icons.info_outline,
-                            size: 20,
+                            size: EditorSettingsMetrics.buttonGlyphSize,
                             color: Theme.of(context).colorScheme.primary,
                           ),
                           const SizedBox(width: 12),
@@ -1754,7 +1892,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                             child: Text(
                               l10n.markdownSpaceWarning,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: EditorSettingsMetrics.captionSize,
                                 color: Theme.of(
                                   context,
                                 ).colorScheme.onSurface.withValues(alpha: 0.8),
@@ -1765,6 +1903,21 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    if (onMac && _shortcuts.any((s) => s.isVisible)) ...[
+                      _FormattingBar(
+                        shortcuts: _shortcuts,
+                        fields: [_beforeFocusNode, _afterFocusNode],
+                        onPressed: (shortcut, field) => _applyTo((
+                          field == _beforeFocusNode
+                              ? _beforeController
+                              : _afterController,
+                          field,
+                        ), shortcut),
+                      ),
+                      const SizedBox(
+                        height: EditorSettingsMetrics.formattingBarGap,
+                      ),
+                    ],
                     TextField(
                       controller: _beforeController,
                       focusNode: _beforeFocusNode,
@@ -1796,7 +1949,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                           _maxChars,
                         ),
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: EditorSettingsMetrics.captionSize,
                           color: Theme.of(
                             context,
                           ).colorScheme.onSurface.withValues(alpha: 0.6),
@@ -1835,7 +1988,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                           _maxChars,
                         ),
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: EditorSettingsMetrics.captionSize,
                           color: Theme.of(
                             context,
                           ).colorScheme.onSurface.withValues(alpha: 0.6),
@@ -1859,41 +2012,45 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                           ),
                         ),
                         const Spacer(),
-                        InkWell(
+                        FocusRing(
                           borderRadius: BorderRadius.circular(8),
-                          onTap: () => setState(
-                            () => _isPreviewExpanded = !_isPreviewExpanded,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(
+                              () => _isPreviewExpanded = !_isPreviewExpanded,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _isPreviewExpanded ? l10n.hide : l10n.show,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _isPreviewExpanded ? l10n.hide : l10n.show,
+                                    style: TextStyle(
+                                      fontSize:
+                                          EditorSettingsMetrics.captionSize,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 4),
-                                AnimatedRotation(
-                                  turns: _isPreviewExpanded ? 0.5 : 0,
-                                  duration: const Duration(milliseconds: 200),
-                                  child: Icon(
-                                    Icons.expand_more_rounded,
-                                    size: 18,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
+                                  const SizedBox(width: 4),
+                                  AnimatedRotation(
+                                    turns: _isPreviewExpanded ? 0.5 : 0,
+                                    duration: const Duration(milliseconds: 200),
+                                    child: Icon(
+                                      Icons.expand_more_rounded,
+                                      size: 18,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1968,6 +2125,181 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+    if (!onMac) return page;
+    return EditorSettingsScale(
+      child: _SaveKeys(
+        onSave: _save,
+        // What asks where the page is a route of its own, over a sheet of the
+        // panel's: a pane's page is asked by its seat.
+        child: ListenableBuilder(
+          listenable: _typed,
+          builder: (context, child) => PopScope<Object?>(
+            canPop: _leaving || !_isDirty,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) unawaited(_confirmLeave());
+            },
+            child: child!,
+          ),
+          child: page,
+        ),
+      ),
+    );
+  }
+}
+
+/// ⌘↩, which saves as the header's Save does. A leaf of its own, so that what
+/// opens over the page does not build the page again with it.
+class _SaveKeys extends StatefulWidget {
+  const _SaveKeys({required this.onSave, required this.child});
+
+  final VoidCallback onSave;
+  final Widget child;
+
+  @override
+  State<_SaveKeys> createState() => _SaveKeysState();
+}
+
+class _SaveKeysState extends State<_SaveKeys> {
+  ModalRoute<dynamic>? _route;
+  late final FormPrimaryKeys _keys = FormPrimaryKeys(
+    route: () => _route,
+    action: () => widget.onSave,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _keys.listen();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    _keys.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The formatting buttons over *Before* on the Mac (G26 of
+/// `docs/macos-settings.md`): always there, so that nothing of the page moves
+/// as a field takes the keys or gives them up, and off while neither of
+/// [fields] has them.
+///
+/// The keys are a field's also while they are on a button here, which is how a
+/// keyboard alone reaches one, and while a button's menu has them.
+class _FormattingBar extends StatefulWidget {
+  const _FormattingBar({
+    required this.shortcuts,
+    required this.fields,
+    required this.onPressed,
+  });
+
+  final List<CustomMarkdownShortcut> shortcuts;
+  final List<FocusNode> fields;
+
+  /// Told with the one of [fields] that the shortcut is for.
+  final void Function(CustomMarkdownShortcut shortcut, FocusNode field)
+  onPressed;
+
+  @override
+  State<_FormattingBar> createState() => _FormattingBarState();
+}
+
+class _FormattingBarState extends State<_FormattingBar> {
+  /// Around the buttons, which take the keys themselves.
+  final FocusNode _buttons = FocusNode(
+    debugLabel: 'Formatting buttons',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  /// The field that had the keys last.
+  FocusNode? _field;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final node in [...widget.fields, _buttons]) {
+      node.addListener(_onKeys);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final field in widget.fields) {
+      field.removeListener(_onKeys);
+    }
+    _buttons.dispose();
+    super.dispose();
+  }
+
+  void _onKeys() => setState(() {
+    _field =
+        widget.fields.where((field) => field.hasFocus).firstOrNull ?? _field;
+  });
+
+  bool _isOn(BuildContext context) {
+    final field = _field;
+    if (field == null) return false;
+    if (field.hasFocus || _buttons.hasFocus) return true;
+    if (ModalRoute.isCurrentOf(context) ?? true) return false;
+    final kept = field.enclosingScope?.focusedChild;
+    return kept == field || (kept?.ancestors.contains(_buttons) ?? false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isOn = _isOn(context);
+    // A field is not to let go of the keys for a click on a button of its own.
+    return TextFieldTapRegion(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.rowGroup,
+          borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
+          border: Border.all(color: colors.rowDivider),
+        ),
+        child: Opacity(
+          opacity: isOn ? 1 : FormMetrics.disabledOpacity,
+          child: IgnorePointer(
+            ignoring: !isOn,
+            child: ExcludeFocus(
+              excluding: !isOn,
+              child: Focus(
+                focusNode: _buttons,
+                child: MarkdownBar(
+                  shortcuts: widget.shortcuts,
+                  isPreviewMode: false,
+                  canUndo: false,
+                  canRedo: false,
+                  previewFontSize: 16,
+                  onUndo: () {},
+                  onRedo: () {},
+                  onDecreaseFontSize: () {},
+                  onIncreaseFontSize: () {},
+                  onSettings: () {},
+                  onShortcutPressed: (shortcut) =>
+                      widget.onPressed(shortcut, _field!),
+                  splitEnabled: false,
+                  // The note's tools have nothing to do in these two fields.
+                  utilityConfigs: const [],
+                  showBackground: false,
+                  fadeGround: colors.rowGroup,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

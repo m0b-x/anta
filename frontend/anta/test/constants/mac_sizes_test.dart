@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/editor_settings_metrics.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/note_search_metrics.dart';
@@ -704,6 +705,144 @@ final List<_Size> _sizes = [
     () => PickerMetrics.timeKeyMaxTextScale,
     1.4,
     1.34,
+  ),
+  (
+    'EditorSettingsMetrics.sectionTitleSize',
+    () => EditorSettingsMetrics.sectionTitleSize,
+    17.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.sectionGlyphSize',
+    () => EditorSettingsMetrics.sectionGlyphSize,
+    26.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.sectionLineMinHeight',
+    () => EditorSettingsMetrics.sectionLineMinHeight,
+    0.0,
+    28.0,
+  ),
+  (
+    'EditorSettingsMetrics.subsectionTitleSize',
+    () => EditorSettingsMetrics.subsectionTitleSize,
+    14.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.rowTextSize',
+    () => EditorSettingsMetrics.rowTextSize,
+    14.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.countSize',
+    () => EditorSettingsMetrics.countSize,
+    16.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.captionSize',
+    () => EditorSettingsMetrics.captionSize,
+    12.0,
+    11.5,
+  ),
+  (
+    'EditorSettingsMetrics.controlCaptionSize',
+    () => EditorSettingsMetrics.controlCaptionSize,
+    11.0,
+    11.5,
+  ),
+  (
+    'EditorSettingsMetrics.glyphSize',
+    () => EditorSettingsMetrics.glyphSize,
+    24.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.buttonGlyphSize',
+    () => EditorSettingsMetrics.buttonGlyphSize,
+    20.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutGlyphSize',
+    () => EditorSettingsMetrics.shortcutGlyphSize,
+    32.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutGlyphPadding',
+    () => EditorSettingsMetrics.shortcutGlyphPadding,
+    16.0,
+    12.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardMinHeight',
+    () => EditorSettingsMetrics.cardMinHeight,
+    null,
+    44.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardVerticalPadding',
+    () => EditorSettingsMetrics.cardVerticalPadding,
+    null,
+    6.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardGap',
+    () => EditorSettingsMetrics.cardGap,
+    8.0,
+    4.0,
+  ),
+  (
+    'EditorSettingsMetrics.rowGap',
+    () => EditorSettingsMetrics.rowGap,
+    8.0,
+    0.0,
+  ),
+  (
+    'EditorSettingsMetrics.menuItemHeight',
+    () => EditorSettingsMetrics.menuItemHeight,
+    48.0,
+    28.0,
+  ),
+  (
+    'EditorSettingsMetrics.menuGlyphSize',
+    () => EditorSettingsMetrics.menuGlyphSize,
+    18.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.plainMenuGlyphSize',
+    () => EditorSettingsMetrics.plainMenuGlyphSize,
+    null,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutPageEnd',
+    () => EditorSettingsMetrics.shortcutPageEnd,
+    140.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutListEnd',
+    () => EditorSettingsMetrics.shortcutListEnd,
+    110.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.colorsPageEnd',
+    () => EditorSettingsMetrics.colorsPageEnd,
+    88.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.floatingLabelStyleSize',
+    () => EditorSettingsMetrics.floatingLabelStyleSize,
+    13.0 / 0.75,
+    11.5 / 0.75,
   ),
 ];
 
