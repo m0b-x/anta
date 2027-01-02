@@ -302,6 +302,12 @@ final List<_Size> _sizes = [
     13.0,
     11.0,
   ),
+  (
+    'FormMetrics.descriptionActionTop',
+    () => FormMetrics.descriptionActionTop,
+    0.0,
+    6.0,
+  ),
   ('FormMetrics.swatchDiameter', () => FormMetrics.swatchDiameter, 44.0, 20.0),
   (
     'FormMetrics.swatchRowTopPadding',

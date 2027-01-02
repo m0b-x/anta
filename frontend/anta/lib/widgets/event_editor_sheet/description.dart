@@ -37,11 +37,29 @@ mixin _EventEditorDescription on _EventEditorState {
   }
 
   void _onDescriptionFocusChanged() {
-    final hasFocus = _descriptionFocus.hasFocus;
+    final hasFocus = _descriptionHasKeys;
     if (hasFocus == _descriptionFocused || !mounted) return;
     setState(() => _descriptionFocused = hasFocus);
-    if (hasFocus) _revealDescription();
+    if (!hasFocus) return;
+    // No keyboard rises on the Mac, so nothing is to be waited for, and the
+    // form scrolls only as far as the caret needs.
+    if (MacLayout.active) {
+      _scheduleCaretReveal();
+    } else {
+      _revealDescription();
+    }
   }
+
+  /// Whether the description is being typed in. On the Mac it is still while
+  /// something over the form has the keys to give them back: the bar's heading
+  /// menu takes them, and its pick needs the bar there.
+  bool get _descriptionHasKeys =>
+      _descriptionFocus.hasFocus ||
+      MacLayout.active &&
+          identical(
+            _descriptionFocus.enclosingScope?.focusedChild,
+            _descriptionFocus,
+          );
 
   /// Scrolls the description into view when it takes focus. A CodeEditor is
   /// not an [EditableText], so nothing does this automatically, and the field

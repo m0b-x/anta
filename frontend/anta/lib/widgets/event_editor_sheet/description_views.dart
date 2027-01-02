@@ -74,9 +74,9 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
     final colorScheme = theme.colorScheme;
     final showPreviewToggle = !_liveMarkdownRendering;
     final previewing = showPreviewToggle && _descriptionPreview;
-    final rightInset = showPreviewToggle
-        ? FormMetrics.trailingButtonSize * 2
-        : FormMetrics.trailingButtonSize;
+    final rightInset =
+        FormMetrics.trailingButtonSize * (showPreviewToggle ? 2 : 1) +
+        FormMetrics.trailingButtonInset;
     // The empty box's floor is one line of the placeholder, which follows the
     // system text size: at the unscaled 22 px a large-scale placeholder hung
     // past the box into the cell's bottom padding and sat on the card's edge.
@@ -183,6 +183,7 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
                         ),
                         Positioned(
                           top:
+                              FormMetrics.descriptionActionTop +
                               FormMetrics.trailingButtonSize -
                               FormMetrics.descriptionCellPadding,
                           right: 0,
@@ -262,8 +263,8 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
                   ),
                 ),
               Positioned(
-                top: 0,
-                right: 0,
+                top: FormMetrics.descriptionActionTop,
+                right: FormMetrics.trailingButtonInset,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -279,11 +280,13 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
                           () => _descriptionPreview = !_descriptionPreview,
                         ),
                       ),
-                    FormTrailingButton(
-                      icon: Icons.open_in_full_rounded,
-                      tooltip: l10n.eventDescriptionExpand,
-                      identifier: SemanticsIds.eventDescriptionExpand,
-                      onPressed: _openDescriptionSheet,
+                    Builder(
+                      builder: (button) => FormTrailingButton(
+                        icon: Icons.open_in_full_rounded,
+                        tooltip: l10n.eventDescriptionExpand,
+                        identifier: SemanticsIds.eventDescriptionExpand,
+                        onPressed: () => _openDescriptionSheet(button),
+                      ),
                     ),
                   ],
                 ),
@@ -314,7 +317,10 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
   /// The markdown bar, shown only while the description has focus. It sits
   /// below the sheet's scroll view so appearing costs the form no layout
   /// shift — the sheet's height is fixed, so the bar takes its strip from
-  /// the scrollable area.
+  /// the scrollable area. On the Mac it stands [inHeader], in the title's
+  /// place: in sight wherever the form is scrolled to, and nothing moves. None
+  /// of its buttons takes the keys there, since the bar goes as the description
+  /// loses them.
   ///
   /// Counter-bound shortcuts are filtered out: `{c1}` resolves against a note
   /// context an event does not have, and wiring them to the global counters
@@ -323,8 +329,8 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
   /// Undo/redo enablement follows the controller through a [ListenableBuilder]
   /// rather than `setState`, so a keystroke repaints the bar instead of the
   /// whole form.
-  Widget _buildDescriptionBar() {
-    return BlocBuilder<MarkdownBarBloc, MarkdownBarState>(
+  Widget _buildDescriptionBar({bool inHeader = false}) {
+    final bar = BlocBuilder<MarkdownBarBloc, MarkdownBarState>(
       builder: (context, state) {
         if (state is! MarkdownBarLoaded) return const SizedBox.shrink();
         final shortcuts = state.currentShortcuts
@@ -350,10 +356,15 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
             onSettings: () {},
             onShortcutPressed: _handleDescriptionShortcut,
             hapticsEnabled: _hapticsEnabled,
+            showBackground: !inHeader,
+            fadeGround: inHeader
+                ? Theme.of(context).colorScheme.pageGround
+                : null,
           ),
         );
       },
     );
+    return inHeader ? ExcludeFocus(child: bar) : bar;
   }
 
   /// Applies a bar shortcut to the description. Mirrors the note editor's
@@ -391,8 +402,8 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
   /// the sheet a pure text-in / text-out widget and the two-buffer
   /// copy-on-write logic in exactly one place. Nothing is saved here either:
   /// this edits the in-flight controller, and the form still saves.
-  Future<void> _openDescriptionSheet() async {
-    _blur();
+  Future<void> _openDescriptionSheet(BuildContext button) async {
+    settleFormFocus(button);
     final l10n = AppLocalizations.of(context)!;
     final initial = _descriptionController.text;
     final onDay = _scopeControlVisible && _scope == _DescriptionScope.thisDay;

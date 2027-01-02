@@ -10,6 +10,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:uuid/uuid.dart';
 
 import '../bloc/markdown_bar/markdown_bar_bloc.dart';
+import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/event_skips.dart';
@@ -29,6 +30,7 @@ import '../controllers/editor_edit_tracker.dart';
 import '../controllers/editor_render_controller.dart';
 import '../controllers/markdown_shortcut_inserter.dart';
 import '../controllers/shortcut_applier.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_event.dart';
@@ -558,6 +560,13 @@ class _EventEditorSheetState extends _EventEditorState
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final viewPadding = MediaQuery.viewPaddingOf(context).bottom;
     final bottomClearance = viewInsets > viewPadding ? viewInsets : viewPadding;
+    // Without its shortcuts the bar draws nothing, and the title stays.
+    final barInHeader =
+        MacLayout.active &&
+        _descriptionFocused &&
+        context.select(
+          (MarkdownBarBloc bloc) => bloc.state is MarkdownBarLoaded,
+        );
 
     final frame = FormSheetFrame(
       onLeave: _leave,
@@ -577,6 +586,10 @@ class _EventEditorSheetState extends _EventEditorState
             leadingIdentifier: SemanticsIds.eventClose,
             title: _isEditing ? l10n.editEvent : l10n.addEvent,
             stackTitleAtLargeText: true,
+            // Always on the Mac: its node is a heading under the bar too, and
+            // one that came and went with the keys would be read anew.
+            titleIsHeading: MacLayout.active,
+            bar: barInHeader ? _buildDescriptionBar(inHeader: true) : null,
             scrolled: _hairline.scrolled,
             trailing: ListenableBuilder(
               listenable: Listenable.merge([
@@ -602,7 +615,9 @@ class _EventEditorSheetState extends _EventEditorState
         ],
       ),
       body: [
-        Expanded(
+        Flexible(
+          // The Mac's panel is as tall as the rows and grows downwards.
+          fit: MacLayout.active ? FlexFit.loose : FlexFit.tight,
           child: _hairline.watch(
             child: Semantics(
               identifier: SemanticsIds.eventForm,
@@ -727,17 +742,18 @@ class _EventEditorSheetState extends _EventEditorState
             ),
           ),
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          alignment: Alignment.topCenter,
-          child: _descriptionFocused
-              ? Padding(
-                  padding: EdgeInsets.only(bottom: bottomClearance),
-                  child: _buildDescriptionBar(),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
+        if (!MacLayout.active)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: _descriptionFocused
+                ? Padding(
+                    padding: EdgeInsets.only(bottom: bottomClearance),
+                    child: _buildDescriptionBar(),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
       ],
     );
     return NotificationListener<ScrollMetricsNotification>(

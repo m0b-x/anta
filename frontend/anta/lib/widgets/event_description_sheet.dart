@@ -4,7 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:re_editor/re_editor.dart';
 
 import '../bloc/markdown_bar/markdown_bar_bloc.dart';
+import '../constants/app_colors.dart';
 import '../constants/font_constants.dart';
+import '../constants/markdown_bar_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
@@ -12,6 +14,7 @@ import '../controllers/editor_edit_tracker.dart';
 import '../controllers/editor_render_controller.dart';
 import '../controllers/markdown_shortcut_inserter.dart';
 import '../controllers/shortcut_applier.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/utility_button_config.dart';
@@ -388,6 +391,7 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
   /// The docked markdown bar. Unlike the editor sheet's, it is **not**
   /// focus-gated: there the form must not shift when it appears, but here the
   /// description is the entire content, so a stable bar beats a vanishing one.
+  /// On the Mac it is a row under the header, over the text.
   ///
   /// Counter-bound shortcuts are filtered out — `{c1}` resolves against a note
   /// context an event does not have.
@@ -418,6 +422,10 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
             onSettings: () {},
             onShortcutPressed: _handleShortcut,
             hapticsEnabled: _hapticsEnabled,
+            showBackground: !MacLayout.active,
+            fadeGround: MacLayout.active
+                ? Theme.of(context).colorScheme.pageGround
+                : null,
           ),
         );
       },
@@ -487,6 +495,19 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
         ],
       ),
       body: [
+        // On the sheet's own ground, as the form's stands in its header.
+        if (MacLayout.active)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colorScheme.rowDivider)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(
+                bottom: MarkdownBarMetrics.hairline,
+              ),
+              child: _buildBar(),
+            ),
+          ),
         // One builder for both halves: the counter and the over-limit line
         // answer the same question, and reading the length once per change
         // keeps them from ever disagreeing. The band sits at the section
@@ -593,10 +614,11 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
             ),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.only(bottom: bottomClearance),
-          child: _buildBar(),
-        ),
+        if (!MacLayout.active)
+          Padding(
+            padding: EdgeInsets.only(bottom: bottomClearance),
+            child: _buildBar(),
+          ),
       ],
     );
   }

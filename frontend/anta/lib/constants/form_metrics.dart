@@ -380,6 +380,11 @@ abstract final class FormMetrics {
   static double get descriptionLineHeight => MacLayout.active ? 18 : 22;
   static double get descriptionCellPadding => MacLayout.active ? 11 : 13;
 
+  /// The editor's buttons at that cell's end, from its top: a phone's target is
+  /// as high as the one-line cell, and the Mac's 28 is centred on the first
+  /// line.
+  static double get descriptionActionTop => MacLayout.active ? 6 : 0;
+
   /// Under a description cell's caption — the editor's over-the-limit line,
   /// the detail sheet's inert-box line — so the two cells end alike.
   static const double descriptionCaptionBottomPadding = 12;
