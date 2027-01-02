@@ -4,6 +4,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/counter.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/value_stepper.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,12 @@ void main() {
   /// What storing waits for, where a case holds it.
   Completer<void>? storing;
 
+  ValueDraft newDraft() => ValueDraft(
+    canStore: () => canStore,
+    scopeOf: (_) => CounterScope.global,
+    onLost: () {},
+  );
+
   setUpAll(() async {
     await loadGoldenFonts();
     await loadMacFontStandIn();
@@ -40,7 +47,7 @@ void main() {
     row = FocusNode(debugLabel: 'row');
     asked = ValueNotifier(null);
     canStore = true;
-    draft = ValueDraft(canStore: () => canStore);
+    draft = newDraft();
     stored = [];
     steps = [];
     storing = null;
@@ -335,7 +342,7 @@ void main() {
     expect(stored, isEmpty);
 
     final page = draft;
-    draft = ValueDraft(canStore: () => canStore);
+    draft = newDraft();
     page.dispose();
     await tester.pump();
     expect(stored, [12]);

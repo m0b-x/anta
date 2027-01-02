@@ -76,6 +76,13 @@ class CounterService {
   /// Ends the wait of a quit for the changes above; null while there is none.
   VoidCallback? _releaseQuit;
 
+  /// Takes back what the next quit asks about counts that are gone; null while
+  /// there is nothing to ask.
+  VoidCallback? _releaseLoss;
+
+  /// The changes of a note's value that wait for the note to be read.
+  final Set<Future<void>> _changing = {};
+
   /// Whether another instance has taken this one's place, over a database that
   /// is closed: nothing it still holds can be written any more.
   bool _isReplaced = false;
@@ -186,6 +193,7 @@ class CounterService {
       replaced._flushTimer?.cancel();
       replaced._isReplaced = true;
       replaced._endQuitWait();
+      replaced._endLoss();
     }
     _instance = null;
     _opening = null;
@@ -268,21 +276,71 @@ class CounterService {
   /// where it could not take it: [flush] does not say so, for its callers hold
   /// nothing to write again. Off the Mac nobody is told.
   void _holdQuit() {
-    if (_releaseQuit != null ||
-        _isReplaced ||
-        !MacLayout.active ||
-        !GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
-      return;
-    }
-    _releaseQuit = GetIt.I<UnsavedWorkRegistry>().registerHolder(
-      flush,
-      isWritten: () => false,
-    );
+    if (_releaseQuit != null) return;
+    _releaseQuit = _quits?.registerHolder(() async {
+      while (_changing.isNotEmpty) {
+        await Future.wait([
+          for (final change in _changing) change.then((_) {}, onError: (_) {}),
+        ]);
+      }
+      await flush();
+    }, isWritten: () => false);
   }
 
   void _endQuitWait() {
     _releaseQuit?.call();
     _releaseQuit = null;
+  }
+
+  /// Where a quit of the Mac app is told what it waits for; null off the Mac.
+  UnsavedWorkRegistry? get _quits =>
+      !_isReplaced &&
+          MacLayout.active &&
+          GetIt.I.isRegistered<UnsavedWorkRegistry>()
+      ? GetIt.I<UnsavedWorkRegistry>()
+      : null;
+
+  /// Has the next quit ask, once, over counts that were shown and are not to be
+  /// written any more: nothing else has said so, and there is nothing to keep
+  /// it from ending the app for longer.
+  void _ownLoss() {
+    if (_releaseLoss != null) return;
+    _releaseLoss = _quits?.registerHolder(
+      () => Future.value(),
+      isWritten: () {
+        scheduleMicrotask(_endLoss);
+        return false;
+      },
+    );
+  }
+
+  void _endLoss() {
+    _releaseLoss?.call();
+    _releaseLoss = null;
+  }
+
+  /// Makes [change] to the values of [noteId] once they are read, in the turn
+  /// they are there, and answers what it does. A quit waits from before the
+  /// read: until then nothing is pending, and the tap would be lost to it.
+  Future<T> _changeNote<T>(
+    String noteId,
+    T Function(Map<String, int> values) change,
+  ) {
+    _holdQuit();
+    late final Future<T> changing;
+    changing = () async {
+      try {
+        return change(await getNoteValues(noteId));
+      } catch (_) {
+        // No flush follows a change that was not made.
+        if (_releaseQuit != null) unawaited(_serialized(_flushDirty));
+        rethrow;
+      } finally {
+        _changing.remove(changing);
+      }
+    }();
+    _changing.add(changing);
+    return changing;
   }
 
   /// A tap or a decrement: [delta] on top of whatever the value is when it
@@ -320,7 +378,7 @@ class CounterService {
     _dirtyGlobalValues.clear();
     _dirtyNoteValues.clear();
     if (pending.isEmpty) {
-      _endQuitWait();
+      if (_changing.isEmpty) _endQuitWait();
       return;
     }
 
@@ -359,7 +417,9 @@ class CounterService {
           cache[cid] = _dirtyNoteValues[(cid, nid)]?.over(value) ?? value;
         }
       }
-      if (_dirtyGlobalValues.isEmpty && _dirtyNoteValues.isEmpty) {
+      if (_dirtyGlobalValues.isEmpty &&
+          _dirtyNoteValues.isEmpty &&
+          _changing.isEmpty) {
         _endQuitWait();
       }
     } catch (e) {
@@ -369,6 +429,7 @@ class CounterService {
         // [pending] back would apply the same taps a second time. The table
         // is read again instead, and the taps made while the write ran are
         // re-applied over what it holds (A1b review R26).
+        _ownLoss();
         await _reloadLocked();
         _changes.add(null);
         // The taps made while the write ran are dirty again after the reload,
@@ -670,13 +731,7 @@ class CounterService {
     }
     if (noteId == null) return counter.startValue;
 
-    final noteValues = await getNoteValues(noteId);
-    final current = noteValues[counterId] ?? counter.startValue;
-    final next = current + counter.step;
-    noteValues[counterId] = next;
-    _recordDelta(_dirtyNoteValues, (counterId, noteId), counter.step);
-    _scheduleDirtyFlush();
-    return next;
+    return _countInNote(counter, noteId, counter.step);
   }
 
   Future<int> decrementForNote(String counterId, String noteId) async {
@@ -687,14 +742,24 @@ class CounterService {
       return decrementGlobal(counterId);
     }
 
-    final noteValues = await getNoteValues(noteId);
-    final current = noteValues[counterId] ?? counter.startValue;
-    final next = current - counter.step;
-    noteValues[counterId] = next;
-    _recordDelta(_dirtyNoteValues, (counterId, noteId), -counter.step);
-    _scheduleDirtyFlush();
-    return next;
+    return _countInNote(counter, noteId, -counter.step);
   }
+
+  Future<int> _countInNote(Counter counter, String noteId, int delta) =>
+      _changeNote(noteId, (values) {
+        final next = (values[counter.id] ?? counter.startValue) + delta;
+        values[counter.id] = next;
+        _recordDelta(_dirtyNoteValues, (counter.id, noteId), delta);
+        _scheduleDirtyFlush();
+        return next;
+      });
+
+  Future<void> _setInNote(String counterId, String noteId, int value) =>
+      _changeNote(noteId, (values) {
+        values[counterId] = value;
+        _recordAbsolute(_dirtyNoteValues, (counterId, noteId), value);
+        _scheduleDirtyFlush();
+      });
 
   Future<void> setValueForNote(
     String counterId,
@@ -709,10 +774,7 @@ class CounterService {
       return;
     }
 
-    final noteValues = await getNoteValues(noteId);
-    noteValues[counterId] = value;
-    _recordAbsolute(_dirtyNoteValues, (counterId, noteId), value);
-    _scheduleDirtyFlush();
+    await _setInNote(counterId, noteId, value);
   }
 
   Future<void> resetForNote(String counterId, String noteId) async {
@@ -724,10 +786,7 @@ class CounterService {
       return;
     }
 
-    final noteValues = await getNoteValues(noteId);
-    noteValues[counterId] = counter.startValue;
-    _recordAbsolute(_dirtyNoteValues, (counterId, noteId), counter.startValue);
-    _scheduleDirtyFlush();
+    await _setInNote(counterId, noteId, counter.startValue);
   }
 
   // ---------------------------------------------------------------------------

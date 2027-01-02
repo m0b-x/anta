@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
+import '../models/counter.dart';
 import '../services/page_seat.dart';
 import '../services/unsaved_work_registry.dart';
 import 'automation_id.dart';
@@ -20,18 +22,43 @@ import 'automation_id.dart';
 /// anew when one above it comes or goes, and the number typed so far is to be
 /// typed on there, not stored by a row that leaves.
 class ValueDraft extends ChangeNotifier {
-  ValueDraft({required this.canStore});
+  ValueDraft({
+    required this.canStore,
+    required this.scopeOf,
+    required this.onLost,
+  });
 
   /// Whether the page has its values now. While it does not, a quit cannot have
   /// the number stored, and has to ask.
   final ValueGetter<bool> canStore;
 
+  /// Whose the value of the row is now, as the page last read it; null where it
+  /// has none any more.
+  final CounterScope? Function(String id) scopeOf;
+
+  /// The number typed is gone with the value it was typed for, which is to be
+  /// said.
+  final VoidCallback onLost;
+
   final TextEditingController _text = TextEditingController();
-  ({String id, int before, Future<void> Function(int value) onSet})? _typed;
+  ({
+    String id,
+    int before,
+    CounterScope? scope,
+    Future<void> Function(int value) onSet,
+  })?
+  _typed;
+
+  /// The stepper that shows the field; null while its row is out of view.
+  _ValueStepperState? _shownIn;
   VoidCallback? _leaveRegistry;
   VoidCallback? _leaveSeat;
 
   bool _isOf(String id) => _typed?.id == id;
+
+  /// Whether the value is being typed in the box that is at [position].
+  bool isTypedAt(Offset position) =>
+      _typed != null && (_shownIn?._isInBox(position) ?? false);
 
   /// The number to store; null where what was typed is no whole number, or the
   /// one that was there: the value may be another by now, by a sync, and a
@@ -50,7 +77,7 @@ class ValueDraft extends ChangeNotifier {
     required PageSeat? seat,
   }) {
     unawaited(_store());
-    _typed = (id: id, before: value, onSet: onSet);
+    _typed = (id: id, before: value, scope: scopeOf(id), onSet: onSet);
     _text.value = TextEditingValue(
       text: '$value',
       selection: TextSelection(baseOffset: 0, extentOffset: '$value'.length),
@@ -75,8 +102,36 @@ class ValueDraft extends ChangeNotifier {
         return true;
       },
     );
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKeyElsewhere);
     notifyListeners();
   }
+
+  /// Whether the field has no keys, as in a row that was built anew out of view:
+  /// it hears of no click and no key then, and what stores any number typed has
+  /// to store this one too.
+  bool get _isLeftAlone => !(_shownIn?._field.hasFocus ?? false) && canStore();
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent &&
+        _isLeftAlone &&
+        !isTypedAt(event.position)) {
+      unawaited(_leave());
+    }
+  }
+
+  /// Takes the key from nobody, whose it is.
+  bool _onKeyElsewhere(KeyEvent event) {
+    if (event is KeyDownEvent && _stores(event.logicalKey) && _isLeftAlone) {
+      unawaited(_leave());
+    }
+    return false;
+  }
+
+  static bool _stores(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.tab;
 
   /// Ends the typing and stores the number, where there is one.
   Future<void> _store() {
@@ -99,18 +154,28 @@ class ValueDraft extends ChangeNotifier {
   }
 
   void _end() {
+    if (_typed != null) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+      HardwareKeyboard.instance.removeHandler(_onKeyElsewhere);
+    }
     _typed = null;
+    _shownIn = null;
     _leaveRegistry?.call();
     _leaveRegistry = null;
     _leaveSeat?.call();
     _leaveSeat = null;
   }
 
-  /// The page shows the values of [ids] now: what was typed for another goes
-  /// with it. To be called as the page builds, so nobody is told, and nobody
-  /// has to be: no row shows it.
-  void keepTo(Set<String> ids) {
-    if (_typed case final typed? when !ids.contains(typed.id)) _end();
+  /// Keeps what is typed where the page, which has read its values again, has
+  /// that one still, and of the scope it had. Otherwise the number cannot be
+  /// stored any more: the typing ends, and [onLost] hears of it where there was
+  /// one to store.
+  void keep() {
+    final typed = _typed;
+    if (typed == null || scopeOf(typed.id) == typed.scope) return;
+    final isLost = _number != null;
+    _giveUp();
+    if (isLost) onLost();
   }
 
   /// Stores the number: a page can go without having been asked.
@@ -183,6 +248,7 @@ class _ValueStepperState extends State<ValueStepper> {
     debugLabel: 'Counter value',
     onKeyEvent: _onKey,
   );
+  final GlobalKey _fieldBox = GlobalKey(debugLabel: 'Counter value box');
 
   ValueDraft get _draft => widget.draft;
   bool get _isTyping => _draft._isOf(widget.id);
@@ -193,7 +259,11 @@ class _ValueStepperState extends State<ValueStepper> {
     _field.addListener(_onFocus);
     _draft.addListener(_onDraft);
     widget.asked?.addListener(_onAsked);
-    if (_isTyping) _typeOn();
+    if (!_isTyping) return;
+    // Only from a row that goes in this same frame: to one that was out of view
+    // and is scrolled back the keys are another's by now.
+    if (_draft._shownIn != null) _typeOn();
+    _draft._shownIn = this;
   }
 
   @override
@@ -214,11 +284,21 @@ class _ValueStepperState extends State<ValueStepper> {
   void dispose() {
     widget.asked?.removeListener(_onAsked);
     _draft.removeListener(_onDraft);
+    if (identical(_draft._shownIn, this)) _draft._shownIn = null;
     _field.dispose();
     super.dispose();
   }
 
-  void _onDraft() => setState(() {});
+  void _onDraft() => setState(() {
+    if (_isTyping) _draft._shownIn = this;
+  });
+
+  bool _isInBox(Offset position) {
+    final box = _fieldBox.currentContext?.findRenderObject();
+    return box is RenderBox &&
+        box.attached &&
+        box.size.contains(box.globalToLocal(position));
+  }
 
   /// Takes the keys to a field that was open before this was built. By the
   /// field's own door, which leaves the caret where it was; and once the one
@@ -271,9 +351,7 @@ class _ValueStepperState extends State<ValueStepper> {
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     final VoidCallback act;
     switch (event.logicalKey) {
-      case LogicalKeyboardKey.enter ||
-          LogicalKeyboardKey.numpadEnter ||
-          LogicalKeyboardKey.tab:
+      case final key when ValueDraft._stores(key):
         act = _leaveToRow;
       case LogicalKeyboardKey.escape:
         act = _giveUp;
@@ -459,6 +537,7 @@ class _ValueStepperState extends State<ValueStepper> {
     // All of it is the field to a press, which else would be one outside, and
     // the row's beneath.
     return TextFieldTapRegion(
+      key: _fieldBox,
       child: MouseRegion(
         cursor: SystemMouseCursors.text,
         child: GestureDetector(

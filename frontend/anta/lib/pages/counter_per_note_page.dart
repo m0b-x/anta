@@ -226,7 +226,9 @@ Future<void> _addNote(BuildContext context) async {
     return;
   }
   if (_saysRefused(context)) return;
-  bloc.add(CounterPerNoteAddNote(noteId: picked.id));
+  final done = Completer<bool>();
+  bloc.add(CounterPerNoteAddNote(noteId: picked.id, done: done));
+  waitedForByQuit(done.future).ignore();
 }
 
 /// Whether the values of [context]'s page are not there to be changed, which
@@ -329,9 +331,11 @@ Future<void> _removeNote(
   );
   if (!confirmed || !context.mounted) return;
   if (_saysUnread(context) || !isThere()) return;
+  final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(
-    CounterPerNoteRemoveNote(noteId: noteId),
+    CounterPerNoteRemoveNote(noteId: noteId, done: done),
   );
+  waitedForByQuit(done.future).ignore();
 }
 
 /// Says how a write went once the bloc has answered, never before, and
@@ -651,6 +655,12 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
     onDelete: (id) => _act(id, _NoteValueAction.remove),
     onCount: _step,
     canStore: () => _values.state is CounterPerNoteLoaded,
+    scopeOf: (id) => switch (_values.state) {
+      CounterPerNoteLoaded(:final counter) when _entryOf(id) != null =>
+        counter.scope,
+      _ => null,
+    },
+    onLost: () => _sayFailed(context),
   );
 
   @override
@@ -663,6 +673,17 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
   void dispose() {
     _rows.dispose();
     super.dispose();
+  }
+
+  /// A read that failed says nothing about what is typed, which waits for the
+  /// next.
+  void _onValues(CounterPerNoteState state) {
+    switch (state) {
+      case CounterPerNoteLoaded() ||
+          CounterPerNoteError(failure: CounterPerNoteFailure.counterNotFound):
+        _rows.keepTyped();
+      case _:
+    }
   }
 
   List<NoteValueEntry> get _entries => switch (_values.state) {
@@ -678,7 +699,8 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final ground = Theme.of(context).colorScheme.rowGroup;
-    return BlocBuilder<CounterPerNoteBloc, CounterPerNoteState>(
+    return BlocConsumer<CounterPerNoteBloc, CounterPerNoteState>(
+      listener: (_, state) => _onValues(state),
       builder: (context, state) {
         final hasValues =
             state is CounterPerNoteLoaded && state.entries.isNotEmpty;
@@ -765,24 +787,23 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
     if (_entryOf(id) != null) _count(context, id, by);
   }
 
-  /// Stores a [value] typed for the note [id]. Nothing where the note has none
-  /// any more; says it where it could not be stored otherwise, for a typed
-  /// number is then gone from the screen.
+  /// Stores a [value] typed for the note [id], and says it where it could not
+  /// be stored, for a typed number is then gone from the screen. Not for a note
+  /// that has none any more: it would have one again.
   Future<void> _setValue(String id, int value) async {
-    if (_values.state is CounterPerNoteLoaded && _entryOf(id) == null) return;
     final done = Completer<bool>();
-    _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
+    if (_values.state is CounterPerNoteLoaded && _entryOf(id) == null) {
+      done.complete(false);
+    } else {
+      _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
+    }
     var isSet = false;
     try {
       isSet = await waitedForByQuit(done.future);
     } catch (_) {
       // The bloc has logged it.
     }
-    if (isSet || !mounted) return;
-    CustomSnackbar.showError(
-      context,
-      AppLocalizations.of(context)!.categoryChangeFailed,
-    );
+    if (!isSet && mounted) _sayFailed(context);
   }
 
   ({int from, int to})? _placeBy(String id, {required int by}) => stepInGroup(

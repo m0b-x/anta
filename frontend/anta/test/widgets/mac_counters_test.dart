@@ -29,6 +29,7 @@ import 'package:anta/widgets/value_stepper.dart';
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +54,7 @@ void main() {
   late CounterBloc bloc;
   late UnsavedWorkRegistry unsaved;
   late ShellHarness shell;
+  late int asked;
 
   /// Two shared counters of 7 and 4, and one per note: 9 in [log], 3 in
   /// [plan].
@@ -89,6 +91,7 @@ void main() {
       ..registerSingleton(service)
       ..registerSingleton(NoteRepository(database: db));
     shell = ShellHarness();
+    asked = 0;
   });
 
   tearDown(() async {
@@ -258,6 +261,25 @@ void main() {
     var isOver = false;
     unawaited(unsaved.flushAll(isQuit: true).then((_) => isOver = true));
     return () => isOver;
+  }
+
+  /// A whole quit, whose question is answered with a no; what it answers the
+  /// system. [asked] counts the questions.
+  Future<AppExitResponse?> quit(WidgetTester tester) async {
+    AppExitResponse? answer;
+    unawaited(
+      flushBeforeAppExit(
+        unsavedWork: unsaved,
+        afterwards: [service.flush],
+        guard: QuitGuard(),
+        quitAnyway: () async {
+          asked++;
+          return false;
+        },
+      ).then((response) => answer = response),
+    );
+    await settle(tester);
+    return answer;
   }
 
   /// What another device did to the counters, and this page shows.
@@ -764,7 +786,8 @@ void main() {
       });
       await settle(tester);
       expect(row(sets), findsNothing);
-      expect(find.text(l10n.categoryChangeFailed), findsNothing);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      expect(unsaved.hasUnwritten, isFalse);
       await flush(tester);
       expect(await stored(tester, sets), isNot(20));
     });
@@ -829,39 +852,91 @@ void main() {
         "BEGIN SELECT RAISE(ABORT, 'no'); END",
       ),
     );
-    var asked = 0;
-    Future<AppExitResponse?> quit() async {
-      AppExitResponse? answer;
-      unawaited(
-        flushBeforeAppExit(
-          unsavedWork: unsaved,
-          afterwards: [service.flush],
-          guard: QuitGuard(),
-          quitAnyway: () async {
-            asked++;
-            return false;
-          },
-        ).then((response) => answer = response),
-      );
-      await settle(tester);
-      return answer;
-    }
-
     await type(tester, sets, '40');
     await press(tester, LogicalKeyboardKey.enter);
     await tester.tap(more(laps));
     await settle(tester);
-    expect(await quit(), AppExitResponse.cancel);
+    expect(await quit(tester), AppExitResponse.cancel);
     expect(asked, 1);
     expectValue(sets, 40);
     expect(await stored(tester, sets), 4);
 
     await tester.runAsync(() => db.customStatement('DROP TRIGGER refuse'));
-    expect(await quit(), AppExitResponse.exit);
+    expect(await quit(tester), AppExitResponse.exit);
     expect(asked, 1);
     expect(await stored(tester, sets), 40);
     expect(await stored(tester, laps), 8);
   });
+
+  testPage('a quit asks once where what was counted is gone for good, the disk '
+      'being full', (tester) async {
+    await pumpCounters(tester);
+    await type(tester, sets, '40');
+    held.refusesWith = 13;
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(await quit(tester), AppExitResponse.cancel);
+    expect(asked, 1);
+    expect(await stored(tester, sets), 4);
+    expectValue(sets, 4);
+
+    held.refusesWith = null;
+    expect(await quit(tester), AppExitResponse.exit);
+    expect(asked, 1);
+  });
+
+  testPage('a quit asks over a count that was lost before it too, and counts '
+      'made since do not take that back', (tester) async {
+    await pumpCounters(tester);
+    held.refusesWith = 13;
+    await tester.tap(more(sets));
+    await flush(tester);
+    await settle(tester);
+    held.refusesWith = null;
+    expectValue(sets, 4);
+    await tester.tap(more(laps));
+    await flush(tester);
+    expect(await stored(tester, laps), 8);
+    expect(await quit(tester), AppExitResponse.cancel);
+    expect(asked, 1);
+  });
+
+  testPage('a quit stores a tap that waits and the number typed after it', (
+    tester,
+  ) async {
+    await pumpCounters(tester);
+    await tester.tap(more(laps));
+    await tester.pump();
+    await type(tester, sets, '20');
+    expect(await quit(tester), AppExitResponse.exit);
+    expect(asked, 0);
+    expect(await stored(tester, laps), 8);
+    expect(await stored(tester, sets), 20);
+  });
+
+  for (final (sign, value) in [('+', 10), ('−', 8)]) {
+    testPage('a quit waits for the first $sign of a note whose value is read '
+        'for it', (tester) async {
+      await tester.runAsync(service.reload);
+      await pumpValues(tester);
+      held.gate = Completer();
+      await tester.tap(
+        inRow(
+          log,
+          find.byIcon(sign == '+' ? Icons.add_rounded : Icons.remove_rounded),
+        ),
+      );
+      await tester.pump();
+      expect(unsaved.hasUnwritten, isTrue);
+      final isOver = quitting();
+      await settle(tester, rounds: 4);
+      expect(isOver(), isFalse);
+      held.release();
+      await settle(tester, rounds: 6);
+      expect(isOver(), isTrue);
+      expect(await stored(tester, reps, noteId: log), value);
+      expect(unsaved.hasUnwritten, isFalse);
+    });
+  }
 
   group('A quit waits for', () {
     /// The writes are held from before [act] until a quit has begun.
@@ -938,6 +1013,21 @@ void main() {
       final all = await tester.runAsync(db.counterDao.getAllCounters);
       expect([for (final row in all!) row.name], contains('Rounds'));
     });
+
+    testPage('Remove note', (tester) async {
+      await pumpValues(tester);
+      await choose(tester, log, l10n.removeNote);
+      await quitDuring(tester, () => confirm(tester));
+      expect(await stored(tester, reps, noteId: log), isNull);
+      expect(await stored(tester, reps, noteId: plan), 3);
+    });
+
+    testPage('Add note', (tester) async {
+      final swim = await openPicker(tester);
+      await quitDuring(tester, () => pick(tester, 'Swim'));
+      expect(await stored(tester, reps, noteId: swim), 2);
+      expect(row(swim), findsOneWidget);
+    });
   });
 
   group('A value half typed', () {
@@ -1013,6 +1103,136 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await flush(tester);
       expect(await stored(tester, reps, noteId: log), 33);
+    });
+
+    for (final (what, change) in <(String, Future<void> Function())>[
+      ('is one per note now', () => rescope(sets, CounterScope.perNote)),
+      ('is gone', () => db.counterDao.deleteCounter(sets)),
+      (
+        'is gone with every other',
+        () async {
+          for (final id in [laps, sets, reps]) {
+            await db.counterDao.deleteCounter(id);
+          }
+        },
+      ),
+    ]) {
+      testPage('for a counter that $what ends, is said once, and no quit asks '
+          'about it', (tester) async {
+        await pumpCounters(tester);
+        await type(tester, sets, '40');
+        await pulled(tester, change);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(unsaved.hasUnwritten, isFalse);
+        expect(await quit(tester), AppExitResponse.exit);
+        expect(asked, 0);
+        expect(await stored(tester, sets), isNot(40));
+      });
+    }
+
+    testPage('with the number there was, for a counter that changed, ends '
+        'without a word', (tester) async {
+      await pumpCounters(tester, noteId: log);
+      await type(tester, sets, '4');
+      await pulled(tester, () => rescope(sets, CounterScope.perNote));
+      expect(fieldOf(sets), findsNothing);
+      expect(find.text(l10n.categoryChangeFailed), findsNothing);
+    });
+
+    for (final (what, x) in [('beside', 4.0), ('on', null)]) {
+      testPage('takes a right-click $what the number for itself: it stores '
+          'nothing and opens no menu of the row', (tester) async {
+        await pumpCounters(tester);
+        await type(tester, sets, '1');
+        final less = tester.getRect(
+          inRow(sets, find.byTooltip(l10n.counterSubtractStep(2))),
+        );
+        await tester.tapAt(
+          x == null
+              ? tester.getCenter(fieldOf(sets))
+              : Offset(less.right + x, less.center.dy),
+          buttons: kSecondaryButton,
+        );
+        await settle(tester);
+        expect(find.byType(FormMenuItemRow), findsNothing);
+        expect(fieldOf(sets), findsOneWidget);
+        expect(find.text('1'), findsOneWidget);
+        await flush(tester);
+        expect(await stored(tester, sets), 4);
+      });
+    }
+
+    group('in a row that lost its field out of view', () {
+      /// 55 typed in [sets], and the list scrolled to its end as another row
+      /// comes to stand above it.
+      Future<void> typeAndLeave(WidgetTester tester) async {
+        await tester.runAsync(() async {
+          for (var i = 0; i < 60; i++) {
+            await service.addCounter(name: 'Counter $i');
+          }
+        });
+        await pumpCounters(tester);
+        await type(tester, sets, '55');
+        final list = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await settle(tester, rounds: 3);
+        await pulled(tester, () => db.counterDao.setCounterPinned(reps, true));
+        expect(fieldOf(sets), findsNothing);
+        await flush(tester);
+        expect(await stored(tester, sets), 4);
+      }
+
+      for (final (what, leave) in <(String, WidgetTesterCallback)>[
+        ('a click', (tester) => tester.tapAt(const Offset(1000, 700))),
+        ('Tab', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.tab)),
+      ]) {
+        testPage('is stored by $what', (tester) async {
+          await typeAndLeave(tester);
+          await leave(tester);
+          await settle(tester, rounds: 3);
+          expect(unsaved.hasUnwritten, isTrue, reason: 'counted, not stored');
+          await flush(tester);
+          expect(await stored(tester, sets), 55);
+          expect(unsaved.hasUnwritten, isFalse);
+        });
+      }
+
+      testPage('is there as the row comes back, which takes the keys from '
+          'nobody, and is stored by a click still', (tester) async {
+        await typeAndLeave(tester);
+        final keys = tester
+            .widget<FlatRowNode>(find.byType(FlatRowNode).first)
+            .flat
+            .rings;
+        keys.onFocusAsked!(
+          tester.widget<FlatRowNode>(find.byType(FlatRowNode).first).flat.id,
+        );
+        await tester.pump();
+        final holder = FocusManager.instance.primaryFocus;
+        final list = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        list.position.jumpTo(0);
+        await settle(tester, rounds: 3);
+        expect(tester.widget<TextField>(fieldOf(sets)).controller!.text, '55');
+        expect(FocusManager.instance.primaryFocus, holder);
+        await tester.tapAt(const Offset(1000, 700));
+        await flush(tester);
+        expect(await stored(tester, sets), 55);
+      });
     });
 
     for (final (what, x) in [('before', 8.0), ('after', -8.0)]) {
@@ -1270,9 +1490,81 @@ void main() {
       });
       await settle(tester);
       expect(row(log), findsNothing);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      expect(unsaved.hasUnwritten, isFalse);
       await flush(tester);
       expect(await stored(tester, reps, noteId: log), isNot(33));
     });
+
+    testPage(
+      'a value typed for a counter that goes meanwhile is said once, and '
+      'no quit asks about it',
+      (tester) async {
+        await pumpValues(tester);
+        await type(tester, log, '33');
+        await pulled(tester, () => db.counterDao.deleteCounter(reps));
+        expect(find.text(l10n.counterNotFound), findsOneWidget);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(await quit(tester), AppExitResponse.exit);
+        expect(asked, 0);
+      },
+    );
+
+    testPage(
+      'a merge under a typed number: Esc shows it, Return puts the number '
+      'over it, and no other note hears of either',
+      (tester) async {
+        await pumpValues(tester);
+        await type(tester, log, '20');
+        await pulled(tester, () => db.counterDao.upsertValue(reps, log, 50));
+        expect(fieldOf(log), findsOneWidget);
+        await press(tester, LogicalKeyboardKey.escape);
+        expectValue(log, 50);
+        await type(tester, log, '20');
+        await pulled(tester, () => db.counterDao.upsertValue(reps, log, 60));
+        await press(tester, LogicalKeyboardKey.enter);
+        expectValue(log, 20);
+        await flush(tester);
+        expect(await stored(tester, reps, noteId: log), 20);
+        expect(await stored(tester, reps, noteId: plan), 3);
+      },
+    );
+
+    testPage('a typed number whose write fails as its page is left is said on '
+        'the page beneath', (tester) async {
+      await tester.runAsync(service.reload);
+      await pumpValues(tester);
+      await type(tester, log, '33');
+      held.unreadNote = log;
+      unawaited(AppNavigator.goBack());
+      await settle(tester);
+      expect(find.byType(CounterPerNotePage), findsNothing);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      held.unreadNote = null;
+      await flush(tester);
+      expect(await stored(tester, reps, noteId: log), 9);
+    });
+
+    testPage(
+      'Reset All that fails for one note never says it worked, and leaves '
+      'that one as it was',
+      (tester) async {
+        await tester.runAsync(service.reload);
+        await pumpValues(tester);
+        held.unreadNote = plan;
+        await tester.tap(
+          find.bySemanticsIdentifier(SemanticsIds.counterNotesReset),
+        );
+        await tester.pumpAndSettle();
+        await confirm(tester);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(find.text(l10n.counterResetAllSuccess), findsNothing);
+        held.unreadNote = null;
+        await flush(tester);
+        expect(await stored(tester, reps, noteId: plan), 3);
+        expectValue(plan, 3);
+      },
+    );
 
     testPage('⌘⌫ removes the note once that is confirmed, and Reset All is '
         'off when none is left', (tester) async {
@@ -1357,14 +1649,26 @@ void main() {
 class _HeldCounters extends QueryInterceptor {
   Completer<void>? gate;
 
+  /// The code of SQLite's that every write of a value fails with.
+  int? refusesWith;
+
+  /// The note whose values cannot be read.
+  String? unreadNote;
+
   void release() {
     gate?.complete();
-    gate = null;
+    gate = refusesWith = unreadNote = null;
   }
 
   Future<void> _wait(String statement) async {
     if (gate case final gate? when statement.contains('counter')) {
       await gate.future;
+    }
+  }
+
+  void _refuse(String statement) {
+    if (refusesWith case final code? when statement.contains('counter_val')) {
+      throw SqliteException(extendedResultCode: code, message: 'refused');
     }
   }
 
@@ -1375,6 +1679,9 @@ class _HeldCounters extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await _wait(statement);
+    if (statement.contains('counter_val') && args.contains(unreadNote)) {
+      throw StateError('not read');
+    }
     return super.runSelect(executor, statement, args);
   }
 
@@ -1385,6 +1692,7 @@ class _HeldCounters extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await _wait(statement);
+    _refuse(statement);
     return super.runInsert(executor, statement, args);
   }
 
@@ -1395,6 +1703,7 @@ class _HeldCounters extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await _wait(statement);
+    _refuse(statement);
     return super.runUpdate(executor, statement, args);
   }
 }

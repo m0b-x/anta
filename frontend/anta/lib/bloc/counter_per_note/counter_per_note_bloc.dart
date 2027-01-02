@@ -105,10 +105,12 @@ class CounterPerNoteBloc
     Emitter<CounterPerNoteState> emit,
   ) async {
     final current = state;
-    if (current is! CounterPerNoteLoaded) return;
-
-    if (current.entries.any((e) => e.note.id == event.noteId)) return;
-    if (_refusesShared('AddNote', emit)) return;
+    if (current is! CounterPerNoteLoaded ||
+        current.entries.any((e) => e.note.id == event.noteId)) {
+      event.done?.complete(false);
+      return;
+    }
+    if (_refusesShared('AddNote', emit, event.done)) return;
 
     final counter = current.counter;
     try {
@@ -119,8 +121,9 @@ class CounterPerNoteBloc
       );
       await _counterService.flush();
       await _loadEntries(emit);
+      event.done?.complete(true);
     } catch (e) {
-      _fail('AddNote', e, emit);
+      _fail('AddNote', e, emit, event.done);
     }
   }
 
@@ -169,7 +172,10 @@ class CounterPerNoteBloc
     CounterPerNoteRemoveNote event,
     Emitter<CounterPerNoteState> emit,
   ) async {
-    if (state is! CounterPerNoteLoaded) return;
+    if (state is! CounterPerNoteLoaded) {
+      event.done?.complete(false);
+      return;
+    }
     try {
       await _counterService.flush();
       await _counterService.deleteNoteValue(_counterId, event.noteId);
@@ -177,8 +183,9 @@ class CounterPerNoteBloc
         emit,
         (entries) => entries.where((e) => e.note.id != event.noteId).toList(),
       );
+      event.done?.complete(true);
     } catch (e) {
-      _fail('RemoveNote', e, emit);
+      _fail('RemoveNote', e, emit, event.done);
     }
   }
 

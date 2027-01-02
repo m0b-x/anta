@@ -61,6 +61,8 @@ class _CounterManagementPageState extends State<CounterManagementPage>
         onDelete: (id) => _actOn(id, _CounterAction.delete),
         onCount: _step,
         canStore: () => _counters.state is CounterLoaded,
+        scopeOf: (id) => _counterOf(id)?.scope,
+        onLost: _sayFailed,
       );
       _lifecycle = AppLifecycleListener(onResume: _askUnreadAgain);
     }
@@ -414,7 +416,10 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     AppLocalizations l10n,
     CounterRowsController rows,
   ) => BlocConsumer<CounterBloc, CounterState>(
-    listener: (_, state) => _nameNoteToCounters(state),
+    listener: (_, state) {
+      _nameNoteToCounters(state);
+      if (state is CounterLoaded) rows.keepTyped();
+    },
     builder: (context, state) => AppCommandScope(
       commands: rows.answers(onRename: (id) => _actOn(id, _CounterAction.edit)),
       child: LoadingScaffold(
@@ -531,14 +536,12 @@ class _CounterManagementPageState extends State<CounterManagementPage>
   }
 
   /// Stores a [value] typed for [counter] as it was then, under this page's
-  /// note. Nothing where the counter is gone; says it where it could not be
-  /// stored otherwise, for a typed number is then gone from the screen.
+  /// note, and says it where it could not be stored, for a typed number is then
+  /// gone from the screen.
   Future<void> _setValue(Counter counter, int value) async {
-    if (_counters.state is CounterLoaded && _counterOf(counter.id) == null) {
-      return;
-    }
     final done = Completer<bool>();
-    if (_isRescoped(counter)) {
+    if (_counters.state is CounterLoaded &&
+        _counterOf(counter.id)?.scope != counter.scope) {
       done.complete(false);
     } else {
       _counters.add(
@@ -556,12 +559,13 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     } catch (_) {
       // The bloc has logged it.
     }
-    if (isSet || !mounted) return;
-    CustomSnackbar.showError(
-      context,
-      AppLocalizations.of(context)!.categoryChangeFailed,
-    );
+    if (!isSet && mounted) _sayFailed();
   }
+
+  void _sayFailed() => CustomSnackbar.showError(
+    context,
+    AppLocalizations.of(context)!.categoryChangeFailed,
+  );
 
   /// The place the counter [id] has one step [by] of it, null where that is no
   /// place of its own: the pinned ones stay above the others.

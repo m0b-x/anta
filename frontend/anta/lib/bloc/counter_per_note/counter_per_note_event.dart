@@ -25,19 +25,23 @@ final class CounterPerNoteRefreshed extends CounterPerNoteEvent {
   const CounterPerNoteRefreshed();
 }
 
+/// [done] — as [CounterPerNoteReset]'s.
 final class CounterPerNoteAddNote extends CounterPerNoteEvent {
   final String noteId;
+  final Completer<bool>? done;
 
-  const CounterPerNoteAddNote({required this.noteId});
+  const CounterPerNoteAddNote({required this.noteId, this.done});
 
   @override
   List<Object?> get props => [noteId];
 }
 
+/// [done] — as [CounterPerNoteReset]'s.
 final class CounterPerNoteRemoveNote extends CounterPerNoteEvent {
   final String noteId;
+  final Completer<bool>? done;
 
-  const CounterPerNoteRemoveNote({required this.noteId});
+  const CounterPerNoteRemoveNote({required this.noteId, this.done});
 
   @override
   List<Object?> get props => [noteId];

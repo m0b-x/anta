@@ -10,6 +10,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/list_keys.dart';
 import '../l10n/app_localizations.dart';
+import '../models/counter.dart';
 import '../services/app_commands.dart';
 import 'automation_id.dart';
 import 'content_rows.dart';
@@ -30,7 +31,13 @@ class CounterRowsController {
     required ValueChanged<String> onDelete,
     required void Function(String id, int by) onCount,
     required ValueGetter<bool> canStore,
-  }) : _draft = ValueDraft(canStore: canStore) {
+    required CounterScope? Function(String id) scopeOf,
+    required VoidCallback onLost,
+  }) : _draft = ValueDraft(
+         canStore: canStore,
+         scopeOf: scopeOf,
+         onLost: onLost,
+       ) {
     keys = ListKeys(
       rings: rings,
       scroll: scroll,
@@ -62,6 +69,9 @@ class CounterRowsController {
         ..value = null,
     );
   }
+
+  /// To be called once the page has read its rows again: see [ValueDraft.keep].
+  void keepTyped() => _draft.keep();
 
   /// What the menu bar does to the row that shows the ring of the keys: Delete
   /// what ⌘⌫ does, and Rename what the page has for it.
@@ -167,10 +177,6 @@ class CounterRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final ids = [for (final row in rows) row.id];
     controller.keys.update(ids, hasMore: false);
-    controller._draft.keepTo({
-      for (final row in rows)
-        if (row.value != null) row.id,
-    });
     return ListColumnBody(
       keys: controller.keys,
       child: CustomScrollView(
@@ -255,6 +261,8 @@ class _CounterFlatRow extends StatelessWidget {
         dividerIndent:
             ShellMetrics.listRowInset + RowMetrics.glyphSize + RowMetrics.gap,
         onSecondaryClick: (at) {
+          // The field has the click, and a menu of its own for it.
+          if (controller._draft.isTypedAt(at)) return;
           keys.cameTo(id);
           onMenu(id, at: at);
         },
