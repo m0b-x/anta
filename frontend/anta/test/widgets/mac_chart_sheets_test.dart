@@ -201,6 +201,27 @@ void main() {
       });
     }
 
+    testWidgets('is fixed on the very days shown by a pick of them', (
+      tester,
+    ) async {
+      await open(tester);
+      final window = readyOf(weight, chartDataOf([weightYear()])).window;
+      await tap(tester, SemanticsIds.chartTimeframeFrom);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CalendarDatePickerSheet),
+          matching: find.text('${chartDateOfDay(window.firstDay).day}'),
+        ),
+      );
+      await flush(tester);
+      expect(find.byType(CalendarDatePickerSheet), findsNothing);
+      await tap(tester, SemanticsIds.chartTimeframeDone);
+      expect(
+        chart.events.single,
+        ChartRangeChanged(ChartRange.custom, span: window),
+      );
+    });
+
     for (final isEscape in [false, true]) {
       testWidgets('is dropped by ${isEscape ? 'Escape' : '✕'}', (tester) async {
         await open(tester);
@@ -278,6 +299,17 @@ void main() {
       await tap(tester, SemanticsIds.chartSetupRange);
       await tap(tester, SemanticsIds.chartSetupRangeCustom);
       expect(isPopover(tester, ChartTimeframeSheet), isTrue);
+    });
+
+    testWidgets('takes a timeframe Done left as it was opened', (tester) async {
+      await open(tester);
+      await tap(tester, SemanticsIds.chartSetupRange);
+      await tap(tester, SemanticsIds.chartSetupRangeCustom);
+      await tap(tester, SemanticsIds.chartTimeframeDone);
+      await tap(tester, SemanticsIds.chartSetupSave);
+      final saved = charts.events.whereType<ChartsSaveRequested>().single.chart;
+      expect(saved.range, ChartRange.custom);
+      expect(saved.span, isNotNull);
     });
 
     testWidgets('keeps a value renamed by a click outside, and ⌘↩ saves it', (

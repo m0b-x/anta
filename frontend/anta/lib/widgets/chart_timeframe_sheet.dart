@@ -33,11 +33,16 @@ class ChartTimeframeSheet extends StatefulWidget {
   /// The day the shortcuts count from.
   final DateTime today;
 
+  /// Whether Done with nothing picked hands back `null`, as a cancel does. The
+  /// very days it opened on, picked, are a pick all the same.
+  final bool untouchedIsNone;
+
   const ChartTimeframeSheet({
     super.key,
     required this.initial,
     required this.appearance,
     required this.today,
+    this.untouchedIsNone = false,
   });
 
   /// [anchor] and [side] are [showFormSheet]'s: the control that shows the
@@ -49,6 +54,7 @@ class ChartTimeframeSheet extends StatefulWidget {
     required ChartSpan initial,
     required CalendarAppearance appearance,
     DateTime? today,
+    bool untouchedIsNone = false,
   }) {
     return showFormSheet<ChartSpan>(
       context,
@@ -62,6 +68,7 @@ class ChartTimeframeSheet extends StatefulWidget {
           initial: initial,
           appearance: appearance,
           today: today ?? DateTime.now(),
+          untouchedIsNone: untouchedIsNone,
         ),
       ),
     );
@@ -76,6 +83,9 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
 
   late int _first = widget.initial.firstDay;
   late int _last = widget.initial.lastDay;
+
+  /// Whether a day or a shortcut was picked, whichever it was.
+  bool _isTouched = false;
 
   /// The day picker is opening or open: a second tap opens nothing.
   bool _sheetOpen = false;
@@ -104,6 +114,7 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
   void _apply(ChartShortcut shortcut) {
     final span = _spanOf(shortcut);
     setState(() {
+      _isTouched = true;
       _first = span.firstDay;
       _last = span.lastDay;
     });
@@ -131,6 +142,7 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
     if (picked == null || !mounted) return;
     final day = chartDayOfDate(picked);
     setState(() {
+      _isTouched = true;
       if (from) {
         _first = day;
         _last = math.max(_last, day);
@@ -141,8 +153,11 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
     });
   }
 
-  void _done() =>
-      Navigator.of(context).pop(ChartSpan(firstDay: _first, lastDay: _last));
+  void _done() => Navigator.of(context).pop(
+    widget.untouchedIsNone && !_isTouched
+        ? null
+        : ChartSpan(firstDay: _first, lastDay: _last),
+  );
 
   /// Every weekday with a two-digit day under every month's abbreviation of
   /// [year]: the widest a day row's value can be written.
@@ -177,8 +192,7 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
     title: AppLocalizations.of(context)!.chartTimeframe,
     child: FormPopoverDraft(
       primaryAction: () => _done,
-      isClean: () =>
-          _first == widget.initial.firstDay && _last == widget.initial.lastDay,
+      isClean: () => !_isTouched,
       child: _buildSheet(context),
     ),
   );

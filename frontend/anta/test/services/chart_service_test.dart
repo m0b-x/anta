@@ -1067,16 +1067,76 @@ void main() {
         expect(order(), [b, a, d]);
       });
 
-      test('a chart a pull added comes after those the screen shows', () async {
-        final pulled = await save(weight.copyWith(name: 'P'));
+      /// Each chart's version, for what a step has stamped since.
+      Future<Map<String, int>> versions() async => {
+        for (final row in await db.chartDao.getAll()) row.id: row.version,
+      };
+
+      Future<Set<String>> stampedSince(Map<String, int> before) async => {
+        for (final MapEntry(:key, :value) in (await versions()).entries)
+          if (value != before[key]) key,
+      };
+
+      /// A chart another device made and dragged to the place [at], as a pull
+      /// commits it: in the table, and not yet in the service's own list.
+      Future<String> pulled(int at) async {
+        final id = await save(weight.copyWith(name: 'P'));
         await db.customStatement(
-          'UPDATE charts SET sort_order = 1 WHERE id = ?',
-          [pulled],
+          'UPDATE charts SET sort_order = sort_order + 1 '
+          'WHERE sort_order >= ? AND id != ?',
+          [at, id],
         );
-        // Not in the service's own list either: the pages are in the table
-        // before the hook after a pull reads it.
+        await db.customStatement(
+          'UPDATE charts SET sort_order = ? WHERE id = ?',
+          [at, id],
+        );
+        return id;
+      }
+
+      test('a step writes two rows, and a chart a pull put first keeps its '
+          'place and its stamp', () async {
+        final p = await pulled(0);
+        final before = await versions();
         await service.reorder([b, a, c, d], moved: a, by: 1);
-        expect(order(), [b, a, c, d, pulled]);
+        expect(order(), [p, b, a, c, d]);
+        expect(await stampedSince(before), {a, b});
+      });
+
+      test('a step among fifty charts writes two', () async {
+        while (service.charts.length < ChartLimits.maxCharts - 1) {
+          await save(weight.copyWith(name: 'Another'));
+        }
+        final shown = order();
+        final p = await pulled(0);
+        expect(await db.chartDao.getAll(), hasLength(ChartLimits.maxCharts));
+        final before = await versions();
+        final moved = shown[20];
+        final after = [...shown]
+          ..removeAt(20)
+          ..insert(21, moved);
+        await service.reorder(after, moved: moved, by: 1);
+        expect(order(), [p, ...after]);
+        expect(await stampedSince(before), {moved, shown[21]});
+      });
+
+      test('a drop writes the rows whose place changes, round one the screen '
+          'does not show', () async {
+        final p = await pulled(2);
+        final before = await versions();
+        await service.reorder([a, d, b, c], moved: d);
+        expect(order(), [a, d, p, b, c]);
+        expect(await stampedSince(before), {d, b, c});
+      });
+
+      test('a step with no room, and a drop where the chart stands, write '
+          'nothing', () async {
+        // Charts that tie are spread by a write that names them.
+        await db.customStatement('UPDATE charts SET sort_order = 1');
+        final ordered = [for (final row in await db.chartDao.getAll()) row.id];
+        final before = await versions();
+        await service.reorder(ordered, moved: ordered.last, by: 1);
+        await service.reorder(ordered, moved: ordered[1]);
+        expect(await stampedSince(before), isEmpty);
       });
 
       test('a chart that is gone moves nothing', () async {

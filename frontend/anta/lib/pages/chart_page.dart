@@ -394,7 +394,7 @@ class _ChartPageState extends State<ChartPage>
   /// A delete the store took leaves at once, and the list relisting without it
   /// then finds the page already leaving.
   Future<void> _delete() async {
-    final deleted = await _own.hold(
+    final answer = _own.hold(
       context,
       () => ChartActions.delete(
         context,
@@ -402,12 +402,9 @@ class _ChartPageState extends State<ChartPage>
         chart: _chart.state.chart,
       ),
     );
-    if (!mounted || _isLeaving) return;
-    if (deleted ?? false) {
-      _leave();
-    } else if (MacLayout.active) {
-      await ChartActions.sayIfRefused(context, Future.value(deleted));
-    }
+    if (MacLayout.active) unawaited(ChartActions.sayIfRefused(context, answer));
+    final deleted = await answer;
+    if (mounted && !_isLeaving && (deleted ?? false)) _leave();
   }
 
   /// The Mac's ⋮: what the chart's row in the list has beside the phone's
@@ -524,15 +521,15 @@ class _ChartPageState extends State<ChartPage>
           side: FormPopoverSide.below,
           initial: initial,
           appearance: appearance,
+          // A range that ends today would stand still from then on, by a Done
+          // that picked nothing. The phone's does.
+          untouchedIsNone: MacLayout.active,
         ),
       );
     } finally {
       _sheetOpen = false;
     }
     if (picked == null || !mounted || _isLeaving || _chart.isClosed) return;
-    // Left as it was opened it is no pick, by whatever way: a range that ends
-    // today would stand still from then on. The phone's Done is one.
-    if (MacLayout.active && picked == initial) return;
     _showWindow(picked);
   }
 

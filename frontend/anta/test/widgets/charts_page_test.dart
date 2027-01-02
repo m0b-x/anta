@@ -424,6 +424,38 @@ void main() {
     expect(find.text(en.chartSaveFailed), findsOneWidget);
   });
 
+  testWidgets('a list that comes while a row is in the hand has no other chart '
+      'moved', (tester) async {
+    final steps = weightChart(id: 'c4', name: 'Steps');
+    service.listed = [weight, measurements, steps];
+    charts.add(const ChartsOpened());
+    await tester.runAsync(pumpEventQueue);
+    final robot = await open(tester);
+
+    Future<void> dragOver(List<SavedChart> arriving, double rows) =>
+        robot.dragBy(
+          'c1',
+          rows,
+          inTheHand: () async {
+            service.relist(arriving);
+            await tester.runAsync(pumpEventQueue);
+          },
+        );
+
+    // Dropped behind the second row in view, where Weight stood first.
+    await dragOver([measurements, weight, steps], 2.6);
+    await robot.flush();
+    expect(service.reordered.single, ['c2', 'c4', 'c1']);
+
+    service.relist([weight, measurements, steps]);
+    await robot.flush();
+    service.reordered.clear();
+    await dragOver([measurements, steps, future], 2.6);
+    await robot.flush();
+    expect(service.reordered, isEmpty);
+    expect(find.text(en.chartSaveFailed), findsOneWidget);
+  });
+
   testWidgets('a write the store refuses is said once, and the list keeps '
       'the store\'s order', (tester) async {
     final robot = await open(tester);

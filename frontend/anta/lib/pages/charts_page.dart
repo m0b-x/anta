@@ -128,11 +128,36 @@ class _ChartsPageState extends State<ChartsPage> {
     ChartActions.delete(context, charts: _charts, chart: chart),
   );
 
-  Future<void> _reorder(int oldIndex, int newIndex) =>
-      ChartActions.sayIfRefused(
-        context,
-        ChartActions.move(_charts, oldIndex, newIndex),
-      );
+  /// The row last taken into the hand, by its chart: a list that comes before
+  /// the drop can have another one in its slot.
+  ({int index, String id})? _lifted;
+
+  /// The chart of a drop on its way to [_reorder]. Null for a screen reader's
+  /// move, which the list reports there as well and lifts nothing.
+  String? _dropped;
+
+  void _onLift(List<SavedChart> charts, int index) {
+    _lifted = (index: index, id: charts[index].id);
+    _dropped = null;
+  }
+
+  /// [gap] counts with the lifted row still in the list, whose own two gaps
+  /// move nothing and are not reported.
+  void _onDrop(int gap) {
+    if (_lifted case (:final index, :final id)
+        when gap != index && gap != index + 1) {
+      _dropped = id;
+    }
+  }
+
+  Future<void> _reorder(int oldIndex, int newIndex) {
+    final lifted = _dropped;
+    _dropped = null;
+    return ChartActions.sayIfRefused(
+      context,
+      ChartActions.move(_charts, oldIndex, newIndex, lifted: lifted),
+    );
+  }
 
   /// One slot up ([delta] -1) or down (+1): the menu's and the screen
   /// reader's way to do what the handle does.
@@ -322,6 +347,8 @@ class _ChartsPageState extends State<ChartsPage> {
             slivers: [
               SliverReorderableList(
                 itemCount: charts.length,
+                onReorderStart: (index) => _onLift(charts, index),
+                onReorderEnd: _onDrop,
                 onReorderItem: (from, to) => unawaited(_reorder(from, to)),
                 proxyDecorator: (child, index, animation) =>
                     _liftedRow(charts, child, index, animation),

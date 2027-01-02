@@ -413,8 +413,13 @@ class ChartsPageRobot {
     await tester.pumpAndSettle();
   }
 
-  /// Drags [id]'s handle by [rows] of its own height, in small steps.
-  Future<void> dragBy(String id, double rows) async {
+  /// Drags [id]'s handle by [rows] of its own height, in small steps, and does
+  /// [inTheHand] with the row halfway.
+  Future<void> dragBy(
+    String id,
+    double rows, {
+    Future<void> Function()? inTheHand,
+  }) async {
     final handle = find.descendant(
       of: row(id),
       matching: find.byType(ReorderHandle),
@@ -424,6 +429,7 @@ class ChartsPageRobot {
     final gesture = await tester.startGesture(from);
     await tester.pump(const Duration(milliseconds: 16));
     for (var step = 1; step <= 20; step++) {
+      if (step == 10) await inTheHand?.call();
       await gesture.moveTo(Offset.lerp(from, to, step / 20)!);
       await tester.pump(const Duration(milliseconds: 16));
     }

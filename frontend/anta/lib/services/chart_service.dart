@@ -311,8 +311,11 @@ class ChartService {
   /// the one that has not read the other's step yet would take that back for
   /// good (K48 of `docs/macos-counters-charts.md`). So [by], a Move up's -1 or
   /// a Move down's 1, counts from where the chart stands then; without it, a
-  /// drop, the chart goes behind the one it was dropped behind. What a pull
-  /// added and the screen does not show yet comes after the charts it shows.
+  /// drop, the chart goes behind the one it was dropped behind.
+  ///
+  /// Only the charts the screen shows are named to the table: one a pull added
+  /// keeps its place and its stamp, and of the others only those whose place
+  /// changes are written, each a row another device's edit can lose to (BH).
   Future<void> reorder(
     List<String> orderedIds, {
     required String moved,
@@ -320,42 +323,38 @@ class ChartService {
   }) {
     return _serialize(() async {
       await _dao.transaction(() async {
-        final held = [for (final row in await _dao.getAll()) row.id];
-        if (!held.contains(moved)) return;
-        await _dao.reorderCharts(
-          _orderAfter(held, orderedIds, moved: moved, by: by),
-        );
+        final shown = {...orderedIds, moved};
+        final order = [
+          for (final row in await _dao.getAll())
+            if (shown.contains(row.id)) row.id,
+        ];
+        final from = order.indexOf(moved);
+        if (from < 0) return;
+        order.removeAt(from);
+        final to = by == null
+            ? _behindAbove(order, orderedIds, moved)
+            : (from + by).clamp(0, order.length);
+        // Named in the order they have, those at one position would be spread.
+        if (to == from) return;
+        await _dao.reorderCharts(order..insert(to, moved));
       });
       await _load();
     });
   }
 
-  /// [held], the order in the table, with [moved] taken to its new place.
-  static List<String> _orderAfter(
-    List<String> held,
-    List<String> orderedIds, {
-    required String moved,
-    required int? by,
-  }) {
-    final shown = {...orderedIds, moved};
-    final order = [
-      ...held.where(shown.contains),
-      for (final id in held)
-        if (!shown.contains(id)) id,
-    ];
-    final from = order.indexOf(moved);
-    order.removeAt(from);
+  /// The place in [order] behind the nearest of the charts above [moved] in
+  /// [orderedIds] that is still there, else the first.
+  static int _behindAbove(
+    List<String> order,
+    List<String> orderedIds,
+    String moved,
+  ) {
     var to = 0;
-    if (by != null) {
-      to = (from + by).clamp(0, order.length);
-    } else {
-      // Of the charts above it on the screen, behind the nearest that is there.
-      for (final above in orderedIds.takeWhile((id) => id != moved)) {
-        final at = order.indexOf(above);
-        if (at >= 0) to = at + 1;
-      }
+    for (final above in orderedIds.takeWhile((id) => id != moved)) {
+      final at = order.indexOf(above);
+      if (at >= 0) to = at + 1;
     }
-    return order..insert(to, moved);
+    return to;
   }
 
   static const _Decision _refused = (

@@ -229,6 +229,8 @@ class _MacChartsState extends State<_MacCharts> {
             ),
             SliverReorderableList(
               itemCount: charts.length,
+              onReorderStart: (index) => _page._onLift(charts, index),
+              onReorderEnd: _page._onDrop,
               onReorderItem: (from, to) => unawaited(_page._reorder(from, to)),
               proxyDecorator: (child, index, animation) =>
                   index >= charts.length

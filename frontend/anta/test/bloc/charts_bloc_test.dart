@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -22,6 +24,9 @@ class _FakeChartService implements ChartService {
   final List<({String id, String name})> renamed = [];
   final List<String> deleted = [];
   final List<List<String>> reordered = [];
+
+  /// The chart each of them moves, and by how many places where it is a step.
+  final List<(String, int?)> moves = [];
 
   List<SavedChart> listed = const [];
 
@@ -102,6 +107,7 @@ class _FakeChartService implements ChartService {
     int? by,
   }) async {
     reordered.add(orderedIds);
+    moves.add((moved, by));
     await reorderGate?.future;
     if (failure != null) throw failure!;
     listed = [
@@ -648,20 +654,74 @@ void main() {
       expect(shownIds(), ['a', 'b', 'c']);
     });
 
-    test('a list relisted since the press: the row in that slot is not '
-        'moved', () async {
-      await open();
-      service.listed = [chartOf('n'), chartOf('a'), chartOf('b'), chartOf('c')];
-      final done = Completer<bool>();
+    test(
+      'a drop whose slot has another row by its turn moves neither',
+      () async {
+        await open();
+        service.listed = [
+          chartOf('n'),
+          chartOf('a'),
+          chartOf('b'),
+          chartOf('c'),
+        ];
+        final done = Completer<bool>();
 
+        bloc.add(const ChartsStoreChanged());
+        await pumpEventQueue();
+        bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
+        await pumpEventQueue();
+
+        expect(await done.future, isFalse);
+        expect(service.reordered, isEmpty);
+        expect(shownIds(), ['n', 'a', 'b', 'c']);
+      },
+    );
+
+    test('a step a relisted list has no room for is silent', () async {
+      await open();
+      service.listed = [chartOf('a'), chartOf('c'), chartOf('b')];
       bloc.add(const ChartsStoreChanged());
       await pumpEventQueue();
+
+      for (final id in ['b', 'gone']) {
+        final done = Completer<bool>();
+        // Pressed while it stood in the middle.
+        bloc.add(
+          ChartsReorderRequested(1, 2, id: id, isStep: true, done: done),
+        );
+        await pumpEventQueue();
+        expect(await done.future, isTrue, reason: id);
+      }
+      expect(service.reordered, isEmpty);
+      expect(shownIds(), ['a', 'c', 'b']);
+    });
+
+    test('a step that answers after a database switch lists nothing of the '
+        'old database', () async {
+      await open();
+      service.reorderGate = Completer<void>();
+      final done = Completer<bool>();
       bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
       await pumpEventQueue();
 
-      expect(await done.future, isFalse);
-      expect(service.reordered, isEmpty);
-      expect(shownIds(), ['n', 'a', 'b', 'c']);
+      resolved = _FakeChartService()..listed = [chartOf('x'), chartOf('y')];
+      bloc.add(const ChartsStoreChanged());
+      await pumpEventQueue();
+      expect(shownIds(), ['x', 'y']);
+
+      service.reorderGate!.complete();
+      await pumpEventQueue();
+      expect(done.isCompleted, isTrue);
+      expect(shownIds(), ['x', 'y']);
+    });
+
+    test('a step is told from a drop to the store', () async {
+      await open();
+      bloc.add(const ChartsReorderRequested(0, 1, id: 'a', isStep: true));
+      await pumpEventQueue();
+      bloc.add(const ChartsReorderRequested(1, 0, id: 'a'));
+      await pumpEventQueue();
+      expect(service.moves, [('a', 1), ('a', null)]);
     });
 
     test('a store that changes during the write is listed once the write '
@@ -759,6 +819,32 @@ void main() {
     expect(await renamed.future, isTrue);
     expect(service.renamed.single.name, 'Mass');
     expect(bloc.isClosed, isTrue);
+  });
+
+  test('a close that waits for its answers gives up on one that never '
+      'comes', () async {
+    final store = _FakeChartService()
+      ..listed = [chartOf('a'), chartOf('b')]
+      ..reorderGate = Completer<void>();
+    late final ChartsBloc stalled;
+    fakeAsync((async) {
+      stalled = ChartsBloc(service: store, resolve: () => store)
+        ..add(const ChartsOpened());
+      async.flushMicrotasks();
+      stalled.add(ChartsReorderRequested(0, 1, id: 'a', done: Completer()));
+      async.flushMicrotasks();
+      expect(store.moves, hasLength(1));
+
+      unawaited(stalled.closeOnceAnswered());
+      async.elapse(
+        AppConstants.unsavedWorkFlushLimit - const Duration(milliseconds: 1),
+      );
+      expect(store.announced.hasListener, isTrue);
+      async.elapse(const Duration(milliseconds: 1));
+      expect(store.announced.hasListener, isFalse);
+    });
+    await pumpEventQueue();
+    expect(stalled.isClosed, isTrue);
   });
 
   test('a retry after a store that never answered asks again', () async {

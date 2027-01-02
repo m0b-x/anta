@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor, Value;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -12,6 +12,7 @@ import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/controllers/chart_actions.dart';
 import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -41,7 +42,8 @@ import 'support/seated_list_harness.dart';
 /// What the charts list and a chart's page have written, over the real store
 /// with its writes held: every step of the order, on the phone and on the Mac,
 /// where two screens make them at once; a write whose page has gone; and what a
-/// quit of the Mac app waits for (K48 of `docs/macos-counters-charts.md`).
+/// quit of the Mac app waits for (K48 and K50 of
+/// `docs/macos-counters-charts.md`).
 void main() {
   final l10n = AppLocalizationsEn();
 
@@ -122,6 +124,11 @@ void main() {
     for (final row in await rows(tester)) row.id,
   ];
 
+  /// The charts in the order the list's page shows.
+  List<String> listed() => [
+    for (final chart in (list.state as ChartsReady).charts) chart.id,
+  ];
+
   /// The page goes with its writes still on their way, and what they answer is
   /// heard before the store closes.
   void testStored(String what, WidgetTesterCallback body) =>
@@ -143,7 +150,8 @@ void main() {
     await tap(tester, SemanticsIds.sheetConfirm);
   }
 
-  /// Has a pull rename the chart under [id], its stamp a newer one.
+  /// The chart under [id] renamed as by a pull, and at version 7, which a write
+  /// made here would raise. Its stamp stays.
   Future<void> pullName(WidgetTester tester, String id, String name) =>
       tester.runAsync(
         () => db.customStatement(
@@ -151,6 +159,49 @@ void main() {
           [name, id],
         ),
       );
+
+  test('steps on their way at a database switch never reach the new one, whose '
+      'charts the list shows', () async {
+    held.hold();
+    final answers = [for (var i = 0; i < 3; i++) Completer<bool>()];
+    for (final done in answers) {
+      list.add(ChartsReorderRequested(0, 1, id: a, isStep: true, done: done));
+    }
+    await pumpEventQueue();
+    expect(listed(), [b, c, d, a]);
+
+    final old = db;
+    final closed = old.close();
+    db = await openTestDatabase();
+    // The same charts under the same ids, as in a copy.
+    for (final (at, id) in [a, b, c, d].indexed) {
+      await db.chartDao.upsertChart(
+        ChartsCompanion(
+          id: Value(id),
+          name: const Value('Copy'),
+          payload: Value(weightChart().encodePayload()),
+          sortOrder: Value(at),
+        ),
+      );
+    }
+    ChartService.reset();
+    service = await ChartService.forTesting(db);
+    list.add(const ChartsStoreChanged());
+    await pumpEventQueue();
+    held.release();
+    for (final done in answers) {
+      await done.future;
+    }
+    await closed;
+    await pumpEventQueue();
+
+    expect(
+      [for (final row in await db.chartDao.getAll()) row.version],
+      [for (var i = 0; i < 4; i++) 1],
+    );
+    expect(listed(), [a, b, c, d]);
+    expect((list.state as ChartsReady).charts.first.name, 'Copy');
+  });
 
   group('on the phone', () {
     Future<ChartsPageRobot> open(WidgetTester tester) async {
@@ -222,6 +273,42 @@ void main() {
       expect(await order(tester), [b, a, d, c]);
     });
 
+    testStored(
+      'a drop over an order another device has changed goes behind the '
+      'chart above it on screen, and the list shows the store\'s',
+      (tester) async {
+        final robot = await open(tester);
+        // Weight dragged to the end.
+        await tester.runAsync(() => db.chartDao.reorderCharts([b, c, d, a]));
+        expect(shown(tester), [a, b, c, d]);
+        await robot.dragBy(c, -1.2);
+        await settle(tester);
+        expect(await order(tester), [b, d, a, c]);
+        expect(shown(tester), [b, d, a, c]);
+        expect(find.text(l10n.chartSaveFailed), findsNothing);
+      },
+    );
+
+    testStored(
+      'a step the store refuses among three is said, and the one after '
+      'it is made',
+      (tester) async {
+        await open(tester);
+        held
+          ..hold()
+          // Each writes two rows: the second step's first.
+          ..fail(only: 3);
+        for (var i = 0; i < 3; i++) {
+          await step(tester, a, SemanticsIds.chartMenuDown);
+        }
+        expect(shown(tester), [b, c, d, a]);
+        await release(tester);
+        expect(await order(tester), [b, c, a, d]);
+        expect(shown(tester), [b, c, a, d]);
+        expect(find.text(l10n.chartSaveFailed), findsOneWidget);
+      },
+    );
+
     testStored('Rename confirmed with the name unchanged writes nothing over '
         'the one a pull has brought', (tester) async {
       await open(tester);
@@ -292,6 +379,25 @@ void main() {
       await settle(tester, rounds: 6);
     }
 
+    /// Drags the list's row at [index] by [rows] of its height.
+    Future<void> drag(WidgetTester tester, int index, double rows) async {
+      Offset handle(int at) =>
+          tester.getCenter(find.byType(FlatRowHandle).at(at));
+      final from = handle(index);
+      final by = (handle(1) - handle(0)) * rows;
+      final hand = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      for (var step = 1; step <= 20; step++) {
+        await hand.moveTo(from + by * (step / 20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await hand.up();
+      await settle(tester);
+    }
+
     /// A whole quit, and what it has answered the system so far. One that is
     /// not waited for passes at once.
     ValueGetter<AppExitResponse?> quit() {
@@ -329,30 +435,69 @@ void main() {
         'list is read again, are both stored', (tester) async {
       await open(tester);
       held.hold();
-      // Hips from third to first.
-      final from = tester.getCenter(find.byType(FlatRowHandle).at(2));
-      final drag = await tester.startGesture(
-        from,
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump(const Duration(milliseconds: 16));
-      for (var step = 1; step <= 20; step++) {
-        await drag.moveTo(from - Offset(0, 120.0 * step / 20));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await drag.up();
-      await settle(tester);
-      expect(
-        [for (final chart in (list.state as ChartsReady).charts) chart.id],
-        [c, a, b, d],
-      );
+      await drag(tester, 2, -2.2);
+      expect(listed(), [c, a, b, d]);
       await more(tester, SemanticsIds.chartMoreDown);
       await release(tester);
       expect(await order(tester), [c, b, a, d]);
-      expect(
-        [for (final chart in (list.state as ChartsReady).charts) chart.id],
-        [c, b, a, d],
-      );
+      expect(listed(), [c, b, a, d]);
+      expect(find.text(l10n.chartSaveFailed), findsNothing);
+    });
+
+    testStored('a Move of the page counts one place in the order a drag has '
+        'left, not behind the chart it passed on its own screen', (
+      tester,
+    ) async {
+      await open(tester);
+      held.hold();
+      await drag(tester, 1, 2.2);
+      expect(listed(), [a, c, d, b]);
+      await more(tester, SemanticsIds.chartMoreDown);
+      await release(tester);
+      expect(await order(tester), [c, a, d, b]);
+      expect(listed(), [c, a, d, b]);
+    });
+
+    testStored(
+      'a Move of the page and a drag in the list after it, which still '
+      'shows the order before, are both stored',
+      (tester) async {
+        await open(tester);
+        held.hold();
+        await more(tester, SemanticsIds.chartMoreDown);
+        await drag(tester, 3, -2.2);
+        expect(listed(), [a, d, b, c]);
+        await release(tester);
+        expect(await order(tester), [b, a, d, c]);
+        expect(listed(), [b, a, d, c]);
+      },
+    );
+
+    testStored('steps of both screens, each with others on their way, are all '
+        'stored in the order they were made', (tester) async {
+      await open(tester);
+      held.hold();
+      await more(tester, SemanticsIds.chartMoreDown);
+      for (final chart in [d, d]) {
+        unawaited(ChartActions.step(list, chart, -1));
+      }
+      await more(tester, SemanticsIds.chartMoreDown);
+      expect(listed(), [a, d, b, c]);
+      await release(tester);
+      expect(await order(tester), [b, d, c, a]);
+      expect(listed(), [b, d, c, a]);
+      expect(find.text(l10n.chartSaveFailed), findsNothing);
+    });
+
+    testStored('a Move on a chart deleted elsewhere writes nothing and is '
+        'silent', (tester) async {
+      await open(tester);
+      await tester.runAsync(() => db.chartDao.softDeleteById(a));
+      final before = [for (final row in await rows(tester)) row.version];
+      await more(tester, SemanticsIds.chartMoreDown);
+      await settle(tester);
+      expect(await order(tester), [b, c, d]);
+      expect([for (final row in await rows(tester)) row.version], before);
       expect(find.text(l10n.chartSaveFailed), findsNothing);
     });
 
@@ -385,6 +530,34 @@ void main() {
       expect((gone!.single.name, gone.single.isDeleted), ('Mass', true));
     });
 
+    for (final (what, act) in <(String, Future<void> Function(WidgetTester))>[
+      (
+        'Rename',
+        (tester) async {
+          await more(tester, SemanticsIds.chartMoreRename);
+          await rename(tester, 'Mass');
+        },
+      ),
+      ('Move', (tester) => more(tester, SemanticsIds.chartMoreDown)),
+      ('Delete', delete),
+    ]) {
+      testStored('a $what refused after its page has gone is said', (
+        tester,
+      ) async {
+        await open(tester);
+        held
+          ..hold()
+          ..fail();
+        await act(tester);
+        await tap(tester, SemanticsIds.chartRow(c));
+        await settle(tester);
+        expect(find.text(l10n.chartSaveFailed), findsNothing);
+        await release(tester);
+        expect(find.text(l10n.chartSaveFailed), findsOneWidget);
+        expect(await order(tester), [a, b, c, d]);
+      });
+    }
+
     testStored('Rename confirmed with the name unchanged writes nothing over '
         'the one a pull has brought', (tester) async {
       await open(tester);
@@ -412,6 +585,26 @@ void main() {
           tester,
           () => more(tester, SemanticsIds.chartMoreDown),
         );
+        expect(await order(tester), [b, a, c, d]);
+      });
+
+      testStored('two Moves, the second behind the first', (tester) async {
+        await open(tester);
+        await quitDuring(tester, () async {
+          await more(tester, SemanticsIds.chartMoreDown);
+          await more(tester, SemanticsIds.chartMoreDown);
+        });
+        expect(await order(tester), [b, c, a, d]);
+      });
+
+      testStored('two Moves of which the first fails, and ends with the other '
+          'made', (tester) async {
+        await open(tester);
+        await quitDuring(tester, () async {
+          held.fail(only: 1);
+          await more(tester, SemanticsIds.chartMoreDown);
+          await more(tester, SemanticsIds.chartMoreDown);
+        });
         expect(await order(tester), [b, a, c, d]);
       });
 
@@ -499,9 +692,22 @@ String _dateOf(DateTime day) =>
     '${'${day.day}'.padLeft(2, '0')}.${'${day.month}'.padLeft(2, '0')}.'
     '${day.year}';
 
-/// Holds every write of a chart or a setting back while it [hold]s.
+/// Holds every write of a chart or a setting back while it [hold]s, and has
+/// those of a chart fail on request.
 class _HeldWrites extends QueryInterceptor {
   Completer<void>? _gate;
+
+  bool _fails = false;
+  int? _failing;
+  int _written = 0;
+
+  /// Has the rows of charts written from now on fail: each of them, or the
+  /// [only]-th alone.
+  void fail({int? only}) {
+    _fails = true;
+    _failing = only;
+    _written = 0;
+  }
 
   void hold() => _gate ??= Completer<void>();
 
@@ -535,6 +741,10 @@ class _HeldWrites extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await _wait(statement);
+    if (_fails && statement.startsWith('UPDATE "charts"')) {
+      _written++;
+      if (_failing == null || _failing == _written) throw StateError('refused');
+    }
     return super.runUpdate(executor, statement, args);
   }
 }

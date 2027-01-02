@@ -68,11 +68,37 @@ abstract final class ChartActions {
   /// moved row taken out, as `onReorderItem` reports it; the bloc shows the new
   /// order before the store writes it. False where the store did not take it.
   ///
+  /// The chart is the one that was [lifted], where one was. A list that came
+  /// while it was in the hand can have another one in its slot, which nobody
+  /// touched: the lifted one then goes behind the row it was dropped behind.
+  ///
   /// A chart made by a newer version stays where it is (§4.2: it can only be
   /// deleted): the list gives every row its own move actions for a screen
   /// reader, whatever the row offers, and they land here.
-  static Future<bool> move(ChartsBloc charts, int from, int to) =>
-      _reorder(charts, from, to, isStep: false);
+  static Future<bool> move(
+    ChartsBloc charts,
+    int from,
+    int to, {
+    String? lifted,
+  }) async {
+    final shown = shownIn(charts);
+    if (lifted == null || shown.elementAtOrNull(from)?.id == lifted) {
+      return _reorder(charts, from, to, isStep: false);
+    }
+    final at = shown.indexWhere((chart) => chart.id == lifted);
+    if (at < 0) return false;
+    final above = [
+      for (final (index, chart) in shown.indexed)
+        if (index != from) chart.id,
+    ].take(to).where((id) => id != lifted).lastOrNull;
+    final others = [
+      for (final chart in shown)
+        if (chart.id != lifted) chart.id,
+    ];
+    // Under none of them it goes first.
+    final behind = above == null ? 0 : others.indexOf(above) + 1;
+    return _reorder(charts, at, behind, isStep: false);
+  }
 
   /// Moves the chart under [id] one slot up ([delta] -1) or down (+1), where
   /// there is one: [move] without a drag.
@@ -120,15 +146,19 @@ abstract final class ChartActions {
   };
 
   /// A write the store did not take is said once; the list already shows what
-  /// the store holds.
+  /// the store holds. On the Mac, where a write is made also when its page has
+  /// gone ([letGo]), it is then said where the page was.
   static Future<void> sayIfRefused(
     BuildContext context,
     Future<bool?> answer,
   ) async {
-    if (await answer != false || !context.mounted) return;
-    CustomSnackbar.showError(
-      context,
-      AppLocalizations.of(context)!.chartSaveFailed,
-    );
+    final message = AppLocalizations.of(context)!.chartSaveFailed;
+    final host = MacLayout.active ? CustomSnackbar.hostOf(context) : null;
+    if (await answer != false) return;
+    if (context.mounted) {
+      CustomSnackbar.showError(context, message);
+    } else {
+      host?.showError(message);
+    }
   }
 }

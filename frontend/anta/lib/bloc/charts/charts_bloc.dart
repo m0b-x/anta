@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../constants/app_constants.dart';
 import '../../models/saved_chart.dart';
 import '../../services/chart_service.dart';
 import '../one_at_a_time.dart';
@@ -141,11 +142,22 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
 
   /// [close] once every press so far is answered: for a page that goes while
   /// one of them still waits for the write before it, which a close refuses.
+  ///
+  /// It gives up when a quit does: a write that never answers would keep the
+  /// bloc of every page left that way, relisting for the rest of the run.
   Future<void> closeOnceAnswered() async {
+    try {
+      await _answered().timeout(AppConstants.unsavedWorkFlushLimit);
+    } on TimeoutException {
+      debugPrint('[ChartsBloc] closed over a write that has not answered');
+    }
+    await close();
+  }
+
+  Future<void> _answered() async {
     while (_owed.isNotEmpty) {
       await Future.wait(_owed.toList(growable: false));
     }
-    await close();
   }
 
   @override
@@ -279,8 +291,9 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   /// The list was relisted since the press where another row has its slot: a
   /// step counts from where the chart stands now, and a drop is refused, for
   /// the rows it was dropped between may be gone from there. Indices outside
-  /// the shown list write nothing; a row dropped back into its own slot writes
-  /// nothing either, since the write would only tick every moved row's clock.
+  /// the shown list write nothing, and a step that finds no room there has
+  /// nothing to refuse; a row dropped back into its own slot writes nothing
+  /// either, since the write would only tick every moved row's clock.
   Future<void> _onReorder(
     ChartsReorderRequested event,
     Emitter<ChartsState> emit,
@@ -295,6 +308,12 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
         ? ordered.indexWhere((chart) => chart.id == event.id)
         : event.oldIndex;
     final to = from + by;
+    if (event.isStep &&
+        shown is ChartsReady &&
+        (from < 0 || to < 0 || to >= ordered.length)) {
+      _answer(event.done, true);
+      return;
+    }
     if (shown is! ChartsReady ||
         from < 0 ||
         from >= ordered.length ||
@@ -326,7 +345,9 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
           });
     _stepsUnderWay--;
     _answer(event.done, written ?? false);
-    if (service != null) emit(_listOf(service));
+    // The store of now: after a database switch [service] is the old one's.
+    final current = await _ready;
+    if (current != null) emit(_listOf(current));
   }
 
   /// [write]'s answer, or null when the store threw: a failed write leaves
