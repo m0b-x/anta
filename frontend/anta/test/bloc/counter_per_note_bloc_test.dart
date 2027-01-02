@@ -378,6 +378,13 @@ void main() {
     bloc.add(CounterPerNoteSetValue(noteId: note.id, value: 5, done: set));
     expect(await set.future, isTrue);
     expect((bloc.state as CounterPerNoteLoaded).entries.single.value, 5);
+
+    await service.deleteCounter(laps);
+    final late = Completer<bool>();
+    bloc.add(CounterPerNoteSetValue(noteId: note.id, value: 6, done: late));
+    expect(await late.future, isFalse, reason: 'the counter is gone');
+    await service.flush();
+    expect(await db.counterDao.getValue(laps, note.id), isNot(6));
   });
 
   test('a reload before the page opened leaves the bloc as it was', () async {

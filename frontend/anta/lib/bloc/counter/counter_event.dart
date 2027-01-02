@@ -108,7 +108,7 @@ final class DecrementCounter extends CounterEvent {
   List<Object?> get props => [counterId, noteId];
 }
 
-/// [done] — as [DeleteCounter]'s.
+/// [done] — as [DeleteCounter]'s, and false for a counter that is gone.
 final class SetCounterValue extends CounterEvent {
   final String counterId;
   final int value;

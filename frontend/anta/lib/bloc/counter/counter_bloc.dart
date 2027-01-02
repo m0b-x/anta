@@ -542,13 +542,15 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
       return;
     }
     try {
+      // The service drops a value of a counter it has no more, without a word.
+      final isThere = _counterService.getCounterById(event.counterId) != null;
       await _counterService.setValueForNote(
         event.counterId,
         event.value,
         noteId: event.noteId,
       );
       _emitWithUpdatedValue(event.counterId, event.value, event.noteId, emit);
-      event.done?.complete(true);
+      event.done?.complete(isThere);
     } catch (e) {
       _fail('Set counter value', e, emit, event.done);
     }

@@ -1131,6 +1131,26 @@ void main() {
       });
     }
 
+    for (final isPerNote in [false, true]) {
+      testPage('is said as it is stored where the counter is gone by then, and '
+          '${isPerNote ? 'Values per Note' : 'the page'} has not read that '
+          'yet', (tester) async {
+        isPerNote ? await pumpValues(tester) : await pumpCounters(tester);
+        final (id, counter) = isPerNote ? (log, reps) : (sets, sets);
+        await type(tester, id, '40');
+        // Tells nobody, unlike the reload after a pull.
+        await tester.runAsync(() => service.deleteCounter(counter));
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(unsaved.hasUnwritten, isFalse);
+        await flush(tester);
+        expect(
+          await stored(tester, counter, noteId: isPerNote ? log : ''),
+          isNot(40),
+        );
+      });
+    }
+
     testPage('with the number there was, for a counter that changed, ends '
         'without a word', (tester) async {
       await pumpCounters(tester, noteId: log);

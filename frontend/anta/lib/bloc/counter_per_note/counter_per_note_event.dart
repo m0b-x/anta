@@ -65,7 +65,7 @@ final class CounterPerNoteDecrement extends CounterPerNoteEvent {
   List<Object?> get props => [noteId];
 }
 
-/// [done] — as [CounterPerNoteReset]'s.
+/// [done] — as [CounterPerNoteReset]'s, and false for a counter that is gone.
 final class CounterPerNoteSetValue extends CounterPerNoteEvent {
   final String noteId;
   final int value;

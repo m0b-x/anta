@@ -233,13 +233,15 @@ class CounterPerNoteBloc
     }
     if (_refusesShared('SetValue', emit, event.done)) return;
     try {
+      // The service drops a value of a counter it has no more, without a word.
+      final isThere = _counterService.getCounterById(_counterId) != null;
       await _counterService.setValueForNote(
         _counterId,
         event.value,
         noteId: event.noteId,
       );
       _emitEntries(emit, (e) => _withValue(e, event.noteId, event.value));
-      event.done?.complete(true);
+      event.done?.complete(isThere);
     } catch (e) {
       _fail('SetValue', e, emit, event.done);
     }

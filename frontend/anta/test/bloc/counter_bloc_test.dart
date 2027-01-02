@@ -626,6 +626,13 @@ void main() {
       await counters.flush();
       expect(await counters.getValueForNote(laps, 'n2'), 9);
 
+      await counters.deleteCounter(laps);
+      final late = Completer<bool>();
+      failing.add(
+        SetCounterValue(counterId: laps, value: 21, noteId: 'n1', done: late),
+      );
+      expect(await late.future, isFalse, reason: 'the counter is gone');
+
       final unread = CounterBloc(counterService: counters);
       addTearDown(unread.close);
       final untried = Completer<bool>();
