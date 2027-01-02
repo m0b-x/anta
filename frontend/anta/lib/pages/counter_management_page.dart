@@ -10,12 +10,18 @@ import '../constants/semantics_ids.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
+import '../widgets/automation_id.dart';
+import '../widgets/column_empty_state.dart';
+import '../widgets/counter_rows.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/info_chip.dart';
 
 import '../widgets/unified_app_bars.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/waited_write.dart';
 import '../services/app_navigator.dart';
 import '../services/page_seat.dart';
 
@@ -30,12 +36,30 @@ class CounterManagementPage extends StatefulWidget {
   State<CounterManagementPage> createState() => _CounterManagementPageState();
 }
 
+/// What the menu of a counter does, and the keys of the Mac with it.
+enum _CounterAction { pin, manageNotes, edit, reset, moveUp, moveDown, delete }
+
 class _CounterManagementPageState extends State<CounterManagementPage>
     with RouteAware {
+  /// Held for what is stored as the page leaves the tree, when no context can
+  /// be asked for it.
+  late final CounterBloc _counters = context.read<CounterBloc>();
+
+  /// The Mac's rows; null on the phone, which draws cards.
+  CounterRowsController? _rows;
+
   @override
   void initState() {
     super.initState();
-    _nameNoteToCounters(context.read<CounterBloc>().state);
+    if (MacLayout.active) {
+      _rows = CounterRowsController(
+        onOpen: _openByKey,
+        onMenu: (id, at) => _openMenu(id, at: at),
+        onDelete: (id) => _actOn(id, _CounterAction.delete),
+        onCount: _step,
+      );
+    }
+    _nameNoteToCounters(_counters.state);
   }
 
   /// On the Mac, points the app's one counter bloc at the note this page was
@@ -55,16 +79,32 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     context.read<CounterBloc>().add(SetNoteContext(noteId: widget.noteId));
   }
 
-  /// Whether what [state] has for [counter] is the value this page counts. On
-  /// the Mac the counters can still be another note's ([_nameNoteToCounters])
-  /// while this page's is read, and until then nothing here sets a value over
-  /// the number shown.
-  bool _isRead(Counter counter, CounterLoaded state) =>
-      !MacLayout.active ||
-      widget.noteId == null ||
-      counter.scope == CounterScope.global ||
-      (state.loadedNoteId == widget.noteId &&
-          state.counterValues.containsKey(counter.id));
+  /// Whether the page has a value of [counter] to show and change. Without a
+  /// note a per-note counter has none: what the service keeps for it under no
+  /// note is shown by no note either, so a Reset of it is not offered.
+  bool _hasValue(Counter counter) =>
+      counter.scope == CounterScope.global || widget.noteId != null;
+
+  /// What [state] has for [counter], which [_hasValue] here; null while that is
+  /// not the value this page counts. On the Mac the counters can still be
+  /// another note's ([_nameNoteToCounters]) while this page's is read, and until
+  /// then nothing here sets a value over the number shown.
+  int? _valueRead(Counter counter, CounterLoaded state) =>
+      switch (counter.scope) {
+        CounterScope.global =>
+          state.counterValues[counter.id] ?? counter.startValue,
+        CounterScope.perNote =>
+          state.loadedNoteId == widget.noteId
+              ? state.counterValues[counter.id]
+              : null,
+      };
+
+  /// The counter [id] as it is now, null where it is gone.
+  Counter? _counterOf(String id) => switch (_counters.state) {
+    CounterLoaded(:final counters) =>
+      counters.where((counter) => counter.id == id).firstOrNull,
+    _ => null,
+  };
 
   @override
   void didChangeDependencies() {
@@ -87,12 +127,14 @@ class _CounterManagementPageState extends State<CounterManagementPage>
   @override
   void dispose() {
     AppNavigator.unlisten(this);
+    _rows?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    if (_rows case final rows?) return _buildMac(context, l10n, rows);
 
     return LoadingScaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
@@ -144,7 +186,8 @@ class _CounterManagementPageState extends State<CounterManagementPage>
                 currentValue: currentValue,
                 index: index,
                 noteId: widget.noteId,
-                isRead: _isRead(counter, state),
+                hasValue: _hasValue(counter),
+                onAction: _act,
               );
             },
           );
@@ -219,6 +262,326 @@ class _CounterManagementPageState extends State<CounterManagementPage>
       ),
     );
   }
+
+  /// Does [action] to [counter], with the phone's questions and messages.
+  /// [isThere] says whether what it was asked of is there still, once a
+  /// question is answered.
+  Future<void> _act(
+    _CounterAction action,
+    Counter counter, {
+    required ValueGetter<bool> isThere,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+
+    switch (action) {
+      case _CounterAction.pin:
+        _counters.add(PinCounter(counterId: counter.id));
+
+      // The page re-reads the values when that one pops (`didPopNext`), so
+      // nothing waits on the push here.
+      case _CounterAction.manageNotes:
+        await AppNavigator.toCounterPerNote(context, counter: counter);
+
+      case _CounterAction.edit:
+        final result = await AppDialogs.counterForm(context, existing: counter);
+        if (result == null || !isThere()) return;
+        _counters.add(
+          UpdateCounter(
+            counter: counter.copyWith(
+              name: result.name,
+              startValue: result.startValue,
+              step: result.step,
+              scope: result.scope,
+            ),
+            previous: counter,
+          ),
+        );
+
+      case _CounterAction.reset:
+        final confirmed = await AppDialogs.confirm(
+          context,
+          title: l10n.resetCounter,
+          content: l10n.resetCounterConfirm,
+          icon: Icons.restart_alt_rounded,
+        );
+        if (!confirmed || !isThere()) return;
+        final done = Completer<bool>();
+        _counters.add(
+          ResetCounter(
+            counterId: counter.id,
+            noteId: widget.noteId,
+            done: done,
+          ),
+        );
+        await _report(done.future, l10n.counterResetSuccess, l10n);
+
+      case _CounterAction.moveUp:
+        _move(counter.id, by: -1);
+
+      case _CounterAction.moveDown:
+        _move(counter.id, by: 1);
+
+      case _CounterAction.delete:
+        final confirmed = await AppDialogs.confirm(
+          context,
+          title: l10n.deleteCounter,
+          content: l10n.deleteCounterConfirm,
+          isDestructive: true,
+          icon: Icons.delete_rounded,
+        );
+        if (!confirmed || !isThere()) return;
+        final done = Completer<bool>();
+        _counters.add(DeleteCounter(counterId: counter.id, done: done));
+        await _report(done.future, l10n.counterDeleteSuccess, l10n);
+    }
+  }
+
+  /// Says how a write went once the bloc has answered, never before, and
+  /// nothing when the bloc attempted nothing. On the page's context, not the
+  /// card's: a deleted counter's card may be gone by the time the answer
+  /// comes.
+  Future<void> _report(
+    Future<bool> outcome,
+    String success,
+    AppLocalizations l10n,
+  ) async {
+    final bool written;
+    try {
+      written = await outcome;
+    } catch (_) {
+      if (mounted) CustomSnackbar.showError(context, l10n.categoryChangeFailed);
+      return;
+    }
+    if (written && mounted) CustomSnackbar.showSuccess(context, success);
+  }
+
+  // ---------------------------------------------------------------------------
+  // The Mac's rows
+  // ---------------------------------------------------------------------------
+
+  Widget _buildMac(
+    BuildContext context,
+    AppLocalizations l10n,
+    CounterRowsController rows,
+  ) => BlocConsumer<CounterBloc, CounterState>(
+    listener: (_, state) => _nameNoteToCounters(state),
+    builder: (context, state) => AppCommandScope(
+      commands: rows.answers(onRename: (id) => _actOn(id, _CounterAction.edit)),
+      child: LoadingScaffold(
+        backgroundColor: Theme.of(context).colorScheme.rowGroup,
+        appBar: SettingsAppBar(
+          title: l10n.counterSettings,
+          subtitle: state is CounterLoaded
+              ? l10n.countersCount(state.counters.length)
+              : '',
+          identifier: SemanticsIds.settingsBarCounters,
+          backgroundColor: Theme.of(context).colorScheme.rowGroup,
+          actions: [
+            AutomationId(
+              identifier: SemanticsIds.counterAdd,
+              child: IconButton(
+                icon: const Icon(Icons.add_rounded),
+                tooltip: l10n.addCounter,
+                onPressed: () => _showAddCounterDialog(context),
+              ),
+            ),
+          ],
+        ),
+        body: switch (state) {
+          CounterError() => ColumnEmptyState(
+            icon: Icons.error_outline_rounded,
+            text: l10n.counterLoadError,
+            action: TextButton(
+              onPressed: () =>
+                  _counters.add(LoadCounters(noteId: widget.noteId)),
+              child: Text(l10n.counterRetry),
+            ),
+          ),
+          CounterLoaded(:final counters) when counters.isEmpty =>
+            ColumnEmptyState(
+              icon: Icons.pin_rounded,
+              text: l10n.counterEmptyStateMac,
+            ),
+          CounterLoaded() => CounterRows(
+            controller: rows,
+            rows: [
+              for (final counter in state.counters)
+                _rowOf(counter, state, l10n),
+            ],
+            onReorder: (from, to) =>
+                _counters.add(ReorderCounters(oldIndex: from, newIndex: to)),
+            onMenu: _openMenu,
+          ),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
+    ),
+  );
+
+  CounterRowData _rowOf(
+    Counter counter,
+    CounterLoaded state,
+    AppLocalizations l10n,
+  ) {
+    final isGlobal = counter.scope == CounterScope.global;
+    final scope = isGlobal
+        ? l10n.counterScopeGlobalDesc
+        : l10n.counterScopePerNoteDesc;
+    return CounterRowData(
+      id: counter.id,
+      icon: isGlobal ? Icons.public_rounded : Icons.note_alt_rounded,
+      title: counter.name,
+      secondLine: '$scope · ${l10n.counterStepLabel(counter.step)}',
+      isPinned: counter.isPinned,
+      value: _hasValue(counter)
+          ? CounterRowValue(
+              value: _valueRead(counter, state),
+              step: counter.step,
+              onStep: (by) => _step(counter.id, by),
+              onSet: (value) => _setValue(counter.id, value),
+            )
+          : null,
+      onOpen: isGlobal
+          ? null
+          : () => _actOn(counter.id, _CounterAction.manageNotes),
+    );
+  }
+
+  void _actOn(String id, _CounterAction action) {
+    if (_counterOf(id) case final counter?) {
+      unawaited(
+        _act(action, counter, isThere: () => mounted && _counterOf(id) != null),
+      );
+    }
+  }
+
+  void _openByKey(String id) {
+    final counter = _counterOf(id);
+    if (counter == null) return;
+    _hasValue(counter)
+        ? _rows!.edit(id)
+        : _actOn(id, _CounterAction.manageNotes);
+  }
+
+  /// Counts the counter [id] a step up or down, once its value is read.
+  void _step(String id, int by) {
+    final state = _counters.state;
+    final counter = _counterOf(id);
+    if (state is! CounterLoaded ||
+        counter == null ||
+        !_hasValue(counter) ||
+        _valueRead(counter, state) == null) {
+      return;
+    }
+    _counters.add(
+      by > 0
+          ? IncrementCounter(counterId: id, noteId: widget.noteId)
+          : DecrementCounter(counterId: id, noteId: widget.noteId),
+    );
+  }
+
+  /// Stores a typed [value], under this page's note, where the counter is there
+  /// still and has a value here. Says a failure, for a typed number is then
+  /// gone from the screen.
+  Future<void> _setValue(String id, int value) async {
+    final counter = _counterOf(id);
+    if (counter == null || !_hasValue(counter)) return;
+    final done = Completer<bool>();
+    _counters.add(
+      SetCounterValue(
+        counterId: id,
+        value: value,
+        noteId: widget.noteId,
+        done: done,
+      ),
+    );
+    try {
+      await waitedForByQuit(done.future);
+    } catch (_) {
+      if (!mounted) return;
+      CustomSnackbar.showError(
+        context,
+        AppLocalizations.of(context)!.categoryChangeFailed,
+      );
+    }
+  }
+
+  /// The place the counter [id] has one step [by] of it, null where that is no
+  /// place of its own: the pinned ones stay above the others.
+  ({int from, int to})? _placeBy(String id, {required int by}) {
+    final state = _counters.state;
+    if (state is! CounterLoaded) return null;
+    return stepInGroup(
+      [for (final counter in state.counters) (counter.id, counter.isPinned)],
+      id,
+      by: by,
+    );
+  }
+
+  void _move(String id, {required int by}) {
+    if (_placeBy(id, by: by) case (:final from, :final to)?) {
+      _counters.add(ReorderCounters(oldIndex: from, newIndex: to));
+    }
+  }
+
+  Future<void> _openMenu(String id, {BuildContext? anchor, Offset? at}) async {
+    final counter = _counterOf(id);
+    if (counter == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final action = await showCounterRowMenu<_CounterAction>(
+      context,
+      controller: _rows!,
+      id: id,
+      anchor: anchor,
+      at: at,
+      items: [
+        FormMenuItem(
+          value: _CounterAction.pin,
+          icon: counter.isPinned
+              ? Icons.push_pin_outlined
+              : Icons.push_pin_rounded,
+          label: counter.isPinned ? l10n.unpinCounter : l10n.pinCounter,
+        ),
+        if (counter.scope == CounterScope.perNote)
+          FormMenuItem(
+            value: _CounterAction.manageNotes,
+            icon: Icons.list_alt_rounded,
+            label: l10n.counterManageNoteValues,
+          ),
+        FormMenuItem(
+          value: _CounterAction.edit,
+          icon: Icons.edit_rounded,
+          label: l10n.editCounter,
+        ),
+        if (_hasValue(counter))
+          FormMenuItem(
+            value: _CounterAction.reset,
+            icon: Icons.restart_alt_rounded,
+            label: l10n.resetCounter,
+          ),
+        FormMenuItem(
+          value: _CounterAction.moveUp,
+          icon: Icons.arrow_upward_rounded,
+          label: l10n.vocabularyMoveUp,
+          enabled: _placeBy(id, by: -1) != null,
+        ),
+        FormMenuItem(
+          value: _CounterAction.moveDown,
+          icon: Icons.arrow_downward_rounded,
+          label: l10n.vocabularyMoveDown,
+          enabled: _placeBy(id, by: 1) != null,
+        ),
+        FormMenuItem(
+          value: _CounterAction.delete,
+          icon: Icons.delete_rounded,
+          label: l10n.deleteCounter,
+          color: Theme.of(context).colorScheme.error,
+          dividerBefore: true,
+        ),
+      ],
+    );
+    if (action != null) _actOn(id, action);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -231,8 +594,15 @@ class _CounterCard extends StatefulWidget {
   final int index;
   final String? noteId;
 
-  /// Whether [currentValue] is the page's own; its controls are off until it is.
-  final bool isRead;
+  /// [_CounterManagementPageState._hasValue] of the counter.
+  final bool hasValue;
+
+  final Future<void> Function(
+    _CounterAction action,
+    Counter counter, {
+    required ValueGetter<bool> isThere,
+  })
+  onAction;
 
   const _CounterCard({
     super.key,
@@ -240,7 +610,8 @@ class _CounterCard extends StatefulWidget {
     required this.currentValue,
     required this.index,
     this.noteId,
-    required this.isRead,
+    required this.hasValue,
+    required this.onAction,
   });
 
   @override
@@ -252,12 +623,6 @@ class _CounterCardState extends State<_CounterCard> {
   int get index => widget.index;
 
   String? get _effectiveNoteId => widget.noteId;
-
-  /// Whether the page has a value of this counter to show and change. Without
-  /// a note a per-note counter has none: what the service keeps for it under
-  /// no note is shown by no note either, so a Reset of it is not offered.
-  bool get _hasValue =>
-      counter.scope == CounterScope.global || _effectiveNoteId != null;
 
   @override
   Widget build(BuildContext context) {
@@ -354,15 +719,15 @@ class _CounterCardState extends State<_CounterCard> {
                   ),
                 ),
                 // Popup menu
-                PopupMenuButton<String>(
+                PopupMenuButton<_CounterAction>(
                   icon: Icon(
                     Icons.more_vert,
                     color: colorScheme.onSurfaceVariant,
                   ),
-                  onSelected: (action) => _handleAction(context, action),
+                  onSelected: _act,
                   itemBuilder: (ctx) => [
                     PopupMenuItem(
-                      value: 'pin',
+                      value: _CounterAction.pin,
                       child: ListTile(
                         leading: Icon(
                           counter.isPinned
@@ -381,7 +746,7 @@ class _CounterCardState extends State<_CounterCard> {
                     ),
                     if (!isGlobal)
                       PopupMenuItem(
-                        value: 'manage_notes',
+                        value: _CounterAction.manageNotes,
                         child: ListTile(
                           leading: const Icon(Icons.list_alt_rounded),
                           title: Text(l10n.counterManageNoteValues),
@@ -391,7 +756,7 @@ class _CounterCardState extends State<_CounterCard> {
                         ),
                       ),
                     PopupMenuItem(
-                      value: 'edit',
+                      value: _CounterAction.edit,
                       child: ListTile(
                         leading: const Icon(Icons.edit_rounded),
                         title: Text(l10n.editCounter),
@@ -400,9 +765,9 @@ class _CounterCardState extends State<_CounterCard> {
                         visualDensity: VisualDensity.compact,
                       ),
                     ),
-                    if (_hasValue)
+                    if (widget.hasValue)
                       PopupMenuItem(
-                        value: 'reset',
+                        value: _CounterAction.reset,
                         child: ListTile(
                           leading: const Icon(Icons.restart_alt_rounded),
                           title: Text(l10n.resetCounter),
@@ -413,7 +778,7 @@ class _CounterCardState extends State<_CounterCard> {
                       ),
                     const PopupMenuDivider(),
                     PopupMenuItem(
-                      value: 'delete',
+                      value: _CounterAction.delete,
                       child: ListTile(
                         leading: Icon(
                           Icons.delete_rounded,
@@ -433,7 +798,7 @@ class _CounterCardState extends State<_CounterCard> {
               ],
             ),
             const SizedBox(height: 12),
-            if (_hasValue)
+            if (widget.hasValue)
               _buildStepper(context, colorScheme)
             else
               _buildNotePickerPrompt(context, l10n, colorScheme),
@@ -467,7 +832,7 @@ class _CounterCardState extends State<_CounterCard> {
     ColorScheme colorScheme,
   ) {
     return InkWell(
-      onTap: () => _openPerNotePage(context),
+      onTap: () => _act(_CounterAction.manageNotes),
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -501,29 +866,19 @@ class _CounterCardState extends State<_CounterCard> {
     );
   }
 
-  /// The page beneath re-reads the values when this one pops (its
-  /// `didPopNext`), so nothing waits on the push here.
-  Future<void> _openPerNotePage(BuildContext context) =>
-      AppNavigator.toCounterPerNote(context, counter: counter);
-
   Widget _buildStepper(BuildContext context, ColorScheme colorScheme) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         IconButton.outlined(
           icon: const Icon(Icons.remove_rounded),
-          onPressed: widget.isRead
-              ? () => context.read<CounterBloc>().add(
-                  DecrementCounter(
-                    counterId: counter.id,
-                    noteId: _effectiveNoteId,
-                  ),
-                )
-              : null,
+          onPressed: () => context.read<CounterBloc>().add(
+            DecrementCounter(counterId: counter.id, noteId: _effectiveNoteId),
+          ),
         ),
         const SizedBox(width: 8),
         GestureDetector(
-          onTap: widget.isRead ? () => _setValueDialog(context) : null,
+          onTap: () => _setValueDialog(context),
           child: Tooltip(
             message: AppLocalizations.of(context)!.counterSetValue,
             child: Container(
@@ -548,14 +903,9 @@ class _CounterCardState extends State<_CounterCard> {
         const SizedBox(width: 8),
         IconButton.outlined(
           icon: const Icon(Icons.add_rounded),
-          onPressed: widget.isRead
-              ? () => context.read<CounterBloc>().add(
-                  IncrementCounter(
-                    counterId: counter.id,
-                    noteId: _effectiveNoteId,
-                  ),
-                )
-              : null,
+          onPressed: () => context.read<CounterBloc>().add(
+            IncrementCounter(counterId: counter.id, noteId: _effectiveNoteId),
+          ),
         ),
       ],
     );
@@ -582,93 +932,6 @@ class _CounterCardState extends State<_CounterCard> {
     );
   }
 
-  Future<void> _handleAction(BuildContext context, String action) async {
-    final bloc = context.read<CounterBloc>();
-    final l10n = AppLocalizations.of(context)!;
-
-    switch (action) {
-      case 'pin':
-        bloc.add(PinCounter(counterId: counter.id));
-        break;
-
-      case 'manage_notes':
-        await _openPerNotePage(context);
-        break;
-
-      case 'edit':
-        final result = await AppDialogs.counterForm(context, existing: counter);
-        if (result == null || !context.mounted) return;
-        bloc.add(
-          UpdateCounter(
-            counter: counter.copyWith(
-              name: result.name,
-              startValue: result.startValue,
-              step: result.step,
-              scope: result.scope,
-            ),
-            previous: counter,
-          ),
-        );
-        break;
-
-      case 'reset':
-        final confirmed = await AppDialogs.confirm(
-          context,
-          title: l10n.resetCounter,
-          content: l10n.resetCounterConfirm,
-          icon: Icons.restart_alt_rounded,
-        );
-        if (!confirmed || !context.mounted) return;
-        final done = Completer<bool>();
-        bloc.add(
-          ResetCounter(
-            counterId: counter.id,
-            noteId: _effectiveNoteId,
-            done: done,
-          ),
-        );
-        await _report(done.future, l10n.counterResetSuccess, l10n);
-        break;
-
-      case 'delete':
-        final confirmed = await AppDialogs.confirm(
-          context,
-          title: l10n.deleteCounter,
-          content: l10n.deleteCounterConfirm,
-          isDestructive: true,
-          icon: Icons.delete_rounded,
-        );
-        if (!confirmed || !context.mounted) return;
-        final done = Completer<bool>();
-        bloc.add(DeleteCounter(counterId: counter.id, done: done));
-        await _report(done.future, l10n.counterDeleteSuccess, l10n);
-        break;
-    }
-  }
-
-  /// Says how a write went once the bloc has answered, never before, and
-  /// nothing when the bloc attempted nothing. On the page's context, not the
-  /// card's: a deleted counter's card may be gone by the time the answer
-  /// comes.
-  Future<void> _report(
-    Future<bool> outcome,
-    String success,
-    AppLocalizations l10n,
-  ) async {
-    final page =
-        context
-            .findAncestorStateOfType<_CounterManagementPageState>()
-            ?.context ??
-        context;
-    final bool written;
-    try {
-      written = await outcome;
-    } catch (_) {
-      if (page.mounted) {
-        CustomSnackbar.showError(page, l10n.categoryChangeFailed);
-      }
-      return;
-    }
-    if (written && page.mounted) CustomSnackbar.showSuccess(page, success);
-  }
+  void _act(_CounterAction action) =>
+      unawaited(widget.onAction(action, counter, isThere: () => mounted));
 }

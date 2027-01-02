@@ -9,16 +9,24 @@ import '../bloc/counter_per_note/counter_per_note_bloc.dart';
 import '../bloc/counter_per_note/counter_per_note_event.dart';
 import '../bloc/counter_per_note/counter_per_note_state.dart';
 import '../constants/app_colors.dart';
+import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../repositories/note_repository.dart';
 import '../services/counter_service.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
+import '../widgets/automation_id.dart';
+import '../widgets/column_empty_state.dart';
+import '../widgets/counter_rows.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/info_chip.dart';
 import '../widgets/note_picker_dialog.dart';
 import '../widgets/unified_app_bars.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/waited_write.dart';
 
 class CounterPerNotePage extends StatelessWidget {
   final Counter counter;
@@ -38,10 +46,19 @@ class CounterPerNotePage extends StatelessWidget {
             CounterService.instanceOrNull ?? GetIt.I<CounterService>(),
         noteRepository: GetIt.I<NoteRepository>(),
       )..add(CounterPerNoteOpened(counterId: counter.id)),
-      child: _CounterPerNoteView(counter: counter),
+      child: MacLayout.active
+          ? _CounterPerNoteRows(counter: counter)
+          : _CounterPerNoteView(counter: counter),
     );
   }
 }
+
+/// What the page says where its values could not be read.
+String _failureText(AppLocalizations l10n, CounterPerNoteFailure failure) =>
+    switch (failure) {
+      CounterPerNoteFailure.counterNotFound => l10n.counterNotFound,
+      CounterPerNoteFailure.loadFailed => l10n.counterLoadError,
+    };
 
 class _CounterPerNoteView extends StatelessWidget {
   final Counter counter;
@@ -70,10 +87,7 @@ class _CounterPerNoteView extends StatelessWidget {
               context,
               l10n,
               colorScheme,
-              switch (failure) {
-                CounterPerNoteFailure.counterNotFound => l10n.counterNotFound,
-                CounterPerNoteFailure.loadFailed => l10n.counterLoadError,
-              },
+              _failureText(l10n, failure),
             ),
             CounterPerNoteLoaded() => _buildLoaded(context, state),
           };
@@ -195,37 +209,80 @@ class _CounterPerNoteView extends StatelessWidget {
       ],
     );
   }
-
-  Future<void> _addNote(BuildContext context) async {
-    final picked = await showNotePickerDialog(context);
-    if (picked == null || !context.mounted) return;
-    final bloc = context.read<CounterPerNoteBloc>();
-    final state = bloc.state;
-    if (state is CounterPerNoteLoaded &&
-        state.entries.any((e) => e.note.id == picked.id)) {
-      if (context.mounted) {
-        final l10n = AppLocalizations.of(context)!;
-        CustomSnackbar.show(context, l10n.noteAlreadyAdded);
-      }
-      return;
-    }
-    bloc.add(CounterPerNoteAddNote(noteId: picked.id));
-  }
-
-  Future<void> _resetAll(BuildContext context) async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await AppDialogs.confirm(
-      context,
-      title: l10n.counterResetAllNotes,
-      content: l10n.counterResetAllConfirm,
-      icon: Icons.restart_alt_rounded,
-    );
-    if (!confirmed || !context.mounted) return;
-    final done = Completer<bool>();
-    context.read<CounterPerNoteBloc>().add(CounterPerNoteResetAll(done: done));
-    await _reportOutcome(context, done.future, l10n.counterResetAllSuccess);
-  }
 }
+
+Future<void> _addNote(BuildContext context) async {
+  final picked = await showNotePickerDialog(context);
+  if (picked == null || !context.mounted) return;
+  final bloc = context.read<CounterPerNoteBloc>();
+  final state = bloc.state;
+  if (state is CounterPerNoteLoaded &&
+      state.entries.any((e) => e.note.id == picked.id)) {
+    if (context.mounted) {
+      final l10n = AppLocalizations.of(context)!;
+      CustomSnackbar.show(context, l10n.noteAlreadyAdded);
+    }
+    return;
+  }
+  bloc.add(CounterPerNoteAddNote(noteId: picked.id));
+}
+
+Future<void> _resetAll(BuildContext context) async {
+  final l10n = AppLocalizations.of(context)!;
+  final confirmed = await AppDialogs.confirm(
+    context,
+    title: l10n.counterResetAllNotes,
+    content: l10n.counterResetAllConfirm,
+    icon: Icons.restart_alt_rounded,
+  );
+  if (!confirmed || !context.mounted) return;
+  final done = Completer<bool>();
+  context.read<CounterPerNoteBloc>().add(CounterPerNoteResetAll(done: done));
+  await _reportOutcome(context, done.future, l10n.counterResetAllSuccess);
+}
+
+/// Resets the value of one note once that is confirmed, [context] being of
+/// what shows it: one that is gone by then is not reset.
+Future<void> _resetNote(
+  BuildContext context,
+  String noteId, {
+  ValueGetter<bool> isThere = _always,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  final confirmed = await AppDialogs.confirm(
+    context,
+    title: l10n.resetCounter,
+    content: l10n.resetCounterConfirm,
+    icon: Icons.restart_alt_rounded,
+  );
+  if (!confirmed || !context.mounted || !isThere()) return;
+  final done = Completer<bool>();
+  context.read<CounterPerNoteBloc>().add(
+    CounterPerNoteReset(noteId: noteId, done: done),
+  );
+  await _reportOutcome(context, done.future, l10n.counterResetSuccess);
+}
+
+/// Takes a note from the counter with its value, as [_resetNote].
+Future<void> _removeNote(
+  BuildContext context,
+  String noteId, {
+  ValueGetter<bool> isThere = _always,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  final confirmed = await AppDialogs.confirm(
+    context,
+    title: l10n.removeNote,
+    content: l10n.removeNoteConfirm,
+    icon: Icons.delete_outline_rounded,
+  );
+  if (!confirmed || !context.mounted || !isThere()) return;
+  context.read<CounterPerNoteBloc>().add(
+    CounterPerNoteRemoveNote(noteId: noteId),
+  );
+}
+
+bool _always() => true;
 
 /// Says how a write went once the bloc has answered, never before, and
 /// nothing when the bloc attempted nothing.
@@ -499,7 +556,6 @@ class _NoteValueCard extends StatelessWidget {
   }
 
   Future<void> _handleAction(BuildContext context, String action) async {
-    final l10n = AppLocalizations.of(context)!;
     switch (action) {
       case 'pin':
         context.read<CounterPerNoteBloc>().add(
@@ -510,31 +566,252 @@ class _NoteValueCard extends StatelessWidget {
         await _setValueDialog(context);
         break;
       case 'reset':
-        final confirmed = await AppDialogs.confirm(
-          context,
-          title: l10n.resetCounter,
-          content: l10n.resetCounterConfirm,
-          icon: Icons.restart_alt_rounded,
-        );
-        if (!confirmed || !context.mounted) return;
-        final done = Completer<bool>();
-        context.read<CounterPerNoteBloc>().add(
-          CounterPerNoteReset(noteId: entry.note.id, done: done),
-        );
-        await _reportOutcome(context, done.future, l10n.counterResetSuccess);
+        await _resetNote(context, entry.note.id);
         break;
       case 'remove':
-        final confirmed = await AppDialogs.confirm(
-          context,
-          title: l10n.removeNote,
-          content: l10n.removeNoteConfirm,
-          icon: Icons.delete_outline_rounded,
-        );
-        if (!confirmed || !context.mounted) return;
-        context.read<CounterPerNoteBloc>().add(
-          CounterPerNoteRemoveNote(noteId: entry.note.id),
-        );
+        await _removeNote(context, entry.note.id);
         break;
     }
+  }
+}
+
+enum _NoteValueAction { pin, set, reset, moveUp, moveDown, remove }
+
+/// The page on the Mac, one level under Counters: the rows of that page, each a
+/// note's (`docs/macos-counters-charts-spec.md` §5).
+class _CounterPerNoteRows extends StatefulWidget {
+  const _CounterPerNoteRows({required this.counter});
+
+  final Counter counter;
+
+  @override
+  State<_CounterPerNoteRows> createState() => _CounterPerNoteRowsState();
+}
+
+class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
+  /// Held for a value that is stored as the page leaves the tree.
+  late final CounterPerNoteBloc _values;
+  late final CounterRowsController _rows = CounterRowsController(
+    onOpen: (id) => _rows.edit(id),
+    onMenu: (id, at) => _openMenu(id, at: at),
+    onDelete: (id) => _act(id, _NoteValueAction.remove),
+    onCount: _step,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _values = context.read<CounterPerNoteBloc>();
+  }
+
+  @override
+  void dispose() {
+    _rows.dispose();
+    super.dispose();
+  }
+
+  List<NoteValueEntry> get _entries => switch (_values.state) {
+    CounterPerNoteLoaded(:final entries) => entries,
+    _ => const [],
+  };
+
+  /// What the note [id] has of the counter now, null where it has none.
+  NoteValueEntry? _entryOf(String id) =>
+      _entries.where((entry) => entry.note.id == id).firstOrNull;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final ground = Theme.of(context).colorScheme.rowGroup;
+    return BlocBuilder<CounterPerNoteBloc, CounterPerNoteState>(
+      builder: (context, state) {
+        final hasValues =
+            state is CounterPerNoteLoaded && state.entries.isNotEmpty;
+        return AppCommandScope(
+          commands: _rows.answers(),
+          child: LoadingScaffold(
+            backgroundColor: ground,
+            appBar: SettingsAppBar(
+              title: state is CounterPerNoteLoaded
+                  ? state.counter.name
+                  : widget.counter.name,
+              subtitle: l10n.counterPerNoteValues,
+              backgroundColor: ground,
+              actions: [
+                AutomationId(
+                  identifier: SemanticsIds.counterNotesReset,
+                  child: IconButton(
+                    icon: const Icon(Icons.restart_alt_rounded),
+                    tooltip: l10n.counterResetAllNotes,
+                    onPressed: hasValues ? () => _resetAll(context) : null,
+                  ),
+                ),
+                AutomationId(
+                  identifier: SemanticsIds.counterNoteAdd,
+                  child: IconButton(
+                    icon: const Icon(Icons.add_rounded),
+                    tooltip: l10n.addNote,
+                    onPressed: () => _addNote(context),
+                  ),
+                ),
+              ],
+            ),
+            body: switch (state) {
+              CounterPerNoteInitial() || CounterPerNoteLoading() =>
+                const Center(child: CircularProgressIndicator()),
+              CounterPerNoteError(:final failure) => ColumnEmptyState(
+                icon: Icons.error_outline_rounded,
+                text: _failureText(l10n, failure),
+                action: TextButton(
+                  onPressed: () => _values.add(
+                    CounterPerNoteOpened(counterId: widget.counter.id),
+                  ),
+                  child: Text(l10n.counterRetry),
+                ),
+              ),
+              CounterPerNoteLoaded() when !hasValues => ColumnEmptyState(
+                icon: Icons.note_alt_rounded,
+                text: l10n.counterPerNoteEmpty,
+              ),
+              CounterPerNoteLoaded(:final counter, :final entries) =>
+                CounterRows(
+                  controller: _rows,
+                  rows: [
+                    for (final NoteValueEntry(:note, :value, :isPinned)
+                        in entries)
+                      CounterRowData(
+                        id: note.id,
+                        icon: Icons.description_rounded,
+                        title: note.title.isEmpty
+                            ? l10n.untitledNote
+                            : note.title,
+                        isPinned: isPinned,
+                        value: CounterRowValue(
+                          value: value,
+                          step: counter.step,
+                          onStep: (by) => _step(note.id, by),
+                          onSet: (value) => _setValue(note.id, value),
+                        ),
+                      ),
+                  ],
+                  onReorder: (from, to) => _values.add(
+                    CounterPerNoteReorder(oldIndex: from, newIndex: to),
+                  ),
+                  onMenu: _openMenu,
+                ),
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  void _step(String id, int by) {
+    if (_entryOf(id) == null) return;
+    _values.add(
+      by > 0
+          ? CounterPerNoteIncrement(noteId: id)
+          : CounterPerNoteDecrement(noteId: id),
+    );
+  }
+
+  /// Stores a typed [value] of the note [id], where it has one still. Says a
+  /// failure, for a typed number is then gone from the screen.
+  Future<void> _setValue(String id, int value) async {
+    if (_entryOf(id) == null) return;
+    final done = Completer<bool>();
+    _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
+    try {
+      await waitedForByQuit(done.future);
+    } catch (_) {
+      if (!mounted) return;
+      CustomSnackbar.showError(
+        context,
+        AppLocalizations.of(context)!.categoryChangeFailed,
+      );
+    }
+  }
+
+  ({int from, int to})? _placeBy(String id, {required int by}) => stepInGroup(
+    [for (final entry in _entries) (entry.note.id, entry.isPinned)],
+    id,
+    by: by,
+  );
+
+  void _move(String id, {required int by}) {
+    if (_placeBy(id, by: by) case (:final from, :final to)?) {
+      _values.add(CounterPerNoteReorder(oldIndex: from, newIndex: to));
+    }
+  }
+
+  void _act(String id, _NoteValueAction action) {
+    bool isThere() => _entryOf(id) != null;
+    if (!isThere()) return;
+    switch (action) {
+      case _NoteValueAction.pin:
+        _values.add(CounterPerNoteTogglePin(noteId: id));
+      case _NoteValueAction.set:
+        _rows.edit(id);
+      case _NoteValueAction.reset:
+        unawaited(_resetNote(context, id, isThere: isThere));
+      case _NoteValueAction.moveUp:
+        _move(id, by: -1);
+      case _NoteValueAction.moveDown:
+        _move(id, by: 1);
+      case _NoteValueAction.remove:
+        unawaited(_removeNote(context, id, isThere: isThere));
+    }
+  }
+
+  Future<void> _openMenu(String id, {BuildContext? anchor, Offset? at}) async {
+    final entry = _entryOf(id);
+    if (entry == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final action = await showCounterRowMenu<_NoteValueAction>(
+      context,
+      controller: _rows,
+      id: id,
+      anchor: anchor,
+      at: at,
+      items: [
+        FormMenuItem(
+          value: _NoteValueAction.pin,
+          icon: entry.isPinned
+              ? Icons.push_pin_outlined
+              : Icons.push_pin_rounded,
+          label: entry.isPinned ? l10n.unpinCounter : l10n.pinCounter,
+        ),
+        FormMenuItem(
+          value: _NoteValueAction.set,
+          icon: Icons.edit_rounded,
+          label: l10n.counterSetValue,
+        ),
+        FormMenuItem(
+          value: _NoteValueAction.reset,
+          icon: Icons.restart_alt_rounded,
+          label: l10n.resetCounter,
+        ),
+        FormMenuItem(
+          value: _NoteValueAction.moveUp,
+          icon: Icons.arrow_upward_rounded,
+          label: l10n.vocabularyMoveUp,
+          enabled: _placeBy(id, by: -1) != null,
+        ),
+        FormMenuItem(
+          value: _NoteValueAction.moveDown,
+          icon: Icons.arrow_downward_rounded,
+          label: l10n.vocabularyMoveDown,
+          enabled: _placeBy(id, by: 1) != null,
+        ),
+        FormMenuItem(
+          value: _NoteValueAction.remove,
+          icon: Icons.delete_outline_rounded,
+          label: l10n.removeNote,
+          color: Theme.of(context).colorScheme.error,
+          dividerBefore: true,
+        ),
+      ],
+    );
+    if (action != null) _act(id, action);
   }
 }

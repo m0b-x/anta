@@ -395,14 +395,18 @@ void main() {
       await tester.pump();
       expect(takesSteps(reps!), isFalse);
       expect(takesSteps(laps), isTrue);
-      await tester.tap(
+      expect(
         find.descendant(
           of: card(reps),
           matching: find.byTooltip(l10n.counterSetValue),
         ),
+        findsNothing,
       );
-      await tester.pump();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.descendant(of: card(reps), matching: find.text('2')),
+        findsNothing,
+        reason: 'the start value is not what the note has',
+      );
 
       await settle(tester);
       expect(takesSteps(reps), isTrue);

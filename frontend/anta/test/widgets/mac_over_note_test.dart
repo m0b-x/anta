@@ -1,17 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/counter.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/pages/counter_management_page.dart';
+import 'package:anta/pages/counter_per_note_page.dart';
+import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/shell_controller.dart';
@@ -177,6 +181,30 @@ void main() {
       await settle(tester);
       expect(counted().loadedNoteId, isNull);
       expect(counted().counterValues[sets], isNot(8));
+    });
+
+    testNote('of no note open the values of a counter per note by its row, '
+        'over them', (tester) async {
+      final database = await tester.runAsync(AppDatabase.getInstance);
+      GetIt.I.registerSingleton(NoteRepository(database: database!));
+      addTearDown(GetIt.I.unregister<NoteRepository>);
+      await app.pump(tester, surface: const Size(1402, 800));
+      unawaited(AppNavigator.toCounterManagement(app.shell.navigator.context));
+      await settle(tester);
+      await tester.tap(find.text('Sets'));
+      await settle(tester);
+      expect(find.byType(CounterPerNotePage), findsOneWidget);
+      expect(find.text(l10n.counterPerNoteValues), findsOneWidget);
+      expect(countersPage, findsNothing);
+
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(countersPage, findsOneWidget);
+      // By the key as by the click.
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(find.byType(CounterPerNotePage), findsOneWidget);
     });
 
     testNote('built over a note that was never shown, as by a launch, count '
