@@ -336,6 +336,11 @@ class NoteSaveCoordinator {
   /// whose body equals it changed something else (record §3.9, H1).
   bool isSavedContent(String content) => _autoSave.isSavedContent(content);
 
+  /// Whether [content], the editor's, has yet to get into the note: another one
+  /// was last loaded or written, or that is no longer there
+  /// ([loseStoredContent]).
+  bool mustWrite(String content) => _autoSave.mustWrite(content);
+
   /// [isSavedContent] as it answers now, whatever a write still out lands.
   bool Function(String content) get savedContentNow =>
       _autoSave.savedContentNow;
@@ -351,6 +356,14 @@ class NoteSaveCoordinator {
   void adoptStoredContent(String content) {
     _autoSave.adoptSavedContent(content);
     if (_content() != content) markChanged();
+  }
+
+  /// A sync merge went over the text in the note, and which one it brought is
+  /// told later: the editor's reads as unsaved from here on, stored before or
+  /// not, until it is written or [adoptStoredContent] says what the row holds.
+  void loseStoredContent() {
+    _autoSave.loseSavedContent();
+    if (!_autoSave.hasPendingChanges) markChanged();
   }
 
   /// Points every later save at [noteId] — the note the page created to keep
@@ -654,7 +667,7 @@ class NoteSaveCoordinator {
     if (isWritten) return null;
     final title = _title();
     final content = _content();
-    final wasStored = _autoSave.isSavedContent(content);
+    final wasStored = !_autoSave.mustWrite(content);
     return (
       title: title,
       content: content,
@@ -675,7 +688,7 @@ class NoteSaveCoordinator {
       await _autoSave.inFlightSave;
     }
     if (_effectiveNoteId case final id?) {
-      final isStored = _autoSave.isSavedContent(content);
+      final isStored = !_autoSave.mustWrite(content);
       return (
         noteId: id,
         title: !_autoSave.isSavedTitle(title),

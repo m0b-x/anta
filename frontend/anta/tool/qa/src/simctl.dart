@@ -116,9 +116,7 @@ class Simctl {
   Future<RunOutcome> _run(
     List<String> args, {
     Duration timeout = const Duration(seconds: 30),
-    bool binary = false,
-  }) =>
-      runner.run(xcrun, ['simctl', ...args], timeout: timeout, binary: binary);
+  }) => runner.run(xcrun, ['simctl', ...args], timeout: timeout);
 
   Future<List<SimDevice>> devices({
     Duration timeout = const Duration(seconds: 20),
@@ -202,18 +200,29 @@ class Simctl {
     ], timeout: const Duration(seconds: 30));
   }
 
+  /// Goes through a temporary file: Xcode 27's simctl takes `-` for a file
+  /// name, so the stdout form came back empty and left a `-` in the working
+  /// directory.
   Future<List<int>> screenshotPng(String udid) async {
-    final result = await _run(
-      ['io', udid, 'screenshot', '--type=png', '-'],
-      timeout: const Duration(seconds: 30),
-      binary: true,
-    );
-    if (!result.ok) {
-      throw DeviceFailure(
-        'xcrun simctl io screenshot failed: ${result.stderr}',
-      );
+    final dir = await Directory.systemTemp.createTemp('anta_qa_shot_');
+    try {
+      final file = File('${dir.path}/shot.png');
+      final result = await _run([
+        'io',
+        udid,
+        'screenshot',
+        '--type=png',
+        file.path,
+      ], timeout: const Duration(seconds: 30));
+      if (!result.ok) {
+        throw DeviceFailure(
+          'xcrun simctl io screenshot failed: ${result.stderr}',
+        );
+      }
+      return file.existsSync() ? await file.readAsBytes() : const [];
+    } finally {
+      await dir.delete(recursive: true);
     }
-    return result.bytes ?? const [];
   }
 
   Future<String> launchctlList(String udid) async {

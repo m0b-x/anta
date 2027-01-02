@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/src/errors.dart';
@@ -38,6 +40,28 @@ const String _listJson = '''
   }
 }
 ''';
+
+/// Writes [bytes] where simctl was told to, as the real one does.
+class _ShotRunner extends FakeProcessRunner {
+  _ShotRunner({this.bytes, RunOutcome outcome = const RunOutcome(0, '', '')})
+    : super(defaultOutcome: outcome);
+
+  final List<int>? bytes;
+
+  @override
+  Future<RunOutcome> run(
+    String executable,
+    List<String> arguments, {
+    Duration timeout = const Duration(seconds: 30),
+    bool binary = false,
+    String? workingDirectory,
+    String? stdin,
+  }) async {
+    final written = bytes;
+    if (written != null) File(arguments.last).writeAsBytesSync(written);
+    return super.run(executable, arguments, timeout: timeout);
+  }
+}
 
 void main() {
   group('parseSimctlDevices', () {
@@ -188,18 +212,32 @@ void main() {
       );
     });
 
-    test('screenshotPng asks for PNG on stdout', () async {
-      final fake = FakeProcessRunner();
-      fake.script(
-        'xcrun simctl io UDID screenshot --type=png -',
-        const RunOutcome(0, '', '', bytes: [0x89, 0x50]),
-      );
+    test('screenshotPng reads the file simctl wrote and removes it', () async {
+      final fake = _ShotRunner(bytes: [0x89, 0x50]);
       final bytes = await Simctl(
         runner: fake,
         xcrun: 'xcrun',
       ).screenshotPng('UDID');
       expect(bytes, [0x89, 0x50]);
-      expect(fake.calls.single.binary, isTrue);
+      final target = fake.calls.single.arguments.last;
+      expect(target, isNot('-'));
+      expect(File(target).parent.existsSync(), isFalse);
+    });
+
+    test('a failed screenshot quotes simctl and leaves no file', () async {
+      final fake = _ShotRunner(outcome: const RunOutcome(1, '', 'no display'));
+      await expectLater(
+        Simctl(runner: fake, xcrun: 'xcrun').screenshotPng('UDID'),
+        throwsA(
+          isA<DeviceFailure>().having(
+            (e) => e.toString(),
+            'message',
+            contains('no display'),
+          ),
+        ),
+      );
+      final target = fake.calls.single.arguments.last;
+      expect(File(target).parent.existsSync(), isFalse);
     });
 
     test('logShow reads the last minutes at info and debug level', () async {

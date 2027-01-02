@@ -14,6 +14,7 @@ import 'package:anta/models/movable_item.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/duplicate_name_exception.dart';
+import 'package:anta/services/late_note_writer.dart';
 import 'package:anta/services/note_storage_service.dart';
 
 import '../database/support/db_test_support.dart';
@@ -570,4 +571,55 @@ void main() {
     await pumpEventQueue();
     expect(heard, 2, reason: 'the closed database is no longer heard');
   });
+
+  test('a create whose share facts cannot be read stores nothing, and the next '
+      'try stores the one note, flagged', () async {
+    final shelf = await folder('Shelf');
+    await db.folderDao.setSharedPair(shelf, 'pair-1');
+    final census = _CensusFailingOnce(ShareCensus.of(db));
+    final notes = NoteStorageService(
+      repository: _RepositoryWith(census, database: db),
+    );
+    Future<NoteMetadata> keep() => createNoteWithFreeTitle(
+      notes,
+      folderId: shelf,
+      title: (copy) => numberedNoteTitle('Copy', copy),
+      content: 'theirs',
+      label: ItemLabel.none,
+    );
+
+    await expectLater(keep(), throwsStateError);
+    expect(await db.noteDao.getAllNotes(), isEmpty);
+
+    final kept = await keep();
+    expect(kept.title, 'Copy');
+    expect(kept.sharedThroughFolderId, shelf);
+    expect((await db.noteDao.getAllNotes()).single.id, kept.id);
+  });
+}
+
+/// [NoteRepository] with its share facts read through [shareCensus].
+class _RepositoryWith extends NoteRepository {
+  _RepositoryWith(this.shareCensus, {required super.database});
+
+  @override
+  final ShareCensus shareCensus;
+}
+
+/// A census whose first read fails, as over a database busy for a moment.
+class _CensusFailingOnce extends Fake implements ShareCensus {
+  _CensusFailingOnce(this._census);
+
+  final ShareCensus _census;
+  bool _hasFailed = false;
+
+  @override
+  ShareSnapshot? get known => _hasFailed ? _census.known : null;
+
+  @override
+  Future<ShareSnapshot> read() async {
+    if (_hasFailed) return _census.read();
+    _hasFailed = true;
+    throw StateError('the share facts cannot be read');
+  }
 }

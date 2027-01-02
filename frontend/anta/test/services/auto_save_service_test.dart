@@ -1422,6 +1422,98 @@ void main() {
     });
   });
 
+  group('loseSavedContent', () {
+    test('has the text written once more, changed or not, and leaves it the '
+        'one the editor\'s is based on', () {
+      fakeAsync((async) {
+        final h = _Harness()..track(initial: 'v0');
+        h.service.loseSavedContent();
+        expect(h.service.mustWrite('v0'), isTrue);
+        expect(h.service.isSavedContent('v0'), isTrue);
+
+        h.type('v0');
+        async.elapse(h.service.debounceDelay);
+        expect(h.saver.calls.map((c) => c.content), ['v0']);
+        expect(h.service.mustWrite('v0'), isFalse);
+        expect(h.service.saveStatusNotifier.value, SaveStatus.saved);
+        h.dispose();
+      });
+    });
+
+    test('takes what a write sent out before carried for unsaved, and what one '
+        'sent out later did for saved', () {
+      for (final isOut in const [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness()..track(initial: 'v0');
+          final gate = h.saver.gate = Completer<void>();
+          h.saver.duringSave = () {
+            if (!isOut) h.service.loseSavedContent();
+            h.service.writeIssued();
+            if (isOut) h.service.loseSavedContent();
+            h.saver.duringSave = null;
+          };
+          h.type('v1');
+          async.elapse(h.service.debounceDelay);
+          h.saver.gate = null;
+          gate.complete();
+          async.flushMicrotasks();
+          expect(h.service.hasPendingChanges, isOut);
+          expect(h.service.isSavedContent(isOut ? 'v0' : 'v1'), isTrue);
+
+          async.elapse(h.service.debounceDelay);
+          expect(h.saver.calls.map((c) => c.content), ['v1', if (isOut) 'v1']);
+          expect(h.service.mustWrite('v1'), isFalse);
+          h.dispose();
+        });
+      }
+    });
+
+    test('leaves the text pending under a title that was being written', () {
+      fakeAsync((async) {
+        final h = _Harness()..track(initial: 'v0');
+        final gate = h.saver.gate = Completer<void>();
+        h.service.onContentChanged('Renamed');
+        async.elapse(h.service.debounceDelay);
+        h.service.loseSavedContent();
+        h.saver.gate = null;
+        gate.complete();
+        async.elapse(h.service.debounceDelay);
+        expect(h.saver.calls.map((c) => c.content), [null, 'v0']);
+        expect(h.service.hasPendingChanges, isFalse);
+        h.dispose();
+      });
+    });
+
+    test('is over once the text of the row is known again', () {
+      fakeAsync((async) {
+        final h = _Harness()..track(initial: 'v0');
+        h.service.loseSavedContent();
+        h.service.adoptSavedContent('theirs');
+        expect(h.service.mustWrite('theirs'), isFalse);
+        expect(h.service.mustWrite('v0'), isTrue);
+
+        h.service.loseSavedContent();
+        h.track(initial: 'v0');
+        expect(h.service.mustWrite('v0'), isFalse);
+        h.dispose();
+      });
+    });
+
+    test('leaves the text pending under a title that is taken over', () {
+      fakeAsync((async) {
+        final h = _Harness()..track(initial: 'v0');
+        h.service.loseSavedContent();
+        h.type('v0', title: 'Typed');
+        h.service.adoptTitle('Given', isStored: true);
+        expect(h.service.hasPendingChanges, isTrue);
+        async.elapse(h.service.debounceDelay);
+        expect(h.saver.last.title, isNull);
+        expect(h.saver.last.content, 'v0');
+        h.dispose();
+      });
+    });
+  });
+
   group('adoptTitle', () {
     test('writes nothing, and leaves nothing of a title that was pending '
         'alone', () {

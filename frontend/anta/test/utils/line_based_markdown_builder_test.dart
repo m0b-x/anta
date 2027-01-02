@@ -1179,6 +1179,52 @@ void main() {
       expect(taps, [(2, 5, true)], reason: 'never ticked to [x]');
     });
 
+    test('a box, a ghost and an amount answer no tap once another text is '
+        'prepared elsewhere', () {
+      final taps = <int>[];
+      LineBasedMarkdownBuilder of(String source) {
+        final builder = LineBasedMarkdownBuilder(
+          style: _style,
+          moneyConfig: const MoneyDisplayConfig(enabled: true),
+          onCheckboxTap: (start, end, checked) => taps.add(start),
+          onGhostTap: (start, end) => taps.add(start),
+          onMoneyTap: taps.add,
+        )..prepare(source);
+        addTearDown(builder.dispose);
+        return builder;
+      }
+
+      const plain = '- [ ] warm-up';
+      const quoted = '> - [ ] warm-up';
+      const ghost = 'a {{weight}}';
+      const balance = r'$$ left';
+      final builders = [of(plain), of(quoted), of(ghost), of(balance)];
+      final row =
+          builders[0].buildLine(plain, 0).children!.single as WidgetSpan;
+      final styled = (row.child as Padding).child! as DefaultTextStyle;
+      final box = (styled.child as Row).children.first as GestureDetector;
+      final quotedLine = builders[1].buildLine(quoted, 0);
+      final ghostLine = builders[2].buildLine(ghost, 0);
+      final amount = _leaves(
+        builders[3].buildLine(balance, 0),
+      ).map((leaf) => leaf.recognizer).whereType<TapGestureRecognizer>().single;
+      void tapAll() {
+        box.onTap!();
+        _fire(quotedLine, '☐ ');
+        _fire(ghostLine, 'weight');
+        amount.onTap!();
+      }
+
+      tapAll();
+      expect(taps, [2, 4, 2, 0]);
+      taps.clear();
+      for (final builder in builders) {
+        builder.dispose();
+      }
+      tapAll();
+      expect(taps, isEmpty);
+    });
+
     test('a bracketed link after a bullet stays a link', () {
       const source = '- [a](https://x.dev) b';
       expect(_text(_listRowContent(built(source).buildLine(source, 0))), 'a b');

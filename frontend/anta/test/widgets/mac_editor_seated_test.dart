@@ -3038,6 +3038,30 @@ void main() {
           expect(editor.isMounted, isTrue);
         });
 
+        testInShell('is kept under a title given before it has loaded, by a pick '
+            'of another note, where the load lands while that is being '
+            'kept', (tester) async {
+          await pump(tester);
+          final load = app.shelf.heldReads = Completer<void>();
+          final editor = await app.openNote(tester, id: 'a', loaded: false);
+          await settle(tester);
+          app.shelf.heldReads = null;
+          await editor.rename(tester, 'Mine');
+          app.shelf.buryUnannounced('a');
+          final create = app.shelf.createGate = Completer<void>();
+          await app.pickNote(tester, id: 'b');
+          await settle(tester);
+          expect(editor.isMounted, isTrue);
+          load.complete();
+          await settle(tester);
+          app.shelf.createGate = null;
+          create.complete();
+          await settleUntil(tester, () => !editor.isMounted);
+          await outlastAutoSave(tester);
+          expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha'});
+          expect(app.shelf.titleOf('new-1'), 'Mine');
+        });
+
         testInShell('is kept behind the page where that is taken away', (
           tester,
         ) async {
@@ -3595,6 +3619,42 @@ void main() {
             }
           });
 
+          testInShell('has neither the title nor the sign of one that was '
+              'deleted elsewhere before its text was here', (tester) async {
+            OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+              availability: const ShareReady(
+                ShareAudience(id: 'pair', displayName: 'Maria', members: []),
+              ),
+            );
+            addTearDown(
+              () => OptimizedNoteEditorPage.shareService =
+                  ShareService.getInstance,
+            );
+            app.shelf
+              ..sharedFolders.add('other')
+              ..put('a', 'alpha', title: 'Title of a', folderId: 'other');
+            app.folders.nearest = editorFolder;
+            await pump(tester);
+            final load = app.shelf.heldReads = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            await settle(tester);
+            expect(editor.isMarkedShared, isTrue);
+            app.shelf.heldReads = null;
+            await editor.rename(tester, 'Mine');
+            app.shelf.mergeDelete('a');
+            await settle(tester);
+            load.complete();
+            await settleUntil(tester, () => editor.isReady);
+            // Before the text is stored, which is announced with the new row.
+            expect(editor.title, 'Mine');
+            expect(editor.isMarkedShared, isFalse);
+            expect(detail().single.destination?.noteId, 'new-1');
+            expect(detail().single.destination?.folderId, editorFolder);
+            await outlastAutoSave(tester);
+            expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha'});
+            expect(app.shelf.titleOf('new-1'), 'Mine');
+          });
+
           testInShell('has the text of a page under others kept where the note '
               'went', (tester) async {
             await pump(tester);
@@ -3638,7 +3698,7 @@ void main() {
             expect(find.byType(OverlaySnackbarBody), findsNothing);
             expect(find.byType(SnackBar), findsNothing);
             await outlastAutoSave(tester);
-            expect(app.shelf.bodyOf('a'), 'alpha');
+            expect(app.shelf.writes, isEmpty);
             expect(app.shelf.created, isEmpty);
           }
 
@@ -3739,7 +3799,7 @@ void main() {
             expect(over.text, 'beta typed');
             expect(detail().single.destination?.noteId, 'b');
             await outlastAutoSave(tester);
-            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.writes, ['alpha typed', 'beta typed']);
             expect(app.shelf.created, isEmpty);
           });
 
@@ -3824,7 +3884,6 @@ void main() {
               app.shelf.updateGate!.complete();
               await outlastAutoSave(tester);
               expect(detail().single.destination?.noteId, 'b');
-              expect(app.shelf.bodyOf('a'), 'alpha');
               expect(app.shelf.writes, isEmpty);
               expect(app.shelf.created, isEmpty);
             });

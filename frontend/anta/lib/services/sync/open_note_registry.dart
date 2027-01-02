@@ -53,11 +53,14 @@ abstract final class OpenNoteRegistry {
   /// Whether an open editor claims the conflict copy of [noteId]. False on a
   /// device that never opened a note — and on every other surface — so a
   /// pull behaves as it did before this seam existed.
+  ///
+  /// Nor where several have the note open, and none of them is asked: what the
+  /// merge goes over may be the text of one that reads clean, of which the one
+  /// that would claim knows nothing. The engine files that, at the price of a
+  /// copy nobody needs where it was the other's.
   static bool claimsConflictFiling(String noteId) {
-    for (final editor in _editors) {
-      if (editor.claims(noteId)) return true;
-    }
-    return false;
+    final showing = _editors.where((editor) => editor.shows(noteId)).toList();
+    return showing.length == 1 && showing.single.claims(noteId);
   }
 
   static final StreamController<String> _released =

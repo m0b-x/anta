@@ -6,6 +6,8 @@
       [["open", 0, 5], ["reopen", 1, 5], ["wait 6", 0, 0], ["taken away", 0, 5]],
     "a text is kept beside its note as that is opened again":
       [["open", 648, 3], ["merge", 234, 5], ["reopen", 823, 4], ["merge", 169, 0], ["type", 274, 4], ["type", 922, 4], ["reopen", 666, 5], ["taken away", 746, 0], ["wait 6", 201, 4]],
+    "the other device deletes the note over the text of a page that has gone and is yet to hear that it landed":
+      [["open", 1, 5], ["reopen", 610, 4], ["hold answers", 439, 0], ["free updates", 815, 3], ["merge", 243, 4]],
     "a merge comes when both pages of its note have gone, the first with its write out":
       [["open", 0, 5], ["reopen", 1, 5], ["taken away", 0, 5], ["merge", 61, 5]],
     "two merges come while the write of a page that has gone is out":

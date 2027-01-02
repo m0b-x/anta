@@ -290,6 +290,12 @@ class LateNoteWriter {
   bool takeBack(String noteId, String text) =>
       _awaited[noteId]?.endClaims(of: text) ?? false;
 
+  /// Whether a text that a page left behind may be in [noteId] by now, with its
+  /// write yet to say so. An editor opened before it landed shows none of it.
+  bool isLanding(String noteId) => _held.whereType<_LateText>().any(
+    (text) => text.isLanding && text.noteId == noteId && !text._isAway,
+  );
+
   /// The merge of [awaitMerge] with nobody to announce it: the page's text is
   /// kept unless the note holds it.
   void _settleByRow(LateMerge merge, int database) => fileMerge(
@@ -724,8 +730,12 @@ class _LateText extends _LateWork {
   late final Future<LateNoteTarget> _target = note.settled().then((target) {
     // Asked in the very turn it landed: an editor opened later has read it.
     _beside = target.landedLate && _isUnderAnEditor(target.noteId!);
+    isLanding = false;
     return target;
   });
+
+  /// [LateNoteWriter.isLanding].
+  late bool isLanding = note.isWriting;
 
   /// Whether a page opened since has gone with a write out that lands over this
   /// text.
@@ -791,12 +801,18 @@ class _LateText extends _LateWork {
     if (_isUnderAnEditor(id) || !isBaseline) {
       return _keepBeside(id, row, target);
     }
-    final written = await notes.updateNote(
-      noteId: id,
-      title: title,
-      content: note.content,
-      onlyOver: body,
-    );
+    isLanding = true;
+    final NoteMetadata? written;
+    try {
+      written = await notes.updateNote(
+        noteId: id,
+        title: title,
+        content: note.content,
+        onlyOver: body,
+      );
+    } finally {
+      isLanding = false;
+    }
     if (written == null) ensureHeld();
     if (written == null || _isUnderAnEditor(id)) {
       _beside = true;

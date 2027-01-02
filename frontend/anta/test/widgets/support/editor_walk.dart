@@ -53,13 +53,17 @@ const Mix everyday = {
   'list move': 1,
   'push': 1,
   'begin': 6,
+  'begin title': 2,
   'commit': 8,
+  'commit cached': 4,
   'roll back': 1,
   'announce': 7,
   'merge': 5,
   'take back': 2,
   'hold updates': 2,
   'free updates': 3,
+  'hold answers': 1,
+  'free answers': 2,
   'hold creates': 1,
   'free creates': 2,
   'hold titles': 1,
@@ -97,7 +101,9 @@ const Mix conflicts = {
   'wait 6': 14,
   'wait 1': 4,
   'begin': 10,
+  'begin title': 4,
   'commit': 10,
+  'commit cached': 5,
   'announce': 10,
   'roll back': 2,
   'merge': 8,
@@ -122,6 +128,8 @@ const Mix conflicts = {
   'list move': 1,
   'hold updates': 3,
   'free updates': 5,
+  'hold answers': 3,
+  'free answers': 4,
   'hold creates': 2,
   'free creates': 3,
   'hold titles': 1,
@@ -163,12 +171,17 @@ const Mix covers = {
   'folder': 1,
   'section': 3,
   'begin': 9,
+  'begin title': 3,
   'commit': 9,
+  'commit cached': 5,
   'announce': 9,
   'merge': 3,
+  'take back': 3,
   'push': 1,
   'hold updates': 3,
   'free updates': 4,
+  'hold answers': 2,
+  'free answers': 3,
   'hold titles': 1,
   'free titles': 2,
   'hold reads': 5,
@@ -449,20 +462,40 @@ class Walk {
         await _popInFront();
       }
       if (!isPhone || !_navigator.canPop()) break;
-      await _popInFront();
+      final hasGone = await _popInFront();
       if (editor != null && editor.isMounted) {
         return ['${noteOf(editor)} stays'];
       }
+      if (!hasGone) return ['a page that shows no note stays'];
       if (pages > 50) return ['the pages stay'];
     }
     return const [];
   }
 
-  Future<void> _popInFront() async {
+  /// How long a page may take to go. It stores its place and its text first, in
+  /// real time, and a machine that is busy with other suites takes many times
+  /// what it does alone. Under the auto-save's debounce, which would else write
+  /// for a Back that does not.
+  static const Duration _longestWayOut = Duration(seconds: 4);
+
+  /// Presses Back, and answers whether what was in front has gone by it.
+  Future<bool> _popInFront() async {
+    late Route<dynamic> front;
+    _navigator.popUntil((route) {
+      front = route;
+      return true;
+    });
     unawaited(_navigator.maybePop());
     await SeatedEditorHarness.settle(tester);
+    final waited = Stopwatch()..start();
+    while (front.isActive && waited.elapsed < _longestWayOut) {
+      await SeatedEditorHarness.settle(tester, rounds: 1);
+    }
+    // The frame its slide starts from, the slide, and the one without it.
+    await SeatedEditorHarness.settle(tester, rounds: 1);
     await tester.pump(const Duration(milliseconds: 500));
     await SeatedEditorHarness.settle(tester, rounds: 1);
+    return !front.isActive;
   }
 
   /// The words that stand in another of the first notes than their own.
@@ -531,6 +564,7 @@ class Walk {
       !shelf.failsCreates &&
       !shelf.failsReads &&
       shelf.updateGate == null &&
+      shelf.answerGate == null &&
       shelf.createGate == null &&
       shelf.titleGate == null &&
       shelf.loadGate == null &&
@@ -545,8 +579,13 @@ class Walk {
   /// ahead of a read that was asked for at the first.
   final Set<String> _unread = {};
 
-  /// [goesBack] where it takes its last change back.
-  Future<bool> _begin(int pick, {bool goesBack = false}) async {
+  /// [goesBack] where it takes its last change back, [isRename] where it gives
+  /// the note a title and leaves the text as it has it.
+  Future<bool> _begin(
+    int pick, {
+    bool goesBack = false,
+    bool isRename = false,
+  }) async {
     if (_transaction != null || _announcing != null) return false;
     if (_isAway || shelf.isClosed) return false;
     final ids = synced.keys.toList()..sort();
@@ -566,16 +605,27 @@ class Walk {
     await _breathe(1);
     _transaction = [
       for (final (i, id) in changed.indexed)
-        _mergeInto(id, pick + 10 * i, former: goesBack ? _former[id] : null),
+        _mergeInto(
+          id,
+          pick + 10 * i,
+          former: goesBack ? _former[id] : null,
+          isRename: isRename,
+        ),
     ];
     return true;
   }
 
-  Merge _mergeInto(String id, int pick, {String? former}) {
+  Merge _mergeInto(
+    String id,
+    int pick, {
+    String? former,
+    bool isRename = false,
+  }) {
     final local = shelf.live[id];
     final isPending = local != null && local != synced[id];
-    final isDelete = former == null && pick ~/ 10 % 8 == 0;
-    final body = isDelete ? null : former ?? '${synced[id]} r${++_words};';
+    final text = isRename ? synced[id] : former;
+    final isDelete = text == null && pick ~/ 10 % 8 == 0;
+    final body = isDelete ? null : text ?? '${synced[id]} r${++_words};';
     var claimed = false;
     String? copy;
     if (isPending && local != (body ?? '')) {
@@ -587,7 +637,7 @@ class Walk {
     return (
       id: id,
       body: body,
-      title: pick ~/ 100 % 5 == 0 ? 'Renamed far $pick' : null,
+      title: isRename || pick ~/ 100 % 5 == 0 ? 'Renamed far $pick' : null,
       claimed: claimed,
       copy: copy,
     );
@@ -600,12 +650,16 @@ class Walk {
     running?.complete();
   }
 
-  bool _commit([int pick = 1]) {
+  /// [isCached] where the notes are read as they were until it is told of.
+  bool _commit([int pick = 1, bool isCached = false]) {
     final merges = _transaction;
     if (merges == null) return false;
-    final announcements = [for (final merge in merges) _store(merge)];
+    final announcements = [
+      for (final merge in merges) _store(merge, isCached: isCached),
+    ];
     _endTransaction();
     final announced = _announcing = Completer<void>();
+    _untold = {for (final merge in merges) ...wordsIn(merge.body)};
     // The rows are read back first: an instant as a rule, and at times longer
     // than a quit waits.
     final limit = Duration(seconds: pick % 5 == 0 ? 5 : 2);
@@ -613,6 +667,7 @@ class Walk {
       OpenNoteRegistry.whileAnnouncing(() async {
         await Future.any([announced.future, Future<void>.delayed(limit)]);
         _announcing = null;
+        _untold = const {};
         for (final announce in announcements) {
           announce();
         }
@@ -621,8 +676,11 @@ class Walk {
     return true;
   }
 
+  /// The words of the merges that are stored and still to be told of.
+  Set<String> _untold = const {};
+
   /// Stores [merge], and answers what announces it.
-  void Function() _store(Merge merge) {
+  void Function() _store(Merge merge, {required bool isCached}) {
     final id = merge.id;
     final body = merge.body;
     final giveUpUndone = _giveUp(id, before: synced[id]!, after: body);
@@ -631,7 +689,7 @@ class Walk {
     }
     if (body == null) {
       synced.remove(id);
-      shelf.buryUnannounced(id);
+      shelf.buryUnannounced(id, isCached: isCached);
       // A page that has a title alone to write claims no text, and keeps it
       // under that title: one more than the engine's copy.
       var isKeptTwice = merge.copy != null && _unsavedOf(id).isNotEmpty;
@@ -644,10 +702,21 @@ class Walk {
             : shelf.announceBuried(id);
       };
     }
-    final merged = shelf.commitMerge(id, body, title: merge.title);
-    _brought.update(body, (times) => times + 1, ifAbsent: () => 1);
-    _former[id] = synced[id]!;
-    synced[id] = body;
+    // One of the title alone brings its text again where this device's own was
+    // written over it, and to a page that could not file it yet.
+    if (body != synced[id] || body != _stored[id] || _hasHeldCreates) {
+      _brought.update(body, (times) => times + 1, ifAbsent: () => 1);
+    }
+    final merged = shelf.commitMerge(
+      id,
+      body,
+      title: merge.title,
+      isCached: isCached,
+    );
+    if (body != synced[id]) {
+      _former[id] = synced[id]!;
+      synced[id] = body;
+    }
     for (final word in wordsIn(body)) {
       written.putIfAbsent(word, () => id);
     }
@@ -976,8 +1045,8 @@ class Walk {
   }
 
   /// The phone pauses the app and ends it in a moment, which nobody hears of.
-  /// What the other device wrote may be under the page's text then, with nobody
-  /// told of it yet.
+  /// What a merge brought that nobody has been told of yet may be under the
+  /// page's text then, which is written ahead of that: a known limit.
   Future<bool> _kill() async {
     if (!isPhone || isHidden || !_isWorking) return false;
     await _hide();
@@ -985,7 +1054,7 @@ class Walk {
     isOver = true;
     lostAtExit = [
       for (final word in lost)
-        if (_isWell || word.startsWith('t')) word,
+        if (!_untold.contains(word)) word,
     ];
     return true;
   }
@@ -993,8 +1062,10 @@ class Walk {
   /// Whether two pages of one note have a text to write each, the one above on
   /// its way out after a write that failed. What has every page write before
   /// that one is gone leaves the note with the later text: a known limit.
-  bool get _hasTwoToWrite =>
-      app.editors.any((editor) => _unsavedOf(noteOf(editor)).length > 1);
+  bool get _hasTwoToWrite => app.editors.map(noteOf).nonNulls.any((id) {
+    final unsaved = _unsavedOf(id);
+    return unsaved.length > 1 && unsaved.any(_isOnItsWayOut);
+  });
 
   bool _quit() {
     if (isPhone || _isQuitting) return false;
@@ -1141,8 +1212,12 @@ class Walk {
         return true;
       case 'begin':
         return _begin(pick);
+      case 'begin title':
+        return _begin(pick, isRename: true);
       case 'commit':
         return _commit(pick);
+      case 'commit cached':
+        return _commit(pick, true);
       case 'roll back':
         return _rollBack();
       case 'announce':
@@ -1159,6 +1234,13 @@ class Walk {
         );
       case 'free updates':
         return _free(shelf.updateGate, () => shelf.updateGate = null);
+      case 'hold answers':
+        return _hold(
+          () => shelf.answerGate,
+          () => shelf.answerGate = Completer<void>(),
+        );
+      case 'free answers':
+        return _free(shelf.answerGate, () => shelf.answerGate = null);
       case 'hold creates':
         _hasHeldCreates = true;
         return _hold(
@@ -1327,6 +1409,7 @@ class Walk {
     if (shelf.isClosed) app.reopenDatabase();
     for (final gate in {
       shelf.updateGate,
+      shelf.answerGate,
       shelf.createGate,
       shelf.titleGate,
       shelf.loadGate,
@@ -1335,7 +1418,7 @@ class Walk {
       if (gate != null && !gate.isCompleted) gate.complete();
     }
     shelf.updateGate = shelf.createGate = shelf.titleGate = null;
-    shelf.loadGate = shelf.heldReads = null;
+    shelf.answerGate = shelf.loadGate = shelf.heldReads = null;
     _announce();
     _show();
     await SeatedEditorHarness.settle(tester);
