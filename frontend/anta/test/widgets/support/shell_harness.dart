@@ -103,9 +103,17 @@ class ShellHarness {
     );
   }
 
-  /// Mounts [home] in the route the shell is already in.
-  Future<void> remount(WidgetTester tester, AppShell home) =>
-      tester.pumpWidget(_app(home));
+  /// Mounts [home] in the route the shell is already in, with the app in
+  /// another [theme] or [locale] where it is given one.
+  Future<void> remount(
+    WidgetTester tester,
+    AppShell home, {
+    ThemeData? theme,
+    Locale locale = const Locale('en'),
+    TransitionBuilder? builder,
+  }) => tester.pumpWidget(
+    _app(home, theme: theme, locale: locale, builder: builder),
+  );
 
   MaterialApp _app(
     AppShell home, {

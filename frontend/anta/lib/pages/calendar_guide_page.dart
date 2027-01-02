@@ -6,6 +6,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_guide_content.dart';
 import '../services/app_navigator.dart';
+import '../services/shell_controller.dart';
 import '../utils/settings_search.dart';
 import '../widgets/calendar_guide_rows.dart';
 import '../widgets/guide_hub_list.dart';
@@ -34,6 +35,7 @@ GuideHubItem _lessonItem(AppLocalizations l10n, GuidePracticeLesson lesson) {
     open: (context) => AppNavigator.push<void>(
       context,
       CalendarGuidePracticePage(lesson: lesson),
+      kind: UnstampedPage.guideTopic,
     ),
   );
 }

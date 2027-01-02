@@ -253,6 +253,12 @@ final List<_Size> _sizes = [
     10.0,
   ),
   (
+    'FormMetrics.settingsChoiceVerticalPadding',
+    () => FormMetrics.settingsChoiceVerticalPadding,
+    0.0,
+    5.0,
+  ),
+  (
     'FormMetrics.settingsChoiceGlyphSize',
     () => FormMetrics.settingsChoiceGlyphSize,
     18.0,
@@ -299,6 +305,12 @@ final List<_Size> _sizes = [
     () => FormMetrics.switchTrackMargin,
     4.0,
     3.0,
+  ),
+  (
+    'RowMetrics.sectionLabelTopPadding',
+    () => RowMetrics.sectionLabelTopPadding,
+    0.0,
+    14.0,
   ),
   (
     'RowMetrics.sectionChevronSize',
@@ -857,6 +869,14 @@ const Map<String, (Object, Object)> _shell = {
   'paneHeaderHeight': (ShellMetrics.paneHeaderHeight, 44.0),
   'paneTitleInset': (ShellMetrics.paneTitleInset, 20.0),
   'paneHeaderEnd': (ShellMetrics.paneHeaderEnd, 12.0),
+  'settingsColumnSearchInsets': (
+    ShellMetrics.settingsColumnSearchInsets,
+    EdgeInsets.fromLTRB(8, 10, 8, 2),
+  ),
+  'paneGroupInsets': (
+    ShellMetrics.paneGroupInsets,
+    EdgeInsets.fromLTRB(16, 4, 16, 16),
+  ),
   'popoverWidth': (ShellMetrics.popoverWidth, 320.0),
   'popoverRadius': (ShellMetrics.popoverRadius, 14.0),
   'onboardingMargin': (ShellMetrics.onboardingMargin, 24.0),

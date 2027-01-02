@@ -369,6 +369,25 @@ void main() {
     expect(lines(tester).single.$1, const Rect.fromLTWH(0, 0, 400, 48));
   });
 
+  testWidgets('is there through an ExcludeFocus that lets the keys by', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    for (final isHeld in [true, false]) {
+      await pump(
+        tester,
+        FocusRing(
+          child: ExcludeFocus(
+            excluding: isHeld,
+            child: InkWell(onTap: nothing, child: const SizedBox(height: 48)),
+          ),
+        ),
+      );
+      await tab(tester);
+      expect(lines(tester), hasLength(isHeld ? 0 : 1));
+    }
+  });
+
   testWidgets('follows the corners of a row\'s place in its group', (
     tester,
   ) async {

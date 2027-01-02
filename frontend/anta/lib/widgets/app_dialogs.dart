@@ -499,9 +499,7 @@ class AppDialogs {
         // or Romanian at 2.0 leaves them no room side by side.
         actionsOverflowAlignment: OverflowBarAlignment.end,
         // Centred: the dialog stretches its icon slot to the dialog's width.
-        icon: ExcludeSemantics(
-          child: Center(child: SizedBox.square(dimension: 48, child: icon)),
-        ),
+        icon: Center(child: SizedBox.square(dimension: 48, child: icon)),
         // The title merges into the dialog's own title node, so the id marks
         // the dialog a flow waits for, and the version is read beside it.
         title: Semantics(

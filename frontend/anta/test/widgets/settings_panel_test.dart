@@ -41,6 +41,7 @@ import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/services/vocabulary_service.dart';
 import 'package:anta/widgets/app_wide_commands.dart';
+import 'package:anta/widgets/guide_panel.dart';
 import 'package:anta/widgets/pairing_sheet.dart';
 import 'package:anta/widgets/settings_panel.dart';
 
@@ -757,9 +758,8 @@ void main() {
       );
       await settle(tester);
       expect(find.text('page settings asked for'), findsOneWidget);
-      shell.navigator
-        ..pop()
-        ..pop();
+      shell.navigator.pop();
+      shell.routes.pushed.whereType<GuidePanelRoute>().single.close();
       await settle(tester);
       expect(find.byType(GuideTopicPage), findsNothing);
       expect(tester.widget<EditableText>(field).controller.text, typed);

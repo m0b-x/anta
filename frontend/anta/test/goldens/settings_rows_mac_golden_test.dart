@@ -37,14 +37,14 @@ void main() {
       dark: true,
       locale: Locale('de'),
       textScale: 2.0,
-      size: Size(540, 1230),
+      size: Size(540, 1340),
       platform: TargetPlatform.macOS,
     ),
     GoldenCell(
       dark: false,
       locale: Locale('ro'),
       textScale: 2.0,
-      size: Size(432, 1430),
+      size: Size(432, 1550),
       platform: TargetPlatform.macOS,
     ),
   ];
@@ -58,6 +58,64 @@ void main() {
       expect(errors, isEmpty);
       await expectGolden('settings_rows_mac', cell);
     });
+  }
+
+  // The choices that wrap the most of all: at the zoom's end, in the smallest
+  // window, an end label of three lines is a word from stacking.
+  const wrapped = GoldenCell(
+    dark: false,
+    locale: Locale('ro'),
+    textScale: 2.0,
+    size: Size(432, 420),
+    platform: TargetPlatform.macOS,
+  );
+  testWidgets('a choice that wraps on the Mac, ${wrapped.label}', (
+    tester,
+  ) async {
+    setGoldenSurface(tester, wrapped);
+    await tester.pumpWidget(goldenApp(wrapped, home: const _Wrapped()));
+    await expectGolden('settings_choice_mac', wrapped);
+  });
+}
+
+class _Wrapped extends StatelessWidget {
+  const _Wrapped();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    SettingsEntry choice(String title, List<String> labels) => SettingsEntry(
+      title: title,
+      builder: (_, title, description) => settingsChoiceRow(
+        title: title,
+        description: description,
+        value: 0,
+        labels: labels.asMap(),
+        onChanged: (_) {},
+      ),
+    );
+    return Scaffold(
+      body: SettingsSectionList(
+        query: SettingsQuery.empty,
+        sections: [
+          SettingsSectionData(
+            icon: Icons.sort_rounded,
+            title: l10n.vocabularySectionRanking,
+            entries: [
+              choice(l10n.vocabularyMatching, [
+                l10n.vocabularyMatchingStarts,
+                l10n.vocabularyMatchingSmart,
+                l10n.vocabularyMatchingLoose,
+              ]),
+              choice(l10n.vocabularyOrder, [
+                l10n.vocabularyOrderListed,
+                l10n.vocabularyOrderMostUsed,
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

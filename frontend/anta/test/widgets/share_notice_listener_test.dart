@@ -1420,6 +1420,7 @@ void main() {
 
     group('with the Mac\'s Settings open', () {
       const syncPlace = NavDestination(NavDestinationKind.syncSettings);
+      const aGuide = NavDestination(NavDestinationKind.calendarGuide);
       late ShellHarness shell;
       late Held held;
 
@@ -1609,31 +1610,51 @@ void main() {
         });
       }
 
-      testWidgets('with a page over a sheet over the panel it is said there, '
-          'without View', (tester) async {
+      testWidgets('with a guide over the panel, View closes the guide and '
+          'leads to the pane\'s Sync & sharing', (tester) async {
         await openAt(
           tester,
-          NavDestinationKind.markdownSettings,
-          HoldingPage(held),
+          NavDestinationKind.syncSettings,
+          const SyncSettingsPage(),
         );
-        unawaited(
-          showFormSheet<void>(
-            tester.element(find.text('page of settings')),
-            kind: FormSheetKind.subSheet,
-            builder: (_) => const SizedBox(height: 300, child: Text('sheet')),
-          ),
-        );
+        unawaited(shell.open(aGuide, page: const StubPage('guide')));
         await settle(tester);
-        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
-        await settle(tester);
-        await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
-        expect(
-          find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
-          findsOneWidget,
-        );
-        expect(view(), findsNothing);
+        await tapView(tester);
+        expect(find.text('page guide', skipOffstage: false), findsNothing);
+        expectSharingOnce();
         await tester.pumpWidget(const SizedBox.shrink());
       });
+
+      for (final (over, name) in const [
+        (overWindowPlace, 'a page'),
+        (aGuide, 'a guide'),
+      ]) {
+        testWidgets('with $name over a sheet over the panel it is said there, '
+            'without View', (tester) async {
+          await openAt(
+            tester,
+            NavDestinationKind.markdownSettings,
+            HoldingPage(held),
+          );
+          unawaited(
+            showFormSheet<void>(
+              tester.element(find.text('page of settings')),
+              kind: FormSheetKind.subSheet,
+              builder: (_) => const SizedBox(height: 300, child: Text('sheet')),
+            ),
+          );
+          await settle(tester);
+          unawaited(shell.open(over, page: const StubPage('over')));
+          await settle(tester);
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          expect(
+            find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
+            findsOneWidget,
+          );
+          expect(view(), findsNothing);
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
     });
   });
 

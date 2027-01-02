@@ -14,6 +14,7 @@ import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'color_palette_sheet.dart';
 import 'color_picker_sheet.dart';
+import 'focus_ring.dart';
 import 'form_menu_item.dart';
 import 'overlay_snackbar.dart';
 
@@ -569,13 +570,16 @@ class ColorSwatchDot extends StatelessWidget {
       button: true,
       selected: selected,
       label: semanticLabel,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        customBorder: const CircleBorder(),
-        child: SizedBox.square(
-          dimension: footprint,
-          child: Center(child: dot),
+      child: FocusRing(
+        borderRadius: BorderRadius.circular(footprint / 2),
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(
+            dimension: footprint,
+            child: Center(child: dot),
+          ),
         ),
       ),
     );

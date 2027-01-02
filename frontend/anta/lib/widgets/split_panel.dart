@@ -16,10 +16,13 @@ import '../services/app_commands.dart';
 import '../services/page_seat.dart';
 import '../services/shell_controller.dart';
 import '../utils/second_click.dart';
+import '../utils/settings_search.dart';
 import 'app_bar_heading.dart';
+import 'column_empty_state.dart';
 import 'form_rows.dart';
 import 'put_away.dart';
 import 'route_subscription.dart';
+import 'settings_search_field.dart';
 import 'shell_back_button.dart';
 import 'toolbar_ends.dart';
 
@@ -32,6 +35,8 @@ class SplitPanelRow {
     required this.label,
     required NavDestination this.place,
     required ValueGetter<Widget> this.page,
+    this.caption,
+    this.keywords = const [],
   }) : onOpen = null;
 
   /// A row that opens [onOpen] over the panel, and is never the selected one.
@@ -40,6 +45,8 @@ class SplitPanelRow {
     required this.icon,
     required this.label,
     required ValueChanged<BuildContext> this.onOpen,
+    this.caption,
+    this.keywords = const [],
   }) : place = null,
        page = null;
 
@@ -49,10 +56,18 @@ class SplitPanelRow {
   final NavDestination? place;
   final ValueGetter<Widget>? page;
   final ValueChanged<BuildContext>? onOpen;
+
+  /// What a search finds the row by beside its [label]. The column draws
+  /// neither.
+  final String? caption;
+  final List<String> keywords;
 }
 
-/// Rows of the column under one label.
-typedef SplitPanelGroup = ({String label, List<SplitPanelRow> rows});
+/// Rows of the column under one label; null for a column that is one group.
+typedef SplitPanelGroup = ({String? label, List<SplitPanelRow> rows});
+
+/// The search field over the column.
+typedef SplitPanelSearch = ({String hint, String identifier});
 
 /// The Mac's panel of pages over the window: a column of rows at the left, and
 /// beside it a pane that shows the chosen page, with a page opened from there
@@ -84,6 +99,17 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   List<SplitPanelGroup> groups(AppLocalizations l10n);
 
   Listenable get rowsChange;
+
+  /// A line under the rows, for what is so of all of them; null for none.
+  String? note(AppLocalizations l10n) => null;
+
+  /// The panel's height where the window has the room for it.
+  double get height => ShellMetrics.settingsPanelHeight;
+
+  /// The field whose words say which rows the column lists, and narrow the
+  /// pages of the pane that read them ([PaneSearch]); null for a panel without
+  /// one.
+  SplitPanelSearch? search(AppLocalizations l10n) => null;
 
   /// Whether the pages have all said that they may go.
   bool _mayGo = false;
@@ -244,12 +270,20 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   /// The column's rows as one stop, and around the pane's pages.
   final FocusNode _columnKeys = FocusNode(debugLabel: 'Panel column');
   final FocusNode _paneKeys = FocusNode(debugLabel: 'Panel pane');
+
+  final TextEditingController _searchText = TextEditingController();
+  final FocusNode _searchKeys = FocusNode(debugLabel: 'Panel search');
+  final ValueNotifier<SettingsQuery> _query = ValueNotifier(
+    SettingsQuery.empty,
+  );
+  final PaneRows _paneRows = PaneRows();
+
+  /// The language the words in the field are of.
+  String? _language;
+  final GlobalKey<_PanelColumnState> _rows = GlobalKey();
   final Map<ColumnEntry, FocusScopeNode> _scopes = {};
 
   late ColumnEntry _top;
-
-  /// The column's labels by the page they open, as they were drawn last.
-  Map<NavDestinationKind, String> _labels = const {};
 
   List<ColumnEntry> get _pages => _controller.stackOf(ShellColumn.detail);
 
@@ -267,6 +301,13 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     // A sheet over the panel turns Go ▸ Back off, and nobody else tells.
     ModalRoute.isCurrentOf(context);
     AppCommands.instance.refresh();
+    final language = AppLocalizations.of(context)!.localeName;
+    if (_language != null && _language != language) {
+      // No label of the new one has the words of the old (G50).
+      _searchText.clear();
+      _query.value = SettingsQuery.empty;
+    }
+    _language = language;
   }
 
   @override
@@ -279,6 +320,10 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     }
     _columnKeys.dispose();
     _paneKeys.dispose();
+    _searchText.dispose();
+    _searchKeys.dispose();
+    _query.dispose();
+    _paneRows.dispose();
     super.dispose();
   }
 
@@ -369,7 +414,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     final height = math.max(
       0.0,
       math.min(
-        ShellMetrics.settingsPanelHeight,
+        widget.route.height,
         window.height - ShellMetrics.panelWindowMargin,
       ),
     );
@@ -480,22 +525,93 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   Widget _column() => ListenableBuilder(
     listenable: widget.route.rowsChange,
     builder: (context, _) {
-      final groups = widget.route.groups(AppLocalizations.of(context)!);
-      _labels = {
-        for (final group in groups)
-          for (final row in group.rows)
-            if (row.place case final place?) place.kind: row.label,
-      };
+      final l10n = AppLocalizations.of(context)!;
+      final groups = widget.route.groups(l10n);
       return FocusTraversalGroup(
-        child: _PanelColumn(
-          node: _columnKeys,
-          groups: groups,
-          selected: _controller.section,
-          onPick: _pick,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.route.search(l10n) case (:final hint, :final identifier))
+              Padding(
+                padding: ShellMetrics.settingsColumnSearchInsets,
+                child: PaneSearchField(
+                  controller: _searchText,
+                  focusNode: _searchKeys,
+                  hint: hint,
+                  identifier: identifier,
+                  onChanged: (text) => _query.value = SettingsQuery.parse(text),
+                  onEnter: () => _rows.currentState!.enterFromSearch(),
+                  onLeave: _columnKeys.requestFocus,
+                ),
+              ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_query, _paneRows]),
+                builder: (context, _) => _PanelColumn(
+                  key: _rows,
+                  node: _columnKeys,
+                  groups: _foundIn(groups, _query.value),
+                  note: widget.route.note(l10n),
+                  isSearch: _query.value.isNotEmpty,
+                  selected: _controller.section,
+                  onPick: _pick,
+                ),
+              ),
+            ),
+          ],
         ),
       );
     },
   );
+
+  /// The rows [query] finds, by the rules of the phone's hub: a group whose
+  /// own label has the words keeps all of them. With them the open page's,
+  /// while the pane shows a match.
+  List<SplitPanelGroup> _foundIn(
+    List<SplitPanelGroup> groups,
+    SettingsQuery query,
+  ) {
+    final shown = _pages.any((page) => _paneRows.hasMatch(page, query))
+        ? _controller.section
+        : null;
+    return [
+      for (final (:label, :rows) in groups)
+        if ([
+              for (final row in rows)
+                if (matchSettingsEntry(
+                          query,
+                          title: row.label,
+                          description: row.caption,
+                          keywords: row.keywords,
+                          sectionMatched:
+                              label != null &&
+                              matchesSettingsQuery(query, [label]),
+                        ) !=
+                        null ||
+                    (row.place?.isSamePlaceAs(shown) ?? false))
+                  row,
+            ]
+            case final found when found.isNotEmpty)
+          (label: label, rows: found),
+    ];
+  }
+
+  /// What the column calls the page at [place]; null for one it has no row
+  /// for.
+  String? labelOf(NavDestination? place) {
+    if (place == null) return null;
+    for (final group in widget.route.groups(AppLocalizations.of(context)!)) {
+      for (final row in group.rows) {
+        if (place.isSamePlaceAs(row.place)) return row.label;
+      }
+    }
+    return null;
+  }
+
+  Widget _searched(Widget pages) =>
+      widget.route.search(AppLocalizations.of(context)!) == null
+      ? pages
+      : PaneSearch(query: _query, rows: _paneRows, child: pages);
 
   Widget _pane(List<ColumnEntry> pages) => FocusTraversalGroup(
     child: Focus(
@@ -509,17 +625,19 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
           builder: (context, constraints) => MediaQuery(
             // The pane's size and not the window's, by which a page lays out.
             data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final entry in pages)
-                  _PanePage(
-                    key: ObjectKey(entry),
-                    seat: ColumnSeat(_controller, ShellColumn.detail, entry),
-                    isTop: identical(entry, pages.last),
-                    focus: _scopeOf(entry),
-                  ),
-              ],
+            child: _searched(
+              Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final entry in pages)
+                    _PanePage(
+                      key: ObjectKey(entry),
+                      seat: ColumnSeat(_controller, ShellColumn.detail, entry),
+                      isTop: identical(entry, pages.last),
+                      focus: _scopeOf(entry),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -580,14 +698,24 @@ class _PanePageState extends State<_PanePage> {
 /// and the pane follows.
 class _PanelColumn extends StatefulWidget {
   const _PanelColumn({
+    super.key,
     required this.node,
     required this.groups,
+    required this.note,
+    required this.isSearch,
     required this.selected,
     required this.onPick,
   });
 
   final FocusNode node;
+
+  /// What there is to go through: with [isSearch] what was found, which may be
+  /// nothing.
   final List<SplitPanelGroup> groups;
+  final bool isSearch;
+
+  /// [SplitPanelRoute.note].
+  final String? note;
   final NavDestination? selected;
   final ValueChanged<SplitPanelRow> onPick;
 
@@ -611,11 +739,14 @@ class _PanelColumnState extends State<_PanelColumn> {
   ];
 
   bool _isSelected(SplitPanelRow row) =>
-      row.place != null && row.place!.kind == widget.selected?.kind;
+      row.place?.isSamePlaceAs(widget.selected) ?? false;
 
+  /// Where the keys go on from: the first row found where a search has left
+  /// the selected one out.
   int _at(List<SplitPanelRow> rows) {
     final marked = rows.indexWhere((row) => row.identifier == _marked);
-    return marked < 0 ? rows.indexWhere(_isSelected) : marked;
+    final at = marked < 0 ? rows.indexWhere(_isSelected) : marked;
+    return at < 0 && widget.isSearch && rows.isNotEmpty ? 0 : at;
   }
 
   void _onKeys(bool hasKeys) => setState(() {
@@ -651,9 +782,22 @@ class _PanelColumnState extends State<_PanelColumn> {
       _isByKey = true;
       final row = rows[next];
       _marked = row.place == null ? row.identifier : null;
-      if (next != at && row.place != null) widget.onPick(row);
+      if (row.place != null && (next != at || !_isSelected(row))) {
+        widget.onPick(row);
+      }
     });
     return KeyEventResult.handled;
+  }
+
+  /// Takes the keys from the search field: to the first row found, and with no
+  /// words in the field to the selected one, where Tab would bring them.
+  void enterFromSearch() {
+    final first = _rows.firstOrNull;
+    if (first == null) return;
+    widget.node.requestFocus();
+    if (!widget.isSearch) return;
+    setState(() => _marked = first.place == null ? first.identifier : null);
+    if (first.place != null) widget.onPick(first);
   }
 
   void _open(SplitPanelRow row) {
@@ -669,7 +813,10 @@ class _PanelColumnState extends State<_PanelColumn> {
   @override
   void didUpdateWidget(_PanelColumn oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selected?.kind != oldWidget.selected?.kind) _marked = null;
+    final isSame =
+        widget.selected?.isSamePlaceAs(oldWidget.selected) ??
+        oldWidget.selected == null;
+    if (!isSame) _marked = null;
   }
 
   void _click(SplitPanelRow row) {
@@ -686,45 +833,57 @@ class _PanelColumnState extends State<_PanelColumn> {
 
   @override
   Widget build(BuildContext context) {
-    final at = _at(_rows);
-    final marked = at < 0 ? null : _rows[at].identifier;
+    final rows = _rows;
+    final at = _at(rows);
+    final marked = at < 0 ? null : rows[at].identifier;
+    // Nothing else shows it where no row is the selected one.
+    final isRinged =
+        widget.node.hasFocus &&
+        (_isByKey || widget.isSearch && !rows.any(_isSelected));
     return Focus(
       focusNode: widget.node,
       autofocus: true,
+      canRequestFocus: rows.isNotEmpty,
       includeSemantics: false,
       onFocusChange: _onKeys,
       onKeyEvent: _onKey,
-      child: ScrollbarTheme(
-        data: ShellMetrics.rowsScrollbar,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            ShellMetrics.sidebarInset,
-            0,
-            ShellMetrics.sidebarInset,
-            ShellMetrics.sidebarListClearance,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final group in widget.groups) ...[
-                _GroupLabel(group.label),
-                for (final row in group.rows)
-                  _PanelRow(
-                    key: ValueKey(row.identifier),
-                    row: row,
-                    isSelected: _isSelected(row),
-                    isMarked: row.identifier == marked,
-                    isRinged:
-                        _isByKey &&
-                        widget.node.hasFocus &&
-                        row.identifier == marked,
-                    onTap: () => _click(row),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
+      child: rows.isEmpty
+          ? ColumnEmptyState(
+              icon: Icons.search_off,
+              text: AppLocalizations.of(context)!.noMatchesFound,
+            )
+          : ScrollbarTheme(
+              data: ShellMetrics.rowsScrollbar,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  ShellMetrics.sidebarInset,
+                  0,
+                  ShellMetrics.sidebarInset,
+                  ShellMetrics.sidebarListClearance,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final group in widget.groups) ...[
+                      if (group.label case final label?)
+                        _GroupLabel(label)
+                      else
+                        const SizedBox(height: ShellMetrics.sidebarInset),
+                      for (final row in group.rows)
+                        _PanelRow(
+                          key: ValueKey(row.identifier),
+                          row: row,
+                          isSelected: _isSelected(row),
+                          isMarked: row.identifier == marked,
+                          isRinged: isRinged && row.identifier == marked,
+                          onTap: () => _click(row),
+                        ),
+                    ],
+                    if (widget.note case final note?) _ColumnNote(note),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }
@@ -751,6 +910,30 @@ class _GroupLabel extends StatelessWidget {
             letterSpacing: 0,
             color: theme.colorScheme.onSurfaceVariant,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line under the rows.
+class _ColumnNote extends StatelessWidget {
+  const _ColumnNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: ShellMetrics.panelNoteInsets,
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontSize: ShellMetrics.sidebarSectionLabelSize,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -937,7 +1120,7 @@ class _PaneHeaderState extends State<PaneHeader> {
     final seat = ShellSeat.of(context)?.seat;
     if (seat == null || seat.below != null) return null;
     final panel = context.findAncestorStateOfType<_SplitPanelState>();
-    return panel?._labels[seat.entry.destination?.kind];
+    return panel?.labelOf(seat.entry.destination);
   }
 
   @override

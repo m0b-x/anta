@@ -142,11 +142,19 @@ class NavDestination extends Equatable {
     : kind = NavDestinationKind.chart,
       params = {_chartIdKey: chartId};
 
+  /// A page of the Mac's Settings that the phone asks for in a dialog and so
+  /// has no kind for: the panel's, told from its others by [name]. Nothing
+  /// stores one, and a build that met it would read the settings hub.
+  NavDestination.settingsPane(String name)
+    : kind = NavDestinationKind.settingsHub,
+      params = {_paneKey: name};
+
   static const String _folderIdKey = 'folderId';
   static const String _titleKey = 'title';
   static const String _noteIdKey = 'noteId';
   static const String _counterIdKey = 'counterId';
   static const String _chartIdKey = 'chartId';
+  static const String _paneKey = 'pane';
 
   /// Bumped only if the *list* semantics change — a new kind alone does not
   /// need it, since unknown kinds are already skipped. A version this build
@@ -173,6 +181,7 @@ class NavDestination extends Equatable {
     NavDestinationKind.note || NavDestinationKind.counterManagement => noteId,
     NavDestinationKind.counterPerNote => counterId,
     NavDestinationKind.chart => chartId,
+    NavDestinationKind.settingsHub => params[_paneKey],
     _ => null,
   };
 

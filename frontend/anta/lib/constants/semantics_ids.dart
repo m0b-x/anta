@@ -736,6 +736,15 @@ abstract final class SemanticsIds {
   /// The Appearance page's bar title.
   static const String settingsBarAppearance = 'settings-bar-appearance';
 
+  /// The bar titles of the Mac's panes for what the phone asks in
+  /// [languageDialog] and [themeDialog], and one of their choices: a language
+  /// by its code, `system` for the system's; a theme by its mode's name.
+  static const String settingsBarLanguage = 'settings-bar-language';
+  static const String settingsBarTheme = 'settings-bar-theme';
+  static String settingsLanguage(String? code) =>
+      'settings-language-${code ?? 'system'}';
+  static String settingsTheme(String mode) => 'settings-theme-$mode';
+
   /// The settings hub's search field — its own, so a flow typing into the
   /// hub never lands in a page's field left beneath it.
   static const String settingsHubSearch = 'settings-hub-search';

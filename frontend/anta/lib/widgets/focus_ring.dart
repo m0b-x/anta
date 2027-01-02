@@ -143,7 +143,11 @@ class _RingState extends State<_Ring> {
   bool _isOnControl(FocusNode? focused) {
     if (focused == null) return false;
     if (widget.within) return focused.ancestors.contains(_around);
-    if (focused.parent != _around) return false;
+    var above = focused.parent;
+    while (above != null && _isExcluder(above)) {
+      above = above.parent;
+    }
+    if (above != _around) return false;
     if (widget.fillsOnly && _sizeOf(focused) != _sizeOf(_around)) return false;
     var isOnControl = true;
     focused.context?.visitAncestorElements((element) {
@@ -152,6 +156,17 @@ class _RingState extends State<_Ring> {
       return isOnControl;
     });
     return isOnControl;
+  }
+
+  /// Whether [node] is an `ExcludeFocus`'s, which a row that holds the keys
+  /// off for a while keeps round its control afterwards.
+  static bool _isExcluder(FocusNode node) {
+    var isExcluder = false;
+    node.context?.visitAncestorElements((element) {
+      isExcluder = element.widget is ExcludeFocus;
+      return false;
+    });
+    return isExcluder;
   }
 
   static Size? _sizeOf(FocusNode node) =>
