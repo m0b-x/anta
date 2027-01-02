@@ -949,10 +949,14 @@ void main() {
       expect(shell.routes.pushed, isEmpty, reason: 'nothing is stacked');
       expect(shell.controller.section, place);
       expect(shell.controller.isInFront, isTrue);
+      final hasList = place.kind == NavDestinationKind.calendarChecks;
       expect(
-        shell.controller.isSectionShown,
-        isTrue,
-        reason: 'nothing hides it in its column',
+        [
+          for (final column in ShellColumn.values)
+            shell.controller.stackOf(column).length,
+        ],
+        hasList ? [1, 0] : [0, 1],
+        reason: 'nothing lies over it, nor beside it',
       );
     }
 

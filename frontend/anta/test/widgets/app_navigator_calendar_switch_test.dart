@@ -17,6 +17,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/shell_controller.dart';
 
 /// The calendar's views are views of one feature, so the view menu's switch
 /// never stacks them (D6 of `docs/calendar-header-roadmap.md`):
@@ -520,6 +521,43 @@ void main() {
         expect(pushed.settings.arguments, isNull);
         expect(viewRoute.isActive, isTrue);
         expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
+        AppNavigator.navigatorKey.currentState!.removeRoute(pushed);
+        await tester.pumpAndSettle();
+      });
+    }
+
+    // The column that asks is the Mac's: the phone has none (V1 of
+    // `docs/macos-overview.md`).
+    for (final isLive in [false, true]) {
+      testWidgets('asked from a column, it goes as ever, '
+          '${isLive ? 'to the live calendar' : 'to one pushed as its own'}', (
+        tester,
+      ) async {
+        addTearDown(() => AppNavigator.pendingCalendarOccurrence.value = null);
+        await pumpAlertApp(tester);
+        final calendarRoute = pageRoute('calendar', destination: calendar);
+        if (isLive) await pushAlert(tester, calendarRoute);
+        final hub = pageRoute('hub', destination: alerts);
+        await pushAlert(tester, hub);
+        observer.clear();
+
+        unawaited(
+          AppNavigator.toCalendarOccurrence(
+            day: DateTime.utc(2026, 10, 30),
+            eventId: 'e1',
+            from: ShellColumn.detail,
+          ),
+        );
+        if (isLive) {
+          await tester.pumpAndSettle();
+          expect(observer.pushed, isEmpty);
+          expect(calendarRoute.isCurrent, isTrue);
+          expect(AppNavigator.pendingCalendarOccurrence.value?.eventId, 'e1');
+          return;
+        }
+        final pushed = observer.pushed.single;
+        expect(pushed.settings.arguments, calendar);
+        expect(hub.isActive, isTrue);
         AppNavigator.navigatorKey.currentState!.removeRoute(pushed);
         await tester.pumpAndSettle();
       });

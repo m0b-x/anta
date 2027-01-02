@@ -618,9 +618,7 @@ void main() {
           if (over) unawaited(shell.open(overWindowPlace));
           await tester.pumpAndSettle();
 
-          go(
-            tester.element(find.text(over ? 'page permissions' : 'page above')),
-          );
+          go(tester.element(find.text(over ? 'page permissions' : 'page above')));
           await tester.pumpAndSettle();
 
           expect(shell.controller.section, isNull);

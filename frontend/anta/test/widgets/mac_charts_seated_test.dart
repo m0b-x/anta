@@ -486,6 +486,36 @@ void main() {
       expect(seated.controller.hasSearchField, isTrue);
     });
 
+    testWidgets("a note's folder opened over a check has its own section, and "
+        'not the list of Checks', (tester) async {
+      const checks = NavDestination(NavDestinationKind.calendarChecks);
+      final seated = await pump(tester);
+      unawaited(seated.shell.open(checks));
+      await settle(tester);
+      unawaited(
+        AppNavigator.rootPush<void>(
+          const StubPage('check'),
+          kind: UnstampedPage.check,
+          from: ShellColumn.list,
+        ),
+      );
+      await settle(tester);
+      final note = await openNote(tester, seated, from: ShellColumn.detail);
+      expect(listOf(seated), [checks]);
+      expect(detailOf(seated), hasLength(2));
+
+      unawaited(
+        AppNavigator.popToFolder(note, folderId: 'week', title: 'Week 1'),
+      );
+      await settle(tester);
+      expect(listOf(seated).map((place) => place?.folderId), [
+        'winter',
+        'week',
+      ]);
+      expect(detailOf(seated), isEmpty);
+      expect(seated.controller.hasSearchField, isTrue);
+    });
+
     for (final isOfRow in [true, false]) {
       testWidgets('asked for through the door of '
           '${isOfRow ? "a note's row takes the detail" : 'the open note lies '
