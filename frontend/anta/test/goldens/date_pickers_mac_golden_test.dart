@@ -127,9 +127,13 @@ void main() {
         // A text that is no date, and the keys on a month.
         await tester.enterText(find.byType(TextField), '13/13');
         await tester.testTextInput.receiveAction(TextInputAction.done);
-        for (var tab = 0; tab < 5; tab++) {
+        for (var tab = 0; tab < 4; tab++) {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         }
+        // Off the one that is marked, to February.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
         await tester.pumpAndSettle();
       });
       expect(errors, isEmpty);

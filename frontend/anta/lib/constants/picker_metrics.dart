@@ -72,6 +72,10 @@ abstract final class PickerMetrics {
   static const int monthColumns = 3;
   static const int monthRows = 4;
   static const double monthCellWidth = 92;
+
+  /// Kept free at each end of a month's stadium, whatever its name: one that is
+  /// too long for the rest is drawn smaller.
+  static const double monthCellPadding = 8;
   static const double monthsHeight = monthRows * rowHeight;
 
   /// The row that names the month or the year shown, between its chevrons.

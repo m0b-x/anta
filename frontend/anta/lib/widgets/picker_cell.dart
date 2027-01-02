@@ -29,8 +29,8 @@ class PickerCell extends StatefulWidget {
   /// Of the resting text in place of `onSurface`, for a weekend.
   final Color? textColor;
 
-  /// The focus line, for a cell of a grid that has the keys as one: such a cell
-  /// takes none of its own.
+  /// The focus line. The grid is the one that has the keys, one stop for Tab,
+  /// and a cell takes none of its own.
   final bool hasLine;
 
   /// Null draws the cell disabled.
@@ -42,7 +42,6 @@ class PickerCell extends StatefulWidget {
   final bool _isDay;
 
   /// A disc at the top of its row, whose end is left to the bar of a busy day.
-  /// Its grid is the one that has the keys.
   const PickerCell.day({
     super.key,
     required this.label,
@@ -57,19 +56,19 @@ class PickerCell extends StatefulWidget {
   }) : semanticsLabel = null,
        _isDay = true;
 
-  /// A stadium in the middle of its row, a stop of Tab's.
+  /// A stadium in the middle of its row.
   const PickerCell.month({
     super.key,
     required this.label,
     required this.accent,
     required this.isSelected,
     required this.isToday,
+    required this.hasLine,
     required this.semanticsLabel,
     required this.onTap,
   }) : todayStyle = CalendarTodayStyle.tonal,
        isOutside = false,
        textColor = null,
-       hasLine = false,
        _isDay = false;
 
   @override
@@ -79,7 +78,6 @@ class PickerCell extends StatefulWidget {
 class _PickerCellState extends State<PickerCell> {
   bool _isHovered = false;
   bool _isPressed = false;
-  bool _isFocused = false;
 
   /// The ink tells of a pointer that it lets go of as the cell goes off, which
   /// is while it is being built: what is drawn then shows no pointer anyway.
@@ -136,11 +134,6 @@ class _PickerCellState extends State<PickerCell> {
         : _isHovered
         ? PickerMetrics.hoverWash
         : 0.0;
-    final hasLine =
-        widget.hasLine ||
-        _isFocused &&
-            FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional;
     return BoxDecoration(
       borderRadius: radius,
       color:
@@ -148,7 +141,7 @@ class _PickerCellState extends State<PickerCell> {
                   ? CalendarDayCell.onAccent(widget.accent)
                   : scheme.onSurface)
               .withValues(alpha: wash),
-      border: !hasLine
+      border: !widget.hasLine
           ? null
           : Border.all(
               color: _isFilled ? scheme.onSurface : scheme.primary,
@@ -166,22 +159,27 @@ class _PickerCellState extends State<PickerCell> {
     final radius = BorderRadius.circular(PickerMetrics.cellRadius);
     final isMarked =
         widget.onTap != null && (widget.isSelected || widget.isToday);
-    final text = Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          widget.label,
-          maxLines: 1,
-          softWrap: false,
-          textScaler: MediaQuery.textScalerOf(
-            context,
-          ).clamp(maxScaleFactor: PickerMetrics.maxTextScale),
-          style: TextStyle(
-            fontSize: PickerMetrics.cellTextSize,
-            fontWeight: isMarked
-                ? PickerMetrics.cellMarkedTextWeight
-                : PickerMetrics.cellTextWeight,
-            color: _textColor(scheme),
+    final text = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: widget._isDay ? 0 : PickerMetrics.monthCellPadding,
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            softWrap: false,
+            textScaler: MediaQuery.textScalerOf(
+              context,
+            ).clamp(maxScaleFactor: PickerMetrics.maxTextScale),
+            style: TextStyle(
+              fontSize: PickerMetrics.cellTextSize,
+              fontWeight: isMarked
+                  ? PickerMetrics.cellMarkedTextWeight
+                  : PickerMetrics.cellTextWeight,
+              color: _textColor(scheme),
+            ),
           ),
         ),
       ),
@@ -213,11 +211,10 @@ class _PickerCellState extends State<PickerCell> {
     }
     return InkWell(
       onTap: widget.onTap,
-      canRequestFocus: !widget._isDay,
+      canRequestFocus: false,
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       onHover: (isHovered) => _follow(() => _isHovered = isHovered),
       onHighlightChanged: (isPressed) => _follow(() => _isPressed = isPressed),
-      onFocusChange: (isFocused) => _follow(() => _isFocused = isFocused),
       child: Semantics(
         button: true,
         selected: widget.isSelected,

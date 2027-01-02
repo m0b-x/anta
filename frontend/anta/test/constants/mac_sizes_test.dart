@@ -654,6 +654,7 @@ const Map<String, (Object, Object)> _pickers = {
   'monthColumns': (PickerMetrics.monthColumns, 3),
   'monthRows': (PickerMetrics.monthRows, 4),
   'monthCellWidth': (PickerMetrics.monthCellWidth, 92),
+  'monthCellPadding': (PickerMetrics.monthCellPadding, 8),
   'monthsHeight': (PickerMetrics.monthsHeight, 144),
   'pagingRowHeight': (PickerMetrics.pagingRowHeight, 36),
   'pagingTitleSize': (PickerMetrics.pagingTitleSize, 15),

@@ -1,7 +1,8 @@
-import 'dart:ui' show PointerDeviceKind, Tristate;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction, Tristate;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart' show TableCalendar;
 
@@ -14,12 +15,14 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/date_range.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
 import 'package:anta/widgets/picker_cell.dart';
 import 'package:anta/widgets/second_click_area.dart';
+import 'package:anta/widgets/year_month_tile.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
@@ -70,6 +73,12 @@ void main() {
               .single;
   }
 
+  /// Whether [view]'s side of the switch has the keys.
+  bool isOnSwitch(String view) {
+    final label = byId(SemanticsIds.datePickerView(view)).evaluate().single;
+    return Focus.of(label).hasPrimaryFocus;
+  }
+
   String titleOf(WidgetTester tester) =>
       tester.widget<PickerPagingRow>(find.byType(PickerPagingRow)).title;
   VoidCallback? pagerOf(WidgetTester tester, IconData glyph) => tester
@@ -84,6 +93,7 @@ void main() {
     double zoom = 1,
     bool byKey = false,
     Alignment at = Alignment.topLeft,
+    bool hasClickArea = true,
   }) async {
     final answer = _Answer<T>();
     final theme = AppTheme.light();
@@ -95,13 +105,13 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
-        navigatorObservers: [SecondClickArea.routes],
+        navigatorObservers: [if (hasClickArea) SecondClickArea.routes],
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(zoom)),
           // The app's own, which tells a click that opens a window from a key.
-          child: SecondClickArea(child: child!),
+          child: hasClickArea ? SecondClickArea(child: child!) : child!,
         ),
         home: Scaffold(
           body: Align(
@@ -142,6 +152,7 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool byKey = false,
+    bool hasClickArea = true,
   }) => open(
     tester,
     (anchor) => CalendarDatePickerSheet.pickSingle(
@@ -156,6 +167,7 @@ void main() {
     locale: locale,
     zoom: zoom,
     byKey: byKey,
+    hasClickArea: hasClickArea,
   );
 
   Future<_Answer<Set<DateTime>>> openCounted(
@@ -182,24 +194,26 @@ void main() {
     WidgetTester tester, {
     Set<DateTime>? days,
     bool allowEmpty = false,
+    bool hasAnchor = true,
+    bool byKey = false,
   }) => open(
     tester,
     (anchor) => CalendarDatePickerSheet.pickMulti(
       anchor,
-      anchor: anchor,
+      anchor: hasAnchor ? anchor : null,
       initialSelection: days ?? {d(2026, 9, 25)},
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
       appearance: const CalendarAppearance(),
       allowEmpty: allowEmpty,
     ),
+    byKey: byKey,
   );
 
   Future<_Answer<DateRange>> openRange(
     WidgetTester tester, {
     DateRange? range,
-    Locale locale = const Locale('en'),
-    double zoom = 1,
+    bool byKey = false,
   }) => open(
     tester,
     (anchor) => CalendarDatePickerSheet.pickRange(
@@ -210,8 +224,7 @@ void main() {
       lastDate: CalendarBounds.latest,
       appearance: const CalendarAppearance(),
     ),
-    locale: locale,
-    zoom: zoom,
+    byKey: byKey,
   );
 
   Future<void> press(
@@ -256,6 +269,9 @@ void main() {
       await clickOutside(tester);
       await openRange(tester);
       expect(tester.getSize(popover), const Size(320, 414));
+      await clickOutside(tester);
+      await openMulti(tester);
+      expect(tester.getSize(popover), const Size(320, 468));
     });
 
     testWidgets('are 37 wide beside the week numbers', (tester) async {
@@ -409,6 +425,21 @@ void main() {
       expect(find.text('open'), findsOneWidget);
     });
 
+    testWidgets('and a screen reader\'s press in the same frame answer once', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      // Nothing else keeps the second from the window: a click would find the
+      // navigator deaf until the next frame, and a key has gone to the row.
+      final answer = await openSingle(tester, hasClickArea: false);
+      final other = tester.getSemantics(gridDay(17));
+      await tester.tap(gridDay(10), kind: PointerDeviceKind.mouse);
+      other.owner!.performAction(other.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, d(2026, 9, 10)));
+      expect(find.text('open'), findsOneWidget, reason: 'the page is there');
+    });
+
     testWidgets('of the next month answers that day', (tester) async {
       useMacLayout(tester);
       final answer = await openSingle(tester);
@@ -511,6 +542,66 @@ void main() {
       }
     });
 
+    testWidgets('⇞ and ⇟ reach February 29 and leave it', (tester) async {
+      useMacLayout(tester);
+      await openSingle(tester, day: d(2028, 1, 31));
+      for (final (key, day, title) in const [
+        (LogicalKeyboardKey.pageDown, '29', 'February 2028'),
+        (LogicalKeyboardKey.pageDown, '29', 'March 2028'),
+        (LogicalKeyboardKey.pageUp, '29', 'February 2028'),
+        (LogicalKeyboardKey.pageUp, '29', 'January 2028'),
+      ]) {
+        await press(tester, key);
+        expect((lineOn(tester), titleOf(tester)), (day, title));
+      }
+    });
+
+    testWidgets('and the chevrons go to the first and the last day there is', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      for (final (day, title, chevron, out, back) in [
+        (
+          d(1900, 1, 1),
+          'January 1900',
+          previous,
+          const [
+            LogicalKeyboardKey.arrowLeft,
+            LogicalKeyboardKey.arrowUp,
+            LogicalKeyboardKey.pageUp,
+          ],
+          next,
+        ),
+        (
+          d(2100, 12, 31),
+          'December 2100',
+          next,
+          const [
+            LogicalKeyboardKey.arrowRight,
+            LogicalKeyboardKey.arrowDown,
+            LogicalKeyboardKey.pageDown,
+          ],
+          previous,
+        ),
+      ]) {
+        final answer = await openSingle(tester, day: day, byKey: true);
+        expect(find.byType(PickerCell), findsNWidgets(6 * 7));
+        expect(pagerOf(tester, chevron), isNull);
+        for (final key in out) {
+          await press(tester, key);
+          expect((lineOn(tester), titleOf(tester)), ('${day.day}', title));
+        }
+        await click(tester, find.byIcon(back));
+        expect(pagerOf(tester, chevron), isNotNull);
+        await click(tester, find.byIcon(chevron));
+        expect((titleOf(tester), pagerOf(tester, chevron)), (title, null));
+        // November has cut the 31st.
+        await press(tester, out.first);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect((answer.times, answer.value), (1, day));
+      }
+    });
+
     testWidgets('held run on, and stop at the bounds', (tester) async {
       useMacLayout(tester);
       await openSingle(tester, first: d(2026, 9, 10), last: d(2026, 11, 4));
@@ -543,26 +634,62 @@ void main() {
       testWidgets('${key.keyLabel.trim().isEmpty ? 'Space' : key.keyLabel} '
           'answers the day that has them', (tester) async {
         useMacLayout(tester);
-        final answer = await openSingle(tester);
+        final answer = await openSingle(tester, byKey: true);
         await press(tester, key);
         expect(answer.value, d(2026, 9, 25));
         expect(answer.times, 1);
       });
+
+      testWidgets('${key.keyLabel.trim().isEmpty ? 'Space' : key.keyLabel} '
+          'after a click answers no day that shows no line', (tester) async {
+        useMacLayout(tester);
+        final answer = await openSingle(tester);
+        for (var month = 0; month < 3; month++) {
+          await click(tester, find.byIcon(next));
+        }
+        expect((titleOf(tester), lineOn(tester)), ('December 2026', null));
+        await press(tester, key);
+        expect(answer.times, 0);
+        expect((titleOf(tester), lineOn(tester)), ('December 2026', '25'));
+        await press(tester, key);
+        expect((answer.times, answer.value), (1, d(2026, 12, 25)));
+      });
     }
 
-    testWidgets('with ⌘, ⌥, ⌃ or ⇧ are not the grid\'s', (tester) async {
+    testWidgets('with ⌘, ⌥ or ⌃ act on nothing, nor does an arrow with ⇧', (
+      tester,
+    ) async {
       useMacLayout(tester);
-      await openSingle(tester, byKey: true);
-      for (final modifier in [
-        LogicalKeyboardKey.metaLeft,
-        LogicalKeyboardKey.altLeft,
-        LogicalKeyboardKey.controlLeft,
-        LogicalKeyboardKey.shiftLeft,
+      final answer = await openSingle(tester, byKey: true);
+      const arrows = [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+      ];
+      const others = [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.pageUp,
+        LogicalKeyboardKey.pageDown,
+      ];
+      for (final (modifier, keys) in const [
+        (LogicalKeyboardKey.metaLeft, [...arrows, ...others]),
+        (LogicalKeyboardKey.altLeft, [...arrows, ...others]),
+        (LogicalKeyboardKey.controlLeft, [...arrows, ...others]),
+        (LogicalKeyboardKey.shiftLeft, arrows),
       ]) {
-        await press(tester, LogicalKeyboardKey.arrowRight, with_: modifier);
-        expect(titleOf(tester), 'September 2026');
-        expect(lineOn(tester), anyOf('25', isNull), reason: '$modifier');
+        for (final key in keys) {
+          await press(tester, key, with_: modifier);
+          expect(
+            (popover.evaluate().length, titleOf(tester), lineOn(tester)),
+            (1, 'September 2026', '25'),
+            reason: '${modifier.keyLabel} ${key.keyLabel}',
+          );
+        }
       }
+      expect(answer.times, 0);
     });
 
     testWidgets('leave the grid by one Tab and come back to the same day', (
@@ -595,18 +722,82 @@ void main() {
       expect(cellOf(tester, 10).isSelected, isFalse);
     });
 
-    testWidgets('pick a span from end to end', (tester) async {
+    testWidgets('of several dates are Done at ↩ and a click on the day at '
+        'Space', (tester) async {
       useMacLayout(tester);
-      final answer = await openRange(tester);
-      final now = DateTime.now();
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+      ]) {
+        final answer = await openMulti(tester, byKey: true);
+        expect(lineOn(tester), '25');
+        await press(tester, key);
+        expect(answer.times, 1);
+        expect(answer.value, {d(2026, 9, 25)});
+      }
+
+      final answer = await openMulti(tester, byKey: true);
+      await press(tester, LogicalKeyboardKey.space);
+      expect(cellOf(tester, 25).isSelected, isFalse);
       await press(tester, LogicalKeyboardKey.enter);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(popover, findsOneWidget, reason: 'Done is off');
+      expect(cellOf(tester, 25).isSelected, isFalse);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.space);
       await press(tester, LogicalKeyboardKey.enter);
+      expect(answer.times, 1);
+      expect(answer.value, {d(2026, 9, 26)});
+    });
+
+    testWidgets('leave ↩ and Space to the switch that has them', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await openMulti(tester, byKey: true);
       await press(
         tester,
-        LogicalKeyboardKey.enter,
-        with_: LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.tab,
+        with_: LogicalKeyboardKey.shiftLeft,
       );
+      for (var tab = 0; tab < 12 && !isOnSwitch('year'); tab++) {
+        await press(
+          tester,
+          LogicalKeyboardKey.tab,
+          with_: LogicalKeyboardKey.shiftLeft,
+        );
+      }
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(YearMonthTile), findsWidgets);
+      expect(answer.times, 0);
+    });
+
+    testWidgets(
+      'are not the grid\'s as it comes back with them on the switch',
+      (tester) async {
+        useMacLayout(tester);
+        await openMulti(tester, byKey: true);
+        expect(lineOn(tester), '25');
+        await click(tester, byId(SemanticsIds.datePickerView('year')));
+        for (var tab = 0; tab < 20 && !isOnSwitch('month'); tab++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        await press(tester, LogicalKeyboardKey.space);
+        expect(titleOf(tester), 'September 2026');
+        expect(isOnSwitch('month'), isTrue);
+        expect(lineOn(tester), isNull);
+      },
+    );
+
+    testWidgets('pick a span from end to end', (tester) async {
+      useMacLayout(tester);
+      final answer = await openRange(tester, byKey: true);
+      final now = DateTime.now();
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(popover, findsOneWidget, reason: 'there is no span to apply');
+      await press(tester, LogicalKeyboardKey.space);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.space);
+      await press(tester, LogicalKeyboardKey.enter);
       expect(answer.value, (
         start: d(now.year, now.month, now.day),
         end: d(now.year, now.month, now.day + 7),
@@ -738,6 +929,127 @@ void main() {
       expect(tester.getRect(band.first).topLeft, cell.topLeft);
       expect(tester.getRect(band.last).right, moreOrLessEquals(cell.right));
       expect(tester.getSize(band.first).height, PickerMetrics.cellHeight);
+    });
+  });
+
+  testWidgets('a span\'s band on a neighbouring month\'s days fades as their '
+      'discs do', (tester) async {
+    useMacLayout(tester);
+    await openRange(
+      tester,
+      range: (start: d(2026, 9, 28), end: d(2026, 10, 2)),
+    );
+    double bandOn(Finder day) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.ancestor(of: day, matching: find.byType(Stack)).first,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).borderRadius ==
+                      BorderRadius.zero,
+            ),
+          ),
+        )
+        .map((box) => (box.decoration as BoxDecoration).color!.a)
+        .toSet()
+        .single;
+    expect(bandOn(gridDay(29)), moreOrLessEquals(PickerMetrics.rangeWash));
+    expect(
+      bandOn(gridDay(1, isOutside: true)),
+      moreOrLessEquals(
+        PickerMetrics.rangeWash * PickerMetrics.outsideTextAlpha,
+        epsilon: 0.001,
+      ),
+    );
+  });
+
+  group('the year and the list', () {
+    /// [target] is whole inside the view that scrolls under the switch.
+    void expectWhole(WidgetTester tester, Finder target) {
+      final view = tester.getRect(
+        find.ancestor(of: target, matching: find.byType(Scrollable)).first,
+      );
+      final at = tester.getRect(target);
+      expect(at.top, greaterThanOrEqualTo(view.top));
+      expect(at.bottom, lessThanOrEqualTo(view.bottom));
+    }
+
+    Finder tile(String label) =>
+        find.byWidgetPredicate((w) => w is YearMonthTile && w.label == label);
+    Future<void> openView(WidgetTester tester, String view) =>
+        click(tester, byId(SemanticsIds.datePickerView(view)));
+
+    for (final (day, label) in [
+      (d(2026, 2, 3), 'Feb'),
+      (d(2026, 9, 25), 'Sep'),
+      (d(2026, 12, 31), 'Dec'),
+    ]) {
+      testWidgets('the year opens with the picked date\'s month in sight: '
+          '$label', (tester) async {
+        useMacLayout(tester);
+        await openMulti(tester, days: {day});
+        final window = tester.getRect(popover);
+        await openView(tester, 'year');
+        expectWhole(tester, tile(label));
+        expect(tester.getRect(popover), window);
+        // In sight as it opens, and then it is left where it is scrolled to.
+        final at = tester.getRect(tile(label));
+        await click(tester, find.byIcon(previous));
+        expect(tester.getRect(tile(label)), at);
+      });
+    }
+
+    testWidgets('the year opens with today\'s month where no date is picked', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await openRange(tester);
+      await openView(tester, 'year');
+      expectWhole(tester, tile(DateFormat.MMM('en').format(DateTime.now())));
+    });
+
+    testWidgets('the list opens with the picked date\'s row in sight', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await openMulti(
+        tester,
+        days: {for (var day = 1; day <= 30; day++) d(2026, 9, day)},
+      );
+      await click(tester, gridDay(25));
+      await click(tester, gridDay(25));
+      final window = tester.getRect(popover);
+      await openView(tester, 'list');
+      final row = find.ancestor(
+        of: find.text('Fri, Sep 25'),
+        matching: find.byType(FormPickerRow),
+      );
+      expectWhole(tester, row);
+      expect(tester.getRect(popover), window);
+      await click(
+        tester,
+        find.descendant(of: row, matching: find.byIcon(Icons.close_rounded)),
+      );
+      expect(row, findsNothing);
+      expect(find.text('Thu, Sep 24').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a span is picked by the months of the year', (tester) async {
+      useMacLayout(tester);
+      final answer = await openRange(
+        tester,
+        range: (start: d(2026, 1, 5), end: d(2026, 1, 9)),
+      );
+      await openView(tester, 'year');
+      await click(tester, tile('Feb'));
+      await tester.ensureVisible(tile('Apr'));
+      await tester.pumpAndSettle();
+      await click(tester, tile('Apr'));
+      expect(find.byType(YearMonthTile), findsWidgets);
+      await click(tester, byId(SemanticsIds.datePickerSave));
+      expect(answer.value, (start: d(2026, 1, 5), end: d(2026, 4, 30)));
     });
   });
 
@@ -902,6 +1214,170 @@ void main() {
       expect(answer.value, d(2026, 2, 25));
     });
 
+    testWidgets('the day it lands on is ringed once, clear of its disc', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await openSingle(tester);
+      await openStep(tester);
+      await tester.tap(
+        byId(SemanticsIds.monthYearMonth(2)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pump();
+      final ring = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).shape == BoxShape.circle,
+      );
+      expect(ring, findsOneWidget);
+      final disc = tester.getRect(
+        find
+            .descendant(of: gridDay(25), matching: find.byType(DecoratedBox))
+            .first,
+      );
+      expect(tester.getRect(ring).center, disc.center);
+      expect(tester.getRect(ring).width, greaterThan(disc.width));
+      await tester.pumpAndSettle();
+      expect(ring, findsNothing);
+    });
+
+    /// A date typed in the second step.
+    Future<void> typeDate(WidgetTester tester, String date) async {
+      await openStep(tester);
+      await tester.enterText(find.byType(TextField), date);
+    }
+
+    /// ↩ in its field, as the platform tells of it.
+    Future<void> submit(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('left with a date it gives the keys to the grid, at that day', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await openSingle(tester, byKey: true);
+      await typeDate(tester, '01/09/2030');
+      // The key that is pressed there, which no click came after.
+      await press(tester, LogicalKeyboardKey.capsLock);
+      await submit(tester);
+      expect((titleOf(tester), lineOn(tester)), ('September 2030', '1'));
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((answer.times, answer.value), (1, d(2030, 9, 1)));
+    });
+
+    testWidgets('by a click it gives them there without a line', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      for (final byMonth in [true, false]) {
+        final answer = await openSingle(tester, byKey: true);
+        await openStep(tester);
+        if (!byMonth) {
+          await tester.enterText(find.byType(TextField), '25/02/2026');
+        }
+        await click(
+          tester,
+          byId(
+            byMonth
+                ? SemanticsIds.monthYearMonth(2)
+                : SemanticsIds.monthYearApply,
+          ),
+        );
+        expect((titleOf(tester), lineOn(tester)), ('February 2026', null));
+        await press(tester, LogicalKeyboardKey.enter);
+        expect((answer.times, lineOn(tester)), (0, '25'));
+        await press(tester, LogicalKeyboardKey.enter);
+        expect((answer.times, answer.value), (1, d(2026, 2, 25)));
+      }
+    });
+
+    testWidgets('of several dates too: ↩ is Done and the day is not picked', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await openMulti(tester, byKey: true);
+      await typeDate(tester, '01/09/2030');
+      await press(tester, LogicalKeyboardKey.capsLock);
+      await submit(tester);
+      expect((titleOf(tester), lineOn(tester)), ('September 2030', '1'));
+      await press(tester, LogicalKeyboardKey.space);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(answer.value, {d(2026, 9, 25), d(2030, 9, 1)});
+    });
+
+    testWidgets('left by Esc it gives the keys back to the title', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await openSingle(tester, byKey: true);
+      await openStep(tester);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(lineOn(tester), isNull);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(MonthYearPickerSheet), findsOneWidget);
+    });
+
+    testWidgets('a date typed there and applied is kept by a click outside, '
+        'and dropped by Esc and ✕', (tester) async {
+      useMacLayout(tester);
+      for (final (typed, day) in [
+        ('01/09/2030', d(2030, 9, 1)),
+        // The day it opened on, which nobody had chosen before.
+        ('25/09/2026', d(2026, 9, 25)),
+      ]) {
+        final ways = <(Future<void> Function(), DateTime?)>[
+          (() => clickOutside(tester), day),
+          (() => press(tester, LogicalKeyboardKey.escape), null),
+          (() => click(tester, byId(SemanticsIds.datePickerCancel)), null),
+        ];
+        for (final (leave, kept) in ways) {
+          final answer = await openSingle(tester);
+          await typeDate(tester, typed);
+          await submit(tester);
+          expect(answer.times, 0);
+          // The title's, under the pointer still, which takes the first Esc.
+          Tooltip.dismissAllToolTips();
+          await tester.pumpAndSettle();
+          await leave();
+          expect(popover, findsNothing);
+          expect((answer.times, answer.value), (1, kept));
+        }
+      }
+    });
+
+    testWidgets('a date typed there is kept by a click outside both', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await openSingle(tester);
+      await typeDate(tester, '01/09/2030');
+      await clickOutside(tester);
+      expect(popover, findsNothing);
+      expect((answer.times, answer.value), (1, d(2030, 9, 1)));
+    });
+
+    testWidgets('a month clicked there is a look at it: a click outside keeps '
+        'nothing, nor a date typed before', (tester) async {
+      useMacLayout(tester);
+      for (final isTypedBefore in [false, true]) {
+        final answer = await openSingle(tester);
+        if (isTypedBefore) {
+          await typeDate(tester, '01/09/2030');
+          await submit(tester);
+        }
+        await openStep(tester);
+        await click(tester, byId(SemanticsIds.monthYearMonth(2)));
+        await clickOutside(tester);
+        expect(popover, findsNothing);
+        expect((answer.times, answer.value), (1, null));
+      }
+    });
+
     testWidgets('of several dates it only turns the grid', (tester) async {
       useMacLayout(tester);
       await openMulti(tester);
@@ -925,6 +1401,18 @@ void main() {
       expect(popover, findsNothing);
       expect(answer.value, d(2026, 2, 25));
       expect(answer.times, 1);
+
+      final typed = await openSingle(tester);
+      await typeDate(tester, '01/09/2030');
+      await submit(tester);
+      expect(popover, findsNothing);
+      expect((typed.times, typed.value), (1, d(2030, 9, 1)));
+
+      final left = await openSingle(tester);
+      await typeDate(tester, '01/09/2030');
+      await clickOutside(tester);
+      expect(popover, findsNothing);
+      expect((left.times, left.value), (1, d(2030, 9, 1)));
     });
 
     testWidgets('a click outside from there closes both, and keeps the dates '
@@ -937,6 +1425,109 @@ void main() {
       expect(popover, findsNothing);
       expect(answer.value, {d(2026, 9, 10), d(2026, 9, 25)});
       expect(answer.times, 1);
+    });
+  });
+
+  testWidgets('without an anchor ⌘↩ is its Done as well', (tester) async {
+    useMacLayout(tester);
+    final answer = await openMulti(tester, hasAnchor: false);
+    expect(byId(SemanticsIds.panel), findsOneWidget);
+    await click(tester, gridDay(25));
+    await press(
+      tester,
+      LogicalKeyboardKey.enter,
+      with_: LogicalKeyboardKey.metaLeft,
+    );
+    expect(byId(SemanticsIds.panel), findsOneWidget, reason: 'Done is off');
+    await click(tester, gridDay(10));
+    await click(tester, byId(SemanticsIds.datePickerView('list')));
+    await press(
+      tester,
+      LogicalKeyboardKey.enter,
+      with_: LogicalKeyboardKey.metaLeft,
+    );
+    expect(byId(SemanticsIds.panel), findsNothing);
+    expect(answer.times, 1);
+    expect(answer.value, {d(2026, 9, 10)});
+  });
+
+  group('Esc held', () {
+    late final question = byId(SemanticsIds.unsavedDialog);
+
+    /// A form with a draft, and a row of it that opens the window.
+    Future<void> openForm(WidgetTester tester) async {
+      await open<void>(
+        tester,
+        (anchor) => showFormSheet<void>(
+          anchor,
+          kind: FormSheetKind.form,
+          builder: (form) => FormSheetFrame(
+            chrome: const FormSheetHandle(),
+            isClean: () => false,
+            onDismiss: () => Navigator.of(form).pop(),
+            onLeave: () async {
+              final isDropped = await AppDialogs.confirmDiscard(form);
+              if (isDropped && form.mounted) Navigator.of(form).pop();
+            },
+            body: [
+              FormPickerRow(
+                label: 'date',
+                onOpen: (anchor) => CalendarDatePickerSheet.pickSingle(
+                  anchor,
+                  anchor: anchor,
+                  initialDate: d(2026, 9, 25),
+                  firstDate: CalendarBounds.earliest,
+                  lastDate: CalendarBounds.latest,
+                  appearance: const CalendarAppearance(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Future<void> hold(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      for (var repeat = 0; repeat < 6; repeat++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+    }
+
+    Future<void> letGo(WidgetTester tester) async {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('closes one window for each press, and asks once', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await openForm(tester);
+      await click(tester, find.text('date'));
+      await click(tester, find.text(titleOf(tester)));
+      expect(find.byType(MonthYearPickerSheet), findsOneWidget);
+
+      await hold(tester);
+      expect(find.byType(MonthYearPickerSheet), findsNothing);
+      expect(popover, findsOneWidget);
+      expect(question, findsNothing);
+      await letGo(tester);
+
+      await hold(tester);
+      expect(popover, findsNothing);
+      expect(question, findsNothing);
+      await letGo(tester);
+
+      await hold(tester);
+      expect(question, findsOneWidget, reason: 'and it stays');
+      await letGo(tester);
+
+      await hold(tester);
+      expect(question, findsNothing, reason: 'and it does not come again');
+      expect(byId(SemanticsIds.panel), findsOneWidget);
+      await letGo(tester);
     });
   });
 }

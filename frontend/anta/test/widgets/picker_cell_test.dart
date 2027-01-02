@@ -70,14 +70,17 @@ void main() {
   );
 
   PickerCell month({
+    String label = 'May',
     bool isSelected = false,
     bool isToday = false,
+    bool hasLine = false,
     VoidCallback? onTap = _nothing,
   }) => PickerCell.month(
-    label: 'May',
+    label: label,
     accent: accent,
     isSelected: isSelected,
     isToday: isToday,
+    hasLine: hasLine,
     semanticsLabel: 'May 2026',
     onTap: onTap,
   );
@@ -268,23 +271,45 @@ void main() {
     expect(line.strokeAlign, greaterThan(BorderSide.strokeAlignOutside));
   });
 
-  testWidgets('a month takes the keys from Tab and a day leaves them to its '
-      'grid', (tester) async {
+  testWidgets('it leaves the keys to its grid, which says where its line is', (
+    tester,
+  ) async {
     var answers = 0;
-    await pump(tester, month(onTap: () => answers++));
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pump();
+    void answer() => answers++;
+    for (final child in [day(onTap: answer), month(onTap: answer)]) {
+      await pump(tester, child);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(sideOf(mark(tester)), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(answers, 0);
+    }
+    await pump(tester, month(hasLine: true));
     expect(sideOf(mark(tester))!.color, scheme.primary);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    expect(answers, 2);
+  });
 
-    await pump(tester, day(onTap: () => answers++));
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pump();
-    expect(sideOf(mark(tester)), isNull);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(answers, 2);
+  testWidgets('a month\'s name keeps clear of both ends of its stadium, and is '
+      'drawn smaller to', (tester) async {
+    for (final isToday in [false, true]) {
+      await pump(
+        tester,
+        month(label: 'Septembrie', isSelected: true, isToday: isToday),
+        zoom: PickerMetrics.maxTextScale,
+      );
+      final name = tester.getRect(find.text('Septembrie'));
+      final stadium = shape(tester);
+      expect(name.left - stadium.left, greaterThanOrEqualTo(8));
+      expect(stadium.right - name.right, greaterThanOrEqualTo(8));
+      expect(stadium.size, const Size(92, 28));
+    }
+    await pump(tester, month());
+    final drawn = tester.getSize(find.text('May'));
+    await pump(tester, day());
+    expect(
+      drawn.height,
+      tester.getSize(find.text('8')).height,
+      reason: 'a short one is as large as a day',
+    );
   });
 
   for (final child in [
