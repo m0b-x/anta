@@ -237,6 +237,12 @@ class _CounterCardState extends State<_CounterCard> {
 
   String? get _effectiveNoteId => widget.noteId;
 
+  /// Whether the page has a value of this counter to show and change. Without
+  /// a note a per-note counter has none: what the service keeps for it under
+  /// no note is shown by no note either, so a Reset of it is not offered.
+  bool get _hasValue =>
+      counter.scope == CounterScope.global || _effectiveNoteId != null;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -378,16 +384,17 @@ class _CounterCardState extends State<_CounterCard> {
                         visualDensity: VisualDensity.compact,
                       ),
                     ),
-                    PopupMenuItem(
-                      value: 'reset',
-                      child: ListTile(
-                        leading: const Icon(Icons.restart_alt_rounded),
-                        title: Text(l10n.resetCounter),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
+                    if (_hasValue)
+                      PopupMenuItem(
+                        value: 'reset',
+                        child: ListTile(
+                          leading: const Icon(Icons.restart_alt_rounded),
+                          title: Text(l10n.resetCounter),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                        ),
                       ),
-                    ),
                     const PopupMenuDivider(),
                     PopupMenuItem(
                       value: 'delete',
@@ -410,8 +417,7 @@ class _CounterCardState extends State<_CounterCard> {
               ],
             ),
             const SizedBox(height: 12),
-            // Value stepper (global always, per-note when noteId available)
-            if (isGlobal || _effectiveNoteId != null)
+            if (_hasValue)
               _buildStepper(context, colorScheme)
             else
               _buildNotePickerPrompt(context, l10n, colorScheme),

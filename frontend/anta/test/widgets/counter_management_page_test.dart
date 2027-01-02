@@ -216,6 +216,44 @@ void main() {
     });
   });
 
+  group('Reset without a note', () {
+    // The card's line in place of a stepper does not fit 412 in the test
+    // font's square glyphs.
+    setUpAll(loadGoldenFonts);
+
+    // The reset would be of the value under no note, which no note shows.
+    testWidgets('is not offered for a per-note counter while the page has no '
+        'note', (tester) async {
+      final reps = await tester.runAsync(() async {
+        final id = await service.addCounter(
+          name: 'Reps',
+          startValue: 2,
+          scope: CounterScope.perNote,
+        );
+        await service.setGlobalValue(id, 5);
+        await service.flush();
+        return id;
+      });
+      await pumpPage(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: card(reps!),
+          matching: find.byIcon(Icons.more_vert),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.counterManageNoteValues), findsOneWidget);
+      expect(find.text(l10n.deleteCounter), findsOneWidget);
+      expect(find.text(l10n.resetCounter), findsNothing);
+      await tester.runAsync(service.flush);
+      expect(await tester.runAsync(() => db.counterDao.getValue(reps, '')), 5);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
   group('Delete', () {
     testWidgets('confirmed tombstones the counter and its value, and the page '
         'and the service drop it', (tester) async {
