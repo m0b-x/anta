@@ -11,6 +11,7 @@ import '../constants/event_priorities.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_event.dart';
@@ -465,15 +466,10 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
 
   // --- Pickers ------------------------------------------------------------
 
-  /// Before every picker: a name field left focused takes the focus back when
-  /// the picker closes, and the keyboard comes up over a form the user had
-  /// finished typing in.
-  void _blur() => FocusManager.instance.primaryFocus?.unfocus();
-
-  Future<void> _pickCategory() async {
-    _blur();
+  Future<void> _pickCategory(BuildContext anchor) async {
     final picked = await CategoryPickerSheet.pickSingle(
       context,
+      anchor: anchor,
       selectedId: _categoryId,
     );
     if (picked == null || !mounted) return;
@@ -483,10 +479,10 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
     });
   }
 
-  Future<void> _pickLook() async {
-    _blur();
+  Future<void> _pickLook(BuildContext anchor) async {
     final result = await EventLookSheet.show(
       context,
+      anchor: anchor,
       draft: EventLookDraft(
         iconKey: _iconKey,
         colorValue: _colorValue,
@@ -503,7 +499,6 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
   }
 
   Future<void> _pickDescription() async {
-    _blur();
     final initial = _description;
     final result = await EventDescriptionSheet.show(
       context,
@@ -520,12 +515,12 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
     });
   }
 
-  Future<void> _pickStartTime() async {
-    _blur();
+  Future<void> _pickStartTime(BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final duration = _durationMinutes;
     final picked = await TimePadSheet.pick(
       context,
+      anchor: anchor,
       initialMinute: _startMinute,
       title: l10n.eventStartTime,
       caption: duration == null
@@ -538,12 +533,12 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
     setState(() => _startMinute = picked);
   }
 
-  Future<void> _pickEndTime() async {
-    _blur();
+  Future<void> _pickEndTime(BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final end = _startMinute + (_durationMinutes ?? _defaultDurationMinutes);
     final picked = await TimePadSheet.pick(
       context,
+      anchor: anchor,
       initialMinute: end % EventTime.minutesPerDay,
       title: l10n.eventEndTime,
       periodAfter: _startMinute,
@@ -558,12 +553,12 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
     });
   }
 
-  Future<void> _pickRepeat() async {
-    _blur();
+  Future<void> _pickRepeat(BuildContext anchor) async {
     final opened = _repeat;
     final now = DateTime.now();
     final result = await EventRepeatSheet.show(
       context,
+      anchor: anchor,
       draft: opened,
       // A template has no date. The variant shows this one nowhere; it only
       // has to be a day.
@@ -666,7 +661,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
         identifier: SemanticsIds.templateCategory,
         label: l10n.eventCategory,
         value: CalendarCategories.labelOf(category, l10n),
-        onTap: _pickCategory,
+        onOpen: _pickCategory,
       ),
       FormPickerRow(
         glyph: Icons.palette_outlined,
@@ -676,13 +671,13 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
             ? l10n.eventLookCustom
             : l10n.eventLookDefault,
         valueLeading: FormValueDot(color: eventColor),
-        onTap: _pickLook,
+        onOpen: _pickLook,
       ),
       _DescriptionRow(
         name: l10n.eventDescription,
         placeholder: l10n.eventDescriptionAdd,
         preview: _descriptionPreview,
-        onTap: _pickDescription,
+        onOpen: (_) => _pickDescription(),
       ),
     ];
   }
@@ -695,7 +690,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
         identifier: SemanticsIds.templateEnds,
         label: l10n.eventEnds,
         value: l10n.eventEndTimeNone,
-        onTap: _pickEndTime,
+        onOpen: _pickEndTime,
       );
     }
     final end = _startMinute + duration;
@@ -711,7 +706,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
           '${EventTimeFormatter.formatMinute(end, context)}'
           ' · '
           '${EventTimeFormatter.formatDuration(duration, l10n)}',
-      onTap: _pickEndTime,
+      onOpen: _pickEndTime,
       trailingButton: FormTrailingButton(
         icon: Icons.close_rounded,
         tooltip: l10n.eventEndTimeRemove,
@@ -739,7 +734,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
             identifier: SemanticsIds.templateStarts,
             label: l10n.eventStarts,
             value: EventTimeFormatter.formatMinute(_startMinute, context),
-            onTap: _pickStartTime,
+            onOpen: _pickStartTime,
           ),
         ),
         ValueChangeHighlight(
@@ -754,7 +749,7 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
         identifier: SemanticsIds.templateRepeat,
         label: l10n.eventRepeat,
         value: _repeatValue(l10n),
-        onTap: _pickRepeat,
+        onOpen: _pickRepeat,
       ),
     ];
   }
@@ -900,7 +895,10 @@ class _EventTemplateEditorSheetState extends State<EventTemplateEditorSheet> {
         ],
       ),
       body: [
-        Expanded(
+        Flexible(
+          // The phone's sheet is filled; the Mac's panel is as tall as its rows
+          // (F13 of `docs/macos-calendar-forms.md`).
+          fit: MacLayout.active ? FlexFit.loose : FlexFit.tight,
           // Inert while the write is in flight: an edit made now could not
           // reach it, and a picker opened now would be the route the save
           // pops.
@@ -955,13 +953,13 @@ class _DescriptionRow extends FormDividedRow {
   /// The description on one line with its markdown markers dropped, or empty
   /// when there is none.
   final String preview;
-  final VoidCallback onTap;
+  final FormRowOpener onOpen;
 
   const _DescriptionRow({
     required this.name,
     required this.placeholder,
     required this.preview,
-    required this.onTap,
+    required this.onOpen,
   });
 
   @override
@@ -969,6 +967,11 @@ class _DescriptionRow extends FormDividedRow {
 
   @override
   Widget build(BuildContext context) {
+    void open() {
+      settleFormFocus(context);
+      onOpen(context);
+    }
+
     final colorScheme = Theme.of(context).colorScheme;
     final empty = preview.isEmpty;
     final row = ConstrainedBox(
@@ -1016,9 +1019,9 @@ class _DescriptionRow extends FormDividedRow {
       child: Semantics(
         button: true,
         label: empty ? placeholder : '$name, $preview',
-        onTap: onTap,
+        onTap: open,
         child: ExcludeSemantics(
-          child: InkWell(onTap: onTap, child: row),
+          child: InkWell(onTap: open, child: row),
         ),
       ),
     );

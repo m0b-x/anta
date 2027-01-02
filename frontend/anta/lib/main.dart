@@ -661,20 +661,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   /// Publishes a check notification's tap for the Checks page and opens that
   /// page — the publish first, so the page that mounts, or is already up,
-  /// finds it waiting and opens the check once its list has landed. The
-  /// notice only holds a check of the active database; a foreign one still
-  /// lands on the Checks page, with nothing opened.
+  /// finds it waiting and opens the check once its list has landed; on the Mac
+  /// once the way to that page is free
+  /// ([AppNavigator.toCalendarChecksFromPlatform]). The notice only holds a
+  /// check of the active database; a foreign one still lands on the Checks
+  /// page, with nothing opened.
   Future<void> _openCheck(AlertPayload payload) async {
+    VoidCallback? publish;
     try {
-      final manager = await DatabaseManager.getInstance();
-      CheckOpenNotice.instance.publish(
-        payload,
-        activeDatabase: manager.getActiveDatabaseName(),
-      );
+      final database = (await DatabaseManager.getInstance())
+          .getActiveDatabaseName();
+      publish = () =>
+          CheckOpenNotice.instance.publish(payload, activeDatabase: database);
     } catch (e, st) {
       debugPrint('[main] check not opened: $e\n$st');
     }
-    await AppNavigator.toCalendarChecksFromPlatform();
+    await AppNavigator.toCalendarChecksFromPlatform(publish: publish);
   }
 
   /// The session chip's second button and its body tap (OS-5): the event's

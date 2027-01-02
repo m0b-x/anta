@@ -11,6 +11,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_sidebar.dart';
+import 'package:anta/widgets/form_sheet_presenter.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/route_subscription.dart';
 import 'package:anta/widgets/settings_panel.dart';
@@ -382,6 +383,53 @@ void main() {
     }
   });
 
+  testWidgets('a small window opened from a row of the pane stands beside that '
+      'row, in the app\'s window; Esc closes it and not the panel', (
+    tester,
+  ) async {
+    final route = await open(
+      tester,
+      surface: const Size(700, 480),
+      first: _Page(
+        'one',
+        action: Builder(
+          builder: (row) => TextButton(
+            onPressed: () => showFormSheet<void>(
+              row,
+              kind: FormSheetKind.subSheet,
+              anchor: row,
+              builder: (_) =>
+                  const SizedBox(height: 160, child: Text('the small window')),
+            ),
+            child: const Text('a row'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('a row'));
+    await tester.pumpAndSettle();
+    final sheet = find.text('the small window');
+    final popover = ModalRoute.of(tester.element(sheet));
+    expect(popover, isA<FormPopoverRoute<void>>());
+    final card = tester.getRect(id(SemanticsIds.popover));
+    final row = tester.getRect(find.widgetWithText(TextButton, 'a row'));
+    expect(card.overlaps(row), isFalse, reason: 'the row stays in sight');
+    expect(
+      (Offset.zero & const Size(700, 480)).expandToInclude(card),
+      Offset.zero & const Size(700, 480),
+    );
+    expect(
+      card.inflate(ShellMetrics.popoverGap + 1).overlaps(row),
+      isTrue,
+      reason: 'at the row, not in the middle of the window',
+    );
+
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(sheet, findsNothing);
+    expect(route.isActive, isTrue);
+    expect(find.text('page one'), findsOneWidget);
+  });
+
   group('the stack', () {
     testWidgets('what a page opens lies over it in the pane, with a stamp or '
         'without, and a sheet and a dialog over the panel', (tester) async {
@@ -662,6 +710,44 @@ void main() {
       expect(AppNavigator.sharingRequested.value, isTrue);
       expect(find.text('page sync'), findsOneWidget);
       expect(route.isActive, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with a second panel over the first, each is asked, the top '
+        'one first, and either no keeps both', (tester) async {
+      final lower = _Asks(() => false);
+      final first = await open(tester, first: _Page('one', asks: lower));
+      final upper = _Asks(() => false);
+      final second = _Panel(first: _Page('two', asks: upper));
+      unawaited(second.open(shell.navigator));
+      await tester.pumpAndSettle();
+      unawaited(
+        shell.open(overWindowPlace, page: const StubPage('over the panels')),
+      );
+      await tester.pumpAndSettle();
+      Future<void> go() async {
+        unawaited(AppNavigator.popToAncestor(at(tester, 'over the panels')));
+        await tester.pumpAndSettle();
+      }
+
+      void expectAsked(int ofUpper, int ofLower) => expect(
+        (upper.reasons.length, lower.reasons.length),
+        (ofUpper, ofLower),
+      );
+
+      await go();
+      expectAsked(1, 0);
+      upper.answer = () => true;
+      await go();
+      expectAsked(2, 1);
+      expect((first.isActive, second.isActive), (true, true));
+      expect(find.text('page over the panels'), findsOneWidget);
+
+      lower.answer = () => true;
+      await go();
+      expectAsked(2, 2);
+      expect((first.isActive, second.isActive), (false, false));
+      expect(find.text('page root'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

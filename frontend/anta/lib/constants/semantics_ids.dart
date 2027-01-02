@@ -720,6 +720,15 @@ abstract final class SemanticsIds {
   /// The Appearance page's bar title.
   static const String settingsBarAppearance = 'settings-bar-appearance';
 
+  /// The bar titles of the Mac's panes for what the phone asks in
+  /// [languageDialog] and [themeDialog], and one of their choices: a language
+  /// by its code, `system` for the system's; a theme by its mode's name.
+  static const String settingsBarLanguage = 'settings-bar-language';
+  static const String settingsBarTheme = 'settings-bar-theme';
+  static String settingsLanguage(String? code) =>
+      'settings-language-${code ?? 'system'}';
+  static String settingsTheme(String mode) => 'settings-theme-$mode';
+
   /// The settings hub's search field — its own, so a flow typing into the
   /// hub never lands in a page's field left beneath it.
   static const String settingsHubSearch = 'settings-hub-search';
@@ -1236,6 +1245,12 @@ abstract final class SemanticsIds {
   static const String monthYearApply = 'month-year-apply';
   static const String monthYearToday = 'month-year-today';
   static const String monthYearTyped = 'month-year-typed';
+
+  /// The Mac's month/year picker has a year's months in place of the wheels,
+  /// and the typed date always in sight: [monthYearTyped] is its field there.
+  static const String monthYearPrevious = 'month-year-previous';
+  static const String monthYearNext = 'month-year-next';
+  static String monthYearMonth(int month) => 'month-year-month-$month';
 
   /// The description sheet's ✕ and Done (Tier 1, D14) — a guarded form sheet
   /// since then, so a flow that leaves it dirty meets the dialog and needs a

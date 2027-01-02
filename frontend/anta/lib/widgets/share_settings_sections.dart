@@ -21,8 +21,9 @@ typedef ShareRowIdentifier = String Function(String row);
 
 /// "How shared things look": the events' three looks, the notes' two, and
 /// the switch for the sign on what this phone shares. [inert] holds every
-/// row still, undimmed — the page's rows until its first read, when a tap
-/// would write from the shipped value rather than from what is stored.
+/// row still, undimmed, for a finger and for the keys — the page's rows until
+/// its first read, when a tap would write from the shipped value rather than
+/// from what is stored.
 SettingsSectionData shareLookSection(
   AppLocalizations l10n, {
   required ShareLook look,
@@ -32,7 +33,10 @@ SettingsSectionData shareLookSection(
   bool inert = false,
   ShareRowIdentifier? identifier,
 }) {
-  Widget untilLoaded(Widget row) => IgnorePointer(ignoring: inert, child: row);
+  Widget untilLoaded(Widget row) => ExcludeFocus(
+    excluding: inert,
+    child: IgnorePointer(ignoring: inert, child: row),
+  );
   return SettingsSectionData(
     icon: Icons.visibility_rounded,
     title: l10n.shareLookSection,
@@ -89,7 +93,7 @@ SettingsSectionData shareLookSection(
         identifier:
             identifier?.call('mark-mine') ?? SemanticsIds.sharingMarkMine,
         builder: (context, title, description) => untilLoaded(
-          SwitchListTile(
+          settingsSwitchRow(
             value: look.markMine,
             title: title,
             subtitle: description,

@@ -15,10 +15,10 @@ import '../services/app_navigator.dart';
 import '../services/calendar_palette_service.dart';
 import '../services/recurrence_formatter.dart';
 import '../services/settings_service.dart';
-import '../utils/settings_search.dart';
 import '../widgets/fasting_schedule_sheet.dart';
 import '../widgets/fasting_style_sheet.dart';
 import '../widgets/form_rows.dart' show FormCaptionSlot;
+import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
 import '../widgets/unified_app_bars.dart';
 
@@ -244,6 +244,11 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final sections = [
+      _buildTraditionsSection(colorScheme, l10n),
+      _buildPracticeSection(colorScheme, l10n),
+      _buildHowItWorksSection(colorScheme, l10n),
+    ];
 
     return Scaffold(
       backgroundColor: colorScheme.pageGround,
@@ -256,13 +261,9 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : SettingsSectionList(
-                query: SettingsQuery.empty,
+                query: PaneSearch.queryFor(context, sections),
                 listIdentifier: SemanticsIds.fastingSettingsList,
-                sections: [
-                  _buildTraditionsSection(colorScheme, l10n),
-                  _buildPracticeSection(colorScheme, l10n),
-                  _buildHowItWorksSection(colorScheme, l10n),
-                ],
+                sections: sections,
                 collapsedSections: _collapsedSections,
                 onToggleSection: _toggleSection,
               ),
@@ -288,7 +289,7 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
           SettingsEntry(
             title: traditionName,
             identifier: SemanticsIds.fastingTraditionSwitch(tradition.name),
-            builder: (context, title, description) => SwitchListTile(
+            builder: (context, title, description) => settingsSwitchRow(
               value: on,
               // The tradition's own glyph names the row; the look's colour
               // stays on the look sheet, since a row's glyph never previews
@@ -362,7 +363,7 @@ class _FastingSettingsPageState extends State<FastingSettingsPage> {
           ? l10n.fastingOrthodoxGreatFastsDesc
           : l10n.fastingGreatFastsOffDesc,
       identifier: SemanticsIds.fastingGreatFastsSwitch,
-      builder: (context, title, description) => SwitchListTile(
+      builder: (context, title, description) => settingsSwitchRow(
         value: _fastingGreatFasts,
         contentPadding: FormMetrics.settingsRowPadding.copyWith(
           start: FormMetrics.settingsSubRowInset,

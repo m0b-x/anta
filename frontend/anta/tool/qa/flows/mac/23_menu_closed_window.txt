@@ -4,13 +4,18 @@
 #   still there proves nothing.
 # - A folder's row in the list is the second match of its name, after the
 #   sidebar's.
+# - Settings come back with the keys in the real window: what is typed in the
+#   column's field finds Theme, which Return opens.
 # - `window click` refuses a hidden window and goes where a real click goes.
 tap id:sidebar-counters --wait id:settings-bar-counters
 window key cmd+w --expect hidden
 menu Go --has "*Calendar"
-window key cmd+, --wait id:settings-bar-hub
+window key cmd+, --wait id:settings-panel
 window click id:settings-hub-search --expect visible
-window key cmd+[ --wait-gone id:settings-bar-hub
+type "theme"
+expect id:settings-appearance --absent id:settings-hub-row-settings
+window key enter --wait id:settings-bar-theme
+window key escape --wait-gone id:settings-panel
 window close
 menu Go --choose "Calendar"
 wait id:calendar-month-title

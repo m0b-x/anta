@@ -583,8 +583,19 @@ class LineBasedMarkdownBuilder {
 
   /// Dispose all resources - call when builder is no longer needed
   void dispose() {
+    _isDisposed = true;
     clearCache();
   }
+
+  bool _isDisposed = false;
+
+  /// [tap], which names a place in the text, for as long as that is the one
+  /// prepared. What was drawn of it stays on the screen until the next frame and
+  /// goes on answering, disposed or not, while another text has something else
+  /// in that place.
+  VoidCallback _whilePrepared(VoidCallback tap) => () {
+    if (!_isDisposed) tap();
+  };
 
   /// Get the relative height scale for each line in a chunk.
   /// Returns a list of scales representing actual rendered height ratios.
@@ -926,7 +937,9 @@ class LineBasedMarkdownBuilder {
     TapGestureRecognizer? checkboxRecognizer;
     if (onCheckboxTap != null) {
       _checkboxRecognizers[lineIndex] ??= TapGestureRecognizer()
-        ..onTap = () => onCheckboxTap!(bracketStart, bracketEnd, marked);
+        ..onTap = _whilePrepared(
+          () => onCheckboxTap!(bracketStart, bracketEnd, marked),
+        );
       checkboxRecognizer = _checkboxRecognizers[lineIndex];
     }
 
@@ -1243,8 +1256,9 @@ class LineBasedMarkdownBuilder {
         if (onCheckboxTap != null) {
           recognizer = _checkboxRecognizers[lineIndex] ??=
               TapGestureRecognizer()
-                ..onTap = () =>
-                    onCheckboxTap!(bracketStart, bracketStart + 3, marked);
+                ..onTap = _whilePrepared(
+                  () => onCheckboxTap!(bracketStart, bracketStart + 3, marked),
+                );
         }
         marker = TextSpan(
           text: '${taskGlyph(item.state)} ',
@@ -1627,7 +1641,8 @@ class LineBasedMarkdownBuilder {
       );
       if (onMoneyTap != null) {
         final recognizer = _linkRecognizers['money:$lineIndex'] ??=
-            TapGestureRecognizer()..onTap = () => onMoneyTap!(lineIndex);
+            TapGestureRecognizer()
+              ..onTap = _whilePrepared(() => onMoneyTap!(lineIndex));
         pill = _attachRecognizer(pill as TextSpan, recognizer);
       }
       return pill;
@@ -2616,7 +2631,7 @@ class LineBasedMarkdownBuilder {
     final absEnd = contentStart + ghost.end;
     final cacheKey = 'ghost:$absStart:$absEnd';
     final recognizer = _linkRecognizers[cacheKey] ??= TapGestureRecognizer()
-      ..onTap = () => onGhostTap!(absStart, absEnd);
+      ..onTap = _whilePrepared(() => onGhostTap!(absStart, absEnd));
     _ghostRecognizers.add(recognizer);
     return _attachRecognizer(span, recognizer);
   }

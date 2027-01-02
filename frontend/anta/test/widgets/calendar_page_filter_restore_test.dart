@@ -48,6 +48,7 @@ void main() {
   late AppDatabase testDb;
   late _HeldRead gate;
   late SettingsService settings;
+  late _OnFilters filtersHeard;
 
   setUpAll(() async {
     tempDir = await Directory.systemTemp.createTemp('anta_filter_restore');
@@ -85,7 +86,11 @@ void main() {
 
     final service = await CalendarEventService.getInstance();
     await service.tombstoneAll();
+    // A bloc keeps the observer it was made under.
+    final observer = Bloc.observer;
+    Bloc.observer = filtersHeard = _OnFilters();
     bloc = CalendarBloc(service: service);
+    Bloc.observer = observer;
     await dispatch(const LoadCalendarEvents());
     final now = DateTime.now();
     await dispatch(
@@ -210,6 +215,36 @@ void main() {
     expect((await stored()).showHolidays, isFalse);
   });
 
+  testWidgets('a filter pressed just before a switch of database is not '
+      'written into the one switched to', (tester) async {
+    await pumpCalendar(tester);
+    await pumpFrames(tester);
+    final other = await openTestDatabase();
+    addTearDown(other.close);
+    await tapId(tester, SemanticsIds.calendarFilterOpen);
+    await tapId(tester, SemanticsIds.filterHolidays);
+
+    filtersHeard.act = () {
+      filtersHeard.act = null;
+      SettingsService.reset();
+      scheduleMicrotask(() {
+        SettingsService.forTesting(other);
+        DatabaseLifecycle.notifyDatabaseOpened(DatabaseLifecycle.newIdentity());
+      });
+    };
+    await tapId(tester, SemanticsIds.filterApply);
+    expect(shown().showHolidays, isFalse);
+    // The settings open again on real time.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await pumpFrames(tester);
+
+    final there = await SettingsService.getInstance();
+    expect(await there.getCalendarGridFilters(), CalendarGridFilters.none);
+    expect(await stored(), CalendarGridFilters.none);
+  });
+
   testWidgets('with no change the stored set is restored as it was', (
     tester,
   ) async {
@@ -220,6 +255,17 @@ void main() {
 
     expect(shown(), restored);
   });
+}
+
+/// Runs [act] in the turn in which a filter is pressed.
+class _OnFilters extends BlocObserver {
+  VoidCallback? act;
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (event is ChangeCalendarFilters) act?.call();
+  }
 }
 
 /// Delivers one setting's read late: the select runs at once, so its answer is

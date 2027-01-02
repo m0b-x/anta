@@ -18,7 +18,10 @@ import '../widgets/settings_section_list.dart';
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
 
-/// Developer options page for debugging features
+/// Developer options page for debugging features.
+///
+/// On the Mac it keeps its own search field beside the panel's: a debugging
+/// page of many flags, whose names the column does not know.
 class DeveloperOptionsPage extends StatefulWidget {
   const DeveloperOptionsPage({super.key});
 
@@ -140,6 +143,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
             : ListenableBuilder(
                 listenable: devOptions,
                 builder: (context, _) {
+                  final sections = _buildSections(l10n, devOptions);
                   return Column(
                     children: [
                       Padding(
@@ -154,10 +158,14 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
                       ),
                       Expanded(
                         child: SettingsSectionList(
-                          query: _query,
+                          query: PaneSearch.queryFor(
+                            context,
+                            sections,
+                            own: _query,
+                          ),
                           style: SettingsSectionStyle.compact,
                           listIdentifier: SemanticsIds.developerOptionsList,
-                          sections: _buildSections(l10n, devOptions),
+                          sections: sections,
                           header: [_buildWarningBanner(l10n, colorScheme)],
                           footer: [
                             AutomationId(
@@ -242,7 +250,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
         title: title,
         description: description,
         identifier: SemanticsIds.developerOption(optionKey),
-        builder: (context, titleWidget, descriptionWidget) => SwitchListTile(
+        builder: (context, titleWidget, descriptionWidget) => settingsSwitchRow(
           title: titleWidget,
           subtitle: descriptionWidget,
           value: value,

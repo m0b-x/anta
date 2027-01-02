@@ -30,6 +30,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/pairing_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
+import 'package:anta/services/sync/sync_cadence.dart';
 import 'package:anta/services/sync/sync_gateway.dart' show SyncSpaceRef;
 import 'package:anta/utils/auth_error.dart';
 import 'package:anta/utils/data_notice.dart';
@@ -43,6 +44,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 
 /// An account whose sign-in fails offline, the way to the failure row and
@@ -972,6 +974,40 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+
+    testWidgets('the Mac\'s words: what is received leaves this Mac, and a '
+        'sync by hand is a click', (tester) async {
+      await boot(user: userA, paired: true, overview: holding);
+      await tapRow(tester, SemanticsIds.sharingSyncStop);
+      await settle(tester, rounds: 4);
+      expect(
+        find.text(
+          '${l10n.syncStopConfirmBody} '
+          '${l10n.syncStopReceivedLineMac(userB.displayName!)}',
+        ),
+        findsOneWidget,
+      );
+      await answerDialog(tester, SemanticsIds.sheetCancel);
+
+      syncBloc!.show(
+        const SyncSignedIn(
+          userA,
+          status: SyncStatus(
+            binding: SyncBinding(
+              spaceId: 'space-1',
+              ownerUid: 'uid-a',
+              accountUid: 'uid-a',
+            ),
+            cadence: SyncCadence.manual,
+          ),
+        ),
+      );
+      await settle(tester, rounds: 4);
+      expect(rowLines(tester), contains(l10n.syncAutomaticOffDescMac));
+      expect(rowLines(tester), isNot(contains(l10n.syncAutomaticOffDesc)));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, variant: const MacLayoutVariant());
 
     testWidgets('never paired, asked before the pairing has loaded: today\'s '
         'dialog once it has, with nothing read', (tester) async {

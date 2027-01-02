@@ -639,8 +639,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (state.note.id != widget.noteId) return;
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
-                _adoptShareFlags(state.note.metadata);
-                _followLoadedRow(state.note.metadata);
+                // The row of a note that is gone says nothing of the one that
+                // keeps its text.
+                if (_shows(state.note.id)) {
+                  _adoptShareFlags(state.note.metadata);
+                  _followLoadedRow(state.note.metadata);
+                }
                 unawaited(_adoptFirstLoad(state.note.content ?? ''));
               } else if (state is OptimizedNoteError &&
                   state.errorType == NoteErrorType.notFound) {
@@ -650,6 +654,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (state.noteId != widget.noteId) return;
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
+                // Kept as another note by now, or about to be: the page goes on
+                // with that one.
+                if (!_shows(state.noteId!) || _holdsDeletedNotesText) {
+                  unawaited(_adoptFirstLoad(''));
+                  return;
+                }
                 _goneAtLoad = true;
                 _leaveRemotelyDeleted(
                   NoteChange(
@@ -657,6 +667,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                     noteId: state.noteId!,
                   ),
                 );
+              } else if (state is OptimizedNoteError &&
+                  state.noteId != null &&
+                  state.noteId == widget.noteId &&
+                  _awaitingContentLoad) {
+                _hasLoadFailed = true;
+                _showTextTold();
               }
             },
           ),
@@ -972,6 +988,31 @@ class _Arrival {
   /// Nobody announced it: a page that lay over this one stored the text, and
   /// the row held it on the way back. What is said of it names no other device.
   final bool isFromHere;
+
+  /// This one in the place of [earlier], whose text it takes on where it brings
+  /// none: a note that was moved after a merge is announced without one, and
+  /// what the merge brought is in it still.
+  _Arrival over(_Arrival? earlier) {
+    final text = earlier?.change.remoteContent;
+    if (change.remoteContent != null ||
+        text == null ||
+        earlier!.change.noteId != change.noteId) {
+      return this;
+    }
+    return _Arrival(
+      NoteChange(
+        type: change.type,
+        noteId: change.noteId,
+        folderId: change.folderId,
+        note: change.note,
+        remote: change.remote,
+        remoteContent: text,
+      ),
+      claimed: claimed,
+      since: since,
+      isFromHere: isFromHere,
+    );
+  }
 }
 
 /// A page as a merge into its note was stored.
@@ -979,10 +1020,10 @@ class _AtMerge {
   _AtMerge(NoteSaveCoordinator saves)
     : writes = saves.bodyWrites,
       landings = saves.bodyLandings,
-      basedOn = [saves.savedContentNow];
+      _savedThen = saves.savedContentNow;
 
   /// For a page opened since: all it writes comes after the merge.
-  _AtMerge.before() : writes = 0, landings = 0, basedOn = [];
+  _AtMerge.before() : writes = 0, landings = 0;
 
   /// [NoteSaveCoordinator.bodyWrites] then: one sent out later is over the
   /// merge for certain.
@@ -993,17 +1034,35 @@ class _AtMerge {
   /// so. The merge found that one's text unsaved, and was claimed.
   final int landings;
 
-  /// The texts the page's own is based on, each as something that knows it: the
-  /// one it had last loaded or saved then, and those it has read from the note
-  /// since.
-  final List<bool Function(String content)> basedOn;
+  /// Knows the text the page had last loaded or saved then. None once it has
+  /// taken another one over: that one was the note's, as a page above had stored
+  /// it, and a merge that goes back to this one has news.
+  bool Function(String content)? _savedThen;
 
-  /// Whether a merge that brings [text] is no news to the page: it changed
-  /// something else, or was read before it was told of. An imported note may
-  /// hold a text under other line endings than the editor.
+  /// Each knows a text the page has read from the note since, and shows or has
+  /// filed.
+  final List<bool Function(String content)> _readSince = [];
+
+  /// The page has taken over the text that [isIt] knows.
+  void tookOver(bool Function(String content) isIt) {
+    _savedThen = null;
+    _readSince.add(isIt);
+  }
+
+  /// The page has found [text] in the note, and files it beside its own.
+  void found(String text) =>
+      _readSince.add((content) => isSameText(content, text));
+
+  /// Whether a merge that brings [text] is no news to the page, whose own is
+  /// based on that: it changed something else, or was read before it was told
+  /// of. An imported note may hold a text under other line endings than the
+  /// editor.
   bool isBasedOn(String text) {
     final asEdited = withEditorLineEndings(text);
-    return basedOn.any((isIt) => isIt(text) || isIt(asEdited));
+    return [
+      ?_savedThen,
+      ..._readSince,
+    ].any((isIt) => isIt(text) || isIt(asEdited));
   }
 }
 

@@ -879,7 +879,7 @@ void main() {
                 child: CalendarMonthHeader(
                   month: SeatedCalendar.june,
                   net: (text: 'Δ +1,250.00', color: Colors.green),
-                  onPickDate: () {},
+                  onPickDate: (_) {},
                   onPrevious: () {},
                   onToday: () {},
                   onNext: () {},

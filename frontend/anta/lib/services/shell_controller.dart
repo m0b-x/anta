@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemSound, SystemSoundType;
 import 'package:flutter/widgets.dart';
 
 import '../models/nav_destination.dart';
@@ -249,6 +250,11 @@ class ShellController extends ChangeNotifier {
        _places = places,
        _list = const [],
        _detail = _entriesOf(road, ShellColumn.detail);
+
+  /// The system's alert sound, for a road that cannot go and has no question
+  /// that says why (G34 of `docs/macos-settings.md`).
+  static void soundRefusal() =>
+      unawaited(SystemSound.play(SystemSoundType.alert));
 
   /// The pages of [road], each opened from [column] but for the first.
   static List<ColumnEntry> _entriesOf(
@@ -808,9 +814,10 @@ class ShellController extends ChangeNotifier {
     Route<dynamic>? from,
   }) {
     final askedOver = takesSections ? null : from;
-    if (_hasEnded || !(askedOver?.isCurrent ?? takesSections)) {
-      return Future<bool>.value(false);
-    }
+    final isClear = askedOver == null
+        ? takesSections
+        : askedOver.isCurrent || isAskingOver(askedOver);
+    if (_hasEnded || !isClear) return Future<bool>.value(false);
     _revision++;
     final left = Completer<bool>();
     _move(
@@ -834,6 +841,20 @@ class ShellController extends ChangeNotifier {
       ),
     );
     return left.future;
+  }
+
+  /// [takesSections] for a road that starts on [route], which lies over the
+  /// panel: whether nothing lies over that but the question of a page that one
+  /// before it waits for ([leaveAll]).
+  bool isAskingOver(Route<dynamic> route) {
+    final asked = _asked;
+    if (asked == null || !identical(_pending?.askedOver, route)) return false;
+    return asked.isAllOver(
+      route,
+      beneath: AppNavigator.routeObserver.mountedRoutes
+          .takeWhile((mounted) => !identical(mounted, route))
+          .toSet(),
+    );
   }
 
   /// The panel has left the window, whatever took it, and its pages with it:

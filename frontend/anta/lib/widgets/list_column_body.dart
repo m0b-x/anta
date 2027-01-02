@@ -5,6 +5,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../controllers/list_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import 'focus_ring.dart';
 
@@ -56,7 +57,12 @@ class ListColumnBody extends StatelessWidget {
 
 /// The line over [child] while it is scrolled, taking no room of it, so that
 /// nothing moves as it comes and goes: for any page of the Mac under a toolbar,
-/// whose [child] scrolls by [controller] and takes all the room there is.
+/// whose [child] scrolls by [controller]. Off the Mac layout this is [child]
+/// alone.
+///
+/// It takes all the room there is, so its height has to be bounded: straight in
+/// a `Column` or in another scroll its layout throws, and there it goes in an
+/// `Expanded`.
 class ScrollEdge extends StatefulWidget {
   const ScrollEdge({
     super.key,
@@ -116,31 +122,34 @@ class _ScrollEdgeState extends State<ScrollEdge> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      NotificationListener<ScrollMetricsNotification>(
-        onNotification: _onMetrics,
-        child: ScrollbarTheme(
-          data: ShellMetrics.rowsScrollbar,
-          child: widget.child,
+  Widget build(BuildContext context) {
+    if (!MacLayout.active) return widget.child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: _onMetrics,
+          child: ScrollbarTheme(
+            data: ShellMetrics.rowsScrollbar,
+            child: widget.child,
+          ),
         ),
-      ),
-      if (_isScrolled)
-        Align(
-          alignment: Alignment.topCenter,
-          child: IgnorePointer(
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.rowDivider,
-              child: const SizedBox(
-                width: double.infinity,
-                height: ShellMetrics.columnHairline,
+        if (_isScrolled)
+          Align(
+            alignment: Alignment.topCenter,
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.rowDivider,
+                child: const SizedBox(
+                  width: double.infinity,
+                  height: ShellMetrics.columnHairline,
+                ),
               ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// The folders above the one a list shows, under the list's toolbar: a line of

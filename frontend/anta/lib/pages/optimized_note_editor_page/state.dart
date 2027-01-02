@@ -293,6 +293,10 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// the Mac's shell the bloc is the page's own, and no other's answer comes.
   bool _awaitingContentLoad = false;
 
+  /// Whether that answer was that the text could not be read. It is awaited
+  /// still: another page's load of the same note fills this one too.
+  bool _hasLoadFailed = false;
+
   /// The folder the note lives in *now*: `widget.folderId` until the note is
   /// moved, from the page's own menu or, in a column, in the list beside it,
   /// which is why it is not read straight off the widget.
@@ -473,4 +477,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   // What a first load has to make good, which the remote-change mixin defines
   // further down.
   void _catchUpWithMerges();
+  String _firstTextOver(String loaded);
+
+  // And what a re-read has to know of.
+  String? get _deletedElsewhere;
 }
