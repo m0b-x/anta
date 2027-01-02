@@ -8,6 +8,8 @@ import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../services/app_navigator.dart';
+import '../services/quit_guard.dart';
+import '../utils/own_route.dart';
 import 'app_dialogs.dart';
 import 'form_rows.dart';
 
@@ -56,6 +58,14 @@ Future<CounterFormResult?> showCounterFormDialog(
   // What a counter is called, or empty while the form has no name for it:
   // Save used to close the form then, and keep nothing (K28).
   String name() => nameController.text.trim();
+
+  ({String name, String start, String step, CounterScope scope}) shown() => (
+    name: nameController.text,
+    start: startController.text,
+    step: stepController.text,
+    scope: scope,
+  );
+  final opened = shown();
 
   final result = await showDialog<bool>(
     context: context,
@@ -222,7 +232,11 @@ Future<CounterFormResult?> showCounterFormDialog(
             ),
           ],
         );
-        return isMac ? _ReturnSaves(onSave: save, child: dialog) : dialog;
+        if (!isMac) return dialog;
+        return _AsksAtQuit(
+          isClean: () => shown() == opened,
+          child: _ReturnSaves(onSave: save, child: dialog),
+        );
       },
     ),
   );
@@ -250,6 +264,55 @@ ButtonStyle _macSwitchStyle(ThemeData theme) => ButtonStyle(
     ),
   ),
 );
+
+/// Has a quit of the Mac app ask the form in [child] first, unless it
+/// [isClean].
+class _AsksAtQuit extends StatefulWidget {
+  const _AsksAtQuit({required this.isClean, required this.child});
+
+  final ValueGetter<bool> isClean;
+  final Widget child;
+
+  @override
+  State<_AsksAtQuit> createState() => _AsksAtQuitState();
+}
+
+class _AsksAtQuitState extends State<_AsksAtQuit> {
+  late final VoidCallback _releaseQuit;
+
+  /// By the route too: a form that was popped stays mounted as it plays out.
+  bool get _isGone => !mounted || ModalRoute.of(context)?.isActive == false;
+
+  @override
+  void initState() {
+    super.initState();
+    _releaseQuit = QuitGuard.instance.register(
+      isGone: () => _isGone,
+      isClean: () => widget.isClean(),
+      isFrontmost: () => ModalRoute.of(context)?.isCurrent ?? true,
+      close: () => leaveOwnRoute(context, false),
+      ask: _askBeforeQuit,
+    );
+  }
+
+  @override
+  void dispose() {
+    _releaseQuit();
+    super.dispose();
+  }
+
+  /// Only its answer is a yes, and not the form gone: something else may close
+  /// both.
+  Future<bool> _askBeforeQuit() async {
+    final discard = await AppDialogs.confirmDiscard(context);
+    if (!discard || _isGone || !mounted) return false;
+    leaveOwnRoute(context, false);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 /// On the Mac, has Return in a field of [child] save, and ⌘↩ anywhere in it;
 /// with the keys on nothing Return does too. A button keeps its own, and a

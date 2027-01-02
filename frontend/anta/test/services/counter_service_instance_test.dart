@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 
 /// Which `CounterService` answers: the singleton is published only once it
 /// is whole, never over a database a switch overtook, and the app root asks
@@ -70,6 +73,26 @@ void main() {
       expect(CounterService.instanceOrNull, same(service));
       expect(service.getGlobalValue(sets), 3);
       expect(await CounterService.getInstance(), same(service));
+    });
+
+    test('on the Mac a quit waits for what is counted, and no more for an '
+        'instance that was replaced', () async {
+      MacLayout.debugActive = true;
+      final unsaved = UnsavedWorkRegistry();
+      GetIt.I.registerSingleton(unsaved);
+      addTearDown(() {
+        MacLayout.debugActive = null;
+        return GetIt.I.reset();
+      });
+      final service = await CounterService.getInstance();
+      await service.incrementGlobal(sets);
+      expect(unsaved.hasUnwritten, isTrue);
+
+      CounterService.reset();
+      expect(unsaved.hasUnwritten, isFalse);
+      await service.incrementGlobal(sets);
+      expect(unsaved.hasUnwritten, isFalse);
+      await service.flush();
     });
 
     // Last in the group: it closes the database the others share, which the

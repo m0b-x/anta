@@ -5,11 +5,14 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
 
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/counter.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/unsaved_work_registry.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -530,6 +533,40 @@ void main() {
     await counters.flush();
     expect(await failing.counterDao.getValue(sets, ''), 4);
   });
+
+  for (final (mac, what) in [
+    (true, 'on the Mac a quit is told of it'),
+    (false, 'off the Mac nobody is'),
+  ]) {
+    test('a flush that fails: $what', () async {
+      MacLayout.debugActive = mac;
+      final unsaved = UnsavedWorkRegistry();
+      GetIt.I.registerSingleton(unsaved);
+      addTearDown(() {
+        MacLayout.debugActive = null;
+        return GetIt.I.reset();
+      });
+      final writes = _FailCounterValueWrites();
+      final failing = await openTestDatabase(interceptor: writes);
+      addTearDown(failing.close);
+      final counters = await CounterService.forTesting(failing);
+      final sets = await counters.addCounter(name: 'Sets', startValue: 3);
+      expect(unsaved.hasUnwritten, isFalse);
+
+      writes.armed = true;
+      await counters.incrementGlobal(sets);
+      expect(unsaved.hasUnwritten, mac);
+      // Neither throws: the timer tries again.
+      await counters.flush();
+      await unsaved.flushAll(isQuit: true);
+      expect(unsaved.hasUnwritten, mac);
+
+      writes.armed = false;
+      await counters.flush();
+      expect(unsaved.hasUnwritten, isFalse);
+      expect(await failing.counterDao.getValue(sets, ''), 4);
+    });
+  }
 
   test('a flush a locked database refused keeps the tap for the next one '
       '(A6 review R107)', () async {

@@ -126,6 +126,31 @@ void main() {
     expect(flushes, 1);
   });
 
+  test('what is not finished is flushed by a quit alone, and is unwritten '
+      'until then', () async {
+    final registry = UnsavedWorkRegistry();
+    final order = <String>[];
+    final leave = registry.registerHolder(
+      () async => order.add('unfinished'),
+      isWritten: () => false,
+      onlyAtQuit: true,
+    );
+    registry.register(() async => order.add('note'));
+
+    await registry.flushAll();
+    expect(order, ['note']);
+    expect(registry.hasUnwritten, isTrue);
+
+    await registry.flushAll(isQuit: true);
+    expect(order, ['note', 'note', 'unfinished']);
+
+    leave();
+    leave();
+    await registry.flushAll(isQuit: true);
+    expect(order, ['note', 'note', 'unfinished', 'note']);
+    expect(registry.hasUnwritten, isFalse);
+  });
+
   test('an owner that throws when asked is taken to hold something, and costs '
       'the others nothing', () {
     final registry = UnsavedWorkRegistry();

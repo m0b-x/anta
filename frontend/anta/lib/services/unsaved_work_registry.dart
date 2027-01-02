@@ -22,6 +22,9 @@ class UnsavedWorkRegistry {
   /// that compare equal, and one leaving must not take the other's out.
   final Map<Object, UnsavedWorkFlush> _flushes = {};
 
+  /// Those that only a quit runs; see [registerHolder].
+  final Map<Object, UnsavedWorkFlush> _quitFlushes = {};
+
   final Map<Object, ValueGetter<bool>> _written = {};
 
   /// Adds [flush] to what [flushAll] waits for, until the returned function
@@ -34,12 +37,22 @@ class UnsavedWorkRegistry {
 
   /// [register] for an owner that can say whether all it holds is stored:
   /// [isWritten] is what [hasUnwritten] asks it.
+  ///
+  /// [onlyAtQuit] is for what its user has not finished: a window that hides
+  /// leaves that as it is, and a quit, which cannot, runs [flush].
   VoidCallback registerHolder(
     UnsavedWorkFlush flush, {
     required ValueGetter<bool> isWritten,
+    bool onlyAtQuit = false,
   }) {
-    final leave = register(flush);
     final key = Object();
+    final VoidCallback leave;
+    if (onlyAtQuit) {
+      _quitFlushes[key] = flush;
+      leave = () => _quitFlushes.remove(key);
+    } else {
+      leave = register(flush);
+    }
     _written[key] = isWritten;
     return () {
       leave();
@@ -68,11 +81,16 @@ class UnsavedWorkRegistry {
   ///
   /// Never throws, and does not say what failed: an owner whose write failed
   /// still holds the work and reports it on its own surface.
-  Future<void> flushAll() async {
+  ///
+  /// [isQuit] is for the flush the app ends after; any other leaves it running.
+  Future<void> flushAll({bool isQuit = false}) async {
     final asked = <Object>{};
     while (true) {
       final due = [
-        for (final MapEntry(:key, value: flush) in _flushes.entries)
+        for (final MapEntry(:key, value: flush) in {
+          ..._flushes,
+          if (isQuit) ..._quitFlushes,
+        }.entries)
           if (asked.add(key)) flush,
       ];
       if (due.isEmpty) return;

@@ -57,7 +57,7 @@ Future<AppExitResponse> flushBeforeAppExit({
   Duration limit = AppConstants.appExitFlushLimit,
 }) async {
   Future<void> flush() async {
-    await unsavedWork.flushAll();
+    await unsavedWork.flushAll(isQuit: true);
     await flushEach(afterwards);
   }
 

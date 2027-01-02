@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/counter.dart';
+import 'package:anta/services/mac_window.dart';
+import 'package:anta/services/quit_guard.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/counter_form_dialog.dart';
 
@@ -421,6 +426,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(answers, isEmpty);
       expect(reason("Step can't be 0"), findsOneWidget);
+    });
+
+    group('a quit', () {
+      Finder question() =>
+          find.bySemanticsIdentifier(SemanticsIds.unsavedDialog);
+
+      /// With a window that answers, for it comes forward before the question.
+      Future<List<bool>> quit(WidgetTester tester) async {
+        const channel = MethodChannel(MacWindow.channelName);
+        final messenger = tester.binding.defaultBinaryMessenger
+          ..setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final answers = <bool>[];
+        unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+        await tester.pumpAndSettle();
+        return answers;
+      }
+
+      testWidgets('passes a form nobody touched, unasked', (tester) async {
+        await openMac(tester, existing: laps);
+        expect(await quit(tester), [true]);
+        expect(question(), findsNothing);
+        expect(find.text('Edit Counter'), findsOneWidget);
+      });
+
+      for (final (what, change) in <(String, WidgetTesterCallback)>[
+        ('a name typed', (tester) => type(tester, 'Counter Name', 'Sets')),
+        ('a step typed', (tester) => type(tester, 'Step', '5')),
+        ('another scope', (tester) => tester.tap(find.text('Per Note'))),
+      ]) {
+        testWidgets('asks over $what, and goes once it is given up', (
+          tester,
+        ) async {
+          await openMac(tester, existing: laps);
+          await change(tester);
+          await tester.pump();
+
+          final stays = await quit(tester);
+          expect(question(), findsOneWidget);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.unsavedKeepEditing),
+          );
+          await tester.pumpAndSettle();
+          expect(stays, [false]);
+          expect(find.text('Edit Counter'), findsOneWidget);
+          expect(answers, isEmpty);
+
+          final goes = await quit(tester);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.unsavedDiscard),
+          );
+          await tester.pumpAndSettle();
+          expect(goes, [true]);
+          expect(find.text('Edit Counter'), findsNothing);
+          expect(answers, [null]);
+          expect(QuitGuard.instance.isEmpty, isTrue);
+        });
+      }
     });
 
     testWidgets('its fields are 36 high and its switch 28', (tester) async {

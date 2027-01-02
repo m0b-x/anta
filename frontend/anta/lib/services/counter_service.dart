@@ -4,14 +4,17 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:flutter/foundation.dart';
+import 'package:get_it/get_it.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
 import 'package:uuid/uuid.dart';
 
 import '../constants/json_keys.dart';
+import '../core/mac_layout.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../database/daos/counter_dao.dart';
 import '../models/counter.dart';
+import 'unsaved_work_registry.dart';
 
 export '../database/database.dart' show CounterValueRow;
 
@@ -69,6 +72,13 @@ class CounterService {
 
   Timer? _flushTimer;
   static const _flushDelay = Duration(milliseconds: 300);
+
+  /// Ends the wait of a quit for the changes above; null while there is none.
+  VoidCallback? _releaseQuit;
+
+  /// Whether another instance has taken this one's place, over a database that
+  /// is closed: nothing it still holds can be written any more.
+  bool _isReplaced = false;
 
   /// The tail of the flush / reload queue: a reload that read the table
   /// before a flush wrote it would otherwise put the older value back in
@@ -172,7 +182,11 @@ class CounterService {
 
   static void reset() {
     _generation++;
-    _instance?._flushTimer?.cancel();
+    if (_instance case final replaced?) {
+      replaced._flushTimer?.cancel();
+      replaced._isReplaced = true;
+      replaced._endQuitWait();
+    }
     _instance = null;
     _opening = null;
   }
@@ -245,8 +259,30 @@ class CounterService {
   // ---------------------------------------------------------------------------
 
   void _scheduleDirtyFlush() {
+    _holdQuit();
     _flushTimer?.cancel();
     _flushTimer = Timer(_flushDelay, () => unawaited(_serialized(_flushDirty)));
+  }
+
+  /// Has a quit of the Mac app wait until the table has what is pending, and ask
+  /// where it could not take it: [flush] does not say so, for its callers hold
+  /// nothing to write again. Off the Mac nobody is told.
+  void _holdQuit() {
+    if (_releaseQuit != null ||
+        _isReplaced ||
+        !MacLayout.active ||
+        !GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
+      return;
+    }
+    _releaseQuit = GetIt.I<UnsavedWorkRegistry>().registerHolder(
+      flush,
+      isWritten: () => false,
+    );
+  }
+
+  void _endQuitWait() {
+    _releaseQuit?.call();
+    _releaseQuit = null;
   }
 
   /// A tap or a decrement: [delta] on top of whatever the value is when it
@@ -283,7 +319,10 @@ class CounterService {
     };
     _dirtyGlobalValues.clear();
     _dirtyNoteValues.clear();
-    if (pending.isEmpty) return;
+    if (pending.isEmpty) {
+      _endQuitWait();
+      return;
+    }
 
     try {
       final written = <(String, String), int>{};
@@ -319,6 +358,9 @@ class CounterService {
         } else if (_noteValuesCache[nid] case final cache?) {
           cache[cid] = _dirtyNoteValues[(cid, nid)]?.over(value) ?? value;
         }
+      }
+      if (_dirtyGlobalValues.isEmpty && _dirtyNoteValues.isEmpty) {
+        _endQuitWait();
       }
     } catch (e) {
       debugPrint('[CounterService] Flush error: $e');
