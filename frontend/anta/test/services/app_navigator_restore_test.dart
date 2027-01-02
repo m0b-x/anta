@@ -503,8 +503,11 @@ void main() {
   group('on the Mac', () {
     /// The launch's own seat for the replay: the shell mounted, nothing over
     /// it. Only the routes pushed after it count.
-    Future<ShellHarness> launch(WidgetTester tester) async {
-      final shell = ShellHarness(history: history);
+    Future<ShellHarness> launch(
+      WidgetTester tester, {
+      Map<Enum, PlaceRule> places = const {},
+    }) async {
+      final shell = ShellHarness(history: history, places: places);
       await shell.pump(tester);
       shell.routes.pushed.clear();
       return shell;
@@ -640,6 +643,25 @@ void main() {
       // Opened from a section that is no list: its own comes with it.
       await expectRoad([calendarPlace, week], [winter, week]);
       await expectRoad([calendarPlace, monday], [winter, week, monday]);
+      // So is Charts, whose list holds no notes; a phone leaves the chart too,
+      // where the folder was opened from a note over it.
+      const chartsPlace = NavDestination(NavDestinationKind.charts);
+      final chart = (await tester.runAsync(
+        () async => (await ChartService.forTesting(db)).create(
+          SavedChart(
+            id: '',
+            name: 'Weight',
+            source: const NotesChartSource(noteIds: ['n1']),
+            series: const [ChartSeries(name: 'Weight', key: 'kg')],
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+        ),
+      ))!;
+      await expectRoad([chartsPlace, week], [winter, week]);
+      await expectRoad(
+        [chartsPlace, NavDestination.chart(chartId: chart.id), week],
+        [winter, week],
+      );
       // The phone's, with every folder on the way.
       await expectRoad(chain, [winter, week, monday]);
 
@@ -807,6 +829,25 @@ void main() {
       expect(after.controller.section, section);
       expect(listOf(after), isEmpty);
       expect(detailOf(after), [section]);
+      await teardownApp(tester);
+    });
+
+    testWidgets('a place without a seat replays as a route over the shell', (
+      tester,
+    ) async {
+      const alerts = NavDestination(NavDestinationKind.alerts);
+      await settings.saveLastLocationStack(const [allNotesPlace, alerts]);
+      final shell = await launch(
+        tester,
+        places: {NavDestinationKind.alerts: (_) => PagePlace.root},
+      );
+
+      await restore(tester);
+
+      expect(listOf(shell), [allNotesPlace]);
+      expect(detailOf(shell), isEmpty);
+      expect(pushedOver(shell), [alerts]);
+
       await teardownApp(tester);
     });
 

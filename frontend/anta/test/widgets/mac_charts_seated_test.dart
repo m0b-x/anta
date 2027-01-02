@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,19 +9,27 @@ import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/controllers/note_chart_door.dart';
+import 'package:anta/database/database.dart' show Note;
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_note_readings.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/pages/charts_page.dart';
+import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/pages/search_results_page.dart';
+import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/column_empty_state.dart';
+import 'package:anta/widgets/note_row.dart';
 import 'package:anta/widgets/shell_search_field.dart';
 import 'package:anta/widgets/toolbar_ends.dart';
 
@@ -90,9 +99,9 @@ void main() {
     chartBloc: blocs[chart.id],
     chartsBloc: charts,
     flow: FakeChartSetupFlow(),
-    openNote: (context, source) async {
+    openNote: (context, source) {
       opened.add(source);
-      return true;
+      return AppNavigator.toNoteById(context, source.noteId);
     },
   );
 
@@ -238,6 +247,25 @@ void main() {
         expect(none, findsOneWidget);
       }
     });
+
+    for (final language in ['de', 'ro']) {
+      testWidgets('of Charts has room at 2.0 in $language, 700 wide and 480 '
+          'high', (tester) async {
+        final seated = SeatedListHarness();
+        await seated.pump(
+          tester,
+          surface: const Size(700, 480),
+          locale: Locale(language),
+          textScale: 2,
+        );
+        await openCharts(tester, seated);
+        final text = lookupAppLocalizations(Locale(language)).noChartOpen;
+        final page = tester.getRect(find.byType(ColumnEmptyState).last);
+        final said = tester.getRect(find.text(text));
+        expect(page.expandToInclude(said), page);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('the search field', () {
@@ -399,6 +427,116 @@ void main() {
       expect(reader.reads, 2);
     });
 
+    testWidgets('under the note of the day pressed in Values reads nothing, '
+        'and once what has changed when it is back; the note\'s folder comes '
+        'with its own section', (tester) async {
+      final reader = readers['c1']!..data = chartDataOf([weightYear()]);
+      final seated = await pump(tester);
+      GetIt.I.registerSingleton<NoteRepository>(
+        _Notes(seated.library.addNote('n1', 'Weigh-ins', folderId: 'week')),
+      );
+      await openCharts(tester, seated);
+      await pick(tester, weight);
+      final row = ChartPageRobot(tester).valueRow(chartToday);
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ChartPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(row);
+      await settle(tester);
+      expect(opened.single.noteId, 'n1');
+      expect(listOf(seated), [_chartsPlace]);
+      expect(detailOf(seated), [
+        _chartPlace('c1'),
+        SeatedListHarness.notePlace('n1', folderId: 'week'),
+      ]);
+      for (var i = 0; i < 3; i++) {
+        reader.announce({'n1'});
+        await settle(tester);
+      }
+      expect(reader.reads, 1);
+
+      await AppNavigator.goBack();
+      await settle(tester);
+      expect(detailOf(seated), [_chartPlace('c1')]);
+      expect(reader.reads, 2);
+
+      await tester.tap(row);
+      await settle(tester);
+      expect(opened, hasLength(2));
+      unawaited(
+        AppNavigator.popToFolder(
+          tester.element(find.byType(OptimizedNoteEditorPage)),
+          folderId: 'week',
+          title: 'Week 1',
+        ),
+      );
+      await settle(tester);
+      expect(listOf(seated).map((place) => place?.folderId), [
+        'winter',
+        'week',
+      ]);
+      expect(detailOf(seated), isEmpty);
+      expect(seated.controller.hasSearchField, isTrue);
+    });
+
+    for (final isOfRow in [true, false]) {
+      testWidgets('asked for through the door of '
+          '${isOfRow ? "a note's row takes the detail" : 'the open note lies '
+                    'over it'}', (tester) async {
+        final door = NoteChartDoor(
+          charts: () => ChartsBloc(service: service, resolve: () => service),
+          openChart: askForChart,
+          notes: (ids) async => [
+            for (final id in ids)
+              ChartNoteEntry(id: id, state: ChartNoteState.found),
+          ],
+        );
+        final (rows, pages) = (
+          NoteRow.chartDoor,
+          OptimizedNoteEditorPage.chartDoor,
+        );
+        NoteRow.chartDoor = OptimizedNoteEditorPage.chartDoor = door;
+        addTearDown(() {
+          NoteRow.chartDoor = rows;
+          OptimizedNoteEditorPage.chartDoor = pages;
+        });
+        service.relist([
+          weightChart(noteIds: const ['w1']),
+          measurements,
+        ]);
+        final seated = await pump(tester);
+        await seated.openFolder(tester, 'winter');
+        final row = find.bySemanticsIdentifier(SemanticsIds.browserRow('w1'));
+        await tester.tap(row);
+        await settle(tester);
+        final note = detailOf(seated).single!;
+        expect(note.noteId, 'w1');
+
+        if (isOfRow) {
+          await SeatedListHarness.openRowMenu(tester, row);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.noteRowChart),
+          );
+        } else {
+          await tester.tap(find.bySemanticsIdentifier(SemanticsIds.editorMore));
+          await settle(tester);
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.noteMenuChart),
+          );
+        }
+        await settle(tester);
+        expect(listOf(seated), [SeatedListHarness.folderPlace('winter')]);
+        expect(detailOf(seated), [if (!isOfRow) note, _chartPlace('c1')]);
+      });
+    }
+
     testWidgets('built under a note, as a launch builds it, reads first when '
         'it is shown', (tester) async {
       final seated = await pump(tester);
@@ -453,6 +591,9 @@ int _pagesOverWindow() => AppNavigator.routeObserver.pageRoutes.length - 1;
 /// A reader that counts what it was asked for and answers nothing read.
 class _CountingReader extends Fake implements ChartDataService {
   int reads = 0;
+
+  /// What a read answers in place of nothing read.
+  ChartData? data;
   final StreamController<Set<String>> _notes =
       StreamController<Set<String>>.broadcast();
 
@@ -469,7 +610,7 @@ class _CountingReader extends Fake implements ChartDataService {
   @override
   Future<ChartData> read(SavedChart chart) async {
     reads++;
-    return ChartData.unread(chart: chart, today: chartToday);
+    return data ?? ChartData.unread(chart: chart, today: chartToday);
   }
 
   @override
@@ -478,3 +619,19 @@ class _CountingReader extends Fake implements ChartDataService {
   @override
   int currentDay() => chartToday;
 }
+
+/// The notes of the database, with one in it: what a chart asks for the note
+/// of a day.
+class _Notes extends Fake implements NoteRepository {
+  _Notes(this._metadata);
+
+  final NoteMetadata _metadata;
+
+  @override
+  Future<List<Note>> getNotesByIds(List<String> ids) async => [_Row()];
+
+  @override
+  Future<NoteMetadata> flaggedMetadata(Note note) async => _metadata;
+}
+
+class _Row extends Fake implements Note {}

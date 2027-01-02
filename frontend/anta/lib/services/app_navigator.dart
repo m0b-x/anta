@@ -783,9 +783,7 @@ abstract final class AppNavigator {
     required List<Folder> above,
   }) {
     final shell = AppNavigator.shell;
-    if (shell == null ||
-        _isInSidebar(above) ||
-        shell.stackOf(ShellColumn.list).isNotEmpty) {
+    if (shell == null || _isInSidebar(above) || shell.listsNotes) {
       return null;
     }
     return shell.placeRoad([
