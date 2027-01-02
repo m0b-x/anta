@@ -43,6 +43,9 @@ mixin _EventEditorDescription on _EventEditorState {
 
   void _onDescriptionFocusChanged() {
     final hasFocus = _descriptionHasKeys;
+    if (MacLayout.active && hasFocus == _descriptionFocus.hasFocus) {
+      _measureAfterKeysMoved();
+    }
     if (!hasFocus) {
       _revealsAsKeysReturn = false;
     } else if (_revealsAsKeysReturn && _descriptionFocus.hasFocus) {
@@ -59,6 +62,22 @@ mixin _EventEditorDescription on _EventEditorState {
     } else {
       _revealDescription();
     }
+  }
+
+  /// Measures the box again once the caret's line is drawn with its markers, or
+  /// without them: it may take more lines with them, and no edit says so. Not
+  /// while a menu over the form has the keys, or the box would close under it.
+  ///
+  /// The phone cuts the same line until the next edit; to cure it there is the
+  /// owner's word.
+  void _measureAfterKeysMoved() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        _descriptionRevision.value++;
+        _scheduleCaretReveal();
+      })
+      ..ensureVisualUpdate();
   }
 
   /// Whether the description is being typed in. On the Mac it is still while

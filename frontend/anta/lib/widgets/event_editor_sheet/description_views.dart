@@ -108,39 +108,38 @@ mixin _EventEditorDescriptionViews on _EventEditorAlertsAndLinks {
               ),
       );
     } else {
-      // The fork's text field has no name of its own to give: on the Mac the
-      // node round it, which takes the press, says which text it is. Outside
-      // the box, whose measure needs the editor for its very child.
-      surface = Semantics(
-        label: MacLayout.active ? l10n.eventDescription : null,
-        child: _DescriptionBox(
-          revision: _descriptionRevision,
-          measure: () => _descriptionScroll.contentHeight,
-          minHeight: minLine,
-          maxHeight: maxBox,
-          child: ModernEditorWrapper(
-            controller: _descriptionController,
-            focusNode: _descriptionFocus,
-            scrollController: _descriptionScroll,
-            searchController: _descriptionSearch,
-            editorFontSize: FormMetrics.descriptionFontSize,
-            editorLineHeight:
-                FormMetrics.descriptionLineHeight /
-                FormMetrics.descriptionFontSize,
-            followsTextScale: MacLayout.active,
-            editorPadding: EdgeInsets.zero,
-            paintGround: false,
-            onTextChanged: _descriptionEdits.onTextChanged,
-            checkboxTapToggle: _liveMarkdownRendering,
-            // A fenced line renders raw, so a box drawn there is text: taps
-            // on it stay plain editing.
-            isFenceLine: _descriptionSpanBuilder.lineInFence,
-            hapticsEnabled: _hapticsEnabled,
-            // The wrapper's own rail would sit on the last characters of every
-            // line (the box has no padding to hold it); the cell draws one in
-            // its button gutter instead.
-            showScrollIndicator: false,
-          ),
+      // Nothing may stand between the box and the editor: it measures its very
+      // child.
+      surface = _DescriptionBox(
+        revision: _descriptionRevision,
+        measure: () => _descriptionScroll.contentHeight,
+        minHeight: minLine,
+        maxHeight: maxBox,
+        child: ModernEditorWrapper(
+          controller: _descriptionController,
+          focusNode: _descriptionFocus,
+          scrollController: _descriptionScroll,
+          searchController: _descriptionSearch,
+          editorFontSize: FormMetrics.descriptionFontSize,
+          editorLineHeight:
+              FormMetrics.descriptionLineHeight /
+              FormMetrics.descriptionFontSize,
+          followsTextScale: MacLayout.active,
+          // The phone's field has no name either; to give it one there is the
+          // owner's word.
+          semanticsLabel: MacLayout.active ? l10n.eventDescription : null,
+          editorPadding: EdgeInsets.zero,
+          paintGround: false,
+          onTextChanged: _descriptionEdits.onTextChanged,
+          checkboxTapToggle: _liveMarkdownRendering,
+          // A fenced line renders raw, so a box drawn there is text: taps
+          // on it stay plain editing.
+          isFenceLine: _descriptionSpanBuilder.lineInFence,
+          hapticsEnabled: _hapticsEnabled,
+          // The wrapper's own rail would sit on the last characters of every
+          // line (the box has no padding to hold it); the cell draws one in
+          // its button gutter instead.
+          showScrollIndicator: false,
         ),
       );
     }

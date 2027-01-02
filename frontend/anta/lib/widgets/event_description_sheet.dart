@@ -604,27 +604,25 @@ class _EventDescriptionSheetState extends State<EventDescriptionSheet> {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            // Said on the Mac by the node round the field, which has no name.
-            child: Semantics(
-              label: MacLayout.active ? l10n.eventDescription : null,
-              child: ModernEditorWrapper(
-                controller: _controller,
-                focusNode: _focus,
-                scrollController: _scroll,
-                searchController: _search,
-                editorFontSize: FontConstants.defaultFontSize,
-                followsTextScale: MacLayout.active,
-                onTextChanged: _tracker.onTextChanged,
-                checkboxTapToggle: _liveMarkdownRendering,
-                // A fenced line renders raw, so a box or heading drawn there
-                // is text: taps on it stay plain editing.
-                isFenceLine: _spanBuilder.lineInFence,
-                hapticsEnabled: _hapticsEnabled,
-                // The note editor's rail, shown only once the text runs past
-                // the sheet: a description is usually a paragraph, and the
-                // rail turning up is what says the rest is below.
-                hideScrollIndicatorWhenNotScrollable: true,
-              ),
+            child: ModernEditorWrapper(
+              controller: _controller,
+              focusNode: _focus,
+              scrollController: _scroll,
+              searchController: _search,
+              editorFontSize: FontConstants.defaultFontSize,
+              followsTextScale: MacLayout.active,
+              // As in the form, the phone's has no name.
+              semanticsLabel: MacLayout.active ? l10n.eventDescription : null,
+              onTextChanged: _tracker.onTextChanged,
+              checkboxTapToggle: _liveMarkdownRendering,
+              // A fenced line renders raw, so a box or heading drawn there
+              // is text: taps on it stay plain editing.
+              isFenceLine: _spanBuilder.lineInFence,
+              hapticsEnabled: _hapticsEnabled,
+              // The note editor's rail, shown only once the text runs past
+              // the sheet: a description is usually a paragraph, and the
+              // rail turning up is what says the rest is below.
+              hideScrollIndicatorWhenNotScrollable: true,
             ),
           ),
         ),

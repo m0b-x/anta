@@ -277,6 +277,20 @@ void main() {
       if (node.getSemanticsData().headingLevel == 1) node,
   ];
 
+  /// The node of the description that is a text field.
+  SemanticsData textFieldOf(WidgetTester tester) {
+    final found = <SemanticsData>[];
+    bool visit(SemanticsNode node) {
+      final data = node.getSemanticsData();
+      if (data.flagsCollection.isTextField) found.add(data);
+      node.visitChildren(visit);
+      return true;
+    }
+
+    visit(tester.getSemantics(editor));
+    return found.single;
+  }
+
   group('the panel', () {
     testWidgets('is as tall as its rows and grows downwards', (tester) async {
       await openForm(tester);
@@ -956,6 +970,43 @@ void main() {
     }
   });
 
+  group('a line that wraps only while its markers show', () {
+    const raw = '**squats** **rows** **bench** **lunges**';
+
+    testWidgets('is whole as the keys come and takes no more as they go', (
+      tester,
+    ) async {
+      await openForm(tester, description: raw, zoom: 2);
+      final resting = tester.getSize(editor).height;
+      expect(textScrollOf(tester).contentHeight, resting);
+
+      keysOf(tester).requestFocus();
+      await tester.pumpAndSettle();
+      final typing = tester.getSize(editor).height;
+      expect(typing, greaterThan(resting));
+      expect(textScrollOf(tester).contentHeight, typing);
+      expect(textOf(tester).text, raw);
+
+      await leaveText(tester);
+      expect(tester.getSize(editor).height, resting);
+    }, variant: mac);
+
+    testWidgets('stays as it is under the heading menu', (tester) async {
+      await openForm(tester, description: raw, zoom: 2);
+      keysOf(tester).requestFocus();
+      await tester.pumpAndSettle();
+      final typing = tester.getSize(editor).height;
+      await click(
+        tester,
+        byId(SemanticsIds.markdownBarShortcut('default_header')),
+      );
+      expect(find.text('Heading 1'), findsOneWidget);
+      expect(tester.getSize(editor).height, typing);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(tester.getSize(editor).height, typing);
+    }, variant: mac);
+  });
+
   group('in every language', () {
     for (final locale in AppLocalizations.supportedLocales) {
       for (final zoom in const [1.0, 1.3, 2.0]) {
@@ -1016,11 +1067,16 @@ void main() {
         testWidgets('in $name', (tester) async {
           final semantics = tester.ensureSemantics();
           await open(tester);
-          // The node round the text field: the field's own has no name to be
-          // given by what holds it.
-          final field = tester.getSemantics(editor).getSemanticsData();
+          final field = textFieldOf(tester);
           expect(field.label, 'Description');
           expect(field.hasAction(SemanticsAction.tap), isTrue);
+          // Nothing round the field says its name or takes its press again.
+          final around = tester.getSemantics(editor).getSemanticsData();
+          expect(
+            around.flagsCollection.isTextField ||
+                around.label.isEmpty && !around.hasAction(SemanticsAction.tap),
+            isTrue,
+          );
           for (final guideline in const [
             labeledTapTargetGuideline,
             _ControlTargetGuideline(),
@@ -1032,6 +1088,21 @@ void main() {
       }
     }
   });
+
+  for (final (name, open) in [
+    ('the form', (WidgetTester tester) => openForm(tester, isPhone: true)),
+    (
+      "the description's own sheet",
+      (WidgetTester tester) => openText(tester, isPhone: true),
+    ),
+  ]) {
+    testWidgets('on the phone the field of $name has no name', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      expect(textFieldOf(tester).label, isEmpty);
+      semantics.dispose();
+    });
+  }
 
   group("the description's own panel", () {
     testWidgets('fills the window, with the bar under its top line', (
