@@ -94,7 +94,7 @@ mixin _CalendarArrangement on _CalendarKeys {
         onChanged: (filters) => _applyFilters(context, filters),
         // Read at press time, like every callback under a
         // narrowed buildWhen.
-        onOpenFilters: () => _openCurrentFilters(context),
+        onOpenFilters: (chip) => _openCurrentFilters(context, anchor: chip),
       );
     },
   );

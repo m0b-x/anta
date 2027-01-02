@@ -294,6 +294,37 @@ void main() {
     });
   });
 
+  testWidgets('on the Mac a picker row that a pick gives a button, and takes its '
+      'id from, keeps its well and the keys on it', (tester) async {
+    Future<FocusNode> pump({required bool isSet}) async {
+      await tester.pumpWidget(
+        host(
+          FormPickerRow(
+            label: 'Ends',
+            value: isSet ? '10:00' : 'No end time',
+            identifier: isSet ? null : 'ends',
+            onTap: () {},
+            trailingButton: isSet
+                ? FormTrailingButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Remove',
+                    onPressed: () {},
+                  )
+                : null,
+          ),
+        ),
+      );
+      return Focus.of(tester.element(find.text('Ends')));
+    }
+
+    final well = (await pump(isSet: false))..requestFocus();
+    await tester.pump();
+    for (final isSet in [true, false]) {
+      expect(await pump(isSet: isSet), same(well));
+      expect(well.hasPrimaryFocus, isTrue);
+    }
+  }, variant: const MacLayoutVariant());
+
   group('identifiers', () {
     testWidgets('a picker row merges the id, the label and the tap', (
       tester,

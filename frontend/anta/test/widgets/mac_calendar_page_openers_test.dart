@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/constants/calendar_icons.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
@@ -25,12 +26,17 @@ import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
+import 'package:anta/widgets/category_picker_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/event_look_sheet.dart';
 import 'package:anta/widgets/event_repeat_sheet.dart';
 import 'package:anta/widgets/filter_check_list_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
+import 'package:anta/widgets/focus_ring.dart';
+import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/icon_picker_sheet.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
+import 'package:anta/widgets/time_pad_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import 'support/seated_calendar_harness.dart';
@@ -293,6 +299,207 @@ void main() {
       await escape(tester);
       expect(find.byType(EventEditorSheet), findsOneWidget);
     }
+  });
+
+  group("the form's rows", () {
+    final form = find.byType(EventEditorSheet);
+
+    /// By its label: two of them have no id, and Ends loses its own with a
+    /// value.
+    Finder row(String label) => find.descendant(
+      of: form,
+      matching: find.widgetWithText(FormPickerRow, label),
+    );
+
+    /// Whether the keys are on the [row] itself, and not on a button of it.
+    void expectKeysOn(WidgetTester tester, Finder row, {String? reason}) {
+      expect(row, findsOneWidget, reason: reason);
+      final ring = find.descendant(of: row, matching: find.byType(FocusRing));
+      final well = find.descendant(of: ring, matching: find.byType(InkWell));
+      expect(
+        Focus.of(
+          tester.element(
+            find.descendant(of: well, matching: find.byType(Text)).first,
+          ),
+        ).hasPrimaryFocus,
+        isTrue,
+        reason: reason,
+      );
+      // And what is typed next goes into no field.
+      expect(tester.testTextInput.hasAnyClients, isFalse, reason: reason);
+    }
+
+    testWidgets('each has its window beside the panel, and the keys once it '
+        'closes', (tester) async {
+      await calendar.pump(tester);
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.checkup.copyWith(
+            id: 'series',
+            startDate: SeatedCalendar.one,
+            time: const EventTime(startMinute: 540, durationMinutes: 60),
+            rule: const DailyRecurrence(),
+            tracksPresence: true,
+            assumeAbsent: true,
+          ),
+        ),
+      );
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(SeatedCalendar.june),
+      );
+      await calendar.click(
+        tester,
+        byId(SemanticsIds.calendarTitle('series', SeatedCalendar.one)),
+      );
+      await tap(tester, byId(SemanticsIds.eventDetailEdit));
+      expect(form, findsOneWidget);
+      for (final (label, window) in [
+        ('Start date', CalendarDatePickerSheet),
+        ('Starts', TimePadSheet),
+        ('Ends', TimePadSheet),
+        ('Repeat', EventRepeatSheet),
+        ('Category', CategoryPickerSheet),
+        ('Icon & color', EventLookSheet),
+        ('Skipped days', CalendarDatePickerSheet),
+        ('Absent from', CalendarDatePickerSheet),
+      ]) {
+        await tap(tester, row(label));
+        expect(
+          find.descendant(of: calendar.popover, matching: find.byType(window)),
+          findsOneWidget,
+          reason: label,
+        );
+        final place = tester.getRect(calendar.popover);
+        expect(
+          place,
+          placeFormPopover(
+            window: SeatedCalendar.wide,
+            anchor: Rect.fromLTRB(
+              tester.getRect(calendar.panel).left,
+              tester.getRect(row(label)).top,
+              tester.getRect(calendar.panel).right,
+              tester.getRect(row(label)).bottom,
+            ),
+            size: place.size,
+            isInPanel: true,
+          ),
+          reason: label,
+        );
+        await escape(tester);
+        expect(calendar.popover, findsNothing);
+        expectKeysOn(tester, row(label), reason: label);
+      }
+    });
+
+    testWidgets('keep the keys as a pick gives one a button: an end time, the '
+        "end of its repeat and the look's icon", (tester) async {
+      await calendar.pump(tester);
+      await calendar.click(tester, calendar.add);
+      final title = find.descendant(
+        of: form,
+        matching: find.byType(EditableText),
+      );
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+
+      await tap(tester, byId(SemanticsIds.eventAllDay));
+      await tap(tester, row('Ends'));
+      await calendar.click(tester, byId(SemanticsIds.timePadOnTheHour));
+      expect(calendar.popover, findsNothing);
+      expect(
+        find.descendant(
+          of: row('Ends'),
+          matching: find.byType(FormTrailingButton),
+        ),
+        findsOneWidget,
+      );
+      expectKeysOn(tester, row('Ends'));
+
+      await tap(tester, row('Repeat'));
+      await tap(tester, find.text('Daily').hitTestable());
+      final end = find
+          .descendant(
+            of: find.byType(EventRepeatSheet),
+            matching: find.widgetWithText(FormPickerRow, 'Ends'),
+          )
+          .hitTestable();
+      await tap(tester, end);
+      await calendar.click(
+        tester,
+        find
+            .descendant(of: calendar.popover, matching: find.text('20'))
+            .hitTestable(),
+      );
+      expect(
+        find.descendant(of: end, matching: find.byType(FormTrailingButton)),
+        findsOneWidget,
+      );
+      expectKeysOn(tester, end);
+      await escape(tester);
+
+      await tap(tester, row('Icon & color'));
+      final icon = byId(SemanticsIds.lookIcon);
+      await tap(tester, icon);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(IconPickerSheet),
+          matching: find.byType(TextField),
+        ),
+        'cake',
+      );
+      await calendar.settle(tester);
+      await tap(
+        tester,
+        find
+            .descendant(
+              of: find.byType(IconPickerSheet),
+              matching: find.byIcon(CalendarIcons.forKey('cake')!),
+            )
+            .first,
+      );
+      expect(find.byType(IconPickerSheet), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(EventLookSheet),
+          matching: find.byType(FormTrailingButton),
+        ),
+        findsOneWidget,
+      );
+      expectKeysOn(tester, icon);
+      await escape(tester);
+      expect(
+        tester
+            .widgetList<EditableText>(title)
+            .where((field) => field.controller.text.isNotEmpty),
+        isEmpty,
+      );
+    });
+  });
+
+  testWidgets('a chip of the filter opens it below itself, and has the keys '
+      'once it closes', (tester) async {
+    await calendar.pump(tester);
+    await calendar.dispatch(
+      tester,
+      const ChangeCalendarFilters(filters: first),
+    );
+    final chip = find.byType(InputChip);
+    await calendar.click(
+      tester,
+      find.descendant(of: chip, matching: find.byType(Text)).first,
+    );
+    expectBelow(tester, CalendarFilterSheet, chip);
+    await escape(tester);
+    expect(calendar.popover, findsNothing);
+    expect(
+      Focus.of(
+        tester.element(
+          find.descendant(of: chip, matching: find.byType(Text)).first,
+        ),
+      ).hasPrimaryFocus,
+      isTrue,
+    );
   });
 
   group('a quit over a small window', () {

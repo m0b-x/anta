@@ -36,6 +36,7 @@ import 'package:anta/services/share_service.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
+import 'package:anta/widgets/color_palette_sheet.dart';
 import 'package:anta/widgets/color_picker_sheet.dart';
 import 'package:anta/widgets/color_swatch_picker.dart';
 import 'package:anta/widgets/event_look_sheet.dart';
@@ -294,6 +295,24 @@ void main() {
     );
   }
 
+  /// That all of it stands in a window of 700 x 480.
+  void expectInside(WidgetTester tester) {
+    const window = Rect.fromLTWH(0, 0, 700, 480);
+    final place = tester.getRect(popover);
+    expect(place.expandToInclude(window), window);
+  }
+
+  /// That the control [at] has the keys.
+  void expectKeysOn(WidgetTester tester, Finder at) => expect(
+    find.descendant(
+      of: at,
+      matching: find.byElementPredicate(
+        (e) => e == FocusManager.instance.primaryFocus?.context,
+      ),
+    ),
+    findsOneWidget,
+  );
+
   group('each stands beside its row, as wide as all', () {
     final shows =
         <String, Future<Object?> Function(BuildContext, BuildContext)>{
@@ -360,6 +379,26 @@ void main() {
         expect(popover, findsNothing);
         expect(opened.answers, [null]);
       }, variant: mac);
+
+      for (final (locale, zoom) in const [
+        (Locale('en'), 1.0),
+        (Locale('de'), 2.0),
+      ]) {
+        testWidgets('$name at 700 x 480 in ${locale.languageCode} at a zoom of '
+            '$zoom', (tester) async {
+          await tester.runAsync(
+            () => presets.create(
+              name: 'Tracked',
+              filters: const CalendarGridFilters(trackedOnly: true),
+            ),
+          );
+          final errors = await layoutErrorsDuring(
+            () => open(tester, show, locale: locale, zoom: zoom),
+          );
+          expect(errors, isEmpty);
+          expectInside(tester);
+        }, variant: smallMac);
+      }
     }
   });
 
@@ -438,39 +477,128 @@ void main() {
       }, variant: mac);
     }
 
-    for (final locale in const [Locale('ro'), Locale('de')]) {
-      testWidgets('in ${locale.languageCode} at a zoom of 2.0 the title of the '
-          'colour gives way, and its action is whole', (tester) async {
-        final l10n = lookupAppLocalizations(locale);
-        final errors = await layoutErrorsDuring(() async {
-          await openLook(tester, locale: locale, zoom: 2);
-          await tap(tester, byId(SemanticsIds.swatchAdd));
-        });
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      for (final zoom in const [1.0, 1.15, 1.34, 2.0]) {
+        testWidgets('in ${locale.languageCode} at a zoom of $zoom the title of '
+            'its colour and the action are whole', (tester) async {
+          final l10n = lookupAppLocalizations(locale);
+          final errors = await layoutErrorsDuring(() async {
+            await openLook(tester, locale: locale, zoom: zoom);
+            await tap(tester, byId(SemanticsIds.swatchAdd));
+          });
+          expect(errors, isEmpty);
+          final header = find.descendant(
+            of: find.byType(ColorPickerSheet),
+            matching: find.byType(FormSheetHeader),
+          );
+          final place = tester.getRect(popover);
+          for (final words in [l10n.eventColorCustomTitle, l10n.select]) {
+            final text = find.descendant(
+              of: header,
+              matching: find.text(words),
+            );
+            expect(tester.getRect(text).left, greaterThan(place.left));
+            expect(tester.getRect(text).right, lessThan(place.right));
+          }
+          expect(textCuts(tester, header), isEmpty);
+        }, variant: mac);
+      }
+    }
+  });
+
+  group('the palette', () {
+    const own = 0xFF123456;
+    const other = 0xFF654321;
+
+    Future<void> openPalette(
+      WidgetTester tester, {
+      Locale locale = const Locale('en'),
+      double zoom = 1,
+    }) async {
+      await tester.runAsync(() async {
+        await (await CalendarPaletteService.getInstance()).add(own);
+      });
+      await openLook(tester, locale: locale, zoom: zoom);
+      await tap(tester, byId(SemanticsIds.swatchManage));
+    }
+
+    /// Writes [color] into the open colour step and leaves it so.
+    Future<void> leaveWith(
+      WidgetTester tester,
+      int color, {
+      required bool isSelected,
+    }) async {
+      await tester.enterText(hex, CalendarPalette.hexOf(color));
+      await tester.pumpAndSettle();
+      if (isSelected) {
+        await tap(tester, byId(SemanticsIds.colorPickerSelect));
+      } else {
+        await clickOutside(tester);
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(ColorPaletteSheet),
+        isSelected ? findsOneWidget : findsNothing,
+      );
+    }
+
+    testWidgets('is a step of the look, and gives the keys back to its dot', (
+      tester,
+    ) async {
+      await openPalette(tester);
+      expectStep<ColorPaletteSheet>();
+      await tap(tester, byId(SemanticsIds.paletteAdd));
+      expectStep<ColorPickerSheet>();
+      await escape(tester);
+      expectStep<ColorPaletteSheet>();
+      expectKeysOn(tester, carrier(SemanticsIds.paletteAdd));
+      await escape(tester);
+      expect(find.byType(EventLookSheet), findsOneWidget);
+      expectKeysOn(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is ColorSwatchDot && w.identifier == SemanticsIds.swatchManage,
+        ),
+      );
+    }, variant: mac);
+
+    for (final isSelected in [true, false]) {
+      testWidgets('takes a colour added or changed in its step '
+          '${isSelected ? 'with Select' : 'from no click outside'}', (
+        tester,
+      ) async {
+        await openPalette(tester);
+        await tap(tester, byId(SemanticsIds.paletteAdd));
+        await leaveWith(tester, other, isSelected: isSelected);
+        expect(CalendarPalette.contains(other), isSelected);
+
+        if (!isSelected) {
+          await tap(tester, find.text('open'));
+          await tap(tester, byId(SemanticsIds.swatchManage));
+        }
+        await tap(
+          tester,
+          byId(SemanticsIds.paletteRow(CalendarPalette.hexOf(own))),
+        );
+        await leaveWith(tester, 0xFF224466, isSelected: isSelected);
+        expect(CalendarPalette.contains(own), !isSelected);
+        expect(CalendarPalette.contains(0xFF224466), isSelected);
+      }, variant: mac);
+    }
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('in ${locale.languageCode} at a zoom of 2.0 has all its '
+          'words', (tester) async {
+        final errors = await layoutErrorsDuring(
+          () => openPalette(tester, locale: locale, zoom: 2),
+        );
         expect(errors, isEmpty);
-        final header = find.descendant(
-          of: find.byType(ColorPickerSheet),
-          matching: find.byType(FormSheetHeader),
-        );
-        final title = find.descendant(
-          of: header,
-          matching: find.text(l10n.eventColorCustomTitle),
-        );
-        final action = find.descendant(
-          of: header,
-          matching: find.text(l10n.select),
-        );
-        final place = tester.getRect(popover);
-        expect(tester.getRect(action).right, lessThanOrEqualTo(place.right));
-        expect(
-          tester.getRect(title).right,
-          lessThanOrEqualTo(tester.getRect(action).left),
-        );
-        final words = tester.widget<Text>(title);
-        expect((words.maxLines, words.overflow), (1, TextOverflow.ellipsis));
-        expect(
-          textCuts(tester, header, except: {l10n.eventColorCustomTitle}),
-          isEmpty,
-        );
+        expectStep<ColorPaletteSheet>();
+        expect(textCuts(tester, popover), isEmpty);
       }, variant: mac);
     }
   });
@@ -525,6 +653,48 @@ void main() {
         const CalendarGridFilters(priorities: {1}),
       ]);
     }, variant: mac);
+
+    testWidgets('a click outside Only show keeps what was ticked there', (
+      tester,
+    ) async {
+      final opened = await openFilter(tester);
+      await tap(tester, byId(SemanticsIds.filterOnlyShow));
+      expectStep<FilterCheckListSheet>();
+      await tap(tester, find.byType(FormCheckRow).first);
+      await clickOutside(tester);
+      expect(popover, findsNothing);
+      expect(opened.answers, [const CalendarGridFilters(trackedOnly: true)]);
+    }, variant: mac);
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('in ${locale.languageCode} at a zoom of 2.0 it and its steps '
+          'have all their words, but for two rows of one line', (tester) async {
+        await tester.runAsync(
+          () => presets.create(
+            name: 'Tracked',
+            filters: const CalendarGridFilters(trackedOnly: true),
+          ),
+        );
+        await openFilter(tester, locale: locale, zoom: 2);
+        // Two hold one line on purpose, on the phone too: a name of the
+        // person's own can stand in their place, and the row keeps its height.
+        final l10n = lookupAppLocalizations(locale);
+        final oneLine = {l10n.filterPresetNone, l10n.filterPresetUpdateSaved};
+        expect(textCuts(tester, popover, except: oneLine), isEmpty);
+        for (final step in [
+          SemanticsIds.filterSavedFilter,
+          SemanticsIds.filterCategories,
+          SemanticsIds.filterPriority,
+          SemanticsIds.filterOnlyShow,
+        ]) {
+          await tap(tester, byId(step));
+          expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+          expect(textCuts(tester, popover), isEmpty, reason: step);
+          await escape(tester);
+          expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        }
+      }, variant: mac);
+    }
 
     testWidgets('a click outside its categories keeps both', (tester) async {
       final opened = await openFilter(tester);
@@ -632,19 +802,9 @@ void main() {
             'stand in the window', (tester) async {
           final errors = await layoutErrorsDuring(() async {
             await openFilter(tester, locale: locale, zoom: 2, isDark: isDark);
-            final window = Offset.zero & const Size(700, 480);
-            void expectInside() {
-              final place = tester.getRect(popover);
-              expect(window.contains(place.topLeft), isTrue);
-              expect(
-                window.contains(place.bottomRight - const Offset(1, 1)),
-                isTrue,
-              );
-            }
-
-            expectInside();
+            expectInside(tester);
             await tap(tester, byId(SemanticsIds.filterCategories));
-            expectInside();
+            expectInside(tester);
           });
           expect(errors, isEmpty);
         }, variant: smallMac);
@@ -664,18 +824,35 @@ void main() {
       expect(tester.getRect(popover), before);
     }
 
+    void useCategories() => CalendarCategories.updateCache([
+      for (var i = 0; i <= AppConstants.listSearchThreshold; i++)
+        CalendarCategory(
+          id: 'c$i',
+          name: 'Kind $i',
+          colorValue: 0xFF43A047,
+          iconKey: 'work',
+          sortOrder: i,
+          isBuiltIn: false,
+        ),
+    ]);
+
+    testWidgets('but a panel of them is as tall as what is left', (
+      tester,
+    ) async {
+      useCategories();
+      await open(
+        tester,
+        (context, _) =>
+            CategoryPickerSheet.pickSingle(context, selectedId: 'c0'),
+      );
+      final before = tester.getSize(panel).height;
+      await tester.enterText(find.byType(TextField), 'no such thing');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panel).height, lessThan(before));
+    }, variant: mac);
+
     testWidgets('of the categories', (tester) async {
-      CalendarCategories.updateCache([
-        for (var i = 0; i <= AppConstants.listSearchThreshold; i++)
-          CalendarCategory(
-            id: 'c$i',
-            name: 'Kind $i',
-            colorValue: 0xFF43A047,
-            iconKey: 'work',
-            sortOrder: i,
-            isBuiltIn: false,
-          ),
-      ]);
+      useCategories();
       await open(
         tester,
         (context, anchor) => CategoryPickerSheet.pickSingle(
@@ -857,6 +1034,18 @@ void main() {
     );
     expect(
       find.descendant(of: popover, matching: find.byType(SharedCategorySheet)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: popover,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.namesRoute == true &&
+              w.properties.label == 'Category',
+        ),
+      ),
       findsOneWidget,
     );
     await escape(tester);

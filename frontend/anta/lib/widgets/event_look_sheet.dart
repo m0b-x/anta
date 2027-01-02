@@ -11,6 +11,7 @@ import '../models/calendar_category.dart';
 import 'automation_id.dart';
 import 'color_swatch_picker.dart';
 import 'event_avatar.dart';
+import 'focus_ring.dart';
 import 'form_rows.dart';
 import 'icon_picker_sheet.dart';
 
@@ -239,33 +240,33 @@ class _IconRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final button = trailingButton;
-    final well = InkWell(
-      onTap: () => onOpen(context),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: FormMetrics.titleRowMinHeight,
-        ),
-        child: Padding(
-          // The title row's air around its 40 dp avatar: this row is that
-          // shape with a label · value pair in the field's place.
-          padding: EdgeInsets.fromLTRB(
-            RowMetrics.groupInset,
-            FormMetrics.titleRowVerticalPadding,
-            button == null ? RowMetrics.groupInset : 0,
-            FormMetrics.titleRowVerticalPadding,
-          ),
-          child: Row(
-            children: [
-              EventAvatar(icon: icon, color: color),
-              SizedBox(width: FormMetrics.gap),
-              Expanded(
-                child: FormLabelValue(label: label, value: value),
-              ),
-              if (button == null) ...[
+    final well = FocusRing(
+      child: InkWell(
+        onTap: () => onOpen(context),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: FormMetrics.titleRowMinHeight),
+          child: Padding(
+            // The title row's air around its 40 dp avatar: this row is that
+            // shape with a label · value pair in the field's place.
+            padding: EdgeInsets.fromLTRB(
+              RowMetrics.groupInset,
+              FormMetrics.titleRowVerticalPadding,
+              button == null ? RowMetrics.groupInset : 0,
+              FormMetrics.titleRowVerticalPadding,
+            ),
+            child: Row(
+              children: [
+                EventAvatar(icon: icon, color: color),
                 SizedBox(width: FormMetrics.gap),
-                const FormChevron(),
+                Expanded(
+                  child: FormLabelValue(label: label, value: value),
+                ),
+                if (button == null) ...[
+                  SizedBox(width: FormMetrics.gap),
+                  const FormChevron(),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -273,12 +274,13 @@ class _IconRow extends FormDividedRow {
     // One node — avatar, label, value and the tap — carrying the id; the
     // reset button stays a sibling, the two-target shape.
     final row = AutomationId(identifier: SemanticsIds.lookIcon, child: well);
-    if (button == null) return row;
+    // With no button too: a pick gives the row one, and a well in another
+    // place would be another, without the keys.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: row),
-        button,
+        ?button,
       ],
     );
   }

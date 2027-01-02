@@ -757,6 +757,10 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
         _ => false,
       };
 
+  /// Whether [context] is in a small window, a step or not.
+  static bool isAround(BuildContext context) =>
+      _Card.routeOf(context) is FormPopoverRoute;
+
   final WidgetBuilder builder;
 
   /// Whether the card is [ShellMetrics.popoverFillHeight] tall whatever

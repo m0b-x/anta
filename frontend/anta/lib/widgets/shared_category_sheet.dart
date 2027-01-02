@@ -423,74 +423,80 @@ class _SharedCategorySheetState extends State<SharedCategorySheet> {
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
     );
-    return Semantics(
-      container: true,
-      identifier: SemanticsIds.sharedCategorySheet,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const FormSheetHandle(),
-          // "Category" whatever the name: the title row under it carries the
-          // name and whose it is (decision dh).
-          FormSheetHeader(
-            leadingIcon: Icons.close_rounded,
-            leadingTooltip: l10n.close,
-            onLeading: _close,
-            title: l10n.eventCategory,
-            scrolled: _headerScrolled,
-            trailing: const SizedBox.shrink(),
-            titleIsHeading: true,
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              controller: _bodyScroll,
-              padding: EdgeInsets.fromLTRB(
-                RowMetrics.groupInset,
-                FormMetrics.bodyTop,
-                RowMetrics.groupInset,
-                FormMetrics.bodyBottom + clearance,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FormRowGroup(
-                    children: [
-                      FormReadTitleRow(
-                        leading: sharedCategoryAvatar(category, widget.partner),
-                        title: CalendarCategories.labelOf(category, l10n),
-                        caption: l10n.shareFromPartner(name),
-                      ),
-                      FormSwitchRow(
-                        glyph: Icons.visibility_outlined,
-                        label: l10n.shareShowOnCalendar,
-                        value: shared.shown,
-                        onChanged: (shown) => widget.bloc.add(
-                          ShareCategoryShownSet(category.id, shown: shown),
+    return FormPopoverName(
+      title: l10n.eventCategory,
+      child: Semantics(
+        container: true,
+        identifier: SemanticsIds.sharedCategorySheet,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const FormSheetHandle(),
+            // "Category" whatever the name: the title row under it carries the
+            // name and whose it is (decision dh).
+            FormSheetHeader(
+              leadingIcon: Icons.close_rounded,
+              leadingTooltip: l10n.close,
+              onLeading: _close,
+              title: l10n.eventCategory,
+              scrolled: _headerScrolled,
+              trailing: const SizedBox.shrink(),
+              titleIsHeading: true,
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                controller: _bodyScroll,
+                padding: EdgeInsets.fromLTRB(
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyTop,
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyBottom + clearance,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FormRowGroup(
+                      children: [
+                        FormReadTitleRow(
+                          leading: sharedCategoryAvatar(
+                            category,
+                            widget.partner,
+                          ),
+                          title: CalendarCategories.labelOf(category, l10n),
+                          caption: l10n.shareFromPartner(name),
                         ),
-                        identifier: SemanticsIds.sharedCategorySheetShow,
-                      ),
-                    ],
-                  ),
-                  FormSectionLabel(text: l10n.eventAlerts),
-                  FormRowGroup(
-                    trailingGap: false,
-                    children: _alertRows(l10n, inert: inert),
-                  ),
-                  // The words change with the show switch, never the height.
-                  FormCaptionSlot(
-                    candidates: candidates,
-                    child: caption(current),
-                  ),
-                  // A section label has no top padding of its own and the
-                  // caption no bottom one: the gap a group would leave.
-                  SizedBox(height: RowMetrics.groupGap),
-                ],
+                        FormSwitchRow(
+                          glyph: Icons.visibility_outlined,
+                          label: l10n.shareShowOnCalendar,
+                          value: shared.shown,
+                          onChanged: (shown) => widget.bloc.add(
+                            ShareCategoryShownSet(category.id, shown: shown),
+                          ),
+                          identifier: SemanticsIds.sharedCategorySheetShow,
+                        ),
+                      ],
+                    ),
+                    FormSectionLabel(text: l10n.eventAlerts),
+                    FormRowGroup(
+                      trailingGap: false,
+                      children: _alertRows(l10n, inert: inert),
+                    ),
+                    // The words change with the show switch, never the height.
+                    FormCaptionSlot(
+                      candidates: candidates,
+                      child: caption(current),
+                    ),
+                    // A section label has no top padding of its own and the
+                    // caption no bottom one: the gap a group would leave.
+                    SizedBox(height: RowMetrics.groupGap),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../constants/app_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/color_picker_mode.dart';
 import '../services/settings_service.dart';
@@ -416,6 +417,9 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
           title: l10n.eventColorCustomTitle,
           scrolled: _hairline.scrolled,
           trailingInset: FormMetrics.headerActionInset,
+          // In a small window the title and Select have no room beside each
+          // other in every language (`docs/macos-calendar-forms.md`, F38).
+          stackTitleAtLargeText: MacLayout.active,
           trailing: FormHeaderTextButton(
             label: l10n.select,
             identifier: SemanticsIds.colorPickerSelect,

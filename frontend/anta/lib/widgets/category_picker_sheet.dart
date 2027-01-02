@@ -8,7 +8,6 @@ import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
-import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/partner_look.dart';
@@ -264,7 +263,7 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
     setState(() {
       if (query.isEmpty) {
         _heightHeld = null;
-      } else if (MacLayout.active) {
+      } else if (FormPopoverRoute.isAround(context)) {
         _heightHeld ??= context.size?.height;
       }
       _query = query;

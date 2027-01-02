@@ -182,8 +182,8 @@ mixin _CalendarFilters on _CalendarPrewarm {
   /// The Filters sheet on the filters as they are at the press. Whoever draws
   /// a control for it tracks less than the set, a count or whether the page
   /// has loaded, and a captured state would reach the sheet stale. [anchor] is
-  /// the Mac's toolbar button, which the sheet hangs below; what has none there
-  /// gets a panel.
+  /// the Mac's toolbar button or a chip, which the sheet hangs below; what has
+  /// none there gets a panel.
   void _openCurrentFilters(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_grid_filters.dart';
 import '../utils/calendar_filter_summary.dart';
+import 'focus_ring.dart';
 
 /// One removable chip per active filter, above the grid.
 ///
@@ -22,8 +24,9 @@ class CalendarFilterChips extends StatelessWidget {
   final ValueChanged<CalendarGridFilters> onChanged;
 
   /// Opens the full filter sheet — the chip body itself is tappable, so a
-  /// chip is both a label and a way back to what set it.
-  final VoidCallback onOpenFilters;
+  /// chip is both a label and a way back to what set it. Given the chip, for
+  /// what opens to stand at.
+  final ValueChanged<BuildContext> onOpenFilters;
 
   const CalendarFilterChips({
     super.key,
@@ -53,14 +56,19 @@ class CalendarFilterChips extends StatelessWidget {
         itemBuilder: (context, index) {
           final facet = facets[index];
           return Center(
-            child: InputChip(
-              avatar: Icon(facet.icon, size: 18),
-              label: Text(facet.label),
-              visualDensity: VisualDensity.compact,
-              showCheckmark: false,
-              onPressed: onOpenFilters,
-              onDeleted: () => onChanged(facet.without),
-              deleteButtonTooltipMessage: l10n.upcomingRemoveFilter,
+            child: Builder(
+              builder: (chip) => FocusRing(
+                borderRadius: BorderRadius.circular(FormMetrics.chipRadius),
+                child: InputChip(
+                  avatar: Icon(facet.icon, size: 18),
+                  label: Text(facet.label),
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  onPressed: () => onOpenFilters(chip),
+                  onDeleted: () => onChanged(facet.without),
+                  deleteButtonTooltipMessage: l10n.upcomingRemoveFilter,
+                ),
+              ),
             ),
           );
         },

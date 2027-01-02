@@ -7,6 +7,7 @@ import '../constants/app_constants.dart';
 import '../constants/app_theme.dart';
 import '../constants/calendar_palette.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/calendar_palette_service.dart';
 import 'app_dialogs.dart';
@@ -154,11 +155,14 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
     if (widget.value == recolor.$1) widget.onChanged(recolor.$2);
   }
 
-  /// Drops the focus before anything modal opens over the strip. The strip
-  /// sits under a text field in the category editor and the fasting style
-  /// sheet, and a field still focused when the modal returns raises the
-  /// keyboard again and scrolls the sheet back up to it.
-  static void _blur() => FocusManager.instance.primaryFocus?.unfocus();
+  /// Drops the focus once the menu has closed and before what it asked for
+  /// opens. The strip sits under a text field in the category editor and the
+  /// fasting style sheet, and a field still focused when the modal returns
+  /// raises the keyboard again and scrolls the sheet back up to it. On the Mac
+  /// the dot of the menu has the keys and keeps them.
+  static void _blur() {
+    if (!MacLayout.active) FocusManager.instance.primaryFocus?.unfocus();
+  }
 
   /// A refusal raised over whatever sheet embeds the strip, up for the error
   /// duration the palette sheet gives these same two refusals. A `Scaffold`
@@ -201,12 +205,12 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
   /// The manage affordance. Guarded like [_addFromPicker] and awaited, so the
   /// flag survives for the sheet's whole life rather than being cleared on the
   /// frame the route was pushed.
-  Future<void> _openPaletteSheet() async {
+  Future<void> _openPaletteSheet(BuildContext anchor) async {
     if (_sheetOpen) return;
     _sheetOpen = true;
     try {
-      _blur();
-      await ColorPaletteSheet.show(context);
+      settleFormFocus(anchor);
+      await ColorPaletteSheet.show(context, anchor: anchor);
     } finally {
       _sheetOpen = false;
     }
@@ -261,7 +265,7 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
   Future<void> _menuBody(BuildContext anchor, int color) async {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
-    _blur();
+    settleFormFocus(anchor);
     final action = await showMenu<_SwatchAction>(
       context: anchor,
       positionBuilder: (_, constraints) => formMenuPosition(
@@ -368,12 +372,14 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
                 onTap: () => _addFromPicker(dotContext),
               ),
             ),
-            ColorSwatchDot(
-              icon: Icons.palette_outlined,
-              tooltip: l10n.manageColors,
-              selected: false,
-              identifier: SemanticsIds.swatchManage,
-              onTap: _openPaletteSheet,
+            Builder(
+              builder: (dotContext) => ColorSwatchDot(
+                icon: Icons.palette_outlined,
+                tooltip: l10n.manageColors,
+                selected: false,
+                identifier: SemanticsIds.swatchManage,
+                onTap: () => _openPaletteSheet(dotContext),
+              ),
             ),
           ],
         ];

@@ -331,51 +331,78 @@ class FormPickerRow extends FormDividedRow {
               ),
             ],
           );
-    Widget well = FocusRing(
-      child: InkWell(onTap: tap, child: body),
-    );
-    if (semanticsLabel != null) {
-      well = Semantics(
-        label: semanticsLabel,
-        hint: semanticsHint,
-        button: true,
-        enabled: tap != null,
-        onTap: tap,
-        child: ExcludeSemantics(child: well),
-      );
-    } else if (!enabled || semanticsHint != null) {
-      // Inside the merge below, so the flag and the hint land on the row's
-      // one node beside its id and its label.
-      well = Semantics(
-        enabled: enabled ? null : false,
-        hint: semanticsHint,
-        child: well,
-      );
-    }
-    if (headingLevel case final level?) {
-      // Inside the merge below, as the disabled flag is.
-      well = Semantics(header: true, headingLevel: level, child: well);
-    }
-    if (identifier case final id?) {
-      well = AutomationId(identifier: id, child: well);
-    } else {
-      // A row is one announcement — label, value, caption — whether or not
-      // a driver needs an id on it (`AutomationId` merges for the ones that
-      // do). The trailing button below stays a sibling, so a two-target row
-      // keeps its second node.
-      well = MergeSemantics(child: well);
-    }
-    if (button == null && dragHandle == null) return well;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        ?dragHandle,
-        Expanded(child: well),
-        ?button,
-        if (button != null) SizedBox(width: FormMetrics.trailingButtonInset),
-      ],
+    return _KeptWell(
+      builder: (key) {
+        Widget well = FocusRing(
+          key: key,
+          child: InkWell(onTap: tap, child: body),
+        );
+        if (semanticsLabel != null) {
+          well = Semantics(
+            label: semanticsLabel,
+            hint: semanticsHint,
+            button: true,
+            enabled: tap != null,
+            onTap: tap,
+            child: ExcludeSemantics(child: well),
+          );
+        } else if (!enabled || semanticsHint != null) {
+          // Inside the merge below, so the flag and the hint land on the row's
+          // one node beside its id and its label.
+          well = Semantics(
+            enabled: enabled ? null : false,
+            hint: semanticsHint,
+            child: well,
+          );
+        }
+        if (headingLevel case final level?) {
+          // Inside the merge below, as the disabled flag is.
+          well = Semantics(header: true, headingLevel: level, child: well);
+        }
+        if (identifier case final id?) {
+          well = AutomationId(identifier: id, child: well);
+        } else {
+          // A row is one announcement — label, value, caption — whether or not
+          // a driver needs an id on it (`AutomationId` merges for the ones that
+          // do). The trailing button below stays a sibling, so a two-target row
+          // keeps its second node.
+          well = MergeSemantics(child: well);
+        }
+        if (button == null && dragHandle == null) return well;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ?dragHandle,
+            Expanded(child: well),
+            ?button,
+            if (button != null)
+              SizedBox(width: FormMetrics.trailingButtonInset),
+          ],
+        );
+      },
     );
   }
+}
+
+/// Keeps a row's well on the Mac, its state and its focus node, while what
+/// stands round it changes: a pick can give the row a button and take its id,
+/// and a well in another place of the tree would be another, without the keys
+/// and their mark. A phone's row has no keys to keep.
+class _KeptWell extends StatefulWidget {
+  const _KeptWell({required this.builder});
+
+  final Widget Function(Key? key) builder;
+
+  @override
+  State<_KeptWell> createState() => _KeptWellState();
+}
+
+class _KeptWellState extends State<_KeptWell> {
+  final GlobalKey _key = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(MacLayout.active ? _key : null);
 }
 
 /// `[glyph] label / caption ⟷` — a two-line picker row with a switch of its

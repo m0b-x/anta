@@ -37,10 +37,12 @@ import 'settings_reorder.dart';
 class ColorPaletteSheet extends StatefulWidget {
   const ColorPaletteSheet({super.key});
 
-  static Future<void> show(BuildContext context) {
+  /// [anchor] is [showFormSheet]'s: the dot that manages the colours.
+  static Future<void> show(BuildContext context, {BuildContext? anchor}) {
     return showFormSheet<void>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => const ColorPaletteSheet(),
     );
   }
@@ -76,14 +78,14 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
   /// The cap check stays although the Add color row is disabled at the cap:
   /// `_add` is the contract, and a refusal explained beats a silent no-op
   /// should another opener ever reach it.
-  Future<void> _add() async {
+  Future<void> _add(BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     if (CalendarPalette.custom.length >= SettingsKeys.maxCustomCalendarColors) {
       _report(l10n.colorPaletteFull, AppConstants.snackbarErrorDuration);
       return;
     }
-    final picked = await ColorPickerSheet.show(context);
-    if (picked == null || !mounted) return;
+    final picked = await ColorPickerSheet.show(context, anchor: anchor);
+    if (picked == null || _isLeft || !mounted) return;
     final added = await (await CalendarPaletteService.getInstance()).add(
       picked,
     );
@@ -91,9 +93,17 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
     _report(l10n.colorAlreadyInPalette, AppConstants.snackbarErrorDuration);
   }
 
-  Future<void> _edit(int color) async {
-    final picked = await ColorPickerSheet.show(context, initialColor: color);
-    if (picked == null || picked == color || !mounted) return;
+  /// Whether the colour window was left by a click outside: that never writes
+  /// the palette, which is for good (`docs/macos-calendar-forms.md`, F35).
+  static bool get _isLeft => FormPopoverRoute.isLeftFromOutside;
+
+  Future<void> _edit(BuildContext anchor, int color) async {
+    final picked = await ColorPickerSheet.show(
+      context,
+      anchor: anchor,
+      initialColor: color,
+    );
+    if (picked == null || picked == color || _isLeft || !mounted) return;
     final changed = await (await CalendarPaletteService.getInstance()).update(
       color,
       picked,
@@ -154,7 +164,12 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.colorPaletteTitle,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body — the rule every calendar sheet
@@ -293,7 +308,8 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
           ),
           leading: ColorSwatchPreview(color: Color(color)),
           label: hex,
-          onTap: () => _edit(color),
+          onOpen: (anchor) => _edit(anchor, color),
+          dropsFocus: false,
           showChevron: false,
           identifier: SemanticsIds.paletteRow(hex),
           trailingButton: FormTrailingButton(
@@ -318,7 +334,8 @@ class _ColorPaletteSheetState extends State<ColorPaletteSheet> {
         glyph: Icons.add_rounded,
         label: l10n.addColor,
         identifier: SemanticsIds.paletteAdd,
-        onTap: atCap ? null : _add,
+        onOpen: atCap ? null : _add,
+        dropsFocus: false,
       ),
     );
   }

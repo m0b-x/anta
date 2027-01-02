@@ -8,7 +8,6 @@ import '../constants/app_theme.dart';
 import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
-import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_filter_preset.dart';
 import '../models/calendar_filter_scope.dart';
@@ -148,7 +147,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     setState(() {
       if (query.isEmpty) {
         _heightHeld = null;
-      } else if (MacLayout.active) {
+      } else if (FormPopoverRoute.isAround(context)) {
         _heightHeld ??= context.size?.height;
       }
       _query = query;
