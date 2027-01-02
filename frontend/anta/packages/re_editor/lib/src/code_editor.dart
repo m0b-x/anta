@@ -336,6 +336,7 @@ class CodeEditor extends StatefulWidget {
     this.macText = false,
     this.keepsPlaceThroughZoom = false,
     this.keepsFindSelection = false,
+    this.semanticsLabel,
   }) : assert(indicatorBuilder != null ||
             (indicatorBuilder == null && sperator == null));
 
@@ -423,6 +424,10 @@ class CodeEditor extends StatefulWidget {
   ///
   /// Defaults to false.
   final bool? readOnly;
+
+  /// What a screen reader calls the text field. A node round the editor cannot
+  /// name it: the field is a node of its own. Null leaves it without a name.
+  final String? semanticsLabel;
 
   /// Whether to show cursor when in readonly mode.
   ///
@@ -746,6 +751,7 @@ class _CodeEditorState extends State<CodeEditor> {
       endHandleLayerLink: _endHandleLayerLink,
       toolbarLayerLink: _toolbarLayerLink,
       selectionOverlayController: _selectionOverlayController,
+      semanticsLabel: widget.semanticsLabel,
       onSemanticsTap: _handleSemanticsTap,
       onSemanticsDidGainAccessibilityFocus:
           defaultTargetPlatform == TargetPlatform.macOS
@@ -768,6 +774,7 @@ class _CodeEditorState extends State<CodeEditor> {
         editorKey: _editorKey,
         tapInterceptor: widget.tapInterceptor,
         macText: widget.macText,
+        isFieldNamed: widget.semanticsLabel != null,
         // A swipe is an edit, so a read-only editor never offers one —
         // the same rule the touch Tab path applies before the host's
         // override.
