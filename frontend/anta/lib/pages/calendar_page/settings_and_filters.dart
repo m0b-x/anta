@@ -43,19 +43,17 @@ mixin _CalendarFilters on _CalendarPrewarm {
       );
       CalendarLinks.configure(loaded.links);
       if (restoring) {
-        // What the store refused is on the grid still, and newer than what the
-        // store holds.
-        final bloc = context.read<CalendarBloc>();
-        final stored = _FilterClaim.shownBy(bloc) ?? loaded.filters;
         // A change made while this read was out was made on the defaults, so
         // it is replayed field by field onto the stored set rather than
         // dropped or allowed to lose — the panel's `_replayOnto`, for the same
         // race.
         final restored = _filtersPicked
-            ? _replayOnto(stored, picked: _pickedFilters)
-            : stored;
+            ? _replayOnto(loaded.filters, picked: _pickedFilters)
+            : loaded.filters;
         if (!restored.isEmpty || restored.panelShowsAll) {
-          bloc.add(ChangeCalendarFilters(filters: restored));
+          context.read<CalendarBloc>().add(
+            ChangeCalendarFilters(filters: restored),
+          );
         }
         // The pick the restore merged was never written — `_applyFilters` ran
         // before this read returned — so the store follows what the grid now
@@ -176,8 +174,28 @@ mixin _CalendarFilters on _CalendarPrewarm {
     );
   }
 
-  Future<void> _persistFilters(CalendarGridFilters filters) =>
-      _FilterClaim.store(filters, context.read<CalendarBloc>());
+  /// Writes [filters] once. What the store refuses is not tried again: later it
+  /// could be written over a newer filter, of a linked view or a restored backup
+  /// (`docs/macos-calendar-forms.md`, F47).
+  static Future<void> _persistFilters(CalendarGridFilters filters) =>
+      waitedForByQuit(_storeFilters(filters));
+
+  /// May outlive the page, which can go while it is under way.
+  static Future<void> _storeFilters(CalendarGridFilters filters) async {
+    final database = DatabaseLifecycle.identity.value;
+    try {
+      final settings = await SettingsService.getInstance();
+      // A database switched to in the turn of the press is not the filter's.
+      if (database == DatabaseLifecycle.identity.value) {
+        await settings.setCalendarGridFilters(filters);
+      }
+    } catch (e) {
+      // A preference that failed to save is not worth interrupting the user
+      // over: the filter is already applied, it just will not survive a
+      // restart.
+      debugPrint('[CalendarPage] Filter persist failed: $e');
+    }
+  }
 
   /// The Filters sheet on the filters as they are at the press. Whoever draws
   /// a control for it tracks less than the set, a count or whether the page
@@ -250,117 +268,5 @@ mixin _CalendarFilters on _CalendarPrewarm {
     );
     if (picked == null || !context.mounted) return;
     _applyFilters(context, picked);
-  }
-}
-
-/// A filter change on its way to the store. On the Mac it is unsaved work until
-/// the store has it: a quit writes what a small window keeps in the turn in
-/// which it leaves, and would end the app over the write
-/// (`docs/macos-calendar-forms.md`, F21 and F33).
-///
-/// No page holds it, for the filter stays on the grid when the page that chose
-/// it goes. What the store refused is written again only over what it was
-/// refused over and while the grid still shows it, so that it never replaces a
-/// newer one: of another page, a linked view or a restored backup.
-class _FilterClaim {
-  _FilterClaim._(this._filters, this._bloc);
-
-  /// The one that is unsaved work, null once it is stored or given up.
-  static _FilterClaim? _newest;
-
-  final CalendarGridFilters _filters;
-  final CalendarBloc _bloc;
-  final int _database = DatabaseLifecycle.identity.value;
-
-  /// What the store held as it refused them, null where it could not say.
-  CalendarGridFilters? _refusedOver;
-
-  /// Their write while it is under way.
-  Future<void>? _write;
-
-  /// Takes them back out of the [UnsavedWorkRegistry].
-  VoidCallback? _release;
-
-  /// Writes [filters], which [bloc] has been told of.
-  static Future<void> store(CalendarGridFilters filters, CalendarBloc bloc) {
-    final claim = _FilterClaim._(filters, bloc);
-    if (MacLayout.active && GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
-      _newest?._end();
-      _newest = claim;
-      claim._release = GetIt.I<UnsavedWorkRegistry>().registerHolder(
-        () => claim._write ?? claim._run(claim._again),
-        isWritten: () => !claim._isOwed,
-      );
-    }
-    return claim._run(claim._once);
-  }
-
-  /// What [bloc] shows and the store does not have, null where there is none.
-  static CalendarGridFilters? shownBy(CalendarBloc bloc) => switch (_newest) {
-    final claim? when identical(claim._bloc, bloc) && claim._isOwed =>
-      claim._filters,
-    _ => null,
-  };
-
-  bool get _isItsDatabase => _database == DatabaseLifecycle.identity.value;
-
-  bool get _isOwed =>
-      _release != null &&
-      _isItsDatabase &&
-      switch (_bloc.state) {
-        CalendarPageLoaded(:final filters) => filters == _filters,
-        _ => false,
-      };
-
-  Future<void> _run(Future<void> Function() write) =>
-      _write = write().whenComplete(() => _write = null);
-
-  Future<void> _once() async {
-    try {
-      final settings = await SettingsService.getInstance();
-      // A database switched to in the turn of the press is not the filter's.
-      if (_isItsDatabase) await settings.setCalendarGridFilters(_filters);
-    } catch (e) {
-      // A preference that failed to save is not worth interrupting the user
-      // over: the filter is already applied, it just will not survive a
-      // restart. Only a quit that would lose it asks.
-      debugPrint('[CalendarPage] Filter persist failed: $e');
-      if (_isItsDatabase && _release != null) {
-        return _readRefusedOver();
-      }
-    }
-    _end();
-  }
-
-  Future<void> _readRefusedOver() async {
-    try {
-      final settings = await SettingsService.getInstance();
-      final stored = await settings.getCalendarGridFilters();
-      if (_isItsDatabase) _refusedOver = stored;
-    } catch (e) {
-      debugPrint('[CalendarPage] Stored filter not read: $e');
-    }
-  }
-
-  Future<void> _again() async {
-    if (!_isOwed) return _end();
-    try {
-      final settings = await SettingsService.getInstance();
-      final stored = _refusedOver == null
-          ? null
-          : await settings.getCalendarGridFilters();
-      if (!_isOwed || stored != _refusedOver) return _end();
-      await settings.setCalendarGridFilters(_filters);
-    } catch (e) {
-      debugPrint('[CalendarPage] Filter persist failed again: $e');
-      return;
-    }
-    _end();
-  }
-
-  void _end() {
-    if (identical(_newest, this)) _newest = null;
-    _release?.call();
-    _release = null;
   }
 }

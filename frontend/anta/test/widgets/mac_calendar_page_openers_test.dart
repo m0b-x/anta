@@ -14,6 +14,8 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
@@ -603,24 +605,19 @@ void main() {
       expect(unsaved.hasUnwritten, isFalse);
     });
 
-    testWidgets('that could not be stored asks; a no keeps the app, and the '
-        'next quit stores them', (tester) async {
+    testWidgets('asks nothing about a filter it kept and the store refused', (
+      tester,
+    ) async {
       await calendar.pump(tester);
       await chooseFirst(tester);
       await fillStore(tester);
-      final refused = quit(tester);
+      final asked = quit(tester);
       await calendar.settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(refused.answer, isNull);
-      await escape(tester);
-      expect(refused.answer, AppExitResponse.cancel);
       expect(calendar.state.filters, first);
-
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(asked.answer, AppExitResponse.exit);
       await emptyStore(tester);
-      final next = quit(tester);
-      await calendar.settle(tester);
-      expect(next.answer, AppExitResponse.exit);
-      expect(await stored(tester), first);
+      expect(await stored(tester), CalendarGridFilters.none);
     });
 
     testWidgets('waits for the newest of two changes', (tester) async {
@@ -663,7 +660,7 @@ void main() {
       await chooseFirst(tester);
       await fillStore(tester);
       await clickOutside(tester);
-      expect(unsaved.hasUnwritten, isTrue);
+      expect(unsaved.hasUnwritten, isFalse);
       await emptyStore(tester);
     }
 
@@ -690,31 +687,28 @@ void main() {
     Future<void> flush(WidgetTester tester) =>
         calendar.real(tester, unsaved.flushAll);
 
-    for (final before in [CalendarGridFilters.none, tracked]) {
-      testWidgets('stores what was refused though its section was left and '
-          'entered again, over ${before.isEmpty ? 'none' : 'another'}', (
+    testWidgets('tries a filter that was refused never again, nor does any '
+        'flush before it, and the store keeps what it held', (tester) async {
+      await calendar.real(
         tester,
-      ) async {
-        await calendar.real(
-          tester,
-          () => calendar.settings.setCalendarGridFilters(before),
-        );
-        await refuseFirst(tester);
-        final chosen = before.copyWith(priorities: {1});
-        expect(calendar.state.filters, chosen);
-        await leaveSection(tester);
-        expect(unsaved.hasUnwritten, isTrue);
-        await calendar.openCalendar(tester);
-        expect(calendar.state.filters, chosen);
+        () => calendar.settings.setCalendarGridFilters(tracked),
+      );
+      await refuseFirst(tester);
+      expect(calendar.state.filters, tracked.copyWith(priorities: {1}));
+      await flush(tester);
+      expect(await stored(tester), tracked);
+      await leaveSection(tester);
+      await flush(tester);
+      expect(await stored(tester), tracked);
+      final asked = quit(tester);
+      await calendar.settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(asked.answer, AppExitResponse.exit);
+      expect(await stored(tester), tracked);
+    });
 
-        final asked = quit(tester);
-        await calendar.settle(tester);
-        expect(asked.answer, AppExitResponse.exit);
-        expect(await stored(tester), chosen);
-      });
-    }
-
-    testWidgets('leaves a newer filter that another page has stored', (
+    testWidgets('a filter that a restore put into the store after it refused '
+        "the page's is what the page shows when it is opened again", (
       tester,
     ) async {
       await refuseFirst(tester);
@@ -722,26 +716,45 @@ void main() {
         tester,
         () => calendar.settings.setCalendarGridFilters(tracked),
       );
-      await calendar.dispatch(
-        tester,
-        const ChangeCalendarFilters(filters: tracked),
-      );
-      expect(unsaved.hasUnwritten, isFalse);
-      await flush(tester);
-      expect(await stored(tester), tracked);
-    });
-
-    testWidgets('leaves a filter that a restore put under the page, which '
-        'does not show it', (tester) async {
-      await refuseFirst(tester);
-      await calendar.real(
-        tester,
-        () => calendar.settings.setCalendarGridFilters(tracked),
-      );
+      await leaveSection(tester);
+      await calendar.openCalendar(tester);
+      expect(calendar.state.filters, tracked);
       final asked = quit(tester);
       await calendar.settle(tester);
       expect(asked.answer, AppExitResponse.exit);
       expect(await stored(tester), tracked);
+    });
+
+    testWidgets("a linked Overview's pick after a refused filter is in the "
+        'store and on the grid', (tester) async {
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarViewLinks(
+          CalendarViewLinks.of([
+            CalendarViewLink(
+              CalendarViewPage.calendar,
+              CalendarViewPage.overview,
+              filters: true,
+            ),
+          ]),
+          startWith: CalendarViewPage.calendar,
+        ),
+      );
+      await refuseFirst(tester);
+      // What the Overview does with a pick of its own.
+      late CalendarGridFilters written;
+      await calendar.real(tester, () async {
+        final edit = await calendar.settings.setFilterGroupOverviewFilters(
+          tracked,
+        );
+        expect(edit.owner, CalendarViewPage.calendar);
+        written = edit.filters;
+      });
+      expect(written, tracked);
+      await calendar.dispatch(tester, ChangeCalendarFilters(filters: written));
+      await flush(tester);
+      expect(await stored(tester), tracked);
+      expect(calendar.state.filters, tracked);
     });
 
     for (final isRefused in [false, true]) {
@@ -755,11 +768,13 @@ void main() {
         await clickOutside(tester);
         const both = CalendarGridFilters(priorities: {1, 2});
         expect(calendar.state.filters, both);
-        expect(unsaved.hasUnwritten, isRefused);
+        expect(unsaved.hasUnwritten, isFalse);
         if (isRefused) await emptyStore(tester);
         await flush(tester);
-        expect(unsaved.hasUnwritten, isFalse);
-        expect(await stored(tester), both);
+        expect(
+          await stored(tester),
+          isRefused ? CalendarGridFilters.none : both,
+        );
       });
     }
 
@@ -819,17 +834,13 @@ void main() {
         expect(asked.answer, isNull);
         await release();
         await calendar.settle(tester);
-        if (!isRefused) {
-          expect(asked.answer, AppExitResponse.exit);
-          expect(await stored(tester), first);
-          return;
-        }
-        expect(find.byType(AlertDialog), findsOneWidget);
-        await escape(tester);
-        expect(asked.answer, AppExitResponse.cancel);
-        await emptyStore(tester);
-        await flush(tester);
-        expect(await stored(tester), first);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(asked.answer, AppExitResponse.exit);
+        if (isRefused) await emptyStore(tester);
+        expect(
+          await stored(tester),
+          isRefused ? CalendarGridFilters.none : first,
+        );
       });
     }
 
