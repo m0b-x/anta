@@ -393,21 +393,23 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
 
   // --- The days ------------------------------------------------------------
 
-  Future<DateTime?> _pickDay({
+  /// The phone's drop of the focus is the row's ([FormPickerRow.onOpen]): with
+  /// it the picker's return hands none back to a field, whose keyboard would
+  /// scroll the sheet to it.
+  Future<DateTime?> _pickDay(
+    BuildContext anchor, {
     required DateTime initial,
     DateTime? first,
     DateTime? last,
   }) async {
     if (_pickerOpen) return null;
     _pickerOpen = true;
-    // Or the picker's return would hand focus back to a field, and the
-    // keyboard would scroll the sheet to it.
-    _blur();
     try {
       final firstDate = first ?? CalendarBounds.earliest;
       final lastDate = last ?? CalendarBounds.latest;
       final picked = await CalendarDatePickerSheet.pickSingle(
         context,
+        anchor: anchor,
         initialDate: initial.isBefore(firstDate)
             ? firstDate
             : initial.isAfter(lastDate)
@@ -426,8 +428,8 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
   static DateTime _utc(DateTime day) =>
       DateTime.utc(day.year, day.month, day.day);
 
-  Future<void> _pickStart() async {
-    final picked = await _pickDay(initial: _utc(_start));
+  Future<void> _pickStart(BuildContext anchor) async {
+    final picked = await _pickDay(anchor, initial: _utc(_start));
     if (picked == null) return;
     _update(() {
       _start = picked;
@@ -440,9 +442,10 @@ abstract class _GeneratorDraft extends State<GeneratorSheet> {
     });
   }
 
-  Future<void> _pickUntil() async {
+  Future<void> _pickUntil(BuildContext anchor) async {
     final start = _utc(_start);
     final picked = await _pickDay(
+      anchor,
       initial: _utc(_until ?? _plan.lastDate ?? _start),
       first: _config.backwards ? null : start,
       last: _config.backwards ? start : null,

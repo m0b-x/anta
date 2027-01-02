@@ -387,6 +387,12 @@ final List<_Size> _sizes = [
     13.0,
     11.0,
   ),
+  (
+    'FormMetrics.descriptionActionTop',
+    () => FormMetrics.descriptionActionTop,
+    0.0,
+    6.0,
+  ),
   ('FormMetrics.swatchDiameter', () => FormMetrics.swatchDiameter, 44.0, 20.0),
   (
     'FormMetrics.swatchRowTopPadding',
@@ -883,6 +889,18 @@ final List<_Size> _sizes = [
     0.0,
     12.0,
   ),
+  (
+    'PickerMetrics.timeStaleAlpha',
+    () => PickerMetrics.timeStaleAlpha,
+    0.4,
+    0.55,
+  ),
+  (
+    'PickerMetrics.timeSuggestedAlpha',
+    () => PickerMetrics.timeSuggestedAlpha,
+    0.45,
+    0.62,
+  ),
 ];
 
 /// The pickers' numbers that only the Mac draws
@@ -916,6 +934,7 @@ const Map<String, (Object, Object)> _pickers = {
   'monthColumns': (PickerMetrics.monthColumns, 3),
   'monthRows': (PickerMetrics.monthRows, 4),
   'monthCellWidth': (PickerMetrics.monthCellWidth, 92),
+  'monthCellPadding': (PickerMetrics.monthCellPadding, 8),
   'monthsHeight': (PickerMetrics.monthsHeight, 144),
   'pagingRowHeight': (PickerMetrics.pagingRowHeight, 36),
   'pagingTitleSize': (PickerMetrics.pagingTitleSize, 15),
@@ -925,6 +944,7 @@ const Map<String, (Object, Object)> _pickers = {
   'switchGap': (PickerMetrics.switchGap, 8),
   'summaryLines': (PickerMetrics.summaryLines, 2),
   'summaryGap': (PickerMetrics.summaryGap, 4),
+  'typedErrorLines': (PickerMetrics.typedErrorLines, 2),
   'clearPadding': (
     PickerMetrics.clearPadding,
     EdgeInsets.symmetric(horizontal: 8),
@@ -934,7 +954,6 @@ const Map<String, (Object, Object)> _pickers = {
     EdgeInsets.fromLTRB(16, 4, 16, 4),
   ),
   'timePartLineWidth': (PickerMetrics.timePartLineWidth, 2),
-  'timeStaleAlpha': (PickerMetrics.timeStaleAlpha, 0.4),
   'timeKeyHeight': (PickerMetrics.timeKeyHeight, 36),
   'timeKeyTextSize': (PickerMetrics.timeKeyTextSize, 17),
   'timeKeyTextWeight': (PickerMetrics.timeKeyTextWeight, FontWeight.w500),
@@ -956,6 +975,9 @@ const Map<String, (Object, Object)> _shell = {
   'sidebarRowGap': (ShellMetrics.sidebarRowGap, 8.0),
   'sidebarGlyphSize': (ShellMetrics.sidebarGlyphSize, 16.0),
   'sidebarListClearance': (ShellMetrics.sidebarListClearance, 8.0),
+  'openerTintOpacity': (ShellMetrics.openerTintOpacity, 0.08),
+  'formRowHoverLight': (ShellMetrics.formRowHoverLight, 0.08),
+  'formRowHoverDark': (ShellMetrics.formRowHoverDark, 0.04),
   'sidebarChevronSize': (ShellMetrics.sidebarChevronSize, 12.0),
   'sidebarChevronGlyph': (ShellMetrics.sidebarChevronGlyph, 16.0),
   'sidebarChevronTarget': (ShellMetrics.sidebarChevronTarget, 28.0),

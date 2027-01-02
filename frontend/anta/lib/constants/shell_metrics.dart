@@ -472,4 +472,13 @@ abstract final class ShellMetrics {
   /// The label of a row in a panel's column. [settingsRowVerticalInset] and its
   /// like grow with the text, so that a label of two lines stays one row.
   static const double settingsRowLineHeight = 1.2;
+
+  /// The `onSurface` over the control whose popover is open.
+  static const double openerTintOpacity = 0.08;
+
+  /// The `onSurface` over a form's row under the pointer. In light it is twice
+  /// as strong: at 4 % the row has the sheet's own colour, and its group a
+  /// hole.
+  static const double formRowHoverLight = 0.08;
+  static const double formRowHoverDark = 0.04;
 }

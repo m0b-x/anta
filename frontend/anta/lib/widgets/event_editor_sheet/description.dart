@@ -36,12 +36,60 @@ mixin _EventEditorDescription on _EventEditorState {
     });
   }
 
+  /// Whether the text changed while something over the form had its keys: a
+  /// heading is picked from the bar's menu before the form has them back, and
+  /// until then the caret's line is not the one it will be.
+  bool _revealsAsKeysReturn = false;
+
   void _onDescriptionFocusChanged() {
-    final hasFocus = _descriptionFocus.hasFocus;
+    final hasFocus = _descriptionHasKeys;
+    if (MacLayout.active && hasFocus == _descriptionFocus.hasFocus) {
+      _measureAfterKeysMoved();
+    }
+    if (!hasFocus) {
+      _revealsAsKeysReturn = false;
+    } else if (_revealsAsKeysReturn && _descriptionFocus.hasFocus) {
+      _revealsAsKeysReturn = false;
+      _scheduleCaretReveal();
+    }
     if (hasFocus == _descriptionFocused || !mounted) return;
     setState(() => _descriptionFocused = hasFocus);
-    if (hasFocus) _revealDescription();
+    if (!hasFocus) return;
+    // No keyboard rises on the Mac, so nothing is to be waited for, and the
+    // form scrolls only as far as the caret needs.
+    if (MacLayout.active) {
+      _scheduleCaretReveal();
+    } else {
+      _revealDescription();
+    }
   }
+
+  /// Measures the box again once the caret's line is drawn with its markers, or
+  /// without them: it may take more lines with them, and no edit says so. Not
+  /// while a menu over the form has the keys, or the box would close under it.
+  ///
+  /// The phone cuts the same line until the next edit; to cure it there is the
+  /// owner's word.
+  void _measureAfterKeysMoved() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        _descriptionRevision.value++;
+        _scheduleCaretReveal();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// Whether the description is being typed in. On the Mac it is still while
+  /// something over the form has the keys to give them back: the bar's heading
+  /// menu takes them, and its pick needs the bar there.
+  bool get _descriptionHasKeys =>
+      _descriptionFocus.hasFocus ||
+      MacLayout.active &&
+          identical(
+            _descriptionFocus.enclosingScope?.focusedChild,
+            _descriptionFocus,
+          );
 
   /// Scrolls the description into view when it takes focus. A CodeEditor is
   /// not an [EditableText], so nothing does this automatically, and the field
@@ -108,7 +156,11 @@ mixin _EventEditorDescription on _EventEditorState {
   /// once the edit has been laid out (the cell resizes inside layout), and
   /// coalesced because one edit notifies more than once.
   void _scheduleCaretReveal() {
-    if (_caretRevealScheduled || !_descriptionFocus.hasFocus) return;
+    if (!_descriptionFocus.hasFocus) {
+      _revealsAsKeysReturn = _descriptionHasKeys;
+      return;
+    }
+    if (_caretRevealScheduled) return;
     _caretRevealScheduled = true;
     // An edit has a frame coming; a resized form may not, and the callback
     // would then wait for whatever frame came next.
