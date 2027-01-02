@@ -102,7 +102,7 @@ class _ChartsPageState extends State<ChartsPage> {
 
   @override
   void dispose() {
-    if (widget._bloc == null) unawaited(_charts.close());
+    if (widget._bloc == null) unawaited(ChartActions.letGo(_charts));
     super.dispose();
   }
 
@@ -136,7 +136,8 @@ class _ChartsPageState extends State<ChartsPage> {
 
   /// One slot up ([delta] -1) or down (+1): the menu's and the screen
   /// reader's way to do what the handle does.
-  Future<void> _moveBy(int index, int delta) => _reorder(index, index + delta);
+  Future<void> _moveBy(String id, int delta) =>
+      ChartActions.sayIfRefused(context, ChartActions.step(_charts, id, delta));
 
   /// The row's second line: the values' names, then the notes it reads. The
   /// dot and the count are held to the last name by no-break spaces, so the
@@ -235,9 +236,9 @@ class _ChartsPageState extends State<ChartsPage> {
       case _ChartAction.rename:
         unawaited(_rename(now[at]));
       case _ChartAction.up:
-        unawaited(_moveBy(at, -1));
+        unawaited(_moveBy(id, -1));
       case _ChartAction.down:
-        unawaited(_moveBy(at, 1));
+        unawaited(_moveBy(id, 1));
       case _ChartAction.delete:
         unawaited(_delete(now[at]));
     }
@@ -358,10 +359,10 @@ class _ChartsPageState extends State<ChartsPage> {
       onTap: readable ? () => unawaited(_open(context, chart)) : null,
       onMoveUp: lifted || !readable || index == 0
           ? null
-          : () => unawaited(_moveBy(index, -1)),
+          : () => unawaited(_moveBy(chart.id, -1)),
       onMoveDown: lifted || !readable || index == last
           ? null
-          : () => unawaited(_moveBy(index, 1)),
+          : () => unawaited(_moveBy(chart.id, 1)),
       onMenu: (anchor) => _openMenu(anchor, chart.id),
     );
   }

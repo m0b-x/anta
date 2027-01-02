@@ -13,6 +13,7 @@ import '../services/chart_data_service.dart';
 import '../services/chart_service.dart' show ChartWriteOutcome;
 import '../services/settings_service.dart';
 import '../utils/custom_snackbar.dart';
+import '../utils/waited_write.dart';
 import '../widgets/chart_setup_sheet.dart';
 import '../widgets/note_picker_dialog.dart';
 
@@ -85,7 +86,7 @@ class ChartSetupFlow {
     if (draft == null || charts.isClosed) return null;
     final done = Completer<SavedChart?>();
     charts.add(ChartsCreateRequested(draft, done: done));
-    final created = await done.future;
+    final created = await waitedForByQuit(done.future);
     if (created == null) {
       if (context.mounted) {
         _sayRefused(context, host, l10n);
@@ -112,7 +113,7 @@ class ChartSetupFlow {
     if (edited == null || charts.isClosed) return null;
     final done = Completer<ChartWriteOutcome?>();
     charts.add(ChartsSaveRequested(edited, base: chart, done: done));
-    final outcome = await done.future;
+    final outcome = await waitedForByQuit(done.future);
     switch (outcome) {
       case ChartWriteOutcome.written:
       case ChartWriteOutcome.unchanged:

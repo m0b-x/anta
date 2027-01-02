@@ -18,7 +18,6 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
-import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/chart_dates_sheet.dart';
@@ -185,15 +184,19 @@ void main() {
       expect(chart.events.single, customShown);
     });
 
-    testWidgets('is kept by a quit', (tester) async {
-      await open(tester);
-      await tap(tester, lastMonth);
-      final answers = <bool>[];
-      unawaited(QuitGuard.instance.mayQuit().then(answers.add));
-      await flush(tester);
-      expect(answers, [true]);
-      expect(chart.events.single, customShown);
-    });
+    for (final isByKeys in [false, true]) {
+      testWidgets('left untouched by ${isByKeys ? '⌘↩' : 'Done'} shows nothing '
+          'else', (tester) async {
+        await open(tester);
+        if (isByKeys) {
+          await confirmByKeys(tester);
+        } else {
+          await tap(tester, SemanticsIds.chartTimeframeDone);
+        }
+        expect(find.byType(ChartTimeframeSheet), findsNothing);
+        expect(chart.events, isEmpty);
+      });
+    }
 
     for (final isEscape in [false, true]) {
       testWidgets('is dropped by ${isEscape ? 'Escape' : '✕'}', (tester) async {

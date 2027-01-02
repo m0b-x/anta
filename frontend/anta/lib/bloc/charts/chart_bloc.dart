@@ -8,6 +8,7 @@ import '../../models/chart_series_data.dart';
 import '../../models/saved_chart.dart';
 import '../../services/chart_data_service.dart';
 import '../../services/chart_view_memory.dart';
+import '../../utils/waited_write.dart';
 import '../one_at_a_time.dart';
 import 'chart_event.dart';
 import 'chart_state.dart';
@@ -156,7 +157,8 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   ///
   /// Every pick is kept for the next open (DI), even one of the view shown:
   /// made before the kept view landed, it is what the page shows from then.
-  /// The write is started, never awaited.
+  /// The write is started and never awaited here; a quit of the Mac app waits
+  /// for it.
   void _onRange(ChartRangeChanged event, Emitter<ChartState> emit) {
     final custom = event.range == ChartRange.custom;
     if (custom && event.span == null) return;
@@ -164,7 +166,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     _picked = true;
     final chart = _chart;
     unawaited(
-      _withMemory((memory) => memory.remember(chart, event.range, span)),
+      waitedForByQuit(
+        _withMemory((memory) => memory.remember(chart, event.range, span)),
+      ),
     );
     if (event.range == _range && span == _span) return;
     _range = event.range;

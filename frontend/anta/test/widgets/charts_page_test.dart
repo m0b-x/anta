@@ -412,6 +412,18 @@ void main() {
     expect(robot.topOf('c3'), lessThan(robot.topOf('c2')));
   });
 
+  testWidgets('a drop past a list that has shrunk under it is refused, and '
+      'said', (tester) async {
+    await open(tester);
+    tester
+        .widget<SliverReorderableList>(find.byType(SliverReorderableList))
+        .onReorderItem!(0, 3);
+    await ChartsPageRobot(tester).flush();
+    expect(charts.events.last, const ChartsReorderRequested(0, 3, id: 'c1'));
+    expect(service.reordered, isEmpty);
+    expect(find.text(en.chartSaveFailed), findsOneWidget);
+  });
+
   testWidgets('a write the store refuses is said once, and the list keeps '
       'the store\'s order', (tester) async {
     final robot = await open(tester);

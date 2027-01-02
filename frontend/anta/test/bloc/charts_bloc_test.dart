@@ -96,7 +96,11 @@ class _FakeChartService implements ChartService {
   }
 
   @override
-  Future<void> reorder(List<String> orderedIds) async {
+  Future<void> reorder(
+    List<String> orderedIds, {
+    required String moved,
+    int? by,
+  }) async {
     reordered.add(orderedIds);
     await reorderGate?.future;
     if (failure != null) throw failure!;
@@ -651,6 +655,7 @@ void main() {
       final done = Completer<bool>();
 
       bloc.add(const ChartsStoreChanged());
+      await pumpEventQueue();
       bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
       await pumpEventQueue();
 
@@ -681,6 +686,39 @@ void main() {
       expect(shownIds(), ['c', 'a', 'b']);
     });
 
+    test('a step is shown at once, also while the one before it and another '
+        'write are on their way', () async {
+      await open();
+      service.reorderGate = Completer<void>();
+      service.createGate = Completer<void>();
+      final answers = [for (var i = 0; i < 2; i++) Completer<bool>()];
+
+      bloc.add(ChartsCreateRequested(chartOf('draft')));
+      for (final done in answers) {
+        // Both pressed on the row as it was first drawn.
+        bloc.add(
+          ChartsReorderRequested(0, 1, id: 'a', isStep: true, done: done),
+        );
+      }
+      await pumpEventQueue();
+      expect(shownIds(), ['b', 'c', 'a']);
+      expect(service.reordered, [
+        ['b', 'a', 'c'],
+        ['b', 'c', 'a'],
+      ]);
+
+      // What the store lists meanwhile is listed in that order.
+      service.listed = [chartOf('a'), chartOf('c'), chartOf('n')];
+      bloc.add(const ChartsStoreChanged());
+      service.createGate!.complete();
+      await pumpEventQueue();
+      expect(shownIds(), ['c', 'a', 'n']);
+
+      service.reorderGate!.complete();
+      await pumpEventQueue();
+      expect([for (final done in answers) await done.future], [true, true]);
+    });
+
     test('before the list opened, it writes nothing', () async {
       final done = Completer<bool>();
 
@@ -700,6 +738,27 @@ void main() {
 
       expect(await done.future, isFalse);
     });
+  });
+
+  test('a close that waits for its answers makes every write sent before '
+      'it', () async {
+    await open();
+    service.createGate = Completer<void>();
+    final renamed = Completer<bool>();
+
+    bloc.add(ChartsCreateRequested(chartOf('draft'), done: Completer()));
+    bloc.add(ChartsRenameRequested('c1', 'Mass', done: renamed));
+    await pumpEventQueue();
+    final closed = bloc.closeOnceAnswered();
+    await pumpEventQueue();
+    expect(service.renamed, isEmpty);
+    expect(renamed.isCompleted, isFalse);
+
+    service.createGate!.complete();
+    await closed;
+    expect(await renamed.future, isTrue);
+    expect(service.renamed.single.name, 'Mass');
+    expect(bloc.isClosed, isTrue);
   });
 
   test('a retry after a store that never answered asks again', () async {

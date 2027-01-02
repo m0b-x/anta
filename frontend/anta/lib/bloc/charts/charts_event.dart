@@ -73,16 +73,23 @@ final class ChartsSaveRequested extends ChartsEvent {
 /// the list can be relisted between the press and its turn, and an index
 /// alone would then move whichever row had taken that slot. [done] answers
 /// whether the store took the order.
+///
+/// [isStep] is a Move up or a Move down, one slot from wherever the chart
+/// stands once the steps before it are made; a drop goes behind the row it was
+/// dropped behind ([ChartService.reorder]). Like [done] it is no part of the
+/// event's identity.
 final class ChartsReorderRequested extends ChartsEvent {
   final String id;
   final int oldIndex;
   final int newIndex;
+  final bool isStep;
   final Completer<bool>? done;
 
   const ChartsReorderRequested(
     this.oldIndex,
     this.newIndex, {
     required this.id,
+    this.isStep = false,
     this.done,
   });
 

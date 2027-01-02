@@ -97,7 +97,11 @@ class FakeChartService implements ChartService {
   }
 
   @override
-  Future<void> reorder(List<String> orderedIds) async {
+  Future<void> reorder(
+    List<String> orderedIds, {
+    required String moved,
+    int? by,
+  }) async {
     if (failWrites) throw StateError('no store');
     reordered.add(orderedIds);
     listed = [

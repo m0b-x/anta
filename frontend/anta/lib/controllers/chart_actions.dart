@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bloc/charts/charts_bloc.dart';
 import '../constants/saved_list_name.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/saved_chart.dart';
 import '../utils/custom_snackbar.dart';
@@ -32,7 +33,10 @@ abstract final class ChartActions {
       selectAll: true,
       allowEmpty: false,
     );
-    if (name == null || !context.mounted) return true;
+    // Written back unedited, it would win over one a pull has brought since.
+    if (name == null || name.trim() == chart.name || !context.mounted) {
+      return true;
+    }
     final done = Completer<bool>();
     charts.add(ChartsRenameRequested(chart.id, name.trim(), done: done));
     return waitedForByQuit(done.future);
@@ -67,22 +71,47 @@ abstract final class ChartActions {
   /// A chart made by a newer version stays where it is (§4.2: it can only be
   /// deleted): the list gives every row its own move actions for a screen
   /// reader, whatever the row offers, and they land here.
-  static Future<bool> move(ChartsBloc charts, int from, int to) async {
+  static Future<bool> move(ChartsBloc charts, int from, int to) =>
+      _reorder(charts, from, to, isStep: false);
+
+  /// Moves the chart under [id] one slot up ([delta] -1) or down (+1), where
+  /// there is one: [move] without a drag.
+  static Future<bool> step(ChartsBloc charts, String id, int delta) async {
     final shown = shownIn(charts);
-    if (from == to ||
-        from < 0 ||
-        from >= shown.length ||
-        to < 0 ||
-        to >= shown.length ||
-        !shown[from].isReadable) {
+    final from = shown.indexWhere((chart) => chart.id == id);
+    final to = from + delta;
+    if (from < 0 || to < 0 || to >= shown.length) return true;
+    return _reorder(charts, from, to, isStep: true);
+  }
+
+  static Future<bool> _reorder(
+    ChartsBloc charts,
+    int from,
+    int to, {
+    required bool isStep,
+  }) async {
+    final shown = shownIn(charts);
+    if (from == to || from >= shown.length || !shown[from].isReadable) {
       return true;
     }
     final done = Completer<bool>();
     charts.add(
-      ChartsReorderRequested(from, to, id: shown[from].id, done: done),
+      ChartsReorderRequested(
+        from,
+        to,
+        id: shown[from].id,
+        isStep: isStep,
+        done: done,
+      ),
     );
     return waitedForByQuit(done.future);
   }
+
+  /// Closes the list of a page that goes. On the Mac a write it sent is made
+  /// first, one that waits behind another too: a click on another chart takes
+  /// the page away at once.
+  static Future<void> letGo(ChartsBloc charts) =>
+      MacLayout.active ? charts.closeOnceAnswered() : charts.close();
 
   /// The list as [charts] shows it, empty while it has none.
   static List<SavedChart> shownIn(ChartsBloc charts) => switch (charts.state) {

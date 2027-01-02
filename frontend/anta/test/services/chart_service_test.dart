@@ -536,7 +536,7 @@ void main() {
       expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
       expect((await row(id)).payload, payload);
 
-      await service.reorder([await save(), id]);
+      await service.reorder([await save(), id], moved: id);
       expect((await row(id)).payload, payload);
 
       expect(
@@ -572,7 +572,7 @@ void main() {
         expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
         expect((await row(id)).payload, payload);
 
-        await service.reorder([await save(), id]);
+        await service.reorder([await save(), id], moved: id);
         expect((await row(id)).payload, payload);
 
         expect(
@@ -958,7 +958,7 @@ void main() {
     });
 
     test('lists the new order, and a fresh instance loads it', () async {
-      await service.reorder([ids[2], ids[0], ids[1]]);
+      await service.reorder([ids[2], ids[0], ids[1]], moved: ids[2]);
 
       expect(order(), [ids[2], ids[0], ids[1]]);
       expect([for (final chart in service.charts) chart.sortOrder], [0, 1, 2]);
@@ -974,7 +974,7 @@ void main() {
     test('a row that keeps its place keeps its stamps', () async {
       final kept = await row(ids[0]);
 
-      await service.reorder([ids[0], ids[2], ids[1]]);
+      await service.reorder([ids[0], ids[2], ids[1]], moved: ids[2]);
 
       final after = await row(ids[0]);
       expect(after.version, kept.version);
@@ -990,7 +990,7 @@ void main() {
       await service.delete(ids[2]);
       final before = {for (final id in ids) id: await row(id)};
 
-      await service.reorder(['unknown', ids[2], ids[0], ids[1]]);
+      await service.reorder(['unknown', ids[2], ids[0], ids[1]], moved: ids[0]);
 
       expect(order(), [ids[0], ids[1]]);
       expect(
@@ -1016,7 +1016,7 @@ void main() {
         final payload = (await row('future')).payload;
         expect(order().last, 'future');
 
-        await service.reorder(['future', ...ids]);
+        await service.reorder(['future', ...ids], moved: 'future');
 
         expect(order().first, 'future');
         expect(listed('future').isReadable, isFalse);
@@ -1024,6 +1024,69 @@ void main() {
         expect((await row('future')).sortOrder, 0);
       },
     );
+
+    group('made over an order its screen has not read:', () {
+      late String a, b, c, d;
+
+      setUp(() async {
+        d = await save(weight.copyWith(name: 'D'));
+        [a, b, c] = ids;
+      });
+
+      test('a step counts from where the chart stands then', () async {
+        // C was dragged to the top, and the other screen still shows it third.
+        await service.reorder([c, a, b, d], moved: c);
+        await service.reorder([b, a, c, d], moved: a, by: 1);
+        expect(order(), [c, b, a, d]);
+      });
+
+      test('steps asked for at once are each made', () async {
+        await Future.wait([
+          for (var i = 0; i < 3; i++)
+            service.reorder([b, a, c, d], moved: a, by: 1),
+        ]);
+        expect(order(), [b, c, d, a]);
+        // And one more has nowhere to go.
+        await service.reorder([b, c, d, a], moved: a, by: 1);
+        expect(order(), [b, c, d, a]);
+      });
+
+      test('a drop goes behind the chart it was dropped behind, and the step '
+          'before it stays', () async {
+        await service.reorder([b, a, c, d], moved: a, by: 1);
+        await service.reorder([a, d, b, c], moved: d);
+        expect(order(), [b, a, d, c]);
+        await service.reorder([c, a, b, d], moved: c);
+        expect(order(), [c, b, a, d]);
+      });
+
+      test('a drop behind a chart that is gone goes behind the one above '
+          'it', () async {
+        await service.delete(c);
+        await service.reorder([b, c, a, d], moved: a);
+        expect(order(), [b, a, d]);
+      });
+
+      test('a chart a pull added comes after those the screen shows', () async {
+        final pulled = await save(weight.copyWith(name: 'P'));
+        await db.customStatement(
+          'UPDATE charts SET sort_order = 1 WHERE id = ?',
+          [pulled],
+        );
+        // Not in the service's own list either: the pages are in the table
+        // before the hook after a pull reads it.
+        await service.reorder([b, a, c, d], moved: a, by: 1);
+        expect(order(), [b, a, c, d, pulled]);
+      });
+
+      test('a chart that is gone moves nothing', () async {
+        await service.delete(a);
+        final before = [for (final id in ids) (await row(id)).version];
+        await service.reorder([b, a, c, d], moved: a, by: 1);
+        expect(order(), [b, c, d]);
+        expect([for (final id in ids) (await row(id)).version], before);
+      });
+    });
 
     test('fires once, after the list holds the order', () async {
       var heard = 0;
@@ -1034,7 +1097,7 @@ void main() {
       });
       addTearDown(subscription.cancel);
 
-      await service.reorder([ids[1], ids[0], ids[2]]);
+      await service.reorder([ids[1], ids[0], ids[2]], moved: ids[1]);
       await pumpEventQueue();
 
       expect(heard, 1);

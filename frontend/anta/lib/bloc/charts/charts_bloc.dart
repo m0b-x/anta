@@ -39,10 +39,18 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   }) : _seed = service,
        _resolveAgain = resolve,
        super(const ChartsLoading()) {
-    // One handler for every event, chained: two writes land in the order
+    // A step of the order never waits behind a write: the order on screen is
+    // that of the last step made, which the next one counts from. The store
+    // makes them one after another.
+    on<ChartsReorderRequested>(_onReorder);
+    // One handler for every other event, chained: two writes land in the order
     // they were asked, and a list is emitted over the store as it stands
     // after the write before it.
-    on<ChartsEvent>(_onEvent, transformer: oneAtATime);
+    on<ChartsEvent>(
+      _onEvent,
+      transformer: (events, mapper) =>
+          oneAtATime(events.where((e) => e is! ChartsReorderRequested), mapper),
+    );
     unawaited(_listen());
   }
 
@@ -96,6 +104,15 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   /// a write that worked never reports it as failed.
   final Map<ChartsEvent, void Function()> _unanswered = Map.identity();
 
+  /// The answers still owed, those of a handler that has started among them.
+  final Set<Future<void>> _owed = {};
+
+  /// The order on screen while steps of it are on their way to the store, and
+  /// how many are: what is listed meanwhile is listed in it, and the store's
+  /// own order is shown again with the last of them.
+  List<String> _orderShown = const [];
+  int _stepsUnderWay = 0;
+
   /// A press after [close] is answered with its refusal and dropped, never
   /// thrown: a sheet that outlived its page still gets its answer.
   @override
@@ -122,6 +139,15 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     super.add(event);
   }
 
+  /// [close] once every press so far is answered: for a page that goes while
+  /// one of them still waits for the write before it, which a close refuses.
+  Future<void> closeOnceAnswered() async {
+    while (_owed.isNotEmpty) {
+      await Future.wait(_owed.toList(growable: false));
+    }
+    await close();
+  }
+
   @override
   Future<void> close() async {
     _closing = true;
@@ -136,7 +162,12 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   void _track<T>(ChartsEvent event, Completer<T>? done, T refusal) {
     if (done == null || done.isCompleted) return;
     _unanswered[event] = () => _answer(done, refusal);
-    done.future.whenComplete(() => _unanswered.remove(event));
+    late final Future<void> answered;
+    answered = done.future.then<void>((_) {
+      _unanswered.remove(event);
+      _owed.remove(answered);
+    });
+    _owed.add(answered);
   }
 
   /// [done] answered once, never twice: a close may have refused it already.
@@ -166,6 +197,8 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     switch (event) {
       case ChartsOpened():
       case ChartsStoreChanged():
+      // Handled by [_onReorder], never queued.
+      case ChartsReorderRequested():
         break;
       // Each write runs before its answer is handed over: `done?.complete`
       // would not evaluate its argument at all where no completer was given.
@@ -181,22 +214,30 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
           return true;
         });
         _answer(done, deleted ?? false);
-      case ChartsReorderRequested(
-        :final id,
-        :final oldIndex,
-        :final newIndex,
-        :final done,
-      ):
-        final reordered = await _reorder(service, id, oldIndex, newIndex, emit);
-        _answer(done, reordered);
       case ChartsSaveRequested(:final chart, :final base, :final done):
         final outcome = await _guard(() => service.save(chart, base: base));
         _answer(done, outcome);
     }
     // An equal list emits nothing: `Bloc.emit` drops a state equal to the
     // current one, and a change that moved nothing here is such a state.
-    emit(ChartsReady(charts: service.charts, full: service.isFull));
+    emit(_listOf(service));
     if (event is ChartsOpened) _opened = true;
+  }
+
+  /// What [service] holds, in the order of the last step made here.
+  ChartsReady _listOf(ChartService service) {
+    final held = service.charts;
+    if (_stepsUnderWay == 0) {
+      return ChartsReady(charts: held, full: service.isFull);
+    }
+    return ChartsReady(
+      charts: List.unmodifiable([
+        for (final id in _orderShown) ...held.where((chart) => chart.id == id),
+        for (final chart in held)
+          if (!_orderShown.contains(chart.id)) chart,
+      ]),
+      full: service.isFull,
+    );
   }
 
   /// Nothing was written and nothing will be: the press is answered with
@@ -230,41 +271,62 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     });
   }
 
-  /// The shown list with the row at [oldIndex] moved to [newIndex], emitted
-  /// before the store writes it, so a dropped row stays where the finger left
-  /// it rather than snapping back for the write's length. A write that throws
-  /// answers false, and the list emitted after it is the store's order again.
-  /// Indices outside the shown list — it changed under the press — write
-  /// nothing; a row dropped back into its own slot writes nothing either,
-  /// since the write would only tick every moved row's clock.
-  Future<bool> _reorder(
-    ChartService service,
-    String id,
-    int oldIndex,
-    int newIndex,
+  /// The shown list with the row moved, emitted before the store writes it, so
+  /// a dropped row stays where the finger left it rather than snapping back for
+  /// the write's length. A write that throws answers false, and the list
+  /// emitted after it is the store's order again.
+  ///
+  /// The list was relisted since the press where another row has its slot: a
+  /// step counts from where the chart stands now, and a drop is refused, for
+  /// the rows it was dropped between may be gone from there. Indices outside
+  /// the shown list write nothing; a row dropped back into its own slot writes
+  /// nothing either, since the write would only tick every moved row's clock.
+  Future<void> _onReorder(
+    ChartsReorderRequested event,
     Emitter<ChartsState> emit,
   ) async {
+    // A close that came first has refused it already.
+    if (_closing) return;
+    _unanswered.remove(event);
     final shown = state;
-    if (shown is! ChartsReady) return false;
-    final ordered = List<SavedChart>.of(shown.charts);
-    if (oldIndex < 0 ||
-        oldIndex >= ordered.length ||
-        newIndex < 0 ||
-        newIndex >= ordered.length) {
-      return false;
+    final ordered = [if (shown is ChartsReady) ...shown.charts];
+    final by = event.newIndex - event.oldIndex;
+    final from = event.isStep
+        ? ordered.indexWhere((chart) => chart.id == event.id)
+        : event.oldIndex;
+    final to = from + by;
+    if (shown is! ChartsReady ||
+        from < 0 ||
+        from >= ordered.length ||
+        to < 0 ||
+        to >= ordered.length ||
+        ordered[from].id != event.id) {
+      _refuse(event);
+      return;
     }
-    // The list was relisted since the press: the row in that slot is not
-    // the one that was moved, and moving it would reorder a chart nobody
-    // touched. The press is refused and the list shows what the store holds.
-    if (ordered[oldIndex].id != id) return false;
-    if (oldIndex == newIndex) return true;
-    ordered.insert(newIndex, ordered.removeAt(oldIndex));
+    if (by == 0) {
+      _answer(event.done, true);
+      return;
+    }
+    ordered.insert(to, ordered.removeAt(from));
+    final ids = [for (final chart in ordered) chart.id];
+    _orderShown = ids;
+    _stepsUnderWay++;
     emit(ChartsReady(charts: List.unmodifiable(ordered), full: shown.full));
-    final written = await _guard(() async {
-      await service.reorder([for (final chart in ordered) chart.id]);
-      return true;
-    });
-    return written ?? false;
+    final service = await _ready;
+    final written = service == null
+        ? null
+        : await _guard(() async {
+            await service.reorder(
+              ids,
+              moved: event.id,
+              by: event.isStep ? by : null,
+            );
+            return true;
+          });
+    _stepsUnderWay--;
+    _answer(event.done, written ?? false);
+    if (service != null) emit(_listOf(service));
   }
 
   /// [write]'s answer, or null when the store threw: a failed write leaves

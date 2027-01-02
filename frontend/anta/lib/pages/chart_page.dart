@@ -79,14 +79,14 @@ class ChartPage extends StatefulWidget {
 
   /// Hands the page its two blocs, the setup's flow, the note opener and
   /// the calendar's look, so a suite drives it with fakes. Blocs handed in
-  /// are the suite's to close; without [chartBloc] the page builds its own,
-  /// as in the app, over [chartData] and [viewMemory].
+  /// are the suite's to close; without one the page builds its own, as in the
+  /// app, and [chartBloc]'s over [chartData] and [viewMemory].
   @visibleForTesting
   const ChartPage.forTesting({
     super.key,
     required this.chart,
     Bloc<ChartEvent, ChartState>? chartBloc,
-    required ChartsBloc chartsBloc,
+    ChartsBloc? chartsBloc,
     ChartSetupFlow? flow,
     ChartNoteOpener? openNote,
     Future<CalendarAppearance> Function() calendarAppearance =
@@ -222,7 +222,7 @@ class _ChartPageState extends State<ChartPage>
     WidgetsBinding.instance.removeObserver(this);
     _cursor.dispose();
     if (_ownsChart) unawaited(_chart.close());
-    if (_ownsCharts) unawaited(_charts.close());
+    if (_ownsCharts) unawaited(ChartActions.letGo(_charts));
     super.dispose();
   }
 
@@ -441,11 +441,7 @@ class _ChartPageState extends State<ChartPage>
       case _ChartAction.up || _ChartAction.down when from >= 0:
         await ChartActions.sayIfRefused(
           context,
-          ChartActions.move(
-            _charts,
-            from,
-            action == _ChartAction.up ? from - 1 : from + 1,
-          ),
+          ChartActions.step(_charts, id, action == _ChartAction.up ? -1 : 1),
         );
       case _ChartAction.delete:
         await _delete();
@@ -499,6 +495,9 @@ class _ChartPageState extends State<ChartPage>
       _sheetOpen = false;
     }
     if (picked == null || !mounted || _chart.isClosed) return;
+    // Left as it was opened it is no pick, by whatever way: a range that ends
+    // today would stand still from then on. The phone's Done is one.
+    if (MacLayout.active && picked == initial) return;
     _showWindow(picked);
   }
 

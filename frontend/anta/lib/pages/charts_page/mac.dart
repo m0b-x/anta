@@ -276,10 +276,10 @@ class _MacChartsState extends State<_MacCharts> {
       onClick: () => _keys.click(chart.id, () => _open(chart.id)),
       onMenu: (at) => _openMenu(chart.id, at),
       onMoveUp: isReadable && index > 0
-          ? () => unawaited(_page._moveBy(index, -1))
+          ? () => unawaited(_page._moveBy(chart.id, -1))
           : null,
       onMoveDown: isReadable && index < charts.length - 1
-          ? () => unawaited(_page._moveBy(index, 1))
+          ? () => unawaited(_page._moveBy(chart.id, 1))
           : null,
     );
   }

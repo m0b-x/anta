@@ -66,7 +66,11 @@ class _FakeChartService implements ChartService {
   Future<void> delete(String id) async {}
 
   @override
-  Future<void> reorder(List<String> orderedIds) async {}
+  Future<void> reorder(
+    List<String> orderedIds, {
+    required String moved,
+    int? by,
+  }) async {}
 
   @override
   Future<void> reload() async {}
