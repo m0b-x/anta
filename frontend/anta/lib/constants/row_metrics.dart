@@ -38,6 +38,9 @@ class RowMetrics {
   static const double sectionLabelInset = 4.0;
   static const double sectionLabelBottomPadding = 6.0;
 
+  /// The fold chevron at the end of a settings section's label.
+  static double get sectionChevronSize => MacLayout.active ? 16.0 : 22.0;
+
   /// A folder row, a smart row: one line, glyph, name, count, chevron.
   static double get singleLineMinHeight => MacLayout.active ? 36.0 : 48.0;
 

@@ -1,0 +1,687 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/row_metrics.dart';
+import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/utils/settings_search.dart';
+import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/settings_section_list.dart';
+import 'package:anta/widgets/slider_setting_row.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
+
+/// The settings kit's rows on the Mac (`docs/macos-settings-spec.md` §4): each
+/// kind's size, what it does under the pointer, where its focus line is and
+/// what the keys do; and that the phone's are what they were.
+void main() {
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+  });
+
+  const mac = MacLayoutVariant();
+
+  /// A pane of the panel in the window as it opens, and in the smallest one.
+  const wide = 540.0;
+  const narrow = 432.0;
+
+  /// What the rows wrote.
+  final writes = <Object>[];
+  setUp(writes.clear);
+
+  Future<void> pump(
+    WidgetTester tester,
+    List<SettingsEntry> entries, {
+    double width = wide,
+    double textScale = 1,
+    Widget? intro,
+    String? id,
+  }) {
+    final kit = SettingsSectionList(
+      query: SettingsQuery.empty,
+      onToggleSection: id == null ? null : writes.add,
+      sections: [
+        SettingsSectionData(
+          id: id,
+          icon: Icons.tune_rounded,
+          title: 'Group',
+          intro: intro,
+          entries: entries,
+        ),
+      ],
+    );
+    return tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+          child: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: width, child: kit),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  SettingsEntry switchRow({
+    String title = 'Week numbers',
+    String? description,
+    bool isOn = false,
+    bool isEnabled = true,
+  }) => SettingsEntry(
+    title: title,
+    description: description,
+    builder: (_, title, description) => settingsSwitchRow(
+      title: title,
+      subtitle: description,
+      value: isOn,
+      onChanged: isEnabled ? writes.add : null,
+    ),
+  );
+
+  SettingsEntry choiceRow({
+    String title = 'Today',
+    String? description,
+    Map<int, String> labels = const {0: 'Soft', 1: 'Ring', 2: 'Filled'},
+    Map<int, IconData>? icons,
+    bool isEnabled = true,
+  }) => SettingsEntry(
+    title: title,
+    description: description,
+    builder: (_, title, description) => settingsChoiceRow<int>(
+      title: title,
+      description: description,
+      value: 0,
+      labels: labels,
+      icons: icons,
+      enabled: isEnabled,
+      onChanged: writes.add,
+    ),
+  );
+
+  /// The two sliders of the kit, by the name each test gives them.
+  SettingsEntry tickSlider({
+    String title = 'Interval',
+    String description = 'Saves after 30 seconds',
+  }) => SettingsEntry(
+    title: title,
+    description: description,
+    builder: (_, title, description) => settingsSliderRow(
+      title: title,
+      description: description,
+      value: 30,
+      min: 0,
+      max: 60,
+      divisions: 60,
+      semanticValue: (value) => '$value seconds',
+      onChanged: writes.add,
+    ),
+  );
+  SettingsEntry draftSlider({
+    String title = 'Interval',
+    String description = 'Saves after 30 seconds',
+  }) => SettingsEntry(
+    title: title,
+    description: description,
+    builder: (_, title, description) => SliderSettingRow(
+      title: title,
+      description: description,
+      value: 30,
+      min: 0,
+      max: 60,
+      divisions: 60,
+      captionStyle: const TextStyle(),
+      draftCaption: (value) => 'Saves after $value seconds',
+      onCommit: writes.add,
+    ),
+  );
+  final sliders = {'every tick': tickSlider, 'a draft': draftSlider};
+
+  SettingsEntry tile({String title = 'Colors', Color? color}) => SettingsEntry(
+    title: title,
+    titleStyle: TextStyle(color: color),
+    builder: (_, title, description) => ListTile(
+      title: title,
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => writes.add('opened'),
+    ),
+  );
+
+  final card = find.byWidgetPredicate(
+    (widget) =>
+        widget is Material &&
+        widget.borderRadius == BorderRadius.circular(RowMetrics.groupRadius),
+  );
+  final choice = find.byType(SegmentedButton<int>);
+  Finder rich(String text) => find.text(text, findRichText: true);
+
+  Future<void> key(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  /// Every focus line drawn, by its box and its corners.
+  List<(Rect, BorderRadiusGeometry?)> lines(WidgetTester tester) => [
+    for (final element in find.byType(DecoratedBox).evaluate())
+      if (element.widget
+          case DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: Border(:final top, isUniform: true),
+              :final borderRadius,
+            ),
+          )
+          when top.width == ShellMetrics.focusRingWidth &&
+              top.color == Theme.of(element).colorScheme.primary)
+        (tester.getRect(find.byWidget(element.widget)), borderRadius),
+  ];
+
+  const whole = BorderRadius.all(Radius.circular(10));
+
+  group('a switch row', () {
+    final row = find.byType(ListTile);
+
+    testWidgets('is 40 with a title, 50 with a line of caption and 65 with '
+        'two', (tester) async {
+      for (final (caption, height) in [
+        (null, 40.0),
+        ('Beside each week', 50.0),
+        ('Beside each week of the month, ' * 3, 65.0),
+      ]) {
+        await pump(tester, [switchRow(description: caption)]);
+        expect(tester.getSize(row).height, height, reason: '$caption');
+      }
+    }, variant: mac);
+
+    testWidgets('has a switch of 45 by 30 whose track ends 12 from the edge', (
+      tester,
+    ) async {
+      await pump(tester, [switchRow()]);
+      final box = tester.getRect(find.byType(FormSwitch));
+      expect(box.size, const Size(45, 30));
+      // The track stands 3 within the box.
+      expect(tester.getRect(row).right - (box.right - 3), 12);
+    }, variant: mac);
+
+    testWidgets(
+      'is toggled by a click anywhere, by Space and by Return, and is '
+      'one stop of Tab',
+      (tester) async {
+        await pump(tester, [switchRow(), tile()]);
+        await tester.tapAt(tester.getTopLeft(row.first) + const Offset(200, 5));
+        expect(writes, [true]);
+
+        await key(tester, LogicalKeyboardKey.tab);
+        await key(tester, LogicalKeyboardKey.space);
+        await key(tester, LogicalKeyboardKey.enter);
+        expect(writes, [true, true, true]);
+
+        await key(tester, LogicalKeyboardKey.tab);
+        await key(tester, LogicalKeyboardKey.enter);
+        expect(writes.last, 'opened');
+      },
+      variant: mac,
+    );
+
+    testWidgets('is one node, a switch with its title', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, [switchRow(isOn: true)]);
+      expect(
+        tester.getSemantics(row),
+        isSemantics(
+          label: 'Week numbers',
+          isButton: false,
+          hasToggledState: true,
+          isToggled: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasTapAction: true,
+          isFocusable: true,
+        ),
+      );
+      semantics.dispose();
+    }, variant: mac);
+
+    for (final (isEnabled, name) in [
+      (true, 'has the hover colour over the whole of it'),
+      (false, 'has no hover colour while it is off'),
+    ]) {
+      testWidgets(name, (tester) async {
+        await pump(tester, [switchRow(isEnabled: isEnabled), tile()]);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(rich('Week numbers')));
+        await tester.pumpAndSettle();
+
+        final tint = Theme.of(tester.element(row.first)).hoverColor.toARGB32();
+        final isTinted = paints
+          ..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                arguments[0] == Offset.zero & tester.getSize(row.first) &&
+                (arguments[1] as Paint).color.toARGB32() == tint,
+          );
+        expect(
+          Material.of(tester.element(row.first)),
+          isEnabled ? isTinted : isNot(isTinted),
+        );
+      }, variant: mac);
+    }
+
+    testWidgets('is Material\'s own tile on the phone', (tester) async {
+      await pump(tester, [switchRow(description: 'Beside each week')]);
+      final tile = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+      expect(tile.contentPadding, isNull);
+      expect(find.byType(FormSwitch), findsNothing);
+      expect(tester.getSize(find.byType(Switch)), const Size(60, 40));
+      expect(tester.getSize(row).height, 62);
+    });
+  });
+
+  group('a choice', () {
+    testWidgets('stands at the row\'s end, 28 high and as wide as its words, '
+        'its segments equal', (tester) async {
+      const longest = 'Folders and';
+      await pump(tester, [
+        choiceRow(labels: const {0: 'Soft', 1: longest}),
+      ]);
+      final box = tester.getRect(choice);
+      final row = tester.getRect(card);
+      expect(box.height, 28);
+      expect(row.height, 40);
+      expect(row.right - box.right, 12);
+      expect(box.center.dy, row.center.dy);
+      final segments = [
+        for (final button in find.byType(TextButton).evaluate())
+          button.size!.width,
+      ];
+      expect(segments.toSet(), hasLength(1));
+      // The longest and 10 at either side of it.
+      expect(
+        segments.first,
+        closeTo(tester.getSize(find.text(longest)).width + 20, 0.01),
+      );
+    }, variant: mac);
+
+    // Where the control was taken to be narrower than it is drawn, the title
+    // would wrap just before the control goes under.
+    testWidgets('leaves the title its one line for as long as it is beside it, '
+        'at every width', (tester) async {
+      const title = 'The mark of today in the grid';
+      for (final labels in [
+        {0: 'Dot', 1: 'Bar', 2: 'Off'},
+        {0: 'Everything', 1: 'Nothing'},
+      ]) {
+        final places = <bool>{};
+        for (var width = 300.0; width < 600; width += 3) {
+          await pump(tester, [
+            choiceRow(title: title, labels: labels),
+          ], width: width);
+          final text = tester.getRect(rich(title));
+          final box = tester.getRect(choice);
+          final isBeside = box.top < text.bottom;
+          places.add(isBeside);
+          expect(text.height, 17, reason: '$width');
+          if (!isBeside) continue;
+          expect(box.left - text.left, greaterThanOrEqualTo(box.width + 12));
+        }
+        expect(places, {true, false});
+      }
+    }, variant: mac);
+
+    testWidgets('goes under the text at its own width where the title would '
+        'not keep half the row, or its one line', (tester) async {
+      for (final (title, labels) in [
+        ('Today', const {0: 'Folders and notes', 1: 'Everything there is'}),
+        ('The mark of the day that it is today', const {0: 'Soft', 1: 'Ring'}),
+      ]) {
+        await pump(tester, [
+          choiceRow(title: title, labels: labels),
+        ], width: narrow - 90);
+        final text = tester.getRect(rich(title));
+        final box = tester.getRect(choice);
+        final row = tester.getRect(card);
+        expect(box.top - text.bottom, 8, reason: title);
+        expect(row.bottom - box.bottom, 9, reason: title);
+        expect(box.left, text.left, reason: title);
+        expect(box.height, 28, reason: title);
+        expect(box.right, lessThan(row.right - 12), reason: title);
+      }
+    }, variant: mac);
+
+    testWidgets('goes under a caption with a word too long for the rest of '
+        'the row', (tester) async {
+      const word = 'Kalendererinnerungseinstellungen';
+      await pump(tester, [choiceRow(description: word)], textScale: 1.6);
+      expect(
+        tester.getRect(choice).top,
+        greaterThan(tester.getRect(rich(word)).bottom),
+      );
+      expect(tester.getSize(rich(word)).height, lessThan(30));
+    }, variant: mac);
+
+    testWidgets('wraps its labels over the whole row where they do not fit, '
+        'and is stacked where a word would not', (tester) async {
+      const labels = {0: 'Folders and notes', 1: 'Everything', 2: 'Neither'};
+      await pump(tester, [choiceRow(labels: labels)], textScale: 2);
+      final row = tester.getRect(card);
+      SegmentedButton<int> button() => tester.widget(choice);
+      expect(button().direction, Axis.horizontal);
+      expect(tester.getRect(choice).left, row.left + 16);
+      expect(tester.getRect(choice).right, row.right - 12);
+
+      await pump(tester, [choiceRow(labels: labels)], width: 360, textScale: 2);
+      expect(button().direction, Axis.vertical);
+      expect(tester.getSize(choice).width, tester.getSize(card).width - 28);
+      for (final label in labels.values) {
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(label))
+              .didExceedMaxLines,
+          isFalse,
+        );
+      }
+    }, variant: mac);
+
+    testWidgets('keeps a glyph beside its label, with the same air', (
+      tester,
+    ) async {
+      await pump(tester, [
+        choiceRow(
+          labels: {0: 'Bars', 1: 'Dots'},
+          icons: {0: Icons.view_agenda_outlined, 1: Icons.more_horiz_rounded},
+        ),
+      ]);
+      final glyph = tester.getRect(find.byIcon(Icons.view_agenda_outlined));
+      final segment = tester.getRect(find.byType(TextButton).first);
+      final label = tester.getRect(find.text('Bars'));
+      expect(glyph.size, const Size.square(14));
+      expect(label.left - glyph.right, closeTo(6, 0.01));
+      expect(glyph.left - segment.left, greaterThanOrEqualTo(10));
+      expect(tester.getSize(choice).height, 28);
+    }, variant: mac);
+
+    testWidgets('has one line, round the whole of it, whichever segment has '
+        'the keys; Space and Return choose', (tester) async {
+      await pump(tester, [choiceRow()]);
+      for (final (press, chosen) in [
+        (LogicalKeyboardKey.space, 1),
+        (LogicalKeyboardKey.enter, 2),
+      ]) {
+        if (writes.isEmpty) await key(tester, LogicalKeyboardKey.tab);
+        await key(tester, LogicalKeyboardKey.tab);
+        expect(lines(tester).single.$1, tester.getRect(choice));
+        await key(tester, press);
+        expect(writes.last, chosen);
+      }
+    }, variant: mac);
+
+    testWidgets('within another row takes the air it is given, and no more', (
+      tester,
+    ) async {
+      await pump(tester, [
+        SettingsEntry(
+          title: 'Cells',
+          builder: (_, _, _) => settingsChoiceRow<int>(
+            title: const Text('Light'),
+            description: null,
+            value: 0,
+            labels: const {0: 'Soft', 1: 'Ring'},
+            padding: EdgeInsets.zero,
+            onChanged: writes.add,
+          ),
+        ),
+      ]);
+      final row = tester.getRect(card);
+      expect(tester.getRect(find.text('Light')).left, row.left);
+      expect(tester.getRect(choice).right, row.right);
+      expect(row.height, 28);
+    }, variant: mac);
+
+    testWidgets('chooses nothing while it is disabled, and keeps its place', (
+      tester,
+    ) async {
+      await pump(tester, [choiceRow()]);
+      final before = tester.getRect(choice);
+      await pump(tester, [choiceRow(isEnabled: false)]);
+      expect(tester.getRect(choice), before);
+      await tester.tap(find.text('Ring'));
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(lines(tester), isEmpty);
+      expect(writes, isEmpty);
+    }, variant: mac);
+
+    testWidgets('is under the text and as wide as the row on the phone', (
+      tester,
+    ) async {
+      await pump(tester, [choiceRow()]);
+      final box = tester.getRect(choice);
+      final row = tester.getRect(card);
+      expect(box.left, row.left + 16);
+      expect(box.right, row.right - 12);
+      expect(box.height, 48);
+      expect(row.height, 12 + 20 + 8 + 48 + 12);
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(lines(tester), isEmpty);
+    });
+  });
+
+  for (final MapEntry(key: name, value: sliderRow) in sliders.entries) {
+    group('a slider that writes $name', () {
+      final slider = find.byType(Slider);
+
+      testWidgets('is 200 by 28 at the row\'s end', (tester) async {
+        await pump(tester, [sliderRow()]);
+        final box = tester.getRect(slider);
+        final row = tester.getRect(card);
+        expect(box.size, const Size(200, 28));
+        expect(row.right - box.right, 12);
+        expect(box.center.dy, row.center.dy);
+        expect(row.height, 50);
+      }, variant: mac);
+
+      testWidgets('is 200 under the text in the smallest window', (
+        tester,
+      ) async {
+        await pump(tester, [sliderRow()], width: narrow);
+        final box = tester.getRect(slider);
+        final caption = tester.getRect(rich('Saves after 30 seconds').first);
+        expect(box.size, const Size(200, 28));
+        expect(box.left, caption.left);
+        expect(box.top - caption.bottom, 8);
+      }, variant: mac);
+
+      testWidgets('has the line round the row, and the arrows move it', (
+        tester,
+      ) async {
+        await pump(tester, [sliderRow()]);
+        await key(tester, LogicalKeyboardKey.tab);
+        expect(lines(tester).single, (tester.getRect(card), whole));
+
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(seconds: 1));
+        expect(writes, hasLength(1));
+        expect((writes.single as num).round(), greaterThan(30));
+      }, variant: mac);
+
+      testWidgets('draws no ticks, and a thumb of 16', (tester) async {
+        await pump(tester, [sliderRow()]);
+        final theme = SliderTheme.of(tester.element(slider));
+        expect(theme.tickMarkShape, SliderTickMarkShape.noTickMark);
+        expect(theme.trackHeight, 4);
+        expect(
+          (theme.thumbShape! as RoundSliderThumbShape).enabledThumbRadius,
+          8,
+        );
+      }, variant: mac);
+
+      testWidgets('is one node, by its title and its sentence', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pump(tester, [sliderRow()]);
+        final data = tester.getSemantics(slider).getSemanticsData();
+        expect(data.label, startsWith('Interval'));
+        expect(data.value, contains('30 seconds'));
+        expect(data.hasAction(SemanticsAction.increase), isTrue);
+        semantics.dispose();
+      }, variant: mac);
+
+      testWidgets('is under the text and as wide as the row on the phone', (
+        tester,
+      ) async {
+        await pump(tester, [sliderRow()]);
+        final box = tester.getRect(slider);
+        final row = tester.getRect(card);
+        expect(box.left, row.left + 16);
+        expect(box.right, row.right - 12);
+        expect(box.height, 48);
+        expect(row.height, 12 + 20 + 18 + 48 + 12);
+        expect(SliderTheme.of(tester.element(slider)).tickMarkShape, isNull);
+        await key(tester, LogicalKeyboardKey.tab);
+        expect(lines(tester), isEmpty);
+      });
+    });
+  }
+
+  testWidgets('a slider keeps the keys as the window grows and it goes from '
+      'under the text to the row\'s end', (tester) async {
+    await pump(tester, [draftSlider()], width: narrow);
+    await key(tester, LogicalKeyboardKey.tab);
+    await pump(tester, [draftSlider()]);
+    await tester.pump();
+    expect(
+      tester.getRect(card).right - tester.getRect(find.byType(Slider)).right,
+      12,
+    );
+    expect(lines(tester), hasLength(1));
+  }, variant: mac);
+
+  group('a row that opens something', () {
+    testWidgets('has the line in its place in the group by Tab, none by a '
+        'click, and Space and Return open it', (tester) async {
+      await pump(tester, [tile(), tile(title: 'Fonts'), tile(title: 'Words')]);
+      await tester.tap(rich('Colors'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(lines(tester), isEmpty);
+      expect(writes, ['opened']);
+
+      const round = Radius.circular(10);
+      for (final (at, corners) in const [
+        (0, BorderRadius.vertical(top: round)),
+        (1, BorderRadius.zero),
+        (2, BorderRadius.vertical(bottom: round)),
+      ]) {
+        await key(tester, LogicalKeyboardKey.tab);
+        expect(lines(tester).single, (
+          tester.getRect(find.byType(ListTile).at(at)),
+          corners,
+        ));
+      }
+      await key(tester, LogicalKeyboardKey.space);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(writes, hasLength(3));
+    }, variant: mac);
+
+    testWidgets('has square corners at the top under an intro', (tester) async {
+      await pump(tester, [tile()], intro: const Text('About these'));
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(
+        lines(tester).single.$2,
+        const BorderRadius.vertical(bottom: Radius.circular(10)),
+      );
+    }, variant: mac);
+
+    testWidgets('has no line on the phone', (tester) async {
+      await pump(tester, [tile()]);
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(lines(tester), isEmpty);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(writes, ['opened']);
+    });
+  });
+
+  testWidgets('a row of several small controls has no line for one of them', (
+    tester,
+  ) async {
+    await pump(tester, [
+      SettingsEntry(
+        title: 'Color',
+        builder: (_, title, _) => Row(
+          children: [
+            title,
+            for (var i = 0; i < 3; i++)
+              InkWell(
+                onTap: () {},
+                child: const SizedBox.square(dimension: 20),
+              ),
+          ],
+        ),
+      ),
+    ]);
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(FocusManager.instance.primaryFocus?.size, const Size.square(20));
+    expect(lines(tester), isEmpty);
+  }, variant: mac);
+
+  testWidgets('a destructive row is 40 in the color of errors, with no fill', (
+    tester,
+  ) async {
+    final error = AppTheme.light().colorScheme.error;
+    await pump(tester, [tile(title: 'Reset', color: error)]);
+    expect(tester.getSize(find.byType(ListTile)).height, 40);
+    expect(
+      tester.renderObject<RenderParagraph>(rich('Reset')).text.style!.color,
+      error,
+    );
+    expect(tester.widget<ListTile>(find.byType(ListTile)).tileColor, isNull);
+  }, variant: mac);
+
+  group('a group\'s label', () {
+    final label = find.byWidgetPredicate(
+      (widget) => widget is InkWell && widget.child is Container,
+    );
+    final chevron = find.byIcon(Icons.expand_more_rounded);
+
+    testWidgets('folds the group by the whole line, by Space and by Return, '
+        'and has the line', (tester) async {
+      await pump(tester, [tile()], id: 'group');
+      final box = tester.getRect(label);
+      expect(box.width, wide - 32);
+      expect(box.height, greaterThanOrEqualTo(28));
+      expect(tester.getSize(chevron), const Size.square(16));
+      await tester.tapAt(box.center);
+
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(lines(tester).single, (box, whole));
+      await key(tester, LogicalKeyboardKey.space);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(writes, ['group', 'group', 'group']);
+    }, variant: mac);
+
+    testWidgets('is 48 on the phone, 16 under the bar', (tester) async {
+      await pump(tester, [tile()], id: 'group');
+      expect(tester.getRect(label).top, 16);
+      expect(tester.getSize(label).height, 48);
+      expect(tester.getSize(chevron), const Size.square(22));
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(lines(tester), isEmpty);
+    });
+
+    testWidgets('stands right under the bar on the Mac', (tester) async {
+      await pump(tester, [tile()], id: 'group');
+      expect(tester.getRect(label).top, 0);
+    }, variant: mac);
+  });
+}

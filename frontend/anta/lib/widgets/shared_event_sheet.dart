@@ -14,6 +14,7 @@ import '../models/event_alert.dart';
 import '../models/note_metadata.dart';
 import '../models/partner_look.dart';
 import '../models/share_settings.dart';
+import '../services/app_navigator.dart';
 import '../services/shared_refresh/shared_refresh_scheduler.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/share_copy.dart';
@@ -374,6 +375,11 @@ class _SharedEventSheetState extends State<SharedEventSheet> {
     // to pop.
     if (route == null || !route.isActive) return;
     final navigator = Navigator.of(context);
+    if (AppNavigator.isUnderPage(route)) {
+      _popped = true;
+      navigator.removeRoute(route, exit);
+      return;
+    }
     if (!route.isCurrent) navigator.popUntil((above) => above == route);
     _popped = true;
     navigator.pop(exit);

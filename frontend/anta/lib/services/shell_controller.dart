@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemSound, SystemSoundType;
 import 'package:flutter/widgets.dart';
 
 import '../models/nav_destination.dart';
@@ -163,9 +164,14 @@ class _Move {
     required this.carryOut,
     required this.drop,
     this.back,
+    this.askedOver,
   });
 
   final LeaveReason reason;
+
+  /// The route it was asked from where that lies over the pages
+  /// ([ShellController.leaveAll]); null for a move made in front of them.
+  final Route<dynamic>? askedOver;
 
   /// The pages it disposes, bottom first, read anew each time: the columns may
   /// change while it waits. Null once it has nothing left to do.
@@ -268,6 +274,11 @@ class ShellController extends ChangeNotifier {
        _places = places,
        _list = const [],
        _detail = _entriesOf(road, ShellColumn.detail);
+
+  /// The system's alert sound, for a road that cannot go and has no question
+  /// that says why (G34 of `docs/macos-settings.md`).
+  static void soundRefusal() =>
+      unawaited(SystemSound.play(SystemSoundType.alert));
 
   /// The pages of [road], each opened from [column] but for the first.
   static List<ColumnEntry> _entriesOf(
@@ -587,7 +598,7 @@ class ShellController extends ChangeNotifier {
 
   void _goOnInFront() {
     final move = _pending;
-    if (move == null || !move.waitsForFront || !isInFront) return;
+    if (move == null || !move.waitsForFront || !_isClear(move)) return;
     move.waitsForFront = false;
     _advance();
   }
@@ -839,18 +850,60 @@ class ShellController extends ChangeNotifier {
   /// Has every page asked whether it may go, and calls [onLeft] in the turn
   /// the last of them may: a panel closes by it, and takes them all with it
   /// ([end]). A page that refuses keeps the panel, and every page in it.
+  /// With [to] the panel stays and goes there, so the page of that place is
+  /// not asked, nor one beneath it. Answers whether [onLeft] was called, in
+  /// the end or at once.
+  ///
   /// Nothing while something lies over the panel that is no question of a
-  /// page's own.
-  void leaveAll(VoidCallback onLeft) {
-    if (!takesSections) return;
+  /// page's own, but for a road that starts there: that one names the route on
+  /// top as [from], and is dropped like any other where something has come
+  /// over that by the time of the answer.
+  Future<bool> leaveAll(
+    VoidCallback onLeft, {
+    NavDestination? to,
+    Route<dynamic>? from,
+  }) {
+    final askedOver = takesSections ? null : from;
+    final isClear = askedOver == null
+        ? takesSections
+        : askedOver.isCurrent || isAskingOver(askedOver);
+    if (_hasEnded || !isClear) return Future<bool>.value(false);
     _revision++;
+    final left = Completer<bool>();
     _move(
       _Move(
-        LeaveReason.closed,
-        going: () => _pages,
-        carryOut: onLeft,
-        drop: () {},
+        to == null ? LeaveReason.closed : LeaveReason.section,
+        askedOver: askedOver,
+        going: () {
+          final pages = _pages;
+          final stays = to == null
+              ? -1
+              : pages.lastIndexWhere(
+                  (page) => to.isSamePlaceAs(page.destination),
+                );
+          return pages.sublist(stays + 1);
+        },
+        carryOut: () {
+          left.complete(true);
+          onLeft();
+        },
+        drop: () => left.complete(false),
       ),
+    );
+    return left.future;
+  }
+
+  /// [takesSections] for a road that starts on [route], which lies over the
+  /// panel: whether nothing lies over that but the question of a page that one
+  /// before it waits for ([leaveAll]).
+  bool isAskingOver(Route<dynamic> route) {
+    final asked = _asked;
+    if (asked == null || !identical(_pending?.askedOver, route)) return false;
+    return asked.isAllOver(
+      route,
+      beneath: AppNavigator.routeObserver.mountedRoutes
+          .takeWhile((mounted) => !identical(mounted, route))
+          .toSet(),
     );
   }
 
@@ -1200,6 +1253,9 @@ class ShellController extends ChangeNotifier {
     dropped?.drop();
   }
 
+  /// Whether nothing has come over the place [move] was asked from.
+  bool _isClear(_Move move) => move.askedOver?.isCurrent ?? isInFront;
+
   /// Carries out what is pending, or asks the next guard it has to wait for.
   ///
   /// Every page is read again each time, those that said yes included:
@@ -1212,7 +1268,7 @@ class ShellController extends ChangeNotifier {
     final going = move.going();
     // A form opened over the page while it was asked would hand its result to
     // a page that is gone.
-    if (going == null || (move.hasWaited && !isInFront)) {
+    if (going == null || (move.hasWaited && !_isClear(move))) {
       _dropPending();
       return;
     }
@@ -1221,7 +1277,7 @@ class ShellController extends ChangeNotifier {
       // Picked from under a question ([takesSections]) whose page has saved
       // itself since, or stays where it is. The answer comes first: given
       // later, it would be about a page nobody sees any more.
-      if (_asked != null && !isInFront) {
+      if (_asked != null && !_isClear(move)) {
         move.hasWaited = true;
         return;
       }

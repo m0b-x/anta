@@ -19,6 +19,7 @@ import 'package:anta/models/app_permission.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/category_alert.dart';
 import 'package:anta/models/event_alert.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/partner_look.dart';
 import 'package:anta/models/share_overview.dart';
 import 'package:anta/models/share_settings.dart';
@@ -38,6 +39,7 @@ import '../services/permission_support.dart';
 import '../support/fake_share_service.dart';
 import 'support/alert_sheet_robot.dart';
 import 'support/layout_errors.dart';
+import 'support/shell_harness.dart';
 
 /// One of the partner's own categories from my side (share surfaces §6.4,
 /// the slice D spec §3): who it is from, the show switch through the bloc,
@@ -623,6 +625,48 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(sheet, findsOneWidget);
+    });
+
+    testWidgets('a leave under the Mac\'s Settings takes the sheet from '
+        'beneath them, and they stay', (tester) async {
+      final shell = ShellHarness();
+      bloc = ShareBloc(
+        service: () async => service,
+        calendarChanges: const Stream.empty(),
+      );
+      addTearDown(bloc.close);
+      bloc.add(const ShareOpened());
+      await tester.runAsync(
+        () => bloc.stream.firstWhere((state) => state is ShareLoaded),
+      );
+      await shell.pump(tester);
+      unawaited(
+        SharedCategorySheet.show(
+          tester.element(find.text('page root')),
+          bloc: bloc,
+          categoryId: id,
+          partner: const PartnerLook(name: 'Maria'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      unawaited(
+        shell.open(
+          const NavDestination(NavDestinationKind.markdownSettings),
+          page: const StubPage('of settings'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      service.shareOverview = const ShareOverview();
+      bloc.add(const ShareLoadRequested());
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byType(SharedCategorySheet, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.text('page of settings').hitTestable(), findsOneWidget);
     });
 
     testWidgets('✕ closes it', (tester) async {

@@ -932,6 +932,124 @@ void main() {
     });
   });
 
+  group('every page of a panel asked before a road', () {
+    const settings = NavDestination(NavDestinationKind.settings);
+    const sync = NavDestination(NavDestinationKind.syncSettings);
+    const text = NavDestination(NavDestinationKind.markdownSettings);
+
+    late List<NavDestinationKind> asked;
+    late Completer<bool> answer;
+    late List<Object> left;
+
+    /// Three pages that each have something to lose until they have said yes.
+    Future<NavigatorState> mountPanel(WidgetTester tester) async {
+      shell.dispose();
+      shell = ShellController.panel(
+        places: const {},
+        road: [
+          for (final destination in [settings, sync, text])
+            (page: page, destination: destination),
+        ],
+      );
+      asked = [];
+      left = [];
+      for (final entry in shell.stackOf(ShellColumn.detail)) {
+        var isClean = false;
+        ColumnSeat(shell, ShellColumn.detail, entry).guard(
+          isClean: () => isClean,
+          ask: (_) async {
+            asked.add(entry.destination!.kind);
+            return isClean = await (answer = Completer<bool>()).future;
+          },
+        );
+      }
+      return mount(tester);
+    }
+
+    void leave({NavDestination? to, Route<dynamic>? from}) => unawaited(
+      shell.leaveAll(() => left.add('gone'), to: to, from: from).then(left.add),
+    );
+
+    Future<void> say(WidgetTester tester, bool mayGo) async {
+      answer.complete(mayGo);
+      await tester.pump();
+    }
+
+    testWidgets('that goes to one of them asks those over it alone', (
+      tester,
+    ) async {
+      await mountPanel(tester);
+      leave(to: settings);
+      await tester.pump();
+      await say(tester, true);
+      expect(asked, [text.kind, sync.kind]);
+      expect(left, isEmpty);
+      await say(tester, true);
+      expect(asked, hasLength(2));
+      expect(left, ['gone', true]);
+    });
+
+    for (final to in [alerts, null]) {
+      testWidgets(
+        'that goes to ${to == null ? 'no page of it' : 'one it has '
+                  'not'} asks them all, and a no of the last ends it',
+        (tester) async {
+          await mountPanel(tester);
+          leave(to: to);
+          await tester.pump();
+          await say(tester, true);
+          await say(tester, true);
+          expect(asked, [text.kind, sync.kind, settings.kind]);
+          await say(tester, false);
+          expect(left, [false]);
+        },
+      );
+    }
+
+    testWidgets('that starts on what lies over the panel asks from there, and '
+        'from nowhere else', (tester) async {
+      final navigator = await mountPanel(tester);
+      final over = blank();
+      unawaited(navigator.push(over));
+      await tester.pumpAndSettle();
+      leave();
+      await tester.pump();
+      expect(asked, isEmpty);
+      expect(left, [false]);
+
+      left.clear();
+      leave(to: sync, from: over);
+      await tester.pump();
+      expect(asked, [text.kind]);
+      await say(tester, true);
+      expect(left, ['gone', true]);
+    });
+
+    for (final isCovered in [false, true]) {
+      testWidgets(
+        'is dropped by what came over ${isCovered ? 'the page it '
+                  'starts on' : 'the panel'} in the meantime, though they all '
+        'said yes',
+        (tester) async {
+          final navigator = await mountPanel(tester);
+          final over = blank();
+          if (isCovered) {
+            unawaited(navigator.push(over));
+            await tester.pumpAndSettle();
+          }
+          leave(to: sync, from: isCovered ? over : null);
+          await tester.pump();
+          unawaited(navigator.push(blank()));
+          await tester.pumpAndSettle();
+          expect(left, isEmpty);
+          await say(tester, true);
+          expect(left, [false]);
+          expect(shell.stackOf(ShellColumn.detail), hasLength(3));
+        },
+      );
+    }
+  });
+
   testWidgets('a rule hears the column that asked', (tester) async {
     final asked = <ShellColumn?>[];
     shell.dispose();

@@ -135,6 +135,29 @@ void main() {
     AppNavigator.navigatorKey.currentState!.removeRoute(pushed);
     await tester.pumpAndSettle();
   });
+
+  testWidgets('hands the check over before anything moves, with a Checks page '
+      'beneath and with none', (tester) async {
+    await pumpApp(tester);
+    final routes = <(int, int)>[];
+    void publish() =>
+        routes.add((observer.pushed.length, observer.popped.length));
+
+    await push(tester, pageRoute('checks', destination: checks));
+    await push(tester, pageRoute('a check'));
+    observer.clear();
+    unawaited(AppNavigator.toCalendarChecksFromPlatform(publish: publish));
+    await tester.pumpAndSettle();
+    expect(observer.popped, hasLength(1));
+
+    AppNavigator.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    observer.clear();
+    unawaited(AppNavigator.toCalendarChecksFromPlatform(publish: publish));
+    AppNavigator.navigatorKey.currentState!.removeRoute(observer.pushed.single);
+    await tester.pumpAndSettle();
+    expect(routes, [(0, 0), (0, 0)]);
+  });
 }
 
 class _RecordingObserver extends NavigatorObserver {

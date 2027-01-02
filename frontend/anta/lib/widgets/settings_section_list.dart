@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -6,6 +8,8 @@ import '../constants/row_metrics.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/settings_search.dart';
+import 'focus_ring.dart';
+import 'form_rows.dart' show FormSwitch, measureFormText;
 
 /// Builds one settings row. [title] and [description] arrive pre-rendered
 /// with the current search highlighted, so the row keeps its own widget type
@@ -142,7 +146,8 @@ class SettingsSectionList extends StatelessWidget {
   /// (a warning banner has nothing to do with the rows you searched for).
   final List<Widget> header;
 
-  final EdgeInsets padding;
+  /// Null is [FormMetrics.settingsListPadding].
+  final EdgeInsets? padding;
 
   final SettingsSectionStyle style;
 
@@ -167,7 +172,7 @@ class SettingsSectionList extends StatelessWidget {
     required this.query,
     this.footer = const [],
     this.header = const [],
-    this.padding = const EdgeInsets.all(RowMetrics.groupInset),
+    this.padding,
     this.style = SettingsSectionStyle.standard,
     this.collapsedSections = const {},
     this.onToggleSection,
@@ -224,6 +229,7 @@ class SettingsSectionList extends StatelessWidget {
       );
     }
 
+    final padding = this.padding ?? FormMetrics.settingsListPadding;
     final primary = shrinkWrap ? false : null;
     final physics = shrinkWrap ? const NeverScrollableScrollPhysics() : null;
     final Widget list;
@@ -419,7 +425,20 @@ class SettingsSectionCard extends StatelessWidget {
                       endIndent: 0,
                       color: colorScheme.rowDivider,
                     ),
-                  _buildRow(context, _entries[i], colorScheme),
+                  FocusRingCorners.wrap(
+                    borderRadius: BorderRadius.vertical(
+                      top: i == 0 && section.intro == null
+                          ? Radius.circular(RowMetrics.groupRadius)
+                          : Radius.zero,
+                      bottom: i == _entries.length - 1
+                          ? Radius.circular(RowMetrics.groupRadius)
+                          : Radius.zero,
+                    ),
+                    child: FocusRing(
+                      fillsOnly: true,
+                      child: _buildRow(context, _entries[i], colorScheme),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -491,7 +510,7 @@ class SettingsSectionCard extends StatelessWidget {
     if (toggle == null) {
       // The chevron's height without its width, so a label that cannot fold
       // sits on the line a folding one does.
-      final chevronLine = SizedBox(height: RowMetrics.glyphSize);
+      final chevronLine = SizedBox(height: RowMetrics.sectionChevronSize);
       final hasStatus =
           section.id == null &&
           (section.trailing != null || section.trailingTemplates.isNotEmpty);
@@ -558,56 +577,59 @@ class SettingsSectionCard extends StatelessWidget {
       expanded: !collapsed,
       header: true,
       headingLevel: 2,
-      child: InkWell(
-        onTap: toggle,
+      child: FocusRing(
         borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
-        child: box(
-          LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                Expanded(child: title),
-                // Only while shut: a folded title says nothing about how much
-                // is behind it, an open one is already showing you.
-                if (collapsed)
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start: RowMetrics.gap,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth:
-                            constraints.maxWidth *
-                            RowMetrics.settingsCountMaxShare,
+        child: InkWell(
+          onTap: toggle,
+          borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
+          child: box(
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Expanded(child: title),
+                  // Only while shut: a folded title says nothing about how much
+                  // is behind it, an open one is already showing you.
+                  if (collapsed)
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: RowMetrics.gap,
                       ),
-                      // One line, centred with the chevron: wrapped beside a
-                      // two-line title at 2.0 it sat low against both.
-                      child: Text(
-                        l10n.settingsSectionCollapsedCount(_entries.length),
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelStyle?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth:
+                              constraints.maxWidth *
+                              RowMetrics.settingsCountMaxShare,
+                        ),
+                        // One line, centred with the chevron: wrapped beside a
+                        // two-line title at 2.0 it sat low against both.
+                        child: Text(
+                          l10n.settingsSectionCollapsedCount(_entries.length),
+                          textAlign: TextAlign.end,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: RowMetrics.sectionLabelInset,
-                  ),
-                  child: AnimatedRotation(
-                    turns: collapsed ? 0.0 : 0.5,
-                    duration: FormMetrics.settingsFoldDuration,
-                    curve: Curves.easeOutCubic,
-                    child: Icon(
-                      Icons.expand_more_rounded,
-                      size: RowMetrics.glyphSize,
-                      color: colorScheme.onSurfaceVariant,
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: RowMetrics.sectionLabelInset,
+                    ),
+                    child: AnimatedRotation(
+                      turns: collapsed ? 0.0 : 0.5,
+                      duration: FormMetrics.settingsFoldDuration,
+                      curve: Curves.easeOutCubic,
+                      child: Icon(
+                        Icons.expand_more_rounded,
+                        size: RowMetrics.sectionChevronSize,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1068,10 +1090,177 @@ double listTileTrailingCap(BuildContext context) {
 const double _tileHeight = 56;
 const double _denseTileHeight = 48;
 
+/// The kit's switch row: Material's own tile on the phone. On the Mac the
+/// switch is [FormSwitch], the whole row still toggles it, and its track ends
+/// where the other rows' chevrons and values do.
+Widget settingsSwitchRow({
+  required Widget title,
+  Widget? subtitle,
+  Widget? secondary,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+  bool? dense,
+  EdgeInsetsDirectional? contentPadding,
+}) {
+  if (!MacLayout.active) {
+    return SwitchListTile(
+      title: title,
+      subtitle: subtitle,
+      secondary: secondary,
+      value: value,
+      onChanged: onChanged,
+      dense: dense,
+      contentPadding: contentPadding,
+    );
+  }
+  final inset = contentPadding ?? FormMetrics.settingsRowPadding;
+  return MergeSemantics(
+    child: ListTile(
+      leading: secondary,
+      title: title,
+      subtitle: subtitle,
+      // Out of Tab's way, as in Material's tile: the row is the one stop.
+      trailing: ExcludeFocus(
+        child: FormSwitch(
+          value: value,
+          onChanged: onChanged,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      dense: dense,
+      contentPadding: inset.copyWith(
+        end: inset.end - FormMetrics.switchTrackMargin,
+      ),
+      enabled: onChanged != null,
+      onTap: onChanged == null ? null : () => onChanged(!value),
+      // The switch in the same node says what it is.
+      internalAddSemanticForOnTap: false,
+    ),
+  );
+}
+
+/// A Mac row of the kit that is no tile, its text and one control: the control
+/// at the row's end while the text keeps half the row, its title one line and
+/// every word of it whole, and under the text otherwise. One tree either way,
+/// so that a control keeps the keys as the window grows.
+class _ControlRow extends StatelessWidget {
+  const _ControlRow({
+    required this.title,
+    required this.description,
+    this.caption,
+    this.padding,
+    required this.controlWidth,
+    required this.control,
+  });
+
+  final Widget title;
+
+  /// What the text is measured by, and drawn where there is no [caption].
+  final Widget? description;
+
+  /// Drawn in the place of [description].
+  final Widget? caption;
+
+  /// Null is the kit's own, and the kit's least height with it.
+  final EdgeInsetsGeometry? padding;
+
+  final double controlWidth;
+
+  /// Built for the room it may take: [controlWidth], or the whole row's under
+  /// the text, which may be less.
+  final Widget Function(double room) control;
+
+  static double _widthOf(
+    BuildContext context,
+    Widget? text,
+    double Function(TextPainter painter) read,
+  ) {
+    final (String words, TextStyle? style)? drawn = switch (text) {
+      HighlightedText(:final text, :final style) => (text, style),
+      Text(data: final words?, :final style) => (words, style),
+      _ => null,
+    };
+    if (drawn == null) return 0;
+    final painter = measureFormText(
+      context,
+      drawn.$1,
+      drawn.$2 ?? const TextStyle(),
+    );
+    final width = read(painter);
+    painter.dispose();
+    return width;
+  }
+
+  bool _isBeside(BuildContext context, double row) {
+    final text = row - controlWidth - FormMetrics.settingsTitleGap;
+    final words = text - _wordFitTolerance;
+    return text >= row * RowMetrics.settingsValueMinTextShare &&
+        _widthOf(context, title, (line) => line.maxIntrinsicWidth) <= words &&
+        _widthOf(context, description, (line) => line.minIntrinsicWidth) <=
+            words;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = (padding ?? FormMetrics.settingsControlRowPadding).resolve(
+      Directionality.of(context),
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: padding == null ? FormMetrics.rowMinHeight : 0,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(left: inset.left, right: inset.right),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final row = constraints.maxWidth;
+            final isBeside = _isBeside(context, row);
+            return Flex(
+              direction: isBeside ? Axis.horizontal : Axis.vertical,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: isBeside
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  flex: isBeside ? 1 : 0,
+                  fit: FlexFit.tight,
+                  // The text's alone: a control at the row's end is higher
+                  // than one line of text, and would make the row higher.
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: inset.top,
+                      bottom: isBeside ? inset.bottom : 0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [title, ?(caption ?? description)],
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: isBeside ? FormMetrics.settingsTitleGap : 0,
+                  height: isBeside ? 0 : FormMetrics.settingsControlGap,
+                ),
+                Padding(
+                  padding: EdgeInsets.only(bottom: isBeside ? 0 : inset.bottom),
+                  child: control(isBeside ? controlWidth : row),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 /// The kit's one-of-N row. The options sit under the title rather than
 /// beside it so three labels still fit on a narrow phone without the row
 /// reflowing as the locale changes; side by side while every word fits its
-/// segment, stacked otherwise.
+/// segment, stacked otherwise. On the Mac they are as wide as their words, at
+/// the row's end where the text leaves them the room.
 ///
 /// [enabled] false makes the segments inert at Material's disabled 38 %,
 /// announced disabled, where hiding the row would move everything under it
@@ -1096,6 +1285,18 @@ Widget settingsChoiceRow<T extends Object>({
   Map<T, IconData>? icons,
   Map<T, String>? identifiers,
 }) {
+  if (MacLayout.active) {
+    return _MacChoiceRow<T>(
+      title: title,
+      description: description,
+      value: value,
+      labels: labels,
+      onChanged: enabled ? onChanged : null,
+      padding: padding,
+      icons: icons,
+      identifiers: identifiers,
+    );
+  }
   return Padding(
     padding: padding ?? FormMetrics.settingsControlRowPadding,
     child: Column(
@@ -1154,6 +1355,147 @@ Widget settingsChoiceRow<T extends Object>({
       ],
     ),
   );
+}
+
+/// [settingsChoiceRow] on the Mac.
+class _MacChoiceRow<T extends Object> extends StatelessWidget {
+  const _MacChoiceRow({
+    required this.title,
+    required this.description,
+    required this.value,
+    required this.labels,
+    required this.onChanged,
+    required this.padding,
+    required this.icons,
+    required this.identifiers,
+  });
+
+  final Widget title;
+  final Widget? description;
+  final T value;
+  final Map<T, String> labels;
+  final ValueChanged<T>? onChanged;
+  final EdgeInsetsGeometry? padding;
+  final Map<T, IconData>? icons;
+  final Map<T, String>? identifiers;
+
+  /// Past half the height of any choice, which the painter brings it down to.
+  static const Radius _stadium = Radius.circular(1000);
+
+  double get _iconExtent => icons == null
+      ? 0
+      : FormMetrics.settingsChoiceGlyphSize +
+            FormMetrics.settingsChoiceGlyphGap;
+
+  /// Material's least width of a segment, which no style of a segmented button
+  /// reaches.
+  static const double _minSegment = 64;
+
+  /// As wide as the widest label makes every segment.
+  double _width(BuildContext context, TextStyle? style) {
+    var widest = 0.0;
+    for (final label in labels.values) {
+      final painter = SettingsYieldingTile._painter(
+        context,
+        label,
+        style ?? const TextStyle(),
+      )..layout();
+      widest = math.max(widest, painter.maxIntrinsicWidth);
+      painter.dispose();
+    }
+    return labels.length *
+        math.max(
+          _minSegment,
+          widest +
+              2 * FormMetrics.settingsChoicePadding +
+              _iconExtent +
+              _wordFitTolerance,
+        );
+  }
+
+  /// A glyph goes in the label, not in the segment's `icon`, beside which
+  /// Material sets its own padding in the place of the style's.
+  Widget _label(T choice) {
+    final text = _choiceLabel(labels[choice]!, identifiers?[choice]);
+    final icon = icons?[choice];
+    if (icon == null) return text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: FormMetrics.settingsChoiceGlyphSize),
+        SizedBox(width: FormMetrics.settingsChoiceGlyphGap),
+        Flexible(child: text),
+      ],
+    );
+  }
+
+  Widget _control(
+    BuildContext context,
+    TextStyle? style, {
+    required bool isWhole,
+    required double room,
+  }) {
+    final isHorizontal =
+        isWhole ||
+        _wordsFit(
+          context,
+          labels.values,
+          room / labels.length -
+              2 * FormMetrics.settingsChoicePadding -
+              _iconExtent,
+          style,
+        );
+    const stacked = BorderRadius.all(Radius.circular(FormMetrics.menuRadius));
+    final button = FocusRing(
+      within: true,
+      borderRadius: isHorizontal ? const BorderRadius.all(_stadium) : stacked,
+      child: SegmentedButton<T>(
+        direction: isHorizontal ? Axis.horizontal : Axis.vertical,
+        style:
+            settingsSegmentedStyle(
+              Theme.of(context).colorScheme,
+              shape: isHorizontal
+                  ? null
+                  : const RoundedRectangleBorder(borderRadius: stacked),
+            ).copyWith(
+              visualDensity: FormMetrics.settingsChoiceDensity,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(
+                  horizontal: FormMetrics.settingsChoicePadding,
+                ),
+              ),
+              textStyle: WidgetStatePropertyAll(style),
+            ),
+        showSelectedIcon: false,
+        segments: [
+          for (final choice in labels.keys)
+            ButtonSegment<T>(value: choice, label: _label(choice)),
+        ],
+        selected: {value},
+        onSelectionChanged: onChanged == null
+            ? null
+            : (selection) => onChanged!(selection.first),
+      ),
+    );
+    return isWhole ? button : SizedBox(width: double.infinity, child: button);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontSize: FormMetrics.settingsChoiceLabelSize,
+    );
+    final width = _width(context, style);
+    return _ControlRow(
+      title: title,
+      description: description,
+      padding: padding,
+      controlWidth: width,
+      control: (room) =>
+          _control(context, style, isWhole: width <= room, room: room),
+    );
+  }
 }
 
 Widget _choiceLabel(String label, String? identifier) {
@@ -1267,10 +1609,24 @@ bool settingsChoiceWordsFit(
             (_segmentIconGap2x - _segmentIconGap1x) *
                 (scale.clamp(1.0, 2.0) - 1)
       : 0.0;
-  final room = segmentWidth - padding.horizontal - icon - trailingExtent;
+  return _wordsFit(
+    context,
+    labels,
+    segmentWidth - padding.horizontal - icon - trailingExtent,
+    style,
+  );
+}
+
+/// Whether every word of [labels] is whole on a line [room] wide.
+bool _wordsFit(
+  BuildContext context,
+  Iterable<String> labels,
+  double room,
+  TextStyle? style,
+) {
   final painter = TextPainter(
     textDirection: Directionality.of(context),
-    textScaler: textScaler,
+    textScaler: MediaQuery.textScalerOf(context),
     maxLines: 1,
   );
   try {
@@ -1307,25 +1663,70 @@ Widget settingsSliderRow({
   bool enabled = true,
 }) {
   return MergeSemantics(
-    child: Padding(
+    child: settingsSliderLayout(
+      title: title,
+      description: description,
+      caption: description == null
+          ? null
+          : ExcludeSemantics(child: description),
+      slider: Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: labelBuilder != null
+            ? labelBuilder(value.round())
+            : '${value.round()}',
+        semanticFormatterCallback: (value) => semanticValue(value.round()),
+        onChanged: enabled ? onChanged : null,
+      ),
+    ),
+  );
+}
+
+/// How the kit's two slider rows stand: the slider under the text, as wide as
+/// the row; on the Mac by the rule of [settingsChoiceRow], with the focus line
+/// round the row. [caption] is what is drawn of the [description] that the
+/// row's text is measured by.
+Widget settingsSliderLayout({
+  required Widget title,
+  required Widget? description,
+  required Widget? caption,
+  required Widget slider,
+}) {
+  if (!MacLayout.active) {
+    return Padding(
       padding: FormMetrics.settingsControlRowPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          title,
-          if (description != null) ExcludeSemantics(child: description),
-          Slider(
-            value: value,
-            min: min,
-            max: max,
-            divisions: divisions,
-            label: labelBuilder != null
-                ? labelBuilder(value.round())
-                : '${value.round()}',
-            semanticFormatterCallback: (value) => semanticValue(value.round()),
-            onChanged: enabled ? onChanged : null,
+        children: [title, ?caption, slider],
+      ),
+    );
+  }
+  return FocusRing(
+    // A slider's keys are a node of their own round its focus.
+    within: true,
+    child: _ControlRow(
+      title: title,
+      description: description,
+      caption: caption,
+      controlWidth: FormMetrics.settingsSliderWidth,
+      control: (_) => SliderTheme(
+        data: SliderThemeData(
+          trackHeight: FormMetrics.settingsSliderTrackHeight,
+          thumbShape: RoundSliderThumbShape(
+            enabledThumbRadius: FormMetrics.settingsSliderThumbRadius,
           ),
-        ],
+          overlayShape: RoundSliderOverlayShape(
+            overlayRadius: FormMetrics.settingsSliderOverlayRadius,
+          ),
+          tickMarkShape: SliderTickMarkShape.noTickMark,
+        ),
+        child: SizedBox(
+          width: FormMetrics.settingsSliderWidth,
+          height: FormMetrics.settingsSliderHeight,
+          child: slider,
+        ),
       ),
     ),
   );

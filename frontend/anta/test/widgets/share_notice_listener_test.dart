@@ -20,6 +20,7 @@ import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/l10n/app_localizations_ro.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/pair_record.dart';
 import 'package:anta/models/share_notice.dart';
 import 'package:anta/pages/sharing_page.dart';
@@ -32,6 +33,7 @@ import 'package:anta/services/share_service.dart';
 import 'package:anta/utils/custom_snackbar.dart';
 import 'package:anta/utils/share_copy.dart';
 import 'package:anta/widgets/form_sheet_presenter.dart';
+import 'package:anta/widgets/settings_panel.dart';
 import 'package:anta/widgets/share_notice_listener.dart';
 
 import '../database/support/db_test_support.dart';
@@ -39,6 +41,8 @@ import '../goldens/support/golden_fonts.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/holding_page.dart';
+import 'support/shell_harness.dart';
 
 /// The app's one voice for share notices (share surfaces §6.14, D23): the
 /// words for each notice in each language, when they are said — at once in
@@ -183,6 +187,32 @@ void main() {
       },
   ];
 
+  ShareNoticeListener listening({required Widget child}) => ShareNoticeListener(
+    shareService: () async {
+      opens++;
+      return share;
+    },
+    loadCategories: () async {
+      catalogueLoads++;
+      CalendarCategories.updateCache(catalogue);
+      return null;
+    },
+    alertInFront: () => alerting,
+    partnerEventsHeld: (ids) =>
+        heldOverride?.call(ids) ??
+        Future.value(ids.toSet().difference(goneEvents)),
+    keptNotices: () {
+      keptAsked++;
+      return keptOverride?.call() ?? Future.value(kept);
+    },
+    forgetKept: (said) async {
+      forgotten.add(said);
+      await forgetting?.future;
+      kept = withoutSaid(kept, said);
+    },
+    child: child,
+  );
+
   Future<void> pumpApp(
     WidgetTester tester, {
     Locale locale = const Locale('en'),
@@ -208,31 +238,7 @@ void main() {
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: ShareNoticeListener(
-            shareService: () async {
-              opens++;
-              return share;
-            },
-            loadCategories: () async {
-              catalogueLoads++;
-              CalendarCategories.updateCache(catalogue);
-              return null;
-            },
-            alertInFront: () => alerting,
-            partnerEventsHeld: (ids) =>
-                heldOverride?.call(ids) ??
-                Future.value(ids.toSet().difference(goneEvents)),
-            keptNotices: () {
-              keptAsked++;
-              return keptOverride?.call() ?? Future.value(kept);
-            },
-            forgetKept: (said) async {
-              forgotten.add(said);
-              await forgetting?.future;
-              kept = withoutSaid(kept, said);
-            },
-            child: shellChild = child!,
-          ),
+          child: listening(child: shellChild = child!),
         ),
         home: const Scaffold(body: SizedBox.expand()),
       ),
@@ -1410,6 +1416,224 @@ void main() {
       expect(find.byType(SharingPage), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    group('with the Mac\'s Settings open', () {
+      const syncPlace = NavDestination(NavDestinationKind.syncSettings);
+      late ShellHarness shell;
+      late Held held;
+
+      setUp(() {
+        SettingsPanelRoute.forgetLastLeft();
+        shell = ShellHarness();
+        held = Held();
+      });
+
+      SettingsPanelRoute panel() =>
+          shell.routes.pushed.whereType<SettingsPanelRoute>().single;
+
+      Future<void> openAt(
+        WidgetTester tester,
+        NavDestinationKind kind,
+        Widget page,
+      ) async {
+        await shell.pump(
+          tester,
+          builder: (context, child) => listening(child: child!),
+        );
+        unawaited(shell.open(NavDestination(kind), page: page));
+        await settle(tester);
+      }
+
+      Future<void> tapView(WidgetTester tester) async {
+        await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+        await tester.tap(view());
+        await settle(tester);
+      }
+
+      /// The Sharing page once over the panel's one Sync & sharing page.
+      void expectSharingOnce() {
+        expect(pagesOf(SharingPage), 1);
+        expect(find.byType(SharingPage).hitTestable(), findsOneWidget);
+        expect(pagesOf(SyncSettingsPage), 1);
+        expect(panel().pages.section, syncPlace);
+        expect(AppNavigator.sharingRequested.value, isFalse, reason: 'served');
+      }
+
+      testWidgets('at another page with nothing to lose, the pane goes to '
+          'Sync & sharing and its Sharing page opens once', (tester) async {
+        await openAt(
+          tester,
+          NavDestinationKind.markdownSettings,
+          HoldingPage(held),
+        );
+        await tapView(tester);
+        expect(held.asked, 0);
+        expectSharingOnce();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('at a page that would lose something: a no keeps it and '
+          'asks for no Sharing page, a yes goes there', (tester) async {
+        await openAt(
+          tester,
+          NavDestinationKind.markdownSettings,
+          HoldingPage(held),
+        );
+        held.isDirty = true;
+        await tapView(tester);
+        expect(held.asked, 1);
+        await tester.tap(find.text('answer'));
+        await settle(tester);
+        expect(pagesOf(SharingPage), 0);
+        expect(pagesOf(SyncSettingsPage), 0);
+        expect(find.text('page of settings').hitTestable(), findsOneWidget);
+        expect(AppNavigator.sharingRequested.value, isFalse);
+
+        await tester.pump(barTurn);
+        held.mayGo = true;
+        await tapView(tester);
+        await tester.tap(find.text('answer'));
+        await settle(tester);
+        expect(held.asked, 2);
+        expectSharingOnce();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('at Sync & sharing, that page opens its Sharing page', (
+        tester,
+      ) async {
+        await openAt(
+          tester,
+          NavDestinationKind.syncSettings,
+          const SyncSettingsPage(),
+        );
+        await tapView(tester);
+        expectSharingOnce();
+        Element sharing() => tester.element(find.byType(SharingPage));
+        final opened = sharing();
+
+        // Asked for again with it in front, it only takes the bar down.
+        await tester.pump(barTurn);
+        await tapView(tester);
+        expectSharingOnce();
+        expect(sharing(), same(opened));
+        expect(bar(), findsNothing);
+
+        // And from a page over it, it is gone back to.
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
+        await tester.pump(barTurn);
+        await tapView(tester);
+        expect(find.text('page over', skipOffstage: false), findsNothing);
+        expectSharingOnce();
+        expect(sharing(), same(opened));
+
+        shell.navigator.pop();
+        await settle(tester);
+        expect(panel().isCurrent, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('from a page over the panel: a no leaves both, a yes goes '
+          'to the pane\'s Sync & sharing', (tester) async {
+        await openAt(
+          tester,
+          NavDestinationKind.markdownSettings,
+          HoldingPage(held),
+        );
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
+        held.isDirty = true;
+        await tapView(tester);
+        await tester.tap(find.text('answer'));
+        await settle(tester);
+        expect(find.text('page over').hitTestable(), findsOneWidget);
+        expect(pagesOf(SharingPage), 0);
+
+        await tester.pump(barTurn);
+        held.mayGo = true;
+        await tapView(tester);
+        await tester.tap(find.text('answer'));
+        await settle(tester);
+        expect(find.text('page over', skipOffstage: false), findsNothing);
+        expectSharingOnce();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      for (final isGuarded in [false, true]) {
+        final sheet = isGuarded ? 'a sheet that may hold a draft' : 'a sheet';
+        testWidgets('with $sheet over the panel it is said at once, without '
+            'View; the next has it once the sheet has gone', (tester) async {
+          await openAt(
+            tester,
+            NavDestinationKind.syncSettings,
+            const SyncSettingsPage(),
+          );
+          unawaited(
+            showFormSheet<void>(
+              tester.element(find.byType(SyncSettingsPage)),
+              kind: FormSheetKind.subSheet,
+              builder: (_) => PopScope(
+                canPop: !isGuarded,
+                child: const SizedBox(height: 300, child: Text('sheet')),
+              ),
+            ),
+          );
+          await settle(tester);
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          expect(
+            find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
+            findsOneWidget,
+          );
+          expect(view(), findsNothing);
+
+          // Two that come while that bar is up are one bar after it.
+          await say(tester, const ShareArrived(categoryIds: ['c-choir']));
+          await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+          await tester.pump(barTurn);
+          await settleBar(tester);
+          expect(
+            find.text(en.shareNewManyFromPartner('Ana', 2)).hitTestable(),
+            findsOneWidget,
+          );
+          expect(view(), findsNothing);
+          expect(find.text('sheet'), findsOneWidget);
+
+          await tester.pump(barTurn);
+          shell.navigator.pop();
+          await settle(tester);
+          await tapView(tester);
+          expectSharingOnce();
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
+
+      testWidgets('with a page over a sheet over the panel it is said there, '
+          'without View', (tester) async {
+        await openAt(
+          tester,
+          NavDestinationKind.markdownSettings,
+          HoldingPage(held),
+        );
+        unawaited(
+          showFormSheet<void>(
+            tester.element(find.text('page of settings')),
+            kind: FormSheetKind.subSheet,
+            builder: (_) => const SizedBox(height: 300, child: Text('sheet')),
+          ),
+        );
+        await settle(tester);
+        unawaited(shell.open(overWindowPlace, page: const StubPage('over')));
+        await settle(tester);
+        await say(tester, const ShareArrived(categoryIds: ['c-shifts']));
+        expect(
+          find.text(en.shareNewFromPartner('Ana', 'Shifts')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(view(), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     });
   });
 

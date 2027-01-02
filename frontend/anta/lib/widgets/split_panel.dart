@@ -88,6 +88,9 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// Whether the pages have all said that they may go.
   bool _mayGo = false;
 
+  /// Whether a pop was refused in this turn ([didPop]).
+  bool _hasRefused = false;
+
   /// Pushes the panel; completes once it has left.
   Future<void> open(NavigatorState navigator) {
     final closed = navigator.push<void>(this);
@@ -96,10 +99,20 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   }
 
   /// Every road out that the user takes ends here: ✕, Esc and a click outside.
-  void close() => pages.leaveAll(() {
+  void close() => unawaited(
+    pages.leaveAll(() {
+      _mayGo = true;
+      navigator?.pop();
+    }),
+  );
+
+  /// For a road to a page beneath, which takes the panel's route away itself:
+  /// to be called in the turn [pages] have said that they may go
+  /// ([ShellController.leaveAll]), before it does.
+  void letGo() {
     _mayGo = true;
-    navigator?.pop();
-  });
+    pages.end();
+  }
 
   @override
   bool get opaque => false;
@@ -142,14 +155,33 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// (`ShellHomeRoute`): one too many, by a sheet on its way out, would take
   /// what is typed in the pane with it.
   ///
-  /// However many come, so a `popUntil` to a route beneath would loop for ever
-  /// here, as at the home: whoever makes one asks first whether a panel lies
-  /// over its target, as `AppNavigator` does.
+  /// The first in a turn, that is. A second is a `popUntil` to a route beneath,
+  /// which would ask for ever and hang the window: it is let through, the panel
+  /// going with it, and reported in debug, where whoever made it has to ask the
+  /// pages first, as `AppNavigator` does (`navigator_callers_test.dart`).
   @override
   bool didPop(void result) {
     if (!_mayGo) {
-      debugPrint('[SplitPanelRoute] refused a pop\n${StackTrace.current}');
-      return false;
+      if (!_hasRefused) {
+        _hasRefused = true;
+        scheduleMicrotask(() => _hasRefused = false);
+        debugPrint('[SplitPanelRoute] refused a pop\n${StackTrace.current}');
+        return false;
+      }
+      assert(() {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: AssertionError(
+              'A panel is popped once in a turn at most without its pages '
+              'being asked: a popUntil to a route beneath it has to ask them '
+              'first (ShellController.leaveAll).',
+            ),
+            stack: StackTrace.current,
+            library: 'anta shell',
+          ),
+        );
+        return true;
+      }());
     }
     final isGone = super.didPop(result);
     if (isGone) pages.end();
@@ -226,6 +258,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     super.initState();
     _top = _pages.last;
     _controller.addListener(_onMove);
+    FocusManager.instance.addEarlyKeyEventHandler(_onHeldKey);
   }
 
   @override
@@ -238,6 +271,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_onHeldKey);
     _controller.removeListener(_onMove);
     AppCommands.instance.refresh();
     for (final scope in _scopes.values) {
@@ -271,6 +305,13 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     }
     setState(() {});
   }
+
+  /// One press of Esc is one way out: held down, its repeats would take back
+  /// the question it has put up, and ask it again.
+  KeyEventResult _onHeldKey(KeyEvent event) =>
+      event is KeyRepeatEvent && event.logicalKey == LogicalKeyboardKey.escape
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
 
   /// Esc with the keys in the pane, once its page has declined it: a page's
   /// `Scaffold` keeps it from the route, for a drawer that it may not have. One
@@ -1002,7 +1043,8 @@ class _PaneHeaderState extends State<PaneHeader> {
 
 /// Keeps the panel around [child] open while it [isHeld], whoever asks: a page
 /// in the middle of a step that it has to see the end of (G24 of
-/// `docs/macos-settings.md`). The ✕ is off for as long.
+/// `docs/macos-settings.md`). The ✕ is off for as long, and whatever else
+/// would leave it is answered with the alert sound (G34): no question says why.
 ///
 /// The guard of a page's seat and no more, so it holds in a column of the
 /// shell too; on the phone it is [child], and the page's `PopScope` holds it.
@@ -1024,9 +1066,13 @@ class _PaneHoldState extends State<PaneHold> {
   @override
   void initState() {
     super.initState();
-    _releaseSeat = PageSeat.of(
-      context,
-    )?.guard(isClean: () => !widget.isHeld, ask: (_) async => false);
+    _releaseSeat = PageSeat.of(context)?.guard(
+      isClean: () => !widget.isHeld,
+      ask: (_) async {
+        ShellController.soundRefusal();
+        return false;
+      },
+    );
     if (SplitPanel.isAround(context)) {
       _pages = ShellSeat.of(context)?.seat.controller;
     }
