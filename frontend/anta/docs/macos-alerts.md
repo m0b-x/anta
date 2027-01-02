@@ -1,6 +1,6 @@
 # ANTA for macOS — W7, Alerts on a Mac that does not ring (2026-12-28)
 
-**Status: PLAN, slices 1 and 3 building — issue #38, branch `feature/38-macos-alerts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W7, P11. Visual spec: `docs/macos-alerts-spec.md`.
+**Status: BUILD, slices 1, 3 and 2 landed and reviewed (`3986a855`), slice 2's answers next, then slice 4 — issue #38, branch `feature/38-macos-alerts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W7, P11. Visual spec: `docs/macos-alerts-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -37,6 +37,13 @@ A1 to A14 are the `designer`'s recommended options (2026-12-26), taken by the le
 | A20 | The guide's stage keeps the phone's alert sheet on a Mac, sound row and words included | P18: the guides are pictures of the phone |
 | A21 | The alert's form is told that it stands on the guide's stage by its caller (`AlertEditorSheet.show(sandbox:)`): both forms and the guide's Alerts card hand it on, and a new road from the guide must | The first build knew the guide by the demo event's id, which a new event and a category do not have: one event showed two forms, before and after its Save (the review of slices 1 and 3) |
 | A22 | The note that permission was asked is never cleared. One that an earlier Mac, Windows or iPhone build stored stays, and a phone restored from such a backup skips its first prompt at a save | The launch dialog still asks, for each device; a key cleared on a device that cannot ring is a write with no reader. Only Android's two gateways are real, so "the phone rings" and "eight callers prompt" are true of Android alone |
+| A23 | A18's cure is built on this branch, not on `main` first: the first commit of slice 4's builder, with its case first. Supersedes A18's "on `main`" | A fix on `main` would be merged into a slice that rewrites the same lines; one commit can be taken onto `main` alone at any time |
+| A24 | The page looks again at each time listed, at midnight, and whenever the window comes back into view, active or not; never while another page covers it. A look that fails keeps the list that is shown | A17 named the next time alone: "Today" stood under "Tomorrow" until morning, and a Mac that woke behind another app kept yesterday's rows |
+| A25 | The count under the title is of what is stored: it follows a switch when its write has landed, not before | Counting the pressed switch, it vouched for a write that had failed |
+| A26 | A row's switch stands beside the row's button, a node after it, as §6 and the spec's §9 say; hover still fills the whole row where that can be had without a button inside a button | The first build put the switch inside the row's ink |
+| A27 | With a digest listed there is no empty state, whatever the digest would send (the spec's §5) | The first build showed "Add a reminder…" under a filled group, as the phone does |
+| A28 | "Removed after it rings" is told on one's own events alone | A partner's flag removes nothing here. The spec's §3 had no exception |
+| A29 | Slice 2's other choices stand: a digest's sending wears the digest's glyph; a digest this build cannot read is no button; each row, then its switch, is a Tab stop, and Space and Return act; the sender and the kind are spoken, not written; *Add digest* is a row of its own; until sync's state is known, and while sync is paused, the notice keeps its first form | |
 
 ## 4. The spec
 
@@ -52,7 +59,7 @@ A1 to A14 are the `designer`'s recommended options (2026-12-26), taken by the le
 - What is listed, its order, the plan's horizon and caps; ten digests; a partner's alert is theirs, with a read-only switch where it is inherited.
 - `SemanticsIds`; `settings-bar-alerts` stays on the page's heading. No table; no setting; no string but the six.
 
-**Deliberately changes, on the Mac only:** A1 to A17. On the phone as well: A18, and A19 where nothing can ring.
+**Deliberately changes, on the Mac only:** A1 to A17, A24 to A29. On the phone as well: A18, and A19 where nothing can ring.
 
 ## 6. Facts from the tree
 
@@ -97,3 +104,7 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 2. **An alert clicked here shows its day in the Calendar, and Go ▸ Back does not return** (P19): the seam's, in `docs/macos-program.md`.
 3. **An error is shown as an empty list, or as a ring that does not end**, on both devices: the page cannot tell the two apart.
 4. **A digest switched off on the phone while its form stands open here** is switched on by Save: the form carries the state it opened with, on the phone too.
+5. **The owner's: what the notice says on a Mac with no phone in its space.** It says "Alerts ring on your phone", as for any database that syncs, and nothing rings anywhere. A third wording needs new words in three languages.
+6. **A switch whose write fails stays where it was pressed** until the page looks again, on the phone as well (the count no longer vouches for it, A25). Found, not cured.
+7. **The notice's button may drop under its text in German** in the system's font, and the list then moves by a line when sync's state arrives: for the design review, at 700 wide.
+8. **The all-day default changed from this page's gear** leaves the time column stale behind the panel until the page looks again: slice 4, which owns that pane.
