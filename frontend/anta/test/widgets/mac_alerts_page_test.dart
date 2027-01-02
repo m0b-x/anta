@@ -360,14 +360,13 @@ void main() {
       alerts.failsToWrite = true;
       await tester.tap(inRow('Leg day', find.byType(Switch)));
       await tester.tap(digestSwitch());
+      await tester.pump();
+      expect(switchOf(tester, 'Leg day').value, isTrue);
+      expect(find.text('Next days'), findsOneWidget);
+
+      // Both are back with the failure, and no look is waited for.
       await landed(tester);
       expect(alerts.reads, 1);
-      expect(count(4), findsOneWidget);
-
-      // The next look puts both back.
-      AlertScheduler.registryRevision.value++;
-      await tester.pump();
-      await tester.pump();
       expect(switchOf(tester, 'Leg day').value, isFalse);
       expect(find.text('Next days'), findsNWidgets(3));
       expect(count(4), findsOneWidget);
@@ -462,6 +461,79 @@ void main() {
       expect(switchOf(tester, 'Leg day').value, isFalse);
       expect(switchOf(tester, 'Next days').value, isFalse);
       expect(alerts.reads, greaterThan(2));
+    });
+
+    testWidgets('keeps the switch as it was pressed through every look until '
+        'its write has landed, and is the store\'s again after', (
+      tester,
+    ) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts
+        ..entries = [
+          SeatedAlerts.entry(SeatedAlerts.legDay),
+          SeatedAlerts.entry(
+            SeatedAlerts.swim,
+            alert: SeatedAlerts.inherited(SeatedAlerts.swim),
+          ),
+        ]
+        ..hold([SeatedAlerts.swim]);
+      await pump(tester);
+      const titles = ['Leg day', 'Swim', 'Next days'];
+      List<bool> positions() => [
+        for (final title in titles) switchOf(tester, title).value,
+      ];
+      Future<void> look() async {
+        AlertScheduler.registryRevision.value++;
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // An event's own write waits in this harness for good.
+      final write = alerts.heldWrite = Completer<void>();
+      for (final title in titles) {
+        await tester.tap(inRow(title, find.byType(Switch)));
+      }
+      await tester.pump();
+      expect(positions(), [false, false, false]);
+      await look();
+      await look();
+      expect(alerts.reads, 3);
+      expect(positions(), [false, false, false]);
+
+      write.complete();
+      await landed(tester);
+      expect(positions(), [false, false, false]);
+
+      // Switched on again elsewhere: no press is left to hide it.
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      EventAlerts.updateCache(
+        byEvent: {
+          'leg': [SeatedAlerts.alert(SeatedAlerts.legDay)],
+        },
+      );
+      await look();
+      expect(positions(), [true, false, true]);
+    });
+
+    testWidgets('keeps a later press where the write of an earlier one '
+        'fails', (tester) async {
+      alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+      await pump(tester);
+      final toggle = inRow('Leg day', find.byType(Switch));
+
+      final first = alerts.heldWrite = Completer<void>();
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.tap(toggle);
+      await tester.pump();
+      alerts.heldWrite = Completer<void>();
+      await tester.tap(toggle);
+      await tester.pump();
+
+      alerts.failsToWrite = true;
+      first.complete();
+      await landed(tester);
+      expect(switchOf(tester, 'Leg day').value, isFalse);
     });
 
     testWidgets('fills as the pointer is anywhere over it, its switch too', (
@@ -995,17 +1067,29 @@ void main() {
       });
     }
 
-    for (final (zoom, isBold) in const [
-      (1.0, false),
-      (1.3, false),
-      (2.0, false),
-      (1.0, true),
-      (2.0, true),
+    for (final (zoom, isBold, language, width) in const [
+      (1.0, false, 'en', 1280),
+      (1.3, false, 'en', 1280),
+      (2.0, false, 'en', 1280),
+      (1.0, true, 'en', 1280),
+      (2.0, true, 'en', 1280),
+      (1.0, false, 'de', 1280),
+      (2.0, false, 'de', 700),
+      (1.0, false, 'ro', 1280),
+      (2.0, false, 'ro', 700),
+      (1.0, false, 'en', 700),
+      (2.0, false, 'en', 700),
     ]) {
-      testWidgets('has the times as wide as the widest needs, at $zoom'
-          '${isBold ? ' in bold' : ''}', (tester) async {
+      testWidgets('has the times as wide as the widest needs, $language at '
+          '$zoom${isBold ? ' in bold' : ''}, $width wide', (tester) async {
         twoDays();
-        await pump(tester, zoom: zoom, boldText: isBold);
+        await pump(
+          tester,
+          surface: Size(width.toDouble(), 800),
+          locale: Locale(language),
+          zoom: zoom,
+          boldText: isBold,
+        );
 
         final times = tester.renderObjectList<RenderParagraph>(
           find.descendant(

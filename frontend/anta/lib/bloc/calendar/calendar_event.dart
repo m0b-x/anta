@@ -175,12 +175,16 @@ final class UpdateCalendarEvent extends CalendarPageEvent {
   /// See [CreateCalendarEvent.shareOutcome].
   final Completer<ShareChange>? shareOutcome;
 
+  /// See [ToggleEventAlert.written].
+  final Completer<bool>? written;
+
   const UpdateCalendarEvent({
     required this.event,
     this.alerts,
     this.knownAlertIds,
     this.shared,
     this.shareOutcome,
+    this.written,
   });
 
   @override
@@ -342,10 +346,17 @@ final class ToggleEventAlert extends CalendarPageEvent {
   final String alertId;
   final bool enabled;
 
+  /// Answered, for a switch that shows the press until the store does, before
+  /// the state says so: true once the value is stored, or needed no write,
+  /// false where the write was refused or failed. Not part of [props],
+  /// [CreateCalendarEvent.shareOutcome]'s way.
+  final Completer<bool>? written;
+
   const ToggleEventAlert({
     required this.eventId,
     required this.alertId,
     required this.enabled,
+    this.written,
   });
 
   @override
@@ -456,7 +467,10 @@ final class ToggleEventDigest extends CalendarPageEvent {
   final String id;
   final bool enabled;
 
-  const ToggleEventDigest(this.id, {required this.enabled});
+  /// See [ToggleEventAlert.written].
+  final Completer<bool>? written;
+
+  const ToggleEventDigest(this.id, {required this.enabled, this.written});
 
   @override
   List<Object?> get props => [id, enabled];

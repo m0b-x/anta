@@ -82,6 +82,17 @@ typedef _Listed = ({
   _DigestFire? sending,
 });
 
+/// A switch the user set, one object for each press: a write that answers
+/// speaks for its own press and not for a later one of the same switch.
+class _Press {
+  _Press(this.isOn);
+
+  final bool isOn;
+
+  /// Set on the Mac alone, where the page is told of its writes.
+  bool hasLanded = false;
+}
+
 /// The Alerts hub (§5.6): every alert the phone is about to act on, by day.
 ///
 /// **A view over events' alerts, never a list of its own** — there is no
@@ -186,12 +197,15 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   PermissionsBloc? _permissionsBloc;
 
   /// Switch positions the user has set and the store has not echoed yet,
-  /// keyed by [_pendingKey]. Dropped by the next load to begin, which by then
-  /// carries the written value; one that was under way at the press may not.
-  final Map<String, bool> _pendingEnabled = {};
+  /// keyed by [_pendingKey]. The phone drops them wholesale with the next
+  /// load. The Mac reads again all day, at times that have nothing to do with
+  /// a press, so there one is held until its own write has answered (A25):
+  /// dropped at once where that failed, and where it landed by the next load
+  /// to begin, the first that is sure to carry it.
+  final Map<String, _Press> _pendingEnabled = {};
 
   /// [_pendingEnabled]'s twin for the Digests group, keyed by digest id.
-  final Map<String, bool> _pendingDigestEnabled = {};
+  final Map<String, _Press> _pendingDigestEnabled = {};
 
   /// Held while the digest sheet is up, so a second tap during its opening
   /// animation cannot stack a second sheet.
@@ -306,8 +320,12 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
-    final pending = {..._pendingEnabled};
-    final pendingDigests = {..._pendingDigestEnabled};
+    final landed = {
+      for (final press in _pendingEnabled.values)
+        if (press.hasLanded) press,
+      for (final press in _pendingDigestEnabled.values)
+        if (press.hasLanded) press,
+    };
     final loader = widget._loadEntries ?? AlertScheduler.readHubEntries;
     // Not read on the Mac, whose database may have come from a phone: what
     // that one rang is no history of this device's.
@@ -339,10 +357,13 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       _weekStart = results[3] as CalendarWeekStart;
       _partnerLook = partnerLook;
       _isLoading = false;
-      _pendingEnabled.removeWhere((key, isOn) => pending[key] == isOn);
-      _pendingDigestEnabled.removeWhere(
-        (id, isOn) => pendingDigests[id] == isOn,
-      );
+      if (MacLayout.active) {
+        _pendingEnabled.removeWhere((_, press) => landed.contains(press));
+        _pendingDigestEnabled.removeWhere((_, press) => landed.contains(press));
+      } else {
+        _pendingEnabled.clear();
+        _pendingDigestEnabled.clear();
+      }
     });
     if (MacLayout.active) _awaitNextLook();
   }
@@ -436,20 +457,40 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
           ? state.allEvents.where((e) => e.id == entry.event.id).firstOrNull
           : null;
       if (current == null) return;
-      setState(() => _pendingEnabled[_pendingKey(entry)] = enabled);
       bloc.add(
-        UpdateCalendarEvent(event: current.copyWith(categoryAlerts: enabled)),
+        UpdateCalendarEvent(
+          event: current.copyWith(categoryAlerts: enabled),
+          written: _press(_pendingEnabled, _pendingKey(entry), enabled),
+        ),
       );
       return;
     }
-    setState(() => _pendingEnabled[_pendingKey(entry)] = enabled);
     bloc.add(
       ToggleEventAlert(
         eventId: entry.event.id,
         alertId: entry.alert.id,
         enabled: enabled,
+        written: _press(_pendingEnabled, _pendingKey(entry), enabled),
       ),
     );
+  }
+
+  /// Draws the switch of [key] in [pending] as [isOn] from now on. Answers, on
+  /// the Mac alone, what its write is to complete.
+  Completer<bool>? _press(Map<String, _Press> pending, String key, bool isOn) {
+    final press = _Press(isOn);
+    setState(() => pending[key] = press);
+    if (!MacLayout.active) return null;
+    final written = Completer<bool>();
+    unawaited(
+      written.future.then((isWritten) {
+        press.hasLanded = isWritten;
+        // A later press of the same switch has a write of its own.
+        if (isWritten || !mounted || pending[key] != press) return;
+        setState(() => pending.remove(key));
+      }),
+    );
+    return written;
   }
 
   Future<void> _cancelSnooze(AlertHubEntry entry) async {
@@ -510,7 +551,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       entry.event.fromPartner && entry.alert.categoryId != null;
 
   bool _isOn(AlertHubEntry entry) =>
-      _pendingEnabled[_pendingKey(entry)] ?? _isStoredOn(entry);
+      _pendingEnabled[_pendingKey(entry)]?.isOn ?? _isStoredOn(entry);
 
   static bool _isStoredOn(AlertHubEntry entry) => entry.alert.categoryId == null
       ? entry.alert.enabled
@@ -529,12 +570,15 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   }
 
   bool _isDigestOn(EventDigest digest) =>
-      _pendingDigestEnabled[digest.id] ?? digest.enabled;
+      _pendingDigestEnabled[digest.id]?.isOn ?? digest.enabled;
 
   void _toggleDigest(EventDigest digest, bool enabled) {
-    setState(() => _pendingDigestEnabled[digest.id] = enabled);
     context.read<CalendarBloc>().add(
-      ToggleEventDigest(digest.id, enabled: enabled),
+      ToggleEventDigest(
+        digest.id,
+        enabled: enabled,
+        written: _press(_pendingDigestEnabled, digest.id, enabled),
+      ),
     );
   }
 
@@ -1020,7 +1064,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       digests: [
         for (final digest in digests)
           if (_pendingDigestEnabled[digest.id] case final pending?)
-            digest.copyWith(enabled: pending)
+            digest.copyWith(enabled: pending.isOn)
           else
             digest,
       ],

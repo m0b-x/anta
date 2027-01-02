@@ -993,8 +993,10 @@ class AlertScheduler {
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason. A
   /// test ring is left out: it has no event to show and nothing to toggle.
   ///
-  /// Throws where the calendar or the settings cannot be read: an empty list
-  /// says that nothing is coming.
+  /// Throws where the calendar cannot be opened or the settings cannot be
+  /// read: an empty list says that nothing is coming. It says so too of a
+  /// first read of the events that fails, which [CalendarEventService] keeps
+  /// to itself, holding none.
   Future<List<AlertHubEntry>> hubEntries() async {
     final sources = await _readPlanSources();
     if (sources == null) throw StateError('the alerts cannot be planned');
@@ -1162,7 +1164,8 @@ class AlertScheduler {
   /// to list is left out, as it is from the plan.
   ///
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason.
-  /// Throws where the calendar cannot be read, as [hubEntries] does.
+  /// Throws where the calendar cannot be opened, as [hubEntries] does, and as
+  /// there a first read of the events that fails is an empty calendar.
   Future<List<DigestHubEntry>> digestEntries() async {
     await _resolveQuietly(EventSkipService.getInstance(), 'skips');
     await _resolveQuietly(PublicHolidayService.getInstance(), 'holidays');

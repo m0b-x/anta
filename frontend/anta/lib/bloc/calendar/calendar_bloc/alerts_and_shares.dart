@@ -25,7 +25,10 @@ mixin _CalendarBlocAlertsAndShares on _CalendarBlocLoading {
     Emitter<CalendarPageState> emit,
   ) async {
     final current = state;
-    if (current is! CalendarPageLoaded) return;
+    if (current is! CalendarPageLoaded) {
+      event.written?.complete(false);
+      return;
+    }
     final alerts = EventAlerts.alertsFor(event.eventId);
     var changed = false;
     final next = <EventAlert>[];
@@ -37,7 +40,10 @@ mixin _CalendarBlocAlertsAndShares on _CalendarBlocLoading {
         next.add(alert);
       }
     }
-    if (!changed) return;
+    if (!changed) {
+      event.written?.complete(true);
+      return;
+    }
     try {
       // Bounded by the very set the toggle was built from: a pull landing
       // between the facade read and the DAO's `SELECT` must not have its
@@ -51,8 +57,10 @@ mixin _CalendarBlocAlertsAndShares on _CalendarBlocLoading {
       );
     } catch (e) {
       debugPrint('[CalendarBloc] Alert toggle error: $e');
+      event.written?.complete(false);
       return;
     }
+    event.written?.complete(true);
     unawaited(
       _reconcileAlerts(event.eventId, AlertReconcileReason.eventChanged),
     );
@@ -224,24 +232,33 @@ mixin _CalendarBlocAlertsAndShares on _CalendarBlocLoading {
       if (digest == null || digest.enabled == event.enabled) return false;
       await writer.setEnabled(event.id, event.enabled);
       return true;
-    });
+    }, written: event.written);
   }
 
   /// The digest handlers' one shape, [_onToggleEventAlert]'s: the write, a
   /// full reconcile (D22), then the `occurrenceRevision` bump that makes the
-  /// hub's consumer re-read. [write] answers whether it changed anything.
+  /// hub's consumer re-read. [write] answers whether it changed anything;
+  /// [written] is [ToggleEventAlert.written]'s, for the toggle alone.
   Future<void> _writeDigest(
     Emitter<CalendarPageState> emit,
     String label,
-    Future<bool> Function(DigestWriter writer) write,
-  ) async {
-    if (state is! CalendarPageLoaded) return;
-    try {
-      if (!await write(await _digestWriter())) return;
-    } catch (e) {
-      debugPrint('[CalendarBloc] Digest $label error: $e');
+    Future<bool> Function(DigestWriter writer) write, {
+    Completer<bool>? written,
+  }) async {
+    if (state is! CalendarPageLoaded) {
+      written?.complete(false);
       return;
     }
+    final bool hasChanged;
+    try {
+      hasChanged = await write(await _digestWriter());
+    } catch (e) {
+      debugPrint('[CalendarBloc] Digest $label error: $e');
+      written?.complete(false);
+      return;
+    }
+    written?.complete(true);
+    if (!hasChanged) return;
     unawaited(_reconcileAllAlerts(AlertReconcileReason.eventChanged));
     final latest = state;
     if (latest is! CalendarPageLoaded) return;

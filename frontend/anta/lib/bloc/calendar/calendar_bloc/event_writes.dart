@@ -140,6 +140,7 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     if (current is! CalendarPageLoaded ||
         !current.allEvents.any((e) => e.id == event.event.id)) {
       event.shareOutcome?.complete(ShareChange.none);
+      event.written?.complete(false);
       return;
     }
     final normalized = event.event.copyWith(
@@ -152,8 +153,10 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     } catch (e) {
       debugPrint('[CalendarBloc] Update error: $e');
       event.shareOutcome?.complete(ShareChange.none);
+      event.written?.complete(false);
       return;
     }
+    event.written?.complete(true);
     await _persistAlerts(normalized.id, event.alerts, event.knownAlertIds);
     try {
       await (await NoteMoneyLedgerService.getInstance()).refresh(

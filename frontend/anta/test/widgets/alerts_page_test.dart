@@ -328,6 +328,24 @@ void main() {
     expect(find.byType(Switch), findsNothing);
   });
 
+  testWidgets('a read that fails shows the empty state, over rows too', (
+    tester,
+  ) async {
+    var fails = false;
+    await pumpHub(
+      tester,
+      () => fails ? throw StateError('not read') : [entryOf()],
+    );
+    expect(find.text('Leg day'), findsOneWidget);
+
+    fails = true;
+    AlertScheduler.registryRevision.value++;
+    await tester.pumpAndSettle();
+
+    expect(find.text('Leg day'), findsNothing);
+    expect(find.text('No upcoming alerts'), findsOneWidget);
+  });
+
   testWidgets('rows are grouped under a day header, with the one formatter', (
     tester,
   ) async {
@@ -419,6 +437,42 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(writes.single.alerts, [alarm.copyWith(enabled: false)]);
+  });
+
+  testWidgets('a pressed switch is what the store says with the next read, '
+      'whenever that began', (tester) async {
+    // Inherited, so its write is the event's, which never lands here.
+    // ignore: invalid_use_of_visible_for_testing_member
+    bloc.emit(
+      (bloc.state as CalendarPageLoaded).copyWith(allEvents: [eventOf()]),
+    );
+    Completer<void>? held;
+    await pumpHub(
+      tester,
+      () => [
+        entryOf(
+          alert: const CategoryAlert(
+            id: 'c1',
+            categoryId: 'gym',
+          ).toEventAlert('e1'),
+        ),
+      ],
+      loadRecent: () async {
+        await held?.future;
+        return const [];
+      },
+    );
+    held = Completer<void>();
+    AlertScheduler.registryRevision.value++;
+    await tester.pump();
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
   });
 
   // v42, D5: an inherited alert belongs to the category, so its switch is the

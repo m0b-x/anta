@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -778,6 +779,45 @@ void main() {
 
       expect(writes, isEmpty);
       expect(calls, isEmpty);
+    });
+
+    test('answers whether the value is stored, for both writes a switch '
+        'makes', () async {
+      Future<bool> alertSwitch() {
+        final written = Completer<bool>();
+        bloc.add(
+          ToggleEventAlert(
+            eventId: 'e1',
+            alertId: 'a2',
+            enabled: false,
+            written: written,
+          ),
+        );
+        return written.future;
+      }
+
+      Future<bool> eventSwitch(String id, {bool isOn = false}) {
+        final written = Completer<bool>();
+        bloc.add(
+          UpdateCalendarEvent(
+            event: eventOf(id: id).copyWith(categoryAlerts: isOn),
+            written: written,
+          ),
+        );
+        return written.future;
+      }
+
+      expect(await alertSwitch(), isFalse, reason: 'no calendar yet');
+      await seed();
+      expect(await alertSwitch(), isTrue);
+      expect(await eventSwitch('e1'), isTrue);
+      expect(await eventSwitch('gone'), isFalse);
+
+      await db.customStatement(
+        'CREATE TRIGGER refused BEFORE UPDATE ON calendar_events '
+        "BEGIN SELECT RAISE(ABORT, 'failed on purpose'); END",
+      );
+      expect(await eventSwitch('e1', isOn: true), isFalse);
     });
   });
 
