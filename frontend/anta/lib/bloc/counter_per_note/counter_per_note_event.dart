@@ -61,11 +61,17 @@ final class CounterPerNoteDecrement extends CounterPerNoteEvent {
   List<Object?> get props => [noteId];
 }
 
+/// [done] — as [CounterPerNoteReset]'s.
 final class CounterPerNoteSetValue extends CounterPerNoteEvent {
   final String noteId;
   final int value;
+  final Completer<bool>? done;
 
-  const CounterPerNoteSetValue({required this.noteId, required this.value});
+  const CounterPerNoteSetValue({
+    required this.noteId,
+    required this.value,
+    this.done,
+  });
 
   @override
   List<Object?> get props => [noteId, value];

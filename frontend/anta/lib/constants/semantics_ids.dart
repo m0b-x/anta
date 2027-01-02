@@ -527,8 +527,11 @@ abstract final class SemanticsIds {
 
   /// The Counters page on the Mac (`docs/macos-counters-charts-spec.md` §5):
   /// its +, and by the counter's id a row, its value, the − and + beside that
-  /// and its ⋮.
+  /// and its ⋮. Values per Note has the same by the note's id, and a + and a
+  /// Reset All of its own.
   static const String counterAdd = 'counter-add';
+  static const String counterNoteAdd = 'counter-note-add';
+  static const String counterNotesReset = 'counter-notes-reset';
   static String counterRow(String id) => 'counter-row-$id';
   static String counterValue(String id) => 'counter-value-$id';
   static String counterLess(String id) => 'counter-less-$id';

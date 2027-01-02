@@ -360,6 +360,26 @@ void main() {
     expect((perNote.state as CounterPerNoteLoaded).lastError, isNotNull);
   });
 
+  test('who set a value is told once it is counted, and that nothing was '
+      'tried before the values are read', () async {
+    final note = await db.noteDao.createNote(folderId: 'f1', title: 'Log');
+    final laps = await service.addCounter(
+      name: 'Laps',
+      scope: CounterScope.perNote,
+    );
+    await service.setValueForNote(laps, 2, noteId: note.id);
+    final untried = Completer<bool>();
+    bloc.add(CounterPerNoteSetValue(noteId: note.id, value: 5, done: untried));
+    expect(await untried.future, isFalse);
+
+    bloc.add(CounterPerNoteOpened(counterId: laps));
+    await pumpEventQueue();
+    final set = Completer<bool>();
+    bloc.add(CounterPerNoteSetValue(noteId: note.id, value: 5, done: set));
+    expect(await set.future, isTrue);
+    expect((bloc.state as CounterPerNoteLoaded).entries.single.value, 5);
+  });
+
   test('a reload before the page opened leaves the bloc as it was', () async {
     await service.reload();
     await pumpEventQueue();

@@ -561,6 +561,38 @@ void main() {
       await pumpEventQueue();
     });
 
+    test('fails a value that is set, and who set it is told', () async {
+      await counters.reload();
+      await pumpEventQueue();
+      reads.noteId = 'n2';
+      final refused = Completer<bool>();
+      failing.add(
+        SetCounterValue(
+          counterId: laps,
+          value: 20,
+          noteId: 'n2',
+          done: refused,
+        ),
+      );
+      await expectLater(refused.future, throwsStateError);
+
+      reads.noteId = null;
+      final set = Completer<bool>();
+      failing.add(
+        SetCounterValue(counterId: laps, value: 20, noteId: 'n1', done: set),
+      );
+      expect(await set.future, isTrue);
+      expect((failing.state as CounterLoaded).counterValues[laps], 20);
+      await counters.flush();
+      expect(await counters.getValueForNote(laps, 'n2'), 9);
+
+      final unread = CounterBloc(counterService: counters);
+      addTearDown(unread.close);
+      final untried = Completer<bool>();
+      unread.add(SetCounterValue(counterId: laps, value: 1, done: untried));
+      expect(await untried.future, isFalse);
+    });
+
     test('in the refresh a sync pull sends is carried in the state', () async {
       reads.noteId = 'n1';
       await counters.reload();

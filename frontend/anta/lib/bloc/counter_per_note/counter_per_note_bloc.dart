@@ -197,7 +197,10 @@ class CounterPerNoteBloc
     CounterPerNoteSetValue event,
     Emitter<CounterPerNoteState> emit,
   ) async {
-    if (state is! CounterPerNoteLoaded) return;
+    if (state is! CounterPerNoteLoaded) {
+      event.done?.complete(false);
+      return;
+    }
     try {
       await _counterService.setValueForNote(
         _counterId,
@@ -205,8 +208,9 @@ class CounterPerNoteBloc
         noteId: event.noteId,
       );
       _emitEntries(emit, (e) => _withValue(e, event.noteId, event.value));
+      event.done?.complete(true);
     } catch (e) {
-      _fail('SetValue', e, emit);
+      _fail('SetValue', e, emit, event.done);
     }
   }
 

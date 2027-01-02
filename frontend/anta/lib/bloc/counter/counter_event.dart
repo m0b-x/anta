@@ -103,15 +103,18 @@ final class DecrementCounter extends CounterEvent {
   List<Object?> get props => [counterId, noteId];
 }
 
+/// [done] — as [DeleteCounter]'s.
 final class SetCounterValue extends CounterEvent {
   final String counterId;
   final int value;
   final String? noteId;
+  final Completer<bool>? done;
 
   const SetCounterValue({
     required this.counterId,
     required this.value,
     this.noteId,
+    this.done,
   });
 
   @override

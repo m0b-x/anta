@@ -623,6 +623,10 @@ class ListKeys {
     },
   );
 
+  /// Brings the row with the keys into view, and has [then] follow once it is
+  /// built there: for something that goes on in the row itself.
+  void reveal(VoidCallback then) => _reveal(then: (_) => then());
+
   /// Brings the row with the keys into view with the one on either side of it,
   /// and [then] calls back with its box. At once and not in a movement, which
   /// a key held down would outrun; to one that is not built it is a way of

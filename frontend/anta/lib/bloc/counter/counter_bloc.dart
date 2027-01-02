@@ -497,7 +497,10 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
     SetCounterValue event,
     Emitter<CounterState> emit,
   ) async {
-    if (state is! CounterLoaded) return;
+    if (state is! CounterLoaded) {
+      event.done?.complete(false);
+      return;
+    }
     try {
       await _counterService.setValueForNote(
         event.counterId,
@@ -505,8 +508,9 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
         noteId: event.noteId,
       );
       _emitWithUpdatedValue(event.counterId, event.value, event.noteId, emit);
+      event.done?.complete(true);
     } catch (e) {
-      _fail('Set counter value', e, emit);
+      _fail('Set counter value', e, emit, event.done);
     }
   }
 
