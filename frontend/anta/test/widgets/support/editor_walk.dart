@@ -462,20 +462,40 @@ class Walk {
         await _popInFront();
       }
       if (!isPhone || !_navigator.canPop()) break;
-      await _popInFront();
+      final hasGone = await _popInFront();
       if (editor != null && editor.isMounted) {
         return ['${noteOf(editor)} stays'];
       }
+      if (!hasGone) return ['a page that shows no note stays'];
       if (pages > 50) return ['the pages stay'];
     }
     return const [];
   }
 
-  Future<void> _popInFront() async {
+  /// How long a page may take to go. It stores its place and its text first, in
+  /// real time, and a machine that is busy with other suites takes many times
+  /// what it does alone. Under the auto-save's debounce, which would else write
+  /// for a Back that does not.
+  static const Duration _longestWayOut = Duration(seconds: 4);
+
+  /// Presses Back, and answers whether what was in front has gone by it.
+  Future<bool> _popInFront() async {
+    late Route<dynamic> front;
+    _navigator.popUntil((route) {
+      front = route;
+      return true;
+    });
     unawaited(_navigator.maybePop());
     await SeatedEditorHarness.settle(tester);
+    final waited = Stopwatch()..start();
+    while (front.isActive && waited.elapsed < _longestWayOut) {
+      await SeatedEditorHarness.settle(tester, rounds: 1);
+    }
+    // The frame its slide starts from, the slide, and the one without it.
+    await SeatedEditorHarness.settle(tester, rounds: 1);
     await tester.pump(const Duration(milliseconds: 500));
     await SeatedEditorHarness.settle(tester, rounds: 1);
+    return !front.isActive;
   }
 
   /// The words that stand in another of the first notes than their own.
