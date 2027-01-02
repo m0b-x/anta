@@ -453,28 +453,28 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
   /// which a notice must never discard, so it waits, as it waits under a
   /// dialog or a menu and while an alert is in front.
   ///
-  /// Under any sheet over one of the Mac's panels it waits too: View leads
-  /// into the Settings panel, which is not to be moved from beneath a sheet
-  /// that a page of it opened.
+  /// With a sheet over one of the Mac's panels it has no View (G36 of
+  /// `docs/macos-settings.md`): that leads into the Settings panel, which is
+  /// not to be moved from beneath a sheet that a page of it opened. It closes
+  /// nothing then, so a draft does not make it wait.
   _Road? _road() {
     if (widget.alertInFront()) return null;
     final routes = ShareNoticeListener.routes.live;
     final panel = routes.lastIndexWhere((route) => route is SplitPanelRoute);
-    if (panel >= 0 &&
-        routes.skip(panel + 1).any((route) => route is! PageRoute)) {
-      return null;
-    }
+    final hasView =
+        panel < 0 ||
+        routes.skip(panel + 1).every((route) => route is PageRoute);
     final page = routes.lastIndexWhere((route) => route is PageRoute);
     final above = routes.skip(page + 1);
-    if (above.isEmpty) return _Road.page;
-    final closable = above.every(
+    if (above.isEmpty) return (overSheet: false, hasView: hasView);
+    final isSaid = above.every(
       (route) =>
           (route is ModalBottomSheetRoute ||
               route is FormPanelRoute ||
               route is FormPopoverRoute) &&
-          route.popDisposition != RoutePopDisposition.doNotPop,
+          (!hasView || route.popDisposition != RoutePopDisposition.doNotPop),
     );
-    return closable ? _Road.overSheet : null;
+    return isSaid ? (overSheet: true, hasView: hasView) : null;
   }
 
   /// Arms [_barUp] for what is left of someone's bar with an action — an
@@ -605,15 +605,14 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
     }
     final l10n = AppLocalizations.of(page)!;
     final name = ShareCopy.partnerName(l10n, partner);
-    final overSheet = road == _Road.overSheet;
     if (_left.isNotEmpty) {
       final leaves = _left.removeAt(0);
       final leftName = ShareCopy.partnerName(l10n, leaves.name ?? partner);
-      _sayLeft(page, l10n, leftName, leaves, overSheet: overSheet);
+      _sayLeft(page, l10n, leftName, leaves, overSheet: road.overSheet);
       return true;
     }
     if (arrived == null) return false;
-    return _sayArrived(page, l10n, name, arrived, overSheet: overSheet);
+    return _sayArrived(page, l10n, name, arrived, road: road);
   }
 
   void _sayLeft(
@@ -643,7 +642,7 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
     AppLocalizations l10n,
     String name,
     _Ids checked, {
-    required bool overSheet,
+    required _Road road,
   }) {
     // Of what waits, what was asked about — in the order it arrived. The
     // rest stays where it is.
@@ -676,16 +675,25 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
         l10n.shareSummaryEvents(titles.length),
       ),
     };
-    CustomSnackbar.showWithAction(
-      context,
-      message: ShareCopy.sentence(message),
-      actionLabel: l10n.shareView,
-      actionIdentifier: SemanticsIds.shareNoticeView,
-      duration: AppConstants.shareNoticeDuration,
-      onAction: _view,
-      overSheet: overSheet,
-    );
-    _actionBarWaited = CustomSnackbar.actionBarUntil;
+    if (road.hasView) {
+      CustomSnackbar.showWithAction(
+        context,
+        message: ShareCopy.sentence(message),
+        actionLabel: l10n.shareView,
+        actionIdentifier: SemanticsIds.shareNoticeView,
+        duration: AppConstants.shareNoticeDuration,
+        onAction: _view,
+        overSheet: road.overSheet,
+      );
+      _actionBarWaited = CustomSnackbar.actionBarUntil;
+    } else {
+      CustomSnackbar.show(
+        context,
+        ShareCopy.sentence(message),
+        duration: AppConstants.shareNoticeDuration,
+        overSheet: road.overSheet,
+      );
+    }
     _dealtWith(categories: ids, events: eventIds);
     _holdBarTime();
     return true;
@@ -704,10 +712,10 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
   /// page the Pairing row is on. Asked again at the tap, since the bar on
   /// the overlay outlives what was in front when it was said: an alert come
   /// up since only takes the bar down, and so does a draft the way there
-  /// would close ([_viewWouldCloseDraft]).
+  /// would close ([_viewWouldCloseDraft]), or a sheet over the Mac's panel.
   void _view() {
     final context = AppNavigator.navigatorKey.currentContext;
-    if (context == null || _road() == null) return;
+    if (context == null || !(_road()?.hasView ?? false)) return;
     if (_viewWouldCloseDraft()) return;
     unawaited(AppNavigator.toSyncSettings(context, openSharing: true));
   }
@@ -734,9 +742,9 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Where a notice's bar is drawn: on the page's Scaffold, or on the
-/// overlay above the sheets in front.
-enum _Road { page, overSheet }
+/// Where a notice's bar is drawn — on the page's Scaffold, or on the overlay
+/// above the sheets in front — and whether it can lead to the Sharing page.
+typedef _Road = ({bool overSheet, bool hasView});
 
 /// Leaves told with one name, by event id: one bar.
 class _Leaves {
