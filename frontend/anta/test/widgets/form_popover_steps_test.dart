@@ -463,6 +463,17 @@ void main() {
       expect(page.returned, 0);
     }, variant: mac);
 
+    testWidgets('is no key of a panel whose sheet does not ask for it', (
+      tester,
+    ) async {
+      final page = await open(tester, kind: FormSheetKind.contentForm);
+      expect(panel, findsOneWidget);
+      await tapOn(tester, 'choose one');
+      await commandEnter(tester);
+      expect(panel, findsOneWidget);
+      expect(page.returned, 0);
+    }, variant: mac);
+
     testWidgets('held down it is no key of the page under it', (tester) async {
       final page = await open(tester);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);

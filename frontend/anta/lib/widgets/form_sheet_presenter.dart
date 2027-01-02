@@ -211,12 +211,42 @@ Future<T?> _showPanel<T>(
   );
 }
 
+/// Lets a press act once however long it is held, whatever it opens or closes:
+/// the window itself, or a question or a menu right over it. The repeats of an
+/// Esc would else close what lies under that, and ask a form's question, drop
+/// it and ask again for as long as the key is down.
+mixin _OneActPerPress<T> on PopupRoute<T> {
+  @override
+  void install() {
+    super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didComplete(T? result) {
+    FormPrimaryKeys._keepRepeatsOfPress();
+    super.didComplete(result);
+  }
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didPopNext(Route<dynamic> nextRoute) {
+    super.didPopNext(nextRoute);
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+}
+
 /// The Mac's stand-in for a bottom sheet: a card near the window's top, over
 /// the dimmed window.
 ///
 /// Esc and a click beside the card both reach the navigator's `maybePop`, so
 /// a `FormSheetFrame`'s guard asks here exactly as it does on the phone.
-class FormPanelRoute<T> extends PopupRoute<T> {
+class FormPanelRoute<T> extends PopupRoute<T> with _OneActPerPress<T> {
   FormPanelRoute({
     required this.builder,
     required this.fills,
@@ -244,18 +274,6 @@ class FormPanelRoute<T> extends PopupRoute<T> {
 
   @override
   Duration get transitionDuration => ShellMetrics.panelFade;
-
-  @override
-  void install() {
-    super.install();
-    FormPrimaryKeys._keepRepeatsOfPress();
-  }
-
-  @override
-  void didComplete(T? result) {
-    FormPrimaryKeys._keepRepeatsOfPress();
-    super.didComplete(result);
-  }
 
   /// Names the barrier. An identifier makes a container, and a barrier hides
   /// what is behind it from a screen reader only as far as the nearest one,
@@ -721,7 +739,7 @@ class _AnchorPlace {
 /// over it, and this one waits under that. What is opened from inside it is a
 /// route of its own over it, a step: it has the place of the first, which stays
 /// mounted under it, unseen, with its scroll and its draft.
-class FormPopoverRoute<T> extends PopupRoute<T> {
+class FormPopoverRoute<T> extends PopupRoute<T> with _OneActPerPress<T> {
   FormPopoverRoute._({
     required this.builder,
     required this.fills,
@@ -835,7 +853,6 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   @override
   void install() {
     super.install();
-    FormPrimaryKeys._keepRepeatsOfPress();
     _stack.add(this);
     _place.value = null;
     if (_below case final below?) {
@@ -860,7 +877,6 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (_leaving == null) _open?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
-    FormPrimaryKeys._keepRepeatsOfPress();
     super.didComplete(result);
   }
 
@@ -1026,7 +1042,8 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
 /// Tells the popover [child] stands in what it holds, so that ⌘↩ does what
 /// Done does and a click outside keeps what was chosen. A sheet with a Done
 /// stands in one; without, it is closed by a click outside and ⌘↩ is not its
-/// key. In a bottom sheet and in a panel it is [child] alone.
+/// key. In a bottom sheet it is [child] alone, and in a panel too unless
+/// [isDoneInPanel].
 ///
 /// Both are asked for at the key or the click, as
 /// `FormSheetFrame.primaryAction` is: a choice need not build this again.
@@ -1041,6 +1058,8 @@ class FormPopoverDraft extends StatefulWidget {
     super.key,
     required this.primaryAction,
     required this.isClean,
+    this.isDoneInPanel = false,
+    this.onRefused,
     required this.child,
   });
 
@@ -1052,6 +1071,14 @@ class FormPopoverDraft extends StatefulWidget {
   /// Whether nothing was touched, and a click outside has nothing to keep.
   final ValueGetter<bool> isClean;
 
+  /// Whether ⌘↩ is Done also where the sheet was opened without an anchor and
+  /// stands in a panel. A click beside that one keeps nothing all the same.
+  final bool isDoneInPanel;
+
+  /// What ⌘↩ does while [primaryAction] is null, for a Done that is never off
+  /// and tells instead what is wrong. A click outside does not ask for it.
+  final VoidCallback? onRefused;
+
   final Widget child;
 
   @override
@@ -1059,27 +1086,38 @@ class FormPopoverDraft extends StatefulWidget {
 }
 
 class _FormPopoverDraftState extends State<FormPopoverDraft> {
-  FormPopoverRoute<dynamic>? _popover;
+  PopupRoute<dynamic>? _route;
   FormPrimaryKeys? _keys;
 
   @override
   void initState() {
     super.initState();
     final card = _Card.routeOf(context);
-    if (card is! FormPopoverRoute) return;
-    _popover = card.._drafts.add(this);
+    if (card is FormPopoverRoute) {
+      card._drafts.add(this);
+    } else if (card == null || !widget.isDoneInPanel) {
+      return;
+    }
+    _route = card;
     _keys = FormPrimaryKeys(
       route: () => card,
-      action: () => identical(card._draft, this) ? _action : null,
+      action: () => _isInner ? _action ?? widget.onRefused : null,
     )..listen();
   }
 
   @override
   void dispose() {
     _keys?.dispose();
-    _popover?._drafts.remove(this);
+    if (_route case final FormPopoverRoute<dynamic> popover) {
+      popover._drafts.remove(this);
+    }
     super.dispose();
   }
+
+  bool get _isInner => switch (_route) {
+    final FormPopoverRoute<dynamic> popover => identical(popover._draft, this),
+    _ => true,
+  };
 
   bool get isTouched => !widget.isClean();
 
@@ -1096,7 +1134,7 @@ class _FormPopoverDraftState extends State<FormPopoverDraft> {
 
   /// Reported and not thrown, so that what follows goes as it does in release.
   bool _hasClosed() {
-    if (_popover!.isActive) {
+    if (_route!.isActive) {
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: FlutterError.fromParts([
@@ -1181,11 +1219,12 @@ class FormPrimaryKeys {
     return KeyEventResult.handled;
   }
 
-  /// The keys that press a control.
+  /// The keys that press a control, and the one that closes what is in front.
   static final _presses = {
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
     LogicalKeyboardKey.space,
+    LogicalKeyboardKey.escape,
   };
 
   /// [_keepRepeatsOf] the press that is down as a sheet opens or closes: the
