@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
 
 /// The controller alone, over a bare navigator: what it places, what it
@@ -45,12 +46,15 @@ void main() {
     for (final column in ShellColumn.values) ...shell.stackOf(column),
   ].single.page;
 
-  test('the ten places of the sidebar are sections, the notes and the charts '
-      'with a list of their own, a folder is one or goes deeper, a note and a '
-      'chart take the detail or go deeper there, as the counters do, a report '
-      'detail and a counter\'s notes lie over what opened them, and nothing '
+  test('the ten places of the sidebar are sections, the notes, the charts and '
+      'the checks with a list of their own, a folder is one or goes deeper, a '
+      'note and a chart take the detail or go deeper there, as the counters '
+      'do, a check takes it, a report detail and a counter\'s notes lie over '
+      'what opened them, an event\'s calendar over the list too, and nothing '
       'else is placed yet', () {
     expect(shellPlaces.keys, {
+      UnstampedPage.check,
+      UnstampedPage.occurrence,
       UnstampedPage.reportDetail,
       UnstampedPage.newNote,
       NavDestinationKind.note,
@@ -71,6 +75,8 @@ void main() {
     for (final MapEntry(key: page, value: rule) in shellPlaces.entries) {
       for (final from in [null, ...ShellColumn.values]) {
         expect(rule(from), switch (page) {
+          UnstampedPage.check => PagePlace.detail,
+          UnstampedPage.occurrence => PagePlace.covering,
           UnstampedPage.reportDetail ||
           NavDestinationKind.counterPerNote => PagePlace.deeper,
           UnstampedPage.newNote ||
@@ -81,7 +87,8 @@ void main() {
             from == ShellColumn.detail ? PagePlace.deeper : PagePlace.section,
           NavDestinationKind.allNotes ||
           NavDestinationKind.recentNotes ||
-          NavDestinationKind.charts => PagePlace.sectionList,
+          NavDestinationKind.charts ||
+          NavDestinationKind.calendarChecks => PagePlace.sectionList,
           NavDestinationKind.folder =>
             from == null ? PagePlace.sectionList : PagePlace.deeper,
           _ => PagePlace.section,
@@ -850,21 +857,21 @@ void main() {
     const list = ShellColumn.list;
     const detail = ShellColumn.detail;
 
-    void open(NavDestination to, {ShellColumn? from}) => unawaited(
-      shell.place<Object?>(null, page, to, null, fromColumn: from),
-    );
+    void open(NavDestination to, {ShellColumn? from}) =>
+        unawaited(shell.place<Object?>(null, page, to, null, fromColumn: from));
 
     List<NavDestination?> inColumn(ShellColumn column) => [
       for (final entry in shell.stackOf(column)) entry.destination,
     ];
 
-    testWidgets('is Charts, and a section without a list is as little of '
-        'notes', (tester) async {
+    testWidgets('is Charts or Checks, and a section without a list is as '
+        'little of notes', (tester) async {
       await mount(tester);
       expect(shell.listsNotes, isTrue, reason: 'Root');
       for (final (place, lists) in [
         (allNotes, true),
         (charts, false),
+        (const NavDestination(NavDestinationKind.calendarChecks), false),
         (const NavDestination(NavDestinationKind.recentNotes), true),
         (calendar, false),
         (NavDestination.folder(folderId: 'f1', title: 'Training'), true),
@@ -897,7 +904,10 @@ void main() {
       expect(inColumn(detail), [note, chart]);
       expect(shell.listsNotes, isTrue);
       expect(shell.hasSearchField, isFalse);
-      open(NavDestination.note(noteId: 'n2', folderId: 'f1'), from: detail);
+      open(
+        NavDestination.note(noteId: 'n2', folderId: 'f1'),
+        from: detail,
+      );
       expect(shell.hasSearchField, isTrue);
       await shell.leaveTop(detail);
       expect(shell.hasSearchField, isFalse);
@@ -1094,5 +1104,187 @@ void main() {
     shell.place<void>(null, page, alerts, null, fromColumn: ShellColumn.detail);
 
     expect(asked, [ShellColumn.list, null, null, ShellColumn.detail]);
+  });
+
+  // What an event clicked in another section opens (V1 and V21 of
+  // `docs/macos-overview.md`).
+  group('a page that covers the list', () {
+    const checks = NavDestination(NavDestinationKind.calendarChecks);
+    const allNotes = NavDestination(NavDestinationKind.allNotes);
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+    const list = ShellColumn.list;
+    const detail = ShellColumn.detail;
+    const check = SizedBox(key: ValueKey('check'));
+    const week = SizedBox(key: ValueKey('week'));
+    const over = SizedBox(key: ValueKey('over'));
+
+    void open(NavDestination to) =>
+        unawaited(shell.place<Object?>(null, page, to, null));
+
+    Future<Object?> lay(Widget page, UnstampedPage kind, [ShellColumn? from]) =>
+        shell.place<Object?>(null, page, null, kind, fromColumn: from)!;
+
+    List<Widget> inColumn(ShellColumn column) => [
+      for (final entry in shell.stackOf(column)) entry.page,
+    ];
+
+    /// Checks with one open, and the calendar that a click in it asked for.
+    Future<void> showCovered(WidgetTester tester) async {
+      await mount(tester);
+      open(checks);
+      unawaited(lay(check, UnstampedPage.check, list));
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+    }
+
+    ColumnSeat seatIn(ShellColumn column) =>
+        ColumnSeat(shell, column, shell.stackOf(column).last);
+
+    testWidgets('keeps the list and what was open beside it, is no section '
+        'and no place the next launch opens, and the list is not shown', (
+      tester,
+    ) async {
+      await mount(tester);
+      open(checks);
+      unawaited(lay(check, UnstampedPage.check, list));
+      expect(shell.covering, isNull);
+      expect((shell.isListCovered, shell.isSectionShown), (false, true));
+      final row = seatIn(list);
+      expect(row.isShown, isTrue);
+
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+      expect(shell.section, checks);
+      expect(shell.path, [checks, null, null]);
+      expect(inColumn(list), [page]);
+      expect(inColumn(detail), [check, week]);
+      expect(shell.covering?.page, same(week));
+      expect(shell.covering?.kind, UnstampedPage.occurrence);
+      expect(
+        (shell.isListCovered, shell.isSectionShown, shell.isCoveringShown),
+        (true, false, true),
+      );
+      expect(row.isShown, isFalse);
+      expect(seatIn(detail).isShown, isTrue);
+    });
+
+    testWidgets('lies over the page of a section without a list, which has a '
+        'way back as any page has', (tester) async {
+      await mount(tester);
+      open(const NavDestination(NavDestinationKind.calendarReport));
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+      expect(shell.section?.kind, NavDestinationKind.calendarReport);
+      expect(shell.isListCovered, isFalse);
+      expect((shell.isSectionShown, shell.isCoveringShown), (false, true));
+      expect(await shell.leaveTop(detail), isTrue);
+      expect(shell.isSectionShown, isTrue);
+      expect(shell.covering, isNull);
+    });
+
+    testWidgets('has the search field away with a list of notes, until it '
+        'goes', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      open(note);
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+      expect(shell.listsNotes, isTrue);
+      expect(shell.hasSearchField, isFalse);
+      await shell.leaveTop(detail);
+      expect(shell.hasSearchField, isTrue);
+    });
+
+    testWidgets('goes back to the list and what was beside it', (tester) async {
+      await showCovered(tester);
+      final row = seatIn(list);
+      final top = seatIn(detail);
+      expect(top.below, same(row.entry), reason: "the list's bar names it");
+      expect(shell.hasPageBelow(top), isTrue);
+      expect(shell.backSeat?.entry, same(top.entry));
+      expect(await shell.leaveTop(detail), isTrue);
+      expect(inColumn(detail), [check]);
+      expect((shell.isListCovered, shell.isSectionShown), (false, true));
+      expect(shell.backSeat, isNull);
+    });
+
+    testWidgets('has its way back to the list where what was open beside it '
+        'has gone', (tester) async {
+      await showCovered(tester);
+      ColumnSeat(shell, detail, shell.stackOf(detail).first).leave();
+      expect(inColumn(detail), [week]);
+      expect(shell.isListCovered, isTrue);
+      expect(shell.hasPageBelow(seatIn(detail)), isTrue);
+      expect(shell.backSeat?.entry.page, same(week));
+      expect(await shell.leaveTop(detail), isTrue);
+      expect(inColumn(detail), isEmpty);
+      expect(inColumn(list), [page]);
+    });
+
+    for (final from in [detail, null]) {
+      testWidgets('keeps the list away under a page over it, which goes there '
+          'asked for by ${from?.name ?? 'no column'}', (tester) async {
+        await showCovered(tester);
+        unawaited(lay(over, UnstampedPage.reportDetail, from));
+        expect(inColumn(list), [page]);
+        expect(inColumn(detail), [check, week, over]);
+        expect((shell.isListCovered, shell.isCoveringShown), (true, false));
+        expect(shell.covering?.page, same(week));
+        await shell.leaveTop(detail);
+        expect(shell.isCoveringShown, isTrue);
+      });
+    }
+
+    testWidgets("goes with what lies over it for the section's own page, which "
+        'has the check beside it still', (tester) async {
+      await showCovered(tester);
+      unawaited(lay(over, UnstampedPage.reportDetail, detail));
+      shell.showSection();
+      await tester.pump();
+      expect(inColumn(detail), [check]);
+      expect(shell.isSectionShown, isTrue);
+    });
+
+    testWidgets('is brought back from under what lies over it, and not laid a '
+        'second time', (tester) async {
+      await showCovered(tester);
+      unawaited(lay(over, UnstampedPage.reportDetail, detail));
+      final before = shell.revision;
+      shell.showCovering();
+      await tester.pump();
+      expect(inColumn(detail), [check, week]);
+      expect(shell.isCoveringShown, isTrue);
+      expect(shell.revision, isNot(before), reason: 'asked for, as a pick is');
+    });
+
+    testWidgets('goes with another section, and with what is opened beside the '
+        'list', (tester) async {
+      await showCovered(tester);
+      unawaited(lay(check, UnstampedPage.check, list));
+      expect(inColumn(detail), [check]);
+      expect(shell.isListCovered, isFalse);
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+      open(calendar);
+      expect(inColumn(detail), [page]);
+      expect(shell.covering, isNull);
+    });
+
+    testWidgets("asks before it goes for the section's own page, and stays "
+        'with what it holds', (tester) async {
+      await showCovered(tester);
+      final answer = Completer<bool>();
+      var isClean = false;
+      seatIn(detail).guard(
+        isClean: () => isClean,
+        ask: (reason) {
+          expect(reason, LeaveReason.section);
+          return answer.future;
+        },
+      );
+      shell.showSection();
+      await tester.pump();
+      expect(shell.isListCovered, isTrue);
+      isClean = true;
+      answer.complete(true);
+      await tester.pump();
+      expect(shell.isSectionShown, isTrue);
+      expect(inColumn(detail), [check]);
+    });
   });
 }

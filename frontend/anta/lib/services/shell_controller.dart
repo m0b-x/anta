@@ -14,9 +14,10 @@ import 'page_seat.dart';
 /// [sectionList] selects it and seats its page in the list column, the detail
 /// beside it empty; [detail] replaces what the detail column shows, and in a
 /// section without a list what lies over its page; [deeper] goes one level
-/// down in the asking column. [root] pushes a route over the whole window, as
-/// on the phone.
-enum PagePlace { root, section, sectionList, detail, deeper }
+/// down in the asking column; [covering] does in the detail and takes the
+/// whole content area, the list with it. [root] pushes a route over the whole
+/// window, as on the phone.
+enum PagePlace { root, section, sectionList, detail, deeper, covering }
 
 /// The columns beside the sidebar. A page that has the content area to itself
 /// sits in [detail], the column that is always there; [list] is drawn only
@@ -30,6 +31,10 @@ enum UnstampedPage {
   search,
   reportDetail,
   check,
+
+  /// The Calendar on the day of an event that was clicked in another section,
+  /// over the page it was clicked in (V1 of `docs/macos-overview.md`).
+  occurrence,
   guideTopic,
   shortcutEditor,
   vocabularyEditor,
@@ -41,7 +46,9 @@ typedef PlaceRule = PagePlace Function(ShellColumn? from);
 
 PagePlace _section(ShellColumn? from) => PagePlace.section;
 PagePlace _sectionList(ShellColumn? from) => PagePlace.sectionList;
+PagePlace _detail(ShellColumn? from) => PagePlace.detail;
 PagePlace _deeper(ShellColumn? from) => PagePlace.deeper;
+PagePlace _covering(ShellColumn? from) => PagePlace.covering;
 
 /// A folder of the sidebar's two levels is a section and one below them lies
 /// over the list that opened it (N1 of `docs/macos-notes.md`). A rule sees no
@@ -77,7 +84,7 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.calendar: _section,
   NavDestinationKind.calendarOverview: _section,
   NavDestinationKind.calendarReport: _section,
-  NavDestinationKind.calendarChecks: _section,
+  NavDestinationKind.calendarChecks: _sectionList,
   NavDestinationKind.calendarCategories: _section,
   NavDestinationKind.alerts: _section,
   NavDestinationKind.allNotes: _sectionList,
@@ -90,13 +97,18 @@ const Map<Enum, PlaceRule> shellPlaces = {
   NavDestinationKind.chart: _chart,
   UnstampedPage.newNote: _note,
   UnstampedPage.reportDetail: _deeper,
+  UnstampedPage.check: _detail,
+  UnstampedPage.occurrence: _covering,
 };
 
 /// The sections whose list column lists something else than notes, where the
 /// window's search, which looks through notes, has no field and no list to put
 /// what it finds over. The one place to say so
 /// ([ShellController.listsNotes]).
-const Set<NavDestinationKind> _listsWithoutNotes = {NavDestinationKind.charts};
+const Set<NavDestinationKind> _listsWithoutNotes = {
+  NavDestinationKind.charts,
+  NavDestinationKind.calendarChecks,
+};
 
 /// The pages whose bar takes the whole of its line, so that the search field
 /// is away while one is on top of the detail (K21 of
@@ -108,8 +120,10 @@ class ColumnEntry {
   ColumnEntry(
     this.page, {
     NavDestination? destination,
+    this.kind,
     this.openedFrom,
     this.isSearch = false,
+    this.coversList = false,
   }) : _destination = destination;
 
   final Widget page;
@@ -118,6 +132,14 @@ class ColumnEntry {
   /// in: no place of its own, and gone with whatever is picked for the column
   /// ([ShellController.showFound]).
   final bool isSearch;
+
+  /// Whether the page has the list's column too while it is in the detail, on
+  /// top or under others ([ShellController.isListCovered]).
+  final bool coversList;
+
+  /// What [page] was asked for as where it has no [destination]; null for a
+  /// page that has one.
+  final UnstampedPage? kind;
 
   /// The column that asked for the page, null when none did: a page the list
   /// opened beside itself takes no keys, and one the detail opened does.
@@ -349,10 +371,34 @@ class ShellController extends ChangeNotifier {
   bool get listsNotes =>
       _list.isNotEmpty && !_listsWithoutNotes.contains(section?.kind);
 
+  /// The page that has the whole content area over the list and what was open
+  /// beside it; null while none does ([PagePlace.covering]).
+  ColumnEntry? get covering =>
+      _detail.where((page) => page.coversList).firstOrNull;
+
+  /// Whether the list column is away under [covering] and what lies over that.
+  /// Its pages are kept as they are, as any covered page is, and are told that
+  /// they are covered. False in a section without a list.
+  bool get isListCovered => _list.isNotEmpty && covering != null;
+
+  /// Whether [covering] is the page that is seen, with nothing over it in its
+  /// column.
+  bool get isCoveringShown =>
+      _detail.isNotEmpty && identical(_detail.last, covering);
+
+  /// The detail's pages from [covering] on, which go for the list to be seen.
+  Iterable<ColumnEntry> get _overList =>
+      _detail.skipWhile((page) => !page.coversList);
+
+  /// Whether the section's own page is its column's top one, with nothing over
+  /// the list where it is there.
+  bool get isSectionShown =>
+      !isListCovered && (_list.isEmpty ? _detail : _list).length == 1;
+
   /// Whether the window's search has its field, over the end of the detail's
-  /// line: where the list [listsNotes], and the detail's top page leaves room
-  /// for it.
-  bool get hasSearchField => listsNotes && !_isBarWhole;
+  /// line: where the list [listsNotes] and is there, and the detail's top page
+  /// leaves room for it.
+  bool get hasSearchField => listsNotes && !isListCovered && !_isBarWhole;
 
   bool get _isBarWhole =>
       _wholeBars.contains(_detail.lastOrNull?.destination?.kind);
@@ -618,7 +664,11 @@ class ShellController extends ChangeNotifier {
 
   /// Whether the page in [seat] is what its column shows.
   bool _isSeen(ColumnSeat seat) =>
-      _isTop(seat) && (seat.column == ShellColumn.list || picked == null);
+      _isTop(seat) &&
+      switch (seat.column) {
+        ShellColumn.list => !isListCovered,
+        ShellColumn.detail => picked == null,
+      };
 
   /// Tells each page that listens that it was covered or uncovered since it
   /// was last told; with nothing changed, it says nothing.
@@ -719,7 +769,7 @@ class ShellController extends ChangeNotifier {
             ? ShellColumn.detail
             : ShellColumn.list;
         there = null;
-      case PagePlace.detail:
+      case PagePlace.detail || PagePlace.covering:
         column = ShellColumn.detail;
         there = _detail.lastOrNull?.destination;
       case PagePlace.deeper:
@@ -745,11 +795,17 @@ class ShellController extends ChangeNotifier {
         return Future<T?>.value();
       }
     }
-    final entry = ColumnEntry(page, destination: to, openedFrom: asking);
+    final entry = ColumnEntry(
+      page,
+      destination: to,
+      kind: to == null ? kind : null,
+      openedFrom: asking,
+      coversList: place == PagePlace.covering,
+    );
     switch (place) {
       case PagePlace.detail:
         _replaceDetail(entry);
-      case PagePlace.deeper:
+      case PagePlace.deeper || PagePlace.covering:
         _cover(entry, column);
       case _:
         _select([entry], column);
@@ -758,10 +814,13 @@ class ShellController extends ChangeNotifier {
   }
 
   /// The column a page goes deeper in, one with a page to lie on: [asking],
-  /// unless its page was gone when it asked.
+  /// unless its page was gone when it asked. By none it is the one that is
+  /// seen: not a list that is covered.
   ShellColumn _columnBelow(ShellColumn? asking) {
     if (asking != null && _stack(asking).isNotEmpty) return asking;
-    return _list.isEmpty ? ShellColumn.detail : ShellColumn.list;
+    return _list.isEmpty || isListCovered
+        ? ShellColumn.detail
+        : ShellColumn.list;
   }
 
   /// Selects Root, its browser in the list column like every notes list, or
@@ -815,7 +874,8 @@ class ShellController extends ChangeNotifier {
   }
 
   /// Brings the selected section's own page back from under what lies over it
-  /// in its column; the other column keeps what it shows.
+  /// in its column, and from under what covers that ([covering]); the other
+  /// column keeps what else it shows.
   void showSection() => _toFirst(
     _list.isEmpty ? ShellColumn.detail : ShellColumn.list,
     LeaveReason.section,
@@ -834,17 +894,37 @@ class ShellController extends ChangeNotifier {
     _move(
       _Move(
         reason,
-        going: () => _stack(column).skip(1).toList(),
+        going: () => [
+          ..._stack(column).skip(1),
+          if (column == ShellColumn.list) ..._overList,
+        ],
         carryOut: () {
           _landed = column;
           if (column == ShellColumn.list) _listPicked.send();
           final pages = _stack(column);
+          if (column == ShellColumn.list && isListCovered) {
+            _show(
+              list: [pages.first],
+              detail: _detail.takeWhile((page) => !page.coversList).toList(),
+            );
+            return;
+          }
           if (pages.length < 2) return;
           _showIn(column, [pages.first]);
         },
         drop: () {},
       ),
     );
+  }
+
+  /// Brings [covering] back from under what lies over it, asked for as a pick
+  /// is: what it is to show next is then asked of the one there, and no second
+  /// is laid over it. Nothing where there is none.
+  void showCovering() {
+    final page = covering;
+    if (page == null) return;
+    _revision++;
+    _uncover(page, ShellColumn.detail, null, page.page);
   }
 
   /// Has every page asked whether it may go, and calls [onLeft] in the turn
@@ -996,21 +1076,32 @@ class ShellController extends ChangeNotifier {
     if (!isInFront) return null;
     if (picked != null) return ColumnSeat(this, ShellColumn.list, _list.last);
     for (final column in [ShellColumn.detail, ShellColumn.list]) {
-      final pages = _stack(column);
-      if (pages.length > 1) return ColumnSeat(this, column, pages.last);
+      if (_hasWayBack(column)) {
+        return ColumnSeat(this, column, _stack(column).last);
+      }
     }
     return null;
   }
 
   /// Whether the page in [seat] has another beneath it to go back to.
-  bool hasPageBelow(ColumnSeat seat) =>
-      _stack(seat.column).indexOf(seat.entry) > 0;
+  bool hasPageBelow(ColumnSeat seat) {
+    final at = _stack(seat.column).indexOf(seat.entry);
+    return at > 0 || at == 0 && isListCovered && seat.entry.coversList;
+  }
+
+  /// Whether the top page of [column] lies on another: on one of its column,
+  /// or, where it has covered the list and what was open beside that has gone
+  /// since, on the list.
+  bool _hasWayBack(ShellColumn column) => switch (_stack(column)) {
+    [] => false,
+    [..., final top] => hasPageBelow(ColumnSeat(this, column, top)),
+  };
 
   /// Goes back one page in [column], handing [result] to whoever opened it,
   /// and answers whether it did.
   ///
   /// Never from a column's only page: another row leaves that one, not a way
-  /// back.
+  /// back. But from one that covers the list, which is there again.
   ///
   /// The page may stay for the reasons a page is not [place]d, and it is
   /// asked once: a second way back from the same page joins the first, with
@@ -1018,9 +1109,8 @@ class ShellController extends ChangeNotifier {
   /// itself away meanwhile has gone, and with its own result; one left alone
   /// in its column meanwhile stays.
   Future<bool> leaveTop(ShellColumn column, [Object? result]) {
-    final pages = _stack(column);
-    if (pages.length < 2) return Future<bool>.value(false);
-    return _goBack(column, pages.last, result);
+    if (!_hasWayBack(column)) return Future<bool>.value(false);
+    return _goBack(column, _stack(column).last, result);
   }
 
   /// [leaveTop] for the page in [seat]: nothing unless it is the top one, so
@@ -1149,7 +1239,8 @@ class ShellController extends ChangeNotifier {
         LeaveReason.back,
         going: () => switch (_stack(column)) {
           // The one beneath may have taken itself away meanwhile.
-          [_, ..., final last] when identical(last, top) => [top],
+          [..., final last] when identical(last, top) && _hasWayBack(column) =>
+            [top],
           _ => null,
         },
         carryOut: () {
@@ -1434,10 +1525,15 @@ class ColumnSeat implements PageSeat {
   bool get isFrontmost => isShown && _controller.isInFront;
 
   /// The page this one lies on in its column, which a way back shows again;
-  /// null for the column's first page. Whatever is over the window has no say
-  /// in it, unlike in `AppNavigator.canPop`, which a dialog turns to true.
+  /// null for the column's first page. For one that covers the list it is the
+  /// list's page, which names the section it leads back to. Whatever is over
+  /// the window has no say in it, unlike in `AppNavigator.canPop`, which a
+  /// dialog turns to true.
   ColumnEntry? get below {
     final pages = _controller._stack(column);
+    if (entry.coversList && pages.contains(entry)) {
+      if (_controller._list.lastOrNull case final list?) return list;
+    }
     final index = pages.indexOf(entry);
     return index > 0 ? pages[index - 1] : null;
   }

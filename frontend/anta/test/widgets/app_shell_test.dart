@@ -950,8 +950,8 @@ void main() {
       expect(shell.controller.section, place);
       expect(shell.controller.isInFront, isTrue);
       expect(
-        shell.controller.stackOf(ShellColumn.detail),
-        hasLength(1),
+        shell.controller.isSectionShown,
+        isTrue,
         reason: 'nothing hides it in its column',
       );
     }
@@ -1089,6 +1089,171 @@ void main() {
       expectServedInPlace(calendarPlace);
       expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    // An event clicked in another section has the calendar over that one (V1
+    // and V22 of `docs/macos-overview.md`).
+    group('and so is the calendar over another section', () {
+      const checksPlace = NavDestination(NavDestinationKind.calendarChecks);
+
+      /// [section] with such a calendar over it, and what that one takes.
+      Future<List<Object>> showOver(
+        WidgetTester tester,
+        NavDestination section,
+      ) async {
+        final taken = <({DateTime day, String? eventId})>[];
+        await shell.pump(tester);
+        unawaited(shell.open(section));
+        await tester.pump();
+        unawaited(
+          AppNavigator.rootPush<void>(
+            _Serving(
+              notifier: AppNavigator.pendingCalendarOccurrence,
+              serves: AppNavigator.servesCalendarOccurrence,
+              taken: taken,
+            ),
+            kind: UnstampedPage.occurrence,
+            from: ShellColumn.detail,
+          ),
+        );
+        await tester.pumpAndSettle();
+        shell.routes.pushed.clear();
+        return taken;
+      }
+
+      void expectOneCalendar(NavDestination section) {
+        expect(shell.controller.section, section);
+        expect(shell.controller.isCoveringShown, isTrue);
+        expect(
+          shell.controller
+              .stackOf(ShellColumn.detail)
+              .where((page) => page.kind == UnstampedPage.occurrence),
+          hasLength(1),
+        );
+        expect(shell.controller.isInFront, isTrue);
+        expect(shell.history.stack, [section]);
+      }
+
+      for (final section in [overview, report, checksPlace]) {
+        for (final (name, from, over) in [
+          ('from the page itself', ShellColumn.detail, false),
+          ("by the platform's tap", null, false),
+          ('from a page over it', ShellColumn.detail, true),
+          ("by the platform's tap, a page over it", null, true),
+        ]) {
+          testWidgets('of ${section.kind.name}: a second ask $name is served '
+              'by it', (tester) async {
+            final taken = await showOver(tester, section);
+            if (over) {
+              shell.cover(const StubPage('above'), from: ShellColumn.detail);
+              if (from == null) unawaited(shell.open(overWindowPlace));
+              await tester.pumpAndSettle();
+              shell.routes.pushed.clear();
+            }
+            unawaited(
+              AppNavigator.toCalendarOccurrence(
+                day: day,
+                eventId: 'e1',
+                from: from,
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(taken, [(day: day, eventId: 'e1')]);
+            expect(shell.routes.pushed, isEmpty);
+            expectOneCalendar(section);
+          });
+        }
+      }
+
+      testWidgets("is the one that the event list's sheet over it asks", (
+        tester,
+      ) async {
+        final taken = await showOver(tester, report);
+        unawaited(
+          showDialog<void>(
+            context: shell.navigator.context,
+            builder: (_) => const AlertDialog(content: Text('list')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        unawaited(
+          AppNavigator.toCalendarOccurrenceFromList(day: day, eventId: 'e1'),
+        );
+        await tester.pumpAndSettle();
+        expect(taken, [(day: day, eventId: 'e1')]);
+        expect(find.text('list'), findsNothing);
+        expectOneCalendar(report);
+      });
+
+      testWidgets('lets a guide over it go for what it is asked', (
+        tester,
+      ) async {
+        final taken = await showOver(tester, checksPlace);
+        unawaited(AppNavigator.toGuideHub(shell.navigator.context));
+        await tester.pumpAndSettle();
+        expect(AppNavigator.isGuideHubOnTop, isTrue);
+        unawaited(AppNavigator.toCalendarOccurrence(day: day, eventId: 'e1'));
+        await tester.pumpAndSettle();
+        expect(AppNavigator.isGuideHubOnTop, isFalse);
+        expect(taken, [(day: day, eventId: 'e1')]);
+        expectOneCalendar(checksPlace);
+      });
+
+      testWidgets('takes nothing until a page over it that is asked may go, '
+          'and nothing at all where that stays', (tester) async {
+        final taken = await showOver(tester, checksPlace);
+        final entry = shell.cover(
+          const StubPage('held'),
+          from: ShellColumn.detail,
+        );
+        await tester.pumpAndSettle();
+        for (final mayGo in [false, true]) {
+          final asked = Completer<bool>();
+          var isClean = false;
+          final release = ColumnSeat(
+            shell.controller,
+            ShellColumn.detail,
+            entry,
+          ).guard(isClean: () => isClean, ask: (_) => asked.future);
+          unawaited(AppNavigator.toCalendarOccurrence(day: day, eventId: 'e1'));
+          await tester.pumpAndSettle();
+          expect(taken, isEmpty);
+          isClean = mayGo;
+          asked.complete(mayGo);
+          await tester.pumpAndSettle();
+          expect(taken, hasLength(mayGo ? 1 : 0));
+          expect(find.text('page held'), mayGo ? findsNothing : findsOneWidget);
+          release();
+        }
+        expectOneCalendar(checksPlace);
+      });
+
+      testWidgets("goes for the section's own page, asked for by the "
+          "platform's tap or its row", (tester) async {
+        for (final go in <Future<void> Function()>[
+          AppNavigator.toCalendarChecksFromPlatform,
+          () => AppNavigator.toCalendarChecks(shell.navigator.context),
+        ]) {
+          if (shell.controller.section == null) {
+            await showOver(tester, checksPlace);
+          } else {
+            unawaited(
+              AppNavigator.rootPush<void>(
+                const StubPage('again'),
+                kind: UnstampedPage.occurrence,
+                from: ShellColumn.list,
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+          expect(shell.controller.isListCovered, isTrue);
+          unawaited(go());
+          await tester.pumpAndSettle();
+          expectServedInPlace(checksPlace);
+          expect(find.text('page calendarChecks'), findsOneWidget);
+          expect(shell.controller.stackOf(ShellColumn.detail), isEmpty);
+        }
+      });
     });
 
     testWidgets('the helpers with nothing to hand over go back to it', (

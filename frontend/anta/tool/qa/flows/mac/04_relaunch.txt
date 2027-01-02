@@ -13,7 +13,7 @@ relaunch
 window show
 window size 1280x800
 wait id:checks-nav-title
-expect id:sidebar-calendar-checks id:shell-content
+expect id:sidebar-calendar-checks id:shell-list id:shell-detail
 tap id:sidebar-root --settle 1500
 wait id:create-folder
 # Each folder's second match is its row in the list, after the sidebar's.

@@ -60,7 +60,9 @@ class ShellHomeRoute extends MaterialPageRoute<void> {
 }
 
 /// The Mac's home: a sidebar and beside it one content column, or a list and
-/// its detail, drawn from [controller].
+/// its detail, drawn from [controller]. A page that covers the list has the
+/// place of both, with the list's pages kept beneath it
+/// ([ShellController.isListCovered]).
 ///
 /// The sidebar stands beside the content in a window wide enough for it
 /// ([ShellMetrics.foldWidth]) until the user hides it. Else it is away, the
@@ -398,7 +400,10 @@ class _AppShellState extends State<AppShell>
                 } else if (_isInline) {
                   _focus.takeFrom(_showKeys, controller, home);
                 }
-                final hasList = controller.stackOf(ShellColumn.list).isNotEmpty;
+                final keepsList = controller
+                    .stackOf(ShellColumn.list)
+                    .isNotEmpty;
+                final hasList = keepsList && !controller.isListCovered;
                 final hasField = controller.hasSearchField;
                 if (!hasField) _focus.takeFrom(_searchKeys, controller, home);
                 // A traversal group each, or Tab would go from side to side
@@ -427,17 +432,20 @@ class _AppShellState extends State<AppShell>
                               (leading, others) => Row(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (hasList) ...[
-                                    SizedBox(
-                                      width: ShellMetrics.listWidth,
-                                      child: _column(
-                                        ShellColumn.list,
-                                        SemanticsIds.shellList,
-                                        leading,
+                                  if (keepsList)
+                                    // Each page of it is put away by itself.
+                                    Offstage(
+                                      offstage: !hasList,
+                                      child: SizedBox(
+                                        width: ShellMetrics.listWidth,
+                                        child: _column(
+                                          ShellColumn.list,
+                                          SemanticsIds.shellList,
+                                          leading,
+                                        ),
                                       ),
                                     ),
-                                    hairline,
-                                  ],
+                                  if (hasList) hairline,
                                   Expanded(
                                     child: _column(
                                       ShellColumn.detail,
@@ -698,6 +706,7 @@ class _Column extends StatelessWidget {
   Widget build(BuildContext context) {
     final entries = controller.stackOf(column);
     final picked = column == ShellColumn.detail ? controller.picked : null;
+    final isAway = column == ShellColumn.list && controller.isListCovered;
     return Semantics(
       identifier: identifier,
       container: true,
@@ -734,7 +743,10 @@ class _Column extends StatelessWidget {
                     // must not hand its page's state to the next.
                     key: ObjectKey(entry),
                     seat: ColumnSeat(controller, column, entry),
-                    isTop: picked == null && identical(entry, entries.last),
+                    isTop:
+                        picked == null &&
+                        !isAway &&
+                        identical(entry, entries.last),
                     focus: focus.of(entry),
                   ),
               ],
@@ -763,6 +775,13 @@ class _NothingOpen extends StatelessWidget {
         child: ColumnEmptyState(
           icon: Icons.show_chart_rounded,
           text: l10n.noChartOpen,
+        ),
+      ),
+      NavDestinationKind.calendarChecks => AutomationId(
+        identifier: SemanticsIds.checksNoneOpen,
+        child: ColumnEmptyState(
+          icon: Icons.fact_check_outlined,
+          text: l10n.noCheckOpen,
         ),
       ),
       _ => ColumnEmptyState(
@@ -921,6 +940,13 @@ class _PageFocus {
 
   final Map<ColumnEntry, _PageScope> _scopes = {};
 
+  /// The page the list column shows; null where there is no list, or it is
+  /// covered.
+  static ColumnEntry? _listTop(ShellController controller) =>
+      controller.isListCovered
+      ? null
+      : controller.stackOf(ShellColumn.list).lastOrNull;
+
   FocusScopeNode of(ColumnEntry entry) => _scopes[entry]!;
 
   /// Whether the list's top page is to have the keys once it is known which
@@ -954,7 +980,8 @@ class _PageFocus {
     // Under the count of what is picked the detail's page has them as little
     // as one under another page.
     final isDetailShown = controller.picked == null;
-    final tops = {?list.lastOrNull, if (isDetailShown) ?detail.lastOrNull};
+    final listTop = _listTop(controller);
+    final tops = {?listTop, if (isDetailShown) ?detail.lastOrNull};
     final placed = <_PageScope>[];
     for (final (column, entries) in [
       (ShellColumn.list, list),
@@ -991,16 +1018,19 @@ class _PageFocus {
     final holder = home.focusedChild;
     if (placed.contains(_scopes[detail.lastOrNull]) &&
         detail.last.openedFrom == ShellColumn.list &&
+        listTop != null &&
         !search.hasFocus) {
       toList(controller, home);
     } else if (holder is _PageScope &&
         !tops.any((top) => identical(_scopes[top], holder))) {
-      final next = holder.column == ShellColumn.detail && !isDetailShown
-          ? null
-          : _scopes[controller.stackOf(holder.column).lastOrNull];
+      final next =
+          _scopes[switch (holder.column) {
+            ShellColumn.list => listTop,
+            ShellColumn.detail => isDetailShown ? detail.lastOrNull : null,
+          }];
       // One a way back uncovers has been there before, and does take them.
       final heir = next == null || (next.isBesideList && next.isBeingPlaced)
-          ? _scopes[list.lastOrNull ?? detail.last]!
+          ? _scopes[listTop ?? detail.last]!
           : next;
       home.setFirstFocus(heir);
     }
@@ -1029,14 +1059,15 @@ class _PageFocus {
   /// Gives the keys to the list's top page, whose row was clicked, and there
   /// to what had them last.
   void toList(ShellController controller, FocusScopeNode home) {
-    final list = controller.stackOf(ShellColumn.list).lastOrNull;
-    if (_scopes[list] case final scope?) home.setFirstFocus(scope);
+    if (_scopes[_listTop(controller)] case final scope?) {
+      home.setFirstFocus(scope);
+    }
   }
 
   /// Gives the keys to the first stop of Tab in the list's top page; false
   /// where it has none.
   bool toFirstStop(ShellController controller) {
-    final scope = _scopes[controller.stackOf(ShellColumn.list).lastOrNull];
+    final scope = _scopes[_listTop(controller)];
     if (scope == null) return false;
     final first = ReadingOrderTraversalPolicy().findFirstFocus(
       scope,
@@ -1057,8 +1088,7 @@ class _PageFocus {
   ) {
     if (!(home.focusedChild?.ancestors.contains(going) ?? false)) return;
     final leading =
-        controller.stackOf(ShellColumn.list).lastOrNull ??
-        controller.stackOf(ShellColumn.detail).last;
+        _listTop(controller) ?? controller.stackOf(ShellColumn.detail).last;
     home.setFirstFocus(_scopes[leading]!);
   }
 

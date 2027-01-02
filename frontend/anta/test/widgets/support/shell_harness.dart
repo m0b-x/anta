@@ -49,7 +49,7 @@ class ShellHarness {
   }) : controller = ShellController(
          root: root,
          isSidebarHidden: isSidebarHidden,
-         places: {...shellPlaces, UnstampedPage.check: _deeper, ...places},
+         places: {...shellPlaces, UnstampedPage.search: _deeper, ...places},
        ),
        history = history ?? NavigationHistoryService();
 
@@ -160,7 +160,7 @@ class ShellHarness {
     unawaited(
       AppNavigator.rootPush<Object?>(
         page,
-        kind: UnstampedPage.check,
+        kind: UnstampedPage.search,
         from: from,
       ),
     );

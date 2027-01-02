@@ -26,6 +26,7 @@ import '../models/calendar_event.dart';
 import '../services/alert_keep_notice.dart';
 import '../services/calendar_check_report_service.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_notice_planner.dart';
 import '../utils/custom_snackbar.dart';
@@ -219,9 +220,18 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// under a route above it otherwise; nothing when its pop is already
   /// running, so a copy taken and its check gone meanwhile leave once.
   /// Called from a listener or after a write, never during a build.
+  ///
+  /// Beside the Mac's list that route is the shell's, and the page leaves its
+  /// column instead: the detail is empty then, and whatever lies over the page
+  /// or the window stays.
   void _leave() {
+    if (!mounted) return;
+    if (ShellSeat.of(context)?.seat case final seat?) {
+      seat.leave();
+      return;
+    }
     final route = _route;
-    if (!mounted || route == null || !route.isActive) return;
+    if (route == null || !route.isActive) return;
     final navigator = Navigator.of(context);
     if (route.isCurrent) {
       navigator.pop();

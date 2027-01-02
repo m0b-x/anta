@@ -662,6 +662,11 @@ void main() {
         [chartsPlace, NavDestination.chart(chartId: chart.id), week],
         [winter, week],
       );
+      // And Checks, whose open check is no place.
+      await expectRoad(
+        [const NavDestination(NavDestinationKind.calendarChecks), week],
+        [winter, week],
+      );
       // The phone's, with every folder on the way.
       await expectRoad(chain, [winter, week, monday]);
 

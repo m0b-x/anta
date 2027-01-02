@@ -216,6 +216,155 @@ void main() {
     });
   });
 
+  // The Calendar on an event clicked in another section (V1 and V21 of
+  // `docs/macos-overview.md`).
+  group('a page that covers the list', () {
+    void coverBoth(Widget page) => unawaited(
+      AppNavigator.rootPush<void>(
+        page,
+        kind: UnstampedPage.occurrence,
+        from: detail,
+      ),
+    );
+
+    /// A list, a page beside it and [page] over both.
+    Future<void> showCovered(
+      WidgetTester tester, {
+      Widget beside = const _Probe('detail'),
+      Widget page = const _Probe('over'),
+      Size surface = const Size(1280, 800),
+    }) async {
+      await shell.pump(
+        tester,
+        surface: surface,
+        leadingInset: const AlwaysStoppedAnimation(79),
+      );
+      unawaited(shell.open(allNotesPlace, page: const _Probe('list')));
+      unawaited(shell.open(notePlace, page: beside));
+      await tester.pump();
+      coverBoth(page);
+      await tester.pump();
+    }
+
+    for (final (surface, left) in [
+      (
+        const Size(1280, 800),
+        ShellMetrics.sidebarZoneWidth + ShellMetrics.columnHairline,
+      ),
+      (const Size(700, 480), 0.0),
+    ]) {
+      testWidgets('has the whole content at ${surface.width.toInt()}, and the '
+          'list its column again once it goes', (tester) async {
+        await showCovered(tester, surface: surface);
+        final page = probe(tester, 'over');
+        final rect = Rect.fromLTRB(left, 0, surface.width, surface.height);
+        expect(tester.getRect(find.byWidget(page.widget)), rect);
+        expect(page.size, rect.size);
+        expect(column(SemanticsIds.shellContent), findsOneWidget);
+        expect(column(SemanticsIds.shellList), findsNothing);
+        expect(column(SemanticsIds.shellDetail), findsNothing);
+
+        expect(AppNavigator.canGoBack, isTrue);
+        expect(await AppNavigator.goBack(), isTrue);
+        await tester.pump();
+        expect(column(SemanticsIds.shellContent), findsNothing);
+        expect(
+          tester.getSize(find.byWidget(probe(tester, 'list').widget)).width,
+          ShellMetrics.listWidth,
+        );
+        expect(
+          tester.getRect(find.byWidget(probe(tester, 'detail').widget)).left,
+          left + ShellMetrics.listWidth + ShellMetrics.columnHairline,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('leaves both pages beneath as they are: no state is lost, '
+        'nothing runs, and each is told once each way', (tester) async {
+      await showCovered(tester, page: const StubPage('over'));
+      final beneath = [probe(tester, 'list'), probe(tester, 'detail')];
+      final stopped = [for (final page in beneath) page.spin.value];
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final (index, page) in beneath.indexed) {
+        expect(find.byWidget(page.widget), findsNothing, reason: 'offstage');
+        expect(page.spin.value, stopped[index]);
+        expect(page.told, ['didPush', 'didPushNext']);
+        page.focus.requestFocus();
+        await tester.pump();
+        expect(page.focus.hasFocus, isFalse);
+        expect(PageSeat.of(page.context)!.isShown, isFalse);
+      }
+
+      // Another page over it is nothing new to those beneath.
+      shell.cover(const StubPage('deeper'), from: detail);
+      await tester.pump();
+      expect(await AppNavigator.goBack(), isTrue);
+      await tester.pump();
+      expect(find.text('page over'), findsOneWidget);
+      expect(await AppNavigator.goBack(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final (index, page) in beneath.indexed) {
+        expect(probe(tester, page.widget.name), same(page));
+        expect(find.byWidget(page.widget), findsOneWidget);
+        expect(page.spin.value, isNot(stopped[index]));
+        expect(page.told, ['didPush', 'didPushNext', 'didPopNext']);
+      }
+    });
+
+    testWidgets('takes the keys, and the page it was clicked in has them '
+        'again; the list, where that one left meanwhile', (tester) async {
+      await showCovered(tester);
+      await AppNavigator.goBack();
+      await tester.pump();
+      for (final hasLeft in [false, true]) {
+        final held = probe(tester, hasLeft ? 'list' : 'detail');
+        probe(tester, 'detail').focus.requestFocus();
+        await tester.pump();
+        coverBoth(const _Probe('over'));
+        await tester.pump();
+        if (hasLeft) {
+          PageSeat.of(probe(tester, 'detail').context)!.leave();
+          await tester.pump();
+        }
+        final holder = FocusManager.instance.primaryFocus;
+        final over = probe(tester, 'over').focus;
+        expect(
+          [over, over.nearestScope],
+          contains(holder),
+          reason: 'a key goes to the page that is seen',
+        );
+
+        await AppNavigator.goBack();
+        await tester.pump();
+        await tester.pump();
+        expect([
+          held.focus,
+          if (hasLeft) held.focus.nearestScope,
+        ], contains(FocusManager.instance.primaryFocus));
+      }
+    });
+
+    testWidgets('leads back to the list alone when what was open beside it '
+        'left meanwhile', (tester) async {
+      await showCovered(tester, page: const StubPage('over'));
+      PageSeat.of(probe(tester, 'detail').context)!.leave();
+      await tester.pump();
+      expect(find.text('page over'), findsOneWidget);
+      expect(AppNavigator.canGoBack, isTrue);
+      expect(
+        AppNavigator.canPop(tester.element(find.text('page over'))),
+        isTrue,
+        reason: 'its bar has its way back',
+      );
+      expect(await AppNavigator.goBack(), isTrue);
+      await tester.pump();
+      expect(find.text(AppLocalizationsEn().noNoteOpen), findsOneWidget);
+      expect(find.byWidget(probe(tester, 'list').widget), findsOneWidget);
+    });
+  });
+
   group('a button that covers its own page', () {
     final door = find.byIcon(Icons.door_front_door_rounded);
 
@@ -469,7 +618,9 @@ void main() {
           if (over) unawaited(shell.open(overWindowPlace));
           await tester.pumpAndSettle();
 
-          go(tester.element(find.text(over ? 'page permissions' : 'page above')));
+          go(
+            tester.element(find.text(over ? 'page permissions' : 'page above')),
+          );
           await tester.pumpAndSettle();
 
           expect(shell.controller.section, isNull);

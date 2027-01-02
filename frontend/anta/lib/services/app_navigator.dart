@@ -1007,7 +1007,17 @@ abstract final class AppNavigator {
 
   static bool _isCalendar(Route<dynamic> route) =>
       _shows(route, NavDestinationKind.calendar) ||
-      route.settings.name == occurrenceCalendarRouteName;
+      route.settings.name == occurrenceCalendarRouteName ||
+      _hasOccurrence(route);
+
+  /// Whether [route] is the Mac's shell with such a calendar over its section:
+  /// no route there, so [occurrenceCalendarRouteName] does not find it.
+  static bool _hasOccurrence(Route<dynamic> route) {
+    final shell = AppNavigator.shell;
+    return shell != null &&
+        shell.isHome(route) &&
+        shell.covering?.kind == UnstampedPage.occurrence;
+  }
 
   /// Whether the calendar page on [route] is the one a published
   /// [pendingCalendarOccurrence] is for: the last live calendar route. A
@@ -1053,10 +1063,14 @@ abstract final class AppNavigator {
   /// question, and the question's answer would then lead nowhere. So it is for
   /// a request that comes while the question stands, which has its answer in
   /// place of the one before it ([ShellController.takesSections]).
+  ///
+  /// [toCalendar] goes back to the calendar over the section where there is
+  /// one ([_hasOccurrence]), and not from under it to the section's own page.
   static void _goBackOnto(
     NavigatorState navigator,
     List<Route<dynamic>> routes,
     int index, {
+    bool toCalendar = false,
     VoidCallback? onBack,
   }) {
     assert(
@@ -1071,11 +1085,12 @@ abstract final class AppNavigator {
     // After the pop, as in [popUntilFirst].
     final shell = AppNavigator.shell;
     if (shell != null && shell.takesSections && shell.isHome(routes[index])) {
-      shell.showSection();
+      final isOver = toCalendar && _hasOccurrence(routes[index]);
+      isOver ? shell.showCovering() : shell.showSection();
       if (onBack == null) return;
       _onceShown(
         shell,
-        () => shell.stackOf(ShellColumn.detail).length == 1,
+        () => isOver ? shell.isCoveringShown : shell.isSectionShown,
         onBack,
       );
       return;
@@ -1573,9 +1588,19 @@ abstract final class AppNavigator {
   /// that means a page with input to lose goes, once that page has let itself
   /// be taken, and not at all if it stays. A page over the whole window that a
   /// collapse would take unasked ([_mayUncover]) is kept as a view is.
+  ///
+  /// With [from], the column of the Mac's shell that the page which asks is in,
+  /// that page stays: the calendar lies over the whole content area, its list
+  /// included, and a way back is to the page as it was left (V1, V21 and V22 of
+  /// `docs/macos-overview.md`). It is the same unstamped calendar as on the
+  /// phone: the next launch opens the page, and whatever asks while it is
+  /// there, from whichever column or none, is served by it. The phone reads
+  /// [from] for nothing, and neither is it read while anything lies over the
+  /// shell, where no page of its columns can ask.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
+    ShellColumn? from,
   }) {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1611,8 +1636,21 @@ abstract final class AppNavigator {
         // Mac's once it is back, for what lies over it may stay.
         final isMac = shell != null;
         if (!isMac) ask();
-        _goBackOnto(navigator, routes, index, onBack: isMac ? ask : null);
+        _goBackOnto(
+          navigator,
+          routes,
+          index,
+          toCalendar: true,
+          onBack: isMac ? ask : null,
+        );
         return Future<void>.value();
+      }
+      if (from != null && _shellInFront) {
+        return rootPush<void>(
+          CalendarPage(initialDay: day, initialEventId: eventId),
+          kind: UnstampedPage.occurrence,
+          from: from,
+        );
       }
       _uncoverShell(navigator, routes);
     }
@@ -1992,6 +2030,9 @@ abstract final class AppNavigator {
   /// notification's tap goes through [toCalendarChecksFromPlatform], whose
   /// page calls this once its list has landed; an [id] the store does not
   /// hold pops the page at once.
+  ///
+  /// On the Mac it stands beside that page, in place of the check that was
+  /// open there.
   static Future<void> toCalendarCheck(
     BuildContext context, {
     required CalendarChecksBloc bloc,
@@ -2090,7 +2131,12 @@ abstract final class AppNavigator {
           ? _isCalendar(route)
           : _shows(route, target);
       if (isTarget) {
-        _goBackOnto(navigator, routes, i);
+        _goBackOnto(
+          navigator,
+          routes,
+          i,
+          toCalendar: target == NavDestinationKind.calendar,
+        );
         return Future<void>.value();
       }
       if (!_isCalendarView(route)) break;

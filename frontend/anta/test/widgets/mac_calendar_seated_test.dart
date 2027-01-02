@@ -1805,6 +1805,51 @@ void main() {
       expect(AppNavigator.pendingCalendarOccurrence.value, isNull);
     });
 
+    for (final surface in [SeatedCalendar.wide, SeatedCalendar.small]) {
+      testWidgets('clicked in another section, opens over that one at '
+          '${surface.width.toInt()}, serves the next click, and leads back', (
+        tester,
+      ) async {
+        const report = NavDestination(NavDestinationKind.calendarReport);
+        await calendar.pumpShell(tester, surface: surface);
+        unawaited(calendar.shell.open(report));
+        await calendar.settle(tester);
+        Future<void> click(DateTime day, String id) async {
+          unawaited(
+            AppNavigator.toCalendarOccurrence(
+              day: day,
+              eventId: id,
+              from: ShellColumn.detail,
+            ),
+          );
+          await calendar.waitForGrid(tester);
+          await calendar.settle(tester);
+        }
+
+        await click(SeatedCalendar.one, 'dentist');
+        expect(calendar.shell.controller.section, report);
+        expect(calendar.shell.history.stack, [report]);
+        expect(find.text('page calendarReport'), findsNothing);
+        expect(calendar.selected, SeatedCalendar.one);
+        expect(calendar.details, findsOneWidget);
+        final page = tester.element(calendar.page);
+
+        await click(SeatedCalendar.two, 'leg');
+        expect(tester.element(calendar.page), same(page));
+        expect(calendar.selected, SeatedCalendar.two);
+        expect(calendar.details, findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await calendar.settle(tester);
+        expect(calendar.details, findsNothing);
+        expect(await AppNavigator.goBack(), isTrue);
+        await calendar.settle(tester);
+        expect(calendar.page, findsNothing);
+        expect(find.text('page calendarReport'), findsOneWidget);
+        expect(AppNavigator.routeObserver.pageRoutes, hasLength(1));
+      });
+    }
+
     testWidgets('with a page over the calendar that may go, takes it away', (
       tester,
     ) async {
