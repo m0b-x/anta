@@ -501,15 +501,15 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
   static CategoryEditorResult? _answerOf(CalendarCategory? written) =>
       written == null ? null : CategoryEditorResult(written);
 
-  Future<void> _pickIcon() async {
+  /// From the row, which has settled the focus: the route under a picker
+  /// remembers a focused name field as its focused child and hands the focus —
+  /// and the phone's keyboard — straight back when the picker closes, over a
+  /// sheet the user had left the field in.
+  Future<void> _pickIcon(BuildContext anchor) async {
     if (_saving) return;
-    // Before the picker opens: the route under it remembers a focused name
-    // field as its focused child and hands the focus — and the keyboard —
-    // straight back when the picker closes, over a sheet the user had left
-    // the field in.
-    _blur();
     final picked = await IconPickerSheet.show(
       context,
+      anchor: anchor,
       tint: Color(_colorValue),
       initialKey: _iconKey,
       sandbox: widget.sandbox,
@@ -651,13 +651,16 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
   /// the three new-event and hours flags no row shows yet, so Custom with
   /// nothing on screen overridden is no profile; the confirmed counts-as
   /// stays, and so does a goal that still fits.
-  Future<void> _pickKind() async {
+  Future<void> _pickKind(BuildContext anchor) async {
     if (_profileSheetOpen || _saving) return;
-    _blur();
     _profileSheetOpen = true;
     final CategoryKind? picked;
     try {
-      picked = await CategoryKindSheet.show(context, selected: _effective.kind);
+      picked = await CategoryKindSheet.show(
+        context,
+        anchor: anchor,
+        selected: _effective.kind,
+      );
     } finally {
       _profileSheetOpen = false;
     }
@@ -767,15 +770,15 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
     });
   }
 
-  Future<void> _pickGoal() async {
+  Future<void> _pickGoal(BuildContext anchor) async {
     if (_profileSheetOpen || _saving) return;
-    _blur();
     final effective = _effective;
     _profileSheetOpen = true;
     final CategoryGoalResult? answer;
     try {
       answer = await CategoryGoalSheet.show(
         context,
+        anchor: anchor,
         initial: effective.target,
         primary: effective.primary,
         presets: effective.targetPresets,
@@ -1179,7 +1182,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
       glyph: Icons.emoji_symbols_rounded,
       label: l10n.iconLabel,
       value: l10n.pickIcon,
-      onTap: _pickIcon,
+      onOpen: _pickIcon,
       identifier: SemanticsIds.categoryEditorIcon,
     );
   }
@@ -1249,7 +1252,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         value: categoryKindName(l10n, kind),
         caption: categoryKindExample(l10n, kind),
         identifier: SemanticsIds.categoryEditorKind,
-        onTap: _pickKind,
+        onOpen: _pickKind,
       ),
     );
   }
@@ -1438,7 +1441,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         caption: caption,
         identifier: SemanticsIds.categoryEditorGoal,
         enabled: !blocked || target != null,
-        onTap: _pickGoal,
+        onOpen: _pickGoal,
       ),
     );
   }

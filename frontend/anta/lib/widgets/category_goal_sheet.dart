@@ -57,8 +57,10 @@ class CategoryGoalSheet extends StatefulWidget {
     required this.presets,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose goal it is.
   static Future<CategoryGoalResult?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required ReportTarget? initial,
     required ReportMeasure? primary,
     required List<TargetPreset> presets,
@@ -66,6 +68,7 @@ class CategoryGoalSheet extends StatefulWidget {
     return showFormSheet<CategoryGoalResult>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => CategoryGoalSheet(
         initial: initial,
         primary: primary,
@@ -124,6 +127,13 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
   int? _keptValue;
   String? _keptText;
 
+  /// What the sheet opened on, by which a popover tells a goal that was
+  /// touched from one that was only looked at.
+  late final (TargetKind, TargetPeriod, String) _opened;
+
+  (TargetKind, TargetPeriod, String) get _shown =>
+      (_type, _period, _value.text);
+
   @override
   void initState() {
     super.initState();
@@ -162,6 +172,7 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
       _keptValue = initial.value;
       _keptText = _value.text;
     }
+    _opened = _shown;
     _value.addListener(_onValueChanged);
   }
 
@@ -263,7 +274,16 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.categoryGoalTitle,
+    child: FormPopoverDraft(
+      primaryAction: () => _canSave ? _done : null,
+      isClean: () => _shown == _opened,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,

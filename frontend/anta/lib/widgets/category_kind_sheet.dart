@@ -23,14 +23,17 @@ class CategoryKindSheet extends StatefulWidget {
 
   const CategoryKindSheet({super.key, required this.selected});
 
-  /// The picked kind, or null on ✕, the barrier, back and a drag.
+  /// The picked kind, or null on ✕, the barrier, back and a drag. [anchor] is
+  /// [showFormSheet]'s: the row whose kind it is.
   static Future<CategoryKind?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required CategoryKind selected,
   }) {
     return showFormSheet<CategoryKind>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => CategoryKindSheet(selected: selected),
     );
   }
@@ -49,7 +52,12 @@ class _CategoryKindSheetState extends State<CategoryKindSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.categoryKindLabel,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).

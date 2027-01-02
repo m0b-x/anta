@@ -7,6 +7,7 @@ import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart' show kFallbackCategoryId;
@@ -115,9 +116,10 @@ class _CategoryDeleteSheetState extends State<CategoryDeleteSheet> {
     super.dispose();
   }
 
-  Future<void> _pickTarget() async {
+  Future<void> _pickTarget(BuildContext anchor) async {
     final picked = await CategoryPickerSheet.pickSingle(
       context,
+      anchor: anchor,
       selectedId: _target,
       exclude: {widget.category.id},
     );
@@ -189,11 +191,13 @@ class _CategoryDeleteSheetState extends State<CategoryDeleteSheet> {
             stackTitleAtLargeText: true,
             scrolled: _hairline.scrolled,
             trailingInset: FormMetrics.headerActionInset,
-            trailing: FormHeaderTextButton(
-              label: l10n.delete,
-              identifier: SemanticsIds.categoryDeleteConfirm,
-              color: colorScheme.error,
-              onPressed: _deleting ? null : _delete,
+            trailing: _underWay(
+              FormHeaderTextButton(
+                label: l10n.delete,
+                identifier: SemanticsIds.categoryDeleteConfirm,
+                color: colorScheme.error,
+                onPressed: _deleting ? null : _delete,
+              ),
             ),
           ),
           Flexible(
@@ -242,7 +246,8 @@ class _CategoryDeleteSheetState extends State<CategoryDeleteSheet> {
                             enabled:
                                 impact.events + impact.templates > 0 &&
                                 !_deleting,
-                            onTap: _pickTarget,
+                            onOpen: _pickTarget,
+                            dropsFocus: false,
                           ),
                         ),
                       ],
@@ -286,6 +291,30 @@ class _CategoryDeleteSheetState extends State<CategoryDeleteSheet> {
           ),
         ],
       ),
+    );
+  }
+
+  /// [button] with the write's progress in its word's place while that is
+  /// under way, on the Mac alone: a panel that takes neither ✕ nor Escape has
+  /// to say why, where a phone's write is over before its sheet could be left.
+  Widget _underWay(Widget button) {
+    if (!MacLayout.active) return button;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(
+          opacity: _deleting ? 0 : 1,
+          alwaysIncludeSemantics: true,
+          child: button,
+        ),
+        if (_deleting)
+          SizedBox.square(
+            dimension: FormMetrics.rowBusyIndicatorSize,
+            child: const CircularProgressIndicator(
+              strokeWidth: FormMetrics.rowBusyIndicatorStroke,
+            ),
+          ),
+      ],
     );
   }
 
