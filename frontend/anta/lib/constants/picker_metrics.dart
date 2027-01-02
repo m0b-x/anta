@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/mac_layout.dart';
 import 'app_bar_metrics.dart';
 import 'calendar_cell_metrics.dart';
+import 'form_metrics.dart';
 import 'shell_metrics.dart';
 
 /// Geometry of the Mac's pickers of a date, a month and a time:
@@ -129,4 +130,21 @@ abstract final class PickerMetrics {
 
   /// The half of the day beside the time while the pad only suggests it.
   static double get timeSuggestedAlpha => MacLayout.active ? 0.55 : 0.45;
+
+  /// The lines of what is wrong with a typed date, at the larger text zooms.
+  static const int typedErrorLines = 2;
+
+  /// How tall the Mac's month and year is at the most. A date window is placed
+  /// for it, so that the step to it and back leaves the top where it was.
+  static double monthYearHeight(TextScaler scaler) =>
+      FormMetrics.headerHeight +
+      FormMetrics.bodyTop +
+      FormMetrics.entryRowHeight(scaler) +
+      typedErrorPadding.vertical +
+      typedErrorLines *
+          scaler.scale(FormMetrics.captionSize) *
+          (FormMetrics.captionLineHeight / FormMetrics.captionSize) +
+      pagingRowHeight +
+      monthsHeight +
+      FormMetrics.bodyBottom;
 }

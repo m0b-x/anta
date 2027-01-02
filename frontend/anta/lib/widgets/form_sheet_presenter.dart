@@ -199,9 +199,13 @@ Future<T?> _showPanel<T>(
     FormPanelRoute<T>(
       builder: builder,
       fills: kind._fillsCard,
-      barrierColor: Theme.of(
-        context,
-      ).colorScheme.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
+      // Over a panel that one's is the dimming: a second would darken the
+      // window again for a card in the same place.
+      barrierColor: topRouteOf(navigator) is FormPanelRoute
+          ? Colors.transparent
+          : Theme.of(context).colorScheme.scrim.withValues(
+              alpha: ShellMetrics.panelScrimOpacity,
+            ),
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       capturedThemes: InheritedTheme.capture(
         from: context,
@@ -630,7 +634,16 @@ Rect _movedInto(Rect rect, Size window) => rect.translate(
 /// that of a page of anchors the one is built again and the others hear
 /// nothing.
 class FormSheetAnchor extends StatefulWidget {
-  const FormSheetAnchor({super.key, required this.builder});
+  const FormSheetAnchor({
+    super.key,
+    this.isAround = false,
+    required this.builder,
+  });
+
+  /// Whether it stands round one control that is made elsewhere and passes a
+  /// context of its own, and is told for that one. Without, a button in a row
+  /// that opens something is not the row.
+  final bool isAround;
 
   final Widget Function(BuildContext anchor, bool isOpen) builder;
 
@@ -641,10 +654,56 @@ class FormSheetAnchor extends StatefulWidget {
 class _FormSheetAnchorState extends State<FormSheetAnchor> {
   bool _isOpen = false;
 
+  /// The one that shows what stands beside [anchor], or null.
+  static _FormSheetAnchorState? _of(BuildContext anchor) {
+    if (anchor is StatefulElement) {
+      if (anchor.state case final _FormSheetAnchorState own) return own;
+    }
+    final around = anchor.findAncestorStateOfType<_FormSheetAnchorState>();
+    return around != null && around.widget.isAround ? around : null;
+  }
+
   void _show({required bool isOpen}) => setState(() => _isOpen = isOpen);
 
   @override
   Widget build(BuildContext context) => widget.builder(context, _isOpen);
+}
+
+/// A [FormSheetAnchor] for a control without a look of its own for what it
+/// opened: a tint lies over it, for nothing dims the window under a popover
+/// and the eye has to find the way from the one to the other.
+class TintedSheetAnchor extends StatelessWidget {
+  const TintedSheetAnchor({
+    super.key,
+    this.borderRadius,
+    this.isAround = false,
+    required this.builder,
+  });
+
+  /// The control's corners; null where what it stands in cuts them.
+  final BorderRadius? borderRadius;
+
+  /// [FormSheetAnchor.isAround].
+  final bool isAround;
+
+  /// Builds the control, given the context to pass as the anchor.
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) => FormSheetAnchor(
+    isAround: isAround,
+    builder: (anchor, isOpen) => DecoratedBox(
+      decoration: isOpen
+          ? BoxDecoration(
+              borderRadius: borderRadius,
+              color: Theme.of(anchor).colorScheme.onSurface.withValues(
+                alpha: ShellMetrics.openerTintOpacity,
+              ),
+            )
+          : const BoxDecoration(),
+      child: builder(anchor),
+    ),
+  );
 }
 
 /// An anchor's rectangle in the window, as last seen, and the side of it that
@@ -720,11 +779,8 @@ class _AnchorPlace {
       : box.localToGlobal(Offset.zero, ancestor: _window) & box.size;
 
   void show({required bool isOpen}) {
-    final anchor = _anchor;
-    if (!anchor.mounted || anchor is! StatefulElement) return;
-    if (anchor.state case final _FormSheetAnchorState state) {
-      state._show(isOpen: isOpen);
-    }
+    if (!_anchor.mounted) return;
+    _FormSheetAnchorState._of(_anchor)?._show(isOpen: isOpen);
   }
 }
 

@@ -338,7 +338,9 @@ class CalendarDatePickerSheet extends StatefulWidget {
         side: side,
         // As tall as its weeks, which are six whatever the month.
         kind: FormSheetKind.subSheet,
-        tallest: offersSeveral ? _severalHeight(context) : null,
+        tallest: offersSeveral
+            ? _severalHeight(context)
+            : PickerMetrics.monthYearHeight(MediaQuery.textScalerOf(context)),
         builder: sheet,
       );
     }

@@ -31,6 +31,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
+import 'support/painted_color.dart';
 
 /// The event form on the Mac (`docs/macos-calendar-forms.md`, slice 6): as tall
 /// as its rows, its description's formatting bar in the top line, and a form
@@ -323,6 +324,33 @@ void main() {
       );
     }, variant: mac);
   });
+
+  testWidgets('the window is dimmed once, under the description of the form '
+      'too', (tester) async {
+    // Beside both cards.
+    const at = Offset(100, 700);
+    await openForm(tester);
+    final dimmed = await paintedColor(tester, at);
+    await click(tester, editor);
+    await click(tester, byId(SemanticsIds.eventDescriptionExpand));
+    expect(panel, findsNWidgets(2));
+    expect(await paintedColor(tester, at), dimmed);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(await paintedColor(tester, at), dimmed);
+    final scheme = AppTheme.light().colorScheme;
+    expect(
+      dimmed,
+      isSameColorAs(
+        Color.alphaBlend(
+          scheme.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
+          scheme.surface,
+        ),
+        threshold: 0.01,
+      ),
+    );
+  }, variant: mac);
 
   group("the description's buttons", () {
     for (final live in [true, false]) {

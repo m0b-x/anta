@@ -80,7 +80,9 @@ class FormActionRow extends FormDividedRow {
           : FormMetrics.dividerIndentGlyph);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _OpenerRow(builder: _buildRow);
+
+  Widget _buildRow(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final color = destructive ? colorScheme.error : colorScheme.primary;
     final tap = _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus);
@@ -134,9 +136,7 @@ class FormActionRow extends FormDividedRow {
         child: ExcludeSemantics(
           child: Opacity(
             opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-            child: FocusRing(
-              child: InkWell(onTap: tap, child: row),
-            ),
+            child: _RowWell(onTap: tap, child: row),
           ),
         ),
       );
@@ -150,9 +150,7 @@ class FormActionRow extends FormDividedRow {
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : FormMetrics.disabledOpacity,
-        child: FocusRing(
-          child: InkWell(onTap: tap, child: row),
-        ),
+        child: _RowWell(onTap: tap, child: row),
       ),
     );
     if (identifier case final id?) {

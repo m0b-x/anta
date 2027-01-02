@@ -347,6 +347,36 @@ void main() {
     });
   });
 
+  for (final (zoom, isFromMonth) in [(1.0, false), (1.3, false), (2.0, true)]) {
+    testWidgets('the month and year of a window for one date, and the way back, '
+        'leave its top where it was, at $zoom', (tester) async {
+      useMacLayout(tester, surface: const Size(700, 480));
+      await open(
+        tester,
+        (anchor) => CalendarDatePickerSheet.pickSingle(
+          anchor,
+          anchor: anchor,
+          initialDate: d(2026, 9, 25),
+          firstDate: CalendarBounds.earliest,
+          lastDate: CalendarBounds.latest,
+          appearance: const CalendarAppearance(),
+        ),
+        zoom: zoom,
+        at: Alignment.center,
+      );
+      final first = tester.getRect(popover);
+      await click(tester, find.text(titleOf(tester)));
+      expect(find.byType(MonthYearPickerSheet), findsOneWidget);
+      final step = tester.getRect(popover);
+      expect(step.topLeft, first.topLeft);
+      // Or nothing here would be placed for the step.
+      expect(step.height > first.height, isFromMonth);
+      await click(tester, byId(SemanticsIds.monthYearClose));
+      expect(find.byType(MonthYearPickerSheet), findsNothing);
+      expect(tester.getRect(popover), first);
+    });
+  }
+
   group('six weeks', () {
     testWidgets('stand in every month, and nothing moves as one is turned', (
       tester,

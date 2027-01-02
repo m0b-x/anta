@@ -214,11 +214,9 @@ class FormSwitchRow extends FormDividedRow {
     );
     Widget well = Opacity(
       opacity: enabled || reasonStaysWhole ? 1 : FormMetrics.disabledOpacity,
-      child: FocusRing(
-        child: InkWell(
-          onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
-          child: row,
-        ),
+      child: _RowWell(
+        onTap: enabled ? () => onChanged!(!value) : onDisabledTap,
+        child: row,
       ),
     );
     if (disabledTap != null) {
@@ -263,53 +261,48 @@ class FormRadioRow extends FormDividedRow {
     return Semantics(
       inMutuallyExclusiveGroup: true,
       selected: selected,
-      child: FocusRing(
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: FormMetrics.rowMinHeight,
+      child: _RowWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+          child: Padding(
+            padding: const EdgeInsets.only(
+              left: RowMetrics.groupInset,
+              right: 14,
             ),
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left: RowMetrics.groupInset,
-                right: 14,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: FormMetrics.pairVerticalPadding,
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: FormMetrics.labelSize,
-                          height:
-                              FormMetrics.labelLineHeight /
-                              FormMetrics.labelSize,
-                          fontWeight: selected
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: colorScheme.onSurface,
-                        ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: FormMetrics.pairVerticalPadding,
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: FormMetrics.labelSize,
+                        height:
+                            FormMetrics.labelLineHeight / FormMetrics.labelSize,
+                        fontWeight: selected
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                        color: colorScheme.onSurface,
                       ),
                     ),
                   ),
-                  SizedBox(width: FormMetrics.gap),
-                  SizedBox.square(
-                    dimension: FormMetrics.trailingIconSize,
-                    child: selected
-                        ? Icon(
-                            Icons.check_rounded,
-                            size: FormMetrics.trailingIconSize,
-                            color: colorScheme.primary,
-                          )
-                        : null,
-                  ),
-                ],
-              ),
+                ),
+                SizedBox(width: FormMetrics.gap),
+                SizedBox.square(
+                  dimension: FormMetrics.trailingIconSize,
+                  child: selected
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: FormMetrics.trailingIconSize,
+                          color: colorScheme.primary,
+                        )
+                      : null,
+                ),
+              ],
             ),
           ),
         ),
@@ -500,9 +493,7 @@ class FormCheckRow extends FormDividedRow {
         ),
       ),
     );
-    Widget well = FocusRing(
-      child: InkWell(onTap: enabled ? toggle : null, child: row),
-    );
+    Widget well = _RowWell(onTap: enabled ? toggle : null, child: row);
     if (semanticsHint case final hint?) {
       // Inside the merge below, so the hint lands on the row's one node.
       well = Semantics(hint: hint, child: well);

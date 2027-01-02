@@ -682,6 +682,7 @@ const Map<String, (Object, Object)> _pickers = {
   'switchGap': (PickerMetrics.switchGap, 8),
   'summaryLines': (PickerMetrics.summaryLines, 2),
   'summaryGap': (PickerMetrics.summaryGap, 4),
+  'typedErrorLines': (PickerMetrics.typedErrorLines, 2),
   'clearPadding': (
     PickerMetrics.clearPadding,
     EdgeInsets.symmetric(horizontal: 8),
@@ -712,6 +713,9 @@ const Map<String, (Object, Object)> _shell = {
   'sidebarRowGap': (ShellMetrics.sidebarRowGap, 8.0),
   'sidebarGlyphSize': (ShellMetrics.sidebarGlyphSize, 16.0),
   'sidebarListClearance': (ShellMetrics.sidebarListClearance, 8.0),
+  'openerTintOpacity': (ShellMetrics.openerTintOpacity, 0.08),
+  'formRowHoverLight': (ShellMetrics.formRowHoverLight, 0.08),
+  'formRowHoverDark': (ShellMetrics.formRowHoverDark, 0.04),
   'sidebarChevronSize': (ShellMetrics.sidebarChevronSize, 12.0),
   'sidebarChevronGlyph': (ShellMetrics.sidebarChevronGlyph, 16.0),
   'sidebarChevronTarget': (ShellMetrics.sidebarChevronTarget, 28.0),

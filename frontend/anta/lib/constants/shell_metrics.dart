@@ -407,4 +407,13 @@ abstract final class ShellMetrics {
   /// as one row more; and what a row that is brought into view keeps from the
   /// list's edges.
   static const double sidebarListClearance = 8;
+
+  /// The `onSurface` over the control whose popover is open.
+  static const double openerTintOpacity = 0.08;
+
+  /// The `onSurface` over a form's row under the pointer. In light it is twice
+  /// as strong: at 4 % the row has the sheet's own colour, and its group a
+  /// hole.
+  static const double formRowHoverLight = 0.08;
+  static const double formRowHoverDark = 0.04;
 }
