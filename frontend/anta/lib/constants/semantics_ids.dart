@@ -2233,6 +2233,12 @@ abstract final class SemanticsIds {
   static String checkDetailPeriod(DateTime start) =>
       'check-detail-period-${_isoDate(start)}';
 
+  /// The mark being read of the strip of a check's page on the Mac, by the
+  /// first day of what it stands for: a period's, or a month's where the
+  /// marks are months (V28 of `docs/macos-overview.md`).
+  static String checkDetailMark(DateTime start) =>
+      'check-detail-mark-${_isoDate(start)}';
+
   /// The period sheet: its close and leave-out rows, a rule's section, a
   /// sample row by its rule, event and day, a rule's empty caption.
   static const String checkPeriodClose = 'check-period-close';

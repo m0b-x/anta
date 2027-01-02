@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import '../constants/category_kinds.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
@@ -299,10 +301,15 @@ class CalendarCheckYearList {
   Object? _marksKey;
   CheckYearMarks? _marks;
 
+  /// On the list, which [revealMonth] looks for in the scroll.
+  final GlobalKey _rowsKey = GlobalKey();
+
   /// The slivers after the nav for [state]'s [year] in a body [width]
   /// wide: the strip row's group, the period list's label and the list,
   /// apart so the label can stay out of the dim (DF). [cue] puts the
-  /// reading line on the label and makes it a live region (CA, BM).
+  /// reading line on the label and makes it a live region (CA, BM). The
+  /// Mac's strip asks for a mark's period by [onOpenMark], and rings the one
+  /// of [openPeriod].
   ({Widget strip, Widget label, Widget rows}) slivers(
     BuildContext context, {
     required CheckDetailShown state,
@@ -311,6 +318,8 @@ class CalendarCheckYearList {
     required double width,
     required bool cue,
     required void Function(CheckPeriodResult period)? onOpenPeriod,
+    void Function(CheckPeriodResult period, BuildContext mark)? onOpenMark,
+    DateTime? openPeriod,
   }) {
     final l10n = labels.l10n;
     final check = state.check;
@@ -333,8 +342,12 @@ class CalendarCheckYearList {
               state: state,
               year: year,
               labels: labels,
-              captionLines: _stripLinesOf(context, labels, kind, width),
+              captionLines: _stripLinesOf(context, labels, state, width),
+              captionWidth: _textWidthOf(width),
               marks: _marksFor(state, year, l10n.localeName),
+              onOpen: onOpenMark,
+              onOpenMonth: (month) => revealMonth(month.month),
+              openPeriod: openPeriod,
             ),
           ],
         ),
@@ -355,17 +368,10 @@ class CalendarCheckYearList {
         ),
       ),
       rows: SliverVariedExtentList.builder(
+        key: _rowsKey,
         itemCount: items.length,
-        itemExtentBuilder: (index, _) => index >= items.length
-            ? null
-            : switch (items[index]) {
-                _MonthLabel() => extents.label,
-                _Row(:final last) =>
-                  extents.row +
-                      (last
-                          ? RowMetrics.groupGap
-                          : RowMetrics.dividerThickness),
-              },
+        itemExtentBuilder: (index, _) =>
+            index >= items.length ? null : _extentOf(items[index], extents),
         itemBuilder: (context, index) => switch (items[index]) {
           // Sized for the widest month and tally: a pair that fits one line
           // where those take two sits on the slot's foot, by its rows.
@@ -401,6 +407,42 @@ class CalendarCheckYearList {
         },
       ),
     );
+  }
+
+  static double _extentOf(_Item item, _Extents extents) => switch (item) {
+    _MonthLabel() => extents.label,
+    _Row(:final last) =>
+      extents.row + (last ? RowMetrics.groupGap : RowMetrics.dividerThickness),
+  };
+
+  /// Scrolls the page to the label of [month] in a year that has one for each
+  /// month, as near to the top as the page goes.
+  void revealMonth(int month) {
+    final context = _rowsKey.currentContext;
+    final rows = context?.findRenderObject();
+    final index = _items.indexWhere(
+      (item) => item is _MonthLabel && item.month == month,
+    );
+    if (context == null || rows == null || index < 0) return;
+    final position = Scrollable.of(context).position;
+    final before = _items
+        .take(index)
+        .fold(0.0, (sum, item) => sum + _extentOf(item, _extents));
+    final to =
+        (RenderAbstractViewport.of(rows).getOffsetToReveal(rows, 0).offset +
+                before)
+            .clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      position.jumpTo(to);
+    } else {
+      unawaited(
+        position.animateTo(
+          to,
+          duration: Durations.medium2,
+          curve: Curves.easeInOut,
+        ),
+      );
+    }
   }
 
   /// [year]'s strip marks, computed again only when something they read
@@ -447,9 +489,7 @@ class CalendarCheckYearList {
     _itemsOf = year;
     _itemsKey = key;
     final periods = year.periods.reversed.toList();
-    if (kind != TargetPeriod.day &&
-        (kind.isCalendar ||
-            !CalendarCheckPeriods.isShorter(kind, TargetPeriod.week))) {
+    if (!_countsMonths(kind)) {
       return _items = [
         for (var i = 0; i < periods.length; i++)
           _Row(periods[i], first: i == 0, last: i == periods.length - 1),
@@ -479,6 +519,13 @@ class CalendarCheckYearList {
     }
     return _items = items;
   }
+
+  /// Whether a year of [kind] is told by its months, in the list and on the
+  /// strip: a day's, and any other period shorter than a week (FA).
+  static bool _countsMonths(PeriodShape kind) =>
+      kind == TargetPeriod.day ||
+      !kind.isCalendar &&
+          CalendarCheckPeriods.isShorter(kind, TargetPeriod.week);
 
   _Extents _extentsOf(
     BuildContext context, {
@@ -608,13 +655,17 @@ class CalendarCheckYearList {
   );
 
   /// The strip row's caption lines, from its templates at the caption's
-  /// width.
+  /// width, and on the Mac from those of a mark's reading.
   int _stripLinesOf(
     BuildContext context,
     CheckLabels labels,
-    PeriodShape kind,
+    CheckDetailShown state,
     double width,
   ) {
+    final kind = state.kind;
+    final captions = MacLayout.active
+        ? labels.periodCaptionTemplates(state.check)
+        : const <String>[];
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final style = reportCaptionStyleOf(context);
@@ -625,16 +676,57 @@ class CalendarCheckYearList {
       style: style,
       locale: labels.l10n.localeName,
       kind: kind,
+      year: state.today.year,
+      captions: captions.join('\n'),
     );
     if (key == _stripKey) return _stripLines;
     _stripKey = key;
     return _stripLines = reportCaptionLines(
-      labels.yearStripTemplates(kind).captions,
+      [
+        ...labels.yearStripTemplates(kind).captions,
+        if (MacLayout.active)
+          ..._readingTemplates(
+            labels,
+            state,
+            captions,
+            (names) =>
+                ReportTagCaptions.widestOf(names, style, scaler, direction),
+          ),
+      ],
       style: style,
       scaler: scaler,
       direction: direction,
       width: _textWidthOf(width),
     );
+  }
+
+  /// What a mark of the strip can read at its longest: the [widest] name of
+  /// its period or month before each of the [captions] of a row, or before a
+  /// month's tally.
+  static List<String> _readingTemplates(
+    CheckLabels labels,
+    CheckDetailShown state,
+    List<String> captions,
+    String Function(List<String> names) widest,
+  ) {
+    final kind = state.kind;
+    final year = state.today.year;
+    final (names, facts) = _countsMonths(kind)
+        ? (
+            [
+              for (var month = 1; month <= DateTime.monthsPerYear; month++)
+                labels.monthName(year, month),
+            ],
+            [
+              labels.l10n.calendarCheckKeptCount(
+                _monthTallyTemplate,
+                _monthTallyTemplate,
+              ),
+            ],
+          )
+        : (labels.periodLabelTemplates(kind, state.today), captions);
+    final name = widest(names);
+    return [for (final fact in facts) '$name${ReportLabels.separator}$fact'];
   }
 
   /// The text column of a row with no leading box in a body [width] wide.

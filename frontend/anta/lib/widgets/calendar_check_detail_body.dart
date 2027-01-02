@@ -42,6 +42,8 @@ class CalendarCheckDetailBody extends StatefulWidget {
     required this.labels,
     required this.bottomClearance,
     this.onOpenPeriod,
+    this.onOpenMark,
+    this.openPeriod,
     this.onYearStepped,
     this.onYearHome,
   });
@@ -59,6 +61,15 @@ class CalendarCheckDetailBody extends StatefulWidget {
   /// (S4c). Null draws every such row with its state glyph alone, no
   /// chevron, no button and no hint.
   final void Function(CheckPeriodResult period)? onOpenPeriod;
+
+  /// What a click on a mark of the Mac's strip opens, [mark] being the
+  /// context of its target, to stand beside. Null is what the period's row
+  /// opens, [onOpenPeriod].
+  final void Function(CheckPeriodResult period, BuildContext mark)? onOpenMark;
+
+  /// The first day of the period that is open, whose mark on the Mac's strip
+  /// wears a ring for as long; null while none is.
+  final DateTime? openPeriod;
 
   /// The year nav's ◄ (−1) and ► (1), and its Today: the page sends the
   /// bloc's events. Null leaves the control disabled.
@@ -271,6 +282,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
       ];
     }
     final year = state.year;
+    final open = widget.onOpenPeriod;
     final drawsYear = block == null && !once && (now != null || state.ended);
     final drawn = drawsYear && year != null
         ? _yearList.slivers(
@@ -280,7 +292,11 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
             labels: widget.labels,
             width: width,
             cue: _readingCue,
-            onOpenPeriod: widget.onOpenPeriod,
+            onOpenPeriod: open,
+            onOpenMark:
+                widget.onOpenMark ??
+                (open == null ? null : (period, _) => open(period)),
+            openPeriod: widget.openPeriod,
           )
         : null;
     return [

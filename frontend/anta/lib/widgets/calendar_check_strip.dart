@@ -226,6 +226,31 @@ class CalendarCheckStripPainter extends CustomPainter {
     );
   }
 
+  /// The slot whose tile is nearest to [dx] in the strip [tileOf] lays out: a
+  /// gap is shared by the two tiles beside it, and what lies past an end is
+  /// the end's.
+  static int slotAt(
+    double dx, {
+    required int slots,
+    required Size size,
+    required double devicePixelRatio,
+  }) {
+    double away(int slot) {
+      final tile = tileOf(
+        slot,
+        slots: slots,
+        size: size,
+        devicePixelRatio: devicePixelRatio,
+      );
+      return math.max(tile.left - dx, dx - tile.right);
+    }
+
+    final pitch = (size.width + ReportMetrics.columnGap) / slots;
+    final slot = (dx / pitch).floor().clamp(0, slots - 1);
+    final next = math.min(slot + 1, slots - 1);
+    return away(next) < away(slot) ? next : slot;
+  }
+
   /// Whether the running mark is the heavy ring at [width] (BD 3): decided
   /// once per strip from the tile's width before it is snapped, since the
   /// snapped width of a 31-day month's tiles falls on either side of

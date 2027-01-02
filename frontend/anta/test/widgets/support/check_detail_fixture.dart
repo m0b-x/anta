@@ -168,11 +168,15 @@ class CheckDetailScreen extends StatelessWidget {
     super.key,
     required this.state,
     this.onOpenPeriod,
+    this.onOpenMark,
+    this.openPeriod,
     this.onYearStepped,
   });
 
   final CheckDetailState state;
   final void Function(CheckPeriodResult period)? onOpenPeriod;
+  final void Function(CheckPeriodResult period, BuildContext mark)? onOpenMark;
+  final DateTime? openPeriod;
   final ValueChanged<int>? onYearStepped;
 
   @override
@@ -194,6 +198,8 @@ class CheckDetailScreen extends StatelessWidget {
         labels: labels,
         bottomClearance: 0,
         onOpenPeriod: onOpenPeriod ?? (_) {},
+        onOpenMark: onOpenMark,
+        openPeriod: openPeriod,
         onYearStepped: onYearStepped ?? (_) {},
         onYearHome: () {},
       ),

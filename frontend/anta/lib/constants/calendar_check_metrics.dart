@@ -164,6 +164,11 @@ abstract final class CheckMetrics {
   /// `yearTileHeight`, named for checks.
   static const double markHeight = 16;
 
+  /// How high a mark of a check's strip answers the pointer on the Mac, the
+  /// tile in its middle: the air the strip row has over and under it, so the
+  /// row is no taller for it.
+  static const double stripTargetHeight = 28;
+
   /// A missed mark's stub on the tile's bottom edge, and a month share's
   /// floor (`pages.md` §6): as tall as a meter, so a missed period reads as
   /// the meter it would have filled.
