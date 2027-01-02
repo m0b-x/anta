@@ -4679,6 +4679,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noChartOpen => 'No chart open';
 
   @override
+  String get noCheckOpen => 'No check open';
+
+  @override
   String get chart => 'Chart';
 
   @override
@@ -11837,6 +11840,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String reportHourReading(String weekday, String hours, String count) {
+    return '$weekday · $hours · $count';
+  }
+
+  @override
   String reportWhenSpoken(String weekday, String from, String to, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -15175,6 +15183,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuNewEventFromTemplate => 'New Event from Template';
 
   @override
+  String get menuNewCheck => 'New Check';
+
+  @override
   String get menuCloseWindow => 'Close Window';
 
   @override
@@ -15223,6 +15234,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuSearchAllNotes => 'Search All Notes…';
 
   @override
+  String get menuFind => 'Find…';
+
+  @override
   String get menuFindInNote => 'Find in Note…';
 
   @override
@@ -15263,6 +15277,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get menuShowDayColumn => 'Show Day Column';
+
+  @override
+  String get menuHideYearColumn => 'Hide Year Column';
+
+  @override
+  String get menuShowYearColumn => 'Show Year Column';
 
   @override
   String calendarMoreEvents(int count) {

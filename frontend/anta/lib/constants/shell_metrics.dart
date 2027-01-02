@@ -58,6 +58,9 @@ abstract final class ShellMetrics {
   );
 
   static const double listWidth = 300;
+
+  /// The period and its arrows under the toolbar of a list column, Checks'.
+  static const double listBandHeight = 36;
   static const double dayColumnWidth = 320;
   static const double columnHairline = 1;
 
@@ -70,6 +73,11 @@ abstract final class ShellMetrics {
   static const EdgeInsetsDirectional calendarHeaderPadding =
       EdgeInsetsDirectional.only(start: 14, end: 12);
   static const double calendarHeaderTitleSize = 22;
+
+  /// The name of a span on the Overview, the Report and Checks, which a mode
+  /// whose widest does not fit at [calendarHeaderTitleSize] takes for all of
+  /// them: turning the periods changes no size.
+  static const double calendarSpanTitleSize = 17;
   static const FontWeight calendarHeaderTitleWeight = FontWeight.w600;
   static const double calendarHeaderTitleHeight = 36;
   static const double calendarHeaderTitlePadding = 8;
@@ -78,6 +86,9 @@ abstract final class ShellMetrics {
   /// Between the month's name, its net and the arrows.
   static const double calendarHeaderGap = 8;
   static const double calendarTodayPadding = 12;
+
+  /// The count and the totals under that line, on the Overview and the Report.
+  static const double totalsLineHeight = 24;
 
   /// Either side of the calendar bar's add button, and between its other
   /// parts at the least.

@@ -1710,6 +1710,12 @@ abstract final class SemanticsIds {
   static const String overviewYears = 'overview-years';
   static String overviewYearHeader(int year) => 'overview-year-$year';
 
+  /// The Mac's Overview: the toolbar's button of the column beside its List
+  /// and its Month, and the tile of a month, in that column and in Year.
+  static const String overviewYearColumnToggle = 'overview-year-column-toggle';
+  static String overviewTile(DateTime month) =>
+      'overview-tile-${_isoDate(month).substring(0, 7)}';
+
   /// The overview's saved views (§3.12, D17): the bar button, the sheet's
   /// chrome and one row per view with its handle and its ⋮ menu. A view's id
   /// is a UUID, so `overview-view-<id>` never meets the mode chips' names.
@@ -2169,6 +2175,9 @@ abstract final class SemanticsIds {
   static const String checksBody = 'checks-body';
   static const String checksEmpty = 'checks-empty';
   static const String checksEmptyAdd = 'checks-empty-add';
+
+  /// What the detail beside the list says on the Mac while no check is open.
+  static const String checksNoneOpen = 'checks-none-open';
 
   /// The Checks page's band: ◄, ►, Today and the title that opens the
   /// scale menu, and the menu's three rows.

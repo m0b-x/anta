@@ -62,3 +62,12 @@ class DayColumnHidden extends HiddenPart {
   /// choice.
   static final DayColumnHidden instance = DayColumnHidden();
 }
+
+/// The column beside the Mac's Overview, the year's months by its List and the
+/// month's days by its Month: one choice for both, in a window of any width.
+class YearColumnHidden extends HiddenPart {
+  YearColumnHidden() : super(SettingsKeys.macYearColumnHidden);
+
+  /// The app-wide instance.
+  static final YearColumnHidden instance = YearColumnHidden();
+}

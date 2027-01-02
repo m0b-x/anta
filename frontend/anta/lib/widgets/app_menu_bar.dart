@@ -238,13 +238,16 @@ class _MacMenuBarState extends State<_MacMenuBar> {
         lines.add((title: item.title(_l10n), enabled: true, checked: false));
         return PlatformProvidedMenuItem(type: item.type);
       case AppMenuCommand(:final id, :final checkedTitle):
-        final state = answers[id]?.read();
+        final answer = answers[id];
+        final state = answer?.read();
         final isEnabled = state?.isEnabled ?? false;
         final isChecked = state?.isChecked ?? false;
-        final title = isChecked && checkedTitle != null
-            ? checkedTitle(_l10n)
-            : item.title(_l10n);
-        final showsCheck = isChecked && checkedTitle == null;
+        // A page that names the command names it in both states.
+        final (named, namedChecked) = answer?.title == null
+            ? (item.title, checkedTitle)
+            : (answer!.title!, answer.checkedTitle);
+        final title = (isChecked ? namedChecked ?? named : named)(_l10n);
+        final showsCheck = isChecked && namedChecked == null;
         lines.add((title: title, enabled: isEnabled, checked: showsCheck));
         if (showsCheck) checked.add([menu, title]);
         return PlatformMenuItem(

@@ -865,6 +865,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // or with a sidebar that then goes.
     if (MacLayout.active) await TextZoom.instance.restore();
     if (MacLayout.active) await DayColumnHidden.instance.restore();
+    if (MacLayout.active) await YearColumnHidden.instance.restore();
     if (MacLayout.active) await SidebarHidden.instance.restore();
     if (mounted) {
       setState(() => _showOnboarding = !completed);

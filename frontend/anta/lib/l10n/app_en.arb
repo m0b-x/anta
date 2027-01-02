@@ -5791,6 +5791,10 @@
   "@noChartOpen": {
     "description": "Mac layout: shown in the detail column beside the Charts list while no chart is open"
   },
+  "noCheckOpen": "No check open",
+  "@noCheckOpen": {
+    "description": "Mac layout: shown in the detail column beside the Checks list while no check is open"
+  },
   "chart": "Chart",
   "@chart": {
     "description": "A chart; also the name of a chart whose stored name cannot be read"
@@ -14949,6 +14953,15 @@
       }
     }
   },
+  "reportHourReading": "{weekday} · {hours} · {count}",
+  "@reportHourReading": {
+    "description": "Mac layout: under the When chart of the report, the hour of a week day under the pointer. hours is the hour as a span (7 AM – 8 AM), count the entries in it (1 entry)",
+    "placeholders": {
+      "weekday": { "type": "String" },
+      "hours": { "type": "String" },
+      "count": { "type": "String" }
+    }
+  },
   "reportWhenSpoken": "When. Busiest day {weekday}, busiest hour {from} to {to}, over {count, plural, =1{1 timed day} other{{count} timed days}}.",
   "@reportWhenSpoken": {
     "description": "Screen reader label of the report's When heatmap: the busiest weekday, the busiest hour from its start to its end, and the timed days it was drawn from",
@@ -18666,6 +18679,10 @@
   "@menuNewEventFromTemplate": {
     "description": "Mac menu bar, File menu: the submenu that lists the event templates"
   },
+  "menuNewCheck": "New Check",
+  "@menuNewCheck": {
+    "description": "Mac menu bar, File menu: creates a check, while the Checks page is shown"
+  },
   "menuCloseWindow": "Close Window",
   "@menuCloseWindow": {
     "description": "Mac menu bar, File menu: hides the window, as its red button does"
@@ -18730,6 +18747,10 @@
   "@menuSearchAllNotes": {
     "description": "Mac menu bar, Edit menu: opens the search over every note"
   },
+  "menuFind": "Find…",
+  "@menuFind": {
+    "description": "Mac menu bar, Edit menu: what Find in Note reads on a page that searches what it lists, the Overview"
+  },
   "menuFindInNote": "Find in Note…",
   "@menuFindInNote": {
     "description": "Mac menu bar, Edit menu: opens the search inside the open note"
@@ -18785,6 +18806,14 @@
   "menuShowDayColumn": "Show Day Column",
   "@menuShowDayColumn": {
     "description": "Mac menu bar, View menu: what Hide Day Column reads while the day column is hidden"
+  },
+  "menuHideYearColumn": "Hide Year Column",
+  "@menuHideYearColumn": {
+    "description": "Mac menu bar, View menu, and the tooltip of the toolbar button: hides the column with the months of the year beside the Overview's list"
+  },
+  "menuShowYearColumn": "Show Year Column",
+  "@menuShowYearColumn": {
+    "description": "Mac menu bar, View menu, and the tooltip of the toolbar button: what Hide Year Column reads while that column is hidden"
   },
   "calendarMoreEvents": "+{count} more",
   "@calendarMoreEvents": {

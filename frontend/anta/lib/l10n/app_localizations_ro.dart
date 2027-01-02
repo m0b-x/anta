@@ -4766,6 +4766,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get noChartOpen => 'Niciun grafic deschis';
 
   @override
+  String get noCheckOpen => 'Nicio verificare deschisă';
+
+  @override
   String get chart => 'Grafic';
 
   @override
@@ -12251,6 +12254,11 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String reportHourReading(String weekday, String hours, String count) {
+    return '$weekday · $hours · $count';
+  }
+
+  @override
   String reportWhenSpoken(String weekday, String from, String to, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -15635,6 +15643,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuNewEventFromTemplate => 'Eveniment nou din șablon';
 
   @override
+  String get menuNewCheck => 'Verificare nouă';
+
+  @override
   String get menuCloseWindow => 'Închideți fereastra';
 
   @override
@@ -15683,6 +15694,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get menuSearchAllNotes => 'Căutați în toate notițele…';
 
   @override
+  String get menuFind => 'Găsiți…';
+
+  @override
   String get menuFindInNote => 'Găsiți în notiță…';
 
   @override
@@ -15723,6 +15737,12 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get menuShowDayColumn => 'Afișați coloana zilei';
+
+  @override
+  String get menuHideYearColumn => 'Ascundeți coloana anului';
+
+  @override
+  String get menuShowYearColumn => 'Afișați coloana anului';
 
   @override
   String calendarMoreEvents(int count) {

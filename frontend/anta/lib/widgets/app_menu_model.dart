@@ -1,11 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../l10n/app_localizations.dart';
 import '../services/app_commands.dart';
 import 'app_places.dart';
-
-typedef MenuTitle = String Function(AppLocalizations l10n);
 
 /// One line of a menu.
 sealed class AppMenuItem {
@@ -129,6 +126,7 @@ final List<AppMenu> appMenus = [
         AppCommandId.newEventFromTemplate,
         (l10n) => l10n.menuNewEventFromTemplate,
       ),
+      AppMenuCommand(AppCommandId.newCheck, (l10n) => l10n.menuNewCheck),
     ],
     [
       AppMenuCommand(

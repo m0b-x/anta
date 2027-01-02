@@ -472,6 +472,10 @@ class SettingsKeys {
   /// (`DayColumnHidden`), kept as [macSidebarHidden] is.
   static const String macDayColumnHidden = 'mac_day_column_hidden';
 
+  /// Whether the user put the column beside the Mac's Overview away
+  /// (`YearColumnHidden`), kept as [macSidebarHidden] is.
+  static const String macYearColumnHidden = 'mac_year_column_hidden';
+
   /// Retired in favour of [lastLocationStack], which can express a chain of
   /// any depth instead of one folder plus one note. Kept only so
   /// `SettingsService` can migrate an existing install's value on first read

@@ -184,7 +184,7 @@ void main() {
     expect(
       read('File'),
       'New Note ⌘n · New Folder ⇧⌘n · New Event ⌥⌘n · '
-      'New Event from Template ▸ | *Close Window ⌘w · Save ⌘s | '
+      'New Event from Template ▸ · New Check | *Close Window ⌘w · Save ⌘s | '
       'Rename… · Move to Folder… · Label ▸ | '
       'Import… · Send a Copy… · Export Events (.ics)…',
     );
@@ -661,6 +661,69 @@ void main() {
     commands.refresh();
     await tester.pumpAndSettle();
     expect(enabled('View', 'Hide Sidebar'), isTrue);
+  });
+
+  testWidgets('an item reads what the page shown calls it, in both of its '
+      'states, and under what is over the page too; its own again without it', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    var hidden = false;
+    void toggle() {
+      hidden = !hidden;
+      commands.refresh();
+    }
+
+    final withdraw = commands.publish({
+      AppCommandId.hideDayColumn: AppCommandBinding(
+        invoke: toggle,
+        isChecked: () => hidden,
+        title: (l10n) => l10n.menuHideYearColumn,
+        checkedTitle: (l10n) => l10n.menuShowYearColumn,
+      ),
+      // One name alone: its tick says the rest.
+      AppCommandId.hideSidebar: AppCommandBinding(
+        invoke: () {},
+        isChecked: () => hidden,
+        title: (l10n) => l10n.noCheckOpen,
+      ),
+    });
+    await tester.pumpAndSettle();
+    const own = 'Hide Day Column';
+    expect(read('View'), isNot(contains(own)));
+    expect(
+      read('View'),
+      startsWith('*No check open ⌃⌘s · *Hide Year Column ⌥⌘i'),
+      reason: 'the keys are the item\'s',
+    );
+    expect(checks, isEmpty);
+
+    await choose(tester, ['View', 'Hide Year Column']);
+    expect(
+      read('View'),
+      startsWith('*No check open ⌃⌘s · *Show Year Column ⌥⌘i'),
+    );
+    expect(checks, [
+      [
+        ['View', 'No check open'],
+      ],
+    ]);
+
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.text('page root')),
+        builder: (_) => const Text('over it'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      read('View'),
+      startsWith('No check open ⌃⌘s · Show Year Column ⌥⌘i'),
+    );
+
+    withdraw();
+    await tester.pumpAndSettle();
+    expect(read('View'), startsWith('Hide Sidebar ⌃⌘s · Hide Day Column ⌥⌘i'));
   });
 
   testWidgets('another language titles the menus anew, the system\'s items '

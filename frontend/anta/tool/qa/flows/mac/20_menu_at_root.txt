@@ -11,7 +11,7 @@
 #   the list's row, the second match of its name after the sidebar's.
 # - Back is disabled at Root, but for a selection, which it ends.
 menu ANTA --is "*About ANTA | *Settings… ⌘, | *Hide ANTA ⌘H · *Hide Others ⌥⌘H | *Quit ANTA ⌘Q"
-menu File --is "New Note ⌘N · *New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template | *Close Window ⌘W · Save ⌘S | Rename… · Move to Folder… · Label | *Import… · Send a Copy… · Export Events (.ics)…"
+menu File --is "New Note ⌘N · *New Folder ⇧⌘N · New Event ⌥⌘N · New Event from Template · New Check | *Close Window ⌘W · Save ⌘S | Rename… · Move to Folder… · Label | *Import… · Send a Copy… · Export Events (.ics)…"
 menu Edit --has "Undo ⌘Z" --has "Redo ⇧⌘Z" --has "Cut ⌘X" --has "Copy ⌘C" --has "Paste ⌘V" --has "Delete ⌘⌫" --has "*Select All ⌘A"
 menu Edit --has "*Search All Notes… ⌥⌘F" --has "Find in Note… ⌘F" --has "Find & Replace…" --has "Find Next ⌘G" --has "Find Previous ⇧⌘G"
 menu Format --is "Bold ⌘B · Italic ⌘I | Checkbox ⇧⌘L · Bulleted List ⇧⌘7 · Numbered List ⇧⌘9 | Your Shortcuts"

@@ -4712,6 +4712,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get noChartOpen => 'Kein Diagramm geöffnet';
 
   @override
+  String get noCheckOpen => 'Kein Check geöffnet';
+
+  @override
   String get chart => 'Diagramm';
 
   @override
@@ -11925,6 +11928,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String reportHourReading(String weekday, String hours, String count) {
+    return '$weekday · $hours · $count';
+  }
+
+  @override
   String reportWhenSpoken(String weekday, String from, String to, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -15281,6 +15289,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuNewEventFromTemplate => 'Neues Ereignis aus Vorlage';
 
   @override
+  String get menuNewCheck => 'Neuer Check';
+
+  @override
   String get menuCloseWindow => 'Fenster schließen';
 
   @override
@@ -15329,6 +15340,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get menuSearchAllNotes => 'Alle Notizen durchsuchen …';
 
   @override
+  String get menuFind => 'Suchen …';
+
+  @override
   String get menuFindInNote => 'In Notiz suchen …';
 
   @override
@@ -15369,6 +15383,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get menuShowDayColumn => 'Tagesspalte einblenden';
+
+  @override
+  String get menuHideYearColumn => 'Jahresspalte ausblenden';
+
+  @override
+  String get menuShowYearColumn => 'Jahresspalte einblenden';
 
   @override
   String calendarMoreEvents(int count) {

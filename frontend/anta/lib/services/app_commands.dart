@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../core/mac_layout.dart';
+import '../l10n/app_localizations.dart';
 import 'app_navigator.dart';
 import 'page_seat.dart';
 
@@ -18,6 +19,7 @@ enum AppCommandId {
 
   /// A submenu: its binding lists the templates.
   newEventFromTemplate,
+  newCheck,
   closeWindow,
   save,
   rename,
@@ -94,6 +96,9 @@ typedef AppCommandState = ({
   int? checkedChild,
 });
 
+/// What a command is called in the menu bar.
+typedef MenuTitle = String Function(AppLocalizations l10n);
+
 /// What a page answers a command with: the same for a menu, a toolbar button
 /// and a context menu's row.
 @immutable
@@ -103,7 +108,10 @@ class AppCommandBinding {
     this.isEnabled = _always,
     this.isChecked = _never,
     this.worksInPopups = false,
-  }) : children = null,
+    this.title,
+    this.checkedTitle,
+  }) : assert(title != null || checkedTitle == null),
+       children = null,
        checkedChild = null;
 
   /// The binding of a submenu. It is not invoked itself, its [children] are,
@@ -114,15 +122,19 @@ class AppCommandBinding {
     this.isEnabled = _always,
   }) : invoke = _nothing,
        isChecked = _never,
-       worksInPopups = false;
+       worksInPopups = false,
+       title = null,
+       checkedTitle = null;
 
-  /// [binding] while a popup is over what it acts on: it still says whether it
-  /// is checked, which may be its very title.
+  /// [binding] while a popup is over what it acts on: it still says what it is
+  /// called and whether it is checked, which may be its very title.
   AppCommandBinding._behindPopup(AppCommandBinding binding)
     : invoke = _nothing,
       isEnabled = _never,
       isChecked = binding.isChecked,
       worksInPopups = false,
+      title = binding.title,
+      checkedTitle = binding.checkedTitle,
       children = null,
       checkedChild = null;
 
@@ -140,6 +152,14 @@ class AppCommandBinding {
   /// panel, a dialog or a menu, where every other is disabled as under a modal
   /// sheet in any Mac app. What a popup publishes itself needs no such word.
   final bool worksInPopups;
+
+  /// What the menu's item reads while this answers it, in place of its own
+  /// two titles: one item and its key stand for what the page shown has there,
+  /// ⌘1 for Month on the Calendar and for Year on the Overview. Without a
+  /// [checkedTitle] it has the tick while it is checked. Null leaves the item
+  /// as it is called (`AppMenuCommand`).
+  final MenuTitle? title;
+  final MenuTitle? checkedTitle;
 
   final ValueGetter<List<AppCommandChild>>? children;
 

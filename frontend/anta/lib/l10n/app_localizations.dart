@@ -7897,6 +7897,12 @@ abstract class AppLocalizations {
   /// **'No chart open'**
   String get noChartOpen;
 
+  /// Mac layout: shown in the detail column beside the Checks list while no check is open
+  ///
+  /// In en, this message translates to:
+  /// **'No check open'**
+  String get noCheckOpen;
+
   /// A chart; also the name of a chart whose stored name cannot be read
   ///
   /// In en, this message translates to:
@@ -17256,6 +17262,12 @@ abstract class AppLocalizations {
   /// **'Busiest: {weekday} · {hours}'**
   String reportWhenBusiest(String weekday, String hours);
 
+  /// Mac layout: under the When chart of the report, the hour of a week day under the pointer. hours is the hour as a span (7 AM – 8 AM), count the entries in it (1 entry)
+  ///
+  /// In en, this message translates to:
+  /// **'{weekday} · {hours} · {count}'**
+  String reportHourReading(String weekday, String hours, String count);
+
   /// Screen reader label of the report's When heatmap: the busiest weekday, the busiest hour from its start to its end, and the timed days it was drawn from
   ///
   /// In en, this message translates to:
@@ -22078,6 +22090,12 @@ abstract class AppLocalizations {
   /// **'New Event from Template'**
   String get menuNewEventFromTemplate;
 
+  /// Mac menu bar, File menu: creates a check, while the Checks page is shown
+  ///
+  /// In en, this message translates to:
+  /// **'New Check'**
+  String get menuNewCheck;
+
   /// Mac menu bar, File menu: hides the window, as its red button does
   ///
   /// In en, this message translates to:
@@ -22174,6 +22192,12 @@ abstract class AppLocalizations {
   /// **'Search All Notes…'**
   String get menuSearchAllNotes;
 
+  /// Mac menu bar, Edit menu: what Find in Note reads on a page that searches what it lists, the Overview
+  ///
+  /// In en, this message translates to:
+  /// **'Find…'**
+  String get menuFind;
+
   /// Mac menu bar, Edit menu: opens the search inside the open note
   ///
   /// In en, this message translates to:
@@ -22257,6 +22281,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show Day Column'**
   String get menuShowDayColumn;
+
+  /// Mac menu bar, View menu, and the tooltip of the toolbar button: hides the column with the months of the year beside the Overview's list
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Year Column'**
+  String get menuHideYearColumn;
+
+  /// Mac menu bar, View menu, and the tooltip of the toolbar button: what Hide Year Column reads while that column is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show Year Column'**
+  String get menuShowYearColumn;
 
   /// Last line of a day in the Mac calendar's grid: how many of the day's events the cell has no room to name. Very little width: a cell too narrow for it shows the number alone
   ///
