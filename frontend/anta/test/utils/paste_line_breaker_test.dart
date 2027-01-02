@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../goldens/support/golden_fonts.dart';
+
 /// Guards the paste reformatter's contracts:
 ///
 /// * it finds the pasted range in **line** coordinates (a caret position and
@@ -897,6 +899,80 @@ void main() {
           calculator.measureTextWidth(text) > width,
           reason: 'disagreement on "$text"',
         );
+      }
+    });
+  });
+
+  /// The boxes of the test font are all one width, and none is drawn closer to
+  /// another; a real font's letters are neither.
+  group('with the letters of a real font', () {
+    setUpAll(loadGoldenFonts);
+
+    EditorWidthCalculator calculatorOf(double size) => EditorWidthCalculator(
+      config: EditorWidthConfig(
+        editorContainerKey: GlobalKey(),
+        fontSize: size,
+        fontFamily: 'Roboto',
+      ),
+      editorPadding: EdgeInsets.zero,
+    );
+
+    test('agrees with the painter on 200 random ASCII strings', () {
+      final random = Random(7);
+      final calculator = calculatorOf(fontSize);
+      for (var i = 0; i < 200; i++) {
+        final text = String.fromCharCodes([
+          for (var c = 0; c < 1 + random.nextInt(60); c++)
+            0x20 + random.nextInt(0x5F),
+        ]);
+        final painted = calculator.measureTextWidth(text);
+        for (final room in [painted - 1, painted, painted + 1, 200.0]) {
+          expect(
+            calculator.lineExceedsWidth(text, room),
+            painted > room,
+            reason: '"$text" in $room',
+          );
+        }
+      }
+    });
+
+    test('gives a paragraph as wide as the text one row for each line, and '
+        'gives none of them away', () {
+      const prose =
+          'Warm up on the rower first and do not skip it again, then five sets '
+          'of squats with a long rest between them, the bar no heavier than '
+          'last week, because the knee still speaks up on the way down and '
+          'there is no hurry at all. After that two easy sets on the bench, a '
+          'walk home through the park, and something warm to eat before it '
+          'gets late.';
+      for (final size in const [15.0, 16.0, 20.8, 32.0]) {
+        for (final room in const [355.0, 640.0, 995.0]) {
+          final calculator = calculatorOf(size);
+          final lines = calculator.breakLinesSmartly([
+            prose,
+          ], room - calculator.config.safetyMargin).lines;
+          expect(lines.length, greaterThan(1));
+          expect(lines.map((line) => line.trim()).join(' '), prose);
+          for (final (index, line) in lines.indexed) {
+            final painter = TextPainter(
+              text: TextSpan(
+                text: line,
+                style: TextStyle(fontFamily: 'Roboto', fontSize: size),
+              ),
+              textDirection: TextDirection.ltr,
+            )..layout(maxWidth: room);
+            final reason = 'line $index at $size in $room';
+            expect(painter.computeLineMetrics(), hasLength(1), reason: reason);
+            painter.dispose();
+            if (index == lines.length - 1) break;
+            final next = lines[index + 1].trim().split(' ').first;
+            expect(
+              calculator.measureTextWidth('${line.trimRight()} $next'),
+              greaterThan(room - calculator.config.safetyMargin),
+              reason: '$reason ends a word early',
+            );
+          }
+        }
       }
     });
   });

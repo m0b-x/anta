@@ -1258,6 +1258,39 @@ void main() {
         expect(find.text('typed'), hasSheet ? findsOneWidget : findsNothing);
       });
     }
+
+    for (final asks in [false, true]) {
+      testWidgets('toNoteFromPlatform opens another note '
+          '${asks ? 'over a page that asks before it goes' : 'beside the '
+                    'sidebar, and what lay over the window goes'}', (
+        tester,
+      ) async {
+        await shell.pump(tester);
+        unawaited(
+          shell.open(NavDestination.note(noteId: 'n1', folderId: 'f1')),
+        );
+        unawaited(
+          shell.open(
+            settingsPlace,
+            page: PopScope(canPop: !asks, child: const StubPage('above')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        shell.routes.pushed.clear();
+
+        unawaited(
+          AppNavigator.toNoteFromPlatform(folderId: 'f1', noteId: 'n2'),
+        );
+
+        // No frame after it: that page is the app's own.
+        expect(shell.routes.pushed, hasLength(asks ? 1 : 0));
+        expect(
+          shell.controller.stackOf(ShellColumn.detail).last.destination?.noteId,
+          asks ? 'n1' : 'n2',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   });
 
   group('recording', () {
@@ -1281,15 +1314,14 @@ void main() {
     testWidgets('a section is recorded beneath the routes over it', (
       tester,
     ) async {
-      final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
       await shell.pump(tester);
       expect(shell.history.stack, isEmpty);
 
       unawaited(shell.open(allNotesPlace));
       expect(shell.history.stack, [allNotesPlace]);
 
-      unawaited(shell.open(note));
-      expect(shell.history.stack, [allNotesPlace, note]);
+      unawaited(shell.open(settingsPlace));
+      expect(shell.history.stack, [allNotesPlace, settingsPlace]);
       await tester.pumpAndSettle();
 
       shell.navigator.pop();

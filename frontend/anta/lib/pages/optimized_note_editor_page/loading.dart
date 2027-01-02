@@ -20,9 +20,17 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// adopted newer text meanwhile.
   int _adoptions = 0;
 
+  /// The page as the last merge into its note was stored.
+  _AtMerge _lastMerge = _AtMerge.before();
+
+  /// How many pages have been above and gone: what was asked of the row before
+  /// the last of them went says nothing of what that one stored.
+  int _returns = 0;
+
   /// The last remote update of this note that arrived before the first
-  /// load landed, when its handler had nothing to compare against.
-  NoteChange? _updatedWhileLoading;
+  /// load landed, when its handler had nothing to compare against, with the last
+  /// text any of them brought ([_Arrival.over]).
+  _Arrival? _updatedWhileLoading;
 
   /// The first load. Above [AppConstants.asyncLineBuildThreshold] the line
   /// split runs off the UI isolate; anything adopted during that await is
@@ -33,9 +41,17 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   /// A remote update that arrived before the load landed is replayed
   /// through the normal remote path once it has: the loaded body may be the
   /// one from before the merge, and the next save would bury the merge.
-  Future<void> _adoptFirstLoad(String content) async {
+  ///
+  /// A title typed before the load is an edit of the one the page opened with,
+  /// and stays pending.
+  ///
+  /// Where the note was deleted before its text was here, the page takes the
+  /// one it is kept with ([_firstTextOver]).
+  Future<void> _adoptFirstLoad(String loaded) async {
+    bool titlePending() => !_saves.isSavedTitle(_titleController.text);
+    final content = _firstTextOver(loaded);
     if (content.length <= AppConstants.asyncLineBuildThreshold) {
-      _adoptLoadedContent(content);
+      _adoptLoadedContent(content, titlePending: titlePending());
     } else {
       final before = _adoptions;
       CodeLines? codeLines;
@@ -47,13 +63,16 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         );
       }
       if (!mounted || _adoptions != before) return;
-      _adoptLoadedContent(content, codeLines: codeLines);
+      // Merged and deleted while these lines were split: they are of the older
+      // text.
+      if (_firstTextOver(loaded) != content) return _adoptFirstLoad(loaded);
+      _adoptLoadedContent(
+        content,
+        codeLines: codeLines,
+        titlePending: titlePending(),
+      );
     }
-    final missed = _updatedWhileLoading;
-    _updatedWhileLoading = null;
-    if (missed != null && mounted) {
-      _queueRemote(() => _adoptRemoteUpdate(missed));
-    }
+    if (mounted) _catchUpWithMerges();
   }
 
   /// Puts [content] into the editor and re-baselines everything derived
@@ -140,11 +159,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // rewrites what was just read back, with a new `updatedAt`, version and
     // HLC.
     if (titlePending) {
-      _saves.adoptStoredContent(content);
+      // As the editor holds it: an imported text can come with other endings.
+      _saves.adoptStoredContent(_contentController.text);
     } else {
       _saves.contentLoaded();
     }
-    _pushPreviewContent(content);
+    _lastMerge.tookOver(_saves.savedContentNow);
+    // As the editor holds it: a tap in the preview answers with offsets.
+    _pushPreviewContent(_contentController.text);
     _markEditorReady();
   }
 
@@ -163,38 +185,48 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   ///
   /// Layering: Page -> Service, like every other read this page owns. A
   /// note that has been deleted meanwhile still reads — the row survives as
-  /// a tombstone — so its text may be adopted here; the delete itself
-  /// reaches the page as a change event ([_onRemoteDelete]), and a note
-  /// that is gone outright reads as null and changes nothing.
+  /// a tombstone — but the delete took its text: where another device's has
+  /// been announced ([_onRemoteDelete]) nothing is adopted, for the page may
+  /// have the only one there is. A note that is gone outright reads as null
+  /// and changes nothing.
   ///
   /// Answers true when the title or the text was adopted, false when the
-  /// row held what the page shows, and null when nothing was read or the
-  /// page turned dirty during the read — the sync rule (§3.9) files the
-  /// arriving text as a copy then.
+  /// row held what the page shows, and null when nothing was read, or the
+  /// page turned dirty, wrote its text or was uncovered during the read, which
+  /// is then older than the row — the sync rule (§3.9) files the arriving text
+  /// as a copy then, and the way back the one it finds ([_settleByRow]).
   Future<bool?> _reloadContentIfChanged() async {
     if (!_contentLoaded) return null;
-    if (_hasUnsavedText) return null;
+    if (_hasUnsavedText || !_isInItsDatabase()) return null;
     final noteId = _saves.effectiveNoteId ?? widget.noteId;
     if (noteId == null) return null;
 
+    final landings = _saves.bodyLandings;
+    final renames = _saves.renames;
+    final returns = _returns;
     final lazy = await GetIt.I<NoteStorageService>().loadNoteWithContent(
       noteId,
     );
-    if (!mounted || lazy == null) return null;
+    if (!mounted || lazy == null || !_isInItsDatabase()) return null;
     // Re-checked after the await: a keystroke landing during the read makes
-    // the editor's text the newer one again.
-    if (_saves.hasChanges.value) return null;
+    // the editor's text the newer one again, and one that is stored by now
+    // even reads clean.
+    if (_hasUnsavedText || _saves.bodyLandings != landings) return null;
+    if (returns != _returns || _deletedElsewhere == noteId) return null;
 
     // The title is held in a plain controller seeded from `widget.metadata`,
     // not by a bloc, so a rename made in the editor above this one would
     // otherwise leave a stale app-bar title for as long as this page lives.
-    final titleChanged = lazy.metadata.title != _titleController.text;
+    // One the page was told of during the read is newer than what was read.
+    final titleChanged =
+        renames == _saves.renames &&
+        lazy.metadata.title != _titleController.text;
     if (titleChanged) {
       setState(() => _titleController.text = lazy.metadata.title);
     }
 
     final content = lazy.content ?? '';
-    if (content == _contentController.text) {
+    if (isSameText(content, _contentController.text)) {
       // Nothing changed, so nothing is adopted: an unchanged round trip
       // must cost neither the caret nor the undo history. The title write
       // above still fired the page's text listener, so re-baseline
@@ -211,13 +243,14 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   bool get _hasUnsavedText =>
       _saves.hasChanges.value || _saves.saveStatus.value == SaveStatus.saving;
 
-  /// The page's body differs from the text it last loaded or saved. The body
-  /// alone, never the title: a pending title edit leaves nothing to defend,
-  /// and [_adoptRemoteUpdate] reloads the arriving body in place (M6).
+  /// The page's body differs from the text it last loaded or saved, or one is
+  /// being written. The body alone, never the title: a pending title edit
+  /// leaves nothing to defend, and [_adoptRemoteUpdate] reloads the arriving
+  /// body in place (M6).
   /// Never on a read-only page: it takes no edit, and its coordinator, off
   /// for good, holds no baseline to compare against.
   bool get _bodyIsUnsaved =>
       !_readOnly &&
       _contentLoaded &&
-      !_saves.isSavedContent(_contentController.text);
+      (_saves.isWritingBody || !_saves.isSavedContent(_contentController.text));
 }

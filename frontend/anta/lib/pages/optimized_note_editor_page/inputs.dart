@@ -158,7 +158,7 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
       _titleController.text = _saves.originalTitle ?? '';
     });
     CustomSnackbar.showError(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.noteTitleAlreadyExists(title),
     );
   }
@@ -178,14 +178,19 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
   void _showLinesFormatted(int linesModified) {
     if (!mounted) return;
     CustomSnackbar.show(
-      context,
+      _messageContext,
       AppLocalizations.of(context)!.linesFormatted(linesModified),
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 
   /// Creates an EditorWidthCalculator with current configuration
   EditorWidthCalculator _createWidthCalculator() {
+    // The wrapper's formula, so reflow breaks at the width it wraps at.
+    final fontSize = ModernEditorWrapper.scaledFontSize(
+      context,
+      _editorSettings.value.editorFontSize,
+    );
     return EditorWidthCalculator(
       config: EditorWidthConfig(
         editorContainerKey: _editorWrapperKey,
@@ -193,19 +198,30 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
             ? _lineNumbersKey
             : null,
         scrollIndicatorKey: _scrollIndicatorKey,
-        // The wrapper's formula, so reflow breaks at the width it wraps at.
-        fontSize: ModernEditorWrapper.scaledFontSize(
-          context,
-          _editorSettings.value.editorFontSize,
-        ),
+        fontSize: fontSize,
         fontFamily: FontConstants.editorFontFamily,
       ),
-      editorPadding: EdgeInsets.only(
-        left: AppSpacing.lg,
-        top: AppSpacing.lg,
-        right: AppSpacing.lg + AppConstants.editorScrollbarPadding,
-        bottom: AppSpacing.lg,
-      ),
+      editorPadding:
+          _readablePadding(fontSize) ??
+          EdgeInsets.only(
+            left: AppSpacing.lg,
+            top: AppSpacing.lg,
+            right: AppSpacing.lg + AppConstants.editorScrollbarPadding,
+            bottom: AppSpacing.lg,
+          ),
+    );
+  }
+
+  /// The padding the Mac's editor is laid out with at this moment, or null
+  /// on a phone and before the first layout.
+  EdgeInsets? _readablePadding(double fontSize) {
+    if (!MacLayout.active) return null;
+    final box = _editorWrapperKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return NoteTextMetrics.padding(
+      columnWidth: box.size.width,
+      fontSize: fontSize,
+      hasLineNumbers: _editorSettings.value.showLineNumbers,
     );
   }
 }

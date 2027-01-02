@@ -25,12 +25,16 @@ class _CodeInputController extends ChangeNotifier
 
   GlobalKey? _editorKey;
 
+  /// [CodeEditor.macText], for the selectors.
+  bool macText;
+
   _CodeInputController({
     required CodeLineEditingController controller,
     required _CodeFloatingCursorController floatingCursorController,
     required FocusNode focusNode,
     required bool readOnly,
     required bool autocompleteSymbols,
+    required this.macText,
   })  : _controller = controller,
         _floatingCursorController = floatingCursorController,
         _focusNode = focusNode,
@@ -342,16 +346,22 @@ class _CodeInputController extends ChangeNotifier
   void didChangeInputControl(
       TextInputControl? oldControl, TextInputControl? newControl) {}
 
-  /// macOS alone sends these, for a key the shortcuts left unhandled. Only
-  /// Esc's is answered, the way Flutter's own text field answers it, so that
-  /// a dialog around the editor closes. It arrives only when the editor had
+  /// macOS alone sends these, for a key the shortcuts left unhandled. Esc's
+  /// is answered the way Flutter's own text field answers it, so that a
+  /// dialog around the editor closes. It arrives only when the editor had
   /// nothing of its own to close: [CodeShortcutEscIntent] keeps the key
-  /// otherwise. The shortcut table covers what the other selectors name.
+  /// otherwise. The others go, with [macText], to the action of the intent
+  /// that means the same, so a selector keeps the rules of a shortcut.
   @override
   void performSelector(String selectorName) {
     final BuildContext? context = _focusNode.context;
-    if (selectorName == 'cancelOperation:' && context != null) {
-      Actions.maybeInvoke(context, const DismissIntent());
+    final Intent? intent = selectorName == 'cancelOperation:'
+        ? const DismissIntent()
+        : macText
+            ? _kMacSelectorIntents[selectorName]
+            : null;
+    if (intent != null && context != null) {
+      Actions.maybeInvoke(context, intent);
     }
   }
 

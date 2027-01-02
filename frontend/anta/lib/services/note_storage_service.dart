@@ -157,6 +157,8 @@ class NoteStorageService {
     return _repository.loadContent(noteId);
   }
 
+  /// Throws only where nothing was stored, so that whoever tries again makes no
+  /// second note of one text.
   Future<NoteMetadata> createNote({
     required String folderId,
     required String title,
@@ -180,6 +182,9 @@ class NoteStorageService {
     final shouldCompress = CompressionUtils.shouldCompress(content);
     final preview = NoteMetadata.generatePreview(content);
 
+    // Ahead of the write: a read that failed behind it would be told as a create
+    // that failed.
+    final shares = await _shares();
     final note = await _repository.createNote(
       folderId: folderId,
       title: title,
@@ -190,7 +195,7 @@ class NoteStorageService {
       label: label,
     );
 
-    return _toMetadata(note);
+    return metadataOf(note, _repository.shareCensus.known ?? shares);
   }
 
   /// Service-level entry point for the import pipeline. Performs the same
@@ -244,11 +249,16 @@ class NoteStorageService {
   /// without one, those of the census held now. Only a census dropped since
   /// (a share act, a sync run that touched folders) is read, once: a save
   /// never answers "not shared" for a note that is.
+  ///
+  /// With [onlyOver] the write is refused, null again, unless the note still
+  /// holds exactly that text: for a writer with nobody left to notice what it
+  /// would write over.
   Future<NoteMetadata?> updateNote({
     required String noteId,
     String? title,
     String? content,
     NoteMetadata? current,
+    String? onlyOver,
   }) async {
     await initialize();
 
@@ -296,6 +306,7 @@ class NoteStorageService {
       contentLength: newContentLength,
       isCompressed: newIsCompressed,
       content: content,
+      onlyOver: onlyOver,
     );
 
     if (updatedNote == null) return null;

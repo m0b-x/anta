@@ -5155,6 +5155,12 @@ abstract class AppLocalizations {
   /// **'All'**
   String get replaceAll;
 
+  /// What a screen reader says for the button labelled replaceAll, away from the Replace button beside it
+  ///
+  /// In en, this message translates to:
+  /// **'Replace all'**
+  String get replaceAllMatches;
+
   /// Message showing how many matches were replaced
   ///
   /// In en, this message translates to:
@@ -6558,6 +6564,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save failed'**
   String get saveStatusError;
+
+  /// Mac layout: a note in a column could not be written, so it was not replaced or closed
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save this note, so it stays open'**
+  String get noteKeptOpenUnsaved;
+
+  /// Snackbar when a note's unsaved text could not go to its note and was saved as a new one
+  ///
+  /// In en, this message translates to:
+  /// **'Your text was kept as a new note'**
+  String get noteTextKeptAsNew;
+
+  /// Mac: title of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Not everything is saved'**
+  String get quitUnsavedTitle;
+
+  /// Mac: text of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Some text couldn\'t be saved. If you quit now, it is lost.'**
+  String get quitUnsavedBody;
+
+  /// Mac: confirming button of the dialog at a quit with text that could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Quit anyway'**
+  String get quitAnyway;
 
   /// Section header for toolbar ratio adjuster
   ///

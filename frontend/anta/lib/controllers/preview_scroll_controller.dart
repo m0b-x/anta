@@ -49,6 +49,22 @@ class PreviewScrollController {
     _state?.scrollToProgress(value, animate: animate);
   }
 
+  /// Scrolls by a page, as Page Up and Page Down do in the text.
+  void scrollByPage({required bool forward}) {
+    _state?.scrollByPage(forward: forward);
+  }
+
+  /// Scrolls by a row, as an arrow does in a text that is only read.
+  void scrollByRow({required bool forward}) {
+    _state?.scrollByRow(forward: forward);
+  }
+
+  /// Shows the note's last row, where [scrollToBottom] stops at the chunk
+  /// before the last.
+  void scrollToEnd() {
+    _state?.scrollToEnd();
+  }
+
   /// Scrolls to the very top of the preview.
   void scrollToTop({bool animate = true}) {
     scrollToProgress(0.0, animate: animate);
@@ -84,6 +100,10 @@ class PreviewScrollController {
 
   /// Current visible line index (approximate).
   int get currentLineIndex => _state?.currentLineIndex ?? 0;
+
+  /// Whether the reader is still about where [scrollToLineIndex] brings them
+  /// for [line].
+  bool isNearLine(int line) => _state?.isNearLine(line) ?? false;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Progress tracking

@@ -22,6 +22,8 @@ class UnsavedWorkRegistry {
   /// that compare equal, and one leaving must not take the other's out.
   final Map<Object, UnsavedWorkFlush> _flushes = {};
 
+  final Map<Object, ValueGetter<bool>> _written = {};
+
   /// Adds [flush] to what [flushAll] waits for, until the returned function
   /// is called — from the owner's `dispose`, and safe to call twice.
   VoidCallback register(UnsavedWorkFlush flush) {
@@ -30,13 +32,53 @@ class UnsavedWorkRegistry {
     return () => _flushes.remove(key);
   }
 
+  /// [register] for an owner that can say whether all it holds is stored:
+  /// [isWritten] is what [hasUnwritten] asks it.
+  VoidCallback registerHolder(
+    UnsavedWorkFlush flush, {
+    required ValueGetter<bool> isWritten,
+  }) {
+    final leave = register(flush);
+    final key = Object();
+    _written[key] = isWritten;
+    return () {
+      leave();
+      _written.remove(key);
+    };
+  }
+
+  /// Whether ending the app now would lose something: asked after [flushAll],
+  /// which does not say what failed. An owner that cannot answer is taken to
+  /// hold something.
+  bool get hasUnwritten => _written.values.any((isWritten) {
+    try {
+      return !isWritten();
+    } catch (e, st) {
+      debugPrint('[UnsavedWorkRegistry] an owner did not answer: $e\n$st');
+      return true;
+    }
+  });
+
   /// Runs every registered flush, started in the order they registered, and
   /// completes when each has finished, failed or run out of
   /// [AppConstants.unsavedWorkFlushLimit].
   ///
+  /// Who registers while they run is waited for as well: a page disposed in
+  /// the middle of its flush hands what is left to another owner.
+  ///
   /// Never throws, and does not say what failed: an owner whose write failed
   /// still holds the work and reports it on its own surface.
-  Future<void> flushAll() => flushEach(_flushes.values);
+  Future<void> flushAll() async {
+    final asked = <Object>{};
+    while (true) {
+      final due = [
+        for (final MapEntry(:key, value: flush) in _flushes.entries)
+          if (asked.add(key)) flush,
+      ];
+      if (due.isEmpty) return;
+      await flushEach(due);
+    }
+  }
 }
 
 /// Runs [flushes] side by side, each given

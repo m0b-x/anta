@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_theme.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import 'automation_id.dart';
 import '../l10n/app_localizations.dart';
 
@@ -34,7 +35,7 @@ class NoteOverflowMenu extends StatelessWidget {
     required this.onShare,
     required this.onChart,
     required this.onDelete,
-    required this.onSettings,
+    this.onSettings,
     this.fromPartner = false,
     this.onCopyToMine,
   });
@@ -61,7 +62,10 @@ class NoteOverflowMenu extends StatelessWidget {
   final VoidCallback onChart;
 
   final VoidCallback onDelete;
-  final VoidCallback onSettings;
+
+  /// Null leaves the row out, on the Mac: Settings is in the sidebar and in
+  /// the menu bar there.
+  final VoidCallback? onSettings;
 
   /// A note the partner shares (share surfaces §6.13, D19): the entries that
   /// would write it or send it out — Edit title, Move, Label, Send a copy,
@@ -91,6 +95,9 @@ class NoteOverflowMenu extends StatelessWidget {
   ) {
     return PopupMenuButton<_NoteMenuAction>(
       icon: const Icon(Icons.more_vert),
+      // The padding a menu's button has of its own would leave it larger than
+      // the bar's others, which the Mac's theme sizes.
+      padding: MacLayout.active ? EdgeInsets.zero : const EdgeInsets.all(8),
       constraints: BoxConstraints.tightFor(width: AppTheme.menuWidth),
       onSelected: (action) {
         switch (action) {
@@ -111,7 +118,7 @@ class NoteOverflowMenu extends StatelessWidget {
           case _NoteMenuAction.delete:
             onDelete();
           case _NoteMenuAction.settings:
-            onSettings();
+            onSettings?.call();
         }
       },
       itemBuilder: (context) {
@@ -181,13 +188,15 @@ class NoteOverflowMenu extends StatelessWidget {
             color: writable ? colorScheme.error : null,
             enabled: writable,
           ),
-          PopupMenuDivider(height: AppTheme.menuDividerHeight),
-          _row(
-            colorScheme,
-            value: _NoteMenuAction.settings,
-            icon: Icons.settings_outlined,
-            label: l10n.settings,
-          ),
+          if (onSettings != null) ...[
+            PopupMenuDivider(height: AppTheme.menuDividerHeight),
+            _row(
+              colorScheme,
+              value: _NoteMenuAction.settings,
+              icon: Icons.settings_outlined,
+              label: l10n.settings,
+            ),
+          ],
         ];
       },
     );
@@ -219,43 +228,46 @@ class NoteOverflowMenu extends StatelessWidget {
       maxLines: FormMetrics.menuLabelLines,
       overflow: TextOverflow.ellipsis,
     );
-    final row = Row(
-      children: [
-        Icon(
-          icon,
-          size: AppTheme.menuIconSize,
-          // A disabled row's glyph dims with its label.
-          color: (color ?? colorScheme.onSurfaceVariant).withValues(
-            alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+    final row = Padding(
+      padding: FormMetrics.menuRowPadding,
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: AppTheme.menuIconSize,
+            // A disabled row's glyph dims with its label.
+            color: (color ?? colorScheme.onSurfaceVariant).withValues(
+              alpha: enabled ? 1 : FormMetrics.disabledOpacity,
+            ),
           ),
-        ),
-        SizedBox(width: FormMetrics.menuRowGap),
-        Expanded(
-          child: trailing == null
-              ? labelText
-              // The value sits on the row's end while both fit, and goes
-              // under the name at large text — a long folder name — rather
-              // than either being cut, as the folder menu's Sort row.
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: FormMetrics.menuRowGap,
-                  children: [
-                    labelText,
-                    Text(
-                      trailing,
-                      textAlign: TextAlign.end,
-                      maxLines: FormMetrics.menuLabelLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTheme.menuTrailingSize,
-                        color: colorScheme.onSurfaceVariant,
+          SizedBox(width: FormMetrics.menuRowGap),
+          Expanded(
+            child: trailing == null
+                ? labelText
+                // The value sits on the row's end while both fit, and goes
+                // under the name at large text — a long folder name — rather
+                // than either being cut, as the folder menu's Sort row.
+                : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: FormMetrics.menuRowGap,
+                    children: [
+                      labelText,
+                      Text(
+                        trailing,
+                        textAlign: TextAlign.end,
+                        maxLines: FormMetrics.menuLabelLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.menuTrailingSize,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-        ),
-      ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
     return PopupMenuItem<_NoteMenuAction>(
       value: value,

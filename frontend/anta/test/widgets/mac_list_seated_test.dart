@@ -53,14 +53,13 @@ void main() {
   /// A case at the window's usual size and at its smallest.
   void inTheList(
     String description,
-    Future<void> Function(WidgetTester tester, SeatedListHarness seated) body, {
-    bool seatsNotes = true,
-  }) {
+    Future<void> Function(WidgetTester tester, SeatedListHarness seated) body,
+  ) {
     for (final surface in const [Size(1280, 800), Size(700, 480)]) {
       testWidgets(
         '$description (${surface.width.round()} × ${surface.height.round()})',
         (tester) async {
-          final seated = SeatedListHarness(seatsNotes: seatsNotes);
+          final seated = SeatedListHarness();
           await seated.pump(tester, surface: surface);
           await body(tester, seated);
         },
@@ -213,16 +212,14 @@ void main() {
       }
     });
 
-    inTheList('today: a new note is a page over the window', (
-      tester,
-      seated,
-    ) async {
+    inTheList('a new note opens beside the list', (tester, seated) async {
       await seated.openFolder(tester, 'training');
       await tester.tap(_id(SemanticsIds.createNote));
       await settle(tester);
 
-      expect(_pagesOverWindow(), 1);
-      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(_pagesOverWindow(), 0);
+      expect(_stack(seated, ShellColumn.detail), hasLength(1));
+      expect(_stack(seated, ShellColumn.list), ['training']);
     });
 
     inTheList('a page deeper in the column has the way back in its bar', (
@@ -542,53 +539,67 @@ void main() {
     });
   });
 
-  group('a click on a note, with the app\'s own places', () {
-    inTheList(
-      seatsNotes: false,
-      'today: it is a page over the window; the list beneath reads nothing '
-      'when it leaves, and shows what it changed',
-      (tester, seated) async {
-        await seated.openFolder(tester, 'training');
-        seated.library.forgetReads();
-        await _openRow(tester, 'Session 45');
-        expect(_pagesOverWindow(), 1);
-        expect(_stack(seated, ShellColumn.detail), isEmpty);
-        seated.shell.navigator.pop();
-        await settle(tester);
-        expect(seated.library.folderReads, isEmpty);
-        expect(seated.library.noteReads, isEmpty);
+  group('a note opened over a page over the window', () {
+    Future<void> open(
+      WidgetTester tester,
+      SeatedListHarness seated,
+      String id, {
+      required String folderId,
+    }) async {
+      await _pushOverWindow(tester, seated);
+      unawaited(
+        AppNavigator.toNoteEditor(
+          seated.shell.navigator.context,
+          folderId: folderId,
+          noteId: id,
+          metadata: seated.library.notes[id],
+        ),
+      );
+      await settle(tester);
+      expect(_pagesOverWindow(), 2);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+    }
 
-        await _openRow(tester, 'Session 45');
-        seated.library.retitle('s45', 'Renamed');
-        await settle(tester);
-        seated.shell.navigator.pop();
-        await settle(tester);
-        expect(find.widgetWithText(NoteRow, 'Renamed'), findsOneWidget);
-      },
-    );
+    Future<void> leave(WidgetTester tester, SeatedListHarness seated) async {
+      seated.shell.navigator
+        ..pop()
+        ..pop();
+      await settle(tester);
+      expect(_pagesOverWindow(), 0);
+    }
 
-    inTheList(
-      seatsNotes: false,
-      'today: All notes under it reads once when it leaves, and only what '
-      'changed meanwhile',
-      (tester, seated) async {
-        await seated.openAllNotes(tester);
-        await _openRow(tester, 'January');
-        seated.library.forgetReads();
-        seated.shell.navigator.pop();
-        await settle(tester);
-        expect(seated.library.noteReads, isEmpty);
+    inTheList('has the list beneath read nothing when it leaves, and show what '
+        'it changed', (tester, seated) async {
+      await seated.openFolder(tester, 'training');
+      seated.library.forgetReads();
+      await open(tester, seated, 's45', folderId: 'training');
+      await leave(tester, seated);
+      expect(seated.library.folderReads, isEmpty);
+      expect(seated.library.noteReads, isEmpty);
 
-        await _openRow(tester, 'January');
-        seated.library.retitle('m1', 'February');
-        await settle(tester);
-        expect(seated.library.noteReads, isEmpty);
-        seated.shell.navigator.pop();
-        await settle(tester);
-        expect(_notesRead(seated), ['all 1×20']);
-        expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
-      },
-    );
+      await open(tester, seated, 's45', folderId: 'training');
+      seated.library.retitle('s45', 'Renamed');
+      await settle(tester);
+      await leave(tester, seated);
+      expect(find.widgetWithText(NoteRow, 'Renamed'), findsOneWidget);
+    });
+
+    inTheList('has All notes read once when it leaves, and only what changed '
+        'meanwhile', (tester, seated) async {
+      await seated.openAllNotes(tester);
+      seated.library.forgetReads();
+      await open(tester, seated, 'm1', folderId: 'money');
+      await leave(tester, seated);
+      expect(seated.library.noteReads, isEmpty);
+
+      await open(tester, seated, 'm1', folderId: 'money');
+      seated.library.retitle('m1', 'February');
+      await settle(tester);
+      expect(seated.library.noteReads, isEmpty);
+      await leave(tester, seated);
+      expect(_notesRead(seated), ['all 1×20']);
+      expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
+    });
   });
 
   group('a folder below the sidebar\'s levels, asked for where no notes list '
@@ -1093,6 +1104,76 @@ void main() {
     });
   });
 
+  group('the note that is open, by its row', () {
+    Future<void> act(WidgetTester tester, String name, String action) async {
+      await SeatedListHarness.openRowMenu(
+        tester,
+        find.widgetWithText(NoteRow, name),
+      );
+      await tester.tap(_id(action));
+      await settle(tester);
+    }
+
+    inTheList('renamed there, has its new title beside it', (
+      tester,
+      seated,
+    ) async {
+      await seated.openFolder(tester, 'money');
+      await _openRow(tester, 'January');
+      await act(tester, 'January', SemanticsIds.rowActionRename);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(EditableText),
+        ),
+        'February',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+
+      expect(find.widgetWithText(NoteRow, 'February'), findsOneWidget);
+      expect(
+        tester.widget<NoteAppBar>(find.byType(NoteAppBar)).title,
+        'February',
+      );
+      expect(_stack(seated, ShellColumn.detail), ['m1']);
+    });
+
+    inTheList('deleted there, leaves nothing beside a list that has the keys', (
+      tester,
+      seated,
+    ) async {
+      final money = await seated.openFolder(tester, 'money');
+      await _openRow(tester, 'January');
+      await act(tester, 'January', SemanticsIds.rowActionDelete);
+      await tester.tap(find.text(l10n.delete).last);
+      await settle(tester);
+
+      expect(seated.library.notes, isNot(contains('m1')));
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(_stack(seated, ShellColumn.list), ['money']);
+      expect(money.mounted, isTrue);
+      expect(_hasKeys(money), isTrue);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
+    });
+
+    inTheList('deleted with a selection, closes, and one beside it stays', (
+      tester,
+      seated,
+    ) async {
+      await seated.openFolder(tester, 'training');
+      await _openRow(tester, 'Session 45');
+      seated.library.noteStorage.deleteNotes(['s44', 's43']);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), ['s45']);
+
+      seated.library.noteStorage.deleteNotes(['s42', 's45']);
+      await settle(tester);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(find.widgetWithText(NoteRow, 'Session 41'), findsOneWidget);
+    });
+  });
+
   group('deleting the folder that is shown', () {
     Future<void> delete(WidgetTester tester) async {
       await tester.tap(find.byType(FolderOverflowMenu));
@@ -1117,17 +1198,20 @@ void main() {
       expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
-    inTheList('today: a note of it stays open beside the list', (
+    inTheList('a note of it that is open closes with it, and the list stays', (
       tester,
       seated,
     ) async {
-      await seated.openFolder(tester, 'winter');
+      final winter = await seated.openFolder(tester, 'winter');
       await _openRow(tester, 'Week 1');
       await _openRow(tester, 'Deload');
       await delete(tester);
 
-      expect(_stack(seated, ShellColumn.detail), ['d1']);
-      expect(find.byType(OptimizedNoteEditorPage), findsOneWidget);
+      expect(_stack(seated, ShellColumn.detail), isEmpty);
+      expect(find.byType(OptimizedNoteEditorPage), findsNothing);
+      expect(_stack(seated, ShellColumn.list), ['winter']);
+      expect(winter.mounted, isTrue);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
     });
 
     inTheList('a section\'s own gives way to Root, here or deleted from '
@@ -1958,25 +2042,26 @@ void main() {
     });
 
     inTheList(
-      seatsNotes: false,
       'is not the only way back: a note over the window opens its folder in '
       'the column',
       (tester, seated) async {
         final all = await seated.openAllNotes(tester);
         for (final (note, inList) in [
-          ('Session 45', ['training']),
-          ('Deload', ['allNotes', 'week']),
+          ('s45', ['training']),
+          ('d1', ['allNotes', 'week']),
         ]) {
           if (!all.mounted) await seated.openAllNotes(tester);
-          seated.library.retitle(note == 'Deload' ? 'd1' : 's45', note);
-          await settle(tester);
-          await tester.scrollUntilVisible(
-            find.text(note),
-            200,
-            scrollable: find.byType(Scrollable).last,
+          await _pushOverWindow(tester, seated);
+          unawaited(
+            AppNavigator.toNoteEditor(
+              seated.shell.navigator.context,
+              folderId: inList.last,
+              noteId: note,
+              metadata: seated.library.notes[note],
+            ),
           );
-          await _openRow(tester, note);
-          expect(_pagesOverWindow(), 1);
+          await settle(tester);
+          expect(_pagesOverWindow(), 2);
           unawaited(
             AppNavigator.popToFolder(
               tester.element(find.byType(OptimizedNoteEditorPage)),

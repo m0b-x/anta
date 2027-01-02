@@ -170,6 +170,21 @@ class AppDialogs {
     return discard ?? false;
   }
 
+  /// Asks before a quit of the Mac app that would lose text no write could
+  /// store. Returns `true` to quit. Red, unlike [confirmDiscard]: there the
+  /// user gives up what they are looking at, here a note they may believe
+  /// saved.
+  static Future<bool> confirmQuitAnyway(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return confirm(
+      context,
+      title: l10n.quitUnsavedTitle,
+      content: l10n.quitUnsavedBody,
+      confirmText: l10n.quitAnyway,
+      isDestructive: true,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // 2) Text Input
   // ---------------------------------------------------------------------------

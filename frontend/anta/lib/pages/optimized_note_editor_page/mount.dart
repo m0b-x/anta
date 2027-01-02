@@ -17,6 +17,7 @@ mixin _NoteEditorMount on _NoteEditorInputs {
   void _onEditorSettingsChanged() {
     if (!mounted) return;
     final settings = _editorSettings.value;
+    if (!settings.canPreview) _handKeysOver(toPreview: false, isAsked: false);
     setState(() {
       // The preview just became unreachable while the user was looking at
       // it — the only mode change a settings load may force. On the first
@@ -53,13 +54,16 @@ mixin _NoteEditorMount on _NoteEditorInputs {
   ///
   /// The first run also opens the render half of the mount gate — in a
   /// `finally`, so a read that throws still lets the editor mount rather
-  /// than leaving the page blank for good. The two resolved settings are
-  /// independent reads and run side by side.
+  /// than leaving the page blank for good. One does where the database closes
+  /// under it. The two resolved settings are independent reads and run side by
+  /// side.
   Future<void> _reloadSettings() async {
     try {
       await _editorSettings.reload();
       if (!mounted) return;
       await Future.wait([_refreshMoneyConfig(), _refreshColorPalette()]);
+    } catch (e, st) {
+      debugPrint('[NoteEditor] settings not read: $e\n$st');
     } finally {
       if (!_renderConfigLoaded && mounted) {
         setState(() => _renderConfigLoaded = true);
@@ -88,6 +92,7 @@ mixin _NoteEditorMount on _NoteEditorInputs {
     if (_isLoading) return;
     _position.contentReady();
     _applyTargetHeadingOnce();
+    _showHeadingAsked();
     _focusNewNoteOnce();
   }
 
@@ -107,6 +112,39 @@ mixin _NoteEditorMount on _NoteEditorInputs {
       index: line,
       offset: 0,
     );
+    _editorScrollController.makeCenterIfInvisibleOnLayout(
+      CodeLinePosition(index: line, offset: 0),
+    );
+  }
+
+  /// The note was asked for while this page of it is in the column, which the
+  /// shell has brought in front: a link's heading is on [askedFor] then, a
+  /// page that never mounts. An ask without one leaves the page as it was.
+  ///
+  /// Looked for once the way back has read the note again, which may have
+  /// changed under the page above.
+  Future<void> _onAskedAgain(Widget askedFor) async {
+    final ask = ++_headingAsks;
+    _headingAsked = null;
+    if (askedFor is! OptimizedNoteEditorPage) return;
+    if (askedFor.targetHeading == null) return;
+    await _reread;
+    if (!mounted || ask != _headingAsks) return;
+    _headingAsked = askedFor.targetHeading;
+    if (!_isLoading) _showHeadingAsked();
+  }
+
+  /// Scrolls to [_headingAsked] and leaves the caret, as a link to a heading
+  /// of the note it stands in does ([_NoteEditorTaps._centreHeading]). In the
+  /// next layout, for the text may be new and the page was not on screen. A
+  /// page covered again by now has been left, and does not jump later.
+  void _showHeadingAsked() {
+    final heading = _headingAsked;
+    if (heading == null) return;
+    _headingAsked = null;
+    if (_showPreview || !_isShown) return;
+    final line = _headingLine(heading);
+    if (line < 0) return;
     _editorScrollController.makeCenterIfInvisibleOnLayout(
       CodeLinePosition(index: line, offset: 0),
     );

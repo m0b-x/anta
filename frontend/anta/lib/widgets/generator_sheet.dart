@@ -12,6 +12,7 @@ import '../constants/markdown_bar_metrics.dart';
 import '../constants/markdown_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/custom_markdown_shortcut.dart';
@@ -190,16 +191,116 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final colorScheme = Theme.of(context).colorScheme;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
     );
-    // What the header leaves of the sheet above the keyboard.
-    final room =
-        MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor -
-        _chromeHeight -
-        clearance;
+    final header = Column(
+      key: _chromeKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [const FormSheetHandle(), _buildHeader(l10n)],
+    );
+    final Widget chrome;
+    final List<Widget> body;
+    if (MacLayout.active) {
+      chrome = header;
+      // A panel's height is its own, so what the header leaves of it is read
+      // where it is laid out: no frame of a window being resized, or of a
+      // zoom, is built for the room of the one before.
+      body = [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final form = _layOut(
+                context,
+                room: constraints.maxHeight - clearance,
+                clearance: clearance,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildUnderHairline([?form.pinned]),
+                  ...form.body,
+                ],
+              );
+            },
+          ),
+        ),
+      ];
+    } else {
+      final form = _layOut(
+        context,
+        // What the header leaves of the sheet above the keyboard.
+        room:
+            MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor -
+            _chromeHeight -
+            clearance,
+        clearance: clearance,
+      );
+      chrome = _buildUnderHairline([header, ?form.pinned]);
+      body = form.body;
+    }
+    return FormSheetFrame(
+      onLeave: () async => _leave(),
+      isClean: () => true,
+      onDismiss: _leave,
+      primaryAction: () => _insert,
+      chrome: chrome,
+      body: body,
+    );
+  }
+
+  /// Leaves with what to insert; null while there is nothing to.
+  VoidCallback? get _insert => _plan.isEmpty ? null : () => _leave(_request);
+
+  /// Why Insert is held, null while it is not.
+  String? _emptyReasonIn(AppLocalizations l10n) => !_plan.isEmpty
+      ? null
+      : _config.weekdays.isEmpty
+      ? l10n.weeklyDaysHint
+      : l10n.generatorNoDates;
+
+  /// What stays in place over the scrolled form, and the line that says the
+  /// form has gone under it.
+  Widget _buildUnderHairline(List<Widget> children) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Stack(
+      // Of nothing at all it is as high as nothing, and the line is drawn over
+      // the header's last pixel all the same.
+      clipBehavior: Clip.none,
+      children: [
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _hairline.scrolled,
+            builder: (context, scrolled, _) => IgnorePointer(
+              child: Container(
+                height: RowMetrics.dividerThickness,
+                color: scrolled ? colorScheme.rowDivider : Colors.transparent,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The form in [room], which it shares with the preview pinned over it and
+  /// with what stands under it while a text is typed.
+  ({Widget? pinned, List<Widget> body}) _layOut(
+    BuildContext context, {
+    required double room,
+    required double clearance,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
     final typing = _focusedText;
     final dock = _dockFor(typing, room);
     final dockHeight = _GeneratorRows._dockHeight(dock);
@@ -212,55 +313,14 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
             _GeneratorPreview.heightIn(context) -
             _previewPadding.vertical >=
         FormMetrics.generatorPinnedMinBody(MediaQuery.textScalerOf(context));
-    final emptyReason = !_plan.isEmpty
-        ? null
-        : _config.weekdays.isEmpty
-        ? l10n.weeklyDaysHint
-        : l10n.generatorNoDates;
     final preview = _GeneratorPreview(
       content: _preview,
       isCut: _preview.isCut || _countPast,
       maxLines: widget.maxLines,
-      emptyReason: emptyReason,
+      emptyReason: _emptyReasonIn(l10n),
     );
-    return FormSheetFrame(
-      onLeave: () async => _leave(),
-      isClean: () => true,
-      onDismiss: _leave,
-      chrome: Stack(
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Column(
-                key: _chromeKey,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const FormSheetHandle(),
-                  _buildHeader(l10n, emptyReason),
-                ],
-              ),
-              if (pinned) Padding(padding: _previewPadding, child: preview),
-            ],
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _hairline.scrolled,
-              builder: (context, scrolled, _) => IgnorePointer(
-                child: Container(
-                  height: RowMetrics.dividerThickness,
-                  color: scrolled ? colorScheme.rowDivider : Colors.transparent,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return (
+      pinned: pinned ? Padding(padding: _previewPadding, child: preview) : null,
       body: [
         Expanded(
           child: _hairline.watch(
@@ -300,7 +360,7 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
     vertical: FormMetrics.bodyTop,
   );
 
-  Widget _buildHeader(AppLocalizations l10n, String? emptyReason) {
+  Widget _buildHeader(AppLocalizations l10n) {
     return FormSheetHeader(
       leadingIcon: Icons.close_rounded,
       leadingTooltip: l10n.cancel,
@@ -313,9 +373,9 @@ class _GeneratorSheetState extends _GeneratorDraft with _GeneratorRows {
         identifier: SemanticsIds.generatorInsert,
         // A held Insert says why to a screen reader.
         child: Semantics(
-          hint: emptyReason,
+          hint: _emptyReasonIn(l10n),
           child: FilledButton(
-            onPressed: _plan.isEmpty ? null : () => _leave(_request),
+            onPressed: _insert,
             child: Text(
               l10n.generatorInsert,
               maxLines: 1,

@@ -22,6 +22,38 @@ import '../goldens/support/golden_fonts.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('every offset of a source lies in the line it is written in, the last '
+      'one too where no line break ends it', () {
+    for (final source in const [
+      '',
+      'one',
+      'one\n',
+      'one\ntwo',
+      'one\ntwo\n',
+      '\n',
+      '\n\n',
+      '\n\none',
+      'one\n\nthree',
+    ]) {
+      final builder = _builder(_Calls())..prepare(source);
+      final ends = source.endsWith('\n');
+      final lines = source.split('\n');
+      if (ends) lines.removeLast();
+      var start = 0;
+      for (final (index, line) in lines.indexed) {
+        final isLast = index == lines.length - 1;
+        final end = start + line.length + (isLast && !ends ? 0 : 1);
+        expect(builder.getLineOffsetRange(index), [start, end]);
+        for (var offset = start; offset < end; offset++) {
+          expect(builder.getLineIndexForOffset(offset), index);
+        }
+        start = end;
+      }
+      expect(start, source.length);
+      expect(builder.getLineIndexForOffset(source.length), lines.length - 1);
+    }
+  });
+
   group('nested tap zones', () {
     test('a ghost inside link text keeps its own tap', () {
       final calls = _Calls();
@@ -1145,6 +1177,52 @@ void main() {
       box.onTap!();
 
       expect(taps, [(2, 5, true)], reason: 'never ticked to [x]');
+    });
+
+    test('a box, a ghost and an amount answer no tap once another text is '
+        'prepared elsewhere', () {
+      final taps = <int>[];
+      LineBasedMarkdownBuilder of(String source) {
+        final builder = LineBasedMarkdownBuilder(
+          style: _style,
+          moneyConfig: const MoneyDisplayConfig(enabled: true),
+          onCheckboxTap: (start, end, checked) => taps.add(start),
+          onGhostTap: (start, end) => taps.add(start),
+          onMoneyTap: taps.add,
+        )..prepare(source);
+        addTearDown(builder.dispose);
+        return builder;
+      }
+
+      const plain = '- [ ] warm-up';
+      const quoted = '> - [ ] warm-up';
+      const ghost = 'a {{weight}}';
+      const balance = r'$$ left';
+      final builders = [of(plain), of(quoted), of(ghost), of(balance)];
+      final row =
+          builders[0].buildLine(plain, 0).children!.single as WidgetSpan;
+      final styled = (row.child as Padding).child! as DefaultTextStyle;
+      final box = (styled.child as Row).children.first as GestureDetector;
+      final quotedLine = builders[1].buildLine(quoted, 0);
+      final ghostLine = builders[2].buildLine(ghost, 0);
+      final amount = _leaves(
+        builders[3].buildLine(balance, 0),
+      ).map((leaf) => leaf.recognizer).whereType<TapGestureRecognizer>().single;
+      void tapAll() {
+        box.onTap!();
+        _fire(quotedLine, '☐ ');
+        _fire(ghostLine, 'weight');
+        amount.onTap!();
+      }
+
+      tapAll();
+      expect(taps, [2, 4, 2, 0]);
+      taps.clear();
+      for (final builder in builders) {
+        builder.dispose();
+      }
+      tapAll();
+      expect(taps, isEmpty);
     });
 
     test('a bracketed link after a bullet stays a link', () {

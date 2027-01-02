@@ -61,8 +61,8 @@ window key cmd+a
 wait "3 selected" --nth 1
 key escape --wait-gone id:selection-cancel
 
-# From the last row up to Money, into it and to its note. An arrow alone ends
-# the selection and goes on.
+# From the last row up to Money, into it and to its note, which opens beside the
+# list. An arrow alone ends the selection and goes on.
 click "Training" --nth 1 --mod cmd --wait id:selection-cancel
 key up --wait-gone id:selection-cancel
 shot 43_ring
@@ -72,12 +72,11 @@ key down --wait-gone id:selection-cancel
 key enter --wait "January"
 key down
 key enter --wait id:editor-body
-tap id:nav-back --wait-gone id:editor-body
 
-# Delete asks, and leaves the list without its one row. It takes only a row that
-# is seen to have the keys, and the tap took the ring away.
-key down
+# The keys are still the list's. Delete asks, leaves the list without its one
+# row, and the note beside it goes too.
 key meta+backspace --wait id:sheet-confirm
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 wait "January" --gone
+wait id:editor-body --gone
 errors --strict

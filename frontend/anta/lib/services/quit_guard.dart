@@ -83,7 +83,23 @@ class QuitGuard {
   ///
   /// Without a limit, for a question waits for its user. A second quit
   /// meanwhile is refused and shows the question again.
-  Future<bool> mayQuit() async {
+  Future<bool> mayQuit() => _askAlone(_askForms);
+
+  /// Puts [question], which is no form's, to the user under the rules of
+  /// [mayQuit]: a second quit does not raise it again, and [force] passes it.
+  /// One that cannot be put, and so throws, lets the quit through: it would
+  /// fail the next time too, and leave only Force Quit.
+  Future<bool> ask(AsyncValueGetter<bool> question) => _askAlone(() async {
+    try {
+      await _window.show();
+      return await question();
+    } catch (e, st) {
+      _report(e, st, 'while asking whether to quit with work unwritten');
+      return true;
+    }
+  });
+
+  Future<bool> _askAlone(AsyncValueGetter<bool> question) async {
     if (_forced.isCompleted) return true;
     if (_asking) {
       await _window.show();
@@ -91,7 +107,7 @@ class QuitGuard {
     }
     _asking = true;
     try {
-      return await Future.any([_askForms(), _forced.future]);
+      return await Future.any([question(), _forced.future]);
     } finally {
       _asking = false;
     }
@@ -125,17 +141,20 @@ class QuitGuard {
       return true;
     } catch (e, st) {
       _forms.remove(asked);
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: e,
-          stack: st,
-          library: 'anta quit',
-          context: ErrorDescription('while asking a form whether to quit'),
-        ),
-      );
+      _report(e, st, 'while asking a form whether to quit');
       return false;
     }
   }
+
+  static void _report(Object error, StackTrace stack, String context) =>
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'anta quit',
+          context: ErrorDescription(context),
+        ),
+      );
 
   /// Says no where the quit put no question that would say why: the window has
   /// come forward with what is in the way, and the system's alert sounds.

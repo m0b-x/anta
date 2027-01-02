@@ -452,7 +452,8 @@ void main() {
       expect(pair.gateway.rowsOf(pair.space, 'notes').keys, contains(copy.id));
     });
 
-    test('a page that rolls back hands its copy to no afterPage', () async {
+    test('a page that rolls back hands its copy to no afterPage, and says '
+        'that it did', () async {
       a().hooks.clear();
       String? filed;
       a().hooks.onConflict = (conflict) async {
@@ -474,6 +475,8 @@ void main() {
           for (final row in rows) row.rowKey,
       ], isNot(contains(filed)));
       expect(await a().db.noteDao.getNoteById(filed!), isNull);
+      expect(a().hooks.calls, contains('rolled back:notes'));
+      expect(a().hooks.calls, isNot(contains('after:notes')));
     });
   });
 

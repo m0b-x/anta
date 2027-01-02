@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/markdown_constants.dart';
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/utils/line_based_markdown_builder.dart';
 import 'package:anta/utils/markdown_callout_syntax.dart';
 import 'package:anta/utils/markdown_color_syntax.dart';
@@ -253,6 +254,24 @@ void main() {
       final marker = dimmedContrast(MarkdownConstants.syntaxMarkerAlpha, g);
       expect(typed, greaterThan(hint), reason: 'typed > hint on ${g.name}');
       expect(hint, greaterThan(marker), reason: 'hint > marker on ${g.name}');
+    }
+  });
+
+  test('the Mac\'s current find match in the preview reads, and stands out '
+      'from the others and from the page', () {
+    MacLayout.debugActive = true;
+    addTearDown(() => MacLayout.debugActive = null);
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      final style = LineMarkdownStyle.fromTheme(theme, 16);
+      final page = theme.colorScheme.surface;
+      final ground = Color.alphaBlend(style.currentHighlightColor, page);
+      expect(
+        _contrast(style.currentHighlightTextColor!, ground),
+        greaterThanOrEqualTo(bodyContrast),
+      );
+      for (final beside in [style.highlightColor, page]) {
+        expect(_contrast(ground, beside), greaterThanOrEqualTo(minContrast));
+      }
     }
   });
 

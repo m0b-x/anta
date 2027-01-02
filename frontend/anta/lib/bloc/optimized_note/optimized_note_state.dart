@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import '../../models/note_metadata.dart';
 
@@ -98,7 +100,12 @@ final class OptimizedNoteContentLoaded extends OptimizedNoteState {
 final class OptimizedNoteCreated extends OptimizedNoteState {
   final NoteMetadata metadata;
 
-  const OptimizedNoteCreated({required this.metadata});
+  /// The completer of the `CreateOptimizedNote` this answers, by which the
+  /// page that asked knows its own note from another's: one bloc serves every
+  /// editor on a route. Null for a create nobody waits for.
+  final Completer<NoteMetadata?>? request;
+
+  const OptimizedNoteCreated({required this.metadata, this.request});
 
   @override
   List<Object?> get props => [metadata];
@@ -110,8 +117,8 @@ final class OptimizedNoteError extends OptimizedNoteState {
   final String? folderId;
   final NoteErrorType errorType;
 
-  /// The note a [NoteErrorType.notFound] load asked for, so the one editor
-  /// that asked can tell its answer from another's.
+  /// The note that could not be loaded, so the one editor that asked can tell
+  /// its answer from another's. Null for what failed otherwise.
   final String? noteId;
 
   const OptimizedNoteError(

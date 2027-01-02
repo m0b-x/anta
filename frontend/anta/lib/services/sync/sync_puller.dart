@@ -1402,6 +1402,11 @@ class _Puller {
       // for the commit (R65) — and the seed only has to cover the rows.
       final highest = advance;
       if (highest != null) await db.persistStamp(highest);
+    }).onError<Object>((error, stack) {
+      // Before the failure goes up: an editor that took a copy on waits to
+      // hear of the page, and nothing is announced for this one.
+      _e._hooks.pageRolledBack(name);
+      Error.throwWithStackTrace(error, stack);
     });
     final stamp = advance;
     // Only the in-memory advance is left out here; the seed went in with the

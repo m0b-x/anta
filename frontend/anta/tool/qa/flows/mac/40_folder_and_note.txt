@@ -1,22 +1,23 @@
 # From Root to a note and back.
 # - The folder is a list beside the sidebar, in Root's place, and Root is
 #   picked in the sidebar again: a section has no way back.
-# - The note is a page over the window today, so the sidebar is away while it
-#   is open, and its way back is its own.
+# - The note is beside that list, in the detail column, which is empty before
+#   it. It has no way back either, and a back asked of it leaves it alone; the
+#   section picked next takes it along.
 # - The sidebar has every folder's name first, so a second match is a row of
 #   the list: Root's has one for Training, Money's has none.
 tap id:sidebar-root --wait id:create-folder
 tap "Money" --nth 1 --wait "January"
-expect id:sidebar-list id:shell-list id:shell-detail id:create-note "Training" --absent id:nav-back --absent id:shell-list-back
+expect id:sidebar-list id:shell-list id:shell-detail id:create-note "Training" --absent id:nav-back --absent id:shell-list-back --absent id:editor-body
 wait "Training" --nth 1 --gone
 shot 40_folder
 tap "January" --wait id:editor-body
-expect id:nav-back --absent id:sidebar-list --absent id:create-note
+expect "# January" id:sidebar-list id:shell-list id:create-note --absent id:nav-back --absent id:shell-detail-back
 shot 40_note
-tap id:nav-back --wait-gone id:editor-body
-expect "January" id:create-note id:sidebar-list --absent id:nav-back
+key back
+expect "# January" id:editor-body id:sidebar-list id:create-note
 tap id:sidebar-root
 wait "Training" --nth 1
 wait "Money" --nth 1
-expect id:create-folder --absent "January"
+expect id:create-folder id:create-note id:shell-detail --absent "January" --absent id:editor-body
 errors --strict

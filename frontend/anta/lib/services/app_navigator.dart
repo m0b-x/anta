@@ -1952,11 +1952,16 @@ abstract final class AppNavigator {
   ///
   /// Under a page or a sheet that may not go ([_mayUncover]) the live editor
   /// stays as it is, for what a push would open over them is a second one.
+  ///
+  /// So too for one in a column of the Mac's shell, which [rootPush] finds
+  /// again there. A note the shell does not have is seated in it, where what
+  /// lies over the window may go, and opens over that otherwise.
   static Future<void> toNoteFromPlatform({
     required String folderId,
     required String noteId,
     NoteMetadata? metadata,
   }) {
+    final place = NavDestination.note(noteId: noteId, folderId: folderId);
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
@@ -1972,6 +1977,15 @@ abstract final class AppNavigator {
         }
         return Future<void>.value();
       }
+      if (shell case final shell?) {
+        final isSeated = ShellColumn.values
+            .expand(shell.stackOf)
+            .any((entry) => place.isSamePlaceAs(entry.destination));
+        if (isSeated && !_mayUncover(routes, routes.indexWhere(shell.isHome))) {
+          return Future<void>.value();
+        }
+        _uncoverShell(navigator, routes);
+      }
     }
     return rootPush<void>(
       OptimizedNoteEditorPage(
@@ -1979,7 +1993,7 @@ abstract final class AppNavigator {
         noteId: noteId,
         metadata: metadata,
       ),
-      destination: NavDestination.note(noteId: noteId, folderId: folderId),
+      destination: place,
     );
   }
 

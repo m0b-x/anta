@@ -14,6 +14,7 @@ class CodeEditorStyle {
     this.selectionColor,
     this.highlightColor,
     this.currentHighlightColor,
+    this.currentHighlightBorder,
     this.cursorColor,
     this.cursorWidth,
     this.cursorLineColor,
@@ -121,6 +122,11 @@ class CodeEditorStyle {
   /// match. Null paints it like the rest.
   final Color? currentHighlightColor;
 
+  /// A line around the match a find session has selected, over its
+  /// [currentHighlightColor]: for a pair of grounds only their hue tells
+  /// apart. Null draws none.
+  final BorderSide? currentHighlightBorder;
+
   /// The color of the cursor.
   ///
   /// The cursor indicates the current location of text insertion point in
@@ -199,15 +205,28 @@ class CodeEditorStyle {
 /// (label + tap action) under the text field, and a tap on such a node
 /// runs [shouldIntercept] followed by [onTap] — the same pair a pointer
 /// tap produces. Leave it null to contribute no child nodes at all.
+/// [wouldIntercept] is [shouldIntercept] asked by a mouse that only moves
+/// over the text: it says whether a press there would be claimed and must
+/// leave no trace, since it comes with every movement. The pointer is a
+/// hand where it answers true. Left null, the whole text shows the I-beam.
 class CodeEditorTapInterceptor {
   final bool Function(CodeLinePosition position) shouldIntercept;
   final void Function(CodeLinePosition position) onTap;
   final List<CodeEditorSemanticsZone> Function(int lineIndex)? zonesOf;
+  final bool Function(CodeLinePosition position)? wouldIntercept;
+
+  /// Whether a press is offered for interception only where it is on drawn
+  /// text. Off, a press in a margin, above the first line or past a row's
+  /// end is offered with the nearest position, which suits a finger; a
+  /// margin a hand wide must not toggle the box beside it.
+  final bool overTextOnly;
 
   const CodeEditorTapInterceptor({
     required this.shouldIntercept,
     required this.onTap,
     this.zonesOf,
+    this.wouldIntercept,
+    this.overTextOnly = false,
   });
 }
 
@@ -314,6 +333,9 @@ class CodeEditor extends StatefulWidget {
     this.commentFormatter,
     this.tapInterceptor,
     this.lineSwipeHandler,
+    this.macText = false,
+    this.keepsPlaceThroughZoom = false,
+    this.keepsFindSelection = false,
   }) : assert(indicatorBuilder != null ||
             (indicatorBuilder == null && sperator == null));
 
@@ -453,6 +475,28 @@ class CodeEditor extends StatefulWidget {
   /// line action. See [CodeEditorLineSwipeHandler].
   final CodeEditorLineSwipeHandler? lineSwipeHandler;
 
+  /// Whether the text answers a mouse and a keyboard as a Mac's own text
+  /// does. A third click takes the paragraph, a drag after two or three
+  /// clicks goes on by the word or the paragraph, a run of clicks may take
+  /// [kMacClickInterval] between two, and a secondary click outside the
+  /// selection selects what is under it. The system's key bindings are
+  /// answered (⌃A, ⌃K, ⌃Y, ⌃⇥ …), the page keys go by what is seen, and ⌘←,
+  /// ⌘→ and ⌘⌫ stop at the edge of the drawn row. Off, which is the default,
+  /// the clicks and the keys of every desktop stay as they are. A phone never
+  /// asks.
+  final bool macText;
+
+  /// Whether the row at the top of the view stays there when the text's
+  /// style takes another height, as a zoom or a step of the font makes it.
+  /// Off, which is the default, the scroll offset stays and the rows move
+  /// under it.
+  final bool keepsPlaceThroughZoom;
+
+  /// Whether the match find stands at stays selected when its session ends,
+  /// as a Mac's own text leaves it. Off, which is the default, the caret goes
+  /// to the start of it.
+  final bool keepsFindSelection;
+
   @override
   State<StatefulWidget> createState() => _CodeEditorState();
 }
@@ -466,6 +510,7 @@ class _CodeEditorState extends State<CodeEditor> {
   late CodeScrollController _scrollController;
   late CodeFindController _findController;
   late CodeChunkController _chunkController;
+  final _CodeMacKeys _macKeys = _CodeMacKeys();
 
   final LayerLink _startHandleLayerLink = LayerLink();
   final LayerLink _endHandleLayerLink = LayerLink();
@@ -493,6 +538,7 @@ class _CodeEditorState extends State<CodeEditor> {
       focusNode: _focusNode,
       readOnly: widget.readOnly ?? false,
       autocompleteSymbols: widget.autocompleteSymbols ?? true,
+      macText: widget.macText,
     );
     _inputController.bindEditor(_editorKey);
 
@@ -629,6 +675,7 @@ class _CodeEditorState extends State<CodeEditor> {
     if (oldWidget.autocompleteSymbols != widget.autocompleteSymbols) {
       _inputController.autocompleteSymbols = widget.autocompleteSymbols ?? true;
     }
+    _inputController.macText = widget.macText;
     super.didUpdateWidget(oldWidget);
   }
 
@@ -667,6 +714,7 @@ class _CodeEditorState extends State<CodeEditor> {
           selectionTheme.selectionColor ??
           theme.colorScheme.primary.withValues(alpha: 0.4),
       currentHighlightColor: widget.style?.currentHighlightColor,
+      currentHighlightBorder: widget.style?.currentHighlightBorder,
       cursorColor: widget.style?.cursorColor ??
           selectionTheme.cursorColor ??
           theme.colorScheme.primary,
@@ -707,6 +755,9 @@ class _CodeEditorState extends State<CodeEditor> {
       semanticsZonesOf:
           widget.tapInterceptor?.zonesOf == null ? null : _semanticsZonesOf,
       onSemanticsPerformZone: _handleSemanticsPerformZone,
+      tapInterceptor: widget.tapInterceptor,
+      keepsPlaceThroughZoom: widget.keepsPlaceThroughZoom,
+      keepsFindSelection: widget.keepsFindSelection,
     );
     final Widget detector = _CodeSelectionGestureDetector(
         controller: _editingController,
@@ -716,6 +767,7 @@ class _CodeEditorState extends State<CodeEditor> {
         behavior: HitTestBehavior.translucent,
         editorKey: _editorKey,
         tapInterceptor: widget.tapInterceptor,
+        macText: widget.macText,
         // A swipe is an edit, so a read-only editor never offers one —
         // the same rule the touch Tab path applies before the host's
         // override.
@@ -819,7 +871,10 @@ class _CodeEditorState extends State<CodeEditor> {
       child = _CodeShortcuts(
         builder: widget.shortcutsActivatorsBuilder ??
             const DefaultCodeShortcutsActivatorsBuilder(),
+        macText: widget.macText,
+        readOnly: readOnly,
         child: _CodeShortcutActions(
+            macKeys: widget.macText ? _macKeys : null,
             editingController: _editingController,
             inputController: _inputController,
             findController: find != null ? _findController : null,

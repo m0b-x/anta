@@ -3086,6 +3086,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get replaceAll => 'Toate';
 
   @override
+  String get replaceAllMatches => 'Înlocuiește toate';
+
+  @override
   String replacedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3951,6 +3954,23 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get saveStatusError => 'Salvare eșuată';
+
+  @override
+  String get noteKeptOpenUnsaved =>
+      'Notița nu a putut fi salvată, așa că rămâne deschisă';
+
+  @override
+  String get noteTextKeptAsNew => 'Textul tău a fost păstrat ca notiță nouă';
+
+  @override
+  String get quitUnsavedTitle => 'Nu s-a salvat tot';
+
+  @override
+  String get quitUnsavedBody =>
+      'O parte din text nu a putut fi salvată. Dacă ieși acum, se pierde.';
+
+  @override
+  String get quitAnyway => 'Ieși oricum';
 
   @override
   String get toolbarLayout => 'Aspect bară de instrumente';

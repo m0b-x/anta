@@ -521,6 +521,79 @@ void main() {
     });
   });
 
+  group('a page asked for again', () {
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+    final other = NavDestination.note(noteId: 'n2', folderId: 'f1');
+
+    /// Asks for [to] from the detail with a widget of its own, and answers it.
+    Widget ask(NavDestination to) {
+      final asked = SizedBox(key: UniqueKey());
+      unawaited(shell.place<void>(null, asked, to, null, fromColumn: detail));
+      return asked;
+    }
+
+    /// The note alone beside its list, and what it is told.
+    Future<List<Widget>> seatNote(WidgetTester tester) async {
+      await mount(tester);
+      pick(allNotes);
+      ask(note);
+      final told = <Widget>[];
+      topSeat().whenAskedAgain(told.add);
+      return told;
+    }
+
+    testWidgets('is handed the widget, on top at once and under others once '
+        'it is shown', (tester) async {
+      final told = await seatNote(tester);
+      expect(told, isEmpty, reason: 'the first ask is the page itself');
+      final first = ask(note);
+      expect(told, [same(first)]);
+
+      final page = topSeat();
+      final aware = _Aware();
+      shell.listen(aware, page);
+      page.whenAskedAgain((asked) {
+        aware.told.add('asked');
+        told.add(asked);
+      });
+      ask(other);
+      final over = _Guard(topSeat());
+      final second = ask(note);
+      expect(told, hasLength(1), reason: 'the page over it is asked first');
+      aware.told.clear();
+      over.answer(true);
+      await tester.pump();
+      expect(told, [same(first), same(second)]);
+      expect(aware.told, ['didPopNext', 'asked']);
+    });
+
+    testWidgets('hears nothing of an ask that was refused, dropped for a newer '
+        'one or lost with it, then or later', (tester) async {
+      final told = await seatNote(tester);
+      final page = topSeat();
+      ask(other);
+      final over = _Guard(topSeat());
+      ask(note);
+      over.answer(false);
+      await tester.pump();
+      expect(told, isEmpty);
+
+      ask(note);
+      final newer = ask(note);
+      over.answer(true);
+      await tester.pump();
+      expect(told, [same(newer)]);
+
+      ask(other);
+      final again = _Guard(topSeat());
+      ask(note);
+      page.leave();
+      again.answer(true);
+      await tester.pump();
+      expect(told, [same(newer)]);
+    });
+  });
+
   group('a page that takes itself away', () {
     testWidgets('goes at once, asking nobody, and the pick that waits for '
         'another page goes on waiting', (tester) async {
@@ -943,6 +1016,96 @@ void main() {
       expect(shell.stackOf(list), hasLength(1));
       expect(shell.stackOf(detail), hasLength(1));
       expect(beside.asked, isEmpty);
+    });
+  });
+
+  group('back to a page that lies under others', () {
+    final note = NavDestination.note(noteId: 'n1', folderId: 'f1');
+
+    testWidgets('asks what lies over it, top first, and one no keeps it all', (
+      tester,
+    ) async {
+      await mount(tester);
+      for (final section in [allNotes, calendar]) {
+        pick(section);
+        pick(note);
+        final own = _Guard(topSeat());
+        final page = shell.stackOf(detail).last;
+        cover(from: detail);
+        final below = _Guard(topSeat());
+        cover(from: detail);
+        final above = _Guard(topSeat());
+        final kept = shell.stackOf(detail);
+        final before = heard;
+
+        pick(note);
+        expect(shell.landed, isNull, reason: 'it waits');
+        expect(above.asked, [LeaveReason.back]);
+        above.answer(true);
+        await tester.pump();
+        expect(below.asked, [LeaveReason.back]);
+        below.answer(false);
+        await tester.pump();
+        expect(shell.stackOf(detail), kept);
+        expect(heard, before);
+
+        pick(note);
+        below.answer(true);
+        await tester.pump();
+        expect(shell.stackOf(detail).last, same(page));
+        expect(shell.landed, detail);
+        expect(heard, before + 1, reason: 'one move');
+        expect(above.asked, hasLength(1), reason: 'clean since its yes');
+        expect(own.asked, isEmpty, reason: 'it stays');
+        own.leave();
+      }
+    });
+
+    testWidgets('is asked once however often it is wanted, and the newest '
+        'pick wins, before it or after', (tester) async {
+      await mount(tester);
+      for (final (wanted, section) in <(List<NavDestination>, NavDestination)>[
+        ([note, note], allNotes),
+        ([alerts, note], allNotes),
+        ([note, alerts], alerts),
+      ]) {
+        pick(allNotes);
+        pick(note);
+        final page = shell.stackOf(detail).single;
+        cover(from: detail);
+        final guard = _Guard(topSeat());
+        final before = heard;
+
+        wanted.forEach(pick);
+        expect(guard.asked, hasLength(1));
+        guard.answer(true);
+        await tester.pump();
+        expect(guard.asked, hasLength(1));
+        expect(shell.section, section);
+        expect(
+          shell.stackOf(detail).single,
+          section == allNotes ? same(page) : isNot(same(page)),
+        );
+        expect(heard, before + 1);
+      }
+    });
+
+    testWidgets('comes to nothing where that page takes itself away '
+        'meanwhile', (tester) async {
+      await mount(tester);
+      pick(allNotes);
+      pick(note);
+      final seat = topSeat();
+      final entry = cover(from: detail);
+      final guard = _Guard(topSeat());
+
+      pick(note);
+      seat.leave();
+      guard.answer(true);
+      await tester.pump();
+
+      expect(shell.stackOf(detail), [same(entry)]);
+      expect(shell.landed, isNull);
     });
   });
 

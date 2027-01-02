@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../database/database.dart';
 import '../database/daos/note_dao.dart';
 import '../database/daos/content_chunk_dao.dart';
@@ -353,6 +356,7 @@ class NoteRepository {
     int? chunkCount,
     bool? isCompressed,
     String? content,
+    String? onlyOver,
   }) async {
     final note = await _noteDao.updateNote(
       id: id,
@@ -362,6 +366,7 @@ class NoteRepository {
       chunkCount: chunkCount,
       isCompressed: isCompressed,
       content: content,
+      onlyOver: onlyOver,
     );
     // Only a body the DAO wrote: a refused save must not serve its text.
     if (content != null && note != null) _contentCache.put(id, content);
@@ -744,14 +749,40 @@ class NoteRepository {
   /// the user's own text, and the other device's would be gone on both (R4).
   /// Nothing is read back for a body the caller did not carry, which also
   /// keeps a pulled page of hundreds of bodies out of the content LRU (R6).
-  Future<void> announceMerged(
+  ///
+  /// Answers which were announced: every one there is a row for. Where the rows
+  /// cannot be read — the database closed under the page, as a rename does — it
+  /// is all of them, from what the merge handed over ([tombstones], [bodies]):
+  /// the page is committed and does not come again, and an editor that never
+  /// heard of it would write over what it brought.
+  Future<Set<String>> announceMerged(
     List<String> ids, {
     Set<String> inserted = const {},
     Map<String, String> previousParents = const {},
     Map<String, String> bodies = const {},
+    Set<String> tombstones = const {},
   }) async {
-    if (ids.isEmpty) return;
-    final rows = await _noteDao.getByIdsIncludingDeleted(ids);
+    if (ids.isEmpty) return const {};
+    final List<Note> rows;
+    try {
+      rows = await _noteDao.getByIdsIncludingDeleted(ids);
+    } catch (e, st) {
+      debugPrint('[NoteRepository] merged notes not read back: $e\n$st');
+      // Which folders they are in is not known.
+      invalidateAll();
+      for (final id in ids) {
+        final isDeleted = tombstones.contains(id);
+        _noteChangesController.add(
+          NoteChange(
+            type: isDeleted ? NoteChangeType.deleted : NoteChangeType.updated,
+            noteId: id,
+            remote: true,
+            remoteContent: isDeleted ? null : bodies[id],
+          ),
+        );
+      }
+      return ids.toSet();
+    }
     for (final note in rows) {
       final previous = _noteCache.get(note.id);
       _noteCache.remove(note.id);
@@ -790,6 +821,7 @@ class NoteRepository {
         );
       }
     }
+    return {for (final note in rows) note.id};
   }
 
   /// Tells [noteChanges] about notes that no longer exist here at all — ones

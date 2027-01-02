@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'database.dart';
@@ -59,6 +61,53 @@ class DatabaseLifecycle {
   /// is closing, and registering a singleton over it would outlive the reset
   /// meant to drop it.
   static int get generation => _generation;
+
+  static final ValueNotifier<int> _identity = ValueNotifier<int>(0);
+
+  /// Which database the app stands on, for whoever holds what belongs to one:
+  /// typed text, a note's id. A value and no count of switches: each database
+  /// has its own for as long as the app runs, whatever its file is called, so
+  /// away and back is the same one again. Unlike [generation] it outlives a
+  /// close, a rename and any other reopen of the same database.
+  ///
+  /// It moves before [notifyDatabaseSwitched], while the repositories still
+  /// hold the database before: whoever writes on hearing of it does so a turn
+  /// later. A deleted database takes its identity with it ([gone]).
+  static ValueListenable<int> get identity => _identity;
+
+  static int _lastIdentity = 0;
+
+  /// An [identity] no database has had yet.
+  static int newIdentity() => ++_lastIdentity;
+
+  /// Moves [identity] to the one of the database that has opened. Called by
+  /// [AppDatabase], which knows what it opened.
+  static void notifyDatabaseOpened(int identity) => _identity.value = identity;
+
+  static final Set<int> _gone = {};
+
+  static final StreamController<int> _goneNotices =
+      StreamController<int>.broadcast(sync: true);
+
+  /// The identities whose database was deleted, open or not, as it happens.
+  static Stream<int> get gone => _goneNotices.stream;
+
+  /// Whether the database of [identity] was deleted: it never comes back, and
+  /// one made under its name later is another.
+  static bool isGone(int identity) => _gone.contains(identity);
+
+  /// Ends [identity], once the file of its database is gone. Where the app
+  /// stood on that one it stands on none that anything belongs to.
+  static void notifyDatabaseGone(int identity) {
+    _gone.add(identity);
+    if (_identity.value == identity) _identity.value = newIdentity();
+    _goneNotices.add(identity);
+  }
+
+  /// Test-only: the database the app stands on is deleted and another takes
+  /// its place, where a suite has neither.
+  @visibleForTesting
+  static void notifyDatabaseReplaced() => notifyDatabaseGone(_identity.value);
 
   /// Registers a reset callback. Callbacks are invoked once per
   /// [notifyDatabaseSwitching] call in registration order, then cleared.

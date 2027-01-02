@@ -7,16 +7,34 @@ mixin _NoteEditorSharing on _NoteEditorLoading {
   /// A live folder only: a tombstone a pull brought without its data is
   /// stored under its id as its name, which the menu would show as is.
   Future<void> _loadFolderName() async {
+    final folderId = _folderId;
     try {
       final folder = await GetIt.I<FolderStorageService>().getFolderById(
-        _folderId,
+        folderId,
         includeDeleted: false,
       );
       if (!mounted || folder == null) return;
+      // Moved on during the read, or told a newer name.
+      if (folderId != _folderId || _folderName != null) return;
       setState(() => _folderName = folder.name);
     } catch (e) {
       debugPrint('[NoteEditor] folder name lookup failed: $e');
     }
+  }
+
+  /// The note lies in [folderId] by now, whoever moved it: its name, its
+  /// shared sign and the place the page is found at go with it.
+  void _takeFolder(String folderId) {
+    if (folderId == _folderId) return;
+    setState(() {
+      _folderId = folderId;
+      _folderName = null;
+    });
+    if (_saves.effectiveNoteId case final noteId?) {
+      _showInSeat(noteId, folderId: folderId);
+    }
+    unawaited(_loadFolderName());
+    unawaited(_refreshSharedSign());
   }
 
   /// The loaded row's share flags, adopted once, before the body shows: a
@@ -83,9 +101,12 @@ mixin _NoteEditorSharing on _NoteEditorLoading {
     _toldReadOnly = true;
     final l10n = AppLocalizations.of(context)!;
     OverlaySnackbar.show(
-      context,
+      _messageContext,
       l10n.sharedNoteReadOnly(_partnerNameIn(l10n)),
       duration: AppConstants.snackbarDuration,
+      bottomOffset: MacLayout.active
+          ? AppSpacing.snackbarMargin().bottom
+          : OverlaySnackbar.sheetBottomOffset,
     );
   }
 

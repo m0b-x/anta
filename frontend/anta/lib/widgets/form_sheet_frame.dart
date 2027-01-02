@@ -130,16 +130,39 @@ class _FormSheetFrameState extends State<FormSheetFrame>
   ///
   /// An early one, ahead of the focused field: the markdown editor binds ⌘↩
   /// to a new line and would keep it. For the same reason the key is taken
-  /// also while Save is held, and so are its repeats, which never save.
+  /// also while Save is held, and so are its repeats, which never save, and a
+  /// second press while the form plays out.
   KeyEventResult _onKeyEvent(KeyEvent event) {
     final pressed = _primaryKeys.any(
       (key) => key.accepts(event, HardwareKeyboard.instance),
     );
-    if (!pressed || !(ModalRoute.of(context)?.isCurrent ?? false)) {
+    if (!pressed) return KeyEventResult.ignored;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return _isGone ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      if (widget.primaryAction?.call() case final action?) {
+        _keepRepeatsOf(event.physicalKey);
+        action();
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Takes the repeats of the [key] that called the primary action until it is
+  /// up, by a handler of its own: the form is gone before the first of them
+  /// comes, and a note under it that has the keys again would take each for a
+  /// new line.
+  static void _keepRepeatsOf(PhysicalKeyboardKey key) {
+    final focus = FocusManager.instance;
+    KeyEventResult keep(KeyEvent event) {
+      if (event.physicalKey != key) return KeyEventResult.ignored;
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      focus.removeEarlyKeyEventHandler(keep);
       return KeyEventResult.ignored;
     }
-    if (event is KeyDownEvent) widget.primaryAction?.call()?.call();
-    return KeyEventResult.handled;
+
+    focus.addEarlyKeyEventHandler(keep);
   }
 
   Future<void> _leave() async {

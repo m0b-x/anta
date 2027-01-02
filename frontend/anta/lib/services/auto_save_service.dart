@@ -49,11 +49,15 @@ class AutoSaveService {
   String _savedTitle = '';
   int _savedContentHash = 0;
   int _savedContentLength = 0;
+
+  /// The row holds that text no longer ([loseSavedContent]): the editor's is
+  /// written once more, changed or not.
+  bool _isSavedContentLost = false;
   bool _hasPendingChanges = false;
 
-  /// Bumped by [adoptSavedContent]. A write compares it against
-  /// [_writeBaseline] when it lands and leaves the baseline alone when it
-  /// moved meanwhile: the body a sync merge adopted while the row was being
+  /// Bumped by [adoptSavedContent] and [loseSavedContent]. A write compares it
+  /// against [_writeBaseline] when it lands and leaves the baseline alone when
+  /// it moved meanwhile: the body a sync merge adopted while the row was being
   /// written is what the row holds, and stamping the written text over it
   /// would read the page clean over text the row does not have (S4b-1
   /// review R1).
@@ -62,6 +66,9 @@ class AutoSaveService {
   /// [_baselineGeneration] as it stood when the write in flight went out —
   /// see [writeIssued].
   int _writeBaseline = 0;
+
+  /// The same for the title, bumped by [adoptTitle].
+  int _titleGeneration = 0;
 
   String Function()? _contentProvider;
   String _latestTitle = '';
@@ -164,6 +171,7 @@ class AutoSaveService {
     _savedTitle = title;
     _savedContentHash = content.hashCode;
     _savedContentLength = content.length;
+    _isSavedContentLost = false;
     _contentProvider = contentProvider;
     _latestTitle = title;
     _hasPendingChanges = false;
@@ -222,9 +230,7 @@ class AutoSaveService {
     if (_isSaving || _disposed) return;
 
     final titleChanged = currentTitle != _savedTitle;
-    final contentChanged =
-        currentContent.length != _savedContentLength ||
-        currentContent.hashCode != _savedContentHash;
+    final contentChanged = mustWrite(currentContent);
 
     if (!titleChanged && !contentChanged) {
       _hasPendingChanges = false;
@@ -237,6 +243,7 @@ class AutoSaveService {
     _inFlightSave = Completer<void>();
     _updateStatus(SaveStatus.saving);
     _writeBaseline = _baselineGeneration;
+    final titleBaseline = _titleGeneration;
 
     try {
       await onSave(
@@ -250,10 +257,13 @@ class AutoSaveService {
       // Nor may a body write, when a merge adopted a body of its own during
       // the await: that body is the one the row holds now (R1).
       final adopted = _baselineGeneration != _writeBaseline;
-      if (titleChanged) _savedTitle = currentTitle;
+      if (titleChanged && titleBaseline == _titleGeneration) {
+        _savedTitle = currentTitle;
+      }
       if (contentChanged && !adopted) {
         _savedContentHash = currentContent.hashCode;
         _savedContentLength = currentContent.length;
+        _isSavedContentLost = false;
       }
       _retryCount = 0;
       _retryTimer?.cancel();
@@ -267,7 +277,7 @@ class AutoSaveService {
       final live = _contentProvider?.call();
       if ((contentChanged && adopted) ||
           _latestTitle != _savedTitle ||
-          (live != null && !isSavedContent(live))) {
+          (live != null && mustWrite(live))) {
         _hasPendingChanges = true;
         _updateStatus(SaveStatus.unsaved);
         onChangeDetected?.call(true);
@@ -323,6 +333,11 @@ class AutoSaveService {
     });
   }
 
+  /// Has the next write that fails be tried again as the first one is. For a
+  /// save its user asked for: each one that failed would else use up one of the
+  /// retries, and with auto-save off nothing writes the text after the last.
+  void restartRetries() => _retryCount = 0;
+
   void _scheduleRetry() {
     if (_retryCount >= _maxRetries) {
       debugPrint('[AutoSaveService] Max retries ($_maxRetries) reached.');
@@ -368,12 +383,32 @@ class AutoSaveService {
 
   bool get hasPendingChanges => _hasPendingChanges;
 
+  /// Completes when the write in flight is over, landed or not; null while
+  /// there is none. It outlives [dispose], which stops no write already out.
+  Future<void>? get inFlightSave => _inFlightSave?.future;
+
+  /// Whether [title] is the title last loaded or written.
+  bool isSavedTitle(String title) => title == _savedTitle;
+
   /// Whether [content] is the text last loaded or written — the baseline a
   /// sync merge is judged against: a merged body equal to it is a remote
   /// move, rename or re-save that left the text alone (record §3.9, H1).
   bool isSavedContent(String content) =>
       content.length == _savedContentLength &&
       content.hashCode == _savedContentHash;
+
+  /// Whether [content], the editor's, has yet to get into the row: another text
+  /// was last loaded or written, or that one is there no longer
+  /// ([loseSavedContent]).
+  bool mustWrite(String content) =>
+      _isSavedContentLost || !isSavedContent(content);
+
+  /// [isSavedContent] as it answers now, whatever is saved later.
+  bool Function(String content) get savedContentNow {
+    final length = _savedContentLength;
+    final hash = _savedContentHash;
+    return (content) => content.length == length && content.hashCode == hash;
+  }
 
   /// The write [onSave] was asked for is going out now.
   ///
@@ -392,7 +427,46 @@ class AutoSaveService {
   void adoptSavedContent(String content) {
     _savedContentHash = content.hashCode;
     _savedContentLength = content.length;
+    _isSavedContentLost = false;
     _baselineGeneration++;
+  }
+
+  /// A sync merge went over the text the row held, and which one it brought is
+  /// not known yet. A write still out may have landed before it, so what that
+  /// one carried is not taken for saved either. The baseline stays: it is the
+  /// text the editor's is based on.
+  void loseSavedContent() {
+    _isSavedContentLost = true;
+    _baselineGeneration++;
+  }
+
+  /// Makes [title] the saved one without touching the one to save, as
+  /// [adoptSavedContent] does for the text: the row was read to hold it under
+  /// another typed since.
+  void adoptSavedTitle(String title) => _savedTitle = title;
+
+  /// The note was given [title] by another hand than this service's: it is
+  /// the title to save from now on, and the saved one, so that nothing is
+  /// written for it. A body still pending stays so, on the deadline it has; a
+  /// title that was pending alone leaves nothing to write.
+  ///
+  /// [isStored] is false while a write that carries an older title is out and
+  /// will land over this one. That one is taken for saved as ever then, and
+  /// [title] is written once more behind it.
+  void adoptTitle(String title, {required bool isStored}) {
+    if (_disposed) return;
+    _savedTitle = title;
+    _latestTitle = title;
+    if (isStored) _titleGeneration++;
+    if (!_hasPendingChanges || _isSaving) return;
+    final content = _contentProvider?.call();
+    if (content == null || mustWrite(content)) return;
+    _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    _retryCount = 0;
+    _hasPendingChanges = false;
+    _updateStatus(SaveStatus.saved);
+    onChangeDetected?.call(false);
   }
 
   void _updateStatus(SaveStatus status) {

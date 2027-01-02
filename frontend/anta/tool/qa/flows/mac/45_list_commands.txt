@@ -31,30 +31,31 @@ menu Edit --has "Delete ⌘⌫"
 menu View --has "Sort Notes By" --has "Sort Folders By" --has "Refresh ⌘R"
 window key escape --wait-gone id:sheet-confirm
 
-# With the note open and the keys in it, ⌘⌫ is the note's: it takes the line up
-# to the caret and asks nothing.
-# - The note opens over the whole window here, so its list answers nothing. Once
-#   it opens beside its list every line of the next three but Delete is on: the
-#   open note is then what is picked.
+# With the note open beside its list and the keys in it, the open note is what is
+# picked, for every line but Delete: ⌘⌫ is the text's then, takes the line up to
+# the caret and asks nothing.
 key down
 key enter --wait id:editor-body
-menu File --has "New Note ⌘N" --has "New Folder ⇧⌘N" --has "Rename…" --has "Move to Folder…" --has "Label" --has "Import…" --has "Send a Copy…"
-menu View --has "Sort Notes By" --has "Sort Folders By" --has "Refresh ⌘R"
-menu Edit --has "Delete ⌘⌫"
 tap id:editor-body --settle 500
+menu File --has "*New Note ⌘N" --has "*New Folder ⇧⌘N" --has "*Rename…" --has "*Move to Folder…" --has "*Label ▸ (*No label · *✓Red · *Orange · *Yellow · *Green · *Teal · *Blue · *Pink)" --has "*Import…" --has "*Send a Copy…"
+menu View --has "*Sort Notes By ▸ (*Title (A-Z) · *Title (Z-A) · *✓Last updated (Descending) · *Last updated (Ascending) · *Date created (Descending) · *Date created (Ascending) · *Label · *Custom Order)" --has "*Refresh ⌘R"
+menu Edit --has "Delete ⌘⌫"
 type "zebra"
 expect "zebra"
 window key cmd+backspace
 expect "eating out" id:editor-body --absent "zebra" --absent id:sheet-confirm
-tap id:nav-back --wait-gone id:editor-body
 
-# In the list it asks for the row, and is off while it asks.
+# In the list it asks for the row, and is off while it asks. A click on the row of
+# the open note gives the list the keys.
+# - By its id: the name alone is the title over the note.
+tap id:browser-row-*
 key down
 window key cmd+backspace --wait id:sheet-confirm
 menu Edit --has "Delete ⌘⌫"
 shot 45_delete
 tap id:sheet-confirm --wait-gone id:sheet-confirm
 wait "January" --gone
+wait id:editor-body --gone
 expect --absent id:sheet-confirm
 
 # Three rows have no name to give and all the rest.

@@ -10,6 +10,7 @@ import '../constants/app_constants.dart';
 import '../constants/settings_keys.dart';
 import '../models/note_metadata.dart';
 import '../services/auto_save_service.dart';
+import '../services/late_note_writer.dart' show LateNoteTarget, UnwrittenNote;
 
 /// Builds the [AutoSaveService] a [NoteSaveCoordinator] saves through.
 /// Injected so a test can shorten the debounce and interval without the
@@ -43,16 +44,19 @@ class NoteSaveCoordinator {
     titleExists,
     required void Function(OptimizedNoteEvent event) dispatch,
     required void Function(String title) onDuplicateTitle,
+    void Function(String noteId)? onLastWriteRefused,
     FutureOr<bool> Function({required bool leaving})? beforeWrite,
     NoteMetadata? Function()? current,
     AutoSaveFactory? autoSaveFactory,
   }) : _effectiveNoteId = noteId,
        _originalTitle = originalTitle,
+       _rowTitle = originalTitle,
        _title = title,
        _content = content,
        _titleExists = titleExists,
        _dispatch = dispatch,
        _onDuplicateTitle = onDuplicateTitle,
+       _onLastWriteRefused = onLastWriteRefused,
        _beforeWrite = beforeWrite,
        _current = current {
     _autoSave = (autoSaveFactory ?? _defaultAutoSave)(
@@ -68,11 +72,25 @@ class NoteSaveCoordinator {
   final String folderId;
 
   /// The note's persisted title when the page opened (`null` for a new
-  /// note), or the one [retarget] created. A save whose title would collide
-  /// falls back to exactly this one, so a rename that cannot be applied
-  /// never rewrites what is stored.
+  /// note), the one [rowReadAs] corrected that to, the one [retarget] created,
+  /// or the one [adoptRename] or [adoptRowTitle] took over. A save whose title
+  /// would collide falls back to exactly this one, so a rename that cannot be
+  /// applied never rewrites what is stored.
   String? get originalTitle => _originalTitle;
   String? _originalTitle;
+
+  /// The title the note's row holds, as last announced: what tells a rename by
+  /// another hand from a write that left the title alone. Not the title last
+  /// saved, for a taken one is saved in name only.
+  String? _rowTitle;
+
+  /// The title the write that is out carries, until its row is announced.
+  String? _titleOut;
+
+  /// How often [adoptRowTitle] took a title over: whether one read or handed on
+  /// before an await is still the page's after it.
+  int get renames => _renames;
+  int _renames = 0;
 
   final String Function() _title;
   final String Function() _content;
@@ -80,6 +98,12 @@ class NoteSaveCoordinator {
   _titleExists;
   final void Function(OptimizedNoteEvent event) _dispatch;
   final void Function(String title) _onDuplicateTitle;
+
+  /// Called when the row refused, as a tombstone, a write that may be the last
+  /// one: an exit's, a pause's or [flushToStorage]'s. Nothing comes after it
+  /// that could keep the text, so the page has to. A debounced write waits for
+  /// the delete to be announced instead.
+  final void Function(String noteId)? _onLastWriteRefused;
 
   /// Asked before every write; false holds it. The page answers false while
   /// a change merged from another device is still being handled — a write
@@ -138,6 +162,28 @@ class NoteSaveCoordinator {
   /// reported it, and the typing path waits for neither.
   Future<void>? _createStored;
 
+  /// The completer the last create went out with, and the id it was answered
+  /// with. The page adopts the id through [noteCreated]; one that is gone by
+  /// then has it from here alone.
+  Completer<NoteMetadata?>? _createRequest;
+  String? _createdId;
+
+  /// Whether the last create to end did not store a note.
+  bool _createFailed = false;
+
+  /// The note whose row refused the last write as a tombstone; none once one
+  /// has landed, on a note a merge brought back too.
+  String? _refusedNoteId;
+
+  /// The writes of a body sent out so far, the last of them that landed, and
+  /// how many did.
+  int _bodyWrites = 0;
+  int _landedBodyWrite = 0;
+  int _bodyLandings = 0;
+
+  /// Whether the write asked for last has gone out with a body.
+  bool _wentOutWithBody = false;
+
   /// The exact title and content the early create dispatched.
   ///
   /// Auto-save baselines on these when the id lands, never on whatever the
@@ -154,6 +200,7 @@ class NoteSaveCoordinator {
 
   bool _disposed = false;
   bool _savesDisabled = false;
+  bool _storeLost = false;
 
   static AutoSaveService _defaultAutoSave({
     required Future<void> Function(String? title, String? content) onSave,
@@ -177,6 +224,58 @@ class NoteSaveCoordinator {
   /// Whether an early create is in flight. Guards a second create from
   /// racing the first, which would leave two notes for one editor.
   bool get isCreatingNewNote => _isCreatingNewNote;
+
+  /// Whether a created note's [request] (`OptimizedNoteCreated.request`) is
+  /// this coordinator's own. One that names no asker is taken for it.
+  bool isOwnCreate(Completer<NoteMetadata?>? request) =>
+      request == null || identical(request, _createRequest);
+
+  /// Whether the page can go now and lose nothing typed: no text pending, no
+  /// write or create in flight, none that failed. Read in the call, unlike
+  /// [hasChanges] and [saveStatus], which wait for a frame to end.
+  bool get isWritten {
+    if (_savesDisabled) return true;
+    if (_effectiveNoteId == null) return !_isCreatingNewNote && isBlank;
+    return !_autoSave.hasPendingChanges &&
+        _autoSave.inFlightSave == null &&
+        !_lastSaveFailed;
+  }
+
+  /// Whether there is no word to create a note by.
+  bool get isBlank => _title().trim().isEmpty && _content().trim().isEmpty;
+
+  /// Whether the last write to end failed, where [isWritten] is false for
+  /// that and not for a write held or refused.
+  bool get writeFailed => !_savesDisabled && _effectiveNoteId == null
+      ? _createFailed
+      : _lastSaveFailed;
+
+  bool get _lastSaveFailed =>
+      _autoSave.saveStatusNotifier.value == SaveStatus.error;
+
+  /// Whether the note's row refused the last write as a tombstone: nothing
+  /// typed lands on it any more, and the text is to be kept elsewhere. Not once
+  /// [disableSaves] ran: the text goes with the note then.
+  bool get isRefused =>
+      !_savesDisabled &&
+      _refusedNoteId != null &&
+      _refusedNoteId == _effectiveNoteId;
+
+  /// How many writes of a body have gone out: a point in time for
+  /// [hasWrittenBodySince].
+  int get bodyWrites => _bodyWrites;
+
+  /// Whether a body sent out after [mark] ([bodyWrites]) is in the note: what
+  /// a merge had put there by then is no longer.
+  bool hasWrittenBodySince(int mark) => _landedBodyWrite > mark;
+
+  /// How many of them have landed. One sent out before a merge can land after
+  /// it: whether the page may have written over the merge is told by this.
+  int get bodyLandings => _bodyLandings;
+
+  /// Whether a body is on its way to the note: that is what the note holds
+  /// next, whatever has been typed, or undone, since it went out.
+  bool get isWritingBody => _wentOutWithBody && _autoSave.inFlightSave != null;
 
   /// Starts auto-save tracking for a note that already exists. A
   /// brand-new note starts tracking later, from [noteCreated].
@@ -221,6 +320,7 @@ class NoteSaveCoordinator {
     if (_savesDisabled) return;
     final baselineTitle = _createdTitle ?? '';
     final baselineContent = _createdContent ?? '';
+    _rowTitle = baselineTitle;
     _autoSave.startTracking(
       baselineTitle,
       baselineContent,
@@ -236,6 +336,19 @@ class NoteSaveCoordinator {
   /// whose body equals it changed something else (record §3.9, H1).
   bool isSavedContent(String content) => _autoSave.isSavedContent(content);
 
+  /// Whether [content], the editor's, has yet to get into the note: another one
+  /// was last loaded or written, or that is no longer there
+  /// ([loseStoredContent]).
+  bool mustWrite(String content) => _autoSave.mustWrite(content);
+
+  /// [isSavedContent] as it answers now, whatever a write still out lands.
+  bool Function(String content) get savedContentNow =>
+      _autoSave.savedContentNow;
+
+  /// Whether [title] is the one last loaded or written; before the text has
+  /// loaded, the one the page opened with.
+  bool isSavedTitle(String title) => _autoSave.isSavedTitle(title);
+
   /// A sync merge wrote [content] into the row while the editor holds other
   /// text, and the merged text was kept as a conflict copy: the next save
   /// compares against what the row holds now and writes the editor's text
@@ -243,6 +356,14 @@ class NoteSaveCoordinator {
   void adoptStoredContent(String content) {
     _autoSave.adoptSavedContent(content);
     if (_content() != content) markChanged();
+  }
+
+  /// A sync merge went over the text in the note, and which one it brought is
+  /// told later: the editor's reads as unsaved from here on, stored before or
+  /// not, until it is written or [adoptStoredContent] says what the row holds.
+  void loseStoredContent() {
+    _autoSave.loseSavedContent();
+    if (!_autoSave.hasPendingChanges) markChanged();
   }
 
   /// Points every later save at [noteId] — the note the page created to keep
@@ -255,7 +376,7 @@ class NoteSaveCoordinator {
     required String content,
   }) {
     _effectiveNoteId = noteId;
-    _originalTitle = title;
+    _originalTitle = _rowTitle = title;
     if (_savesDisabled) return;
     _autoSave.startTracking(title, content, contentProvider: _content);
     if (_title() != title || _content() != content) {
@@ -263,6 +384,47 @@ class NoteSaveCoordinator {
     } else {
       _setHasChanges(false);
     }
+  }
+
+  /// The note's row was announced with [title] after a write of this device.
+  /// True where another hand renamed it, as the list beside the page does: the
+  /// title is the page's from now on, in the place of one typed before it and
+  /// not stored yet, and [originalTitle] too. The page shows it then, past its
+  /// text listener: it is stored already, and is no edit.
+  ///
+  /// A write of the page's own is announced before it is over, so one that
+  /// holds the title of the write that is out is that write.
+  bool adoptRename(String title) {
+    if (title == _titleOut) {
+      _titleOut = null;
+      _rowTitle = title;
+      return false;
+    }
+    if (title == _rowTitle) return false;
+    adoptRowTitle(title);
+    return true;
+  }
+
+  /// The row was read to hold [title], by a page whose own title is stored: it
+  /// is the page's from now on, as after [adoptRename], and the page shows it.
+  void adoptRowTitle(String title) {
+    _rowTitle = title;
+    _originalTitle = title;
+    _renames++;
+    _autoSave.adoptTitle(title, isStored: _titleOut == null);
+  }
+
+  /// The row holds [title] by a merge, which the page deals with elsewhere: a
+  /// title that arrived so is no rename for [adoptRename] later.
+  void rowMergedAs(String title) => _rowTitle = title;
+
+  /// The row held [title] as the text was first read, under one typed since,
+  /// which stays the page's. A taken one falls back to it, it is no rename for
+  /// [adoptRename] later either, and the one the page opened with, typed again,
+  /// is an edit of it.
+  void rowReadAs(String title) {
+    _originalTitle = _rowTitle = title;
+    _autoSave.adoptSavedTitle(title);
   }
 
   /// Applies the Settings auto-save switch and debounce to the service; the
@@ -328,8 +490,7 @@ class NoteSaveCoordinator {
   /// Writes everything and completes once the database holds it: an edited
   /// note's update, a brand-new note's create, and whatever was typed after
   /// that create went out. For a caller that ends the process, or lets go of
-  /// the page, as soon as this returns — unlike [flush], which a create
-  /// lets go at its dispatch.
+  /// the page, as soon as this returns.
   ///
   /// Its writes pass the holds a pause's pass, for the same reason: there
   /// may be no later write. Those it starts after
@@ -350,23 +511,7 @@ class NoteSaveCoordinator {
       () => _pauses--,
     );
     try {
-      if (_effectiveNoteId == null && _isCreatingNewNote) {
-        // One that was already running and fails is not this flush's attempt:
-        // the one below is.
-        try {
-          await _pendingCreate;
-        } catch (e) {
-          debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
-        }
-        await _createStored;
-      }
-      if (_effectiveNoteId == null) {
-        _startCreateNewNoteEarly();
-        await _pendingCreate;
-        // The page adopts the id from the state the bloc emits before it
-        // completes this, so the forced save below runs under it.
-        await _createStored;
-      }
+      await _storeNewNote();
       for (var round = 0; round < _flushRounds; round++) {
         if (_disposed) return;
         final title = _title();
@@ -387,26 +532,67 @@ class NoteSaveCoordinator {
   /// typing.
   static const int _flushRounds = 3;
 
-  /// The user is leaving the page: [flush], with the write marked as the
-  /// exit's own (see [_beforeWrite]) until the page is gone or
-  /// [exitAborted] reports it stayed.
-  Future<void> saveBeforeExit() async {
+  /// Completes once a note that has no id yet is stored and adopted, or could
+  /// not be stored: a create already out is waited for, and one that fails is
+  /// followed by one more.
+  Future<void> _storeNewNote() async {
+    if (_effectiveNoteId == null && _isCreatingNewNote) {
+      // One that was already running and fails is not this call's attempt:
+      // the one below is.
+      try {
+        await _pendingCreate;
+      } catch (e) {
+        debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
+      }
+      await _createStored;
+    }
+    if (_effectiveNoteId == null) {
+      _startCreateNewNoteEarly();
+      await _pendingCreate;
+      // The page adopts the id from the state the bloc emits before it
+      // completes this, so the save that follows runs under it.
+      await _createStored;
+    }
+  }
+
+  /// Writes everything now and completes once the database has it: an
+  /// existing note's text, or a brand-new note's create and then what was
+  /// typed since it went out — for a menu row that hands the stored note to
+  /// another layer (move, share), and behind [saveBeforeExit]. An empty new
+  /// note is deliberately not created — opening the editor and backing out
+  /// must not litter the folder.
+  Future<void> flush() async {
     if (_savesDisabled) return;
-    _exiting = true;
-    await flush();
+    if (_effectiveNoteId == null) await _storeNewNote();
+    if (!_disposed) await forceSave();
+  }
+
+  /// [flush] for a person who asked for it, whatever was tried before. False
+  /// where the text could not be written. One that is held until a synced change
+  /// is filed, or refused by a deleted note's row, is on its way elsewhere.
+  Future<bool> saveOnRequest() async {
+    _autoSave.restartRetries();
+    try {
+      await flush();
+    } catch (e) {
+      debugPrint('[NoteSaveCoordinator] save on request failed: $e');
+    }
+    return isWritten || !writeFailed;
   }
 
   /// The exit [saveBeforeExit] flushed for did not happen — the page is
   /// still showing, and its writes are ordinary ones again.
   void exitAborted() => _exiting = false;
 
-  /// Writes everything now: flushes an existing note, or creates a brand-new
-  /// one when it holds anything — for an exit, or for a menu row that hands
-  /// the stored note to another layer (move, share). An empty new note is
-  /// deliberately not created — opening the editor and backing out must not
-  /// litter the folder.
-  Future<void> flush() async {
+  /// The user is leaving the page: its text goes out now, marked as the
+  /// exit's own (see [_beforeWrite]) until the page is gone or [exitAborted]
+  /// reports it stayed.
+  ///
+  /// An existing note is stored when this completes. A brand-new one has its
+  /// create sent off and no more; [flush] after this waits for it to land.
+  Future<void> saveBeforeExit() async {
     if (_savesDisabled) return;
+    _exiting = true;
     if (_effectiveNoteId != null) {
       await forceSave();
       return;
@@ -442,6 +628,93 @@ class NoteSaveCoordinator {
     _setHasChanges(false);
   }
 
+  /// Whether [disableSaves] has run.
+  bool get isOff => _savesDisabled;
+
+  /// The database this note lives in was replaced by another under the page:
+  /// nothing is written until [regainStore], and unlike after [disableSaves]
+  /// nothing reads as saved either. [saveStatus] stays on the error, and what
+  /// is typed stays unwritten.
+  void loseStore() {
+    _storeLost = true;
+    _relaySaveStatus();
+  }
+
+  /// The database of [loseStore] is open again: what was held for it is
+  /// written, whatever the auto-save switch says, for no timer of it is left
+  /// that would. A turn later: the repositories turn to the database once the
+  /// notice this is called from is over.
+  void regainStore() {
+    if (!_storeLost) return;
+    _storeLost = false;
+    _relaySaveStatus();
+    scheduleMicrotask(() async {
+      try {
+        if (!_disposed) await flush();
+      } catch (e) {
+        debugPrint('[NoteSaveCoordinator] not written on the way back: $e');
+      }
+    });
+  }
+
+  SaveStatus get _shownStatus =>
+      _storeLost ? SaveStatus.error : _autoSave.saveStatusNotifier.value;
+
+  /// What a page about to be disposed still holds unwritten, for a writer
+  /// that outlives it; null when nothing is, as after an exit that wrote it
+  /// all. Read before [dispose], while the controllers still answer.
+  UnwrittenNote? takeUnwritten() {
+    if (isWritten) return null;
+    final title = _title();
+    final content = _content();
+    final wasStored = !_autoSave.mustWrite(content);
+    return (
+      title: title,
+      content: content,
+      isWriting: _autoSave.inFlightSave != null,
+      settled: () => _settled(title, content, wasStored: wasStored),
+    );
+  }
+
+  /// Waits for the writes still out — a save, a create — and says where
+  /// [title] and [content] belong, which of them those writes left behind, and
+  /// what text the row holds if nobody but this page has written it.
+  Future<LateNoteTarget> _settled(
+    String title,
+    String content, {
+    required bool wasStored,
+  }) async {
+    while (_autoSave.inFlightSave != null) {
+      await _autoSave.inFlightSave;
+    }
+    if (_effectiveNoteId case final id?) {
+      final isStored = !_autoSave.mustWrite(content);
+      return (
+        noteId: id,
+        title: !_autoSave.isSavedTitle(title),
+        body: !isStored,
+        landedLate: isStored && !wasStored,
+        untold: false,
+        isBaseline: _autoSave.isSavedContent,
+      );
+    }
+    try {
+      await _pendingCreate;
+    } catch (e) {
+      debugPrint('[NoteSaveCoordinator] create not dispatched: $e');
+    }
+    await _createStored;
+    return (
+      noteId: _createdId,
+      title: title != _createdTitle,
+      body: content != _createdContent,
+      // No list had that note to open it from.
+      landedLate: false,
+      untold: false,
+      isBaseline: (content) => content == _createdContent,
+    );
+  }
+
   void dispose() {
     _disposed = true;
     _autoSave.saveStatusNotifier.removeListener(_relaySaveStatus);
@@ -464,6 +737,8 @@ class NoteSaveCoordinator {
   /// save.
   Future<void> _save(String? title, String? content) async {
     final write = ++_writes;
+    _wentOutWithBody = false;
+    final renames = _renames;
     final leaving = _exiting || (_pauses > 0 && write >= _pauseFirstWrite);
     // Before the id is read: a write the page held while it moved the note
     // to a new id ([retarget]) has to land on that id.
@@ -475,9 +750,10 @@ class NoteSaveCoordinator {
 
     final noteId = _effectiveNoteId;
     if (noteId == null || _savesDisabled) return;
+    if (_storeLost) throw const SaveRefused('its database is not open');
 
-    var titleToSave = title;
-    final trimmed = title?.trim() ?? '';
+    var titleToSave = renames == _renames ? title : null;
+    final trimmed = titleToSave?.trim() ?? '';
     if (trimmed.isEmpty ||
         trimmed.toLowerCase() == (originalTitle?.trim().toLowerCase() ?? '')) {
       // Nothing to collide with, so this counts as a non-colliding title
@@ -486,7 +762,9 @@ class NoteSaveCoordinator {
       _warnedDuplicateTitle = false;
     } else {
       final exists = await _titleExists(title: trimmed, excludeId: noteId);
-      if (exists) {
+      if (renames != _renames) {
+        titleToSave = null;
+      } else if (exists) {
         titleToSave = _originalTitle ?? '';
         if (!_warnedDuplicateTitle && !_disposed) {
           _warnedDuplicateTitle = true;
@@ -498,12 +776,19 @@ class NoteSaveCoordinator {
         _warnedDuplicateTitle = false;
       }
     }
+    // Its title gave way to a rename while it waited, and it carried no body.
+    if (titleToSave == null && content == null) return;
 
     final completer = Completer<void>();
-    if (_disposed) return;
+    // Held and not done: read as written, the text would be lost to
+    // [takeUnwritten]'s writer, which waits for this very save.
+    if (_disposed) throw const SaveHeld('the page is gone');
     // The hold and the title lookup above are behind us: from here on, a body
     // the page adopts is newer than the one this write carries (R1).
     _autoSave.writeIssued();
+    final bodyWrite = content == null ? null : ++_bodyWrites;
+    _wentOutWithBody = content != null;
+    _titleOut = titleToSave;
     _dispatch(
       UpdateOptimizedNote(
         noteId: noteId,
@@ -515,13 +800,24 @@ class NoteSaveCoordinator {
     );
     try {
       await completer.future;
+      _refusedNoteId = null;
+      if (bodyWrite != null) {
+        _landedBodyWrite = bodyWrite;
+        _bodyLandings++;
+      }
     } on NoteWriteRefusedException catch (refused) {
       // The row is a tombstone — a delete merged from another device under
       // the open editor. Reported as a refusal, not a failure: the text stays
       // unsaved for the delete handler to keep as a new note, and the retry
       // ladder would spend all three rungs on the same tombstone behind an
       // error dot (A6 review R115).
+      _refusedNoteId = noteId;
+      if (leaving && !_disposed && !_savesDisabled) {
+        _onLastWriteRefused?.call(noteId);
+      }
       throw SaveRefused('$refused');
+    } finally {
+      _titleOut = null;
     }
   }
 
@@ -545,7 +841,13 @@ class NoteSaveCoordinator {
   void _startCreateNewNoteEarly() {
     if (_effectiveNoteId != null || _isCreatingNewNote) return;
     final pending = _createNewNoteEarly();
-    unawaited(pending);
+    // Whoever joins it hears of a failure. Nobody waits for it here, and the
+    // next keystroke or flush creates the note.
+    unawaited(
+      pending.catchError((Object e, StackTrace st) {
+        debugPrint('[NoteSaveCoordinator] create not dispatched: $e\n$st');
+      }),
+    );
     // `_createNewNoteEarly` raises the in-flight flag synchronously once it
     // commits; an empty note bails out before that, and remembering its
     // finished future would give `saveBeforeExit` nothing to join.
@@ -559,7 +861,10 @@ class NoteSaveCoordinator {
   /// than losing the content, and the user is told once — they can rename
   /// from the browser afterwards.
   Future<void> _createNewNoteEarly() async {
-    if (_effectiveNoteId != null || _isCreatingNewNote || _savesDisabled) {
+    if (_effectiveNoteId != null ||
+        _isCreatingNewNote ||
+        _savesDisabled ||
+        _storeLost) {
       return;
     }
     final title = _title().trim();
@@ -585,6 +890,7 @@ class NoteSaveCoordinator {
         exists = await _titleExists(title: title);
       } catch (_) {
         _isCreatingNewNote = false;
+        _createFailed = true;
         _pendingCreate = null;
         rethrow;
       }
@@ -602,12 +908,17 @@ class NoteSaveCoordinator {
     if (_disposed || _savesDisabled) return;
     _createdTitle = titleToCreate;
     _createdContent = content;
-    final stored = Completer<void>();
+    final stored = _createRequest = Completer<NoteMetadata?>();
+    _createFailed = false;
     // Only a failure lowers the flag here. A create that landed is lowered by
     // [noteCreated], with the id: lowering it first would let a second one in.
-    _createStored = stored.future.catchError((Object _) {
-      _isCreatingNewNote = false;
-    });
+    _createStored = stored.future.then<void>(
+      (note) => _createdId = note?.id,
+      onError: (Object _) {
+        _isCreatingNewNote = false;
+        _createFailed = true;
+      },
+    );
     _dispatch(
       CreateOptimizedNote(
         folderId: folderId,
@@ -651,13 +962,13 @@ class NoteSaveCoordinator {
   void _relaySaveStatus() {
     if (_disposed) return;
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      _saveStatus.value = _autoSave.saveStatusNotifier.value;
+      _saveStatus.value = _shownStatus;
       return;
     }
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
         if (_disposed) return;
-        _saveStatus.value = _autoSave.saveStatusNotifier.value;
+        _saveStatus.value = _shownStatus;
       })
       ..ensureVisualUpdate();
   }

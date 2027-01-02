@@ -57,7 +57,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     final l10n = AppLocalizations.of(context)!;
     final target = uri.host.isNotEmpty ? uri.host : uri.toString();
     CustomSnackbar.showWithAction(
-      context,
+      _messageContext,
       message: l10n.linkOpenPrompt(target),
       actionLabel: l10n.linkOpenAction,
       onAction: () => _launchLink(uri),
@@ -65,7 +65,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       duration: CustomSnackbar.confirmActionDuration,
       // Above the toolbar, or the prompt sits on the bar the user's thumb
       // is already on.
-      withToolbarOffset: true,
+      withToolbarOffset: _barIsDocked,
     );
   }
 
@@ -87,7 +87,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
         !_allowedLinkSchemes.contains(uri.scheme.toLowerCase())) {
       if (ScaffoldMessenger.maybeOf(context) != null && mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkSchemeNotAllowed,
         );
       }
@@ -101,14 +101,14 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkOpenFailed,
         );
       }
     } catch (_) {
       if (mounted) {
         CustomSnackbar.showError(
-          context,
+          _messageContext,
           AppLocalizations.of(context)!.linkOpenFailed,
         );
       }
@@ -121,20 +121,32 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       return;
     }
     final text = _contentController.text;
-    final startLine = TextPositionUtils.getLineFromOffset(text, info.start);
-    final startCol = TextPositionUtils.getColumnFromOffset(text, info.start);
-    final endLine = TextPositionUtils.getLineFromOffset(text, info.end);
-    final endCol = TextPositionUtils.getColumnFromOffset(text, info.end);
+    if (text != _previewBloc.state.content) {
+      // Drawn from a text of before, the box that was ticked may stand
+      // elsewhere by now, and another one in its place.
+      _pushPreviewContent(text);
+      return;
+    }
+    final lines = _contentController.codeLines;
+    final line = TextPositionUtils.getLineFromOffset(text, info.start);
+    final column = TextPositionUtils.getColumnFromOffset(text, info.start);
 
-    // Select the checkbox bracket range [x] or [ ] and replace atomically
+    // One value change, as a box ticked in the text is: the caret and the
+    // text's place are what the way back from the preview leads to.
     _contentController.runRevocableOp(() {
-      _contentController.selection = CodeLineSelection(
-        baseIndex: startLine,
-        baseOffset: startCol,
-        extentIndex: endLine,
-        extentOffset: endCol,
+      _contentController.value = CodeLineEditingValue(
+        codeLines: lines.replaceLine(
+          line,
+          lines[line].copyWith(
+            text: lines[line].text.replaceRange(
+              column,
+              column + info.end - info.start,
+              info.replacement,
+            ),
+          ),
+        ),
+        selection: _contentController.selection,
       );
-      _contentController.replaceSelection(info.replacement);
     });
     _saves.markChanged();
 
@@ -162,6 +174,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     final endCol = TextPositionUtils.getColumnFromOffset(text, end);
 
     // Leave preview and select the run so it reads as an active field.
+    _handKeysOver(toPreview: false);
     setState(() => _isPreviewMode = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -185,7 +198,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   Future<void> _handleTagTap(String tag) async {
     await _saveCurrentPosition();
     if (!mounted) return;
-    if (!_isCurrentRoute) return;
+    if (!_isFrontmost) return;
     AppNavigator.toSearch(context, query: tag);
   }
 
@@ -202,7 +215,8 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   /// writing the same row, which is the shape the Session 6 review's B3
   /// guards exist for. That check only covers *this* page's note, though —
   /// a link back to a note open further down the stack still pushes, which
-  /// is what [_awaitingContentLoad] and [_reloadContentIfChanged] handle.
+  /// is what [_awaitingContentLoad] and [_reloadContentIfChanged] handle; in
+  /// a column of the Mac's shell it goes back to that note's page instead.
   ///
   /// The whole body is guarded: the wrapper calls this detached, so an
   /// exception from the lookup or the position write would otherwise land
@@ -235,14 +249,14 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       );
       final heading = byNote ? target.wholeHeading : null;
       if (!mounted) return;
-      if (!_isCurrentRoute) return;
+      if (!_isFrontmost) return;
       if (note == null && target.hasSuffix && target.note.isEmpty) {
         _centreHeading(target.wholeHeading);
         return;
       }
       if (note == null) {
         CustomSnackbar.show(
-          context,
+          _messageContext,
           AppLocalizations.of(
             context,
           )!.wikiLinkNoteNotFound(WikiLinkTitle.forDisplay(title)),
@@ -256,7 +270,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
 
       await _saveCurrentPosition();
       if (!mounted) return;
-      if (!_isCurrentRoute) return;
+      if (!_isFrontmost) return;
       AppNavigator.toNoteEditor(
         context,
         folderId: note.folderId,
@@ -268,7 +282,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       debugPrint('[NoteEditor] wiki link tap failed: $e');
       if (!mounted) return;
       CustomSnackbar.showError(
-        context,
+        _messageContext,
         AppLocalizations.of(context)!.linkOpenFailed,
       );
     }
@@ -298,7 +312,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
   /// balance-changing entries (clamped to the current period) from
   /// their baseline through the tapped row; `$~ N` sheets span the last
   /// N `$=` checkpoints, reaching across period boundaries.
-  void _handleMoneyTap(int lineIndex) {
+  Future<void> _handleMoneyTap(int lineIndex) async {
     final codeLines = _contentController.codeLines;
     if (lineIndex < 0 || lineIndex >= codeLines.length) return;
     final tapped = MarkdownMoneySyntax.parse(codeLines[lineIndex].text);
@@ -333,12 +347,15 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
       ),
       _ => collected.entries,
     };
-    MoneyDetailSheet.show(
-      context,
-      entries: entries,
-      tappedKind: tapped.kind,
-      config: _render.moneyConfig,
-    );
+    await _openDoor((mayOpen) async {
+      if (!mayOpen()) return;
+      await MoneyDetailSheet.show(
+        context,
+        entries: entries,
+        tappedKind: tapped.kind,
+        config: _render.moneyConfig,
+      );
+    });
   }
 
   void _scrollToOffsetInPreview(int charOffset) {
@@ -374,6 +391,7 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
         : lineText.length;
 
     // Switch to editor mode
+    _handKeysOver(toPreview: false);
     setState(() {
       _isPreviewMode = false;
     });
@@ -405,6 +423,11 @@ mixin _NoteEditorTaps on _NoteEditorNoteActions {
     // but the actual text change happens through the controller
     _saves.markChanged();
   }
+
+  void _sayReplaced(int count) => CustomSnackbar.showSuccess(
+    _messageContext,
+    AppLocalizations.of(context)!.replacedCount(count),
+  );
 
   /// Character offset of a line's first character, for the debug
   /// overlay's cursor/selection read-out.

@@ -3038,6 +3038,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get replaceAll => 'All';
 
   @override
+  String get replaceAllMatches => 'Replace all';
+
+  @override
   String replacedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3882,6 +3885,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get saveStatusError => 'Save failed';
+
+  @override
+  String get noteKeptOpenUnsaved =>
+      'Couldn\'t save this note, so it stays open';
+
+  @override
+  String get noteTextKeptAsNew => 'Your text was kept as a new note';
+
+  @override
+  String get quitUnsavedTitle => 'Not everything is saved';
+
+  @override
+  String get quitUnsavedBody =>
+      'Some text couldn\'t be saved. If you quit now, it is lost.';
+
+  @override
+  String get quitAnyway => 'Quit anyway';
 
   @override
   String get toolbarLayout => 'Toolbar Layout';

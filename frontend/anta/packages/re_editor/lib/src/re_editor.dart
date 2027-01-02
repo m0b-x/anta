@@ -31,6 +31,7 @@ part '_code_lines.dart';
 part '_code_paragraph.dart';
 part '_code_scroll.dart';
 part '_code_selection.dart';
+part '_code_mac_keys.dart';
 part '_code_shortcuts.dart';
 part '_code_span.dart';
 part '_consts.dart';

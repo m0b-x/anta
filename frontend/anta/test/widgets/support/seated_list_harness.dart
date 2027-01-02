@@ -20,6 +20,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/daos/user_settings_dao.dart';
+import 'package:anta/database/database.dart' as db;
 import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/models/content_item.dart';
 import 'package:anta/models/export_format.dart';
@@ -61,17 +62,13 @@ import 'shell_harness.dart';
 /// what it reads past the storage services waits for a documents directory
 /// that never answers.
 class SeatedListHarness {
-  /// The lists have the app's own places. With [seatsNotes] a note opens in
-  /// the detail column, as the port is to have it; without, it has the app's
-  /// own place too, a route over the window.
+  /// Everything has the app's own place. Without [seatsNotes] a note lies over
+  /// the window, as one does that a page over the window opened.
   SeatedListHarness({bool seatsNotes = true})
     : shell = ShellHarness(
         root: rootPage,
         places: {
-          if (seatsNotes)
-            NavDestinationKind.note: (from) => from == ShellColumn.detail
-                ? PagePlace.deeper
-                : PagePlace.detail,
+          if (!seatsNotes) NavDestinationKind.note: (_) => PagePlace.root,
         },
       ) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -468,7 +465,20 @@ class NotesLibrary {
       FolderChange(
         type: FolderChangeType.updated,
         folderId: id,
-        parentId: folders[id]!.parentId,
+        parentId: folder.parentId,
+        folder: db.Folder(
+          id: id,
+          name: folder.name,
+          parentId: folder.parentId,
+          position: folder.position,
+          label: 0,
+          createdAt: folder.createdAt,
+          updatedAt: folder.createdAt,
+          hlcTimestamp: '',
+          deviceId: remote ? 'other' : 'this',
+          version: 2,
+          isDeleted: false,
+        ),
         remote: remote,
       ),
     );
@@ -517,18 +527,15 @@ class NotesLibrary {
     ItemLabel? label,
   }) {
     _lastSave = _lastSave.add(const Duration(minutes: 1));
-    final note = notes[id] = notes[id]!.copyWith(
-      title: title,
-      preview: preview,
-      label: label,
-      updatedAt: _lastSave,
-    );
-    noteStorage._changes.add(
-      NoteChange(
-        type: NoteChangeType.updated,
-        noteId: id,
-        folderId: note.folderId,
+    _announce(
+      NoteChangeType.updated,
+      notes[id] = notes[id]!.copyWith(
+        title: title,
+        preview: preview,
+        label: label,
+        updatedAt: _lastSave,
       ),
+      remote: false,
     );
   }
 
@@ -582,30 +589,56 @@ class NotesLibrary {
     notes[id] = notes[id]!.copyWith(position: position),
   );
 
-  /// Moves the note [id] to another folder.
-  void moveNote(String id, {required String to}) {
+  /// Moves the note [id] to another folder, by default another device's act.
+  void moveNote(String id, {required String to, bool remote = true}) {
     final from = notes[id]!.folderId;
     _announce(
       NoteChangeType.moved,
       notes[id] = notes[id]!.copyWith(folderId: to),
       from: from,
+      remote: remote,
     );
   }
 
   /// Another device's deletion of the note [id].
-  void removeNote(String id) =>
-      _announce(NoteChangeType.deleted, notes.remove(id)!);
+  void removeNote(String id, {bool remote = true}) =>
+      _announce(NoteChangeType.deleted, notes.remove(id)!, remote: remote);
 
-  void _announce(NoteChangeType type, NoteMetadata note, {String? from}) =>
-      noteStorage._changes.add(
-        NoteChange(
-          type: type,
-          noteId: note.id,
-          folderId: note.folderId,
-          sourceFolderId: from,
-          remote: true,
-        ),
-      );
+  /// As the repository tells of it: with the row, which only a delete has none
+  /// of.
+  void _announce(
+    NoteChangeType type,
+    NoteMetadata note, {
+    String? from,
+    bool remote = true,
+  }) => noteStorage._changes.add(
+    NoteChange(
+      type: type,
+      noteId: note.id,
+      folderId: note.folderId,
+      sourceFolderId: from,
+      note: type == NoteChangeType.deleted
+          ? null
+          : db.Note(
+              id: note.id,
+              folderId: note.folderId,
+              title: note.title,
+              preview: note.preview,
+              contentLength: note.contentLength,
+              chunkCount: note.chunkCount,
+              isCompressed: note.isCompressed,
+              position: note.position,
+              label: 0,
+              createdAt: note.createdAt,
+              updatedAt: note.updatedAt,
+              hlcTimestamp: '',
+              deviceId: remote ? 'other' : 'this',
+              version: 2,
+              isDeleted: false,
+            ),
+      remote: remote,
+    ),
+  );
 }
 
 /// [FolderStorageService] over a [NotesLibrary]; a member the browser does not
@@ -1036,13 +1069,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     ItemLabel label = ItemLabel.none,
   }) async {
     final note = _library.addNote(title, title, folderId: folderId);
-    _changes.add(
-      NoteChange(
-        type: NoteChangeType.created,
-        noteId: note.id,
-        folderId: folderId,
-      ),
-    );
+    _library._announce(NoteChangeType.created, note, remote: false);
     return note;
   }
 
@@ -1052,7 +1079,9 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     String? title,
     String? content,
     NoteMetadata? current,
+    String? onlyOver,
   }) async {
+    if (!_library.notes.containsKey(noteId)) return null;
     _library
       ..acts.add('rename $noteId $title')
       ..saveNote(noteId, title: title);
@@ -1088,7 +1117,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
     for (final id in moved.keys) {
       _library
         ..acts.add('move $id $targetFolderId')
-        ..moveNote(id, to: targetFolderId);
+        ..moveNote(id, to: targetFolderId, remote: false);
     }
     return BulkMoveResult(moved: moved, duplicates: taken);
   }
@@ -1111,7 +1140,7 @@ class FakeNoteStorage extends Fake implements NoteStorageService {
   @override
   Future<void> deleteNote(String noteId) async => _library
     ..acts.add('delete $noteId')
-    ..removeNote(noteId);
+    ..removeNote(noteId, remote: false);
 
   @override
   void dispose() {}

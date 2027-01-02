@@ -3059,6 +3059,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get replaceAll => 'Alle';
 
   @override
+  String get replaceAllMatches => 'Alle ersetzen';
+
+  @override
   String replacedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3912,6 +3915,23 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get saveStatusError => 'Speichern fehlgeschlagen';
+
+  @override
+  String get noteKeptOpenUnsaved =>
+      'Die Notiz konnte nicht gespeichert werden und bleibt geöffnet';
+
+  @override
+  String get noteTextKeptAsNew => 'Dein Text wurde als neue Notiz behalten';
+
+  @override
+  String get quitUnsavedTitle => 'Nicht alles ist gespeichert';
+
+  @override
+  String get quitUnsavedBody =>
+      'Ein Teil des Textes konnte nicht gespeichert werden. Wenn du jetzt beendest, geht er verloren.';
+
+  @override
+  String get quitAnyway => 'Trotzdem beenden';
 
   @override
   String get toolbarLayout => 'Toolbar-Layout';

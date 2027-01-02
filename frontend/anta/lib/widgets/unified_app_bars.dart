@@ -1,16 +1,21 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:re_editor/re_editor.dart' show CodeEditorTapRegion;
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/auto_save_service.dart';
 import '../services/app_navigator.dart';
 import '../services/shell_controller.dart';
 import 'app_bar_heading.dart';
 import 'automation_id.dart';
+import 'focus_ring.dart';
 import 'leading_nav_pair.dart';
+import 'note_search_bar.dart' show NoteFindTapRegion;
 import 'search_field_app_bar.dart';
 import 'shell_back_button.dart';
 import 'toolbar_ends.dart';
@@ -154,6 +159,17 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// A button of a [NoteAppBar] that the Mac leaves out where the column is
+/// narrow, for the title to have its room: the menu after it offers the same.
+class SpareBarAction extends StatelessWidget {
+  const SpareBarAction({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final bool hasChanges;
@@ -193,6 +209,7 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MacLayout.active) return _MacNoteBar(this);
     final titleText = Text(
       title,
       style: TextStyle(
@@ -201,24 +218,18 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       overflow: TextOverflow.ellipsis,
     );
-    // In a column of the Mac's shell the bar draws its own way back, and there
-    // is no drawer.
-    final isSeated = ShellSeat.of(context) != null;
     return UnifiedAppBar.main(
-      automaticallyImplyLeading: isSeated,
+      automaticallyImplyLeading: false,
       pageTitle: title,
       toolbarHeight: AppBarMetrics.toolbarHeight,
       backgroundColor: Theme.of(context).colorScheme.pageGround,
-      leadingWidth: isSeated ? null : LeadingNavPair.width,
-      leading: isSeated
-          ? null
-          : Builder(
-              builder: (context) => LeadingNavPair(
-                onBack: onBackPressed ?? () => AppNavigator.maybePop(context),
-                onMenu:
-                    onMenuPressed ?? () => Scaffold.of(context).openDrawer(),
-              ),
-            ),
+      leadingWidth: LeadingNavPair.width,
+      leading: Builder(
+        builder: (context) => LeadingNavPair(
+          onBack: onBackPressed ?? () => AppNavigator.maybePop(context),
+          onMenu: onMenuPressed ?? () => Scaffold.of(context).openDrawer(),
+        ),
+      ),
       // The title is the rename button, and says so to a screen reader.
       title: Semantics(
         button: onTitleTap != null,
@@ -264,6 +275,191 @@ class NoteAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// The [NoteAppBar] of the Mac, in a column and over the whole window alike:
+/// no menu button, for the sidebar is the drawer, the title and what is said of
+/// the note together at the start, and one ground with the text under it.
+///
+/// Part of the editor to its tap region, and of the note's find bar to its
+/// own: a click on the bar leaves the keys, the caret and the selection in the
+/// text, or in the field that looks for something in it.
+class _MacNoteBar extends StatelessWidget {
+  const _MacNoteBar(this.bar);
+
+  final NoteAppBar bar;
+
+  @override
+  Widget build(BuildContext context) => CodeEditorTapRegion(
+    // Rebuilt as the page beneath comes or goes, which the title's place
+    // depends on.
+    child: NoteFindTapRegion(
+      child: SeatedBar(
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, room) {
+            final seat = ShellSeat.of(context)?.seat;
+            final isRoomy = room.maxWidth >= ShellMetrics.toolbarRoomyFrom;
+            return UnifiedAppBar.settings(
+              pageTitle: bar.title,
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              // The title is the heading itself, and not the row it stands in.
+              excludeHeaderSemantics: true,
+              // A column draws its own way back; over the window it is the
+              // arrow the settings' bars wear there, by the same id.
+              leading: seat != null
+                  ? null
+                  : AutomationId(
+                      identifier: SemanticsIds.navBack,
+                      child: BackButton(
+                        onPressed:
+                            bar.onBackPressed ??
+                            () => AppNavigator.maybePop(context),
+                      ),
+                    ),
+              title: _MacNoteTitle(
+                bar,
+                isColumnsFirst: seat != null && seat.below == null,
+              ),
+              actions: [
+                for (final action in bar.actions ?? const <Widget>[])
+                  if (isRoomy || action is! SpareBarAction) action,
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+/// The title of a [_MacNoteBar], its sharing sign and its save status, one
+/// after the other from the start: of the three only the title gives way, and
+/// a [SpareBarAction] before it.
+class _MacNoteTitle extends StatelessWidget {
+  const _MacNoteTitle(this.bar, {required this.isColumnsFirst});
+
+  /// What the target reaches beyond the words at either side.
+  static const double _reach = 4;
+
+  /// The tints Material gives the buttons beside it.
+  static const double _pressedTint = 0.10;
+  static const double _hoveredTint = 0.08;
+
+  final NoteAppBar bar;
+
+  /// Whether the words themselves start where the column's bars start, the
+  /// target reaching into the room before them. Drawn there only: the bar
+  /// hears no click before its title's own start.
+  final bool isColumnsFirst;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final after = SizedBox(width: isColumnsFirst ? 0 : _reach);
+    final before = isColumnsFirst ? -_reach : 0.0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Transform.translate(
+            offset: switch (Directionality.of(context)) {
+              TextDirection.ltr => Offset(before, 0),
+              TextDirection.rtl => Offset(-before, 0),
+            },
+            child: _target(context, colorScheme),
+          ),
+        ),
+        if (bar.shared) ...[
+          after,
+          Semantics(
+            label: bar.sharedLabel,
+            child: ExcludeSemantics(
+              child: Icon(
+                Icons.group_rounded,
+                size: RowMetrics.shareMarkSize,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+        if (bar.saveStatusNotifier != null || bar.hasChanges) ...[
+          if (!bar.shared) after,
+          _SaveStatusIndicator(
+            hasChanges: bar.hasChanges,
+            saveStatusNotifier: bar.saveStatusNotifier,
+            gap: bar.shared ? AppBarMetrics.saveStatusGap : 0,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _target(BuildContext context, ColorScheme colorScheme) {
+    final words = SizedBox(
+      height: ShellMetrics.toolbarButtonSize,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _reach),
+        child: Align(
+          widthFactor: 1,
+          child: Text(
+            bar.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppBarMetrics.titleFontSize,
+              fontWeight: AppBarMetrics.titleFontWeight,
+              color: colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+    final onTap = bar.onTitleTap;
+    if (onTap == null) {
+      return AppBarHeading(
+        identifier: SemanticsIds.editorTitle,
+        child: Tooltip(
+          message: bar.title,
+          excludeFromSemantics: true,
+          child: words,
+        ),
+      );
+    }
+    final rename = AppLocalizations.of(context)!.editTitle;
+    final radius = BorderRadius.circular(ShellMetrics.toolbarButtonRadius);
+    return MergeSemantics(
+      child: AppBarHeading(
+        identifier: SemanticsIds.editorTitle,
+        child: Semantics(
+          button: true,
+          label: bar.title,
+          hint: rename,
+          child: Tooltip(
+            // The bar cuts a name it has no room for, and says it whole here.
+            message: '${bar.title}\n$rename',
+            excludeFromSemantics: true,
+            child: FocusRing(
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                mouseCursor: SystemMouseCursors.click,
+                overlayColor: WidgetStateProperty<Color?>.fromMap({
+                  WidgetState.pressed | WidgetState.focused: colorScheme
+                      .onSurface
+                      .withValues(alpha: _pressedTint),
+                  WidgetState.hovered: colorScheme.onSurface.withValues(
+                    alpha: _hoveredTint,
+                  ),
+                }),
+                onTap: onTap,
+                child: ExcludeSemantics(child: words),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Animated save-status chip shown next to the note title.
 ///
 /// Listens to the [SaveStatus] value notifier and cross-fades between
@@ -281,9 +477,13 @@ class _SaveStatusIndicator extends StatelessWidget {
   /// is really constant.
   static const Key slotKey = ValueKey('note-app-bar-save-status');
 
+  /// Between what stands before the slot and the slot.
+  final double gap;
+
   const _SaveStatusIndicator({
     required this.hasChanges,
     this.saveStatusNotifier,
+    this.gap = AppBarMetrics.saveStatusGap,
   });
 
   @override
@@ -350,18 +550,21 @@ class _SaveStatusIndicator extends StatelessWidget {
       SaveStatus.saving => l10n.saveStateSaving,
       SaveStatus.error => l10n.saveStateError,
     };
-    return Semantics(
+    final spoken = Semantics(
       container: true,
       label: label,
       liveRegion: status == SaveStatus.error,
       child: ExcludeSemantics(child: child),
     );
+    // A pointer can rest on the glyph; a finger has the words read out.
+    if (!MacLayout.active) return spoken;
+    return Tooltip(message: label, excludeFromSemantics: true, child: spoken);
   }
 
   Widget _slot(Widget child) {
     return Padding(
       key: slotKey,
-      padding: const EdgeInsets.only(left: AppBarMetrics.saveStatusGap),
+      padding: EdgeInsets.only(left: gap),
       child: SizedBox.square(
         dimension: AppBarMetrics.saveStatusSlotSize,
         child: Center(child: child),
@@ -377,7 +580,10 @@ class _SaveStatusIndicator extends StatelessWidget {
         return _icon(
           key: const ValueKey('saved'),
           icon: Icons.cloud_done_outlined,
-          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+          // At half strength the glyph is 2.4:1, which the phone keeps.
+          color: MacLayout.active
+              ? colorScheme.onSurfaceVariant
+              : colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
         );
       case SaveStatus.unsaved:
         return _dot(context);

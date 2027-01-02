@@ -17,6 +17,10 @@ _VocabularySettings _vocabularySettingsOf(EditorSettings settings) => (
   whileTyping: settings.vocabularySuggestWhileTyping,
 );
 
+/// The page whose note the counters were told of last, on the Mac; null once
+/// that one is covered or gone ([_NoteEditorState._nameNoteToCounters]).
+_NoteEditorState? _countersFollow;
+
 /// What the editor page holds between builds, and the small things read
 /// straight off it. The page's State is this class with the mixins of the
 /// sibling files applied in the order [_OptimizedNoteEditorPageState] lists
@@ -31,6 +35,25 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// it.
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  /// Mounted by the Mac's body alone, in an overlay over the note's own
+  /// column.
+  final GlobalKey _messagesKey = GlobalKey();
+
+  /// What the page's messages are raised from. On the Mac they stand at the
+  /// foot of the note, over its text, and move with its column; the window's
+  /// overlay would centre them over the list as well. That one has them all
+  /// the same while anything lies over the note, which would hide them, and
+  /// while the page may be on its way out, which would take them along unread.
+  BuildContext get _messageContext {
+    final own = _messagesKey.currentContext;
+    if (own == null || !_isFrontmost) return context;
+    return _isExiting || _askedToLeave.isCompleted ? context : own;
+  }
+
+  /// Whether a message has the markdown bar of the phone's bottom edge to
+  /// clear.
+  bool get _barIsDocked => !MacLayout.active;
+
   /// Reaches the mounted find bar so the app-bar toggle can leave through
   /// the bar's own close, rather than a second path that skips its exit
   /// animation.
@@ -39,6 +62,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   late TextEditingController _titleController;
   late CodeLineEditingController _contentController;
   late FocusNode _contentFocusNode;
+
+  /// The preview's own place for the keys, on the Mac alone: Page Up and Page
+  /// Down come to it where the text had them as the preview covered it. No
+  /// stop of ⇥, for nothing would show it there.
+  final FocusNode _previewFocusNode = FocusNode(skipTraversal: true);
   late CodeScrollController _editorScrollController;
   late TextHistoryObserver _historyObserver;
   late ReEditorSearchController _searchController;
@@ -101,8 +129,16 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   Future<void>? _pressesFiled;
 
   /// The storage service's change events, for the merges a sync pull brings
-  /// into this note ([_onStorageChange]).
+  /// into this note, and in a column for what the list beside it does to it
+  /// ([_NoteEditorBeside._onNoteChange]).
   late final StreamSubscription<NoteChange> _storageChanges;
+
+  /// The claims a merge ends without announcing anything ([_onClaimReleased]).
+  late final StreamSubscription<String> _claimReleases;
+
+  /// The merges as they are stored, ahead of their announcement
+  /// ([_onMergeStored]).
+  late final StreamSubscription<Set<String>?> _mergesStored;
 
   /// The census dropped — a share act, a merge, the shared reader — for the
   /// sign on a note of mine ([_refreshSharedSign]).
@@ -110,6 +146,33 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
 
   /// Takes the page's flush back out of the [UnsavedWorkRegistry].
   late final VoidCallback _unregisterUnsavedWork;
+
+  /// Takes the page's guard back from its seat ([PageSeat.guard]).
+  VoidCallback? _releaseGuard;
+
+  /// The database this page's text belongs to.
+  final int _database = DatabaseLifecycle.identity.value;
+
+  /// Whether the app stands on that one: asked before anything the page reads
+  /// of its note, writes or files. A page left standing over another one stores
+  /// nothing until its own is back, for a note there may well have the same id.
+  /// Closed for a moment and opened again, under a new name too, it is still
+  /// the same.
+  bool _isInItsDatabase() => _database == DatabaseLifecycle.identity.value;
+
+  /// Answers a write [_isInItsDatabase] let nowhere: its asker waits for it.
+  void _refuseWrite(OptimizedNoteEvent event) {
+    final completer = switch (event) {
+      CreateOptimizedNote(:final completer) => completer,
+      UpdateOptimizedNote(:final completer) => completer,
+      _ => null,
+    };
+    completer?.completeError(StateError('its database is not open'));
+  }
+
+  /// Whether the page is in a column of the Mac's shell. Settled once: a page
+  /// never changes between a column and a route.
+  late final bool _isSeated = ShellSeat.of(context) != null;
 
   /// Owns the markdown preview render pipeline (parse, chunk cache,
   /// scroll progress, search highlights). Created in [initState] and
@@ -151,6 +214,17 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// caret back after the reader moved it.
   bool _targetHeadingApplied = false;
 
+  /// The heading of a link that found the page in its column already
+  /// ([_NoteEditorMount._onAskedAgain]), from when its text is the one to look
+  /// in until the editor can show it.
+  String? _headingAsked;
+
+  /// Counts those links, each of which calls off the one before it.
+  int _headingAsks = 0;
+
+  /// The last re-read of the note on the way back to the page, over or not.
+  Future<void>? _reread;
+
   /// Latched by the first Back the page handles, and released only when the
   /// pop it led to did not take the page (a drawer's local-history entry
   /// consumed it).
@@ -164,6 +238,50 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// still there (found on the emulator, 2026-09-07).
   bool _isExiting = false;
 
+  /// Whether a run of [_openDoor] has opened something and is not over.
+  bool _isDoorOpen = false;
+
+  /// Counts those runs, each of which calls off the one before it.
+  int _doorRuns = 0;
+
+  /// Runs [open], which leads from the note to a sheet, a dialog or a page.
+  ///
+  /// Nearly every one of them reads something first, the note's row or a
+  /// setting or the counters, and until its sheet is there nothing keeps a
+  /// second press out: each would open one of its own over the first. So the
+  /// last press goes ahead and calls off what still reads, and does not wait
+  /// for it: that may wait for a write of the note's which never ends.
+  ///
+  /// [open] asks `mayOpen` once it has read what it needs, right before it
+  /// opens or says anything, and of a mounted page alone: false where it was
+  /// called off, where the page is on its way out, or where another has come
+  /// over the note, whose reader pressed nothing here. From then on every door
+  /// is shut until the run is over. What only writes into the note does not
+  /// come through here.
+  Future<T?> _openDoor<T>(
+    Future<T?> Function(ValueGetter<bool> mayOpen) open,
+  ) async {
+    if (_isDoorOpen) return null;
+    final run = ++_doorRuns;
+    bool mayOpen() {
+      if (run != _doorRuns || _isExiting || !_isFrontmost) return false;
+      return _isDoorOpen = true;
+    }
+
+    try {
+      return await open(mayOpen);
+    } finally {
+      if (run == _doorRuns) _isDoorOpen = false;
+    }
+  }
+
+  /// Completed while the Mac's shell has the page asked whether it can go
+  /// ([_NoteEditorNoteActions._writeToLeave]): its writes pass every hold but
+  /// [_NoteEditorRemote._isUnsettled] then, one that is waiting in it too. What
+  /// a hold protects is another device's text, and that goes to the
+  /// [LateNoteWriter] with the page.
+  Completer<void> _askedToLeave = Completer<void>();
+
   /// Whether the [LoadNoteContent] *this page* dispatched is still
   /// unanswered.
   ///
@@ -175,9 +293,13 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// the Mac's shell the bloc is the page's own, and no other's answer comes.
   bool _awaitingContentLoad = false;
 
+  /// Whether that answer was that the text could not be read. It is awaited
+  /// still: another page's load of the same note fills this one too.
+  bool _hasLoadFailed = false;
+
   /// The folder the note lives in *now*: `widget.folderId` until the note is
-  /// moved from the page's own menu, which is why it is not read straight
-  /// off the widget.
+  /// moved, from the page's own menu or, in a column, in the list beside it,
+  /// which is why it is not read straight off the widget.
   late String _folderId = widget.folderId;
 
   /// That folder's name, for the menu's first row. Null until the read
@@ -269,9 +391,12 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
 
   /// The stored auto-reveal flag, gated on reachability: a `true` left
   /// over from before the preview was deprecated must not resurrect a
-  /// surface the user can no longer reach.
+  /// surface the user can no longer reach. Never on the Mac, which shows no
+  /// keyboard: the note could not be edited at all.
   bool get _previewWhenKeyboardHidden =>
-      _canPreview && _editorSettings.value.previewWhenKeyboardHidden;
+      !MacLayout.active &&
+      _canPreview &&
+      _editorSettings.value.previewWhenKeyboardHidden;
 
   /// Whether the preview surface is what the user is looking at *right now*
   /// — the manual toggle, or the keyboard-hidden auto-reveal.
@@ -294,14 +419,66 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   /// before it is said in the share's words when the share ended under it.
   late bool _ownerKnown = _readOnly || widget.noteId == null;
 
-  /// Whether nothing has been pushed over this page yet. Both tap handlers
-  /// take it after their awaits, because the tap interceptor fires on every
-  /// re-tap by design: without it two quick taps on one `[[wiki link]]` (or
-  /// one `#tag`) each finish their round trip and push their own page (B2).
-  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? false;
+  /// Whether nothing at all is over this page: for what opens something, writes
+  /// late or closes the page, and for what can wait until the page is alone
+  /// again. Both tap handlers take it after their awaits, because the tap
+  /// interceptor fires on every re-tap by design: without it two quick taps on
+  /// one `[[wiki link]]` (or one `#tag`) each finish their round trip and push
+  /// their own page (B2).
+  ///
+  /// Asked of the seat in a column, whose pages all lie on the home route: its
+  /// answer is true for a page under another one.
+  bool get _isFrontmost => _isSeated
+      ? PageSeat.of(context)?.isFrontmost ?? false
+      : ModalRoute.of(context)?.isCurrent ?? false;
 
-  // A first load replays a remote update that arrived before it landed
-  // through these two, which the remote-change mixin defines further down.
-  void _queueRemote(Future<void> Function() handle);
-  Future<void> _adoptRemoteUpdate(NoteChange change);
+  /// Whether the page may say what is said once or never. In a column that is
+  /// while no page is over it, for a sheet or a dialog there hides neither the
+  /// note nor the message ([_messageContext]); a route stays silent under those
+  /// too.
+  bool get _isShown => _isSeated
+      ? PageSeat.of(context)?.isShown ?? false
+      : ModalRoute.of(context)?.isCurrent ?? false;
+
+  /// Points the app's one counter bloc at this page's note, which is what the
+  /// per-note counters of the bar count on.
+  ///
+  /// On the Mac a note takes another's place in one frame, the new page built
+  /// before the old one is disposed, and one covered in its column stays
+  /// mounted: there only the page shown names its note, and it is remembered
+  /// which one did ([_leaveCounters]).
+  void _nameNoteToCounters() {
+    if (MacLayout.active) {
+      if (!(PageSeat.of(context)?.isShown ?? true)) return;
+      _countersFollow = this;
+    }
+    final noteId = _saves.effectiveNoteId ?? widget.noteId;
+    _counterBloc.add(SetNoteContext(noteId: noteId));
+    ShortcutHandlerFactory.counterHandler.setActiveNoteId(noteId);
+  }
+
+  /// Leaves the counters with no note, unless another page has named its own
+  /// since.
+  void _leaveCounters() {
+    if (MacLayout.active && !identical(_countersFollow, this)) return;
+    _countersFollow = null;
+    _counterBloc.add(const SetNoteContext());
+    ShortcutHandlerFactory.counterHandler.setActiveNoteId(null);
+  }
+
+  /// The page shows the note [noteId] from now on, which it did not open with:
+  /// a column finds it under that one again, a relaunch too.
+  void _showInSeat(String noteId, {required String folderId}) {
+    if (PageSeat.of(context) case final ColumnSeat seat) {
+      seat.nowShows(NavDestination.note(noteId: noteId, folderId: folderId));
+    }
+  }
+
+  // What a first load has to make good, which the remote-change mixin defines
+  // further down.
+  void _catchUpWithMerges();
+  String _firstTextOver(String loaded);
+
+  // And what a re-read has to know of.
+  String? get _deletedElsewhere;
 }

@@ -24,6 +24,10 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
 
   late final StreamSubscription<void> _serviceChanges;
 
+  /// Counts the note contexts asked for: only the last one is shown, however
+  /// long the values of one before it take to read.
+  int _contextAsks = 0;
+
   /// Follows [CounterService.changes]: counters a sync pull or a restore
   /// re-read beneath the service are refreshed into a loaded state at once.
   CounterBloc({required CounterService counterService})
@@ -119,10 +123,12 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
   /// The maps are taken from the cache in that last pass, never kept from a
   /// pass before it: a reload during the reads drops the cache, and a map
   /// held across it is one no later tap reaches.
+  ///
+  /// A [build] that answers null has nothing to show any more.
   Future<void> _emitOverLatest(
     Emitter<CounterState> emit,
     Iterable<String?> Function(CounterLoaded latest) notesOf,
-    CounterState Function(
+    CounterState? Function(
       CounterLoaded latest,
       Map<String, Map<String, int>> notes,
     )
@@ -142,7 +148,7 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
         }
       }
       if (missing.isEmpty) {
-        emit(build(latest, notes));
+        if (build(latest, notes) case final shown?) emit(shown);
         return;
       }
       await Future.wait(missing.map(_counterService.getNoteValues));
@@ -603,24 +609,27 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
     Emitter<CounterState> emit,
   ) async {
     if (state is! CounterLoaded) return;
+    final ask = ++_contextAsks;
     try {
       await _emitOverLatest(
         emit,
         (_) => [event.noteId],
-        (latest, notes) => CounterLoaded(
-          counters: _counterService.counters,
-          counterValues: _valuesOver(event.noteId, notes),
-          loadedNoteId: event.noteId,
-          pickedNoteValues: latest.pickedNoteValues,
-          // As a refresh's: a context switch is not the next successful write
-          // the error waits for.
-          lastError: latest.lastError,
-        ),
+        (latest, notes) => ask != _contextAsks
+            ? null
+            : CounterLoaded(
+                counters: _counterService.counters,
+                counterValues: _valuesOver(event.noteId, notes),
+                loadedNoteId: event.noteId,
+                pickedNoteValues: latest.pickedNoteValues,
+                // As a refresh's: a context switch is not the next successful
+                // write the error waits for.
+                lastError: latest.lastError,
+              ),
       );
     } catch (e) {
       debugPrint('[CounterBloc] Set note context error: $e');
       final latest = _loaded;
-      if (latest == null) return;
+      if (latest == null || ask != _contextAsks) return;
       emit(
         CounterLoaded(
           counters: _counterService.counters,

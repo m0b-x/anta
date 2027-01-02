@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/database/daos/sync_dao.dart';
@@ -127,6 +128,80 @@ void main() {
     // The notice carries the database it announces, so a handler can rebind
     // without awaiting the open it is called from (A6 review R113).
     expect(seen.last, same(seventh));
+  });
+
+  test('the identity moves with another database, before the switch is '
+      'announced, and not where the same one opens again', () async {
+    final first = await AppDatabase.getInstance(databaseName: 'ninth');
+    final identity = DatabaseLifecycle.identity.value;
+    int? atNotice;
+    void onSwitched(AppDatabase _) =>
+        atNotice = DatabaseLifecycle.identity.value;
+    DatabaseLifecycle.registerSwitchedHandler(onSwitched);
+    addTearDown(() => DatabaseLifecycle.unregisterSwitchedHandler(onSwitched));
+
+    await AppDatabase.whileClosed('ninth', (_) async {});
+    final again = await AppDatabase.getInstance(databaseName: 'ninth');
+    expect(identical(again, first), isFalse);
+    expect(DatabaseLifecycle.identity.value, identity);
+
+    await AppDatabase.getInstance(databaseName: 'tenth');
+    final other = DatabaseLifecycle.identity.value;
+    expect(other, isNot(identity));
+    expect(atNotice, other);
+
+    // Away and back is no third one, however often.
+    await AppDatabase.getInstance(databaseName: 'ninth');
+    expect(DatabaseLifecycle.identity.value, identity);
+    expect(atNotice, identity);
+    await AppDatabase.getInstance(databaseName: 'tenth');
+    expect(DatabaseLifecycle.identity.value, other);
+
+    // The files are gone: the same names are other databases now.
+    await AppDatabase.deleteAllData();
+    expect(DatabaseLifecycle.isGone(identity), isTrue);
+    expect(DatabaseLifecycle.isGone(other), isTrue);
+    expect(DatabaseLifecycle.identity.value, isNot(anyOf(identity, other)));
+    for (final name in ['tenth', 'ninth']) {
+      await AppDatabase.getInstance(databaseName: name);
+      expect(DatabaseLifecycle.identity.value, isNot(anyOf(identity, other)));
+    }
+  });
+
+  test('a deleteAllData that stops half-way ends only the databases whose '
+      'file is gone', () async {
+    await AppDatabase.deleteAllData();
+    final identities = <String, int>{};
+    for (final name in ['eleventh', 'twelfth']) {
+      await AppDatabase.getInstance(databaseName: name);
+      identities[name] = DatabaseLifecycle.identity.value;
+    }
+    addTearDown(() => AppDatabase.debugDeleteEntity = null);
+
+    for (final deletes in [0, 1]) {
+      final deleted = <String>[];
+      AppDatabase.debugDeleteEntity = (entity) {
+        final name = p.basenameWithoutExtension(entity.path);
+        if (!entity.path.endsWith('.db')) return entity.deleteSync();
+        if (deleted.length == deletes) {
+          throw FileSystemException('held open', entity.path);
+        }
+        entity.deleteSync();
+        deleted.add(name);
+      };
+      await expectLater(
+        AppDatabase.deleteAllData(),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(deleted, hasLength(deletes));
+      for (final MapEntry(key: name, value: identity) in identities.entries) {
+        final isGone = deleted.contains(name);
+        expect(DatabaseLifecycle.isGone(identity), isGone);
+        await AppDatabase.getInstance(databaseName: name);
+        expect(DatabaseLifecycle.identity.value == identity, !isGone);
+      }
+    }
   });
 
   test('after deleteAllData the next open announces the switch, once '

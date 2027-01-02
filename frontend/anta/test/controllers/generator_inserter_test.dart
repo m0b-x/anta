@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
 import 'package:anta/controllers/generator_inserter.dart';
+import 'package:anta/core/mac_layout.dart';
 
 /// The Generator's one write, against the real controller: which characters
 /// the series replaces, where the caret ends, and that it is one undo entry.
@@ -159,6 +160,18 @@ void main() {
     insert(controller, 'a\nb');
 
     expect(shown(controller), 'a\nb|');
+  });
+
+  // As a third click takes it.
+  test('a paragraph selected with its line break keeps the next one on a line '
+      'of its own on the Mac', () {
+    MacLayout.debugActive = true;
+    addTearDown(() => MacLayout.debugActive = null);
+    final controller = controllerAt('|one\n|two');
+
+    insert(controller, 'a, b', separator: ', ');
+
+    expect(shown(controller), 'a, b|\ntwo');
   });
 
   test('typing before the insert stays its own undo step', () {

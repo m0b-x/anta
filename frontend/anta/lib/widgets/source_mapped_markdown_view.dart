@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../constants/app_spacing.dart';
 import '../constants/markdown_constants.dart';
+import '../core/mac_layout.dart';
 import '../models/dev_options.dart';
 import '../models/checkbox_toggle_info.dart';
 import '../services/markdown_render_service.dart';
@@ -271,12 +274,23 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
   /// Scrolls to the chunk containing the given source offset.
   /// Returns true if scroll was successful.
+  ///
+  /// On the Mac the offset is a found match's, and the text stands still
+  /// while that is in view.
   Future<bool> scrollToSourceOffset(
     int sourceOffset, {
     Duration duration = const Duration(milliseconds: 300),
   }) async {
     if (_builder == null || _builder!.chunkCount == 0) {
       return false;
+    }
+    if (MacLayout.active) {
+      // The render bloc has handed the match over as the current one by the
+      // time the next frame is laid out.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _showMatchAt(sourceOffset))
+        ..ensureVisualUpdate();
+      return true;
     }
 
     final chunkIndex = _builder!.getChunkIndexForOffset(sourceOffset);
@@ -297,6 +311,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
       alignment = (relativePos * 0.3).clamp(0.1, 0.4);
     }
 
+    _slidingTo = null;
     _itemScrollController.scrollTo(
       index: chunkIndex,
       duration: duration,
@@ -305,6 +320,134 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     );
 
     return true;
+  }
+
+  void _showMatchAt(int sourceOffset) {
+    if (!mounted || _bringIntoView(sourceOffset)) return;
+    final chunk = _builder?.getChunkIndexForOffset(sourceOffset) ?? -1;
+    if (chunk < 0 || chunk >= chunkCount) return;
+    _jumpTo(chunk);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bringIntoView(sourceOffset, always: true);
+    });
+  }
+
+  /// Brings the current match, which stands at [sourceOffset], to the middle of
+  /// the view where it is out of it, or [always]. False where its chunk is not
+  /// laid out.
+  ///
+  /// One that is not drawn, in a link's address say, is shown by its line.
+  bool _bringIntoView(int sourceOffset, {bool always = false}) {
+    final view = context.findRenderObject();
+    final place = _placeOfCurrentMatch() ?? _placeInLine(sourceOffset);
+    if (view is! RenderBox || place == null) return false;
+    final height = view.size.height;
+    if (always || place.top < 0 || place.bottom > height) {
+      _scrollWithin(by: place.center.dy - height / 2);
+    }
+    return true;
+  }
+
+  /// Where the current match is drawn, by its first row.
+  Rect? _placeOfCurrentMatch() {
+    final style = _builder?.style.currentMatchStyle;
+    if (style == null) return null;
+    return _firstPlace((paragraph) {
+      var offset = 0;
+      TextSelection? run;
+      paragraph.text.visitChildren((span) {
+        final length = span is TextSpan ? span.text!.length : 1;
+        if (span.style == style) {
+          run = TextSelection(
+            baseOffset: offset,
+            extentOffset: offset + length,
+          );
+        }
+        offset += length;
+        return run == null;
+      });
+      final match = run;
+      if (match == null) return null;
+      return paragraph.getBoxesForSelection(match).firstOrNull?.toRect();
+    });
+  }
+
+  /// The row of its line that stands nearest to [sourceOffset], by the share of
+  /// the line's source before it.
+  Rect? _placeInLine(int sourceOffset) {
+    final builder = _builder;
+    if (builder == null || builder.chunkCount == 0) return null;
+    final line = builder.getLineIndexForOffset(sourceOffset);
+    final chunk = builder.chunkIndexForLine(line);
+    final spans = builder.buildChunk(chunk);
+    // A line break stands between the spans of two lines.
+    final own = (line - builder.chunkStartLine(chunk)) * 2;
+    final start = _lengthOf(spans.take(own));
+    final drawn = TextSelection(
+      baseOffset: start,
+      extentOffset: start + _lengthOf([spans[own]]),
+    );
+    return _firstPlace((paragraph) {
+      if (!identical(_spansOf(paragraph), spans)) return null;
+      final boxes = paragraph.getBoxesForSelection(drawn);
+      if (boxes.isEmpty) {
+        // A comment's line is there, and nothing in it.
+        return paragraph.getOffsetForCaret(drawn.base, Rect.zero) &
+            Size(0, _rowHeight);
+      }
+      final all = boxes
+          .map((box) => box.toRect())
+          .reduce((all, box) => all.expandToInclude(box));
+      final [first, end] = builder.getLineOffsetRange(line);
+      final row = min(all.height, _rowHeight);
+      final above = (sourceOffset - first) / max(1, end - first);
+      return Offset(all.left, all.top + (all.height - row) * above) &
+          Size(all.width, row);
+    });
+  }
+
+  /// The chunk's spans that [paragraph] draws, null for one inside a line.
+  static List<InlineSpan>? _spansOf(RenderParagraph paragraph) =>
+      switch (paragraph.text) {
+        TextSpan(children: [TextSpan(:final children)]) => children,
+        _ => null,
+      };
+
+  static int _lengthOf(Iterable<InlineSpan> spans) => spans.fold(
+    0,
+    (length, span) =>
+        length + span.toPlainText(includeSemanticsLabels: false).length,
+  );
+
+  /// What [placeOf] says of the first paragraph of this view that it has an
+  /// answer to, in the view's own measure.
+  Rect? _firstPlace(Rect? Function(RenderParagraph paragraph) placeOf) {
+    final view = context.findRenderObject();
+    Rect? found;
+    void visit(RenderObject object) {
+      if (found != null) return;
+      if (object is RenderParagraph) {
+        final place = placeOf(object);
+        if (place != null) {
+          found = MatrixUtils.transformRect(object.getTransformTo(view), place);
+          return;
+        }
+      }
+      object.visitChildren(visit);
+    }
+
+    view?.visitChildren(visit);
+    return found;
+  }
+
+  /// The line [scrollToLineIndex] is sliding to, until it is there. Whatever
+  /// scrolls elsewhere clears it: a slide called off before its first frame
+  /// never says that it is over.
+  int? _slidingTo;
+
+  void _jumpTo(int chunk, {double alignment = 0.0}) {
+    _slidingTo = null;
+    _itemScrollController.jumpTo(index: chunk, alignment: alignment);
   }
 
   /// Scrolls to show a specific line index.
@@ -335,17 +478,46 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         : 0.1;
 
     if (animate) {
-      _itemScrollController.scrollTo(
-        index: chunkIndex,
-        duration: duration,
-        curve: Curves.easeInOut,
-        alignment: alignment,
+      _slidingTo = lineIndex;
+      unawaited(
+        _itemScrollController
+            .scrollTo(
+              index: chunkIndex,
+              duration: duration,
+              curve: Curves.easeInOut,
+              alignment: alignment,
+            )
+            .whenComplete(() {
+              if (_slidingTo == lineIndex) _slidingTo = null;
+            }),
       );
     } else {
-      _itemScrollController.jumpTo(index: chunkIndex, alignment: alignment);
+      _jumpTo(chunkIndex, alignment: alignment);
     }
 
     return true;
+  }
+
+  /// Whether the reader is still about where [scrollToLineIndex] brings them
+  /// for [line], or on the way there: its chunk begins in view, which is all
+  /// there is to see of one taller than the view, or the row the line starts
+  /// with is there.
+  bool isNearLine(int line) {
+    final builder = _builder;
+    final view = context.findRenderObject();
+    if (builder == null || view is! RenderBox || !view.hasSize) return false;
+    if (line == _slidingTo) return true;
+    // The empty line behind the last line break is none of the builder's: it
+    // is where the one before it ends.
+    line = min(line, max(0, builder.lineCount - 1));
+    final chunk = builder.chunkIndexForLine(line);
+    for (final position in _itemPositionsListener.itemPositions.value) {
+      if (position.index != chunk) continue;
+      final begins = position.itemLeadingEdge;
+      if (begins >= 0 && begins < 1) return true;
+    }
+    final place = _placeInLine(builder.getLineOffsetRange(line).first);
+    return place != null && place.bottom > 0 && place.top < view.size.height;
   }
 
   /// Get the current visible line index (approximate)
@@ -361,6 +533,72 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
   /// Get the total number of chunks
   int get chunkCount => _builder?.chunkCount ?? 0;
 
+  /// Scrolls by what is seen less one row, so that a line stays for the eye,
+  /// to the note's ends and no further.
+  void scrollByPage({required bool forward}) =>
+      _scrollBy((seen, row) => max(row, seen - row), forward: forward);
+
+  /// Scrolls by one row, to the note's ends and no further.
+  void scrollByRow({required bool forward}) =>
+      _scrollBy((_, row) => row, forward: forward);
+
+  /// To the note's very end. By way of its last chunk, which can be longer
+  /// than the view: how long it is the list knows only once that is laid out.
+  void scrollToEnd() {
+    if (chunkCount == 0) return;
+    _jumpTo(chunkCount - 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final position = _scrollPosition;
+      if (position == null || !position.hasContentDimensions) return;
+      position.jumpTo(position.maxScrollExtent);
+    });
+  }
+
+  void _scrollBy(
+    double Function(double seen, double row) step, {
+    required bool forward,
+  }) {
+    final position = _scrollPosition;
+    if (position == null || !position.hasContentDimensions) return;
+    final by = step(position.viewportDimension, _rowHeight);
+    _scrollWithin(by: forward ? by : -by);
+  }
+
+  double get _rowHeight =>
+      MediaQuery.textScalerOf(context).scale(widget.fontSize) *
+      MarkdownConstants.lineHeight;
+
+  /// Scrolls by [by], to the note's ends and no further.
+  void _scrollWithin({double by = 0}) {
+    final position = _scrollPosition;
+    if (position == null || !position.hasContentDimensions) return;
+    position.jumpTo(
+      (position.pixels + by).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  /// The list's own position, which its controllers do not hand out: by index
+  /// alone a page cannot be said. The first scrollable below this view is the
+  /// list.
+  ScrollPosition? get _scrollPosition {
+    ScrollPosition? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element case StatefulElement(state: final ScrollableState state)) {
+        found = state.position;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
+
   /// Scroll to a specific progress value (0.0 to 1.0)
   /// Used by interactive scrollbars
   void scrollToProgress(double progress, {bool animate = false}) {
@@ -371,13 +609,13 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
 
     // Handle edge cases
     if (clampedProgress <= 0.0) {
-      _itemScrollController.jumpTo(index: 0, alignment: 0.0);
+      _jumpTo(0);
       return;
     }
     if (clampedProgress >= 1.0) {
       // Scroll to the last chunk — alignment 1.0 places its leading edge
       // at the bottom of the viewport, showing the very end of the content.
-      _itemScrollController.jumpTo(index: chunkCount - 1, alignment: 1.0);
+      _jumpTo(chunkCount - 1, alignment: 1.0);
       return;
     }
 
@@ -400,6 +638,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     final alignment = (targetPosition - targetChunk).clamp(0.0, 0.8);
 
     if (animate) {
+      _slidingTo = null;
       _itemScrollController.scrollTo(
         index: targetChunk,
         duration: const Duration(milliseconds: 200),
@@ -407,7 +646,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         alignment: alignment,
       );
     } else {
-      _itemScrollController.jumpTo(index: targetChunk, alignment: alignment);
+      _jumpTo(targetChunk, alignment: alignment);
     }
   }
 
@@ -476,7 +715,7 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
     final debugEnabled = showColors || showBorders;
 
     // SelectionArea enables text selection across all chunks
-    return SelectionArea(
+    final Widget list = SelectionArea(
       child: ScrollablePositionedList.builder(
         itemScrollController: _itemScrollController,
         itemPositionsListener: _itemPositionsListener,
@@ -569,6 +808,13 @@ class SourceMappedMarkdownViewState extends State<SourceMappedMarkdownView> {
         },
       ),
     );
+    // A finger ends the slide, before it has begun as well: the list then says
+    // nothing of it.
+    final view = Listener(onPointerDown: (_) => _slidingTo = null, child: list);
+    if (!MacLayout.active) return view;
+    // The margins and the space under the text are the text's own, as they
+    // are in the editor; a paragraph's cursor covers its glyphs alone.
+    return MouseRegion(cursor: SystemMouseCursors.text, child: view);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

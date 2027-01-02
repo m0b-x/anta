@@ -596,7 +596,7 @@ mixin _GeneratorRows on _GeneratorDraft {
 
   // --- Over the keyboard ---------------------------------------------------
 
-  static const double _barHeight =
+  static double get _barHeight =>
       MarkdownBar.rowHeight + 2 * MarkdownBarMetrics.verticalPadding;
 
   static double _dockHeight(_Dock dock) => !dock.strip && !dock.bar

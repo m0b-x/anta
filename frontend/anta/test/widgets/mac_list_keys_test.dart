@@ -233,7 +233,10 @@ void main() {
       expect(_ringed(tester), isEmpty);
       seated.library.saveNote('s2', title: 'Hills again');
       await settle(tester);
-      expect(find.text('Hills again'), findsOneWidget);
+      expect(
+        find.descendant(of: _row('s2'), matching: find.text('Hills again')),
+        findsOneWidget,
+      );
       await _press(tester, down);
       expect(_ringed(tester), ['s6']);
     });

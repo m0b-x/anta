@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
 import 'package:anta/controllers/editor_render_controller.dart';
+import 'package:anta/controllers/markdown_shortcut_inserter.dart';
 import 'package:anta/controllers/shortcut_applier.dart';
+import 'package:anta/core/mac_layout.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 
 /// The applier's two halves, kept apart on purpose.
@@ -450,6 +452,126 @@ void main() {
       controller.undo();
 
       expect(controller.text, 'do squat now');
+    });
+  });
+
+  // A third click on the Mac takes a paragraph with its line break, so that
+  // the selection ends where the next one begins.
+  group('a paragraph selected with its line break', () {
+    const text = 'one\ntwo\nthree';
+    final link = shortcut(
+      insertType: 'wrap',
+      beforeText: '[',
+      afterText: '](url)',
+    );
+    final date = shortcut(insertType: 'date');
+    final ghost = shortcut(insertType: 'wrap', id: 'default_ghost');
+    final colour = shortcut(
+      insertType: 'wrap',
+      id: 'default_color_text',
+      beforeText: '{red:',
+      afterText: '}',
+    );
+
+    void becomeMac() {
+      MacLayout.debugActive = true;
+      addTearDown(() => MacLayout.debugActive = null);
+    }
+
+    CodeLineEditingController selected({bool backwards = false}) {
+      final controller = controllerWith(text);
+      controller.selection = backwards
+          ? const CodeLineSelection(
+              baseIndex: 1,
+              baseOffset: 0,
+              extentIndex: 0,
+              extentOffset: 0,
+            )
+          : range(0, 0, 0, toLine: 1);
+      return controller;
+    }
+
+    for (final backwards in [false, true]) {
+      final way = backwards ? 'from its end' : 'from its start';
+      test('is wrapped without the break on the Mac, and taken out again, '
+          '$way', () {
+        becomeMac();
+        final controller = selected(backwards: backwards);
+
+        ShortcutApplier.toggleWrap(controller, '**');
+        expect(controller.text, '**one**\ntwo\nthree');
+        expect(controller.selectedText, 'one');
+
+        ShortcutApplier.toggleWrap(controller, '**');
+        expect(controller.text, text);
+        expect(controller.selectedText, 'one');
+      });
+    }
+
+    test('goes into what a shortcut inserts without the break on the '
+        'Mac', () async {
+      becomeMac();
+      for (final (shortcut, expected) in [
+        (link, '[one](url)\ntwo\nthree'),
+        (date, 'one\ntwo\nthree'),
+      ]) {
+        final controller = selected();
+        await ShortcutApplier.apply(
+          controller: controller,
+          shortcut: shortcut,
+          mutateCounter: noCounter,
+        );
+        expect(controller.text, expected);
+      }
+      for (final (shortcut, expected) in [
+        (ghost, '{{ one }}\ntwo\nthree'),
+        (colour, '{red:one}\ntwo\nthree'),
+      ]) {
+        final controller = selected();
+        MarkdownShortcutInserter.apply(controller, shortcut);
+        expect(controller.text, expected);
+      }
+    });
+
+    test('leaves the caret in the pair where it is empty, on the Mac', () {
+      becomeMac();
+      for (final (act, expected) in [
+        (
+          (CodeLineEditingController c) => ShortcutApplier.toggleWrap(c, '**'),
+          'one\n****\ntwo',
+        ),
+        (
+          (CodeLineEditingController c) =>
+              MarkdownShortcutInserter.apply(c, ghost),
+          'one\n{{  }}\ntwo',
+        ),
+        (
+          (CodeLineEditingController c) =>
+              MarkdownShortcutInserter.apply(c, colour),
+          'one\n{red:{{  }}}\ntwo',
+        ),
+      ]) {
+        final controller = controllerWith('one\n\ntwo');
+        controller.selection = range(1, 0, 0, toLine: 2);
+        act(controller);
+        expect(controller.text, expected);
+        expect(controller.selection.startIndex, 1);
+        expect(controller.selection.endIndex, 1);
+      }
+    });
+
+    test('is wrapped with it everywhere else, as it was', () async {
+      final controller = selected();
+      ShortcutApplier.toggleWrap(controller, '**');
+      expect(controller.text, '**one\n**two\nthree');
+
+      final linked = selected();
+      await ShortcutApplier.apply(
+        controller: linked,
+        shortcut: link,
+        mutateCounter: noCounter,
+      );
+      expect(linked.text, '[one\n](url)two\nthree');
     });
   });
 

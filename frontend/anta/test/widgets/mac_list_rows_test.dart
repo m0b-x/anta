@@ -1034,7 +1034,7 @@ void main() {
         seated.library.saveNote('s2', title: title);
         await settle(tester);
         expect(_notes(tester).take(3), ['s1', 's2', 's3']);
-        expect(find.text(title), findsOneWidget);
+        expect(find.widgetWithText(NoteRow, title), findsOneWidget);
       }
       await _click(tester, 's3');
       expect(_notes(tester).take(3), ['s1', 's3', 's4']);

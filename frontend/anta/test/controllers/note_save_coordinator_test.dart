@@ -5,12 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/optimized_note/optimized_note_bloc.dart'
-    show NoteWriteRefusedException;
+    show NoteWriteRefusedException, OptimizedNoteBloc;
 import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
 import 'package:anta/constants/app_constants.dart';
 import 'package:anta/controllers/note_save_coordinator.dart';
+import 'package:anta/models/note_change.dart';
 import 'package:anta/models/note_metadata.dart';
+import 'package:anta/repositories/note_repository.dart' show NoteRepository;
 import 'package:anta/services/auto_save_service.dart';
+import 'package:anta/services/late_note_writer.dart' show LateNoteTarget;
+import 'package:anta/services/note_storage_service.dart';
+
+import '../database/support/db_test_support.dart';
 
 /// The editor's persistence contract, driven through a real
 /// [AutoSaveService] with the timings shortened.
@@ -323,6 +329,27 @@ void main() {
         expect(h.updates.single.content, 'v0');
         h.dispose();
       });
+    });
+
+    test('after a merge that is still to be told of the editor\'s text is '
+        'written again, stored or not, on the deadline it has', () {
+      for (final isTyped in const [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          const short = Duration(milliseconds: 1);
+          if (isTyped) {
+            h.type('v1');
+            async.elapse(_Harness.debounce - short);
+          }
+          h.coordinator.loseStoredContent();
+          expect(h.coordinator.hasChanges.value, isTrue);
+          expect(h.coordinator.saveStatus.value, SaveStatus.unsaved);
+          async.elapse(isTyped ? short : _Harness.debounce);
+          expect(h.updates.single.content, isTyped ? 'v1' : 'v0');
+          expect(h.coordinator.hasChanges.value, isFalse);
+          h.dispose();
+        });
+      }
     });
 
     test('a retarget points later saves at the new id, baselined on what '
@@ -1083,6 +1110,74 @@ void main() {
       });
     });
 
+    test('a body is being written from the moment it goes out until it has '
+        'landed or failed, whatever is typed meanwhile, and none where the '
+        'write is held or carries a title alone', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        void write() {
+          unawaited(h.coordinator.flushToStorage().catchError((Object _) {}));
+          async.flushMicrotasks();
+        }
+
+        for (final fails in const [false, true]) {
+          h.failUpdates = fails;
+          final held = Completer<bool>();
+          h.gate = (_) => held.future;
+          final gate = h.updateGate = Completer<void>();
+          h.type('v1 $fails');
+          write();
+          expect(h.coordinator.isWritingBody, isFalse, reason: 'held');
+          held.complete(true);
+          async.flushMicrotasks();
+          expect(h.coordinator.isWritingBody, isTrue);
+          h.type('v0');
+          expect(h.coordinator.isWritingBody, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(h.coordinator.isWritingBody, isFalse, reason: 'over: $fails');
+        }
+
+        h
+          ..gate = null
+          ..failUpdates = false
+          ..updateGate = null;
+        write();
+        h
+          ..title = 'Another'
+          ..coordinator.onContentChanged();
+        final title = h.updateGate = Completer<void>();
+        write();
+        expect(h.updates.last.content, isNull);
+        expect(h.coordinator.isWritingBody, isFalse, reason: 'a title alone');
+        title.complete();
+        async.flushMicrotasks();
+
+        h.dispose();
+      });
+    });
+
+    test('a title lookup that fails as the note is typed leaves no error '
+        'behind, and the next keystroke creates the note', () {
+      fakeAsync((async) {
+        final h = _Harness()
+          ..failLookups = 1
+          ..createGate = (Completer<void>()..complete())
+          ..title = 'Named'
+          ..coordinator.start();
+        h.type('d');
+        async.flushMicrotasks();
+        expect(h.creates, isEmpty);
+
+        h.type('draft');
+        async.flushMicrotasks();
+        expect(h.creates.single.content, 'draft');
+        expect(h.coordinator.effectiveNoteId, 'new-id');
+
+        h.dispose();
+      });
+    });
+
     test('a create that landed is not started again', () {
       fakeAsync((async) {
         final h = _Harness()
@@ -1273,6 +1368,231 @@ void main() {
         expect(h.events, isEmpty);
 
         h.dispose();
+      });
+    });
+  });
+
+  group('saveOnRequest', () {
+    /// Runs it and gives its answer, null while there is none.
+    bool? Function() asked(_Harness h) {
+      bool? answer;
+      unawaited(h.coordinator.saveOnRequest().then((it) => answer = it));
+      return () => answer;
+    }
+
+    test(
+      'is true once the text is stored, and where there is none to store',
+      () {
+        fakeAsync((async) {
+          final h = _Harness.existing()
+            ..updateGate = Completer<void>()
+            ..coordinator.start();
+          h.type('v1');
+          final first = asked(h);
+          async.flushMicrotasks();
+          expect(first(), isNull);
+          h.updateGate!.complete();
+          async.flushMicrotasks();
+          expect(first(), isTrue);
+          final again = asked(h);
+          async.flushMicrotasks();
+          expect(again(), isTrue);
+          expect(h.updates.single.content, 'v1');
+          h.dispose();
+
+          final blank = _Harness()..coordinator.start();
+          final nothing = asked(blank);
+          async.flushMicrotasks();
+          expect(nothing(), isTrue);
+          expect(blank.creates, isEmpty);
+          blank.dispose();
+        });
+      },
+    );
+
+    test('is false where a write failed, a create or the lookup before it, '
+        'and leaves no error behind', () {
+      fakeAsync((async) {
+        final written = _Harness.existing()
+          ..failUpdates = true
+          ..coordinator.start();
+        written.type('v1');
+        final update = asked(written);
+        async.flushMicrotasks();
+        expect(update(), isFalse);
+        written.failUpdates = false;
+        final again = asked(written);
+        async.flushMicrotasks();
+        expect(again(), isTrue);
+        written.dispose();
+
+        for (final lookupFails in [false, true]) {
+          final h = _Harness()..coordinator.start();
+          h
+            ..title = 'Named'
+            ..content = 'draft';
+          if (lookupFails) h.failLookups = 1;
+          final gate = h.createGate = Completer<void>();
+          final create = asked(h);
+          async.flushMicrotasks();
+          if (!lookupFails) gate.completeError(StateError('disk full'));
+          async.flushMicrotasks();
+          expect(create(), isFalse, reason: 'lookup: $lookupFails');
+
+          h.createGate = Completer<void>()..complete();
+          final next = asked(h);
+          async.flushMicrotasks();
+          expect(next(), isTrue);
+          expect(h.creates.last.content, 'draft');
+          h.dispose();
+        }
+      });
+    });
+
+    test('says nothing against a text that is held, or refused by a deleted '
+        'row', () {
+      fakeAsync((async) {
+        for (final isRefused in [false, true]) {
+          final h = _Harness.existing()..coordinator.start();
+          h
+            ..mayWrite = isRefused
+            ..refuseUpdates = isRefused
+            ..type('v1');
+          final save = asked(h);
+          async.flushMicrotasks();
+          expect(save(), isTrue);
+          expect(h.coordinator.isWritten, isFalse);
+          h.dispose();
+        }
+      });
+    });
+
+    test('asked again and again leaves the text all its retries', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..failUpdates = true
+          ..coordinator.start();
+        h.type('v1');
+        for (var i = 0; i < 6; i++) {
+          asked(h);
+          async.flushMicrotasks();
+        }
+        expect(h.updates, hasLength(6));
+
+        // Short of the sweep that would write it as well.
+        async.elapse(const Duration(seconds: 2 + 4 + 8));
+        expect(h.updates, hasLength(9));
+        h.dispose();
+      });
+    });
+  });
+
+  group('what a page that goes leaves unwritten', () {
+    /// Takes it and lets the page go, then the write it still has out land.
+    ({bool isWriting, bool title, bool body, bool landedLate}) leftBy(
+      FakeAsync async,
+      _Harness h,
+    ) {
+      final left = h.coordinator.takeUnwritten()!;
+      final settled = left.settled();
+      h.dispose();
+      h.updateGate?.complete();
+      late LateNoteTarget target;
+      unawaited(settled.then((it) => target = it));
+      async.flushMicrotasks();
+      return (
+        isWriting: left.isWriting,
+        title: target.title,
+        body: target.body,
+        landedLate: target.landedLate,
+      );
+    }
+
+    test('is no text where its write, still out, lands behind the page', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..updateGate = Completer<void>()
+          ..coordinator.start()
+          ..type('v1');
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: true,
+        ));
+      });
+    });
+
+    test('is a text that no write is out for', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..type('v1');
+        expect(leftBy(async, h), (
+          isWriting: false,
+          title: false,
+          body: true,
+          landedLate: false,
+        ));
+      });
+    });
+
+    test('is a text that a merge went over, whether it had landed or was still '
+        'to say so, and that is based on what it was before', () {
+      for (final isOut in const [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          final gate = h.updateGate = isOut ? Completer<void>() : null;
+          h.type('v1');
+          async.elapse(_Harness.debounce);
+          h.coordinator.loseStoredContent();
+          final left = h.coordinator.takeUnwritten()!;
+          expect(left.isWriting, isOut);
+          late LateNoteTarget target;
+          unawaited(left.settled().then((it) => target = it));
+          h.dispose();
+          gate?.complete();
+          async.flushMicrotasks();
+          expect((target.body, target.landedLate), (true, false));
+          expect(target.isBaseline(isOut ? 'v0' : 'v1'), isTrue);
+        });
+      }
+    });
+
+    test('is no text where one that a merge went over is written once more by '
+        'a write still out, which lands behind the page', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..updateGate = Completer<void>();
+        h.coordinator.loseStoredContent();
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: true,
+        ));
+      });
+    });
+
+    test('is a title, over a text that landed before the page went', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..type('v1');
+        async.elapse(_Harness.debounce);
+        h
+          ..updateGate = Completer<void>()
+          ..rename('Named');
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: false,
+        ));
       });
     });
   });
@@ -1572,6 +1892,80 @@ void main() {
         h.dispose();
       });
     });
+
+    test('is a text to keep elsewhere until one lands, and none once the '
+        'saves are off', () {
+      for (final saves in [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          h
+            ..refuseUpdates = true
+            ..updateGate = Completer<void>()
+            ..type('mine');
+          async.elapse(_Harness.debounce);
+          expect(h.coordinator.isRefused, isFalse);
+          if (!saves) h.coordinator.disableSaves();
+          h.updateGate!.complete();
+          async.flushMicrotasks();
+          expect(h.coordinator.isRefused, saves);
+
+          h.refuseUpdates = false;
+          unawaited(h.coordinator.forceSave());
+          async.flushMicrotasks();
+          expect(h.coordinator.isRefused, isFalse);
+          h.dispose();
+        });
+      }
+    });
+  });
+
+  group('the database of the note', () {
+    test('gone and back: nothing is written or reads as saved while it is '
+        'away, and what is held lands unasked, a turn after it is back', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.type('before');
+        h.coordinator.loseStore();
+        h.type('meanwhile');
+        async.elapse(const Duration(minutes: 1));
+        expect(h.updates, isEmpty);
+        expect(h.coordinator.saveStatus.value, SaveStatus.error);
+
+        h.coordinator.regainStore();
+        expect(h.updates, isEmpty);
+        async.flushMicrotasks();
+        expect(h.updates.single.content, 'meanwhile');
+        async.elapse(_Harness.debounce);
+        expect(h.coordinator.saveStatus.value, SaveStatus.saved);
+
+        h.type('after');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.last.content, 'after');
+
+        h.dispose();
+      });
+    });
+
+    test('back with nothing held writes nothing, and one gone for good or a '
+        'page closed on the way neither', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator
+          ..regainStore()
+          ..loseStore()
+          ..regainStore();
+        async.flushMicrotasks();
+        expect(h.updates, isEmpty);
+        expect(h.coordinator.saveStatus.value, SaveStatus.saved);
+
+        h.coordinator.loseStore();
+        h.type('v1');
+        h.coordinator.regainStore();
+        h.dispose();
+        async.flushMicrotasks();
+        expect(h.updates, isEmpty);
+      });
+    });
   });
 
   group('dispose', () {
@@ -1585,6 +1979,208 @@ void main() {
 
         expect(h.events, isEmpty);
       });
+    });
+  });
+
+  /// The note renamed beside the page: what is announced of its row is told
+  /// apart from the page's own writes, and what they hold is given up for it.
+  group('adoptRename', () {
+    test('is told from the page\'s own title and from a body write', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        expect(h.coordinator.adoptRename('Original'), isFalse);
+
+        h.updateGate = Completer<void>();
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, 'Mine');
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        h.updateGate!.complete();
+        async.flushMicrotasks();
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        expect(h.coordinator.renames, 0);
+
+        expect(h.coordinator.adoptRename('Listed'), isTrue);
+        expect(h.coordinator.originalTitle, 'Listed');
+        expect(h.coordinator.renames, 1);
+        h.dispose();
+      });
+    });
+
+    test('has the next body write carry no title, and one that is taken fall '
+        'back to it', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator.adoptRename(h.title = 'Listed');
+        async.elapse(_Harness.debounce);
+        expect(h.updates, isEmpty);
+
+        h.type('v1');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, isNull);
+        expect(h.updates.single.content, 'v1');
+
+        h.taken.add('taken');
+        h.rename('Taken');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.last.title, 'Listed');
+        h.dispose();
+      });
+    });
+
+    test('drops the title of a write that waits for its lookup, and the write '
+        'where that was all it held', () {
+      for (final withBody in [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          h.lookupGate = Completer<void>();
+          h.rename('Mine');
+          if (withBody) h.type('v1');
+          async.elapse(_Harness.debounce);
+          h.coordinator.adoptRename(h.title = 'Listed');
+          h.lookupGate!.complete();
+          async.elapse(_Harness.debounce);
+
+          expect(
+            [for (final write in h.updates) (write.title, write.content)],
+            [if (withBody) (null, 'v1')],
+          );
+          h.dispose();
+        });
+      }
+    });
+
+    test('is written once more behind a title that was out as it came', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        final out = h.updateGate = Completer<void>();
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.coordinator.adoptRename(h.title = 'Listed'), isTrue);
+        h.updateGate = null;
+        expect(h.coordinator.adoptRename('Mine'), isFalse);
+        out.complete();
+        async.elapse(_Harness.debounce);
+        expect(h.updates.map((write) => write.title), ['Mine', 'Listed']);
+        h.dispose();
+      });
+    });
+
+    test('a title that came by a merge is no rename later', () {
+      final h = _Harness.existing();
+      h.coordinator.rowMergedAs('Merged');
+      expect(h.coordinator.adoptRename('Merged'), isFalse);
+      expect(h.coordinator.adoptRename('Listed'), isTrue);
+      h.dispose();
+    });
+
+    test('nor is one the row was read with under a typed one, which falls back '
+        'to it where it is taken', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()..coordinator.start();
+        h.coordinator.rowReadAs('Listed');
+        expect(h.coordinator.adoptRename('Listed'), isFalse);
+        expect(h.coordinator.renames, 0);
+
+        h.taken.add('mine');
+        h.rename('Mine');
+        async.elapse(_Harness.debounce);
+        expect(h.updates.single.title, 'Listed');
+        expect(h.warnings, ['Mine']);
+        h.dispose();
+      });
+    });
+
+    test(
+      'and the one the page opened with, typed again over it, is an edit',
+      () {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          final opened = h.title;
+          h.rename('Mine');
+          h.coordinator.rowReadAs('Listed');
+          expect(h.coordinator.isSavedTitle('Listed'), isTrue);
+          h.rename(opened);
+          async.elapse(_Harness.debounce);
+          expect(h.updates.single.title, opened);
+          h.dispose();
+        });
+      },
+    );
+
+    /// The order the above relies on is the repository's: the change of a
+    /// write is heard before the write is over, whoever else writes meanwhile.
+    test('over the real repository, whichever write lands first', () async {
+      final db = await openTestDatabase();
+      final storage = NoteStorageService(
+        repository: NoteRepository(database: db),
+      );
+      final pageBloc = OptimizedNoteBloc(storageService: storage);
+      final listBloc = OptimizedNoteBloc(storageService: storage);
+      for (final listFirst in [false, true]) {
+        // One each: a title is refused where a sibling has it.
+        final folder = await db.folderDao.createFolder(name: '$listFirst');
+        final note = await storage.createNote(
+          folderId: folder.id,
+          title: 'Original',
+          content: 'body',
+        );
+        var title = note.title;
+        final coordinator = NoteSaveCoordinator(
+          folderId: folder.id,
+          noteId: note.id,
+          originalTitle: title,
+          title: () => title,
+          content: () => 'body',
+          titleExists: ({required title, excludeId}) async => false,
+          dispatch: pageBloc.add,
+          onDuplicateTitle: (_) {},
+          autoSaveFactory: ({required onSave, required onChangeDetected}) =>
+              AutoSaveService(
+                onSave: onSave,
+                onChangeDetected: onChangeDetected,
+                debounceDelay: const Duration(milliseconds: 20),
+              ),
+        )..start();
+        final heard = <String>[];
+        final changes = storage.changes.listen((change) {
+          if (change.type != NoteChangeType.updated) return;
+          final row = change.note!.title;
+          heard.add(row);
+          if (coordinator.adoptRename(row)) title = row;
+        });
+
+        title = 'Mine alone ';
+        coordinator.onContentChanged();
+        await coordinator.forceSave();
+        expect(heard, ['Mine alone ']);
+        expect(coordinator.renames, 0);
+
+        title = 'Mine';
+        coordinator.onContentChanged();
+        final rename = UpdateOptimizedNote(noteId: note.id, title: 'Listed');
+        if (listFirst) listBloc.add(rename);
+        final own = coordinator.forceSave();
+        await pumpEventQueue(times: 1);
+        if (!listFirst) listBloc.add(rename);
+        await own;
+        // Until the list's write has been heard and the page has nothing left
+        // to write over it, however long that takes on this machine.
+        for (var i = 0; i < 500; i++) {
+          if (heard.contains('Listed') && coordinator.isWritten) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+
+        final row = await db.noteDao.getNoteById(note.id);
+        expect(heard, containsAll(['Mine', 'Listed']));
+        expect(row!.title, title, reason: 'heard $heard');
+        if (!listFirst) expect(title, 'Listed');
+        coordinator.dispose();
+        await changes.cancel();
+      }
+      await pageBloc.close();
+      await listBloc.close();
+      await db.close();
     });
   });
 
@@ -1790,6 +2386,9 @@ class _Harness {
   /// is a tombstone a delete merged from another device (record §3.9, M2).
   bool refuseUpdates = false;
 
+  /// Whether every update fails, as on a full disk.
+  bool failUpdates = false;
+
   /// When set, a create is answered as the bloc answers one — the page
   /// adopts the id, then the completer — once this completes; with an error,
   /// the create failed. Left null, a create is never answered.
@@ -1822,6 +2421,11 @@ class _Harness {
       if (refuseUpdates) {
         event.completer?.completeError(
           NoteWriteRefusedException(event.noteId),
+          StackTrace.current,
+        );
+      } else if (failUpdates) {
+        event.completer?.completeError(
+          StateError('disk full'),
           StackTrace.current,
         );
       } else {
