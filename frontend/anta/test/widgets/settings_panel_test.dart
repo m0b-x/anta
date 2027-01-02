@@ -705,8 +705,9 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('the pairing sheet\'s help and back: the code shown and the '
-        'code typed are there as they were', (tester) async {
+    testWidgets('the pairing sheet\'s help, a page of Settings asked for from '
+        'there, and back: the code shown and the code typed are there as they '
+        'were', (tester) async {
       await shell.pump(tester);
       final route = await openAt(
         tester,
@@ -741,16 +742,6 @@ void main() {
       final typed = tester.widget<EditableText>(field).controller.text;
       expect(typed, contains('AB3'));
 
-      await tester.tap(id(SemanticsIds.pairingHow));
-      await settle(tester);
-      expect(find.byType(GuideTopicPage), findsOneWidget);
-      shell.navigator.pop();
-      await settle(tester);
-      expect(find.byType(GuideTopicPage), findsNothing);
-      expect(tester.widget<EditableText>(field).controller.text, typed);
-      expect(find.text(shown), findsWidgets);
-      expect(route.isActive, isTrue);
-
       // Settings asked for from that page open over it: the sheet is not torn
       // away with the code.
       await tester.tap(id(SemanticsIds.pairingHow));
@@ -770,7 +761,9 @@ void main() {
         ..pop()
         ..pop();
       await settle(tester);
+      expect(find.byType(GuideTopicPage), findsNothing);
       expect(tester.widget<EditableText>(field).controller.text, typed);
+      expect(find.text(shown), findsWidgets);
       expect(sectionOf(route), NavDestinationKind.syncSettings);
       await tester.pumpWidget(const SizedBox.shrink());
     });

@@ -2116,7 +2116,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
   /// an alert's tap takes (D33), the list's sheet closed first: over the
   /// Sharing page when no calendar is under Sync & sharing, so Back returns
   /// to it; otherwise back on the calendar under it — the Sharing page and
-  /// Sync & sharing close — never a second one. Whether this phone still
+  /// Sync & sharing close — never a second one. On the Mac Settings close with
+  /// the Sharing page either way, once the pane has let them: with no calendar
+  /// beneath them one takes its place beside the sidebar, and Back does not
+  /// return here (G35 of `docs/macos-settings.md`). Whether this phone still
   /// holds it is asked first, in one keyed read: an event gone by the tap
   /// opens nothing — its list redraws from the calendar's change that took
   /// it. A read that fails or comes late, bounded by

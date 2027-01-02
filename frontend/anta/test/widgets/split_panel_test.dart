@@ -665,6 +665,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('with a second panel over the first, each is asked, the top '
+        'one first, and either no keeps both', (tester) async {
+      final lower = _Asks(() => false);
+      final first = await open(tester, first: _Page('one', asks: lower));
+      final upper = _Asks(() => false);
+      final second = _Panel(first: _Page('two', asks: upper));
+      unawaited(second.open(shell.navigator));
+      await tester.pumpAndSettle();
+      unawaited(
+        shell.open(overWindowPlace, page: const StubPage('over the panels')),
+      );
+      await tester.pumpAndSettle();
+      Future<void> go() async {
+        unawaited(AppNavigator.popToAncestor(at(tester, 'over the panels')));
+        await tester.pumpAndSettle();
+      }
+
+      void expectAsked(int ofUpper, int ofLower) => expect(
+        (upper.reasons.length, lower.reasons.length),
+        (ofUpper, ofLower),
+      );
+
+      await go();
+      expectAsked(1, 0);
+      upper.answer = () => true;
+      await go();
+      expectAsked(2, 1);
+      expect((first.isActive, second.isActive), (true, true));
+      expect(find.text('page over the panels'), findsOneWidget);
+
+      lower.answer = () => true;
+      await go();
+      expectAsked(2, 2);
+      expect((first.isActive, second.isActive), (false, false));
+      expect(find.text('page root'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('leaves the panel where it is, and its page with it, until '
         'that page has said yes', (tester) async {
       await shell.pump(tester);

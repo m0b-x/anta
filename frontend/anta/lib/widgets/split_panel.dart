@@ -1043,7 +1043,8 @@ class _PaneHeaderState extends State<PaneHeader> {
 
 /// Keeps the panel around [child] open while it [isHeld], whoever asks: a page
 /// in the middle of a step that it has to see the end of (G24 of
-/// `docs/macos-settings.md`). The ✕ is off for as long.
+/// `docs/macos-settings.md`). The ✕ is off for as long, and whatever else
+/// would leave it is answered with the alert sound (G34): no question says why.
 ///
 /// The guard of a page's seat and no more, so it holds in a column of the
 /// shell too; on the phone it is [child], and the page's `PopScope` holds it.
@@ -1065,9 +1066,13 @@ class _PaneHoldState extends State<PaneHold> {
   @override
   void initState() {
     super.initState();
-    _releaseSeat = PageSeat.of(
-      context,
-    )?.guard(isClean: () => !widget.isHeld, ask: (_) async => false);
+    _releaseSeat = PageSeat.of(context)?.guard(
+      isClean: () => !widget.isHeld,
+      ask: (_) async {
+        ShellController.soundRefusal();
+        return false;
+      },
+    );
     if (SplitPanel.isAround(context)) {
       _pages = ShellSeat.of(context)?.seat.controller;
     }
