@@ -395,6 +395,9 @@ void main() {
         NavDestination.chart(chartId: 'b'),
         const NavDestination(NavDestinationKind.calendar),
         const NavDestination(NavDestinationKind.charts),
+        const NavDestination(NavDestinationKind.settingsHub),
+        NavDestination.settingsPane('language'),
+        NavDestination.settingsPane('theme'),
       ];
       for (final place in places) {
         expect(place.isSamePlaceAs(null), isFalse);

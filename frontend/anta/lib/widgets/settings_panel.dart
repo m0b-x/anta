@@ -4,6 +4,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/dev_options.dart';
 import '../models/nav_destination.dart';
+import '../models/settings_catalogue.dart';
 import '../pages/alert_settings_page.dart';
 import '../pages/autocomplete_settings_page.dart';
 import '../pages/calendar_appearance_page.dart';
@@ -11,11 +12,11 @@ import '../pages/calendar_settings_page.dart';
 import '../pages/database_settings_page.dart';
 import '../pages/developer_options_page.dart';
 import '../pages/fasting_settings_page.dart';
+import '../pages/language_theme_settings_pages.dart';
 import '../pages/markdown_settings_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/sync_settings_page.dart';
 import '../services/shell_controller.dart';
-import 'app_settings_dialogs.dart';
 import 'split_panel.dart';
 
 /// A page with what rebuilds it, as a [ShellController] takes them.
@@ -36,6 +37,9 @@ const Map<Enum, PlaceRule> settingsPlaces = {
   NavDestinationKind.databaseSettings: _inColumn,
   NavDestinationKind.syncSettings: _inColumn,
   NavDestinationKind.developerOptions: _inColumn,
+  // Language and Theme (`NavDestination.settingsPane`), and never the phone's
+  // hub: whoever asks for that gets the panel.
+  NavDestinationKind.settingsHub: _inColumn,
   NavDestinationKind.reportSettings: _deeper,
   NavDestinationKind.linkedViews: _deeper,
   NavDestinationKind.eventTemplates: _deeper,
@@ -71,7 +75,8 @@ class SettingsPanelRoute extends SplitPanelRoute {
 
   /// Opened with nothing asked for: at the page of the column that was left
   /// last while the app runs, at first General.
-  SettingsPanelRoute() : this._([_seatOf(_atFirst)]);
+  SettingsPanelRoute()
+    : this._([(page: _pageOf(_atFirst), destination: _atFirst)]);
 
   SettingsPanelRoute._(List<_Seat> road)
     : super(road: road, places: settingsPlaces) {
@@ -79,19 +84,21 @@ class SettingsPanelRoute extends SplitPanelRoute {
     _keepSection();
   }
 
-  static NavDestinationKind _lastLeft = NavDestinationKind.settings;
+  static const NavDestination _general = NavDestination(
+    NavDestinationKind.settings,
+  );
+  static NavDestination _lastLeft = _general;
 
   @visibleForTesting
-  static void forgetLastLeft() => _lastLeft = NavDestinationKind.settings;
+  static void forgetLastLeft() => _lastLeft = _general;
 
-  static NavDestinationKind get _atFirst =>
-      _lastLeft == NavDestinationKind.developerOptions &&
+  static NavDestination get _atFirst =>
+      _lastLeft.kind == NavDestinationKind.developerOptions &&
           !DevOptions.instance.developerModeUnlocked
-      ? NavDestinationKind.settings
+      ? _general
       : _lastLeft;
 
-  void _keepSection() =>
-      _lastLeft = pages.section?.kind ?? NavDestinationKind.settings;
+  void _keepSection() => _lastLeft = pages.section ?? _general;
 
   static List<_Seat> _road(Widget page, NavDestination destination) {
     final road = <_Seat>[(page: page, destination: destination)];
@@ -104,11 +111,11 @@ class SettingsPanelRoute extends SplitPanelRoute {
   }
 
   static _Seat _seatOf(NavDestinationKind kind) =>
-      (page: _pageOf(kind), destination: NavDestination(kind));
+      (page: _pageOf(NavDestination(kind)), destination: NavDestination(kind));
 
   /// The pages others lie on. The shortcuts are the bar bloc's, which the page
   /// reads by itself.
-  static Widget _pageOf(NavDestinationKind kind) => switch (kind) {
+  static Widget _pageOf(NavDestination place) => switch (place.kind) {
     NavDestinationKind.calendarSettings => const CalendarSettingsPage(),
     NavDestinationKind.calendarAppearance => const CalendarAppearancePage(),
     NavDestinationKind.fastingSettings => const FastingSettingsPage(),
@@ -120,6 +127,10 @@ class SettingsPanelRoute extends SplitPanelRoute {
     NavDestinationKind.databaseSettings => const DatabaseSettingsPage(),
     NavDestinationKind.syncSettings => const SyncSettingsPage(),
     NavDestinationKind.developerOptions => const DeveloperOptionsPage(),
+    NavDestinationKind.settingsHub =>
+      place.isSamePlaceAs(SettingsHubRow.theme.pane)
+          ? const ThemeSettingsPage()
+          : const LanguageSettingsPage(),
     _ => const SettingsPage(),
   };
 
@@ -153,91 +164,29 @@ class SettingsPanelRoute extends SplitPanelRoute {
 
   @override
   List<SplitPanelGroup> groups(AppLocalizations l10n) => [
-    (
-      label: l10n.settingsSectionCalendar,
-      rows: [
-        _row(
-          NavDestinationKind.calendarSettings,
-          Icons.tune_rounded,
-          l10n.calendarSettings,
-        ),
-        _row(
-          NavDestinationKind.calendarAppearance,
-          Icons.palette_rounded,
-          l10n.calendarAppearanceSection,
-        ),
-        _row(
-          NavDestinationKind.fastingSettings,
-          Icons.restaurant_menu_rounded,
-          l10n.fastingSettingsTitle,
-        ),
-        _row(
-          NavDestinationKind.alertSettings,
-          Icons.alarm_rounded,
-          l10n.alertSettingsTitle,
-        ),
-      ],
-    ),
-    (
-      label: l10n.settingsSectionNotes,
-      rows: [
-        _row(
-          NavDestinationKind.markdownSettings,
-          Icons.text_format_rounded,
-          l10n.settingsRowEditor,
-        ),
-      ],
-    ),
-    (
-      label: l10n.settingsSectionApp,
-      rows: [
-        _row(
-          NavDestinationKind.settings,
-          Icons.settings_rounded,
-          l10n.settingsRowGeneral,
-        ),
-        SplitPanelRow.opens(
-          identifier: SemanticsIds.settingsHubRow('language'),
-          icon: Icons.language_rounded,
-          label: l10n.languageSettings,
-          onOpen: showLanguageDialog,
-        ),
-        SplitPanelRow.opens(
-          identifier: SemanticsIds.settingsAppearance,
-          icon: Icons.brightness_6_rounded,
-          label: l10n.settingsRowTheme,
-          onOpen: showThemeDialog,
-        ),
-        _row(
-          NavDestinationKind.databaseSettings,
-          Icons.storage_rounded,
-          l10n.settingsRowDatabases,
-        ),
-        _row(
-          NavDestinationKind.syncSettings,
-          Icons.cloud_sync_rounded,
-          l10n.sharingSettings,
-        ),
-        if (DevOptions.instance.developerModeUnlocked)
-          _row(
-            NavDestinationKind.developerOptions,
-            Icons.developer_mode_rounded,
-            l10n.developerOptions,
-          ),
-      ],
-    ),
+    for (final section in SettingsHubSection.values)
+      if ([
+            for (final row in section.rows)
+              if (row != SettingsHubRow.developerOptions ||
+                  DevOptions.instance.developerModeUnlocked)
+                if (row.pane case final pane?)
+                  SplitPanelRow.page(
+                    identifier: row.identifier,
+                    icon: row.icon,
+                    label: row.title(l10n),
+                    caption: row.caption(l10n),
+                    keywords: row.keywords(l10n),
+                    place: pane,
+                    page: () => _pageOf(pane),
+                  ),
+          ]
+          case final rows when rows.isNotEmpty)
+        (label: section.title(l10n), rows: rows),
   ];
 
-  /// A page of the column, by the id it has in the phone's hub.
-  static SplitPanelRow _row(
-    NavDestinationKind kind,
-    IconData icon,
-    String label,
-  ) => SplitPanelRow.page(
-    identifier: SemanticsIds.settingsHubRow(kind.name),
-    icon: icon,
-    label: label,
-    place: NavDestination(kind),
-    page: () => _pageOf(kind),
+  @override
+  SplitPanelSearch search(AppLocalizations l10n) => (
+    hint: l10n.settingsHubSearchHint,
+    identifier: SemanticsIds.settingsHubSearch,
   );
 }

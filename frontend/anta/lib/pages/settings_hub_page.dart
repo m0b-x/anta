@@ -10,7 +10,7 @@ import '../core/di/injection.dart';
 import '../l10n/app_localizations.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/dev_options.dart';
-import '../models/guide_book.dart';
+import '../models/settings_catalogue.dart';
 import '../services/app_navigator.dart';
 import '../services/permission_service.dart';
 import '../utils/settings_search.dart';
@@ -99,377 +99,112 @@ class _SettingsHubPageState extends State<SettingsHubPage> {
     );
   }
 
-  /// Each row's `keywords` mirror the section titles of the page it opens
-  /// (or, for a page without sections, the words its title and main nouns
-  /// are), so they move with those sections: a slice that moves a section
-  /// between pages edits these lists in the same change.
   List<SettingsSectionData> _buildSections(
     ColorScheme colorScheme,
     AppLocalizations l10n, {
     required int missingPermissions,
+  }) => [
+    for (final section in SettingsHubSection.values)
+      SettingsSectionData(
+        icon: section.icon,
+        title: section.title(l10n),
+        entries: [
+          for (final row in section.rows)
+            if (row != SettingsHubRow.developerOptions ||
+                DevOptions.instance.developerModeUnlocked)
+              _entry(
+                row,
+                colorScheme,
+                l10n,
+                missingPermissions: missingPermissions,
+              ),
+        ],
+      ),
+  ];
+
+  SettingsEntry _entry(
+    SettingsHubRow row,
+    ColorScheme colorScheme,
+    AppLocalizations l10n, {
+    required int missingPermissions,
   }) {
-    return [
-      SettingsSectionData(
-        icon: Icons.calendar_month_rounded,
-        title: l10n.settingsSectionCalendar,
-        entries: [
-          SettingsEntry(
-            title: l10n.calendarSettings,
-            description: l10n.settingsRowCalendarDesc,
-            keywords: [
-              l10n.calendarSection,
-              l10n.calendarSettingsPagesSection,
-              l10n.calendarFilteringSection,
-              l10n.calendarEventsSection,
-              l10n.holidayProfileTitle,
-              l10n.removedHolidays,
-              l10n.calendarShowFilterChips,
-              l10n.calendarSavedFilterChipRows,
-              l10n.eventTemplates,
-              l10n.eventDescriptionLimit,
-              l10n.calendarSuggestCategory,
-              l10n.calendarWheelSetsDate,
-              l10n.deleteAllEvents,
-            ],
-            identifier: SemanticsIds.settingsHubRow('calendarSettings'),
-            builder: (_, title, description) => _pageRow(
+    // The attention line replaces the subtitle while an essential
+    // permission is off, as the drawer's row has it.
+    final needsAttention =
+        row == SettingsHubRow.permissions && missingPermissions > 0;
+    return SettingsEntry(
+      title: row.title(l10n),
+      description: needsAttention
+          ? l10n.permissionsRowAttention(missingPermissions)
+          : row.caption(l10n),
+      descriptionStyle: needsAttention
+          ? TextStyle(color: colorScheme.error)
+          : null,
+      keywords: row.keywords(l10n),
+      identifier: row.identifier,
+      builder: (_, title, description) => switch (row) {
+        SettingsHubRow.language =>
+          BlocBuilder<AppSettingsBloc, AppSettingsState>(
+            buildWhen: (previous, current) =>
+                previous.localeCode != current.localeCode,
+            builder: (context, state) => _valueRow(
               colorScheme,
-              Icons.tune_rounded,
+              row.icon,
               title,
               description,
-              () => AppNavigator.toCalendarSettings(context),
+              languageName(l10n, state.localeCode),
+              () => showLanguageDialog(context),
             ),
           ),
-          SettingsEntry(
-            title: l10n.calendarAppearanceSection,
-            description: l10n.settingsRowAppearanceDesc,
-            keywords: [
-              l10n.calendarAppearanceDayCellSection,
-              l10n.calendarAppearanceMarkersSection,
-              l10n.calendarAppearanceRailSection,
-              l10n.calendarAppearanceWeekSection,
-              l10n.calendarAppearanceColorSection,
-              l10n.calendarAppearanceLabelsSection,
-            ],
-            identifier: SemanticsIds.settingsHubRow('calendarAppearance'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.palette_rounded,
-              title,
-              description,
-              () => AppNavigator.toCalendarAppearance(context),
-            ),
+        SettingsHubRow.theme => BlocBuilder<AppSettingsBloc, AppSettingsState>(
+          buildWhen: (previous, current) =>
+              previous.themeMode != current.themeMode,
+          builder: (context, state) => _valueRow(
+            colorScheme,
+            row.icon,
+            title,
+            description,
+            themeName(l10n, state.themeMode),
+            () => showThemeDialog(context),
           ),
-          SettingsEntry(
-            title: l10n.calendarCategories,
-            description: l10n.calendarCategoriesRowDesc,
-            keywords: [l10n.createCategory, l10n.deleteCategory],
-            identifier: SemanticsIds.settingsHubRow('calendarCategories'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.category_rounded,
-              title,
-              description,
-              () => AppNavigator.toCalendarCategories(context),
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.fastingSettingsTitle,
-            description: l10n.settingsRowFastingDesc,
-            // The page's rows and the schedule sheet's titles are named too:
-            // "Orthodox" is a switch there and "months" lives in the sheet.
-            keywords: [
-              l10n.fastingSectionTitle,
-              l10n.fastingSectionTraditions,
-              l10n.fastingTraditionOrthodox,
-              l10n.fastingTraditionCatholic,
-              l10n.fastingTraditionMuslim,
-              l10n.fastingTraditionJewish,
-              l10n.fastingLookRow,
-              l10n.fastingOrthodoxGreatFasts,
-              l10n.fastingPracticeRow,
-              l10n.fastingWeekdayDaysTitle,
-              l10n.fastingMonthsTitle,
-              l10n.fastingExceptionsSkipTitle,
-              l10n.calendarGuideHowItWorks,
-              l10n.calendarGuidePageFasting,
-            ],
-            identifier: SemanticsIds.settingsHubRow('fastingSettings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.restaurant_menu_rounded,
-              title,
-              description,
-              () => AppNavigator.toFastingSettings(context),
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.alertSettingsTitle,
-            description: l10n.settingsRowAlertsDesc,
-            // The page's rows are named too: "snooze" is a row there, not a
-            // section, and it must find this page. "Alerts" too: the title
-            // says "Alert" and the matcher is a plain substring.
-            keywords: [
-              l10n.calendarAlertsSection,
-              l10n.alertSettingsSectionDefaults,
-              l10n.alertSettingsSectionTiming,
-              l10n.permissionsTitle,
-              l10n.calendarCategories,
-              l10n.calendarGuideHowItWorks,
-              l10n.calendarGuidePageAlerts,
-              l10n.alertsDefaultTimed,
-              l10n.alertsDefaultAllDay,
-              l10n.alertsSound,
-              l10n.alertsSnoozeLength,
-              l10n.alertsNoticeLead,
-              l10n.alertsSilenceAfter,
-              l10n.alertsTestAlarm,
-            ],
-            identifier: SemanticsIds.settingsHubRow('alertSettings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.alarm_rounded,
-              title,
-              description,
-              () => AppNavigator.toAlertSettings(context),
-            ),
-          ),
-        ],
-      ),
-      SettingsSectionData(
-        icon: Icons.notes_rounded,
-        title: l10n.settingsSectionNotes,
-        entries: [
-          SettingsEntry(
-            title: l10n.settingsRowEditor,
-            description: l10n.settingsRowEditorDesc,
-            keywords: [
-              l10n.markdownShortcuts,
-              l10n.toolbarLayout,
-              l10n.utilityButtons,
-              l10n.markdownColorsTitle,
-              l10n.vocabularySection,
-              l10n.moneySection,
-              l10n.generatorTitle,
-              l10n.generatorLimit,
-            ],
-            identifier: SemanticsIds.settingsHubRow('markdownSettings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.text_format_rounded,
-              title,
-              description,
-              _openMarkdownSettings,
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.counterSettings,
-            description: l10n.settingsRowCountersDesc,
-            keywords: [l10n.counterScope, l10n.startValue, l10n.resetCounter],
-            identifier: SemanticsIds.settingsHubRow('counterManagement'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.pin_rounded,
-              title,
-              description,
-              () => AppNavigator.toCounterManagement(context),
-            ),
-          ),
-        ],
-      ),
-      SettingsSectionData(
-        icon: Icons.apps_rounded,
-        title: l10n.settingsSectionApp,
-        entries: [
-          SettingsEntry(
-            title: l10n.settingsRowGeneral,
-            description: l10n.settingsRowGeneralDesc,
-            keywords: [
-              l10n.startupSection,
-              l10n.displaySection,
-              l10n.editorSection,
-              l10n.autoSaveSection,
-              l10n.feedbackSection,
-              l10n.deprecatedSection,
-            ],
-            identifier: SemanticsIds.settingsHubRow('settings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.settings_rounded,
-              title,
-              description,
-              () => AppNavigator.toSettings(context),
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.languageSettings,
-            description: l10n.languageSettingsDesc,
-            keywords: [l10n.english, l10n.german, l10n.romanian],
-            identifier: SemanticsIds.settingsHubRow('language'),
-            builder: (_, title, description) =>
-                BlocBuilder<AppSettingsBloc, AppSettingsState>(
-                  buildWhen: (previous, current) =>
-                      previous.localeCode != current.localeCode,
-                  builder: (context, state) => _valueRow(
-                    colorScheme,
-                    Icons.language_rounded,
-                    title,
-                    description,
-                    languageName(l10n, state.localeCode),
-                    () => showLanguageDialog(context),
-                  ),
-                ),
-          ),
-          SettingsEntry(
-            title: l10n.settingsRowTheme,
-            description: l10n.themeSettingsDesc,
-            keywords: [
-              l10n.selectTheme,
-              l10n.lightTheme,
-              l10n.darkTheme,
-              l10n.systemTheme,
-            ],
-            identifier: SemanticsIds.settingsAppearance,
-            builder: (_, title, description) =>
-                BlocBuilder<AppSettingsBloc, AppSettingsState>(
-                  buildWhen: (previous, current) =>
-                      previous.themeMode != current.themeMode,
-                  builder: (context, state) => _valueRow(
-                    colorScheme,
-                    Icons.brightness_6_rounded,
-                    title,
-                    description,
-                    _themeName(l10n, state.themeMode),
-                    () => showThemeDialog(context),
-                  ),
-                ),
-          ),
-          SettingsEntry(
-            title: l10n.settingsRowDatabases,
-            description: l10n.settingsRowDatabasesDesc,
-            keywords: [
-              l10n.availableDatabases,
-              l10n.createNewDatabase,
-              l10n.importDatabase,
-              l10n.shareDatabase,
-              l10n.maintenance,
-              l10n.dangerZone,
-            ],
-            identifier: SemanticsIds.settingsHubRow('databaseSettings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.storage_rounded,
-              title,
-              description,
-              () => AppNavigator.toDatabaseSettings(context),
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.sharingSettings,
-            description: l10n.settingsRowSharingDesc,
-            keywords: [
-              l10n.accountSection,
-              l10n.syncSection,
-              l10n.pairingSection,
-              // The Sync section's own words, so "merge" or "download" finds
-              // the page that holds them (final review U-8).
-              for (final keyword in l10n.syncKeywords.split(','))
-                if (keyword.trim().isNotEmpty) keyword.trim(),
-            ],
-            identifier: SemanticsIds.settingsHubRow('syncSettings'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.cloud_sync_rounded,
-              title,
-              description,
-              () => AppNavigator.toSyncSettings(context),
-            ),
-          ),
-          SettingsEntry(
-            title: l10n.permissionsTitle,
-            // The attention line replaces the subtitle while an essential
-            // permission is off, as the drawer's row has it.
-            description: missingPermissions > 0
-                ? l10n.permissionsRowAttention(missingPermissions)
-                : l10n.permissionsRowDesc,
-            descriptionStyle: missingPermissions > 0
-                ? TextStyle(color: colorScheme.error)
-                : null,
-            keywords: [
-              l10n.permissionsEssentialSection,
-              l10n.permissionsRecommendedSection,
-              l10n.permissionsOptionsSection,
-            ],
-            identifier: SemanticsIds.settingsHubRow('permissions'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.verified_user_rounded,
-              title,
-              description,
-              () => AppNavigator.toPermissions(context),
-            ),
-          ),
-          if (DevOptions.instance.developerModeUnlocked)
-            SettingsEntry(
-              title: l10n.developerOptions,
-              description: l10n.developerOptionsDesc,
-              keywords: [
-                l10n.visualizationDebug,
-                l10n.performanceMonitoring,
-                l10n.editorDebug,
-                l10n.storageData,
-              ],
-              identifier: SemanticsIds.settingsHubRow('developerOptions'),
-              builder: (_, title, description) => _pageRow(
-                colorScheme,
-                Icons.developer_mode_rounded,
-                title,
-                description,
-                () => AppNavigator.toDeveloperOptions(context),
-              ),
-            ),
-        ],
-      ),
-      SettingsSectionData(
-        icon: Icons.school_rounded,
-        title: l10n.settingsSectionHowTo,
-        entries: [
-          SettingsEntry(
-            title: l10n.calendarGuideTitle,
-            identifier: SemanticsIds.settingsHubRow('calendarGuide'),
-            builder: (_, title, description) => _pageRow(
-              colorScheme,
-              Icons.school_rounded,
-              title,
-              description,
-              () => AppNavigator.toCalendarGuide(context),
-            ),
-          ),
-          // The books beside the calendar's guide (D10, D51 of
-          // docs/guide-hub-roadmap.md), in the hub's order, found by their
-          // pages' titles.
-          for (final (kind, book) in const [
-            ('notesGuide', GuideBook.notes),
-            ('syncGuide', GuideBook.sync),
-            ('appGuide', GuideBook.app),
-          ])
-            SettingsEntry(
-              title: book.title(l10n),
-              description: book.caption(l10n),
-              keywords: [for (final topic in book.topics) topic.title(l10n)],
-              identifier: SemanticsIds.settingsHubRow(kind),
-              builder: (_, title, description) => _pageRow(
-                colorScheme,
-                book.icon,
-                title,
-                description,
-                () => AppNavigator.toGuideBook(context, book),
-              ),
-            ),
-        ],
-      ),
-    ];
+        ),
+        _ => _pageRow(
+          colorScheme,
+          row.icon,
+          title,
+          description,
+          () => _open(row),
+        ),
+      },
+    );
   }
+
+  void _open(SettingsHubRow row) => switch (row) {
+    SettingsHubRow.calendarSettings => AppNavigator.toCalendarSettings(context),
+    SettingsHubRow.calendarAppearance => AppNavigator.toCalendarAppearance(
+      context,
+    ),
+    SettingsHubRow.calendarCategories => AppNavigator.toCalendarCategories(
+      context,
+    ),
+    SettingsHubRow.fastingSettings => AppNavigator.toFastingSettings(context),
+    SettingsHubRow.alertSettings => AppNavigator.toAlertSettings(context),
+    SettingsHubRow.markdownSettings => _openMarkdownSettings(),
+    SettingsHubRow.counterManagement => AppNavigator.toCounterManagement(
+      context,
+    ),
+    SettingsHubRow.settings => AppNavigator.toSettings(context),
+    SettingsHubRow.language => showLanguageDialog(context),
+    SettingsHubRow.theme => showThemeDialog(context),
+    SettingsHubRow.databaseSettings => AppNavigator.toDatabaseSettings(context),
+    SettingsHubRow.syncSettings => AppNavigator.toSyncSettings(context),
+    SettingsHubRow.permissions => AppNavigator.toPermissions(context),
+    SettingsHubRow.developerOptions => AppNavigator.toDeveloperOptions(context),
+    SettingsHubRow.calendarGuide => AppNavigator.toCalendarGuide(context),
+    SettingsHubRow.notesGuide ||
+    SettingsHubRow.syncGuide ||
+    SettingsHubRow.appGuide => AppNavigator.toGuideBook(context, row.book!),
+  };
 
   Widget _pageRow(
     ColorScheme colorScheme,
@@ -524,11 +259,4 @@ class _SettingsHubPageState extends State<SettingsHubPage> {
           : <CustomMarkdownShortcut>[],
     );
   }
-
-  static String _themeName(AppLocalizations l10n, ThemeMode mode) =>
-      switch (mode) {
-        ThemeMode.system => l10n.systemTheme,
-        ThemeMode.light => l10n.lightTheme,
-        ThemeMode.dark => l10n.darkTheme,
-      };
 }

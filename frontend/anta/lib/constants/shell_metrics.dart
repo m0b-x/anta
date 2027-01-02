@@ -371,6 +371,19 @@ abstract final class ShellMetrics {
   static const double paneTitleInset = 20;
   static const double paneHeaderEnd = 12;
 
+  /// Around the search field over that column. `FormMetrics` has one of the
+  /// like for the field of a page.
+  static const EdgeInsets settingsColumnSearchInsets = EdgeInsets.fromLTRB(
+    sidebarInset,
+    10,
+    sidebarInset,
+    2,
+  );
+
+  /// Around what a pane begins with where no group's label is over it, whose
+  /// own box is the air under the header elsewhere.
+  static const EdgeInsets paneGroupInsets = EdgeInsets.fromLTRB(16, 4, 16, 16);
+
   static const double popoverWidth = 320;
   static const double popoverRadius = 14;
 
