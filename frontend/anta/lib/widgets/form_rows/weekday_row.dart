@@ -6,7 +6,7 @@ part of '../form_rows.dart';
 ///
 /// The circles are smaller than the 48 dp target and their cells share the
 /// row's width: seven full targets do not fit a 360 dp phone, so each cell is
-/// taller instead.
+/// taller instead. On the Mac each is a button of the toolbar's size.
 class FormWeekdayRow extends FormDividedRow {
   /// The chosen days, as [DateTime.monday] … `sunday`.
   final Set<int> weekdays;
@@ -16,7 +16,9 @@ class FormWeekdayRow extends FormDividedRow {
 
   /// Called with the tapped day. Null takes no tap and changes nothing in
   /// how the row is drawn, for a copy that only sizes a slot; a row the form
-  /// has switched off passes [enabled] false.
+  /// has switched off passes [enabled] false. On a live row it may not turn null
+  /// while [enabled] stays true: the ink of a circle would report its new state
+  /// while it is being built, and the Mac's circle builds again at each report.
   final ValueChanged<int>? onToggle;
 
   /// False draws the circles at the disabled opacity with no ink and no tap,
@@ -79,7 +81,7 @@ class FormWeekdayRow extends FormDividedRow {
   }
 }
 
-class _WeekdayCell extends StatelessWidget {
+class _WeekdayCell extends StatefulWidget {
   final String letter;
   final String name;
   final bool selected;
@@ -97,11 +99,70 @@ class _WeekdayCell extends StatelessWidget {
   });
 
   @override
+  State<_WeekdayCell> createState() => _WeekdayCellState();
+}
+
+class _WeekdayCellState extends State<_WeekdayCell> {
+  /// What the ink well knows of the pointer and the keys. The Mac draws it on
+  /// the circle, as a picker's cell does; the phone leaves it to the ink.
+  final WidgetStatesController _states = WidgetStatesController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!MacLayout.active) return;
+    _states
+      ..update(WidgetState.disabled, widget.onTap == null)
+      ..addListener(_onStates);
+  }
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  void _onStates() => setState(() {});
+
+  /// The pointer's tint and the focus line over the circle.
+  Decoration? _mark(ColorScheme colorScheme, {required bool selected}) {
+    final states = _states.value;
+    if (!MacLayout.active || states.contains(WidgetState.disabled)) return null;
+    final wash = states.contains(WidgetState.pressed)
+        ? PickerMetrics.pressedWash
+        : states.contains(WidgetState.hovered)
+        ? PickerMetrics.hoverWash
+        : 0.0;
+    final isFocused =
+        states.contains(WidgetState.focused) &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    return BoxDecoration(
+      shape: BoxShape.circle,
+      color: (selected ? colorScheme.onPrimary : colorScheme.onSurface)
+          .withValues(alpha: wash),
+      border: !isFocused
+          ? null
+          : Border.all(
+              color: selected ? colorScheme.onSurface : colorScheme.primary,
+              width: PickerMetrics.focusLineWidth,
+              strokeAlign: selected
+                  ? PickerMetrics.selectedFocusAlign
+                  : BorderSide.strokeAlignInside,
+            ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _WeekdayCell(:letter, :name, :selected, :enabled) = widget;
     final colorScheme = Theme.of(context).colorScheme;
     final cell = InkWell(
-      onTap: onTap,
+      onTap: widget.onTap,
       customBorder: const CircleBorder(),
+      statesController: MacLayout.active ? _states : null,
+      overlayColor: MacLayout.active
+          ? const WidgetStatePropertyAll(Colors.transparent)
+          : null,
       child: Semantics(
         button: true,
         selected: selected,
@@ -122,10 +183,16 @@ class _WeekdayCell extends StatelessWidget {
                     ? null
                     : Border.all(color: colorScheme.outlineVariant),
               ),
+              foregroundDecoration: _mark(colorScheme, selected: selected),
               child: Text(
                 letter,
+                textScaler: MacLayout.active
+                    ? MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: PickerMetrics.maxTextScale)
+                    : null,
                 style: TextStyle(
-                  fontSize: FormMetrics.labelSize,
+                  fontSize: FormMetrics.weekdayLetterSize,
                   height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
                   fontWeight: FontWeight.w500,
                   color: selected
@@ -138,7 +205,7 @@ class _WeekdayCell extends StatelessWidget {
         ),
       ),
     );
-    if (identifier case final id?) {
+    if (widget.identifier case final id?) {
       return AutomationId(identifier: id, child: cell);
     }
     return cell;

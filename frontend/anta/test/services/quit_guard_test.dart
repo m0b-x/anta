@@ -88,6 +88,68 @@ void main() {
     expect(log.where((call) => call != 'show'), ['newest', 'older', 'oldest']);
   });
 
+  test('a small window is settled before the form under it is asked, and not '
+      'once it has gone', () async {
+    final quit = QuitGuard();
+    form(quit, 'form');
+    late final VoidCallback release;
+    release = quit.registerDraft(() async {
+      log.add('draft');
+      release();
+      return true;
+    });
+
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['draft', 'show', 'form']);
+
+    log.clear();
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['show', 'form']);
+  });
+
+  test('a form over a small window goes first: a touched one is asked, a clean '
+      'one in its way closes', () async {
+    final quit = QuitGuard();
+    form(quit, 'under');
+    late final VoidCallback release;
+    release = quit.registerDraft(() async {
+      log.add('draft');
+      if (!log.contains('close clean')) return false;
+      release();
+      return true;
+    });
+    late final VoidCallback close;
+    close = form(quit, 'clean', clean: true, close: () => close());
+    final leave = form(quit, 'over', ask: () => false);
+
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', 'over']);
+
+    log.clear();
+    leave();
+    expect(await quit.mayQuit(), isTrue);
+    expect(log, ['draft', 'show', 'close clean', 'draft', 'show', 'under']);
+  });
+
+  test('one that stays holds the quit, and one that throws holds only the '
+      'first', () async {
+    final quit = QuitGuard();
+    form(quit, 'form');
+    final release = quit.registerDraft(() async => false);
+    expect(await quit.mayQuit(), isFalse);
+    expect(log, ['show', alert]);
+
+    release();
+    quit.registerDraft(() async => throw StateError('broken'));
+    final reported = <Object>[];
+    final onError = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    addTearDown(() => FlutterError.onError = onError);
+    expect(await quit.mayQuit(), isFalse);
+    expect(reported, [isA<StateError>()]);
+    expect(await quit.mayQuit(), isTrue);
+  });
+
   test('a form that goes while another is asked is not asked', () async {
     final quit = QuitGuard();
     final leave = form(quit, 'gone');

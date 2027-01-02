@@ -140,6 +140,10 @@ class ModernEditorWrapper extends StatefulWidget {
   /// a new note says where to type. Null shows nothing.
   final String? hint;
 
+  /// What a screen reader calls the text field. Null, as for a note, leaves it
+  /// with its text alone.
+  final String? semanticsLabel;
+
   /// Whether [editorFontSize] is the base the system text size scales (the
   /// note editor, D3 of the editor UX review). Off for hosts whose editor
   /// sits in a box sized for its unscaled lines.
@@ -182,6 +186,7 @@ class ModernEditorWrapper extends StatefulWidget {
     this.onFormatShortcut,
     this.onFind,
     this.hint,
+    this.semanticsLabel,
     this.followsTextScale = false,
     this.lineNumbersKey,
     this.scrollIndicatorKey,
@@ -1259,6 +1264,7 @@ class _ModernEditorWrapperState extends State<ModernEditorWrapper> {
       // Enable mobile selection toolbar (copy/paste/cut/select all)
       toolbarController: _toolbarController,
       hint: widget.hint,
+      semanticsLabel: widget.semanticsLabel,
       style: CodeEditorStyle(
         fontSize: _fontSize(context),
         fontFamily: FontConstants.editorFontFamily,

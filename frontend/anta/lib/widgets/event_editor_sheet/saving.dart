@@ -15,8 +15,8 @@ mixin _EventEditorSaving on _EventEditorPickers {
   /// Persisting goes straight through `EventTemplateService`, the same
   /// service-direct pattern `CategoryPickerSheet`'s inline create already uses
   /// from inside this sheet, so no result-type plumbing is involved.
-  Future<void> _onSaveAsTemplate() async {
-    _blur();
+  Future<void> _onSaveAsTemplate(BuildContext row) async {
+    settleFormFocus(row);
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
     final description = _templateText.trim();
@@ -277,7 +277,6 @@ mixin _EventEditorSaving on _EventEditorPickers {
   }
 
   Future<void> _onDelete() async {
-    _blur();
     final base = widget.initialEvent;
     if (base == null) return;
     final l10n = AppLocalizations.of(context)!;

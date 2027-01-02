@@ -65,14 +65,19 @@ class FilterPresetSheet extends StatefulWidget {
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
   /// height, the route's own drag. No guard: nothing here can be lost.
+  /// [anchor] and [side] are [showFormSheet]'s.
   static Future<CalendarGridFilters?> show(
     BuildContext context, {
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
     required CalendarGridFilters current,
     CalendarFilterScope scope = CalendarFilterScope.calendar,
   }) {
     return showFormSheet<CalendarGridFilters>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
+      side: side,
       // Every save and delete resizes the sheet on a dialog's answer.
       builder: (_) => FormSheetSemanticsRefresh(
         child: FilterPresetSheet(current: current, scope: scope),
@@ -133,8 +138,20 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     }
   }
 
+  /// The height the sheet had before the query, held on the Mac while there is
+  /// one: a small window would else move its end with every key.
+  double? _heightHeld;
+
   void _onQueryChanged(String value) {
-    setState(() => _query = normalizeForSearch(value));
+    final query = normalizeForSearch(value);
+    setState(() {
+      if (query.isEmpty) {
+        _heightHeld = null;
+      } else if (FormPopoverRoute.isAround(context)) {
+        _heightHeld ??= context.size?.height;
+      }
+      _query = query;
+    });
   }
 
   /// The field is never autofocused: opening a sheet with the keyboard
@@ -345,7 +362,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
   }
 
   /// The row's ⋮: Rename · Update to current filter · Move to top · Delete, a
-  /// popup route in the app's menu anatomy under the row. Focus is dropped
+  /// popup route in the app's menu anatomy under the row. Focus is settled
   /// first, or the route's return would hand it back to the search row and
   /// raise the keyboard under the menu's answer.
   Future<void> _openActions(
@@ -365,7 +382,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     // promote *into* while a query hides the rows it would pass.
     final canMoveToTop =
         _canReorder && _presets.isNotEmpty && _presets.first.id != preset.id;
-    FocusManager.instance.primaryFocus?.unfocus();
+    settleFormFocus(anchor);
     final action = await showMenu<_PresetAction>(
       context: anchor,
       positionBuilder: (_, constraints) => formMenuPosition(
@@ -442,7 +459,15 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.filterPresetsTitle,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: _heightHeld ?? 0),
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final current = widget.current;
     final scope = widget.scope;

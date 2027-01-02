@@ -117,7 +117,7 @@ void main() {
       }
     }
     expect(kinds, {
-      'subSheet': 36,
+      'subSheet': 37,
       'filler': 7,
       'form': 8,
       'contentForm': 2,
@@ -367,6 +367,85 @@ void main() {
       }
     });
 
+    test('of a row in a panel covers the end of a panel that leaves no room, '
+        'whose labels are at the start', () {
+      Rect at(double width) => placeFormPopover(
+        window: Size(width, 800),
+        anchor: Rect.fromLTWH((width - 480) / 2, 200, 480, 44),
+        size: size,
+        isInPanel: true,
+      );
+      expect(at(1280), const Rect.fromLTWH(888, 180, 320, 300));
+      expect(at(1152).left, 824);
+      expect(at(1151).left, 1151 - 8 - 320);
+      expect(at(700).left, 372);
+    });
+
+    group('below its anchor', () {
+      Rect at(
+        Rect anchor, {
+        double height = 300,
+        double? top,
+        double buttonsEnd = 0,
+      }) => placeFormPopover(
+        window: window,
+        anchor: anchor,
+        size: Size(320, height),
+        side: FormPopoverSide.below,
+        top: top,
+        buttonsEnd: buttonsEnd,
+      );
+
+      test('starts where that does, 8 under it', () {
+        expect(
+          at(const Rect.fromLTWH(300, 12, 28, 28)),
+          const Rect.fromLTWH(300, 48, 320, 300),
+        );
+      });
+
+      test('ends where that does from where it would pass the window', () {
+        expect(at(const Rect.fromLTWH(952, 12, 28, 28)).left, 952);
+        expect(at(const Rect.fromLTWH(953, 12, 28, 28)).right, 981);
+        expect(at(const Rect.fromLTWH(1250, 12, 28, 28)).right, 1272);
+        expect(at(const Rect.fromLTWH(2, 12, 28, 28)).left, 8);
+      });
+
+      test('never covers it, whatever its height, and has the room that is '
+          'left', () {
+        const anchor = Rect.fromLTWH(300, 500, 28, 28.4);
+        expect(
+          highestFormPopover(
+            window: window,
+            anchor: anchor,
+            buttonsEnd: 0,
+            side: FormPopoverSide.below,
+          ),
+          537,
+        );
+        expect(at(anchor, height: 255).bottom, 792);
+        expect(at(anchor, height: 700).top, 537);
+      });
+
+      test('moves up over one that leaves no room for a header and a row', () {
+        final least = FormMetrics.headerHeight + FormMetrics.rowMinHeight;
+        double topAt(double room) => at(
+          Rect.fromLTRB(300, 700, 328, 800 - 8 - 8 - room),
+          height: 300,
+        ).top;
+        expect(topAt(least), 800 - 8 - least);
+        expect(topAt(least - 1), 492);
+        // One that fits all the same is left under it.
+        expect(
+          at(const Rect.fromLTRB(300, 700, 328, 724), height: 60).top,
+          732,
+        );
+      });
+
+      test('hangs under the title bar\'s own button beside the window\'s', () {
+        expect(at(const Rect.fromLTWH(60, 12, 28, 28), buttonsEnd: 79).top, 48);
+      });
+    });
+
     test('is under the title bar only where it reaches in under the window\'s '
         'own buttons', () {
       const small = Size(700, 480);
@@ -508,7 +587,7 @@ void main() {
         expect(
           tester.getRect(popover),
           kind == FormSheetKind.filler
-              ? const Rect.fromLTWH(208, 8, 320, 784)
+              ? const Rect.fromLTWH(208, 180, 320, 464)
               : const Rect.fromLTWH(208, 180, 320, 120),
         );
       }, variant: const MacLayoutVariant());
@@ -541,6 +620,35 @@ void main() {
       expect(
         ModalRoute.of(tester.element(find.byKey(_content)))!.barrierColor,
         isNull,
+      );
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('is dimmed by a panel over it, which a second over the first '
+        'is not', (tester) async {
+      await openBeside(tester);
+      final colors = AppTheme.light().colorScheme;
+      Future<Color?> dimmingOver(Key below, Key content) async {
+        unawaited(
+          showFormSheet<void>(
+            tester.element(find.byKey(below)),
+            kind: FormSheetKind.form,
+            builder: (_) => SizedBox(key: content, height: 120),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return ModalRoute.of(
+          tester.element(find.byKey(content)),
+        )!.barrierColor;
+      }
+
+      const first = ValueKey('first');
+      expect(
+        await dimmingOver(_content, first),
+        colors.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
+      );
+      expect(
+        await dimmingOver(first, const ValueKey('second')),
+        Colors.transparent,
       );
     }, variant: const MacLayoutVariant());
 
@@ -618,9 +726,8 @@ void main() {
       expect(tester.getRect(popover), place);
     }, variant: const MacLayoutVariant());
 
-    testWidgets('one is open at a time: a sheet asked for from it is a panel', (
-      tester,
-    ) async {
+    testWidgets('one is open at a time: a sheet asked for from inside it is '
+        'its step, and one from elsewhere a panel', (tester) async {
       await openBeside(
         tester,
         content: Builder(
@@ -636,6 +743,19 @@ void main() {
         ),
       );
       await tester.tap(find.text('second'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(popover), const Rect.fromLTWH(208, 180, 320, 60));
+      expect(panel, findsNothing);
+
+      final elsewhere = tester.element(find.byType(FormSheetAnchor));
+      unawaited(
+        showFormSheet<void>(
+          elsewhere,
+          kind: FormSheetKind.subSheet,
+          anchor: elsewhere,
+          builder: (_) => const SizedBox(height: 60),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(popover, findsOneWidget);
       expect(panel, findsOneWidget);
@@ -655,8 +775,23 @@ void main() {
     }, variant: const MacLayoutVariant());
 
     testWidgets('a click beside it and a screen reader on its ground close it, '
-        'and ⌘↩ does nothing', (tester) async {
+        'and ⌘↩ does what its Done does, if it has one', (tester) async {
       final semantics = tester.ensureSemantics();
+      final confirmed = await openBeside(
+        tester,
+        content: Builder(
+          builder: (context) => FormPopoverDraft(
+            primaryAction: () =>
+                () => Navigator.of(context).pop('done'),
+            isClean: () => true,
+            child: const SizedBox(height: 120),
+          ),
+        ),
+      );
+      expect(await pressCommand(tester, LogicalKeyboardKey.enter), isTrue);
+      expect(popover, findsNothing);
+      expect(confirmed.result, 'done');
+
       final outcome = await openBeside(tester);
       expect(await pressCommand(tester, LogicalKeyboardKey.enter), isFalse);
       expect(popover, findsOneWidget);
@@ -955,11 +1090,9 @@ void main() {
         expect(opened.nested.popups, isEmpty);
         expect(opened.root.popups.single, isA<FormPanelRoute<String>>());
         expect(find.byType(BottomSheet), findsNothing);
-        final fills =
-            kind == FormSheetKind.filler || kind == FormSheetKind.form;
         expect(
           tester.getRect(card),
-          Rect.fromLTWH(400, 56, 480, fills ? 720 : 120),
+          Rect.fromLTWH(400, 56, 480, kind == FormSheetKind.filler ? 720 : 120),
         );
         final material = tester.widget<Material>(
           find

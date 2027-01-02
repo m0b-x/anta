@@ -5,11 +5,16 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/widgets/event_repeat_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
+
+import '../support/mac_layout_variant.dart';
+import 'support/mac_guidelines.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1077,6 +1082,51 @@ void main() {
       );
     }
   });
+
+  for (final zoom in [1.0, 2.0]) {
+    testWidgets('as a small window on the Mac it meets the guidelines of '
+        'labels, targets and contrast at $zoom', (tester) async {
+      useMacLayout(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: zoom,
+            maxScaleFactor: zoom,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                child: FormPickerRow(
+                  label: 'open',
+                  onOpen: (anchor) => EventRepeatSheet.show(
+                    anchor,
+                    anchor: anchor,
+                    draft: const EventRepeatDraft(
+                      recurring: true,
+                      kind: RepeatKind.weekly,
+                      weekdays: {DateTime.friday},
+                    ),
+                    startDate: startDate,
+                    appearance: const CalendarAppearance(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier(SemanticsIds.popover), findsOneWidget);
+      await expectMacGuidelines(tester);
+    });
+  }
 }
 
 class _Outcome {

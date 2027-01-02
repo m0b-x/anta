@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/row_metrics.dart';
@@ -46,8 +47,10 @@ class FilterCheckListSheet extends StatefulWidget {
     required this.selected,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose values it lists.
   static Future<Set<String>?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required String title,
     required List<FilterCheckItem> items,
     required Set<String> selected,
@@ -55,6 +58,7 @@ class FilterCheckListSheet extends StatefulWidget {
     return showFormSheet<Set<String>>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) =>
           FilterCheckListSheet(title: title, items: items, selected: selected),
     );
@@ -102,8 +106,19 @@ class _FilterCheckListSheetState extends State<FilterCheckListSheet> {
     });
   }
 
+  void _done() => Navigator.of(context).pop({..._selected});
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: widget.title,
+    child: FormPopoverDraft(
+      primaryAction: () => _done,
+      isClean: () => setEquals(_selected, widget.selected),
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body — the rule every calendar sheet
@@ -128,7 +143,7 @@ class _FilterCheckListSheetState extends State<FilterCheckListSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.filterListDone,
-            onPressed: () => Navigator.of(context).pop({..._selected}),
+            onPressed: _done,
           ),
         ),
         Flexible(

@@ -19,6 +19,11 @@ class _CodeSelectionGestureDetector extends StatefulWidget {
   final CodeEditorTapInterceptor? tapInterceptor;
   final CodeEditorLineSwipeHandler? lineSwipeHandler;
   final bool macText;
+
+  /// Whether the field has a name of its own. A second node round it, with the
+  /// same press and no name, then says nothing: the one a mouse's gestures make
+  /// is left out.
+  final bool isFieldNamed;
   final Widget child;
 
   const _CodeSelectionGestureDetector({
@@ -31,6 +36,7 @@ class _CodeSelectionGestureDetector extends StatefulWidget {
     this.tapInterceptor,
     this.lineSwipeHandler,
     this.macText = false,
+    this.isFieldNamed = false,
     required this.child,
   });
 
@@ -377,6 +383,7 @@ class _CodeSelectionGestureDetectorState
       return _withLineSwipe(context, detector);
     } else {
       return GestureDetector(
+        excludeFromSemantics: widget.isFieldNamed,
         onVerticalDragUpdate: _onDrag,
         onHorizontalDragUpdate: _onDrag,
         onVerticalDragStart: (details) {

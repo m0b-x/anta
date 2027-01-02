@@ -29,6 +29,8 @@ class FormSheetHandle extends StatelessWidget {
 }
 
 class FormSheetHeader extends StatelessWidget {
+  /// ✕ for most sheets. A step of the Mac's popover shows ← instead, by
+  /// itself: it is left for the one before it.
   final IconData leadingIcon;
   final String leadingTooltip;
 
@@ -61,6 +63,12 @@ class FormSheetHeader extends StatelessWidget {
   /// "From {name}"). Opt-in, so every other sheet's tree stays as it was.
   final bool titleIsHeading;
 
+  /// Stands in the [title]'s place while it is given — the formatting bar of
+  /// the Mac's event form, while the description has the keys. The title is
+  /// then not drawn, and a screen reader still finds it there as a level-1
+  /// heading; the ✕ and the action stay what and where they are.
+  final Widget? bar;
+
   const FormSheetHeader({
     super.key,
     required this.leadingIcon,
@@ -73,6 +81,7 @@ class FormSheetHeader extends StatelessWidget {
     this.leadingIdentifier,
     this.stackTitleAtLargeText = false,
     this.titleIsHeading = false,
+    this.bar,
   });
 
   /// The one-row title as a heading node of its own when [titleIsHeading]
@@ -81,17 +90,64 @@ class FormSheetHeader extends StatelessWidget {
       ? Semantics(container: true, header: true, headingLevel: 1, child: title)
       : title;
 
+  /// [bar] over the title's node, in the room that the title has beside the
+  /// action.
+  Widget _inTitlesPlace(Widget bar) => Padding(
+    padding: const EdgeInsetsDirectional.only(
+      end: FormMetrics.headerTitleActionGap,
+    ),
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: Semantics(
+            container: true,
+            header: true,
+            headingLevel: 1,
+            label: title,
+          ),
+        ),
+        bar,
+      ],
+    ),
+  );
+
+  /// [child], the title or the action, with the Mac's stop on its text. Not
+  /// around the whole header: the ✕'s tooltip follows the zoom all the way.
+  static Widget _clamped(Widget child) => MacLayout.active
+      ? MediaQuery.withClampedTextScaling(
+          maxScaleFactor: FormMetrics.headerMaxTextScale,
+          child: child,
+        )
+      : child;
+
+  /// [trailing] at the Mac's size. A filled button has it from a theme, for
+  /// it is the sheet's own and not a [FormHeaderTextButton].
+  Widget _action(ThemeData theme) => MacLayout.active
+      ? FilledButtonTheme(
+          data: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              minimumSize: Size(0, FormMetrics.headerActionHeight),
+              padding: FormMetrics.headerFilledActionPadding,
+              visualDensity: VisualDensity.standard,
+              textStyle: FormHeaderTextButton._textStyle(theme),
+            ),
+          ),
+          child: _clamped(trailing),
+        )
+      : trailing;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isStep = FormPopoverRoute.isStepOf(context);
     // Without a colour, for Material's own is the one it should have: a colour
     // brings a tint for the focus, past the clear one that a popover's first
     // control is given by its theme.
     Widget leading = IconButton(
-      tooltip: leadingTooltip,
+      tooltip: isStep ? AppLocalizations.of(context)!.back : leadingTooltip,
       iconSize: FormMetrics.headerGlyphSize,
-      icon: Icon(leadingIcon),
+      icon: Icon(isStep ? Icons.arrow_back_rounded : leadingIcon),
       onPressed: onLeading,
     );
     if (leadingIdentifier case final id?) {
@@ -102,6 +158,7 @@ class FormSheetHeader extends StatelessWidget {
       fontWeight: AppBarMetrics.titleFontWeight,
       color: colorScheme.onSurface,
     );
+    final action = _action(theme);
     final Widget row;
     if (!stackTitleAtLargeText) {
       row = SizedBox(
@@ -117,21 +174,26 @@ class FormSheetHeader extends StatelessWidget {
                 leading,
                 SizedBox(width: FormMetrics.headerLeadingGap),
                 Expanded(
-                  child: _headingOf(
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: titleStyle,
+                  child: switch (bar) {
+                    final bar? => _inTitlesPlace(bar),
+                    null => _headingOf(
+                      _clamped(
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                      ),
                     ),
-                  ),
+                  },
                 ),
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth:
                         constraints.maxWidth * FormMetrics.headerActionMaxShare,
                   ),
-                  child: trailing,
+                  child: action,
                 ),
               ],
             ),
@@ -145,23 +207,34 @@ class FormSheetHeader extends StatelessWidget {
       row = _StackingHeaderLayout(
         trailingInset: trailingInset,
         textDirection: Directionality.of(context),
+        staysOnOneRow: bar != null,
         leading: MergeSemantics(
           child: Semantics(sortKey: const OrdinalSortKey(0), child: leading),
         ),
-        title: Semantics(
-          container: true,
-          sortKey: const OrdinalSortKey(1),
-          header: titleIsHeading ? true : null,
-          headingLevel: titleIsHeading ? 1 : null,
-          child: Text(
-            title,
-            maxLines: FormMetrics.headerTitleMaxLines,
-            overflow: TextOverflow.ellipsis,
-            style: titleStyle,
+        title: switch (bar) {
+          final bar? => Semantics(
+            container: true,
+            explicitChildNodes: true,
+            sortKey: const OrdinalSortKey(1),
+            child: _inTitlesPlace(bar),
           ),
-        ),
+          null => Semantics(
+            container: true,
+            sortKey: const OrdinalSortKey(1),
+            header: titleIsHeading ? true : null,
+            headingLevel: titleIsHeading ? 1 : null,
+            child: _clamped(
+              Text(
+                title,
+                maxLines: FormMetrics.headerTitleMaxLines,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
+            ),
+          ),
+        },
         action: MergeSemantics(
-          child: Semantics(sortKey: const OrdinalSortKey(2), child: trailing),
+          child: Semantics(sortKey: const OrdinalSortKey(2), child: action),
         ),
       );
     }
@@ -208,12 +281,17 @@ class _StackingHeaderLayout
   final double trailingInset;
   final TextDirection textDirection;
 
+  /// Whether [title] takes the room beside the action whatever its own width:
+  /// a bar there scrolls.
+  final bool staysOnOneRow;
+
   const _StackingHeaderLayout({
     required this.leading,
     required this.title,
     required this.action,
     required this.trailingInset,
     required this.textDirection,
+    required this.staysOnOneRow,
   });
 
   @override
@@ -231,6 +309,7 @@ class _StackingHeaderLayout
     return _RenderStackingHeader(
       trailingInset: trailingInset,
       textDirection: textDirection,
+      staysOnOneRow: staysOnOneRow,
     );
   }
 
@@ -241,7 +320,8 @@ class _StackingHeaderLayout
   ) {
     renderObject
       ..trailingInset = trailingInset
-      ..textDirection = textDirection;
+      ..textDirection = textDirection
+      ..staysOnOneRow = staysOnOneRow;
   }
 }
 
@@ -258,12 +338,15 @@ class _RenderStackingHeader extends RenderBox
 
   double _trailingInset;
   TextDirection _textDirection;
+  bool _staysOnOneRow;
 
   _RenderStackingHeader({
     required double trailingInset,
     required TextDirection textDirection,
+    required bool staysOnOneRow,
   }) : _trailingInset = trailingInset,
-       _textDirection = textDirection;
+       _textDirection = textDirection,
+       _staysOnOneRow = staysOnOneRow;
 
   set trailingInset(double value) {
     if (value == _trailingInset) return;
@@ -274,6 +357,12 @@ class _RenderStackingHeader extends RenderBox
   set textDirection(TextDirection value) {
     if (value == _textDirection) return;
     _textDirection = value;
+    markNeedsLayout();
+  }
+
+  set staysOnOneRow(bool value) {
+    if (value == _staysOnOneRow) return;
+    _staysOnOneRow = value;
     markNeedsLayout();
   }
 
@@ -307,10 +396,16 @@ class _RenderStackingHeader extends RenderBox
       width - _trailingInset - action.width,
       (rowHeight - action.height) / 2,
     );
-    if (_title.getMaxIntrinsicWidth(double.infinity) + _fitMargin <= slot) {
+    if (_staysOnOneRow ||
+        _title.getMaxIntrinsicWidth(double.infinity) + _fitMargin <= slot) {
+      final beside = math.max(0.0, slot);
       final title = layoutChild(
         _title,
-        BoxConstraints(minWidth: slot, maxWidth: slot, maxHeight: rowHeight),
+        BoxConstraints(
+          minWidth: beside,
+          maxWidth: beside,
+          maxHeight: rowHeight,
+        ),
       );
       return (
         height: rowHeight,
@@ -443,6 +538,10 @@ class FormHeaderHairline {
 /// sheet's Edit. One widget rather than three hand-rolled `TextButton`s so
 /// the sheets in the detail loop share one size, one weight and one inset;
 /// the filled button stays the editor's alone, because it is the commit.
+///
+/// The Mac's height and weight are a [FormSheetHeader]'s to give. One that
+/// stands in a body (the ring screen's Keep) has the phone's there too, for no
+/// bar holds it to a toolbar's height.
 class FormHeaderTextButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -475,9 +574,20 @@ class FormHeaderTextButton extends StatelessWidget {
     this.color,
   });
 
+  static TextStyle? _textStyle(ThemeData theme, {bool isInHeader = true}) =>
+      theme.textTheme.labelLarge?.copyWith(
+        fontSize: FormMetrics.headerActionFontSize,
+        fontWeight: isInHeader
+            ? FormMetrics.headerActionFontWeight
+            : FormMetrics.headerActionPhoneFontWeight,
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Asked once a build: a button does not move between a header and a body.
+    final isInHeader =
+        context.findAncestorWidgetOfExactType<FormSheetHeader>() != null;
     final Widget text = Text(
       label,
       maxLines: 1,
@@ -489,12 +599,16 @@ class FormHeaderTextButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color ?? theme.colorScheme.primary,
-        minimumSize: Size(0, FormMetrics.headerHeight),
-        padding: FormMetrics.headerActionPadding,
-        textStyle: theme.textTheme.labelLarge?.copyWith(
-          fontSize: FormMetrics.headerActionFontSize,
-          fontWeight: FontWeight.w500,
+        minimumSize: Size(
+          0,
+          isInHeader
+              ? FormMetrics.headerActionHeight
+              : FormMetrics.headerActionPhoneHeight,
         ),
+        padding: FormMetrics.headerActionPadding,
+        // macOS's own is compact, which would take 8 off the height.
+        visualDensity: MacLayout.active ? VisualDensity.standard : null,
+        textStyle: _textStyle(theme, isInHeader: isInHeader),
       ),
       child: name == null && hint == null
           ? text

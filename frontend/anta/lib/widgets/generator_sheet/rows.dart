@@ -227,7 +227,7 @@ mixin _GeneratorRows on _GeneratorDraft {
       dividerIndent: FormMetrics.dividerIndentPlain,
       identifier: live ? SemanticsIds.generatorStart : null,
       enabled: _isDate,
-      onTap: _pickStart,
+      onOpen: _pickStart,
     );
     Widget count({required bool live}) => _buildTypedStepper(
       l10n,
@@ -310,7 +310,7 @@ mixin _GeneratorRows on _GeneratorDraft {
       dividerIndent: FormMetrics.dividerIndentPlain,
       identifier: SemanticsIds.generatorUntil,
       enabled: _isDate,
-      onTap: _pickUntil,
+      onOpen: _pickUntil,
       trailingButton: pinned == null
           ? null
           : FormTrailingButton(

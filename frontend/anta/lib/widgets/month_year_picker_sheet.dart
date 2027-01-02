@@ -5,10 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/app_spacing.dart';
+import '../constants/picker_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
+import 'automation_id.dart';
 import 'form_rows.dart';
+import 'picker_cell.dart';
 
 /// Date picker for jumping the calendar somewhere else.
 ///
@@ -19,6 +23,10 @@ import 'form_rows.dart';
 /// day clamps when the month or year changes under it. A "Type the date"
 /// switch swaps the wheels for a text field when the target date is already
 /// known.
+///
+/// A wheel needs a finger, so the Mac has none: the text field stands over the
+/// twelve months of a year, always. A click on a month answers at once, and
+/// Apply is for the typed date.
 class MonthYearPickerSheet extends StatefulWidget {
   /// Date the wheels open on.
   final DateTime initialDate;
@@ -31,30 +39,43 @@ class MonthYearPickerSheet extends StatefulWidget {
   /// surface so the selected row matches the grid.
   final Color accent;
 
+  /// Called on the Mac right before the sheet answers the date in its field
+  /// and not a month that was clicked: the one is a date somebody gave, the
+  /// other a place to look at, and the answer is a day for both.
+  final VoidCallback? onTyped;
+
   const MonthYearPickerSheet({
     super.key,
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
     required this.accent,
+    this.onTyped,
   });
 
   /// Returns the chosen date (date-only UTC), or null when dismissed.
+  /// [anchor] and [side] are [showFormSheet]'s.
   static Future<DateTime?> show(
     BuildContext context, {
     required DateTime initialDate,
     required DateTime firstDate,
     required DateTime lastDate,
     required Color accent,
+    VoidCallback? onTyped,
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
   }) {
     return showFormSheet<DateTime>(
       context,
+      anchor: anchor,
+      side: side,
       kind: FormSheetKind.subSheet,
       builder: (_) => MonthYearPickerSheet(
         initialDate: initialDate,
         firstDate: firstDate,
         lastDate: lastDate,
         accent: accent,
+        onTyped: onTyped,
       ),
     );
   }
@@ -73,6 +94,10 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
   late final FixedExtentScrollController _dayController;
   late final FixedExtentScrollController _monthController;
   late final FixedExtentScrollController _yearController;
+
+  /// The typed date. One without a year is of [_year]: on the Mac the year over
+  /// the months, so that ‹ and › say which August is meant, and on the phone the
+  /// wheel's. One with a year turns no page before it is applied.
   late final TextEditingController _textController;
   late final FocusNode _textFocus;
 
@@ -81,6 +106,23 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
   late int _year;
   bool _typing = false;
   String? _error;
+
+  /// The Mac's: the date whose month is marked in the grid of months. There
+  /// [_year] is the year that grid shows.
+  late DateTime _marked;
+
+  /// The Mac's typed date as it was given, which a click outside leaves alone.
+  late final String _givenText;
+
+  /// The Mac's months are one stop for Tab, as the days of the date window are,
+  /// and [_walkedMonth] is the one in them that has the keys.
+  final FocusNode _monthKeys = FocusNode(debugLabel: 'month grid');
+  late int _walkedMonth;
+
+  /// Whether the Mac's sheet has answered. Two inputs can come in one frame, a
+  /// click and a screen reader's press, and the second would close what lies
+  /// under the sheet.
+  bool _isAnswered = false;
 
   /// The body's scroll position feeds the header's hairline (a sub-sheet's
   /// rule): a notifier, never `setState`, so a scroll frame rebuilds a 1 px
@@ -110,6 +152,13 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     );
     _textController = TextEditingController();
     _textFocus = FocusNode();
+    if (MacLayout.active) {
+      _marked = DateTime.utc(_year, _month, _day);
+      _walkedMonth = _monthWithin(_year, _month);
+      _writeDate();
+      _givenText = _textController.text;
+      _textFocus.requestFocus();
+    }
     _bodyScroll.addListener(_onBodyScroll);
   }
 
@@ -123,6 +172,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     _yearController.dispose();
     _textController.dispose();
     _textFocus.dispose();
+    _monthKeys.dispose();
     super.dispose();
   }
 
@@ -171,7 +221,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
   }
 
   void _confirm(AppLocalizations l10n) {
-    if (_typing) {
+    if (_typing || MacLayout.active) {
       _submitTyped(l10n);
       return;
     }
@@ -231,13 +281,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
       });
       return;
     }
-    _textController.text =
-        '${_day.toString().padLeft(2, '0')}/'
-        '${_month.toString().padLeft(2, '0')}/$_year';
-    _textController.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _textController.text.length,
-    );
+    _writeDate();
     setState(() {
       _typing = true;
       _error = null;
@@ -245,19 +289,134 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     _textFocus.requestFocus();
   }
 
-  void _submitTyped(AppLocalizations l10n) {
+  /// The date held into the text field, selected whole: typing replaces it.
+  void _writeDate() {
+    _textController.text =
+        '${_day.toString().padLeft(2, '0')}/'
+        '${_month.toString().padLeft(2, '0')}/$_year';
+    _textController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _textController.text.length,
+    );
+  }
+
+  /// The typed text read: the date it answers, or what is wrong with it.
+  ({DateTime? date, String? error}) _readTyped(AppLocalizations l10n) {
     final parsed = _parse(_textController.text, l10n.localeName);
-    if (parsed == null) {
-      setState(() => _error = l10n.monthYearPickerInvalid);
-      return;
-    }
+    if (parsed == null) return (date: null, error: l10n.monthYearPickerInvalid);
     if (parsed.year < _firstYear || parsed.year > _lastYear) {
-      setState(
-        () => _error = l10n.monthYearPickerRange('$_firstYear', '$_lastYear'),
-      );
+      return (date: null, error: _rangeError(l10n));
+    }
+    return (date: _bounded(parsed.year, parsed.month, parsed.day), error: null);
+  }
+
+  String _rangeError(AppLocalizations l10n) =>
+      l10n.monthYearPickerRange('$_firstYear', '$_lastYear');
+
+  void _submitTyped(AppLocalizations l10n) {
+    if (_isAnswered) return;
+    final (:date, :error) = _readTyped(l10n);
+    if (date == null) {
+      setState(() => _error = error);
       return;
     }
-    Navigator.of(context).pop(_bounded(parsed.year, parsed.month, parsed.day));
+    if (MacLayout.active) {
+      widget.onTyped?.call();
+      _answer(date);
+      return;
+    }
+    Navigator.of(context).pop(date);
+  }
+
+  /// The one way out of the Mac's sheet with an answer, or with none by its ✕.
+  void _answer(DateTime? date) {
+    if (_isAnswered) return;
+    _isAnswered = true;
+    Navigator.of(context).pop(date);
+  }
+
+  /// The Mac's Today: the typed date and the months go to it, and nothing is
+  /// answered.
+  void _goToToday() {
+    final now = DateTime.now();
+    final today = _bounded(now.year, now.month, now.day);
+    setState(() {
+      _error = null;
+      _year = today.year;
+      _month = today.month;
+      _day = today.day;
+      _marked = today;
+      _walkedMonth = today.month;
+      _writeDate();
+    });
+  }
+
+  /// The Mac's answer to a click on a month of the year shown: the day is kept,
+  /// or cut to the month's last.
+  void _answerMonth(int month) => _answer(
+    _bounded(_year, month, math.min(_day, _daysInMonth(_year, month))),
+  );
+
+  /// The Mac's other year over the months.
+  void _turnYear(int years) => _walkTo(_year + years, _walkedMonth);
+
+  void _walkTo(int year, int month) => setState(() {
+    _year = year;
+    _walkedMonth = _monthWithin(year, month);
+  });
+
+  /// [month], or the nearest that can be chosen in a [year] the bounds cut.
+  int _monthWithin(int year, int month) => month.clamp(
+    year == _firstYear ? widget.firstDate.month : DateTime.january,
+    year == _lastYear ? widget.lastDate.month : DateTime.december,
+  );
+
+  static final Map<LogicalKeyboardKey, int> _monthsByKey = {
+    LogicalKeyboardKey.arrowLeft: -1,
+    LogicalKeyboardKey.arrowRight: 1,
+    LogicalKeyboardKey.arrowUp: -PickerMetrics.monthColumns,
+    LogicalKeyboardKey.arrowDown: PickerMetrics.monthColumns,
+  };
+  static final Map<LogicalKeyboardKey, int> _yearsByKey = {
+    LogicalKeyboardKey.pageUp: -1,
+    LogicalKeyboardKey.pageDown: 1,
+  };
+  static final _pressKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  /// The keys of the months, as the date window's days have them: the arrows go
+  /// on over the end of a year, ⇞ and ⇟ turn the page, which here is a year, and
+  /// ↩ or Space is a click.
+  KeyEventResult _onMonthKey(FocusNode _, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final months = _monthsByKey[event.logicalKey];
+    if (months != null) {
+      final to = DateTime.utc(_year, _walkedMonth + months);
+      if (!to.isAfter(widget.lastDate) &&
+          !DateTime.utc(to.year, to.month + 1, 0).isBefore(widget.firstDate)) {
+        _walkTo(to.year, to.month);
+      }
+      return KeyEventResult.handled;
+    }
+    final years = _yearsByKey[event.logicalKey];
+    if (years != null) {
+      final to = _year + years;
+      if (to >= _firstYear && to <= _lastYear) _turnYear(years);
+      return KeyEventResult.handled;
+    }
+    if (!_pressKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) _answerMonth(_walkedMonth);
+    return KeyEventResult.handled;
   }
 
   /// Forgiving parse of a typed date. Deliberately loose about separators and
@@ -379,7 +538,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
       MediaQuery.viewPaddingOf(context).bottom,
     );
 
-    return Column(
+    final sheet = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -388,7 +547,8 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
           leadingIcon: Icons.close_rounded,
           leadingTooltip: l10n.cancel,
           leadingIdentifier: SemanticsIds.monthYearClose,
-          onLeading: () => Navigator.of(context).pop(),
+          onLeading: () =>
+              MacLayout.active ? _answer(null) : Navigator.of(context).pop(),
           title: l10n.monthYearPickerTitle,
           scrolled: _headerScrolled,
           trailingInset: FormMetrics.headerActionInset,
@@ -411,46 +571,169 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Both modes are the same height — the typed entry sits in
-                // the wheels' box — so the swap moves nothing under the
-                // header. `AnimatedSize` stays as the safety net that would
-                // ease rather than snap should a locale's error caption ever
-                // outgrow the box at a large scale.
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeInOut,
-                  alignment: Alignment.topCenter,
-                  child: _typing
-                      ? _buildTypedEntry(l10n)
-                      : _buildWheels(l10n, theme),
-                ),
-                SizedBox(height: RowMetrics.groupGap),
-                FormRowGroup(
-                  trailingGap: false,
-                  children: [
-                    FormActionRow(
-                      glyph: Icons.today_rounded,
-                      label: l10n.datePickerToday,
-                      identifier: SemanticsIds.monthYearToday,
-                      onTap: _goToCurrent,
-                    ),
-                    // A switch names the mode; a toggle whose label flips
-                    // under the finger does not.
-                    FormSwitchRow(
-                      glyph: Icons.keyboard_rounded,
-                      label: l10n.monthYearPickerTypedEntry,
-                      value: _typing,
-                      identifier: SemanticsIds.monthYearTyped,
-                      onChanged: (_) => _toggleTyping(),
-                    ),
-                  ],
-                ),
+                if (MacLayout.active)
+                  ..._buildMac(l10n)
+                else ...[
+                  // Both modes are the same height — the typed entry sits in
+                  // the wheels' box — so the swap moves nothing under the
+                  // header. `AnimatedSize` stays as the safety net that would
+                  // ease rather than snap should a locale's error caption ever
+                  // outgrow the box at a large scale.
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    alignment: Alignment.topCenter,
+                    child: _typing
+                        ? _buildTypedEntry(l10n)
+                        : _buildWheels(l10n, theme),
+                  ),
+                  SizedBox(height: RowMetrics.groupGap),
+                  FormRowGroup(
+                    trailingGap: false,
+                    children: [
+                      FormActionRow(
+                        glyph: Icons.today_rounded,
+                        label: l10n.datePickerToday,
+                        identifier: SemanticsIds.monthYearToday,
+                        onTap: _goToCurrent,
+                      ),
+                      // A switch names the mode; a toggle whose label flips
+                      // under the finger does not.
+                      FormSwitchRow(
+                        glyph: Icons.keyboard_rounded,
+                        label: l10n.monthYearPickerTypedEntry,
+                        value: _typing,
+                        identifier: SemanticsIds.monthYearTyped,
+                        onChanged: (_) => _toggleTyping(),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ],
     );
+    return FormPopoverName(
+      title: l10n.monthYearPickerTitle,
+      child: FormPopoverDraft(
+        // Of a text that is no date Apply says so and answers nothing.
+        primaryAction: () =>
+            _readTyped(l10n).date == null ? null : () => _submitTyped(l10n),
+        onRefused: () => _submitTyped(l10n),
+        isClean: () => _textController.text == _givenText,
+        isDoneInPanel: true,
+        child: sheet,
+      ),
+    );
+  }
+
+  /// The typed date, and the twelve months of the year shown under it.
+  List<Widget> _buildMac(AppLocalizations l10n) {
+    final error = _error;
+    final now = DateTime.now();
+    final spoken = DateFormat.yMMMM(l10n.localeName);
+    final showsLine =
+        _monthKeys.hasFocus &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    Widget monthCell(int month) => AutomationId(
+      identifier: SemanticsIds.monthYearMonth(month),
+      child: PickerCell.month(
+        label: _monthName(month, l10n.localeName),
+        semanticsLabel: spoken.format(DateTime.utc(_year, month)),
+        accent: widget.accent,
+        isSelected: _marked.year == _year && _marked.month == month,
+        isToday: now.year == _year && now.month == month,
+        hasLine: showsLine && month == _walkedMonth,
+        onTap: _isMonthAllowed(month) ? () => _answerMonth(month) : null,
+      ),
+    );
+    return [
+      FormRowGroup(
+        trailingGap: false,
+        children: [
+          // The row's own name for the field is its hint, an example.
+          MergeSemantics(
+            child: Semantics(
+              label: l10n.monthYearPickerFieldLabel,
+              child: FormEntryRow(
+                glyph: Icons.keyboard_rounded,
+                controller: _textController,
+                focusNode: _textFocus,
+                hint: l10n.monthYearPickerFieldHint,
+                identifier: SemanticsIds.monthYearTyped,
+                keyboardType: TextInputType.datetime,
+                textInputAction: TextInputAction.done,
+                autocorrect: false,
+                inputFormatters: [LengthLimitingTextInputFormatter(24)],
+                keepFocusOnSubmit: true,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _submitTyped(l10n),
+              ),
+            ),
+          ),
+        ],
+      ),
+      Padding(
+        padding: PickerMetrics.typedErrorPadding,
+        child: FormCaptionSlot(
+          candidates: [
+            FormCaption(text: l10n.monthYearPickerInvalid),
+            FormCaption(text: _rangeError(l10n)),
+          ],
+          child: Semantics(
+            liveRegion: true,
+            // An empty caption is a pixel taller than the candidates.
+            child: error == null
+                ? const SizedBox.shrink()
+                : FormCaption(text: error, error: true),
+          ),
+        ),
+      ),
+      PickerPagingRow(
+        title: '$_year',
+        previousTooltip: l10n.datePickerPreviousYear,
+        nextTooltip: l10n.datePickerNextYear,
+        todayTooltip: l10n.datePickerToday,
+        previousIdentifier: SemanticsIds.monthYearPrevious,
+        nextIdentifier: SemanticsIds.monthYearNext,
+        todayIdentifier: SemanticsIds.monthYearToday,
+        onPrevious: _year > _firstYear ? () => _turnYear(-1) : null,
+        onNext: _year < _lastYear ? () => _turnYear(1) : null,
+        onToday: _goToToday,
+      ),
+      Focus(
+        focusNode: _monthKeys,
+        includeSemantics: false,
+        onFocusChange: (_) => setState(() {}),
+        onKeyEvent: _onMonthKey,
+        child: Column(
+          children: [
+            for (var row = 0; row < PickerMetrics.monthRows; row++)
+              SizedBox(
+                height: PickerMetrics.rowHeight,
+                child: Row(
+                  children: [
+                    for (
+                      var column = 1;
+                      column <= PickerMetrics.monthColumns;
+                      column++
+                    )
+                      Expanded(
+                        child: monthCell(
+                          row * PickerMetrics.monthColumns + column,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildWheels(AppLocalizations l10n, ThemeData theme) {

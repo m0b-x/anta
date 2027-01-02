@@ -16,6 +16,7 @@ import 'automation_id.dart';
 import 'calendar_add_fab.dart';
 import 'calendar_header_menus.dart';
 import 'click_areas.dart';
+import 'form_sheet_presenter.dart';
 import 'toolbar_ends.dart';
 
 /// What of the calendar's toolbar stands in the width it has, and where its
@@ -268,6 +269,15 @@ class CalendarToolbar extends StatelessWidget {
       );
       Widget part(_ToolbarPart part, Widget child) =>
           KeyedSubtree(key: ValueKey(part), child: child);
+      // A button that opens a small window under it, which the page makes.
+      Widget opener(_ToolbarPart name, Widget button) => part(
+        name,
+        TintedSheetAnchor(
+          isAround: true,
+          borderRadius: BorderRadius.circular(ShellMetrics.toolbarButtonRadius),
+          builder: (_) => button,
+        ),
+      );
       return Row(
         children: [
           SizedBox(
@@ -313,10 +323,10 @@ class CalendarToolbar extends StatelessWidget {
           ),
           const Spacer(),
           if (fit.hasSavedFilters) ...[
-            part(_ToolbarPart.savedFilters, savedFilters),
+            opener(_ToolbarPart.savedFilters, savedFilters),
             const SizedBox(width: ShellMetrics.toolbarDetailGap),
           ],
-          part(_ToolbarPart.filter, filter),
+          opener(_ToolbarPart.filter, filter),
           const SizedBox(width: ShellMetrics.toolbarDetailGap),
           part(_ToolbarPart.more, more(withSavedFilters: !fit.hasSavedFilters)),
           const SizedBox(width: ShellMetrics.toolbarActionGap),

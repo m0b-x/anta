@@ -8,6 +8,7 @@ import '../constants/app_constants.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/color_picker_mode.dart';
 import '../services/settings_service.dart';
@@ -74,7 +75,12 @@ class ColorPickerSheet extends StatefulWidget {
   /// its future, and a flag waiting on that would block the picker for good.
   static bool _opening = false;
 
-  static Future<int?> show(BuildContext context, {int? initialColor}) async {
+  /// [anchor] is [showFormSheet]'s: the dot the colour is for.
+  static Future<int?> show(
+    BuildContext context, {
+    int? initialColor,
+    BuildContext? anchor,
+  }) async {
     if (_opening) return null;
     _opening = true;
     final ColorPickerMode mode;
@@ -87,6 +93,7 @@ class ColorPickerSheet extends StatefulWidget {
     return showFormSheet<int>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) =>
           ColorPickerSheet(initialColor: initialColor, initialMode: mode),
     );
@@ -133,6 +140,10 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
   late double _value;
   late ColorPickerMode _mode;
 
+  /// The colour it opened on, which is nobody's choice until it is typed.
+  late final int _opened;
+  bool _isTyped = false;
+
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
   bool _hexInvalid = false;
@@ -149,6 +160,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
     _hue = hsv.hue;
     _saturation = hsv.saturation;
     _value = hsv.value;
+    _opened = _color.toARGB32();
     _hexController = TextEditingController(text: _hexOf(_color));
     // The field mirrors the square while the user is elsewhere, and stops
     // mirroring the moment they type into it — see [_syncHexField].
@@ -213,6 +225,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
     final hsv = HSVColor.fromColor(Color(0xFF000000 | parsed));
     setState(() {
       _hexInvalid = false;
+      _isTyped = true;
       // A grey has no hue — `HSVColor.fromColor` reports 0 for anything
       // achromatic. Taking that would swing the wheel and the hue slider to
       // red the moment someone types `000000`, so the hue in force is kept:
@@ -364,8 +377,19 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
     return KeyEventResult.handled;
   }
 
+  void _select() => Navigator.of(context).pop(_color.toARGB32());
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.eventColorCustomTitle,
+    child: FormPopoverDraft(
+      primaryAction: () => _select,
+      isClean: () => !_isTyped && _color.toARGB32() == _opened,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final initial = widget.initialColor;
@@ -393,10 +417,13 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
           title: l10n.eventColorCustomTitle,
           scrolled: _hairline.scrolled,
           trailingInset: FormMetrics.headerActionInset,
+          // In a small window the title and Select have no room beside each
+          // other in every language (`docs/macos-calendar-forms.md`, F38).
+          stackTitleAtLargeText: MacLayout.active,
           trailing: FormHeaderTextButton(
             label: l10n.select,
             identifier: SemanticsIds.colorPickerSelect,
-            onPressed: () => Navigator.of(context).pop(_color.toARGB32()),
+            onPressed: _select,
           ),
         ),
         Flexible(

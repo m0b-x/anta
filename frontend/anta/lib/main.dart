@@ -66,6 +66,7 @@ import 'widgets/app_menu_bar.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/app_system_bars.dart';
 import 'widgets/app_text_zoom.dart';
+import 'widgets/key_focus_lines.dart';
 import 'widgets/keyboard_inset_guard.dart';
 import 'widgets/lock_screen_curtain.dart';
 import 'widgets/mac_title_bar_area.dart';
@@ -291,6 +292,7 @@ void main() async {
   // and a close during them is answered.
   if (MacLayout.active) {
     await MacWindow.instance.attach(onClose: _writeUnsaved);
+    KeyFocusLines.install();
   }
   // Before anything can open or reset a database: the app's isolate takes
   // its name, and a check still running from before this launch is asked to

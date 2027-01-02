@@ -295,6 +295,7 @@ class EventSheetsFlow {
         final updated = await _editExplicitDates(
           context,
           current,
+          anchor: null,
           view: _datesViewOf(isWholeSet: offer == EventOffer.showDates),
         );
         if (updated != null) _saveDates(bloc, current, updated);
@@ -747,10 +748,13 @@ class EventSheetsFlow {
           final updated = await _editExplicitDates(
             context,
             current,
+            anchor: anchor,
             view: _datesViewOf(
               isWholeSet: action == EventDetailAction.showDates,
             ),
           );
+          // Asked in the turn of the answer, before anything is waited for.
+          final isLeft = FormPopoverRoute.isLeftFromOutside;
           if (!context.mounted) return;
           if (updated != null) {
             // The facade is not told of cleared skips in time, so the survival
@@ -762,6 +766,9 @@ class EventSheetsFlow {
                 : updated.occursOn(day);
             if (!survives) return;
           }
+          // A click beside the window, or a quit, is meant for the details
+          // behind it too (`docs/macos-calendar-forms.md`, F34).
+          if (isLeft) return;
         case EventDetailAction.edit:
           final result = await editorSheet(
             context,
@@ -1000,10 +1007,12 @@ class EventSheetsFlow {
   /// The detail sheet's Add date and All dates: the pinned set in the multi
   /// picker, saved back through [CalendarEvent.withExplicitDates] so this
   /// path and the editor's agree on the anchor and the one-time flags. Null
-  /// when nothing changed.
+  /// when nothing changed. [anchor] is the details': the picker stands in
+  /// their place, and they come back to it; an event's menu has none.
   Future<CalendarEvent?> _editExplicitDates(
     BuildContext context,
     CalendarEvent event, {
+    required BuildContext? anchor,
     required CalendarDatePickerView view,
   }) async {
     final dates = event.explicitDates;
@@ -1011,6 +1020,7 @@ class EventSheetsFlow {
     final eventsForDay = context.read<CalendarBloc>().allEventsForDay;
     final picked = await CalendarDatePickerSheet.pickMulti(
       context,
+      anchor: anchor,
       initialSelection: dates,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,

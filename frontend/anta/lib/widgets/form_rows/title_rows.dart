@@ -499,9 +499,7 @@ class FormHeroRow extends FormDividedRow {
       hint: tooltip,
       onTap: onTap,
       child: ExcludeSemantics(
-        child: FocusRing(
-          child: InkWell(onTap: onTap, child: row),
-        ),
+        child: _RowWell(onTap: onTap, child: row),
       ),
     );
     if (identifier case final id?) {

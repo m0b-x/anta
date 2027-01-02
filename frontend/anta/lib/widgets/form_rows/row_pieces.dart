@@ -1,5 +1,76 @@
 part of '../form_rows.dart';
 
+/// What a row does that opens a picker, a menu or a sheet of its own: [anchor]
+/// is the row's context, for what opens to stand beside.
+typedef FormRowOpener = void Function(BuildContext anchor);
+
+/// Settles who has the keys before [control], or a row around it, opens
+/// something over its form. Called by every row with an `onOpen`; a control of
+/// another kind calls it itself.
+///
+/// The phone drops the focus, or a field would have it again as that closes and
+/// raise the keyboard. The Mac hands it to [control] ([giveKeysTo]), which a
+/// click alone does not: with none, Tab would start over at the sheet's ✕ after
+/// each pick.
+void settleFormFocus(BuildContext control) => MacLayout.active
+    ? giveKeysTo(control)
+    : FocusManager.instance.primaryFocus?.unfocus();
+
+/// The tap of a row in [context]: its [onOpen] where it has one, else [onTap].
+VoidCallback? _tapOf(
+  BuildContext context,
+  VoidCallback? onTap,
+  FormRowOpener? onOpen, {
+  required bool dropsFocus,
+}) => onOpen == null
+    ? onTap
+    : () {
+        if (dropsFocus || MacLayout.active) settleFormFocus(context);
+        onOpen(context);
+      };
+
+/// What a row that can open something is built by: [builder] is given what its
+/// opener takes for the anchor, and on the Mac the row wears a tint while the
+/// popover beside it is open.
+class _OpenerRow extends StatelessWidget {
+  const _OpenerRow({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) =>
+      MacLayout.active ? TintedSheetAnchor(builder: builder) : builder(context);
+}
+
+/// The ink well a row is, in its [FocusRing]. On the Mac the line says alone
+/// that the row has the keys, without Material's grey under it, and the
+/// pointer's tint is one that stands off the sheet round the group.
+class _RowWell extends StatelessWidget {
+  const _RowWell({super.key, required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FocusRing(
+      child: InkWell(
+        onTap: onTap,
+        focusColor: MacLayout.active ? Colors.transparent : null,
+        hoverColor: MacLayout.active
+            ? scheme.onSurface.withValues(
+                alpha: scheme.brightness == Brightness.light
+                    ? ShellMetrics.formRowHoverLight
+                    : ShellMetrics.formRowHoverDark,
+              )
+            : null,
+        child: child,
+      ),
+    );
+  }
+}
+
 /// The width a one-line row leaves its trailing text: all of it but the gap
 /// before it, so the text never overflows and the label takes what is left.
 double _besideGap(double width) =>

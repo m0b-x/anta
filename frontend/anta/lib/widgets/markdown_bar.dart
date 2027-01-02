@@ -75,6 +75,10 @@ class MarkdownBar extends StatefulWidget {
   /// fades blend into that ground; `surface` when null.
   final Color? fadeGround;
 
+  /// Before the bar's first button; [MarkdownBarMetrics.sidePadding] when
+  /// null. None for a bar that stands where a title starts.
+  final double? startPadding;
+
   /// Whether the bar is over its text rather than docked under it, as the
   /// Mac's note has it: its line is then at its bottom.
   final bool standsOverText;
@@ -140,6 +144,7 @@ class MarkdownBar extends StatefulWidget {
     this.showSettings = true,
     this.showBackground = true,
     this.fadeGround,
+    this.startPadding,
     this.standsOverText = false,
     this.showReorder = true,
     this.shortcutRatio = 0.7,
@@ -278,6 +283,9 @@ class _MarkdownBarState extends State<MarkdownBar> {
   /// one, the host's when it stands on the host's.
   Color? get _fadeGround => widget.showBackground ? null : widget.fadeGround;
 
+  double get _startPadding =>
+      widget.startPadding ?? MarkdownBarMetrics.sidePadding;
+
   /// The utility buttons that scroll, behind their edge fade.
   Widget _buildUtilityScroller(List<Widget> buttons) {
     return MarkdownBarEdgeFade(
@@ -396,7 +404,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
       return Container(
         decoration: decoration,
         padding: EdgeInsets.only(
-          left: MarkdownBarMetrics.sidePadding,
+          left: _startPadding,
           top: MarkdownBarMetrics.verticalPadding,
           bottom: MarkdownBarMetrics.verticalPadding,
         ),
@@ -463,8 +471,9 @@ class _MarkdownBarState extends State<MarkdownBar> {
                 ground: _fadeGround,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: MarkdownBarMetrics.sidePadding,
+                  padding: EdgeInsets.only(
+                    left: _startPadding,
+                    right: MarkdownBarMetrics.sidePadding,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -502,7 +511,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
       ground: _fadeGround,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.only(left: MarkdownBarMetrics.sidePadding),
+        padding: EdgeInsets.only(left: _startPadding),
         child: _buttonRow(shortcutButtons),
       ),
     );
@@ -526,9 +535,7 @@ class _MarkdownBarState extends State<MarkdownBar> {
                       2 * MarkdownBarMetrics.dividerGap -
                       pinned,
                   ratio: ratio,
-                  shortcuts:
-                      MarkdownBarMetrics.sidePadding +
-                      _widthOf(shortcutButtons.length),
+                  shortcuts: _startPadding + _widthOf(shortcutButtons.length),
                   tools:
                       _widthOf(utilityButtons.length) +
                       MarkdownBarMetrics.sidePadding,
