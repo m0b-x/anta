@@ -1162,10 +1162,12 @@ class _PaneHeaderState extends State<PaneHeader> {
                 ),
                 if (actions != null && actions.isNotEmpty) ...[
                   const SizedBox(width: ShellMetrics.toolbarDetailGap),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: ShellMetrics.toolbarDetailGap,
-                    children: actions,
+                  FormHeaderActions(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: ShellMetrics.toolbarDetailGap,
+                      children: actions,
+                    ),
                   ),
                 ],
               ],
