@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import 'package:anta/pages/markdown_colors_page.dart';
 import 'package:anta/pages/markdown_settings_page.dart';
 import 'package:anta/pages/shortcut_editor_page.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/settings_search_field.dart';
 
@@ -244,14 +246,17 @@ void main() {
   });
 
   group('the order is changed by the one handle at a row\'s start:', () {
-    /// Drags from [from] down past [rows] cards, with a mouse that rests
-    /// nowhere.
-    Future<void> drag(WidgetTester tester, Offset from, int rows) async {
-      final mouse = await tester.startGesture(
-        from,
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump(const Duration(milliseconds: 20));
+    /// Drags from [from] down past [rows] cards, after resting there for
+    /// [held].
+    Future<void> drag(
+      WidgetTester tester,
+      Offset from,
+      int rows, {
+      Duration held = const Duration(milliseconds: 20),
+      PointerDeviceKind kind = PointerDeviceKind.mouse,
+    }) async {
+      final mouse = await tester.startGesture(from, kind: kind);
+      await tester.pump(held);
       for (var i = 0; i < rows * 6; i++) {
         await mouse.moveBy(const Offset(0, 9));
         await tester.pump(const Duration(milliseconds: 20));
@@ -259,6 +264,8 @@ void main() {
       await mouse.up();
       await editor.settle(tester);
     }
+
+    const hold = Duration(milliseconds: 700);
 
     Finder handleIn(String row) =>
         find.descendant(of: id(row), matching: find.byIcon(Icons.drag_handle));
@@ -308,6 +315,10 @@ void main() {
       final italic = SemanticsIds.markdownShortcutRow('default_italic');
       await reach(tester, MarkdownSettingsPage, id(italic));
       expect(handleIn(bold), findsOneWidget);
+      final there = tester.getTopLeft(id(italic));
+      await drag(tester, tester.getCenter(find.text(l10n.bold)), 1, held: hold);
+      expect(tester.getTopLeft(id(italic)), there, reason: 'a hold lifts none');
+
       await drag(tester, tester.getCenter(handleIn(bold)), 1);
       expect(
         tester.getTopLeft(id(italic)).dy,
@@ -315,6 +326,278 @@ void main() {
       );
       await leave(tester);
     });
+
+    testWidgets('a shortcut\'s on the phone by a long hold on its card too', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      await editor.pumpPhone(
+        tester,
+        const MarkdownSettingsPage(allShortcuts: []),
+      );
+      final task = SemanticsIds.markdownShortcutRow('default_checkbox');
+      final bullet = SemanticsIds.markdownShortcutRow('default_bullet_list');
+      await reach(tester, MarkdownSettingsPage, id(bullet));
+      final wasFirst =
+          tester.getTopLeft(id(task)).dy < tester.getTopLeft(id(bullet)).dy;
+      final (first, second) = wasFirst ? (task, bullet) : (bullet, task);
+      await drag(
+        tester,
+        tester.getCenter(
+          find.descendant(of: id(first), matching: find.byType(Text)).first,
+        ),
+        2,
+        held: hold,
+        kind: PointerDeviceKind.touch,
+      );
+      expect(
+        tester.getTopLeft(id(second)).dy,
+        lessThan(tester.getTopLeft(id(first)).dy),
+      );
+      await leave(tester);
+    });
+  });
+
+  group('a right-click opens the row\'s own menu at the pointer:', () {
+    Future<void> rightClick(WidgetTester tester, Finder on) async {
+      await tester.tap(
+        on,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await editor.settle(tester);
+    }
+
+    Finder entry(String words) => find.descendant(
+      of: find.byWidgetPredicate((widget) => widget is PopupMenuEntry),
+      matching: find.text(words),
+    );
+
+    testWidgets('a shortcut\'s has what its button has, and a button\'s row '
+        'has none', (tester) async {
+      await editor.pump(tester);
+      await editor.openEditor(tester);
+      final card = id(SemanticsIds.markdownShortcutRow('default_highlight'));
+      await reach(tester, MarkdownSettingsPage, card);
+      final name = find.descendant(of: card, matching: find.byType(Text)).first;
+      final at = tester.getCenter(name);
+      await rightClick(tester, name);
+      expect(entry(l10n.setCategory), findsOneWidget);
+      expect(entry(l10n.edit), findsNothing);
+      expect(entry(l10n.delete), findsNothing);
+      expect(
+        (tester.getTopLeft(entry(l10n.setCategory)) - at).distance,
+        lessThan(80),
+      );
+      await tester.tap(entry(l10n.setCategory));
+      await editor.settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await editor.settle(tester);
+
+      final button = id(SemanticsIds.markdownUtility('redo'));
+      scrollOf(tester, MarkdownSettingsPage).jumpTo(0);
+      await tester.pump();
+      await reach(tester, MarkdownSettingsPage, button);
+      await rightClick(tester, button);
+      expect(
+        find.byWidgetPredicate((widget) => widget is PopupMenuEntry),
+        findsNothing,
+      );
+      await leave(tester);
+    });
+
+    testWidgets('a color\'s has all three, and a preset\'s row none', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final stored = await SettingsService.getInstance();
+        await stored.setCustomColors({'mine': const Color(0xff336699)});
+      });
+      await editor.pump(tester);
+      await openColors(tester);
+      await rightClick(tester, find.text('mine'));
+      for (final words in [
+        l10n.markdownColorsRecolor,
+        l10n.markdownColorsRename,
+        l10n.markdownColorsDelete,
+      ]) {
+        expect(entry(words), findsOneWidget);
+      }
+      await tester.tap(entry(l10n.markdownColorsDelete));
+      await editor.settle(tester);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is ButtonStyleButton,
+              ),
+            )
+            .last,
+      );
+      await editor.settle(tester);
+      expect(find.text('mine'), findsNothing);
+
+      await rightClick(tester, find.byType(ListTile).hitTestable().first);
+      expect(
+        find.byWidgetPredicate((widget) => widget is PopupMenuEntry),
+        findsNothing,
+      );
+      await leave(tester);
+    });
+  });
+
+  group('the keys', () {
+    testWidgets('are shown by the focus line on a category, the ratio and Edit '
+        'colors', (tester) async {
+      await editor.pump(tester);
+      await editor.openEditor(tester);
+      for (final control in [
+        on(MarkdownSettingsPage, find.byType(Slider)),
+        find.ancestor(
+          of: find.text(l10n.editColors),
+          matching: find.byType(OutlinedButton),
+        ),
+        find.byType(FilterChip),
+      ]) {
+        await reach(tester, MarkdownSettingsPage, control);
+        expect(EditorSettingsHarness.isRinged(tester, control), isFalse);
+        await editor.focus(tester, control);
+        expect(
+          EditorSettingsHarness.isRinged(tester, control),
+          isTrue,
+          reason: '$control',
+        );
+      }
+      await leave(tester);
+    });
+
+    for (final isMac in const [true, false]) {
+      final layout = isMac ? 'on the Mac' : 'on the phone';
+
+      Future<void> open(WidgetTester tester) async {
+        if (isMac) {
+          await editor.pump(tester);
+          await editor.openEditor(tester);
+        } else {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(412, 915);
+          addTearDown(tester.view.reset);
+          await editor.pumpPhone(
+            tester,
+            const MarkdownSettingsPage(allShortcuts: []),
+          );
+        }
+      }
+
+      testWidgets('pass the money rows while the ledger is off, $layout', (
+        tester,
+      ) async {
+        await open(tester);
+        Finder rowOf(String title) => find
+            .ancestor(
+              of: find.text(title),
+              matching: find.byType(isMac ? ListTile : Row),
+            )
+            .first;
+        final ledger = rowOf(l10n.moneyLedgerEnabledLabel);
+        final suffix = rowOf(l10n.moneyCurrencySuffixLabel);
+        final dependent = [
+          id(SemanticsIds.markdownMoneyStart),
+          id(SemanticsIds.markdownMoneySymbol),
+          suffix,
+          id(SemanticsIds.markdownPerNoteCurrency),
+        ];
+        bool isSet(Finder row) => tester
+            .widget<Switch>(
+              find.descendant(of: row, matching: find.byType(Switch)),
+            )
+            .value;
+        Future<void> space() async {
+          await tester.sendKeyEvent(LogicalKeyboardKey.space);
+          await editor.settle(tester, rounds: 3);
+        }
+
+        await reach(tester, MarkdownSettingsPage, suffix);
+        expect(isSet(ledger), isFalse);
+
+        /// The dependent rows that have the keys on the way from the ledger's
+        /// switch to the next section's line.
+        Future<Set<int>> passed() async {
+          await editor.focus(tester, ledger);
+          final on = <int>{};
+          final next = find
+              .ancestor(
+                of: find.text(l10n.vocabularySection),
+                matching: find.byType(InkWell),
+              )
+              .first;
+          for (var i = 0; i < 12; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            for (final (at, row) in dependent.indexed) {
+              if (EditorSettingsHarness.hasKeys(row)) on.add(at);
+            }
+            if (EditorSettingsHarness.hasKeys(next)) return on;
+          }
+          fail('the next section was not reached');
+        }
+
+        expect(await passed(), isEmpty);
+
+        await editor.focus(tester, ledger);
+        await space();
+        expect(isSet(ledger), isTrue);
+        expect(await passed(), {0, 1, 2, 3});
+
+        // The ledger goes off with the keys on one of its rows.
+        await editor.focus(tester, suffix);
+        final was = isSet(suffix);
+        await tester.tap(
+          find.descendant(of: ledger, matching: find.byType(Switch)),
+        );
+        await editor.settle(tester, rounds: 3);
+        expect(isSet(ledger), isFalse);
+        expect(EditorSettingsHarness.hasKeys(suffix), isFalse);
+        await space();
+        expect(isSet(suffix), was);
+        await leave(tester);
+      });
+
+      testWidgets('pass Clear filters while it is not shown, $layout', (
+        tester,
+      ) async {
+        await open(tester);
+        final chip = find.byType(FilterChip);
+        await reach(tester, MarkdownSettingsPage, chip);
+        final clear = find.widgetWithText(TextButton, l10n.clearFilters);
+        final spoken = find.semantics.byLabel(l10n.clearFilters);
+
+        Future<bool> isNext() async {
+          await editor.focus(tester, chip);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          return EditorSettingsHarness.hasKeys(clear);
+        }
+
+        expect(clear, findsOneWidget, reason: 'its place is kept');
+        expect(await isNext(), isFalse);
+        expect(spoken, findsNothing);
+
+        await tester.tap(chip);
+        await editor.settle(tester, rounds: 4);
+        expect(await isNext(), isTrue);
+        expect(spoken, findsOne);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await editor.settle(tester, rounds: 4);
+        expect(tester.widget<FilterChip>(chip).selected, isFalse);
+        expect(EditorSettingsHarness.hasKeys(clear), isFalse);
+        await leave(tester);
+      });
+    }
   });
 
   group('at 700 × 480 fits whole, from its first row to its last:', () {

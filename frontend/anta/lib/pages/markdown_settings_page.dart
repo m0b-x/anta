@@ -20,6 +20,8 @@ import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/click_areas.dart';
+import '../widgets/content_rows.dart' show RowAction, showRowActions;
 import '../widgets/editor_settings_scale.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_menu_item.dart';
@@ -1100,33 +1102,36 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     ],
                   ),
                   const SizedBox(height: 4),
-                  SliderTheme(
-                    data: SliderThemeData(
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 8,
+                  FocusRing(
+                    within: true,
+                    borderRadius: BorderRadius.circular(8),
+                    child: SliderTheme(
+                      data: SliderThemeData(
+                        trackHeight: 4,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 8,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 16,
+                        ),
+                        activeTrackColor: theme.colorScheme.primary,
+                        inactiveTrackColor: theme.colorScheme.outline
+                            .withValues(alpha: 0.2),
+                        thumbColor: theme.colorScheme.primary,
                       ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 16,
+                      child: Slider(
+                        value: ratio,
+                        min: AppConstants.minToolbarRatio,
+                        max: AppConstants.maxToolbarRatio,
+                        onChanged: (value) {
+                          setState(() {
+                            _toolbarRatio = value;
+                          });
+                        },
+                        onChangeEnd: (value) {
+                          _saveToolbarRatio(value);
+                        },
                       ),
-                      activeTrackColor: theme.colorScheme.primary,
-                      inactiveTrackColor: theme.colorScheme.outline.withValues(
-                        alpha: 0.2,
-                      ),
-                      thumbColor: theme.colorScheme.primary,
-                    ),
-                    child: Slider(
-                      value: ratio,
-                      min: AppConstants.minToolbarRatio,
-                      max: AppConstants.maxToolbarRatio,
-                      onChanged: (value) {
-                        setState(() {
-                          _toolbarRatio = value;
-                        });
-                      },
-                      onChangeEnd: (value) {
-                        _saveToolbarRatio(value);
-                      },
                     ),
                   ),
                 ],
@@ -1171,10 +1176,14 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               padding: const EdgeInsets.only(top: 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () => AppNavigator.toMarkdownColors(context),
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                  label: Text(l10n.editColors),
+                child: FocusRing(
+                  within: true,
+                  borderRadius: const BorderRadius.all(Radius.circular(1000)),
+                  child: OutlinedButton.icon(
+                    onPressed: () => AppNavigator.toMarkdownColors(context),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    label: Text(l10n.editColors),
+                  ),
                 ),
               ),
             ),
@@ -1308,56 +1317,60 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   },
                 ),
                 // Dependent rows dim and go inert while the feature is
-                // off — the values persist and apply once re-enabled.
-                IgnorePointer(
-                  ignoring: !_moneyEnabled,
-                  child: Opacity(
-                    opacity: _moneyEnabled ? 1.0 : 0.45,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _valueRow(
-                          context,
-                          identifier: SemanticsIds.markdownMoneyStart,
-                          title: l10n.moneyStartBalance,
-                          description: l10n.moneyStartBalanceDesc,
-                          value: _formatMoneyCents(_moneyStartCents),
-                          onTap: _editMoneyStartBalance,
-                        ),
-                        _valueRow(
-                          context,
-                          identifier: SemanticsIds.markdownMoneySymbol,
-                          title: l10n.moneyCurrencySymbolLabel,
-                          description: l10n.moneyCurrencySymbolDesc,
-                          value: _moneySymbol.isEmpty ? '—' : _moneySymbol,
-                          onTap: _editMoneyCurrencySymbol,
-                        ),
-                        // Symbol-after-amount toggle row
-                        _switchRow(
-                          context,
-                          title: l10n.moneyCurrencySuffixLabel,
-                          value: _moneySuffix,
-                          onChanged: (value) {
-                            setState(() => _moneySuffix = value);
-                            _saveMoneySuffix(value);
-                          },
-                        ),
-                        // Per-note currency row
-                        Semantics(
-                          container: true,
-                          identifier: SemanticsIds.markdownPerNoteCurrency,
-                          child: FocusRing(
-                            borderRadius: BorderRadius.circular(8),
-                            child: ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(l10n.moneyPerNoteCurrency),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () =>
-                                  AppNavigator.toNoteMoneyCurrency(context),
+                // off — the values persist and apply once re-enabled. The keys
+                // are held off as well as the finger: Space would write.
+                ExcludeFocus(
+                  excluding: !_moneyEnabled,
+                  child: IgnorePointer(
+                    ignoring: !_moneyEnabled,
+                    child: Opacity(
+                      opacity: _moneyEnabled ? 1.0 : 0.45,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _valueRow(
+                            context,
+                            identifier: SemanticsIds.markdownMoneyStart,
+                            title: l10n.moneyStartBalance,
+                            description: l10n.moneyStartBalanceDesc,
+                            value: _formatMoneyCents(_moneyStartCents),
+                            onTap: _editMoneyStartBalance,
+                          ),
+                          _valueRow(
+                            context,
+                            identifier: SemanticsIds.markdownMoneySymbol,
+                            title: l10n.moneyCurrencySymbolLabel,
+                            description: l10n.moneyCurrencySymbolDesc,
+                            value: _moneySymbol.isEmpty ? '—' : _moneySymbol,
+                            onTap: _editMoneyCurrencySymbol,
+                          ),
+                          // Symbol-after-amount toggle row
+                          _switchRow(
+                            context,
+                            title: l10n.moneyCurrencySuffixLabel,
+                            value: _moneySuffix,
+                            onChanged: (value) {
+                              setState(() => _moneySuffix = value);
+                              _saveMoneySuffix(value);
+                            },
+                          ),
+                          // Per-note currency row
+                          Semantics(
+                            container: true,
+                            identifier: SemanticsIds.markdownPerNoteCurrency,
+                            child: FocusRing(
+                              borderRadius: BorderRadius.circular(8),
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(l10n.moneyPerNoteCurrency),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () =>
+                                    AppNavigator.toNoteMoneyCurrency(context),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1874,24 +1887,29 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   ),
                   // Always occupies its slot so activating a filter never
                   // shifts the chip row sideways.
-                  IgnorePointer(
-                    ignoring: !_isFilteringShortcuts,
-                    child: AnimatedOpacity(
-                      opacity: _isFilteringShortcuts ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: TextButton(
-                          onPressed: _clearShortcutFilters,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          child: Text(
-                            l10n.clearFilters,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w600,
+                  ExcludeFocus(
+                    excluding: !_isFilteringShortcuts,
+                    child: IgnorePointer(
+                      ignoring: !_isFilteringShortcuts,
+                      child: AnimatedOpacity(
+                        opacity: _isFilteringShortcuts ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 150),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: TextButton(
+                            onPressed: _clearShortcutFilters,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            child: Text(
+                              l10n.clearFilters,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
@@ -1916,20 +1934,24 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
 
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onToggle(),
-        showCheckmark: false,
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        labelStyle: theme.textTheme.bodySmall?.copyWith(
-          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-          color: selected
-              ? theme.colorScheme.onSecondaryContainer
-              : theme.colorScheme.onSurface,
+      child: FocusRing(
+        within: true,
+        borderRadius: BorderRadius.circular(8),
+        child: FilterChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onToggle(),
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          labelStyle: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+            color: selected
+                ? theme.colorScheme.onSecondaryContainer
+                : theme.colorScheme.onSurface,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       ),
     );
   }
@@ -2006,6 +2028,26 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final category = shortcut.category;
+    final actions = {
+      'category': RowAction(
+        icon: Icons.label_outline,
+        label: l10n.setCategory,
+        onSelected: () => _setShortcutCategory(globalIndex),
+      ),
+      if (!shortcut.isDefault) ...{
+        'edit': RowAction(
+          icon: Icons.edit,
+          label: l10n.edit,
+          onSelected: () => _editShortcut(globalIndex),
+        ),
+        'delete': RowAction(
+          icon: Icons.delete,
+          label: l10n.delete,
+          isDestructive: true,
+          onSelected: () => _deleteShortcut(globalIndex),
+        ),
+      },
+    };
 
     final card = Semantics(
       container: true,
@@ -2014,170 +2056,148 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         opacity: shortcut.isVisible ? 1.0 : 0.5,
         child: Card(
           margin: EdgeInsets.only(bottom: EditorSettingsMetrics.cardGap),
-          child: ListTile(
-            minTileHeight: EditorSettingsMetrics.cardMinHeight,
-            minVerticalPadding: EditorSettingsMetrics.cardVerticalPadding,
-            minLeadingWidth: 0,
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ReorderHandle(
-                  index: reorderable ? renderIndex : null,
-                  enabled: reorderable,
-                ),
-                _shortcutGlyph(context, shortcut),
-              ],
-            ),
-            title: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(shortcut.localizedLabel(l10n)),
-                if (shortcut.isDefault)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      l10n.defaultLabel,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
+          child: SecondaryClickArea(
+            // From the page's own context, which outlives a card.
+            onPressed: MacLayout.active
+                ? (at) => showRowActions(
+                    this.context,
+                    title: shortcut.localizedLabel(l10n),
+                    actions: [...actions.values],
+                    at: at,
+                  )
+                : null,
+            child: ListTile(
+              minTileHeight: EditorSettingsMetrics.cardMinHeight,
+              minVerticalPadding: EditorSettingsMetrics.cardVerticalPadding,
+              minLeadingWidth: 0,
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ReorderHandle(
+                    index: reorderable ? renderIndex : null,
+                    enabled: reorderable,
                   ),
-                if (category != null && category.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer.withValues(
-                        alpha: 0.7,
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      category,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSecondaryContainer,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            subtitle: Text(
-              MarkdownSettingsUtils.getShortcutSubtitle(context, shortcut),
-              style: TextStyle(
-                fontSize: EditorSettingsMetrics.captionSize,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  _shortcutGlyph(context, shortcut),
+                ],
               ),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AutomationId(
-                  identifier: SemanticsIds.markdownShortcutVisibility(
-                    shortcut.id,
-                  ),
-                  child: IconButton(
-                    icon: Icon(
-                      shortcut.isVisible
-                          ? Icons.visibility
-                          : Icons.visibility_off,
-                    ),
-                    onPressed: () => _toggleVisibility(globalIndex),
-                    tooltip: shortcut.isVisible ? l10n.hide : l10n.show,
-                  ),
-                ),
-                AutomationId(
-                  identifier: SemanticsIds.markdownShortcutMenu(shortcut.id),
-                  child: PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert),
-                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                    onSelected: (action) {
-                      switch (action) {
-                        case 'category':
-                          _setShortcutCategory(globalIndex);
-                          break;
-                        case 'edit':
-                          _editShortcut(globalIndex);
-                          break;
-                        case 'delete':
-                          _deleteShortcut(globalIndex);
-                          break;
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(
-                        height: EditorSettingsMetrics.menuItemHeight,
-                        value: 'category',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.label_outline,
-                              size: EditorSettingsMetrics.menuGlyphSize,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(l10n.setCategory),
-                          ],
+              title: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(shortcut.localizedLabel(l10n)),
+                  if (shortcut.isDefault)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        l10n.defaultLabel,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
                         ),
                       ),
-                      if (!shortcut.isDefault) ...[
-                        PopupMenuItem(
-                          height: EditorSettingsMetrics.menuItemHeight,
-                          value: 'edit',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.edit,
-                                size: EditorSettingsMetrics.menuGlyphSize,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(l10n.edit),
-                            ],
-                          ),
+                    ),
+                  if (category != null && category.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.secondaryContainer.withValues(
+                          alpha: 0.7,
                         ),
-                        PopupMenuItem(
-                          height: EditorSettingsMetrics.menuItemHeight,
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.delete,
-                                size: EditorSettingsMetrics.menuGlyphSize,
-                                color: Colors.red,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                l10n.delete,
-                                style: const TextStyle(color: Colors.red),
-                              ),
-                            ],
-                          ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSecondaryContainer,
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    ),
+                ],
+              ),
+              subtitle: Text(
+                MarkdownSettingsUtils.getShortcutSubtitle(context, shortcut),
+                style: TextStyle(
+                  fontSize: EditorSettingsMetrics.captionSize,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 ),
-              ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AutomationId(
+                    identifier: SemanticsIds.markdownShortcutVisibility(
+                      shortcut.id,
+                    ),
+                    child: IconButton(
+                      icon: Icon(
+                        shortcut.isVisible
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () => _toggleVisibility(globalIndex),
+                      tooltip: shortcut.isVisible ? l10n.hide : l10n.show,
+                    ),
+                  ),
+                  AutomationId(
+                    identifier: SemanticsIds.markdownShortcutMenu(shortcut.id),
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert),
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).showMenuTooltip,
+                      onSelected: (id) => actions[id]?.onSelected(),
+                      itemBuilder: (ctx) => [
+                        for (final MapEntry(key: id, value: action)
+                            in actions.entries)
+                          PopupMenuItem(
+                            height: EditorSettingsMetrics.menuItemHeight,
+                            value: id,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  action.icon,
+                                  size: EditorSettingsMetrics.menuGlyphSize,
+                                  color: action.isDestructive
+                                      ? Colors.red
+                                      : null,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  action.label,
+                                  style: action.isDestructive
+                                      ? const TextStyle(color: Colors.red)
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
 
-    if (!reorderable) {
+    // On the Mac the handle alone lifts a card: there is no finger to hold it.
+    if (!reorderable || MacLayout.active) {
       return KeyedSubtree(key: ValueKey(shortcut.id), child: card);
     }
     return ReorderableDelayedDragStartListener(

@@ -9,7 +9,9 @@ import '../services/settings_service.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../widgets/app_dialogs.dart';
 import '../utils/custom_snackbar.dart';
+import '../widgets/click_areas.dart';
 import '../widgets/color_picker_sheet.dart';
+import '../widgets/content_rows.dart' show RowAction, showRowActions;
 import '../widgets/editor_settings_scale.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/unified_app_bars.dart';
@@ -326,69 +328,60 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
   Widget _buildCustomRow(String name) {
     final l10n = AppLocalizations.of(context)!;
     final color = _custom[name]!;
-    return FocusRing(
-      borderRadius: BorderRadius.circular(8),
-      child: ListTile(
-        leading: _swatch(color),
-        title: Text(name, style: const TextStyle(fontFamily: 'monospace')),
-        subtitle: Text('{$name:…}   ==$name:…=='),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            switch (value) {
-              case 'recolor':
-                _recolor(name);
-              case 'rename':
-                _rename(name);
-              case 'delete':
-                _delete(name);
-            }
-          },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              height: EditorSettingsMetrics.menuItemHeight,
-              value: 'recolor',
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.palette_outlined,
-                    size: EditorSettingsMetrics.plainMenuGlyphSize,
+    final actions = {
+      'recolor': RowAction(
+        icon: Icons.palette_outlined,
+        label: l10n.markdownColorsRecolor,
+        onSelected: () => _recolor(name),
+      ),
+      'rename': RowAction(
+        icon: Icons.edit_outlined,
+        label: l10n.markdownColorsRename,
+        onSelected: () => _rename(name),
+      ),
+      'delete': RowAction(
+        icon: Icons.delete_outline,
+        label: l10n.markdownColorsDelete,
+        onSelected: () => _delete(name),
+      ),
+    };
+    return SecondaryClickArea(
+      onPressed: MacLayout.active
+          ? (at) => showRowActions(
+              context,
+              title: name,
+              actions: [...actions.values],
+              at: at,
+            )
+          : null,
+      child: FocusRing(
+        borderRadius: BorderRadius.circular(8),
+        child: ListTile(
+          leading: _swatch(color),
+          title: Text(name, style: const TextStyle(fontFamily: 'monospace')),
+          subtitle: Text('{$name:…}   ==$name:…=='),
+          trailing: PopupMenuButton<String>(
+            onSelected: (id) => actions[id]?.onSelected(),
+            itemBuilder: (context) => [
+              for (final MapEntry(key: id, value: action) in actions.entries)
+                PopupMenuItem(
+                  height: EditorSettingsMetrics.menuItemHeight,
+                  value: id,
+                  child: Row(
+                    children: [
+                      Icon(
+                        action.icon,
+                        size: EditorSettingsMetrics.plainMenuGlyphSize,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(action.label),
+                    ],
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(l10n.markdownColorsRecolor),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              height: EditorSettingsMetrics.menuItemHeight,
-              value: 'rename',
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.edit_outlined,
-                    size: EditorSettingsMetrics.plainMenuGlyphSize,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(l10n.markdownColorsRename),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              height: EditorSettingsMetrics.menuItemHeight,
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.delete_outline,
-                    size: EditorSettingsMetrics.plainMenuGlyphSize,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(l10n.markdownColorsDelete),
-                ],
-              ),
-            ),
-          ],
+                ),
+            ],
+          ),
+          onTap: () => _recolor(name),
         ),
-        onTap: () => _recolor(name),
       ),
     );
   }
