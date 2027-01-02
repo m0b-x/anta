@@ -69,6 +69,9 @@ typedef SplitPanelGroup = ({String? label, List<SplitPanelRow> rows});
 /// The search field over the column.
 typedef SplitPanelSearch = ({String hint, String identifier});
 
+/// What a search shows in place of the pane's pages ([SplitPanelRoute.found]).
+typedef SplitPanelFound = Widget Function(SettingsQuery query);
+
 /// The Mac's panel of pages over the window: a column of rows at the left, and
 /// beside it a pane that shows the chosen page, with a page opened from there
 /// one level deeper over it.
@@ -110,6 +113,12 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// pages of the pane that read them ([PaneSearch]); null for a panel without
   /// one.
   SplitPanelSearch? search(AppLocalizations l10n) => null;
+
+  /// Draws what the words find where that is more than rows of the column: it
+  /// takes the pane, over pages that are kept as they are, and the column keeps
+  /// its rows with none of them selected. Whatever is picked then, there or
+  /// here, ends the search. Null where the column lists the rows found.
+  SplitPanelFound? get found => null;
 
   /// Whether the pages have all said that they may go.
   bool _mayGo = false;
@@ -278,6 +287,12 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   );
   final PaneRows _paneRows = PaneRows();
 
+  /// Around what [SplitPanelRoute.found] draws.
+  final FocusScopeNode _foundKeys = FocusScopeNode(
+    debugLabel: 'Found in the panel',
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+
   /// The language the words in the field are of.
   String? _language;
   final GlobalKey<_PanelColumnState> _rows = GlobalKey();
@@ -304,8 +319,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     final language = AppLocalizations.of(context)!.localeName;
     if (_language != null && _language != language) {
       // No label of the new one has the words of the old (G50).
-      _searchText.clear();
-      _query.value = SettingsQuery.empty;
+      _endSearch();
     }
     _language = language;
   }
@@ -322,6 +336,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     _paneKeys.dispose();
     _searchText.dispose();
     _searchKeys.dispose();
+    _foundKeys.dispose();
     _query.dispose();
     _paneRows.dispose();
     super.dispose();
@@ -333,6 +348,19 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   @override
   void didPopNext() => _controller.homeShownAgain();
 
+  void _endSearch() {
+    _searchText.clear();
+    _query.value = SettingsQuery.empty;
+  }
+
+  /// Whether the pane shows what was found in place of its pages.
+  bool get _showsFound => widget.route.found != null && _query.value.isNotEmpty;
+
+  /// From the field to what was found, be it in the pane or in the column.
+  void _enterFound() => _showsFound
+      ? _foundKeys.nextFocus()
+      : _rows.currentState!.enterFromSearch();
+
   /// The keys go to the page on top where the pane had them, and to one that
   /// has come over the page that opened it; a row that is picked keeps them in
   /// the column.
@@ -341,6 +369,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     final pages = _pages;
     final before = _top;
     _top = pages.last;
+    if (_showsFound) _endSearch();
     if (!identical(before, _top)) {
       if (_paneKeys.hasFocus || pages.contains(before)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -396,8 +425,11 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     });
   }
 
-  void _pick(SplitPanelRow row) =>
-      _controller.place<void>(null, row.page!(), row.place, null);
+  void _pick(SplitPanelRow row) {
+    _controller.place<void>(null, row.page!(), row.place, null);
+    // The page beneath may be the one picked, and then nothing has moved.
+    if (_showsFound) _endSearch();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -540,7 +572,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                   hint: hint,
                   identifier: identifier,
                   onChanged: (text) => _query.value = SettingsQuery.parse(text),
-                  onEnter: () => _rows.currentState!.enterFromSearch(),
+                  onEnter: _enterFound,
                   onLeave: _columnKeys.requestFocus,
                 ),
               ),
@@ -553,7 +585,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                   groups: _foundIn(groups, _query.value),
                   note: widget.route.note(l10n),
                   isSearch: _query.value.isNotEmpty,
-                  selected: _controller.section,
+                  selected: _showsFound ? null : _controller.section,
                   onPick: _pick,
                 ),
               ),
@@ -571,6 +603,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     List<SplitPanelGroup> groups,
     SettingsQuery query,
   ) {
+    if (widget.route.found != null) return groups;
     final shown = _pages.any((page) => _paneRows.hasMatch(page, query))
         ? _controller.section
         : null;
@@ -626,17 +659,29 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
             // The pane's size and not the window's, by which a page lays out.
             data: MediaQuery.of(context).copyWith(size: constraints.biggest),
             child: _searched(
-              Stack(
-                fit: StackFit.expand,
-                children: [
-                  for (final entry in pages)
-                    _PanePage(
-                      key: ObjectKey(entry),
-                      seat: ColumnSeat(_controller, ShellColumn.detail, entry),
-                      isTop: identical(entry, pages.last),
-                      focus: _scopeOf(entry),
-                    ),
-                ],
+              ValueListenableBuilder(
+                valueListenable: _query,
+                builder: (context, query, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final entry in pages)
+                      _PanePage(
+                        key: ObjectKey(entry),
+                        seat: ColumnSeat(
+                          _controller,
+                          ShellColumn.detail,
+                          entry,
+                        ),
+                        isTop: !_showsFound && identical(entry, pages.last),
+                        focus: _scopeOf(entry),
+                      ),
+                    if (_showsFound)
+                      FocusScope.withExternalFocusNode(
+                        focusScopeNode: _foundKeys,
+                        child: widget.route.found!(query),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

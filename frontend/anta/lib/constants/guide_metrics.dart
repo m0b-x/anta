@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' show Durations;
 import 'package:flutter/widgets.dart';
 
+import '../core/mac_layout.dart';
 import 'form_metrics.dart';
 import 'row_metrics.dart';
 
@@ -87,6 +88,15 @@ abstract final class GuideMetrics {
   /// A "Try it" card's body inset: the kit's own row inset, so the lead-in
   /// starts where a read row's title starts in the card below it.
   static const double cardInset = 16;
+
+  /// The widest the coach line and the stage under it are, in the middle of a
+  /// wider card on the Mac: what a phone of 412 gives them, so a stage is the
+  /// picture it is there and keeps its height.
+  static const double stageMaxWidth = 380;
+
+  /// The air over the coach line on the Mac. The phone's step buttons are tall
+  /// enough to bring it.
+  static double get cardTopInset => MacLayout.active ? 12 : 0;
 
   /// Coach line to stage: the stage belongs to the sentence that says where
   /// to tap on it.
@@ -195,6 +205,15 @@ abstract final class GuideMetrics {
   /// makes the 48 dp target the real page's 40 dp ones fall short of.
   static const double practiceHeaderInset = 4;
   static const double practiceChevronPadding = 12;
+
+  /// The practice calendar in the Mac's pane: a phone 412 wide, as high as the
+  /// pane, and never lower than this, where the pane scrolls: under a month of
+  /// six weeks a row of the day's list is still seen. With larger text it is
+  /// the large phone's whole height, which that needs. [practicePictureInset]
+  /// stands under the picture.
+  static const Size practiceStageSize = Size(412, 720);
+  static const double practiceStageLargeTextHeight = 915;
+  static const double practicePictureInset = 16;
 
   /// The air under the demo grid's marker strip, as the calendar page and
   /// the appearance preview leave it, so the bars sit where the real grid

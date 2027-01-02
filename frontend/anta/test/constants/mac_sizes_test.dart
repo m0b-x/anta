@@ -462,6 +462,7 @@ final List<_Size> _sizes = [
   ('AppTheme.menuLabelSize', () => AppTheme.menuLabelSize, 15.0, 13.0),
   ('AppTheme.menuTrailingSize', () => AppTheme.menuTrailingSize, 13.0, 11.5),
   ('AppTheme.menuDividerHeight', () => AppTheme.menuDividerHeight, 13.0, 11.0),
+  ('GuideMetrics.cardTopInset', () => GuideMetrics.cardTopInset, 0.0, 12.0),
   (
     'GuideMetrics.hubTitleFontSize',
     () => GuideMetrics.hubTitleFontSize,

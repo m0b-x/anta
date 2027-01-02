@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import '../constants/app_bar_metrics.dart';
+import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/guide_metrics.dart';
@@ -42,6 +43,8 @@ import '../widgets/event_detail_sheet.dart';
 import '../widgets/event_editor_sheet.dart';
 import '../widgets/event_template_picker_sheet.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/split_panel.dart';
+import '../widgets/unified_app_bars.dart';
 
 /// The guide's practice calendar: the real calendar's grid, panel, menus and
 /// sheets over demo events, where a newcomer can tap, add, change and delete
@@ -57,9 +60,14 @@ class CalendarGuidePracticePage extends StatefulWidget {
   const CalendarGuidePracticePage({
     super.key,
     this.lesson = GuidePracticeLesson.events,
+    this.now = DateTime.now,
   });
 
   final GuidePracticeLesson lesson;
+
+  /// The clock the demo reads today from, once: a seam for a suite whose
+  /// picture of it must not change with the day.
+  final DateTime Function() now;
 
   @override
   State<CalendarGuidePracticePage> createState() =>
@@ -141,7 +149,7 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
     setState(() {
       _demo = GuideDemoCalendar(
         l10n: AppLocalizations.of(context)!,
-        today: DateTime.now(),
+        today: widget.now(),
         categories: categories,
         lesson: widget.lesson,
       );
@@ -294,10 +302,13 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
     final demo = _demo;
     if (demo != null) _resolversFor(l10n);
     final active = demo?.filters.activeCount ?? 0;
+    final isInPane = SplitPanel.isAround(context);
 
-    return Scaffold(
+    final page = Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: GuideCalendarBar(
+        // The pane's header has the way back.
+        automaticallyImplyLeading: !isInPane,
         page: CalendarViewPage.calendar,
         format: demo?.format ?? CalendarFormat.month,
         onFormatSelected: demo == null ? null : (format) => _setFormat(format),
@@ -363,8 +374,8 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
                 GuidePracticeLesson.filtering =>
                   SemanticsIds.calendarGuidePracticeFiltering,
               },
-              scopesRoute: true,
-              namesRoute: true,
+              scopesRoute: !isInPane,
+              namesRoute: !isInPane,
               explicitChildNodes: true,
               label: widget.lesson.title(l10n),
               child: demo == null
@@ -421,6 +432,12 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
         onPressed: (day) => _sheets.run<void>(() => _addEvent(day)),
         onLongPressed: (day) => _sheets.run<void>(() => _addFromTemplate(day)),
       ),
+    );
+    if (!isInPane) return page;
+    return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.pageGround,
+      appBar: SettingsAppBar(title: widget.lesson.title(l10n)),
+      body: _PhonePicture(child: page),
     );
   }
 
@@ -703,6 +720,57 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
     );
     demo.replace(updated);
     return updated;
+  }
+}
+
+/// [child] as a phone in the middle of the Mac's pane, laid out by that phone's
+/// size. A pane that is lower than the phone scrolls.
+class _PhonePicture extends StatelessWidget {
+  const _PhonePicture({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const corners = BorderRadius.all(Radius.circular(GuideMetrics.stageRadius));
+    return LayoutBuilder(
+      builder: (context, pane) {
+        final isLargeText = MediaQuery.textScalerOf(context).scale(1) > 1;
+        final size = Size(
+          GuideMetrics.practiceStageSize.width,
+          math.max(
+            isLargeText
+                ? GuideMetrics.practiceStageLargeTextHeight
+                : GuideMetrics.practiceStageSize.height,
+            pane.maxHeight - GuideMetrics.practicePictureInset,
+          ),
+        );
+        return SingleChildScrollView(
+          padding: const EdgeInsets.only(
+            bottom: GuideMetrics.practicePictureInset,
+          ),
+          child: Center(
+            child: Container(
+              width: size.width,
+              height: size.height,
+              clipBehavior: Clip.antiAlias,
+              decoration: const BoxDecoration(borderRadius: corners),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: corners,
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  width: GuideMetrics.stageOutline,
+                ),
+              ),
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(size: size),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

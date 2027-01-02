@@ -14,6 +14,13 @@ import '../widgets/unified_app_bars.dart';
 import 'calendar_guide_page.dart';
 import 'guide_book_page.dart';
 
+/// Every page of every guide, in the order the hub's search lists them.
+List<GuideHubItem> _guideSearchItems(AppLocalizations l10n) => [
+  ...calendarGuideSearchItems(l10n),
+  for (final book in GuideBook.values)
+    for (final topic in book.topics) guideTopicHubItem(l10n, book, topic),
+];
+
 /// "How to use ANTA" (`docs/guide-hub-roadmap.md` D1): the drawer's way into
 /// every guide — the calendar's, the notes and editor book and the backup,
 /// sync and settings book.
@@ -54,11 +61,7 @@ class _GuideHubPageState extends State<GuideHubPage> {
         items: [for (final book in GuideBook.values) _bookItem(l10n, book)],
       ),
     ];
-    _searchItems = [
-      ...calendarGuideSearchItems(l10n),
-      for (final book in GuideBook.values)
-        for (final topic in book.topics) guideTopicHubItem(l10n, book, topic),
-    ];
+    _searchItems = _guideSearchItems(l10n);
   }
 
   /// The row that opens [book]'s hub. It carries no keywords: the book rows
@@ -132,4 +135,44 @@ class _GuideHubPageState extends State<GuideHubPage> {
       ),
     );
   }
+}
+
+/// What the hub's search finds, without the hub: in the pane of the Mac's
+/// guides, whose column has the field. A page opens from it as from the hub.
+class GuideSearchResults extends StatefulWidget {
+  const GuideSearchResults({super.key, required this.query});
+
+  final SettingsQuery query;
+
+  @override
+  State<GuideSearchResults> createState() => _GuideSearchResultsState();
+}
+
+class _GuideSearchResultsState extends State<GuideSearchResults> {
+  /// Built once per locale, as the hub's.
+  List<GuideHubItem> _items = const [];
+  Locale? _itemsLocale;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = Localizations.localeOf(context);
+    if (locale == _itemsLocale) return;
+    _itemsLocale = locale;
+    _items = _guideSearchItems(AppLocalizations.of(context)!);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.pageGround,
+    appBar: SettingsAppBar(
+      title: AppLocalizations.of(context)!.guideHubSectionGuides,
+    ),
+    body: GuideHubList(
+      query: widget.query,
+      sections: const [],
+      searchItems: _items,
+      listIdentifier: SemanticsIds.guideHub,
+    ),
+  );
 }
