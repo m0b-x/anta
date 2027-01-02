@@ -3595,6 +3595,41 @@ void main() {
             }
           });
 
+          testInShell('has neither the title nor the sign of one that was '
+              'deleted elsewhere before its text was here', (tester) async {
+            OptimizedNoteEditorPage.shareService = () async => FakeShareService(
+              availability: const ShareReady(
+                ShareAudience(id: 'pair', displayName: 'Maria', members: []),
+              ),
+            );
+            addTearDown(
+              () => OptimizedNoteEditorPage.shareService =
+                  ShareService.getInstance,
+            );
+            app.shelf
+              ..sharedFolders.add('other')
+              ..put('a', 'alpha', title: 'Title of a', folderId: 'other');
+            app.folders.nearest = editorFolder;
+            await pump(tester);
+            final load = app.shelf.heldReads = Completer<void>();
+            final editor = await app.openNote(tester, id: 'a', loaded: false);
+            await settle(tester);
+            expect(editor.isMarkedShared, isTrue);
+            app.shelf.heldReads = null;
+            await editor.rename(tester, 'Mine');
+            app.shelf.mergeDelete('a');
+            await settle(tester);
+            load.complete();
+            await settleUntil(tester, () => editor.isReady);
+            await outlastAutoSave(tester);
+            expect(editor.title, 'Mine');
+            expect(editor.isMarkedShared, isFalse);
+            expect(detail().single.destination?.noteId, 'new-1');
+            expect(detail().single.destination?.folderId, editorFolder);
+            expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha'});
+            expect(app.shelf.titleOf('new-1'), 'Mine');
+          });
+
           testInShell('has the text of a page under others kept where the note '
               'went', (tester) async {
             await pump(tester);

@@ -1293,37 +1293,257 @@ void main() {
     }
   });
 
-  for (final isMerged in const [false, true]) {
-    testWidgets('a note deleted on another device before it has loaded is kept '
-        'whole under a title given by then${isMerged ? ', with the text merged '
-                  'into it since the load was read' : ''}', (tester) async {
-      final body = isMerged ? 'alpha theirs' : 'alpha';
+  group('a note deleted before it has loaded, with a title given by then,', () {
+    final large = 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5);
+
+    /// The note named and its load still out, which was read by then; what
+    /// lets it answer.
+    Future<(Editor, Completer<void>)> named(WidgetTester tester) async {
+      await app.pumpPhone(tester);
+      final load = app.shelf.heldReads = Completer<void>();
+      final editor = await app.openNote(tester, id: 'a', loaded: false);
+      await settle(tester, rounds: 3);
+      app.shelf.heldReads = null;
+      await editor.rename(tester, 'Mine');
+      return (editor, load);
+    }
+
+    /// The new note holds [body] under that title and nothing but that, and
+    /// what is typed from here on. By `==`: a matcher would print a large text.
+    Future<void> expectKept(
+      WidgetTester tester,
+      Editor editor,
+      String body,
+    ) async {
+      await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+      await settle(tester);
+      expect(editor.text == body, isTrue);
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.live.keys, ['b', 'new-1']);
+      expect(app.shelf.bodyOf('new-1') == body, isTrue);
+
+      await editor.type(tester, ' mine');
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.live.keys, ['b', 'new-1']);
+      expect(app.shelf.bodyOf('new-1') == '$body mine', isTrue);
+      expect(app.shelf.titleOf('new-1'), 'Mine');
+      expect(editor.title, 'Mine');
+      expect(editor.saveStatus, SaveStatus.saved);
+    }
+
+    for (final isLarge in const [false, true]) {
+      final held = isLarge ? large : 'alpha';
+      final size = isLarge ? ', large,' : '';
+      for (final isMerged in const [false, true]) {
+        final body = isMerged ? '$held theirs' : held;
+        testWidgets('on another device,$size is kept whole under '
+            'it${isMerged ? ', with the text merged into it since the load '
+                      'was read' : ''}', (tester) async {
+          app.shelf.put('a', held, title: 'Title of a');
+          try {
+            final (editor, load) = await named(tester);
+            if (isMerged) app.shelf.merge('a', body);
+            app.shelf.mergeDelete('a');
+            await settle(tester);
+            expect(app.shelf.titleOf('new-1'), 'Mine');
+            expect(find.text(l10n.syncNoteKeptAsNew), findsOneWidget);
+
+            load.complete();
+            await expectKept(tester, editor, body);
+          } finally {
+            await SeatedEditorHarness.unmount(tester);
+          }
+        });
+      }
+    }
+
+    for (final isMerged in const [false, true]) {
+      testWidgets('while its many lines are being split is kept whole under '
+          'it${isMerged ? ', with the text merged into it meanwhile' : ''}', (
+        tester,
+      ) async {
+        final body = isMerged ? '$large theirs' : large;
+        app.shelf.put('a', large, title: 'Title of a');
+        try {
+          final (editor, load) = await named(tester);
+          load.complete();
+          // The answer is in, and the lines come from another isolate, which
+          // has no real time before the next settle.
+          await tester.pump();
+          await tester.pump();
+          expect(editor.isReady, isFalse);
+          if (isMerged) app.shelf.merge('a', body);
+          app.shelf.mergeDelete('a');
+          await tester.pump();
+          await expectKept(tester, editor, body);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+
+      testWidgets('whose text lands while it is being kept is kept whole under '
+          'it${isMerged ? ', with the text merged into it since that was '
+                    'read' : ''}', (tester) async {
+        final body = isMerged ? 'alpha theirs' : 'alpha';
+        try {
+          final (editor, load) = await named(tester);
+          if (isMerged) app.shelf.merge('a', body);
+          final create = app.shelf.createGate = Completer<void>();
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          expect(app.shelf.created, isEmpty);
+          load.complete();
+          await settle(tester);
+          app.shelf.createGate = null;
+          create.complete();
+          await expectKept(tester, editor, body);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+
+      testWidgets('that cannot be kept at first is kept whole under it once it '
+          'can${isMerged ? ', with the text merged into it since the load was '
+                    'read' : ''}', (tester) async {
+        final body = isMerged ? 'alpha theirs' : 'alpha';
+        try {
+          final (editor, load) = await named(tester);
+          if (isMerged) app.shelf.merge('a', body);
+          app.shelf.failsCreates = true;
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          load.complete();
+          await settle(tester);
+          expect(editor.text, body);
+          app.shelf.failsCreates = false;
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          await expectKept(tester, editor, body);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+    }
+
+    for (final isMerged in const [false, true]) {
+      testWidgets('on another device while that is being typed, is kept whole '
+          'under it${isMerged ? ', with the text merged into it since the load '
+                    'was read' : ''}', (tester) async {
+        final body = isMerged ? 'alpha theirs' : 'alpha';
+        try {
+          await app.pumpPhone(tester);
+          final load = app.shelf.heldReads = Completer<void>();
+          final editor = await app.openNote(tester, id: 'a', loaded: false);
+          await settle(tester, rounds: 3);
+          app.shelf.heldReads = null;
+          expect(await editor.openTitle(tester), isTrue);
+          if (isMerged) app.shelf.merge('a', body);
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          load.complete();
+          await settle(tester);
+          await Editor.enterTitle(tester, 'Mine');
+          await expectKept(tester, editor, body);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+    }
+
+    testWidgets('on another device, is kept under it where the load finds no '
+        'note at all', (tester) async {
       try {
         await app.pumpPhone(tester);
         final load = app.shelf.heldReads = Completer<void>();
-        final editor = await app.openNote(tester, id: 'a', loaded: false);
+        final editor = await app.openNote(
+          tester,
+          id: 'gone',
+          row: app.shelf.storedMetadata('a')!.copyWith(id: 'gone'),
+          loaded: false,
+        );
         await settle(tester, rounds: 3);
         app.shelf.heldReads = null;
         await editor.rename(tester, 'Mine');
-        if (isMerged) app.shelf.merge('a', body);
-        app.shelf.mergeDelete('a');
+        app.shelf.mergeDelete('gone');
         await settle(tester);
-        expect(app.shelf.createdBodies, [body]);
         expect(app.shelf.titleOf('new-1'), 'Mine');
 
         load.complete();
-        await settle(tester);
-        expect(editor.text, body);
-        await editor.type(tester, ' mine');
+        await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+        await editor.type(tester, 'typed');
         await SeatedEditorHarness.outlastAutoSave(tester);
-        expect(app.shelf.live, {'b': 'beta', 'new-1': '$body mine'});
-        expect(app.shelf.titleOf('new-1'), 'Mine');
-        expect(editor.title, 'Mine');
+        expect(app.shelf.bodyOf('new-1'), 'typed');
       } finally {
         await SeatedEditorHarness.unmount(tester);
       }
     });
-  }
+
+    testWidgets('on this phone is kept whole under it, once the title is '
+        'refused', (tester) async {
+      try {
+        final (editor, load) = await named(tester);
+        await app.shelf.deleteNote('a');
+        await hide(tester);
+        await comeBack(tester);
+        expect(app.shelf.titleOf('new-1'), 'Mine');
+        expect(find.text(l10n.noteTextKeptAsNew), findsOneWidget);
+
+        load.complete();
+        await expectKept(tester, editor, 'alpha');
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+
+    for (final isMerged in const [false, true]) {
+      testWidgets('leaves ${isMerged ? 'the text merged into it' : 'no text'} '
+          'under it where the page goes before the load lands', (tester) async {
+        try {
+          final (editor, load) = await named(tester);
+          if (isMerged) app.shelf.merge('a', 'alpha theirs');
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          unawaited(AppNavigator.navigatorKey.currentState!.maybePop());
+          await SeatedEditorHarness.settleUntil(
+            tester,
+            () => !editor.isMounted,
+          );
+          load.complete();
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.live, {
+            'b': 'beta',
+            'new-1': isMerged ? 'alpha theirs' : '',
+          });
+          expect(app.shelf.titleOf('new-1'), 'Mine');
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+    }
+
+    testWidgets('leaves the text merged into it under it where the page goes '
+        'while it is being kept', (tester) async {
+      try {
+        final (editor, load) = await named(tester);
+        app.shelf.merge('a', 'alpha theirs');
+        final create = app.shelf.createGate = Completer<void>();
+        app.shelf.mergeDelete('a');
+        await settle(tester);
+        AppNavigator.navigatorKey.currentState!.removeRoute(
+          ModalRoute.of(editor.page)!,
+        );
+        await settle(tester);
+        expect(editor.isMounted, isFalse);
+        app.shelf.createGate = null;
+        create.complete();
+        load.complete();
+        await SeatedEditorHarness.outlastAutoSave(tester);
+        expect(app.shelf.live, {'b': 'beta', 'new-1': 'alpha theirs'});
+        expect(app.shelf.titleOf('new-1'), 'Mine');
+      } finally {
+        await SeatedEditorHarness.unmount(tester);
+      }
+    });
+  });
 
   for (final opened in const ['a', 'b']) {
     final isTwin = opened == 'a';

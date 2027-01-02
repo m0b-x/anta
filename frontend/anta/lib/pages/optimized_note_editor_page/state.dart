@@ -473,4 +473,8 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   // What a first load has to make good, which the remote-change mixin defines
   // further down.
   void _catchUpWithMerges();
+  String _firstTextOver(String loaded);
+
+  // And what a re-read has to know of.
+  String? get _deletedElsewhere;
 }

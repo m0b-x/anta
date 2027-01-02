@@ -101,12 +101,35 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   /// so would one that is answered now that its text was stored before.
   void _loseStoredText() => _saves.loseStoredContent();
 
+  /// The text the first load puts on the page: [loaded], or, where the note was
+  /// deleted before that was here, the one merged into it meanwhile. That is the
+  /// later one, and no row holds it any more.
+  @override
+  String _firstTextOver(String loaded) {
+    final noteId = widget.noteId!;
+    final merged = !_shows(noteId)
+        ? _keptAs!.content
+        : _deletedElsewhere == noteId || _holdsDeletedNotesText
+        ? _updatedWhileLoading?.change.remoteContent
+        : null;
+    return merged == null || merged.isEmpty ? loaded : merged;
+  }
+
   /// The first load has landed, with a text that may be from before a merge: a
   /// claim is taken back from the page that left it, an update that arrived
   /// meanwhile is dealt with now, and where another database was open the row
   /// says what nobody announced.
+  ///
+  /// On a page that has moved on to the note that keeps the text, that one has
+  /// yet to get it.
   @override
   void _catchUpWithMerges() {
+    if (!_shows(widget.noteId!)) {
+      final stored = _keptAs!.content;
+      if (!isSameText(stored, _contentController.text)) {
+        _saves.adoptStoredContent(stored);
+      }
+    }
     _takeClaimBack();
     final missed = _updatedWhileLoading;
     _updatedWhileLoading = null;
@@ -134,6 +157,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
 
   /// The note another device's delete was announced for last: why its text
   /// has to be kept elsewhere ([_keptNotice]).
+  @override
   String? _deletedElsewhere;
 
   /// The language a copy is named in, for [dispose], which can look nothing up.
@@ -817,9 +841,8 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
 
   /// Where the text of the note that [change] deleted goes, and under which
   /// label: that note's, in its folder while that is live, else the nearest
-  /// live ancestor, else the root. With the text it held, for a page that has
-  /// not loaded it.
-  Future<({String folderId, ItemLabel label, String held})> _placeAfter(
+  /// live ancestor, else the root.
+  Future<({String folderId, ItemLabel label})> _placeAfter(
     NoteChange change,
   ) async {
     // The tombstone, read past the cache the merge announcement dropped.
@@ -832,7 +855,6 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         deleted?.folderId ?? change.folderId ?? _folderId,
       ),
       label: deleted?.label ?? ItemLabel.none,
-      held: lazy?.content ?? '',
     );
   }
 
@@ -842,6 +864,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   ///
   /// Once for a note, whoever says first that it is gone: its delete, or the
   /// save it refused ([_fileRefusedText]).
+  ///
+  /// A page whose text has not loaded yet, with a title given by then, files the
+  /// title at once, over the text a merge has brought meanwhile or over none:
+  /// the delete took the note's own from the row, and the load that is out is
+  /// what has it still. That one goes into the new note once it lands
+  /// ([_firstTextOver], [_catchUpWithMerges]).
   Future<void> _keepTextAsNewNote(NoteChange change) async {
     if (!_shows(change.noteId) || _holdsDeletedNotesText) return;
     if (_saves.isOff) return;
@@ -850,7 +878,7 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // make the retry create a second note (S4b-1 review L11).
     NoteMetadata? created;
     late String content;
-    ({String folderId, ItemLabel label, String held})? place;
+    ({String folderId, ItemLabel label})? place;
     await _fileOrHold(() async {
       if (created == null) {
         // Here and not ahead of the filing: where the note cannot be read, the
@@ -868,16 +896,8 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         // A page gone meanwhile has handed its text on, and a delete of this
         // device's own user, heard of meanwhile, wants it gone.
         if (!mounted || !_shows(change.noteId) || _saves.isOff) return;
-        if (!_contentLoaded) {
-          // A title given before the first load has landed would be kept over
-          // an empty text. The one just read is that load's answer, and its own
-          // is no longer waited for: it may be older, and is of the note that
-          // is gone.
-          _awaitingContentLoad = false;
-          _adoptLoadedContent(place!.held, titlePending: true);
-        }
         final title = _titleController.text;
-        content = _contentController.text;
+        content = _contentLoaded ? _contentController.text : _firstTextOver('');
         final note = created = await createNoteWithFreeTitle(
           GetIt.I<NoteStorageService>(),
           folderId: place!.folderId,
@@ -896,7 +916,16 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       if (_titleController.text != kept.title) {
         _titleController.text = kept.title;
       }
-      _saves.retarget(kept.id, title: kept.title, content: content);
+      // An empty page that waits for its text has none to write over the one it
+      // is filed with.
+      _saves.retarget(
+        kept.id,
+        title: kept.title,
+        content: _contentLoaded ? content : _contentController.text,
+      );
+      // The new note is my own, whatever the load would have said of this one.
+      _ownerKnown = true;
+      if (!_contentLoaded) unawaited(_refreshSharedSign());
       // Made for the note the page has left.
       _endClaim();
       _arriving.removeWhere((a) => a.change.type == NoteChangeType.deleted);

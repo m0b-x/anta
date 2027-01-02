@@ -639,8 +639,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (state.note.id != widget.noteId) return;
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
-                _adoptShareFlags(state.note.metadata);
-                _followLoadedRow(state.note.metadata);
+                // The row of a note that is gone says nothing of the one that
+                // keeps its text.
+                if (_shows(state.note.id)) {
+                  _adoptShareFlags(state.note.metadata);
+                  _followLoadedRow(state.note.metadata);
+                }
                 unawaited(_adoptFirstLoad(state.note.content ?? ''));
               } else if (state is OptimizedNoteError &&
                   state.errorType == NoteErrorType.notFound) {
@@ -650,6 +654,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                 if (state.noteId != widget.noteId) return;
                 if (!_awaitingContentLoad) return;
                 _awaitingContentLoad = false;
+                // Kept as another note by now, or about to be: the page goes on
+                // with that one.
+                if (!_shows(state.noteId!) || _holdsDeletedNotesText) {
+                  unawaited(_adoptFirstLoad(''));
+                  return;
+                }
                 _goneAtLoad = true;
                 _leaveRemotelyDeleted(
                   NoteChange(
